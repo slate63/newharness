@@ -151,12 +151,24 @@ describe("asking", () => {
     expect(await contextLength(endpoint("openai", "m"))).toEqual({ size: 4096 });
     expect(performance.now() - then).toBeLessThan(1000);
   });
+  it("still counts an address that gave no answer as one that may know more, while it is left alone", async () => {
+    const { endpoint, asked, paths } = await program({ ...list({ id: "m" }), "/props": busy });
+    const target = endpoint("openai", "m");
+    expect(await contextLength(target)).toEqual({ unsure: true });
+    asked.length = 0;
+    expect(await contextLength(target)).toEqual({ unsure: true });
+    expect(paths()).toEqual(["/v1/models"]);
+  });
+  it("does not take a list that is busy for one without a length", async () => {
+    const { endpoint } = await program({ "/v1/models": busy });
+    expect(await contextLength(endpoint("openai", "m"))).toEqual({ unsure: true });
+  });
   it("does not mark a program that is not running as one without these addresses", async () => {
     const { endpoint, server } = await program({ ...list({ id: "m" }), "/props": { default_generation_settings: { n_ctx: 4096 } } });
     const target = endpoint("openai", "m");
     const { port } = server.address() as { port: number };
     await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
-    expect(await contextLength(target)).toEqual({});
+    expect(await contextLength(target)).toEqual({ unsure: true });
     await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
     expect(await contextLength(target)).toEqual({ size: 4096 });
   });

@@ -13,9 +13,9 @@ export const windowOf = (usual: number, known: { size?: number | undefined; maxi
 
 /** A length is asked for again after this long, because a model can be loaded anew at any time. */
 const askAgainAfter = 180_000;
-/** How long a turn waits for an answer: briefly when there is an earlier one to go by. */
 /** A page that is being looked at may ask again after this long. */
 const lookAgainAfter = 10_000;
+/** How long a turn waits for an answer: briefly when there is an earlier one to go by. */
 const waitFor = { first: 3000, again: 700 };
 /** What was last heard about a model's length. */
 type Heard = {
@@ -213,10 +213,10 @@ export class Connections {
     const secrets = [this.#secrets.get(owner, `connection:${connection.id}`), ...Object.values(this.#headers(owner, connection.id))];
     return secrets.reduce<string>((clean, secret) => (secret && secret.length > 3 ? clean.replaceAll(secret, "[hidden]") : clean), text);
   }
-  /** What a request to this connection depends on, secrets included. */
+  /** This connection and what a request to it depends on, secrets included. Another one to the same program learns for itself. */
   #target(userId: string, { id, scope, kind, address, custom: { requestsAtOnce: _, ...custom } }: Connection): string {
     const owner = this.#owner(scope, userId);
-    return sha256(JSON.stringify([kind, address, custom, this.#secrets.get(owner, `connection:${id}`), this.#headers(owner, id)]));
+    return sha256(JSON.stringify([id, kind, address, custom, this.#secrets.get(owner, `connection:${id}`), this.#headers(owner, id)]));
   }
   /** Asks the backend what it has. A failure is recorded on the connection, not thrown. */
   async refresh(userId: string, id: string): Promise<Connection> {
@@ -321,23 +321,37 @@ export class Connections {
     const heard = this.#heard.get(key);
     return this.lengthOf(userId, model.ref)?.size ?? heard?.refused?.limit ?? heard?.said.size;
   }
-  /** Asks for a page that shows these lengths. Never throws for a program that does not answer: what is known then stays. */
-  async checkLengths(userId: string, id: string, only?: string): Promise<void> {
+  /**
+   * Asks for a page that shows these lengths. Never throws for a program that does not answer: what is known then stays. True when asking
+   * again is of no use, because the program answers and states neither a length nor a maximum for any model whose length is not known.
+   */
+  async checkLengths(userId: string, id: string, only?: string): Promise<boolean> {
     const connection = this.get(userId, id);
-    if (!connection.enabled || connection.custom.contextSize !== null) return;
+    if (!connection.enabled || connection.custom.contextSize !== null) return false;
     const models = connection.models.filter((model) => model.purpose === "chat" && (only === undefined || model.id === only)).map((model) => model.id);
     const target = this.#target(userId, connection);
     const key = `${target} ${only ?? ""}`;
-    if (!models.length || Date.now() - (this.#looked.get(key) ?? 0) < lookAgainAfter) return;
+    const statesNothing = (): boolean => models.every((model) => {
+      const ref = { connectionId: id, model };
+      if (this.lengthOf(userId, ref)?.size) return true;
+      const said = this.#heard.get(this.#lengthKey(userId, ref))?.said;
+      return said !== undefined && !said.size && !said.maximum && !said.unsure;
+    });
+    if (!models.length) return false;
+    if (Date.now() - (this.#looked.get(key) ?? 0) < lookAgainAfter) return statesNothing();
     this.#looked.set(key, Date.now());
-    if (only !== undefined) return this.#askLength(userId, await this.resolve(userId, { connectionId: id, model: only }), false);
     try {
+      if (only !== undefined) {
+        await this.#askLength(userId, await this.resolve(userId, { connectionId: id, model: only }), false);
+        return statesNothing();
+      }
       const endpoint = this.#endpoint(userId, connection, "");
       const listed = new Map((await listModels(endpoint)).map((model) => [model.id, model.length ?? {}]));
       const said = await contextLengths(endpoint, models, listed);
-      if (this.#target(userId, this.get(userId, id)) !== target) return;
+      if (this.#target(userId, this.get(userId, id)) !== target) return false;
       for (const [model, length] of said) this.#hear(userId, { connectionId: id, model }, length, false);
-    } catch { /* it does not answer, or the connection was removed */ }
+      return statesNothing();
+    } catch { return false; /* it does not answer, or the connection was removed */ }
   }
   /** Asks once more after a reply, when the program had not said how it loads the model. */
   async learnAfterReply(userId: string, model: ResolvedModel): Promise<void> {

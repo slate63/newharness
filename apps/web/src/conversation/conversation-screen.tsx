@@ -92,7 +92,9 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
   const { connections, roles } = useStore(models);
   // The server answers with its default model where a conversation still names the engine of earlier versions.
   const next = model.connectionId === builtInEngine ? defaultModel(connections, roles) : model;
-  useLengthCheck(next?.connectionId, next?.model, context?.assumed === true);
+  // After an answer from another model, the window is that one's.
+  const measured = context?.model && context.model.connectionId !== builtInEngine ? context.model : next;
+  useLengthCheck(measured?.connectionId, measured?.model, context?.assumed === true);
   const history = useMemo(() => buildItems(events, head), [events, head]);
   const { scroller, content, following, jump } = useFollowing();
   useSpokenReply(partial, events, activity === "running");
@@ -182,7 +184,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
               <span className="picker-fixed" title={words.modelFixed}>{modelLabel(model)}</span>
               {isAgent && <ModePicker mode={conversation.mode} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
               <EffortPicker model={model} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
-              {context && <ContextMeter id={id} context={context} most={findModel(connections, next)?.model.contextMaximum ?? null} busy={busy} onCompact={jump} skills={{ active: conversation.skills, projectId: conversation.projectId, last: lastUser }} />}
+              {context && <ContextMeter id={id} context={context} most={findModel(connections, measured)?.model.contextMaximum ?? null} busy={busy} onCompact={jump} skills={{ active: conversation.skills, projectId: conversation.projectId, last: lastUser }} />}
             </>
           }
         />

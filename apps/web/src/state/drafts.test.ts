@@ -1,0 +1,60 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { changeDraft, draftOf, drafts, newChat, sendDraft, sendToFork, startChat, type DraftFile } from "./drafts.ts";
+import { client, session } from "./session.ts";
+import { toasts } from "./toasts.ts";
+
+const asked: [string, unknown][] = [];
+let answer: { resolve: (value: unknown) => void; reject: (error: Error) => void };
+beforeEach(() => {
+  asked.length = 0;
+  drafts.set({});
+  toasts.set({ list: [] });
+  session.set({ phase: "signed-in", notice: null });
+  vi.stubGlobal("location", { hash: "" });
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  // Making a conversation takes until the test answers; everything else is done at once.
+  vi.spyOn(client, "request").mockImplementation(((method: string, params: unknown) => {
+    asked.push([method, params]);
+    return /fork|create/.test(method) ? new Promise((resolve, reject) => { answer = { resolve, reject }; }) : Promise.resolve({});
+  }) as never);
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+const write = (id: string, text: string): void => changeDraft(id, (draft) => ({ ...draft, text }));
+const textOf = (id: string): string => draftOf(drafts.get(), id).text;
+const file: DraftFile = { key: 1, name: "a.txt", source: { type: "resource", connectorId: "c", uri: "u" }, uploaded: { id: "file" } as DraftFile["uploaded"], private: false, progress: 1 };
+
+it("takes the message out of the box before the fork is there, and keeps what is written meanwhile", async () => {
+  write("a", "to the fork");
+  const forking = sendToFork("a");
+  expect(textOf("a")).toBe("");
+  write("a", "written meanwhile");
+  answer.resolve({ id: "b", updatedAt: "" });
+  await forking;
+  expect(asked.filter(([method]) => method === "conversations.send")).toEqual([["conversations.send", { id: "b", text: "to the fork" }]]);
+  expect(textOf("a")).toBe("written meanwhile");
+  await sendDraft("a");
+  expect(asked.at(-1)).toEqual(["conversations.send", { id: "a", text: "written meanwhile" }]);
+});
+
+it.each([["a", sendToFork], [newChat, () => startChat({ kind: "chat" })]] as const)("puts the message and its files back when %s cannot go on elsewhere", async (id, start) => {
+  changeDraft(id, () => ({ text: "first", files: [file] }));
+  const starting = start(id);
+  write(id, "second");
+  answer.reject(new Error("no room"));
+  await starting;
+  expect(draftOf(drafts.get(), id)).toEqual({ text: "first\nsecond", files: [file] });
+  expect(toasts.get().list).toHaveLength(1);
+  // The copy on the server is still the draft's.
+  expect(asked.map(([method]) => method)).not.toContain("attachments.remove");
+});
+
+it("leaves nothing for the next person when somebody signs out meanwhile", async () => {
+  write("a", "private words");
+  const forking = sendToFork("a");
+  drafts.set({});
+  session.set({ phase: "signed-out", notice: null });
+  answer.reject(new Error("closed"));
+  await forking;
+  expect(textOf("a")).toBe("");
+});

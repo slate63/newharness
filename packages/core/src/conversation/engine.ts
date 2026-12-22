@@ -885,7 +885,7 @@ export class Engine {
     if (!rendered) {
       const { window, model } = space.conversation(id);
       const known = this.#connections.lengthOf(space.id, model);
-      return { ...rest(windowOf(windowSizes[window], known)), used: 0, parts: [], due: false, assumed: known?.size === undefined };
+      return { ...rest(windowOf(windowSizes[window], known)), used: 0, parts: [], due: false, assumed: known?.size === undefined, model };
     }
     const { messages, prefix } = rendered;
     const used = tokensFor(characters(messages, rendered.body.tools), prefix.body.model.model);
@@ -906,7 +906,7 @@ export class Engine {
     // Carried skills share one line, because one that was closed since must not look as if it were in use.
     const carried = body.parts.filter((part) => part.name.startsWith(skillPart)).reduce((sum, part) => sum + part.tokens, 0);
     const parts = [...body.parts.filter((part) => !part.name.startsWith(skillPart)), ...(carried ? [{ name: "Skills", tokens: carried }] : [])];
-    return { ...common, used, skills, parts: [...parts, { name: "Conversation", tokens: conversation }], due, assumed: this.#connections.lengthOf(space.id, prefix.body.model)?.size === undefined };
+    return { ...common, used, skills, parts: [...parts, { name: "Conversation", tokens: conversation }], due, assumed: this.#connections.lengthOf(space.id, prefix.body.model)?.size === undefined, model: prefix.body.model };
   }
   /**
    * The user messages that are being answered, until the answer is complete: more than one when some were sent meanwhile.

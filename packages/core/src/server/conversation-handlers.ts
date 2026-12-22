@@ -110,7 +110,7 @@ export const conversationHandlers: Handlers = {
     // As for a new conversation in that mode.
     sensitive: ({ id }, { space }) => { const { kind, mode } = space.conversation(id); return kind === "agent" && mode === "auto-run"; },
     run: async ({ id }, { space }, s) => {
-      const fork = await forkConversation(space, id);
+      const fork = await forkConversation(space, id, (bytes) => s.disk.ensureRoom(space.id, bytes));
       s.engine.announce(space, fork.id);
       return s.engine.withActivity(fork);
     },

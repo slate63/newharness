@@ -23,6 +23,8 @@ export const largestAttachment = 100 * 1024 * 1024;
 
 /** What the server knows beyond what the interface is told. */
 type Stored = Attachment & { file: string; textFile?: string; /** Of one that is sent in full. */ tokens?: number; summary?: string; pages?: string[] };
+/** The names it has in the attachments folder. */
+export const filesOf = (attachment: Attachment): string[] => { const { file, textFile, pages = [] } = attachment as Stored; return [file, ...(textFile ? [textFile] : []), ...pages]; };
 
 /** Pulls the page pictures out of a scanned PDF, inside the sandbox. */
 const pagePictures = (file: string, folder: string) => `python3 - <<'PY'
@@ -139,7 +141,7 @@ export class Attachments {
     const store = space.storeFor(conversationId);
     const stored = store.attachment(conversationId, id) as Stored;
     if (this.#engine().queuedFiles(conversationId).includes(id) || store.events(conversationId).some((event) => event.kind === "user" && event.body.attachments.some((entry) => entry.id === id))) throw new UserError("conflict", "That file is part of a message. Delete the conversation to remove it.");
-    for (const file of [stored.file, stored.textFile, ...(stored.pages ?? [])]) if (file) rmSync(join(this.#folder(space, conversationId), file), { force: true });
+    for (const file of filesOf(stored)) rmSync(join(this.#folder(space, conversationId), file), { force: true });
     store.deleteAttachment(id);
   }
 

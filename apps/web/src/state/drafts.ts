@@ -4,7 +4,7 @@ import { strings } from "../strings.ts";
 import { attempt, call, explain } from "./calls.ts";
 import { putConversation } from "./conversations.ts";
 import { go } from "./route.ts";
-import { onLeft } from "./session.ts";
+import { onLeft, session } from "./session.ts";
 import { createStore } from "./store.ts";
 import { showToast } from "./toasts.ts";
 
@@ -82,7 +82,11 @@ export const takeBack = (id: string, message: QueuedMessage): Promise<void | und
   await call("conversations.unsend", { id, eventId: message.id });
   putBack(id, sentDrafts.get()[message.id] ?? { text: message.text, files: [] });
 });
-const putBack = (id: string, draft: Draft): void => changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files] }));
+/** Before what was written meanwhile. Not once the person has signed out: the next one at this page must not find it. */
+const putBack = (id: string, draft: Draft): void => {
+  if (session.get().phase === "signed-out") return;
+  changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files] }));
+};
 
 /** Clears the draft at once and puts it back if the message could not be sent. */
 export async function sendDraft(id: string): Promise<void> {
@@ -102,17 +106,17 @@ export const startChat = (options: Params<"conversations.create">, from: string 
 /** Sends the draft to a copy of the conversation and goes there. The original stays as it is, also when it is at work. */
 export const sendToFork = (id: string): Promise<void> => sendIn(id, () => call("conversations.fork", { id }));
 
-/** Sends a draft to a conversation that does not exist yet. */
+/** Sends a draft to a conversation that does not exist yet. It leaves its box at once, so it cannot be sent twice, and comes back if there will be none. */
 async function sendIn(from: string, make: () => Promise<Conversation>): Promise<void> {
   const draft = draftOf(drafts.get(), from);
+  changeDraft(from, () => emptyDraft);
   await attempt(async () => {
-    const conversation = await make();
+    const conversation = await make().catch((error: unknown) => { putBack(from, draft); throw error; });
     putConversation(conversation);
     const { id } = conversation;
     // They are uploaded once more, because a file belongs to one conversation.
     changeDraft(id, () => ({ text: "", files: draft.files.map((entry) => ({ ...entry, uploaded: null, progress: 0 })) }));
     for (const { uploaded } of draft.files) forget(from, uploaded);
-    changeDraft(from, () => emptyDraft);
     go({ screen: "conversation", id });
     const results = await Promise.all(draftOf(drafts.get(), id).files.map((entry) => upload(id, entry)));
     changeDraft(id, (current) => ({ ...current, text: draft.text }));

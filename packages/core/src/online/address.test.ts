@@ -38,6 +38,9 @@ describe("the addresses in what a person wrote", () => {
     expect(typedAddresses("https://wiki.example/Bell_(ship) (see wiki.example/Rope_(ship))")).toEqual(["https://wiki.example/Bell_(ship)", "https://wiki.example/Rope_(ship)"]);
     expect(typedAddresses("HTTPS://Example.org/A\nwww.münchen.example/ü\t请看https://g.example/a。谢谢")).toEqual(["HTTPS://Example.org/A", "https://www.münchen.example/ü", "https://g.example/a"]);
   });
+  it("tells the text of a link from where it leads", () => {
+    expect(typedAddresses("[https://example.org/a](https://example.org/b), [c.example/d](https://c.example/e)")).toEqual(["https://example.org/a", "https://example.org/b", "https://c.example/d", "https://c.example/e"]);
+  });
   it("names each once, in the order of the text", () => {
     expect(typedAddresses("b.example a.example b.example https://b.example")).toEqual(["https://b.example", "https://a.example"]);
   });
@@ -49,7 +52,7 @@ describe("the addresses in what a person wrote", () => {
   });
   it("is quick with a long message made to be slow", () => {
     const start = performance.now();
-    for (const piece of ["a", "a.", "a-", "(", ")", "https://", "https://a.example/)", ".,", "a@", "ü."]) typedAddresses(piece.repeat(200_000));
+    for (const piece of ["a", "a.", "a-", "(", ")", "https://", "https://a.example/)", "](", "https://a.example/](", ".,", "a@", "ü."]) typedAddresses(piece.repeat(200_000));
     expect(performance.now() - start).toBeLessThan(3000);
   });
 });

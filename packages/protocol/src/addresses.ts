@@ -15,9 +15,11 @@ export function comparable(address: string): string {
 const longest = 2000;
 /** White space, quotes, angle brackets and the punctuation of Chinese and Japanese end an address. */
 const outside = String.raw`\s<>"\x60“”„«»。，、；：！？（）「」『』《》【】`;
+/** What an address goes on with. In a link of Markdown whose text is an address too, the first ends where the second begins. */
+const more = String.raw`(?:(?!\]\()[^${outside}])`;
 const label = String.raw`[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?`;
 /** With its beginning, or a name such as `example.org/page` that does not stand inside a longer word, a path or a mail address. No look behind, which older browsers do not know. */
-const written = new RegExp(String.raw`https?://[^${outside}]+|(?:^|[^\p{L}\p{N}_@.:/\\-])((?:${label}\.)+\p{L}{2,}(?![\p{L}\p{N}_@\\-]|\.[\p{L}\p{N}])(?::\d+)?(?:[/?#][^${outside}]*)?)`, "giu");
+const written = new RegExp(String.raw`https?://${more}+|(?:^|[^\p{L}\p{N}_@.:/\\-])((?:${label}\.)+\p{L}{2,}(?![\p{L}\p{N}_@\\-]|\.[\p{L}\p{N}])(?::\d+)?(?:[/?#]${more}*)?)`, "giu");
 /** A name alone that ends like this is a file somebody talks about, although a few of these are endings of sites too. */
 const file = /^[^/?#:]+\.(?:md|txt|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|toml|xml|html?|css|[cm]?[jt]sx?|py|rb|rs|go|sh|pl|sql|log|zip|gz|tar|png|jpe?g|gif|svg|mov|mp[34])(?::\d+)?$/i;
 
@@ -28,9 +30,9 @@ function withoutPunctuation(address: string): string {
   const extra = new Map(Object.entries(pairs).map(([close, open]) => [close, count(close) - count(open)]));
   let end = address.length;
   for (; end > 0; end--) {
-    const last = address.charAt(end - 1), more = extra.get(last);
-    if (more === undefined ? !/[.,;:!?'’*~|…]/.test(last) : more <= 0) break;
-    if (more !== undefined) extra.set(last, more - 1);
+    const last = address.charAt(end - 1), unopened = extra.get(last);
+    if (unopened === undefined ? !/[.,;:!?'’*~|…]/.test(last) : unopened <= 0) break;
+    if (unopened !== undefined) extra.set(last, unopened - 1);
   }
   return address.slice(0, end);
 }

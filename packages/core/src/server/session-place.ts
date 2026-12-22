@@ -51,6 +51,8 @@ export async function atMessage(s: Services, space: UserSpace, conversation: Sto
   // A helper works where its conversation does, which keeps the account for both.
   if (conversation.parentId) return;
   const now = standNow(s, space, conversation);
+  // Whoever is first to work here after the upgrade does it for all, before anything can be moved.
+  if (now && !standsOf(space, conversation.id).size) rememberPlaces(s, space, conversation.workspaceId as string);
   const before = lastStand(space, conversation.id, event.id);
   if (now && before && !sameWork(before, now)) append(news(now));
   await mark(s, space, conversation.id, event.id, event.at, now);
@@ -62,6 +64,7 @@ export async function atMessage(s: Services, space: UserSpace, conversation: Sto
 export async function atTurn(s: Services, space: UserSpace, conversation: StoredConversation, own: boolean, append: Append): Promise<void> {
   if (conversation.parentId) return;
   const now = standNow(s, space, conversation);
+  if (now && !standsOf(space, conversation.id).size) rememberPlaces(s, space, conversation.workspaceId as string);
   const before = lastStand(space, conversation.id);
   if (!now || (before?.place === now.place && before.move === now.move)) return;
   if (own || before === undefined) s.bus.toUser(space.id, { type: "workspaces.changed" });
@@ -105,7 +108,7 @@ export function inUse(s: Services, space: UserSpace, workspaceId: string): strin
   if (using.some(({ id }) => s.workspaces.opened(id)?.background().some((command) => command.running))) return "A command is still running in the background in this workspace. Stop it first.";
   return undefined;
 }
-/** Before a workspace is moved: what conversations from before places were written down did was done here. */
+/** What conversations from before places were written down did in a workspace is taken to have been done where it stands now. Those that have any are left alone. */
 export function rememberPlaces(s: Services, space: UserSpace, workspaceId: string): void {
   const now = s.workspaceManager.stand(space, workspaceId);
   if (!now) return;

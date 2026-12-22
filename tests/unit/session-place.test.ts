@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { inUse, rememberPlaces } from "../../packages/core/src/server/session-place.ts";
+import { inUse, misplaced, rememberPlaces } from "../../packages/core/src/server/session-place.ts";
 import type { TestClient } from "../fixtures/client.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
@@ -155,6 +155,20 @@ describe("the branch a workspace is on", () => {
     await expect(rewind(await user("one"))).rejects.toMatchObject({ code: "conflict" });
     await ada.say(id, "two");
     expect(await notices()).toHaveLength(1);
+  });
+
+  it("protects conversations from before the upgrade as soon as anybody works there again", async () => {
+    const { id, workspaceId, moveTo, user, rewind } = await started();
+    await ada.say(id, "one");
+    const { id: other } = await ada.call("conversations.create", { kind: "agent", workspaceId });
+    await ada.say(other, "one");
+    for (const each of [id, other]) space().storeFor(each).db.run("DELETE FROM stands WHERE conversation_id = ?", each);
+    // Only one of them goes on, and then an agent moves git itself, which nobody announces.
+    await ada.say(id, "two");
+    moveTo("ref: refs/heads/fix\n");
+    await expect(rewind(await user("one"))).rejects.toMatchObject({ code: "conflict" });
+    const old = (await ada.call("conversations.open", { id: other })).events.find((event) => event.kind === "user");
+    expect(misplaced(server.core.services, space(), other, old?.id as string)).toContain("Switch back to it first");
   });
 
   it("is waited for by work that starts during a switch, and a stop does not wait", async () => {

@@ -18,4 +18,6 @@ Turned down: codes typed in on another device, which the large services do not o
 
 **A client ID with a secret.** The secret is a value like any other: asked for when missing, stored encrypted and never sent back. For a shared MCP server it belongs to the administrator's app at the service, so it is stored once, only an administrator can set it, and members are not asked for it. A client ID can hold `{origin}`, which stands for the address the browser uses. The one used at the sign-in is kept for renewing it.
 
-Checked by `tests/unit/paste-sign-in.test.ts` and `tests/unit/connectors.test.ts`. Code: `packages/core/src/connectors/sign-in.ts`, `packages/core/src/connectors/manager.ts` and `packages/core/src/address/reach.ts`.
+**Another address is another service.** When the scheme, host or port of an MCP server changes, also through a value in its address, everything given for the old one is deleted for everyone who has it: sign-ins, the registered app and all values. Changing it back does not bring them back. Another name keeps the sign-in, and so does another path, unless the service gave the sign-in for that path only.
+
+Checked by `tests/unit/paste-sign-in.test.ts`, `tests/unit/changed-address.test.ts` and `tests/unit/connectors.test.ts`. Code: `packages/core/src/connectors/sign-in.ts`, `packages/core/src/connectors/manager.ts` and `packages/core/src/address/reach.ts`.

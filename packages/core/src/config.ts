@@ -19,6 +19,8 @@ export type CoreConfig = {
   memoryBytes: number;
   origin: string;
   panelOrigin: string;
+  /** No address was set: people use whatever address of a home network leads here, without encryption. */
+  homeNetwork: boolean;
   countAddresses: boolean;
   /** Creates the first shared connection on a new server. */
   firstModel: { kind: string; address: string } | null;

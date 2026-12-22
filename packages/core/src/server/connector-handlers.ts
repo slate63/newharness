@@ -5,6 +5,7 @@ import { UserError } from "../errors.ts";
 import { newId } from "../storage/ids.ts";
 import { readBody, type Route } from "./http.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
+import { sameOrigin } from "../web/origin.ts";
 
 function mayChange(s: Services, { user }: Caller, id: string): void {
   if (s.connectors.describe(user.id, id).scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can change a shared connector.");
@@ -35,7 +36,7 @@ export const connectorHandlers: Handlers = {
   "connectors.restart": { run: ({ id }, { user }, s) => s.connectors.restart(user.id, id) },
   "connectors.setTool": { sensitive: ({ setting }) => setting === "allow", run: ({ id, tool, setting }, { user }, s) => s.connectors.setTool(user.id, id, tool, setting) },
   "connectors.setAlwaysLoad": { run: ({ id, alwaysLoad }, { user }, s) => s.connectors.setAlwaysLoad(user.id, id, alwaysLoad) },
-  "connectors.signIn": { run: ({ id }, { user }, s) => s.connectors.signIn(user.id, id) },
+  "connectors.signIn": { run: ({ id }, { user, origin }, s) => s.connectors.signIn(user.id, id, origin) },
   "connectors.signOut": { run: ({ id }, { user }, s) => s.connectors.signOut(user.id, id) },
   "connectors.resources": { run: ({ id }, { user }, s) => s.connectors.resources(user.id, id) },
   "connectors.attachResource": {
@@ -48,7 +49,7 @@ const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;",
 
 export const connectorRoutes = (s: Services): Route => async (request, response, url, signedIn) => {
   if (url.pathname === "/api/connector-bundle" && request.method === "POST") {
-    const caller = request.headers["x-nh-request"] === "1" && request.headers.origin === s.config.origin ? signedIn() : undefined;
+    const caller = request.headers["x-nh-request"] === "1" && sameOrigin(s.config, request) ? signedIn() : undefined;
     const answer = (status: number, body: unknown) => { response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body)); return true; };
     if (!caller) return answer(401, { problem: "Sign in first." });
     const id = newId();

@@ -5,6 +5,7 @@ import type { UserSpace } from "../users/space.ts";
 import { Checkpoints } from "../workspace/checkpoints.ts";
 import type { Route } from "./http.ts";
 import type { Handlers, Services } from "./services.ts";
+import { sameOrigin } from "../web/origin.ts";
 
 /** The snapshot store of one conversation. */
 export function checkpointsOf(s: Services, space: UserSpace, conversationId: string): Checkpoints | undefined {
@@ -131,7 +132,7 @@ export const workspaceHandlers: Handlers = {
 export const workspaceUpload = (s: Services): Route => async (request, response, url, signedIn) => {
   if (url.pathname !== "/api/workspace" || request.method !== "POST") return false;
   const answer = (status: number, body: unknown) => { response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body)); return true; };
-  const caller = request.headers["x-nh-request"] === "1" && request.headers.origin === s.config.origin ? signedIn() : undefined;
+  const caller = request.headers["x-nh-request"] === "1" && sameOrigin(s.config, request) ? signedIn() : undefined;
   if (!caller) return answer(401, { problem: "Sign in first." });
   return answer(200, await s.workspaceManager.upload(caller.space, url.searchParams.get("name") ?? "upload.zip", request));
 };

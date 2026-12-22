@@ -300,7 +300,10 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   upkeep();
   const daily = setInterval(upkeep, 86_400_000);
 
-  accounts.onSetupCode = (code) => config.log(`Setup code: ${code}   Open ${config.origin} and enter it within 10 minutes to create the administrator account.`);
+  const { port } = new URL(config.origin);
+  const where = config.homeNetwork ? `http://<address of this machine>:${port || 80}, or the port you gave it in Docker,` : config.origin;
+  if (config.homeNetwork) config.log("The server is open to your home network, without encryption. Do not open its port to the internet. To add a certificate, see \"Reaching the server\" in docs/administration.md.");
+  accounts.onSetupCode = (code) => config.log(`Setup code: ${code}   Open ${where} and enter the code within 10 minutes to create the administrator account.`);
   accounts.offerSetupCode(true);
 
   return {

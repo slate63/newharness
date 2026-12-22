@@ -49,6 +49,10 @@ answers
 logged "Database: ready"
 logged "Setup code"
 logged "cannot keep the part that holds your data off the network"
+# From another machine: at this one's own address, without https, but not under a public name
+address=$(hostname -I | cut -d" " -f1)
+curl -fs "http://$address:8080/api/session" >/dev/null
+test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://$address:8080/")" = 421
 is_confined 1026
 gone
 

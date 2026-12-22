@@ -55,6 +55,7 @@ export function openInBrowser(address: string): void {
 export async function prepareNotifications(): Promise<string | null> {
   const ability = hostAbility("notify");
   if (!ability.available) return ability.reason;
+  if (!window.isSecureContext) return strings.host.needsHttps;
   if (!("Notification" in window)) return strings.host.missing;
   return (await Notification.requestPermission()) === "granted" ? null : strings.host.denied;
 }

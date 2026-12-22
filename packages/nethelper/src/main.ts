@@ -5,7 +5,7 @@ import { createEgressServer } from "./egress.ts";
 import { createIngressServer } from "./ingress.ts";
 
 type HelperConfig = {
-  runDir: string; port: number; bind: string; hosts: string[]; trustedProxies: string[]; certFile?: string; keyFile?: string;
+  runDir: string; port: number; bind: string; hosts: string[]; homeNetwork: boolean; trustedProxies: string[]; certFile?: string; keyFile?: string;
   /** The external database, where there is one. */
   database?: { host: string; port: number };
 };
@@ -20,7 +20,7 @@ for (const [name, server] of [["control.sock", control.server], ["egress.sock", 
   server.listen(path(name), () => chmodSync(path(name), 0o600));
 }
 const ingress = createIngressServer({
-  coreSocket: path("core.sock"), hosts: config.hosts, trustedProxies: config.trustedProxies,
+  coreSocket: path("core.sock"), hosts: config.hosts, homeNetwork: config.homeNetwork, trustedProxies: config.trustedProxies,
   ...(config.certFile && config.keyFile
     ? { tls: { cert: readFileSync(config.certFile, "utf8"), key: readFileSync(config.keyFile, "utf8") } }
     : {}),

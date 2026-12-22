@@ -7,11 +7,11 @@ export const panelHandlers = (frames: PanelFrames): Handlers => ({
   "panel.list": { run: ({ conversationId }, { space }, s) => s.panel.list(space, conversationId) },
   "panel.content": { run: ({ conversationId, id, version }, { space }, s) => s.panel.content(space, conversationId, id, version) },
   "panel.frame": {
-    run: ({ conversationId, id, version, theme }, { space, browser }, s) => {
+    run: ({ conversationId, id, version, theme }, { space, browser, panelOrigin }, s) => {
       const item = s.panel.get(space, conversationId, id);
       const token = frames.issue({ type: item.type, title: item.title, language: item.language, theme, content: s.panel.content(space, conversationId, id, version).content });
       const scripts = item.type !== "html" || pageScriptsAllowed(browser);
-      return { url: `${s.config.panelOrigin}/panel/${token}`, scripts, reason: scripts ? "" : scriptsOffReason };
+      return { url: `${panelOrigin}/panel/${token}`, scripts, reason: scripts ? "" : scriptsOffReason };
     },
   },
   "panel.restore": {

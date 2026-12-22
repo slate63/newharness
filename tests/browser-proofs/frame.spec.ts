@@ -70,7 +70,10 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => { server.close(); elsewhere.close(); stun.close(); });
 
-test("a model-written page cannot act as the user or reach another host", async ({ page, browserName }) => {
+// A home network's address without a certificate is not a secure context, where browsers leave out some features. The rules must hold there too.
+for (const host of ["localhost", "nas.local"]) test(`a model-written page cannot act as the user or reach another host, at ${host}`, async ({ page, browserName }) => {
+  test.skip(host !== "localhost" && browserName !== "chromium", "only Chromium can be told where a made-up name leads");
+  origin = `http://${host}:${(server.address() as { port: number }).port}`;
   reached.length = 0;
   received.length = 0;
   await page.goto(origin);
@@ -86,6 +89,7 @@ test("a model-written page cannot act as the user or reach another host", async 
 });
 
 test("a secure session cookie works on localhost without a certificate", async ({ page }) => {
+  origin = `http://localhost:${(server.address() as { port: number }).port}`;
   await page.goto(origin);
   received.length = 0;
   await page.evaluate(() => fetch("/api/me").then((r) => r.text()));

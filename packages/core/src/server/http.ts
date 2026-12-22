@@ -9,6 +9,7 @@ import type { Caller as SignInCaller, SignInOutcome } from "../accounts/accounts
 import { databaseProblem, UserError } from "../errors.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { readServerSettings } from "../storage/settings.ts";
+import { keepsSecureCookies, originsOf, sameOrigin } from "../web/origin.ts";
 import { interfaceHeaders } from "../web/policies.ts";
 import type { Caller, Handler, Handlers, Services } from "./services.ts";
 
@@ -45,13 +46,12 @@ export function createCoreServer(services: Services, handlers: Handlers, routes:
 
   const token = (request: IncomingMessage) => /(?:^|;\s*)nh_session=([\w-]+)/.exec(request.headers.cookie ?? "")?.[1];
   const who = (request: IncomingMessage): SignInCaller => ({ address: String(request.headers["x-nh-client"] ?? ""), browser: String(request.headers["user-agent"] ?? "") });
-  const sameOrigin = (request: IncomingMessage) => request.headers.origin === config.origin;
-  const cookie = (value: string, maxAge: number) => `${cookieName}=${value}; Path=/api; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+  const cookie = (request: IncomingMessage, value: string, maxAge: number) => `${cookieName}=${value}; Path=/api; HttpOnly; ${keepsSecureCookies(originsOf(config, request).origin) ? "Secure; " : ""}SameSite=Strict; Max-Age=${maxAge}`;
   const json = (response: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) =>
     response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers }).end(JSON.stringify(body));
   const callerFor = (request: IncomingMessage, open = new Set<string>()): Caller | undefined => {
     const session = accounts.session(token(request));
-    return session && { user: session.user, sessionId: session.id, space: spaces.get(session.user.id), open, browser: String(request.headers["user-agent"] ?? "") };
+    return session && { user: session.user, sessionId: session.id, space: spaces.get(session.user.id), open, browser: String(request.headers["user-agent"] ?? ""), ...originsOf(config, request) };
   };
   /** This server requires a second factor and this person has not added one. Nothing of theirs is served until they do. */
   const mustAddFactor = (userId: string): boolean => readServerSettings(services.db).requireSecondFactor && !accounts.hasSecondFactor(userId);
@@ -59,11 +59,11 @@ export function createCoreServer(services: Services, handlers: Handlers, routes:
 
   async function signIn(request: IncomingMessage, response: ServerResponse, action: string): Promise<void> {
     // A custom header and the browser's own origin: another site can send neither.
-    if (!sameOrigin(request) || request.headers["x-nh-request"] !== "1") return void json(response, 403, { ...signInState(request), problem: "That request did not come from this server's own page." });
+    if (!sameOrigin(config, request) || request.headers["x-nh-request"] !== "1") return void json(response, 403, { ...signInState(request), problem: "That request did not come from this server's own page." });
     if (action === "signout") {
       const caller = callerFor(request);
       if (caller) accounts.endSession(caller.user.id, caller.sessionId);
-      return void json(response, 200, { state: "signed-out", protocolVersion: PROTOCOL_VERSION }, { "set-cookie": cookie("", 0) });
+      return void json(response, 200, { state: "signed-out", protocolVersion: PROTOCOL_VERSION }, { "set-cookie": cookie(request, "", 0) });
     }
     const schema = signInRequests[action as keyof typeof signInRequests];
     let body: unknown;
@@ -76,18 +76,18 @@ export function createCoreServer(services: Services, handlers: Handlers, routes:
     else if (action === "invitation") outcome = await accounts.acceptInvitation(input.data as never, caller);
     else if (action === "reset") outcome = await accounts.resetPassword(input.data as never, caller);
     else outcome = await accounts.signIn(input.data as never, caller);
-    if (outcome.ok) return void json(response, 200, { state: "signed-in", protocolVersion: PROTOCOL_VERSION }, { "set-cookie": cookie(outcome.token, 30 * 24 * 3600) });
+    if (outcome.ok) return void json(response, 200, { state: "signed-in", protocolVersion: PROTOCOL_VERSION }, { "set-cookie": cookie(request, outcome.token, 30 * 24 * 3600) });
     const { ok: _ok, ...problem } = outcome;
     json(response, outcome.retryAfterSeconds ? 429 : 401, { ...signInState(request), ...problem });
   }
 
-  function serveInterface(response: ServerResponse, path: string): void {
+  function serveInterface(request: IncomingMessage, response: ServerResponse, path: string): void {
     const wanted = normalize(join(config.webDir, decodeURIComponent(path)));
     const file = wanted.startsWith(config.webDir + sep) && existsSync(wanted) && statSync(wanted).isFile() ? wanted : join(config.webDir, "index.html");
     if (file.endsWith("index.html") && extname(path) && extname(path) !== ".html") return void response.writeHead(404).end();
     if (!existsSync(file)) return void response.writeHead(503, { "content-type": "text/plain" }).end("The interface has not been built. Run pnpm build.\n");
     response.writeHead(200, {
-      ...interfaceHeaders({ origin: config.origin, panelOrigin: config.panelOrigin }), "content-type": types[extname(file)] ?? "application/octet-stream",
+      ...interfaceHeaders(originsOf(config, request)), "content-type": types[extname(file)] ?? "application/octet-stream",
       "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
     });
     createReadStream(file).pipe(response);
@@ -126,7 +126,7 @@ export function createCoreServer(services: Services, handlers: Handlers, routes:
       return pipeline(body instanceof Readable ? body : Readable.from([body]), response);
     }
     if (path.startsWith("/api/") || (request.method !== "GET" && request.method !== "HEAD")) return void json(response, 404, { problem: "Not found." });
-    serveInterface(response, path === "/" ? "/index.html" : path);
+    serveInterface(request, response, path === "/" ? "/index.html" : path);
   }
 
   const server = createServer((request, response) => {
@@ -142,7 +142,7 @@ export function createCoreServer(services: Services, handlers: Handlers, routes:
   server.on("upgrade", (request, socket, head) => {
     const open = new Set<string>();
     let caller: Caller | undefined;
-    try { caller = request.url === "/api/protocol" && sameOrigin(request) ? callerFor(request, open) : undefined; } catch (error) {
+    try { caller = request.url === "/api/protocol" && sameOrigin(config, request) ? callerFor(request, open) : undefined; } catch (error) {
       // The browser tries again by itself.
       config.log(`Connection: ${String(error)}`);
       socket.end("HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\n\r\n");

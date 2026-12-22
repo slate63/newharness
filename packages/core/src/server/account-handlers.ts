@@ -11,11 +11,11 @@ const host = /^(\*\.)?[a-z0-9.-]+(:\d{1,5})?$|^\[?[0-9a-f:]+\]?(:\d{1,5})?$/i;
 
 export const accountHandlers: Handlers = {
   "server.info": {
-    run: (_p, { user }, s) => {
+    run: (_p, { user, panelOrigin }, s) => {
       const sandbox = s.sandbox();
       return {
         version: s.config.version, protocolVersion: PROTOCOL_VERSION, user, hostFunctions, sandbox: { available: sandbox.available, reason: sandbox.available ? "" : sandbox.reason },
-        offline: readServerSettings(s.db).offline, panelOrigin: s.config.panelOrigin, modelReady: s.connections.defaultModel(user.id) !== undefined, features: [...s.features], mustAddSecondFactor: readServerSettings(s.db).requireSecondFactor && !user.secondFactor,
+        offline: readServerSettings(s.db).offline, panelOrigin, modelReady: s.connections.defaultModel(user.id) !== undefined, features: [...s.features], mustAddSecondFactor: readServerSettings(s.db).requireSecondFactor && !user.secondFactor,
       };
     },
   },

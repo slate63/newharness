@@ -23,6 +23,7 @@ import type { Projects } from "../projects/projects.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import type { NetworkPolicy } from "./network.ts";
+import type { Origins } from "../web/origin.ts";
 import type { Tickets } from "./tickets.ts";
 
 /** Everything a request handler may use. */
@@ -41,7 +42,7 @@ export type Services = {
 };
 
 /** Who is asking. Built only from a live session, never from the request itself. */
-export type Caller = { user: User; sessionId: string; space: UserSpace; open: Set<string>; browser: string };
+export type Caller = { user: User; sessionId: string; space: UserSpace; open: Set<string>; browser: string } & Origins;
 
 export type Handler<M extends MethodName> = {
   administrator?: boolean;

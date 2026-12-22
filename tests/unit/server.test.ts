@@ -174,3 +174,33 @@ it("will not start on a public address without a certificate or trusted proxy", 
   expect(readConfig({ NH_PUBLIC_URL: "https://home.example", NH_CERT_FILE: file, NH_KEY_FILE: file }).ok).toBe(true);
   expect(readConfig({}).ok).toBe(true);
 });
+
+describe("on a home network", () => {
+  const at = (client: TestClient, host: string, origin = `http://${host}`) => (action: "setup" | "signin", body: object) => client.http("POST", `/api/${action}`, JSON.stringify(body), { host, origin });
+  it("is set up from the address people use, whatever port they published", async () => {
+    const server = await startTestServer();
+    try {
+      const body = { code: server.setupCode(), username: "ada", password: "correct horse battery" };
+      const client = new TestClient(server.port);
+      expect((await at(client, "192.168.1.5:9000", "http://evil.example")("setup", body)).status).toBe(403);
+      // Another program on the same machine is another origin.
+      expect((await at(client, "192.168.1.5:9000", "http://192.168.1.5:5000")("setup", body)).status).toBe(403);
+      const made = await at(client, "192.168.1.5:9000")("setup", body);
+      expect(made.status).toBe(200);
+      const cookie = String(made.headers["set-cookie"]);
+      expect(cookie).toContain("HttpOnly; SameSite=Strict");
+      expect(cookie).not.toContain("Secure");
+      expect(String((await at(client, `localhost:${server.port}`)("signin", body)).headers["set-cookie"])).toContain("Secure");
+      const page = await client.http("GET", "/", undefined, { host: "192.168.1.5:9000" });
+      expect(String(page.headers["content-security-policy"])).toContain("connect-src 'self' ws://192.168.1.5:9000; frame-src http://192.168.1.5:9000/panel/");
+      expect(server.log.join("\n")).toContain("without encryption");
+    } finally { await server.stop(); }
+  });
+  it("is off once an address, certificate or proxy is set", () => {
+    const home = (env: Record<string, string>) => { const read = readConfig(env); return read.ok && [read.config.core.homeNetwork, read.config.helper.homeNetwork]; };
+    expect(home({})).toEqual([true, true]);
+    expect(home({ NH_PUBLIC_URL: "http://localhost:8080" })).toEqual([false, false]);
+    expect(home({ NH_PUBLIC_URL: "https://home.example", NH_TRUSTED_PROXY: "172.16.0.0/12" })).toEqual([false, false]);
+    expect(home({ NH_TRUSTED_PROXY: "172.16.0.0/12" })).toEqual([false, false]);
+  });
+});

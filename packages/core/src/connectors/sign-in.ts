@@ -39,7 +39,13 @@ export class ConnectorSignIn implements OAuthClientProvider {
   get clientMetadata(): OAuthClientMetadata {
     return clientMetadata(this.#origin) as OAuthClientMetadata;
   }
-  clientInformation(): OAuthClientInformationMixed | undefined { return this.#clientId ? { client_id: this.#clientId } : this.#read().client; }
+  clientInformation(): OAuthClientInformationMixed | undefined {
+    if (this.#clientId) return { client_id: this.#clientId };
+    const { client } = this.#read();
+    // It was registered from another address of this server, so the service would refuse to send the browser back to this one.
+    const returns = client && "redirect_uris" in client ? client.redirect_uris : undefined;
+    return this.#interactive && returns && !returns.map(String).includes(this.redirectUrl) ? undefined : client;
+  }
   saveClientInformation(client: OAuthClientInformationMixed): void { this.#write({ client }); }
   tokens(): OAuthTokens | undefined { return this.#read().tokens; }
   saveTokens(tokens: OAuthTokens): void { this.#write({ tokens }); }

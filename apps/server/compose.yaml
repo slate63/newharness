@@ -80,8 +80,8 @@ services:
       NH_ROLE: network
     security_opt: ["no-new-privileges:true"]
     ports:
-      # Only this machine. To open it to a network, set NH_PUBLIC_URL and a certificate first, then NH_PUBLISH=0.0.0.0
-      - "${NH_PUBLISH:-127.0.0.1}:${NH_PORT:-8080}:${NH_PORT:-8080}"
+      # Open to your home network. NH_PUBLISH=127.0.0.1 opens it to this machine only. Never forward the port from the internet without a certificate.
+      - "${NH_PUBLISH:-0.0.0.0}:${NH_PORT:-8080}:${NH_PORT:-8080}"
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - run:/run/newharness

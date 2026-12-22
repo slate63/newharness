@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  checkPublicAddress, clientAddress, type ConnectionRecord, createDialer, createEgressServer, createIngressServer, decide,
+  checkPublicAddress, isHomeHost, clientAddress, type ConnectionRecord, createDialer, createEgressServer, createIngressServer, decide,
   type EgressPolicy, isPrivateAddress,
 } from "./index.ts";
 
@@ -95,6 +95,7 @@ describe("ingress", () => {
     });
     expect(JSON.parse((await get(`localhost:${port}`)).body)["x-nh-client"]).toBe("127.0.0.1");
     expect((await get("evil.example")).status).toBe(421);
+    expect((await get("192.168.1.5")).status).toBe(421);
     const echoed = await new Promise<string>((resolve) => {
       const s = connect(port, "127.0.0.1", () => s.write("GET / HTTP/1.1\r\nhost: localhost\r\nupgrade: x\r\nconnection: Upgrade\r\n\r\n"));
       let seen = "";
@@ -106,6 +107,24 @@ describe("ingress", () => {
     const from = (peer: string, forwarded: string) => ({ socket: { remoteAddress: peer }, headers: { "x-forwarded-for": forwarded } }) as never;
     expect(clientAddress(from("10.0.0.2", "9.9.9.9"), [])).toBe("10.0.0.2");
     expect(clientAddress(from("10.0.0.2", "6.6.6.6, 9.9.9.9"), ["10.0.0.0/8"])).toBe("9.9.9.9");
+  });
+});
+
+describe("a home network without a set address", () => {
+  it("answers to private addresses and local names only", () => {
+    for (const host of ["192.168.1.5", "10.0.0.2", "172.20.1.1", "100.101.102.103", "127.0.0.1", "[fd00::5]", "[fe80::1]", "nas", "my-nas", "nas.local", "box.lan", "a.home.arpa"]) expect(isHomeHost(host), host).toBe(true);
+    for (const host of ["", "evil.example", "8.8.8.8", "[2606:4700::1111]", "192.168.1.5.evil.example", "local.evil.example", "nas.local.", "0x7f.1", "2130706433", "user@nas", "nas/x", "nas#x", "nas local", "[::ffff:8.8.8.8]", ".local", "NAS"]) expect(isHomeHost(host), host).toBe(false);
+  });
+  it("listens for them on whatever port the person published", async () => {
+    const core = createServer((q, r) => r.end(q.headers.host));
+    const coreSocket = join(dir, "h.sock");
+    await new Promise<void>((r) => core.listen(coreSocket, r));
+    const ingress = createIngressServer({ coreSocket, hosts: ["localhost"], homeNetwork: true, trustedProxies: [] });
+    await new Promise<void>((r) => ingress.listen(0, "127.0.0.1", r));
+    servers.push(core, ingress);
+    const status = (host: string) => new Promise((resolve) => { request({ port: (ingress.address() as { port: number }).port, host: "127.0.0.1", headers: { host } }, (r) => { r.resume(); resolve(r.statusCode); }).end(); });
+    for (const host of ["192.168.1.5:9000", "NAS:81", "nas.local", "[fd00::5]:8080", "localhost:9000"]) expect(await status(host), host).toBe(200);
+    for (const host of ["evil.example:9000", "8.8.8.8:8080", "192.168.1.5.evil.example"]) expect(await status(host), host).toBe(421);
   });
 });
 

@@ -2,11 +2,14 @@ import { createServer, request as httpRequest, type IncomingMessage, type Reques
 import { createServer as createTlsServer } from "node:https";
 import type { Duplex } from "node:stream";
 import { addressInRanges } from "./addresses.ts";
+import { isHomeHost } from "./public-address.ts";
 
 export type IngressOptions = {
   coreSocket: string;
   /** Host names (without port) the server answers to; anything else is refused, which stops DNS rebinding. */
   hosts: string[];
+  /** Also answer to every address and name of a home network. */
+  homeNetwork?: boolean;
   trustedProxies: string[];
   tls?: { cert: string; key: string };
 };
@@ -30,8 +33,8 @@ export function createIngressServer(options: IngressOptions): Server {
     return headers;
   };
   const hostAllowed = (request: IncomingMessage) => {
-    const host = String(request.headers.host ?? "").toLowerCase().replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
-    return allowed.has(host);
+    const host = String(request.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+    return allowed.has(host.replace(/^\[|\]$/g, "")) || (options.homeNetwork === true && isHomeHost(host));
   };
   const handler: RequestListener = (request, response) => {
     if (request.url !== "/health" && !hostAllowed(request)) {

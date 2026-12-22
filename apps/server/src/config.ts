@@ -9,7 +9,7 @@ const root = resolve(import.meta.dirname, "../../..");
 
 export type ServerConfig = {
   core: Omit<CoreConfig, "log">;
-  helper: { runDir: string; port: number; bind: string; hosts: string[]; trustedProxies: string[]; certFile?: string; keyFile?: string; database?: { host: string; port: number } };
+  helper: { runDir: string; port: number; bind: string; hosts: string[]; homeNetwork: boolean; trustedProxies: string[]; certFile?: string; keyFile?: string; database?: { host: string; port: number } };
   /** Set when the database runs inside this container. */
   postgres: PostgresPlace | null;
 };
@@ -64,7 +64,7 @@ function readDatabase(value: Environment, runDir: string, dataDir: string): Data
   };
 }
 
-/** Reads the environment once, and refuses a configuration that would serve sign-in without encryption. */
+/** Reads the environment once, and refuses a public address that would serve sign-in without encryption. */
 export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerConfig } | { ok: false; reason: string } {
   const value = (name: string) => env[name]?.trim() || undefined;
   const port = Number(value("NH_PORT") ?? 8080);
@@ -76,6 +76,8 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
   if (Boolean(certFile) !== Boolean(keyFile)) return { ok: false, reason: "Set both NH_CERT_FILE and NH_KEY_FILE, or neither." };
   const address = checkPublicAddress({ publicUrl, hasCertificate: Boolean(certFile), trustedProxies, ...(panelUrl ? { panelUrl } : {}) });
   if (!address.ok) return { ok: false, reason: address.reason };
+  // Nothing was said about the address, so the server is open to the home network it is on.
+  const homeNetwork = !value("NH_PUBLIC_URL") && !panelUrl && !certFile && trustedProxies.length === 0;
   const firstLimits: Record<string, number> = {};
   for (const [limit, name, most] of [["turns", "NH_JOB_TURNS", 500], ["minutes", "NH_JOB_MINUTES", 10_000], ["runningJobs", "NH_RUNNING_JOBS", 50]] as const) {
     const given = value(name);
@@ -95,14 +97,14 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
       core: {
         dataDir, database: storage.database, modelsDir: value("NH_MODELS_DIR") ?? "/models", workspacesDir: value("NH_WORKSPACES_DIR") ?? "/workspaces", runDir,
         webDir: join(root, "apps/web/dist"), catalogueFile: join(root, "catalogue/models.json"), skillsDir: join(root, "skills"),
-        llamaServer: existsSync(llama) ? llama : null, memoryBytes: memoryLimit(), origin: address.origin, panelOrigin: panelUrl ? new URL(panelUrl).origin : address.origin,
+        llamaServer: existsSync(llama) ? llama : null, memoryBytes: memoryLimit(), origin: address.origin, panelOrigin: panelUrl ? new URL(panelUrl).origin : address.origin, homeNetwork,
         countAddresses: trustedProxies.length > 0, firstModel: firstModel ? { kind: value("NH_MODEL_KIND") ?? "llamacpp", address: firstModel } : null,
         ...(value("NH_SEED") ? { seed: Number(value("NH_SEED")) } : {}),
         updateUrl: value("NH_UPDATE_URL") ?? null,
         firstLimits,
         version: (JSON.parse(readFileSync(join(root, "apps/server/package.json"), "utf8")) as { version: string }).version,
       },
-      helper: { runDir, port, bind: value("NH_BIND") ?? "0.0.0.0", hosts: address.hosts, trustedProxies, ...(certFile && keyFile ? { certFile, keyFile } : {}), ...(storage.address ? { database: storage.address } : {}) },
+      helper: { runDir, port, bind: value("NH_BIND") ?? "0.0.0.0", hosts: address.hosts, homeNetwork, trustedProxies, ...(certFile && keyFile ? { certFile, keyFile } : {}), ...(storage.address ? { database: storage.address } : {}) },
       postgres: storage.postgres,
     },
   };

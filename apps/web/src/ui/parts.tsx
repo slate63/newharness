@@ -22,9 +22,27 @@ export function Loading({ label = strings.loading }: { label?: string }) {
   return <p className="loading" role="status"><span className="spinner" aria-hidden="true" />{label}</p>;
 }
 
+/** Without https a browser has no clipboard for pages, only the older copy command, which copies what is selected. */
+async function writeText(text: string): Promise<void> {
+  if (window.isSecureContext) return navigator.clipboard.writeText(text);
+  const before = document.activeElement;
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.readOnly = true;
+  field.setAttribute("aria-hidden", "true");
+  field.style.cssText = "position:fixed;top:0;opacity:0";
+  // Only what is inside an open dialog can be selected.
+  (before?.closest("dialog") ?? document.body).append(field);
+  field.select();
+  const copied = document.execCommand("copy");
+  field.remove();
+  if (before instanceof HTMLElement) before.focus({ preventScroll: true });
+  if (!copied) throw new Error("not copied");
+}
+
 export async function copyText(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeText(text);
     return true;
   } catch {
     showToast("error", strings.errors.copy);
@@ -52,7 +70,8 @@ export function CopyLaterButton({ label, load }: { label: string; load: () => Pr
 /** Copies text that still has to arrive. The browser is told at once, because it allows copying only straight after a click. */
 async function copyLater(text: Promise<string>): Promise<boolean> {
   try {
-    await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((value) => new Blob([value], { type: "text/plain" })) })]);
+    if (!window.isSecureContext) await writeText(await text);
+    else await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((value) => new Blob([value], { type: "text/plain" })) })]);
     return true;
   } catch {
     showToast("error", strings.errors.copy);

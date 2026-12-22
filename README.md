@@ -36,12 +36,12 @@ On Ubuntu, Debian and other hosts with AppArmor, load one profile first or the a
 
 Then:
 
-1. Open <http://localhost:8080>.
+1. Open `http://<address of the machine>:8080`, for example <http://192.168.1.20:8080>. On the machine itself, <http://localhost:8080> works too.
 2. Enter the setup code. It works for 10 minutes. If it has expired, reload the page and look at the log again for a new one.
 3. Choose a username and a password of at least 10 characters. This is the administrator account.
 4. Add a model, as below.
 
-The server is published on this machine only. To use it from other devices, read [Reaching the server](docs/administration.md#reaching-the-server) first.
+The server is open to your home network, without encryption: someone on the same network who listens in could read passwords. Do not forward its port from the internet. [Reaching the server](docs/administration.md#reaching-the-server) shows how to add a certificate, or open it to one machine only.
 
 ## Start it with `docker run`
 
@@ -53,7 +53,7 @@ One container and one command. The image is `ghcr.io/slate63/newharness-server:e
 docker run -d \
   --name newharness \
   --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 \
+  -p 8080:8080 \
   -v newharness_data:/data \
   -v newharness_database:/database \
   -v newharness_models:/models \
@@ -68,7 +68,7 @@ docker run -d \
 docker run -d \
   --name newharness \
   --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 \
+  -p 8080:8080 \
   -v newharness_data:/data \
   -v newharness_models:/models \
   -v newharness_workspaces:/workspaces \
@@ -83,6 +83,8 @@ docker run -d \
 
 The connection is encrypted and the certificate checked. Add `-e NH_DATABASE_TLS=unverified` for a certificate the database made itself, or `-e NH_DATABASE_TLS=off` for a database without encryption.
 
+**To use another port,** change the first number only: `-p 9000:8080` opens the server at port 9000.
+
 **With folders of your own**, put their paths in place of the volume names, as below. The server runs as whoever owns the `data` folder. It needs to be able to read and write the folders, and no more than that: NAS systems that show `rwxrwxrwx` for everything are fine. `-e NH_USER=1026:100` picks another user.
 
 ### On a NAS
@@ -91,7 +93,7 @@ The connection is encrypted and the certificate checked. Add `-e NH_DATABASE_TLS
 docker run -d \
   --name newharness \
   --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 \
+  -p 8080:8080 \
   -v /volume1/docker/newharness/data:/data \
   -v /volume1/docker/newharness/database:/database \
   -v /volume1/docker/newharness/models:/models \

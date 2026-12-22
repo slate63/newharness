@@ -4,6 +4,7 @@ import { extname, join, normalize, sep } from "node:path";
 import type { PanelType } from "@newharness/protocol";
 import type { Route } from "../server/http.ts";
 import type { Services } from "../server/services.ts";
+import { originsOf } from "../web/origin.ts";
 import { pageScriptsAllowed, panelHeaders } from "../web/policies.ts";
 
 const life = 10 * 60_000;
@@ -33,7 +34,8 @@ const libraryTypes: Record<string, string> = { ".js": "text/javascript; charset=
 
 /** `/panel/<token>` and `/panel-lib/`: the only paths a frame may load. */
 export const panelRoutes = (s: Services, frames: PanelFrames): Route => async (request, response, url) => {
-  const { origin, panelOrigin, webDir } = s.config;
+  const { webDir } = s.config;
+  const { origin, panelOrigin } = originsOf(s.config, request);
   const panelHost = new URL(panelOrigin).host;
   const separate = panelOrigin !== origin;
   const ours = url.pathname.startsWith("/panel/") || url.pathname.startsWith("/panel-lib/");

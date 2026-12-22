@@ -393,9 +393,9 @@ export class Connectors {
       throw new Error("Too many redirects.");
     };
   }
-  #provider(userId: string, connector: Defined, interactive: boolean): ConnectorSignIn {
+  #provider(userId: string, connector: Defined, interactive: boolean, origin = this.#s.origin): ConnectorSignIn {
     const { transport } = connector.stored;
-    return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", origin: this.#s.origin, interactive });
+    return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", origin, interactive });
   }
   async #connectRemote(userId: string, connector: Defined, live: Live, provider = this.#provider(userId, connector, false)): Promise<Client> {
     const { transport } = connector.stored;
@@ -420,10 +420,11 @@ export class Connectors {
 
   // Signing in to a third party
 
-  async signIn(userId: string, id: string): Promise<{ url: string }> {
+  /** `origin` is where the browser is, and so where the service must send it back to. */
+  async signIn(userId: string, id: string, origin: string): Promise<{ url: string }> {
     const connector = this.#get(userId, id);
     if (connector.stored.transport.type !== "remote") throw new UserError("invalid", "This connector has nothing to sign in to.");
-    const provider = this.#provider(userId, connector, true);
+    const provider = this.#provider(userId, connector, true, origin);
     provider.invalidateCredentials("tokens");
     const live = this.#state(userId, id);
     try {

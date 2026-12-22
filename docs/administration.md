@@ -94,8 +94,8 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 |---|---|---|
 | `NH_IMAGE` | The Docker image to run | `newharness-server` |
 | `NH_PORT` | The port, inside and outside the container | `8080` |
-| `NH_PUBLISH` | The address on this machine where the port is opened | `127.0.0.1`, this machine only |
-| `NH_PUBLIC_URL` | The address people type in the browser, with the port if it is not the standard one | `http://localhost:<port>` |
+| `NH_PUBLISH` | The address on this machine where the port is opened | `0.0.0.0`, every network this machine is on |
+| `NH_PUBLIC_URL` | The address people type in the browser, with the port if it is not the standard one | none: any address of your home network |
 | `NH_CERT_DIR` | A folder on this machine with a certificate and key | `./certificates` |
 | `NH_CERT_FILE`, `NH_KEY_FILE` | Their paths as the container sees them, under `/certificates`. Set both or neither | none |
 | `NH_TRUSTED_PROXY` | Addresses or ranges of proxies in front of the server, separated by commas | none |
@@ -246,13 +246,19 @@ Leave out what is on a NAS that decides about owners itself.
 
 ## Reaching the server
 
-The server uses plain HTTP only when its public address is `http://localhost`. With any other address it needs a certificate or a named proxy, or it does not start and the log says why. It answers only to the host names in its public address and side-panel address; anything else gets "This server does not answer to that address."
+Without any settings the server is open to your home network over plain HTTP. It then answers to private addresses such as `192.168.1.20`, to `localhost`, to bare names such as `nas`, and to names that end in `.local`, `.lan`, `.home`, `.internal` or `.home.arpa`. Any other name gets "This server does not answer to that address.", which stops web pages elsewhere from reaching it through your browser.
 
-### From this machine
+With `NH_PUBLIC_URL` set it answers only to that address, which needs a certificate or a named proxy unless it is `http://localhost`.
 
-Nothing to do. Open <http://localhost:8080>. The port is not open to other machines.
+### From your home network
 
-### From a home, office or private network
+Nothing to do. Open `http://<address of the machine>:8080`. With `docker run`, `-p 9000:8080` opens it at port 9000 instead.
+
+The connection is not encrypted. Someone on the same network who listens in could read passwords and conversations, so use this only on a network you trust, and never forward the port from the internet. Browsers also show notifications only from an address with a certificate, and many services that connectors sign in to send people back only to such an address or to `localhost`.
+
+To open it to this machine only, use `-p 127.0.0.1:8080:8080`, or `NH_PUBLISH=127.0.0.1` with Compose.
+
+### With a certificate, for an office or private network
 
 You need a name for the server and a certificate that your browsers trust for that name. A private network such as Tailscale or WireGuard is the safest choice, and some of them can give you a certificate. Do not teach people to click through a browser warning: it looks the same when someone is listening in.
 
@@ -263,10 +269,9 @@ NH_PUBLIC_URL=https://assistant.example.com:8080
 NH_CERT_DIR=/etc/newharness
 NH_CERT_FILE=/certificates/fullchain.pem
 NH_KEY_FILE=/certificates/key.pem
-NH_PUBLISH=0.0.0.0
 ```
 
-`NH_PUBLISH=0.0.0.0` opens the port on every network this machine is on. To open it on one only, use this machine's address there.
+The port is opened on every network this machine is on. To open it on one only, put this machine's address there in `NH_PUBLISH`.
 
 The container runs as user 10001, which must be able to read the key. On Linux:
 

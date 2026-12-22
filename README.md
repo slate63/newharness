@@ -48,11 +48,19 @@ Compose is the better choice, because it keeps your data in a container without 
 **With the database inside the container**, which is the default:
 
 ```bash
-docker run -d --name newharness --restart unless-stopped --stop-timeout 30 \
-  -p 127.0.0.1:8080:8080 --add-host host.docker.internal:host-gateway \
-  --cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=security/seccomp.json \
-  -v newharness_data:/data -v newharness_database:/database \
-  -v newharness_models:/models -v newharness_workspaces:/workspaces \
+docker run -d \
+  --name newharness \
+  --restart unless-stopped \
+  --stop-timeout 30 \
+  -p 127.0.0.1:8080:8080 \
+  --add-host host.docker.internal:host-gateway \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --security-opt seccomp=security/seccomp.json \
+  -v newharness_data:/data \
+  -v newharness_database:/database \
+  -v newharness_models:/models \
+  -v newharness_workspaces:/workspaces \
   -e NH_DATABASE=internal \
   newharness-server
 ```
@@ -60,13 +68,24 @@ docker run -d --name newharness --restart unless-stopped --stop-timeout 30 \
 **With your own PostgreSQL server**, version 15 or later. Make a user and an empty database for it [first](docs/administration.md#on-your-own-postgresql-server):
 
 ```bash
-docker run -d --name newharness --restart unless-stopped --stop-timeout 30 \
-  -p 127.0.0.1:8080:8080 --add-host host.docker.internal:host-gateway \
-  --cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=security/seccomp.json \
+docker run -d \
+  --name newharness \
+  --restart unless-stopped \
+  --stop-timeout 30 \
+  -p 127.0.0.1:8080:8080 \
+  --add-host host.docker.internal:host-gateway \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --security-opt seccomp=security/seccomp.json \
   -v newharness_data:/data \
-  -v newharness_models:/models -v newharness_workspaces:/workspaces \
-  -e NH_DATABASE=external -e NH_DATABASE_HOST=postgres.lan -e NH_DATABASE_PORT=5432 \
-  -e NH_DATABASE_NAME=newharness -e NH_DATABASE_USER=newharness -e NH_DATABASE_PASSWORD=choose-a-password \
+  -v newharness_models:/models \
+  -v newharness_workspaces:/workspaces \
+  -e NH_DATABASE=external \
+  -e NH_DATABASE_HOST=postgres.lan \
+  -e NH_DATABASE_PORT=5432 \
+  -e NH_DATABASE_NAME=newharness \
+  -e NH_DATABASE_USER=newharness \
+  -e NH_DATABASE_PASSWORD=choose-a-password \
   newharness-server
 ```
 
@@ -75,12 +94,20 @@ The connection is encrypted and the certificate checked. Add `-e NH_DATABASE_TLS
 **With files in your own folders or on a mounted NAS share.** Make the folders first, and give `--user` the user and group number that owns them:
 
 ```bash
-docker run -d --name newharness --restart unless-stopped --stop-timeout 30 \
-  -p 127.0.0.1:8080:8080 --add-host host.docker.internal:host-gateway \
-  --cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=security/seccomp.json \
+docker run -d \
+  --name newharness \
+  --restart unless-stopped \
+  --stop-timeout 30 \
+  -p 127.0.0.1:8080:8080 \
+  --add-host host.docker.internal:host-gateway \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --security-opt seccomp=security/seccomp.json \
   --user 1026:100 \
-  -v /mnt/nas/newharness/data:/data -v /mnt/nas/newharness/models:/models \
-  -v /mnt/nas/newharness/workspaces:/workspaces -v newharness_database:/database \
+  -v /mnt/nas/newharness/data:/data \
+  -v /mnt/nas/newharness/models:/models \
+  -v /mnt/nas/newharness/workspaces:/workspaces \
+  -v newharness_database:/database \
   newharness-server
 ```
 

@@ -43,8 +43,9 @@ export async function alwaysLoaded(connectors: Connectors, userId: string, budge
   if (!ids.length) return [];
   const lines: string[] = [];
   let room = budget - 40;
-  for (const found of (await connectors.tools(userId)).filter((tool) => ids.includes(tool.connectorId))) { const text = describe(found); room -= estimateTokens(text); if (room < 0) break; lines.push(text); }
-  return lines.length ? [{ name: "Connector schemas", text: `# Tools of MCP servers\n\nCall these with call_tool, using the full name.\n\n${lines.join("\n\n")}` }] : [];
+  let outside = false;
+  for (const found of (await connectors.tools(userId)).filter((tool) => ids.includes(tool.connectorId))) { const text = describe(found); room -= estimateTokens(text); if (room < 0) break; lines.push(text); outside ||= !found.builtIn; }
+  return lines.length ? [{ name: "Connector schemas", text: `# Tools of MCP servers\n\nCall these with call_tool, using the full name.\n\n${lines.join("\n\n")}`, outside }] : [];
 }
 
 /** Which services are connected. Without it a model does not think to look for a tool. */

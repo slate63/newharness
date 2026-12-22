@@ -10,6 +10,7 @@ import { readFile } from "../knowledge/read-file.ts";
 import { cosine, lexicalScores, mergeRankings, rankByScore, terms } from "../search/rank.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
+import { isOutsideText } from "../storage/settings.ts";
 import { queryWord, wordSet } from "../storage/words.ts";
 import type { UserSpace } from "../users/space.ts";
 
@@ -199,7 +200,7 @@ export class Projects {
   prefixParts(space: UserSpace, projectId: string | null): PrefixPart[] {
     if (!projectId) return [];
     const project = this.get(space, projectId);
-    return project.instructions.trim() ? [{ name: "Project instructions", text: `# Instructions for the project "${project.name}"\n\n${project.instructions.trim()}` }] : [];
+    return project.instructions.trim() ? [{ name: "Project instructions", text: `# Instructions for the project "${project.name}"\n\n${project.instructions.trim()}`, outside: isOutsideText(space.db, project.instructions) }] : [];
   }
   /** Notes, and the reference files whole or as a list, for the background message. */
   background(space: UserSpace, projectId: string | null, window: number): PrefixPart[] {

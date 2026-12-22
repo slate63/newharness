@@ -8,6 +8,7 @@ import { type Connections, type ResolvedModel, windowSizes } from "../models/con
 import { ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { newId } from "../storage/ids.ts";
+import { isOutsideText } from "../storage/settings.ts";
 import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput } from "../tools/tool.ts";
 import type { Bus } from "../users/bus.ts";
 import type { SharedSlots } from "../models/shared-slots.ts";
@@ -638,8 +639,9 @@ export class Engine {
     // A model that failed the tool test starts in the plain-text protocol. A new model is judged afresh.
     const unable = model.info.tools === false && tools.some((tool) => tool.name === "run");
     const protocol = options.protocol ?? (unable ? "shell" : options.model ? "tools" : (current?.prefix.body.protocol ?? "tools"));
+    const userInstructions = space.settings().instructions;
     const body = buildPrefix({
-      conversation, model, window, userInstructions: space.settings().instructions, tools: model.info.tools === false ? [] : tools, protocol,
+      conversation, model, window, userInstructions, outsideInstructions: isOutsideText(space.db, userInstructions), tools: model.info.tools === false ? [] : tools, protocol,
       parts: await this.#hooks.prefixParts(space, conversation, topic), background: await this.#hooks.background(space, conversation, topic, reason === "compaction"),
     });
     const keepsHistory = current && reason !== "compaction";

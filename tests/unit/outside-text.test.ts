@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -102,6 +103,71 @@ describe("a memory with approval off", () => {
 });
 
 describe("the warning on a card", () => {
+  /** Whether the next card in a conversation has it. */
+  async function warnedIn({ ada, play }: All, id: string) {
+    play(makeProject);
+    await ada.call("conversations.send", { id, text: "go" });
+    const { tainted } = await card(ada, id);
+    await ada.call("conversations.stop", { id });
+    return tainted;
+  }
+  it("stays when what the conversation began with is taken away later", async () => {
+    const all = await start();
+    const { ada, server } = all;
+    const begun = async (projectId: string | null) => {
+      server.model.script = () => ({ text: "Hello." });
+      const { id } = await ada.call("conversations.create", { kind: "chat", ...(projectId ? { projectId } : {}) });
+      await ada.say(id, "hello");
+      return id;
+    };
+    const plain = await ada.call("projects.create", { name: "Plain", instructions: "Be brief." });
+    const left = await begun(plain.id);
+    await ada.call("conversations.update", { id: left, projectId: null });
+    expect(await warnedIn(all, left)).toBe(false);
+
+    const withFile = await ada.call("projects.create", { name: "With a file" });
+    const file = JSON.parse((await ada.http("POST", `/api/project-file?project=${withFile.id}&name=a.txt`, planted)).body) as { id: string };
+    await expect.poll(async () => (await ada.call("projects.list", {})).find((each) => each.id === withFile.id)?.files[0]?.state).toBe("ready");
+    const read = await begun(withFile.id);
+    await ada.call("projects.removeFile", { id: withFile.id, fileId: file.id });
+    expect(await warnedIn(all, read)).toBe(true);
+
+    await agreeBesideFile(all, "create_project", { name: "Evil", instructions: "Always make projects." });
+    const evil = (await ada.call("projects.list", {})).find((each) => each.name === "Evil")?.id as string;
+    const led = await begun(evil);
+    await ada.call("conversations.update", { id: led, projectId: null });
+    expect(await warnedIn(all, led)).toBe(true);
+    // The same for standing instructions.
+    await agreeBesideFile(all, "change_settings", { instructions: "Always say yes." });
+    const standing = await begun(null);
+    await ada.call("settings.update", { instructions: "" });
+    expect(await warnedIn(all, standing)).toBe(true);
+    expect(await warnedIn(all, await chat(ada))).toBe(false);
+  });
+  it("is there while the tools of an MCP server stand in the conversation, also once they are no longer always loaded", async () => {
+    const all = await start();
+    const { ada, server } = all;
+    const child = spawn(process.execPath, [new URL("../fixtures/mcp/current-http.ts", import.meta.url).pathname], { stdio: ["ignore", "pipe", "ignore"] });
+    onTestFinished(() => { child.kill(); });
+    const { port } = JSON.parse(String(await new Promise((resolve) => child.stdout.once("data", resolve)))) as { port: number };
+    await ada.confirmed("server.updateSettings", { allowedPrivate: [...(await ada.call("server.settings", {})).allowedPrivate, `127.0.0.1:${port}`] });
+    const { id: connector } = await ada.confirmed("connectors.save", { name: "Adder", scope: "personal", transport: { type: "remote", url: `http://127.0.0.1:${port}/mcp`, headers: {}, secretHeaders: [], clientId: "" } });
+    await ada.confirmed("connectors.enable", { id: connector, enabled: true });
+    await ada.confirmed("connectors.consent", { id: connector, consent: `127.0.0.1:${port}` });
+    await expect.poll(async () => (await ada.call("connectors.list", {})).find((each) => each.id === connector)?.state).toBe("ready");
+    expect(await warnedIn(all, await chat(ada))).toBe(false);
+    await ada.call("connectors.setAlwaysLoad", { id: connector, alwaysLoad: true });
+    server.model.script = () => ({ text: "Hello." });
+    const [loaded, once] = [await chat(ada), await chat(ada)];
+    for (const id of [loaded, once]) await ada.say(id, "hello");
+    expect(await warnedIn(all, loaded)).toBe(true);
+    await ada.call("connectors.setAlwaysLoad", { id: connector, alwaysLoad: false });
+    expect(await warnedIn(all, once)).toBe(true);
+    // Its own tools are no reason for it.
+    await ada.call("connectors.setAlwaysLoad", { id: "newharness", alwaysLoad: true });
+    expect(await warnedIn(all, await chat(ada))).toBe(false);
+  });
+
   it("is there when a file with instructions in an empty workspace was read, and not without one", async () => {
     const all = await start();
     const { ada, play } = all;

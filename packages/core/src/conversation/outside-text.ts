@@ -17,6 +17,7 @@ const ownTools = ["ask_user", "note", "todo", "panel"];
  * - attached files;
  * - skills that did not come with the app, whether the person or the assistant started them or the app offered them, and prompts from MCP servers;
  * - results of every tool, except the four above, bundled skills, and what the built-in MCP server or a search in its tools says in its own words.
+ * What the conversation was given at any time counts, also when it has since left the project or the text was changed: it stays in the history.
  * It does not cover what is there in every conversation: the names of MCP servers' tools, the short descriptions in the list of skills,
  * memories and project notes, which the person agreed to.
  */
@@ -31,7 +32,7 @@ export function holdsOutsideText(s: Services, space: UserSpace, conversationId: 
   const bundled = (name: string) => s.skills.library(space).find(projectId, name)?.source === "bundled";
   const store = space.storeFor(conversationId);
   return store.path(conversationId).some((event) => {
-    if (event.kind === "prefix") return store.prefix(event.id).parts.some((part) => part.name === "Instruction files");
+    if (event.kind === "prefix") { const { outside, parts } = store.prefix(event.id); return outside === true || parts.some((part) => ["Instruction files", "Reference files"].includes(part.name)); }
     if (event.kind === "user") return event.body.attachments.length > 0 || isOutsideText(space.db, event.body.text);
     if (event.kind === "notice") {
       const [, from, name = ""] = /^(prompt|skill|offer):(.*)$/s.exec(event.body.label) ?? [];

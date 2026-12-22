@@ -8,10 +8,10 @@ import { baseInstructions, shellProtocol } from "./instructions.ts";
 import type { PrefixBody, StoredConversation } from "./store.ts";
 import { estimateTokens } from "./tokens.ts";
 
-/** A named part of the prefix or of the background message, contributed by one feature. */
-export type PrefixPart = { name: string; text: string };
+/** A named part of the prefix or of the background message, contributed by one feature. `outside` says that it holds text the person did not write. */
+export type PrefixPart = { name: string; text: string; outside?: boolean };
 export type PrefixInput = {
-  conversation: StoredConversation; model: ResolvedModel; window: number; userInstructions: string; tools: Tool[];
+  conversation: StoredConversation; model: ResolvedModel; window: number; userInstructions: string; outsideInstructions: boolean; tools: Tool[];
   /** Instruction files, skill catalogue and the like, in order. */
   parts: PrefixPart[];
   background: PrefixPart[];
@@ -49,5 +49,6 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
       { name: "Tool definitions", tokens: definitions.length ? estimateTokens(JSON.stringify(definitions), model.ref.model) : 0 },
       ...input.background.map((part) => ({ name: part.name, tokens: estimateTokens(part.text, model.ref.model) })),
     ].filter((part) => part.tokens > 0),
+    ...(input.outsideInstructions || [...input.parts, ...input.background].some((part) => part.outside) ? { outside: true } : {}),
   };
 }

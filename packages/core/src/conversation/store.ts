@@ -38,6 +38,8 @@ export type PrefixBody = {
   since?: string;
   /** The user message still being answered when everything before was compacted. It is sent again as written, files included. */
   carries?: string;
+  /** It was built with text the person did not write. Absent when not, and on older ones. */
+  outside?: boolean;
   /** Changes when the user edits instructions, so the next message starts a new prefix. */
   instructionsHash: string;
 };

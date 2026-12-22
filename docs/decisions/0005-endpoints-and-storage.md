@@ -1,6 +1,6 @@
 # 0005: Endpoints, and what is kept on disk
 
-*The built-in runtime named here was removed later; see [0008](0008-no-built-in-engine.md). What this record says about connections, shared models, storage and snapshots still holds.*
+*The built-in runtime named here was removed later; see [0013](0013-no-built-in-engine.md). What this record says about connections, shared models, storage and snapshots still holds.*
 
 ## No NVIDIA image
 

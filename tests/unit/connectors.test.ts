@@ -140,12 +140,32 @@ describe("signing in to a third party", () => {
   });
 });
 
+describe("words", () => {
+  it("calls them MCP servers in problems, the audit log and what the model reads", async () => {
+    const url = await reference("current-http.ts");
+    const { server, client } = await start({ script: (r) => (r.messages.at(-1)?.role === "tool" ? { text: "done" } : { calls: [{ name: "find", args: { kind: "tools", query: "add" } }] }) });
+    const ask = async () => { const { id } = await client.call("conversations.create", { kind: "chat" }); await client.call("conversations.send", { id, text: "find a tool" }); return (await client.settled(id)).events.filter((e) => e.kind === "tool").at(-1)?.body.text; };
+    expect(await ask()).toBe("No MCP servers are ready. The user can add one on the MCP screen.");
+    await allow(client, url);
+    const saved = await connect(client, "Reference", url);
+    const before = server.model.requests.length;
+    await ask();
+    const sent = JSON.stringify(server.model.requests.slice(before));
+    expect(sent).toContain("MCP server");
+    expect(sent).not.toMatch(/connectors?\b/i);
+    await expect(client.confirmed("connectors.save", { name: "Reference", scope: "personal", transport: remote(url) })).rejects.toThrow("Another MCP server has that name.");
+    await client.confirmed("connectors.delete", { id: saved?.id as string });
+    await expect(client.call("connectors.restart", { id: saved?.id as string })).rejects.toThrow("That MCP server no longer exists.");
+    expect((await client.call("server.audit", {})).map((entry) => entry.action)).toEqual(expect.arrayContaining(["added a shared MCP server", "removed a shared MCP server"]));
+  });
+});
+
 describe("configs and bundles", () => {
   it("reads the common shape, lifting out secrets and variables", () => {
     const drafts = readConfig(JSON.stringify({ mcpServers: { "my files": { command: "npx", args: ["-y", "@scope/files@1.2", "${ROOT:-/tmp}"], env: { API_TOKEN: "abc", LEVEL: "2" } }, web: { url: "https://x.example/mcp", headers: { Authorization: "Bearer ${TOKEN}" } } } }));
     expect(drafts[0]).toMatchObject({ name: "my files", transport: { environment: { LEVEL: "2" }, secretEnvironment: ["API_TOKEN"] }, wanted: [{ name: "ROOT", required: false }, { name: "API_TOKEN", initial: "abc", secret: true }] });
     expect(drafts[1]).toMatchObject({ transport: { type: "remote", headers: { Authorization: "Bearer ${TOKEN}" } }, wanted: [{ name: "TOKEN" }] });
-    expect(() => readConfig("{}")).toThrow(/no connectors/);
+    expect(() => readConfig("{}")).toThrow(/no MCP servers/);
     expect(() => readConfig("nope")).toThrow(/JSON/);
   });
   it.each([

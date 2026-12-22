@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { Component, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { NewAgent } from "./agent/new-agent.tsx";
 import { JobsScreen } from "./jobs/jobs-screen.tsx";
 import { WorkspacesScreen } from "./workspaces/workspaces-screen.tsx";
@@ -8,6 +8,8 @@ import { NewChat } from "./conversation/new-chat.tsx";
 import { SidePanel } from "./panel/side-panel.tsx";
 import { MemoryScreen } from "./memory/memory-screen.tsx";
 import { ProjectScreen } from "./projects/project-screen.tsx";
+import { entryOf } from "./settings/menu.ts";
+import { SettingsFrame } from "./settings/settings-frame.tsx";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { PasswordDialog } from "./shell/confirm-dialog.tsx";
 import { Sidebar } from "./shell/sidebar.tsx";
@@ -19,13 +21,14 @@ import { ScanDialog } from "./skills/scan-dialog.tsx";
 import { SkillsScreen } from "./skills/skills-screen.tsx";
 import { conversations } from "./state/conversations.ts";
 import { useProject } from "./state/projects.ts";
-import { route, type Route } from "./state/route.ts";
+import { route, routeAddress, type Route } from "./state/route.ts";
 import { serverInfo } from "./state/server-info.ts";
 import { link, session, start } from "./state/session.ts";
 import { useStore } from "./state/store.ts";
 import { setMenuOpen, view } from "./state/view.ts";
 import { strings } from "./strings.ts";
 import { Button } from "./ui/button.tsx";
+import { useNarrow } from "./ui/narrow.ts";
 import { Loading, Notice } from "./ui/parts.tsx";
 
 declare module "react" {
@@ -70,12 +73,6 @@ function Screen({ phase }: { phase: ReturnType<typeof session.get>["phase"] }) {
   }
 }
 
-const narrow = matchMedia("(max-width: 800px)");
-const subscribeNarrow = (listener: () => void): (() => void) => {
-  narrow.addEventListener("change", listener);
-  return () => narrow.removeEventListener("change", listener);
-};
-
 /** Who the user is decides what they see first, so nothing else is asked for until that is known. */
 function SignedIn() {
   const mustAdd = useStore(serverInfo, (state) => state.info?.mustAddSecondFactor ?? false);
@@ -85,35 +82,47 @@ function SignedIn() {
 function Shell() {
   const ready = useStore(link, (state) => state.ready);
   const known = useStore(serverInfo, (state) => state.info !== null);
-  const isNarrow = useSyncExternalStore(subscribeNarrow, () => narrow.matches);
+  const isNarrow = useNarrow();
   const { menuOpen, panel, panelWidth } = useStore(view);
   const current = useStore(route);
   const side = panel && current.screen === "conversation" ? { kind: panel, id: current.id } : null;
   const menu = useRef<HTMLElement>(null);
   const drawer = isNarrow && menuOpen;
+  // A link to the screen that is already open changes no address, so it has to close the menu itself.
+  const closeIfHere = ({ target }: MouseEvent): void => {
+    if (target instanceof Element && target.closest("a")?.hash === location.hash) setMenuOpen(false);
+  };
   usePageTitle();
   useEffect(() => setMenuOpen(false), [current]);
   useEffect(() => {
     if (!drawer) return;
     const before = document.activeElement;
     menu.current?.querySelector<HTMLElement>("button")?.focus();
-    return () => void (before instanceof HTMLElement && before.isConnected && before.focus());
+    // What opened the menu is gone when a link in it led to another screen.
+    return () => (before instanceof HTMLElement && before.isConnected ? before : document.getElementById("main"))?.focus();
   }, [drawer]);
   return (
     <div className={side ? "shell shell-panel" : "shell"} style={side && panelWidth !== null ? { "--panel-width": `${panelWidth}px` } : undefined}>
       <a className="skip" href="#main" onClick={(event) => { event.preventDefault(); document.getElementById("main")?.focus(); }}>{strings.skipToContent}</a>
-      <aside ref={menu} className={menuOpen ? "sidebar sidebar-open" : "sidebar"} aria-label={strings.menu.label} onKeyDown={(event) => drawer && event.key === "Escape" && setMenuOpen(false)}><Sidebar /></aside>
+      <aside ref={menu} className={menuOpen ? "sidebar sidebar-open" : "sidebar"} aria-label={strings.menu.label} onClick={closeIfHere} onKeyDown={(event) => drawer && event.key === "Escape" && setMenuOpen(false)}><Sidebar /></aside>
       {drawer && <div className="veil" onClick={() => setMenuOpen(false)} />}
       <main id="main" className="main" tabIndex={-1} inert={drawer || (isNarrow && side !== null)}>
         <ConnectionBanner />
         {!(isNarrow && side) && <Toasts />}
-        {ready && known ? <RouteScreen route={current} /> : <Loading label={strings.connection.connecting} />}
+        {ready && known ? <FramedScreen route={current} /> : <Loading label={strings.connection.connecting} />}
       </main>
       {side && <SidePanel kind={side.kind} conversationId={side.id} sheet={isNarrow} inert={drawer} />}
       <ScanDialog />
       <PasswordDialog />
     </div>
   );
+}
+
+/** Everything the settings menu leads to is shown beside that menu, whichever address opened it. */
+function FramedScreen({ route: current }: { route: Route }) {
+  const entry = entryOf(current);
+  const screen = <RouteScreen route={current} />;
+  return entry === undefined ? screen : <SettingsFrame entry={entry} address={routeAddress(current)}>{screen}</SettingsFrame>;
 }
 
 function RouteScreen({ route: current }: { route: Route }) {
@@ -127,7 +136,7 @@ function RouteScreen({ route: current }: { route: Route }) {
     case "jobs": return <JobsScreen />;
     case "workspaces": return <WorkspacesScreen id={current.id} />;
     case "connectors": return <ConnectorsScreen id={current.id} />;
-    case "settings": return <SettingsScreen section={current.section} />;
+    case "settings": return <SettingsScreen section={current.section ?? "general"} />;
   }
 }
 

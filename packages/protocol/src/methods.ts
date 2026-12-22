@@ -37,6 +37,11 @@ export const methods = {
   "account.export": method(none, z.object({ ticket: z.string() })),
   "account.deleteEverything": method(z.object({ username: z.string() }), done),
 
+  /** Keys for programs. The answer to `create` is the only time the whole key is shown. */
+  "apiKeys.list": method(none, z.array(e.ApiKey)),
+  "apiKeys.create": method(z.object({ name: z.string().trim().min(1).max(80), access: e.KeyAccess, expiresAt: z.iso.datetime().nullable().optional() }), e.ApiKey.extend({ key: z.string() })),
+  "apiKeys.remove": method(z.object({ id }), done),
+
   "settings.get": method(none, e.UserSettings),
   "settings.update": method(e.UserSettings.partial(), e.UserSettings),
   /** How much disk the caller's data takes. */

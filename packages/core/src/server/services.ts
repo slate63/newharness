@@ -1,5 +1,5 @@
 import type { DiskUse, UpdateCheck } from "./upkeep.ts";
-import type { HostFunction, MethodName, ParsedParams, Result, ServerSettings, User } from "@newharness/protocol";
+import type { HostFunction, KeyAccess, MethodName, ParsedParams, Result, ServerSettings, User } from "@newharness/protocol";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import type { Accounts } from "../accounts/accounts.ts";
 import type { CoreConfig } from "../config.ts";
@@ -37,8 +37,10 @@ export type Services = {
   removers: ((userId: string) => void | Promise<void>)[];
 };
 
-/** Who is asking. Built only from a live session, never from the request itself. */
-export type Caller = { user: User; sessionId: string; space: UserSpace; open: Set<string>; browser: string } & Origins;
+/** How someone is asking: with a browser's session, or with an API key. Rules can depend on it, and a new way of asking gets its own kind here and in `dispatch.ts`. */
+export type AskedBy = { kind: "session" } | { kind: "key"; id: string; access: KeyAccess };
+/** Who is asking. Built only from a live session or key, never from the request itself. `sessionId` is empty without a session. */
+export type Caller = { user: User; sessionId: string; by: AskedBy; space: UserSpace; open: Set<string>; browser: string } & Origins;
 
 export type Handler<M extends MethodName> = {
   administrator?: boolean;

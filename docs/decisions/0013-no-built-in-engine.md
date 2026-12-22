@@ -1,4 +1,4 @@
-# 0008: No built-in engine
+# 0013: No built-in engine
 
 The spec put a small llama.cpp server in the image, with a catalogue of models to download and run on the processor. The owner decided to remove it completely. NewHarness now only connects to model programs that people run themselves: Ollama, LM Studio, llama.cpp, vLLM, or anything that speaks one of the two formats in [0005](0005-endpoints-and-storage.md).
 

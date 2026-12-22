@@ -9,6 +9,7 @@ Your conversations, projects, files, memories, skills, workspaces and settings a
 **Whoever runs the server can read what is stored on it,** because they control the machine. The sign-in page says so too. If that matters to you, run your own.
 
 - **Passwords** are stored only as Argon2id hashes. Saved keys, tokens and header values are encrypted, with a key kept on the same server.
+- **API keys** let your own programs use the server as you. Only a hash of each is stored, with its name, when it was made and when it was last used.
 - **Incognito conversations** are kept in memory, and their attachments in a temporary folder on the server. They never go into the database. They are wiped when you close them or the server restarts. The model still receives their text.
 - **Model programs you share.** A model program that several people use through a connection keeps text it has read to answer faster, for everyone who uses it. This server empties the model's slot between people where the program allows it, and stops showing how much was read from the cache. Someone patient could still learn from the speed of an answer that a text had been read before. For your own llama.cpp server, `--cache-ram 0` keeps it from holding older prompts.
 - **Logs.** The audit log records sign-ins and administrator actions, with the username and, for sign-ins, the network address. The connection log records each connection the server made for you: time, purpose, host, port and amount of data, but not the content. Administrators can read both. They stay after an account is deleted.
@@ -22,9 +23,9 @@ These are all the routes. Each is off until the person named turns it on. All of
 | Route | Turned on by | Who sees what |
 |---|---|---|
 | A model on another machine, including the machine that runs Docker | The administrator, or a member within the allowed addresses, by saving a connection and switching it on | That machine receives the conversation text and attached files |
-| Installing a connector's package | Someone adding a connector that needs one and agreeing to run it | The npm registry or the Python Package Index sees the server's address and the package name |
-| A connector program that uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
-| A remote connector, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools |
+| Installing an MCP server's package | Someone adding an MCP server that needs one and agreeing to run it | The npm registry or the Python Package Index sees the address of your NewHarness server and the package name |
+| An MCP server that runs as a program here and uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
+| A remote MCP server, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools |
 | A host a command may reach | A person, for one workspace, from the administrator's list | That host sees whatever the command sends |
 | Cloning, fetching, pulling or pushing a repository | A person entering its address and starting the action | That git host, including your token if you gave one |
 | The database, if it is not inside the container | The administrator, with `NH_DATABASE=external` | That PostgreSQL server stores everything but files and incognito conversations, and whoever runs it can read that |
@@ -48,11 +49,11 @@ To find a host, the server's machine looks up its name, as every program does. W
 
 ### In the browser
 
-Pages come only from your server. The interface loads nothing from other hosts, and pages the model writes are shown in a frame that may not contact any. If you follow a link, or sign in to a connector, your browser goes there itself.
+Pages come only from your server. The interface loads nothing from other hosts, and pages the model writes are shown in a frame that may not contact any. If you follow a link, or sign in to an MCP server, your browser goes there itself.
 
 ## What comes in
 
-One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells a connector's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. Everything else needs a signed-in session.
+One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells an MCP server's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. The description of the [API](api.md) can be read as well; it is the same for every server of a version. Everything else needs a signed-in session or an API key.
 
 ## Check it yourself
 

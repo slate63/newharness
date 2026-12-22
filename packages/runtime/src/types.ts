@@ -57,8 +57,11 @@ export type ChatDelta =
 
 export class ModelError extends Error {
   readonly code: "unreachable" | "overflow" | "refused" | "interrupted";
-  constructor(code: ModelError["code"], message: string) {
+  /** With an overflow, the length the program said it has. */
+  readonly limit: number | undefined;
+  constructor(code: ModelError["code"], message: string, limit?: number) {
     super(message);
     this.code = code;
+    this.limit = limit;
   }
 }

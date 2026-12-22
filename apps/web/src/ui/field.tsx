@@ -21,7 +21,7 @@ export function TextField({ label, help, problem, onChange, ...input }: Common &
   const id = useId();
   return (
     <Frame id={id} label={label} help={help} problem={problem}>
-      <input {...input} {...describe(id, { label, help, problem })} onChange={(event) => onChange(event.target.value)} />
+      <input {...input} data-autofocus={input.autoFocus || undefined} {...describe(id, { label, help, problem })} onChange={(event) => onChange(event.target.value)} />
     </Frame>
   );
 }

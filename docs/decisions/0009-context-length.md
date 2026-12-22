@@ -1,0 +1,39 @@
+# 0009: How much a model takes is asked from its program
+
+The owner asked that the context length come from the API of the program that runs the model. Before, it was asked once, only from some programs, and kept for ever.
+
+## What is asked
+
+Checked on 2026-12-21 against the documentation or source named here.
+
+| Program | Where | In force | The most the model can do | Source |
+|---|---|---|---|---|
+| llama.cpp | `/v1/models` | `meta.n_ctx`; with several models `context_length`, if `status.value` is `loaded` or `sleeping` | `meta.n_ctx_train`; `context_length` of a model that is not loaded | `tools/server/README.md`, `server-context.cpp`, `server-models.cpp` |
+| llama.cpp | `/props` | `default_generation_settings.n_ctx` | | the same |
+| Ollama | `/api/ps` | `context_length` | | `api/types.go`, `server/routes.go` |
+| Ollama | `/api/show` | `serving_context_length`, or `num_ctx` in `parameters` | `model_info["<architecture>.context_length"]` | the same, `docs/api.md` |
+| LM Studio 0.4 and later | `/api/v1/models` | `loaded_instances[].config.context_length` | `max_context_length` | lmstudio.ai/docs/developer/rest/list |
+| LM Studio before | `/api/v0/models` | `loaded_context_length` | `max_context_length` | lmstudio.ai/docs/developer/rest/endpoints; the first field is not documented but was seen in a running copy |
+| vLLM, SGLang | `/v1/models` | `max_model_len`; an adapter has that of its `parent` | | `entrypoints/serve/engine/protocol.py`, `http_server.py` |
+| OpenRouter | `/v1/models` | the smaller of `context_length` and `top_provider.context_length` | | its API reference |
+| Groq, Mistral | `/v1/models` | `context_window` (Groq) | `max_context_length` (Mistral) | their API references |
+| Text Generation Inference | `/info` | `max_total_tokens` | | `router/src/lib.rs` |
+| Anthropic | `/v1/models` | `max_input_tokens` | | platform.claude.com/docs/en/api/models/list |
+
+A number that is not whole, not positive, or above ten million is ignored.
+
+## Choices
+
+- **In force and maximum are kept apart.** Ollama loads far less than the maximum on most machines, and then drops the start of a long conversation without a word. A maximum is only ever used as an upper bound. While nothing else is known, chats assume 32,768 tokens and agent work 65,536, as before, and the screen says so.
+- **Per request.** llama.cpp's numbers are already per slot. Where LM Studio has a model loaded more than once and the name does not say which, the smallest counts. LM Studio does not document that parallel requests share its length, so it is taken as it is given.
+- **A model that is unloaded keeps its last length,** because it is most likely loaded the same way again. It is asked again right after the next reply.
+- **No answer changes nothing.** A program that is busy, loading or unreachable keeps the length and maximum it last gave, also on a test. Only one that answers and leaves them out makes them unknown.
+- **An OpenAI-style or Anthropic-style connection can be any program.** When its list says nothing, the addresses above are tried, at the connection's own address and with its own key and headers. Each has three seconds. One that is not there is left alone for an hour, one that does not answer for five minutes. "Test connection" asks them all again.
+- **When.** At start, on a test, before a turn if the last answer is older than three minutes, and after a reply if the program had not said. A turn waits 0.7 seconds for a new answer, or three seconds if there never was one. A later answer counts from the next step on.
+- **The prefix stays frozen.** The window is not part of what the model reads, so a new length needs no new prefix. A summary is made to fit the new length: long results are shortened first, then the oldest messages left out.
+- **A refusal teaches.** The limit in the message is noted, the conversation is summarised and the request tried once more. It holds while the program states the length it stated before, or nothing, until a test that it answers. Text Generation Inference words its two limits differently (`router/src/validation.rs`); its limit for the prompt alone is taken for the whole, which is never too much.
+- **A length set by hand always wins,** and then nothing is asked before turns.
+
+**Not covered.** LiteLLM gives a length only from a table of its own, which says nothing about how a local model was loaded, so it is not used. Set the length by hand there.
+
+**Checked by** `packages/runtime/src/context.test.ts`, `packages/core/test/context-length.test.ts`, `apps/web/src/state/context-length.test.ts` and `tests/e2e/context-length.spec.ts` (with `NH_SCREENSHOTS=1` it also saves pictures in `test-results/context-length`).

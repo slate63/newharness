@@ -5,11 +5,11 @@ import { dropConnection, findModel, models, putConnection, putModel, shortModelN
 import { useFeature, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
+import { contextFacts } from "../state/context-length.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
 import { SelectField, Switch, TextField } from "../ui/field.tsx";
-import { formatWindow } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
 import { ConnectionDialog } from "./connection-dialog.tsx";
@@ -53,7 +53,7 @@ function ConnectionCard({ connection, editable }: { connection: Connection; edit
     <article className="connection" aria-label={name}>
       <header>
         <div>
-          <h4>{name} {!enabled && <Badge tone="warn">{words.disabled}</Badge>}</h4>
+          <h3>{name} {!enabled && <Badge tone="warn">{words.disabled}</Badge>}</h3>
           <p className="facts"><span>{words.kinds[kind]}</span><span className="mono">{address}</span><span>{scope === "shared" ? words.shared : words.personal}</span>{hasKey && <span>{words.hasKey}</span>}</p>
         </div>
         <div className="row-actions">
@@ -65,7 +65,7 @@ function ConnectionCard({ connection, editable }: { connection: Connection; edit
       <p className="receives"><Icon name="network" size={16} />{words.receives(machine)}</p>
       {problem && <Notice tone="error">{problem}</Notice>}
       {connection.models.length === 0 ? <p className="empty">{words.noModels}</p> : (
-        <ul className="rows" aria-label={words.list(name)}>{connection.models.map((model) => <ModelRow key={model.id} connectionId={id} model={model} editable={editable} />)}</ul>
+        <ul className="rows" aria-label={words.list(name)}>{connection.models.map((model) => <ModelRow key={model.id} connectionId={id} byHand={connection.custom.contextSize !== null} model={model} editable={editable} />)}</ul>
       )}
       {dialog === "edit" && <ConnectionDialog connection={connection} onClose={() => setDialog(null)} />}
       {dialog === "delete" && <ConfirmDialog danger title={words.deleteTitle} text={words.deleteText(name)} action={words.delete} onClose={() => setDialog(null)} onConfirm={() => void remove().then(() => setDialog(null))} />}
@@ -75,7 +75,7 @@ function ConnectionCard({ connection, editable }: { connection: Connection; edit
 
 const ability = (name: string, value: boolean | null): string => `${name}: ${value === null ? words.unknown : value ? words.supports : words.lacks}`;
 
-function ModelRow({ connectionId, model, editable }: { connectionId: string; model: ConnectionModel; editable: boolean }) {
+function ModelRow({ connectionId, byHand, model, editable }: { connectionId: string; byHand: boolean; model: ConnectionModel; editable: boolean }) {
   const [adjusting, setAdjusting] = useState(false);
   const name = shortModelName(model.id);
   const ref: ModelRef = { connectionId, model: model.id };
@@ -88,11 +88,11 @@ function ModelRow({ connectionId, model, editable }: { connectionId: string; mod
           {model.purpose === "embedding" ? <span>{words.embedding}</span> : (
             <>
               <span>{ability(words.tools, model.tools)}</span><span>{ability(words.reasoning, model.reasoning)}</span><span>{ability(words.vision, model.vision)}</span>
-              {model.contextSize !== null && <span>{words.window}: {formatWindow(model.contextSize)}</span>}
               <span title={words.cacheHelp}>{words.cache[model.cache]}</span>
             </>
           )}
         </p>
+        {model.purpose === "chat" && <p className="facts">{contextFacts(model, byHand).map((fact) => <span key={fact}>{fact}</span>)}</p>}
         {model.detail && <p className="help">{model.detail}</p>}
       </div>
       <div className="row-actions">

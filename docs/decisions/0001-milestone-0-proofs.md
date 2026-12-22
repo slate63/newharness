@@ -21,7 +21,7 @@ Date: 2026-12-21. Machine: Apple M1 Max, 64 GB. Container host: Docker 29.5.2 in
 
 ## Catalogue measurements
 
-*The catalogue was removed with the built-in engine; see [0008](0008-no-built-in-engine.md). The measurements stand for the models themselves.*
+*The catalogue was removed with the built-in engine; see [0013](0013-no-built-in-engine.md). The measurements stand for the models themselves.*
 
 | Model | File | KV cost per 1,000 tokens | Prompt processing | Generation |
 |---|---|---|---|---|

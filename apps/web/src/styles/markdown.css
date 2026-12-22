@@ -1,0 +1,35 @@
+.markdown { overflow-wrap: anywhere; min-width: 0; }
+.markdown > * + *, .markdown-block > * + * { margin-top: 0.75rem; }
+.markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin-top: 1.25rem; font-size: 1.0625rem; font-weight: 650; }
+.markdown h1 { font-size: 1.25rem; }
+.markdown h2 { font-size: 1.125rem; }
+.markdown > :first-child > :first-child { margin-top: 0; }
+.markdown h4, .markdown h5, .markdown h6 { font-size: 0.9375rem; }
+.markdown ul, .markdown ol { padding-inline-start: 1.5rem; }
+.markdown ul { list-style: disc; }
+.markdown li + li, .markdown li > ul, .markdown li > ol { margin-top: 0.25rem; }
+.markdown li > p + p { margin-top: 0.5rem; }
+.markdown li::marker { color: var(--muted); }
+.markdown blockquote { margin: 0; padding-inline-start: 0.9rem; border-inline-start: 3px solid var(--line); color: var(--muted); }
+.markdown hr { border: 0; border-top: 1px solid var(--line); margin: 1.25rem 0; }
+.markdown :not(pre) > code { padding: 0.1em 0.35em; border-radius: 4px; background: var(--sunken); }
+.markdown kbd { padding: 0 0.35em; border: 1px solid var(--edge); border-radius: 4px; font: inherit; font-size: 0.85em; }
+.table-box { max-width: 100%; overflow-x: auto; }
+table { border-collapse: collapse; font-size: 0.875rem; }
+th, td { padding: 0.4rem 0.9rem 0.4rem 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
+th[align="right"], td[align="right"], .number { text-align: end; font-variant-numeric: tabular-nums; }
+th[align="center"], td[align="center"] { text-align: center; }
+th { font-weight: 650; border-bottom-color: var(--edge); }
+.nh-math-block { overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; text-align: center; }
+.nh-math:not(:has(.katex)), .nh-math-block:not(:has(.katex)) { font-family: var(--mono); font-size: 0.875em; }
+
+.code { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--raised); }
+.code-head { display: flex; align-items: center; gap: 0.25rem; min-height: 2rem; padding: 0 0.25rem 0 0.8rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--tiny); font-weight: 600; }
+.code-head > span:first-child { margin-inline-end: auto; }
+.code pre, .nested-code pre { overflow-x: auto; padding: 0.75rem 0.9rem; line-height: 1.5; }
+.code pre:focus-visible { outline-offset: -2px; }
+.nested-code { position: relative; border-radius: var(--radius); background: var(--sunken); }
+.nested-copy { position: absolute; inset: 0.2rem 0.2rem auto auto; background: var(--sunken); }
+.diagram { contain: paint; padding: 0.75rem; overflow-x: auto; text-align: center; }
+.diagram svg { max-width: 100%; height: auto; }
+.diagram-wait { padding: 0.6rem 0.9rem; color: var(--muted); font-size: var(--small); }

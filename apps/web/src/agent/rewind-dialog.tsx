@@ -1,0 +1,49 @@
+import { useState } from "react";
+import { attempt, call } from "../state/calls.ts";
+import { loadChanges } from "../state/changes.ts";
+import { changeDraft } from "../state/drafts.ts";
+import { strings } from "../strings.ts";
+import { Button } from "../ui/button.tsx";
+import { Dialog } from "../ui/dialog.tsx";
+import { ActionButton, Notice } from "../ui/parts.tsx";
+
+const words = strings.agent;
+type What = "files" | "conversation" | "both";
+const choices: What[] = ["both", "files", "conversation"];
+
+/** Goes back to just before a message, and says afterwards what could not be brought back. */
+export function RewindDialog({ id, eventId, text, onClose }: { id: string; eventId: string; text: string; onClose: () => void }) {
+  const [what, setWhat] = useState<What>("both");
+  const [notes, setNotes] = useState<string[] | null>(null);
+  const rewind = (): Promise<unknown> =>
+    attempt(async () => {
+      const result = await call("changes.rewind", { conversationId: id, eventId, what });
+      // The message is gone from the conversation, so it goes back to where it can be written differently.
+      if (what !== "files") changeDraft(id, (draft) => (draft.text ? draft : { ...draft, text }));
+      void loadChanges(id);
+      if (result.notes.length === 0) onClose();
+      else setNotes(result.notes);
+    });
+  return (
+    <Dialog title={words.rewindTitle} onClose={onClose}>
+      {notes ? (
+        <>
+          <Notice tone="warn"><strong>{words.rewindNotes}</strong><ul className="plain-list">{notes.map((note) => <li key={note}>{note}</li>)}</ul></Notice>
+          <div className="dialog-actions"><Button look="primary" onClick={onClose}>{strings.close}</Button></div>
+        </>
+      ) : (
+        <>
+          <fieldset className="choices">
+            <legend>{words.rewindWhat}</legend>
+            {choices.map((each) => <label key={each} className="radio-card"><input type="radio" name="what" checked={each === what} onChange={() => setWhat(each)} /><span><strong>{words.rewindChoices[each]}</strong><small>{words.rewindHelp[each]}</small></span></label>)}
+          </fieldset>
+          {what !== "conversation" && <p className="help">{words.rewindLimits}</p>}
+          <div className="dialog-actions">
+            <Button onClick={onClose}>{strings.cancel}</Button>
+            <ActionButton look="danger" action={rewind}>{words.rewind}</ActionButton>
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
+}

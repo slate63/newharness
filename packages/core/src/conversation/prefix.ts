@@ -1,0 +1,50 @@
+import type { ReasoningEffort } from "@newharness/runtime";
+import { type ResolvedModel, windowSizes } from "../models/connections.ts";
+import { sha256 } from "../storage/ids.ts";
+import type { Tool } from "../tools/tool.ts";
+import { toolDefinition } from "../tools/tool.ts";
+import { baseInstructions, shellProtocol } from "./instructions.ts";
+import type { PrefixBody, StoredConversation } from "./store.ts";
+import { estimateTokens } from "./tokens.ts";
+
+/** A named part of the prefix or of the background message, contributed by one feature. */
+export type PrefixPart = { name: string; text: string };
+export type PrefixInput = {
+  conversation: StoredConversation; model: ResolvedModel; window: number; userInstructions: string; tools: Tool[];
+  /** Instruction files, skill catalogue and the like, in order. */
+  parts: PrefixPart[];
+  background: PrefixPart[];
+  protocol: "tools" | "shell";
+};
+
+/** Parts that list what happens to be available. A change in them waits for the next prefix. */
+const availability = new Set(["Skill catalogue", "Connector schemas", "Connected services"]);
+
+/** Which instructions a prefix was built from. */
+export const instructionsHash = (conversation: StoredConversation, userInstructions: string, parts: readonly PrefixPart[] = []): string =>
+  sha256(JSON.stringify([userInstructions, conversation.instructions, parts.filter((part) => !availability.has(part.name)).map((part) => part.text)]));
+
+export function buildPrefix(input: PrefixInput): PrefixBody {
+  const { conversation, model, tools } = input;
+  const shell = input.protocol === "shell";
+  const definitions = shell ? [] : tools.map(toolDefinition);
+  const sections: PrefixPart[] = [
+    { name: "Base instructions", text: baseInstructions(conversation.kind, model.editFormat) },
+    ...(input.userInstructions.trim() ? [{ name: "Your instructions", text: `# The user's standing instructions\n\n${input.userInstructions.trim()}` }] : []),
+    ...(conversation.instructions.trim() ? [{ name: "Conversation instructions", text: `# Instructions for this conversation\n\n${conversation.instructions.trim()}` }] : []),
+    // Without tool calls a skill cannot be activated by name, so its catalogue would only take up room.
+    ...input.parts.filter((part) => !shell || part.name !== "Skill catalogue"),
+    ...(shell ? [{ name: "Command protocol", text: shellProtocol }] : []),
+  ];
+  const background = input.background.map((part) => part.text).join("\n\n");
+  return {
+    system: sections.map((section) => section.text).join("\n\n"), tools: definitions, background,
+    sampling: model.info.sampling, resendReasoning: model.resendReasoning, window: input.window, askedWindow: windowSizes[conversation.window], effort: conversation.effort as ReasoningEffort,
+    instructionsHash: instructionsHash(conversation, input.userInstructions, input.parts),
+    parts: [
+      ...sections.map((section) => ({ name: section.name, tokens: estimateTokens(section.text, model.ref.model) })),
+      { name: "Tool definitions", tokens: definitions.length ? estimateTokens(JSON.stringify(definitions), model.ref.model) : 0 },
+      ...input.background.map((part) => ({ name: part.name, tokens: estimateTokens(part.text, model.ref.model) })),
+    ].filter((part) => part.tokens > 0),
+  };
+}

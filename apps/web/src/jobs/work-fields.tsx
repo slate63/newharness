@@ -1,0 +1,49 @@
+import type { JobLimits, ModelRef, Params, PermissionMode } from "@newharness/protocol";
+import { ModeChoice } from "../agent/modes.tsx";
+import { choosable } from "../conversation/model-menu.tsx";
+import { models, shortModelName } from "../state/models.ts";
+import { useStore } from "../state/store.ts";
+import { strings } from "../strings.ts";
+import { SelectField, TextArea, TextField } from "../ui/field.tsx";
+import { WorkspaceSelect } from "../workspaces/workspace-select.tsx";
+
+const words = strings.jobs;
+
+/** What a job and a schedule have in common. Limits are text while they are typed; empty means the server's own. */
+export type Work = { title: string; prompt: string; workspace: string; mode: PermissionMode; model: ModelRef | null; turns: string; minutes: string };
+const highest: JobLimits = { turns: 1000, minutes: 10_000 };
+
+const limitProblem = (text: string, most: number): string | null => {
+  const value = Number(text);
+  return text.trim() === "" || (Number.isInteger(value) && value >= 1 && value <= most) ? null : strings.server.number("1", String(most));
+};
+export const workProblem = (work: Work): string | null => (!work.prompt.trim() ? strings.passwords.required : (limitProblem(work.turns, highest.turns) ?? limitProblem(work.minutes, highest.minutes)));
+export const workLimits = ({ turns, minutes }: Work): NonNullable<Params<"jobs.create">["limits"]> => ({ ...(turns.trim() && { turns: Number(turns) }), ...(minutes.trim() && { minutes: Number(minutes) }) });
+
+const encode = (ref: ModelRef | null): string => (ref ? JSON.stringify([ref.connectionId, ref.model]) : "");
+function decode(value: string): ModelRef | null {
+  if (!value) return null;
+  const [connectionId, model] = JSON.parse(value) as [string, string];
+  return { connectionId, model };
+}
+
+export function WorkFields({ work, titleLabel, titleHelp, onChange }: { work: Work; titleLabel: string; titleHelp?: string; onChange: (change: Partial<Work>) => void }) {
+  const choices = choosable(useStore(models, (state) => state.connections));
+  return (
+    <>
+      <TextArea label={words.prompt} help={words.promptHelp} rows={5} maxLength={100_000} value={work.prompt} onChange={(prompt) => onChange({ prompt })} />
+      <TextField label={titleLabel} help={titleHelp} value={work.title} onChange={(title) => onChange({ title })} maxLength={120} />
+      <WorkspaceSelect value={work.workspace} onChange={(workspace) => onChange({ workspace })} />
+      <ModeChoice value={work.mode} onChange={(mode) => onChange({ mode })} />
+      <p className="help">{words.modeNote}</p>
+      <SelectField label={strings.chat.model} value={encode(work.model)} onChange={(value) => onChange({ model: decode(value) })}>
+        <option value="">{words.mainModel}</option>
+        {choices.map(({ connection, models: list }) => <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{shortModelName(model.id)}</option>)}</optgroup>)}
+      </SelectField>
+      <div className="grid-two">
+        <TextField label={words.turns} help={words.limitHelp} inputMode="numeric" value={work.turns} onChange={(turns) => onChange({ turns })} problem={limitProblem(work.turns, highest.turns)} />
+        <TextField label={words.minutes} inputMode="numeric" value={work.minutes} onChange={(minutes) => onChange({ minutes })} problem={limitProblem(work.minutes, highest.minutes)} />
+      </div>
+    </>
+  );
+}

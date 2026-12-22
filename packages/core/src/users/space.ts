@@ -1,0 +1,97 @@
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { UserSettings } from "@newharness/protocol";
+import { ConversationStore, type StoredConversation } from "../conversation/store.ts";
+import { notFound } from "../errors.ts";
+import type { Database, Store } from "../storage/database.ts";
+import { newId } from "../storage/ids.ts";
+import { readUserSettings, writeUserSettings } from "../storage/settings.ts";
+
+/** Everything on the server that belongs to one person: one set of tables and one folder. */
+export class UserSpace {
+  readonly id: string;
+  readonly folder: string;
+  readonly db: Database;
+  readonly conversations: ConversationStore;
+  /** Incognito conversations live only in memory and a folder that is wiped. */
+  readonly #incognito = new Map<string, { store: ConversationStore; key: string }>();
+  readonly #incognitoFolder: string;
+  readonly #tables: Store;
+
+  constructor(id: string, dataDir: string, tables: Store) {
+    this.id = id;
+    this.folder = join(dataDir, "users", id);
+    this.#incognitoFolder = join(dataDir, "incognito", id);
+    mkdirSync(this.folder, { recursive: true, mode: 0o700 });
+    this.#tables = tables;
+    this.db = tables.user(id);
+    this.conversations = new ConversationStore(this.db);
+  }
+
+  storeFor(conversationId: string): ConversationStore {
+    const store = this.#incognito.get(conversationId)?.store ?? this.conversations;
+    if (!store.has(conversationId)) throw notFound("conversation");
+    return store;
+  }
+  conversation(id: string): StoredConversation { return this.storeFor(id).get(id); }
+  createConversation(input: Parameters<ConversationStore["create"]>[0]): StoredConversation {
+    if (!input.incognito) return this.conversations.create(input);
+    const key = newId();
+    const store = new ConversationStore(this.#tables.incognito(key));
+    const conversation = store.create(input);
+    this.#incognito.set(conversation.id, { store, key });
+    return conversation;
+  }
+  incognitoConversations(): StoredConversation[] { return [...this.#incognito].map(([id, { store }]) => store.get(id)); }
+  deleteConversation(id: string): void {
+    const incognito = this.#incognito.get(id);
+    if (incognito) { this.#tables.endIncognito(incognito.key); this.#incognito.delete(id); }
+    else this.conversations.delete(id);
+    rmSync(this.conversationFolder(id, incognito !== undefined), { recursive: true, force: true });
+  }
+  conversationFolder(id: string, incognito = this.#incognito.has(id)): string { return join(incognito ? this.#incognitoFolder : join(this.folder, "conversations"), id); }
+
+  settings(): UserSettings { return readUserSettings(this.db); }
+  updateSettings(change: Partial<UserSettings>): UserSettings { return writeUserSettings(this.db, change); }
+
+  close(): void {
+    for (const { key } of this.#incognito.values()) this.#tables.endIncognito(key);
+    this.#incognito.clear();
+    rmSync(this.#incognitoFolder, { recursive: true, force: true });
+  }
+}
+
+export class UserSpaces {
+  readonly #removed = new Set<string>();
+  readonly #spaces = new Map<string, UserSpace>();
+  readonly #dataDir: string;
+  readonly #tables: Store;
+  constructor(dataDir: string, tables: Store) {
+    this.#dataDir = dataDir;
+    this.#tables = tables;
+    mkdirSync(join(dataDir, "users"), { recursive: true, mode: 0o700 });
+    // Left over only if the server stopped without closing them.
+    rmSync(join(dataDir, "incognito"), { recursive: true, force: true });
+  }
+  get(userId: string): UserSpace {
+    // Something may still finish for a person who has just been removed. It must not make a new, empty place for them.
+    if (this.#removed.has(userId)) throw notFound("account");
+    let space = this.#spaces.get(userId);
+    if (!space) this.#spaces.set(userId, (space = new UserSpace(userId, this.#dataDir, this.#tables)));
+    return space;
+  }
+  stored(): string[] { return readdirSync(join(this.#dataDir, "users")); }
+  /** Closes and removes everything the person had. */
+  remove(userId: string): void {
+    this.#removed.add(userId);
+    try {
+      this.#spaces.get(userId)?.close();
+      this.#spaces.delete(userId);
+      this.#tables.removeUser(userId);
+      rmSync(join(this.#dataDir, "users", userId), { recursive: true, force: true });
+    } catch (error) { this.keep(userId); throw error; }
+  }
+  /** The person stays after all, because a later step of the removal failed. It can be tried again. */
+  keep(userId: string): void { this.#removed.delete(userId); }
+  close(): void { for (const space of this.#spaces.values()) space.close(); this.#spaces.clear(); }
+}

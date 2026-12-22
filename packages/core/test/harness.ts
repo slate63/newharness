@@ -1,0 +1,49 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { PushedEvent } from "@newharness/protocol";
+import { FakeModel, type Script } from "../../../tests/fixtures/fake-model.ts";
+import { Engine, type EngineHooks } from "../src/conversation/engine.ts";
+import type { StoredConversation } from "../src/conversation/store.ts";
+import { BundledRuntime } from "../src/models/bundled.ts";
+import { Connections } from "../src/models/connections.ts";
+import { Store } from "../src/storage/database.ts";
+import { sha256 } from "../src/storage/ids.ts";
+import { FileSecretStore } from "../src/storage/secrets.ts";
+import { askUser } from "../src/tools/ask-user.ts";
+import { Bus } from "../src/users/bus.ts";
+import { type UserSpace, UserSpaces } from "../src/users/space.ts";
+
+/** A core without a server around it, on a scripted model. */
+export async function createHarness(script?: Script, hooks: Partial<EngineHooks> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "nh-core-"));
+  const model = new FakeModel(script);
+  const tables = new Store({ kind: "embedded", folder: null, prefix: `t${sha256(dir).slice(0, 12)}_` });
+  const server = tables.server;
+  const spaces = new UserSpaces(dir, tables);
+  const bundled = new BundledRuntime({ program: null, modelsDir: join(dir, "models"), dataDir: dir, log: () => {} });
+  const connections = new Connections({
+    server, userDb: (id) => spaces.get(id).db, secrets: new FileSecretStore(dir), bundled, catalogue: [], memoryBytes: 16e9, networkFetch: () => model.fetch, extendedWindow: () => false,
+  });
+  const connection = connections.save("ada", "shared", { name: "Fake", kind: "llamacpp", address: "http://fake:1", enabled: true });
+  await connections.refresh("ada", connection.id);
+  const ref = { connectionId: connection.id, model: "fake-model" };
+  connections.updateModel("ada", ref, { tools: true, reasoning: true });
+  const bus = new Bus();
+  const pushed: PushedEvent[] = [];
+  const log: string[] = [];
+  const engine = new Engine({ bus, connections, log: (line) => log.push(line), hooks: { tools: () => [askUser], ...hooks } });
+  const ada = spaces.get("ada");
+  const open = new Set<string>();
+  bus.add({ userId: "ada", sessionId: "s", open, send: (event) => pushed.push(event) });
+  const create = (over: Partial<Omit<StoredConversation, "parentId">> = {}, space: UserSpace = ada) => {
+    const conversation = space.createConversation({
+      kind: "chat", pinned: false, incognito: false, workspaceId: null, projectId: null, model: ref, window: "chat", effort: "off", mode: "ask", instructions: "", ...over,
+    });
+    open.add(conversation.id);
+    return conversation;
+  };
+  const say = async (id: string, text: string, space: UserSpace = ada) => { const sent = await engine.send(space, id, { text, attachments: [] }); await sent.finished; return sent.event; };
+  const reply = (id: string, space: UserSpace = ada) => space.storeFor(id).path(id).findLast((event) => event.kind === "assistant");
+  return { dir, model, tables, server, spaces, connections, connection, ref, bus, pushed, engine, ada, create, say, reply, log };
+}

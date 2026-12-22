@@ -1,0 +1,27 @@
+/** Import rules the spec depends on. Run by `pnpm lint`. */
+import { globSync, readFileSync } from "node:fs";
+
+type Rule = { files: string; except?: RegExp; forbid: RegExp; why: string };
+const rules: Rule[] = [
+  { files: "apps/web/src/**/*.{ts,tsx}", except: /protocol-client\.ts$/, forbid: /\b(fetch|WebSocket|XMLHttpRequest|EventSource|sendBeacon)\s*\(/, why: "the interface reaches a core only through the protocol client" },
+  { files: "apps/web/src/**/*.{ts,tsx}", forbid: /from "(@newharness\/(?!protocol)|node:)/, why: "the interface imports only the protocol package" },
+  { files: "packages/{core,runtime,sandbox,protocol}/src/**/*.ts", except: /\.test\.ts$/, forbid: /from "node:(net|tls|dgram|dns|https)[/"]/, why: "only the network helper touches the network" },
+  { files: "packages/core/src/**/*.ts", except: /\.test\.ts$|\/workspace\//, forbid: /from "@newharness\/sandbox"/, why: "the core reaches workspaces only through the workspace interface" },
+  { files: "packages/core/src/**/*.ts", forbid: /from "(react|electron|.*apps\/)/, why: "the core has no window" },
+];
+// The adapter only wraps sockets the helper gives it.
+const allowed: Record<string, RegExp> = { "packages/runtime/src/fetch.ts": /node:(net|tls)/ };
+
+let failures = 0;
+for (const rule of rules) {
+  for (const file of globSync(rule.files, { exclude: ["**/node_modules/**"] })) {
+    if (rule.except?.test(file)) continue;
+    readFileSync(file, "utf8").split("\n").forEach((line, index) => {
+      if (rule.forbid.test(line) && !allowed[file]?.test(line)) {
+        console.error(`${file}:${index + 1}: ${rule.why}\n    ${line.trim()}`);
+        failures++;
+      }
+    });
+  }
+}
+if (failures) process.exit(1);

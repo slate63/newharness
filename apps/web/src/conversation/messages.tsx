@@ -1,0 +1,197 @@
+import type { ModelRef } from "@newharness/protocol";
+import { memo, useState } from "react";
+import { Markdown } from "../markdown/markdown.tsx";
+import { attempt, call } from "../state/calls.ts";
+import { modelLabel, shortModelName } from "../state/models.ts";
+import { routeAddress } from "../state/route.ts";
+import type { Partial } from "../state/open-conversation.ts";
+import { strings } from "../strings.ts";
+import { Button, IconButton } from "../ui/button.tsx";
+import { formatRate, formatTokens, formatWhen } from "../ui/format.ts";
+import { Icon } from "../ui/icons.tsx";
+import { ActionButton, CopyButton, Notice } from "../ui/parts.tsx";
+import { Popover } from "../ui/popover.tsx";
+import type { EventOf, Item, Marker, Step, Versions } from "./history.ts";
+import { ModelMenu } from "./model-menu.tsx";
+import { ToolView } from "./tool-view.tsx";
+
+const words = strings.chat;
+type Of<T extends Item["type"]> = Extract<Item, { type: T }>;
+const regenerate = (id: string, eventId: string, model?: ModelRef): Promise<unknown> => attempt(() => call("conversations.regenerate", model ? { id, eventId, model } : { id, eventId }));
+
+export function Switcher({ id, versions, busy }: { id: string; versions: Versions | null; busy: boolean }) {
+  if (!versions) return null;
+  const { index, ids } = versions;
+  const show = (offset: number) => () => {
+    const eventId = ids[index + offset];
+    // The new head also arrives as a pushed event, which is what changes the page.
+    if (eventId) void attempt(() => call("conversations.selectBranch", { id, eventId }));
+  };
+  const blocked = busy ? words.busy : null;
+  return (
+    <span className="switcher" role="group" aria-label={words.branchLabel(index + 1, ids.length)}>
+      <IconButton small icon="chevronLeft" label={words.previousBranch} needsServer blocked={index === 0 ? words.branchLabel(1, ids.length) : blocked} onClick={show(-1)} />
+      <span>{words.branch(index + 1, ids.length)}</span>
+      <IconButton small icon="chevronRight" label={words.nextBranch} needsServer blocked={index === ids.length - 1 ? words.branchLabel(ids.length, ids.length) : blocked} onClick={show(1)} />
+    </span>
+  );
+}
+
+export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind }: { id: string; item: Of<"user">; busy: boolean; onRewind: ((event: EventOf<"user">) => void) | null }) {
+  const { event, versions } = item;
+  const [editing, setEditing] = useState(false);
+  const { text, attachments } = event.body;
+  return (
+    <article className="message message-user" aria-label={words.you}>
+      <header className="message-head"><strong>{words.you}</strong><time dateTime={event.at}>{formatWhen(event.at)}</time></header>
+      {event.body.skill && <p className="started"><Icon name="skill" size={14} />{strings.skills.startedWith(event.body.skill)}</p>}
+      {editing ? <EditMessage id={id} event={event} busy={busy} onClose={() => setEditing(false)} /> : <p className="user-text">{text}</p>}
+      {attachments.length > 0 && (
+        <ul className="chips" aria-label={strings.attachments.list}>
+          {attachments.map((file) => <li key={file.id} className="chip" title={file.note}><Icon name="clip" size={14} /><span className="chip-name">{file.name}</span><small>{strings.attachments.delivery[file.delivery]}{file.private && `, ${strings.attachments.makePrivate.toLowerCase()}`}</small></li>)}
+        </ul>
+      )}
+      {!editing && (
+        <footer className="message-foot">
+          <CopyButton iconOnly small text={text} />
+          <IconButton small icon="edit" label={words.editMessage} needsServer blocked={busy ? words.busy : null} onClick={() => setEditing(true)} />
+          {onRewind && <IconButton small icon="rewind" label={strings.agent.rewindHere} needsServer blocked={busy ? words.busy : null} onClick={() => onRewind(event)} />}
+          <Switcher id={id} versions={versions} busy={busy} />
+        </footer>
+      )}
+    </article>
+  );
+});
+
+function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<"user">; busy: boolean; onClose: () => void }) {
+  const [text, setText] = useState(event.body.text);
+  const attachments = event.body.attachments.map((file) => file.id);
+  const send = (): Promise<unknown> =>
+    attempt(async () => {
+      await call("conversations.send", { id, text, parentId: event.parentId, ...(attachments.length > 0 && { attachments }) });
+      onClose();
+    });
+  return (
+    <div className="edit">
+      <textarea value={text} rows={Math.min(12, text.split("\n").length + 1)} aria-label={words.editMessage} autoFocus onChange={(change) => setText(change.target.value)} onKeyDown={(key) => key.key === "Escape" && onClose()} />
+      <p className="help">{words.editHelp}</p>
+      <div className="card-actions">
+        <ActionButton small look="primary" blocked={busy ? words.busy : text.trim() ? null : words.empty} busyLabel={words.sending} action={send}>{words.sendEdited}</ActionButton>
+        <Button small onClick={onClose}>{strings.cancel}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** A finished reply, or one still growing when `live` is set. */
+export const Reply = memo(function Reply({ id, item, live, waiting, busy, lastModel }: { id: string; item: Of<"reply">; live: boolean; waiting: boolean; busy: boolean; lastModel: ModelRef | null }) {
+  const { steps, last, versions, userEventId } = item;
+  const text = steps.flatMap((step) => (step.type === "assistant" && step.event.body.text ? [step.event.body.text] : [])).join("\n\n");
+  const blocked = busy ? words.busy : null;
+  const usage = last?.body.usage;
+  return (
+    <article className="message message-reply" aria-label={words.assistant}>
+      <header className="message-head"><strong>{shortModelName(last?.body.model ?? "")}</strong>{last && <time dateTime={last.at}>{formatWhen(last.at)}</time>}</header>
+      <Steps id={id} steps={steps} live={live} waiting={waiting} />
+      {!live && last && (
+        <>
+          <Ending last={last} retry={userEventId ? () => regenerate(id, userEventId) : null} busy={busy} />
+          <footer className="message-foot">
+            {text && <CopyButton iconOnly small text={text} label={words.copyReply} />}
+            {userEventId && (
+              <>
+                <IconButton small icon="retry" label={words.regenerate} needsServer blocked={blocked} onClick={() => void regenerate(id, userEventId)} />
+                <Popover menu label={words.retryWith} button={{ look: "quiet", small: true, needsServer: true, blocked, className: "picker", "aria-label": words.retryWith, hint: words.retryWith, children: <Icon name="chevronDown" size={14} /> }}>
+                  {(close) => <ModelMenu selected={lastModel} onSelect={(model) => { close(); void regenerate(id, userEventId, model); }} />}
+                </Popover>
+              </>
+            )}
+            <Switcher id={id} versions={versions} busy={busy} />
+            <span className="message-facts">
+              {last.body.usedMemory && <a href={routeAddress({ screen: "memory" })} title={strings.memory.usedHint}>{strings.memory.used}</a>}
+              {usage?.tokensPerSecond !== undefined && <span>{words.speed(formatRate(usage.tokensPerSecond))}</span>}
+              {usage && <span>{words.tokens(formatTokens(usage.completionTokens))}</span>}
+            </span>
+          </footer>
+        </>
+      )}
+    </article>
+  );
+});
+
+function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps: Step[]; live: boolean; waiting: boolean }) {
+  return steps.map((step, index) => {
+    if (step.type === "marker") return <MarkerView key={step.event.id} event={step.event} />;
+    const { id, body } = step.event;
+    const current = live && index === steps.length - 1;
+    return (
+      <div key={id} className="step">
+        {body.reasoning && <Reasoning text={body.reasoning} live={false} />}
+        {body.text && <Markdown text={body.text} />}
+        {step.tools.map((use) => <ToolView key={use.call.id} conversationId={conversationId} use={use} running={current && !use.result} waiting={waiting} />)}
+        {body.sources && body.sources.length > 0 && <p className="sources"><strong>{words.sources}:</strong> {body.sources.join(", ")}</p>}
+      </div>
+    );
+  });
+}
+
+function Ending({ last, retry, busy }: { last: EventOf<"assistant">; retry: (() => Promise<unknown>) | null; busy: boolean }) {
+  const { finish, problem } = last.body;
+  if (finish === "stop" || finish === "tools") return null;
+  const said = finish === "stopped" ? words.stopped : finish === "length" ? words.length : words.failedReply;
+  return (
+    <Notice tone={finish === "failed" ? "error" : "warn"} action={retry && <ActionButton small icon="retry" blocked={busy ? words.busy : null} action={retry}>{strings.retry}</ActionButton>}>
+      {said}{problem && <> {problem}</>}
+    </Notice>
+  );
+}
+
+export function Reasoning({ text, live }: { text: string; live: boolean }) {
+  return (
+    <details className="reasoning">
+      <summary>{live ? words.reasoningNow : words.reasoning}{live && <span className="dots" aria-hidden="true" />}</summary>
+      <Markdown text={text} streaming={live} />
+    </details>
+  );
+}
+
+/** What is arriving right now, drawn under the finished steps of the same reply. */
+export function LiveReply({ partial, waiting, showHead, model }: { partial: Partial | null; waiting: string; showHead: boolean; model: ModelRef }) {
+  const { text = "", reasoning = "", tool = "", output = "" } = partial ?? {};
+  const nothing = !text && !reasoning && !tool && !output;
+  return (
+    <article className={showHead ? "message message-reply live" : "message message-reply live live-continued"} aria-label={words.assistant} aria-busy="true">
+      {showHead && <header className="message-head"><strong>{modelLabel(model)}</strong></header>}
+      {reasoning && <Reasoning text={reasoning} live={!text && !tool} />}
+      {text && <Markdown text={text} streaming />}
+      {tool && <p className="live-line"><span className="spinner" aria-hidden="true" />{words.preparingTool("")}</p>}
+      {output && <div className="live-output" tabIndex={0} role="region" aria-label={strings.tools.output}><pre><code>{output}</code></pre></div>}
+      {nothing && <p className="live-line"><span className="spinner" aria-hidden="true" />{waiting}</p>}
+    </article>
+  );
+}
+
+/** The core labels its notices "kind:name". Loaded instructions can be read; the rest is one quiet line. */
+function NoticeView({ label, text }: { label: string; text: string }) {
+  const words = strings.skills;
+  const [kind = "", name = ""] = label.split(/:(.*)/s);
+  if (kind === "skill") return <details className="quiet-note"><summary>{words.loaded(name)}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
+  const agent = strings.agent.notices[label];
+  if (agent) return <p className="quiet-note" title={text}>{agent}</p>;
+  const said = kind === "offer" ? words.offered(name) : kind === "dismissed" ? words.dismissed(name) : label === "correction" ? words.correction : label;
+  return <p className="quiet-note" title={text}>{said}</p>;
+}
+
+export function MarkerView({ event }: { event: Marker }) {
+  const marks = strings.markers;
+  if (event.kind === "trim") return <p className="marker"><span>{marks.trim(event.body.collapsed.length)}</span></p>;
+  if (event.kind === "notice") return <NoticeView label={event.body.label} text={event.body.text} />;
+  const { reason, summary, model } = event.body;
+  const said = reason === "model" ? marks.model(modelLabel(model)) : reason === "start" ? "" : marks[reason];
+  return (
+    <div className="marker">
+      <span>{said}</span>
+      {summary && <details><summary>{marks.compactionSummary}</summary><Markdown text={summary} /></details>}
+    </div>
+  );
+}

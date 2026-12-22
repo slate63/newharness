@@ -1,0 +1,90 @@
+import type { FileEntry, Result } from "@newharness/protocol";
+import { useEffect, useState } from "react";
+import { saveTicket, useHostBlock } from "../host.ts";
+import { attempt, call, explain } from "../state/calls.ts";
+import { strings } from "../strings.ts";
+import { Button, IconButton } from "../ui/button.tsx";
+import { formatBytes } from "../ui/format.ts";
+import { Icon } from "../ui/icons.tsx";
+import { CopyButton, Loading, Notice } from "../ui/parts.tsx";
+import { crumbs } from "./names.ts";
+
+const words = strings.workspaces;
+
+/** Looks around in a workspace. `version` changes when its files may have. */
+export function FileBrowser({ id, version }: { id: string; version: number }) {
+  const [folder, setFolder] = useState("");
+  const [file, setFile] = useState<string | null>(null);
+  const noSaving = useHostBlock("save-file");
+  const download = (path?: string): void => void attempt(async () => saveTicket((await call("workspaces.download", { id, ...(path !== undefined && { path }) })).ticket));
+  const open = (path: string): void => {
+    setFolder(path);
+    setFile(null);
+  };
+  return (
+    <div className="files">
+      <div className="files-head">
+        <nav aria-label={words.files}>
+          <Button look="quiet" small onClick={() => open("")}>{words.root}</Button>
+          {crumbs(folder).map((crumb) => <span key={crumb.path}>/<Button look="quiet" small onClick={() => open(crumb.path)}>{crumb.name}</Button></span>)}
+        </nav>
+        <Button small icon="down" needsServer blocked={noSaving} onClick={() => download()}>{words.downloadAll}</Button>
+      </div>
+      <Folder key={folder} id={id} path={folder} version={version} chosen={file} onOpen={(entry) => (entry.kind === "folder" ? open(entry.path) : setFile(entry.path))} />
+      {file !== null && <FileView key={file} id={id} path={file} version={version} onDownload={() => download(file)} blocked={noSaving} onClose={() => setFile(null)} />}
+    </div>
+  );
+}
+
+function Folder({ id, path, version, chosen, onOpen }: { id: string; path: string; version: number; chosen: string | null; onOpen: (entry: FileEntry) => void }) {
+  const [state, setState] = useState<{ entries: FileEntry[] | null; problem: string | null }>({ entries: null, problem: null });
+  useEffect(() => {
+    let wanted = true;
+    call("workspaces.files", { id, path }).then((entries) => wanted && setState({ entries, problem: null }), (error: unknown) => wanted && setState({ entries: null, problem: explain(error) }));
+    return () => {
+      wanted = false;
+    };
+  }, [id, path, version]);
+  if (state.problem) return <Notice tone="error">{state.problem}</Notice>;
+  if (!state.entries) return <Loading />;
+  if (state.entries.length === 0) return <p className="empty">{words.emptyHere}</p>;
+  const sorted = state.entries.toSorted((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || a.name.localeCompare(b.name));
+  return (
+    <ul className="file-list">
+      {sorted.map((entry) => (
+        <li key={entry.path}>
+          <button type="button" className="file-entry" aria-current={entry.path === chosen ? "true" : undefined} onClick={() => onOpen(entry)}>
+            <Icon name={entry.kind === "folder" ? "folder" : entry.kind === "link" ? "link" : "skill"} size={16} />
+            <span className="file-name">{entry.name}</span>
+            <small>{entry.kind === "file" ? formatBytes(entry.bytes) : words[entry.kind]}</small>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FileView({ id, path, version, blocked, onDownload, onClose }: { id: string; path: string; version: number; blocked: string | null; onDownload: () => void; onClose: () => void }) {
+  const [state, setState] = useState<{ file: Result<"workspaces.file"> | null; problem: string | null }>({ file: null, problem: null });
+  useEffect(() => {
+    let wanted = true;
+    call("workspaces.file", { id, path }).then((file) => wanted && setState({ file, problem: null }), (error: unknown) => wanted && setState({ file: null, problem: explain(error) }));
+    return () => {
+      wanted = false;
+    };
+  }, [id, path, version]);
+  return (
+    <section className="file-view" aria-label={path}>
+      <header>
+        <code className="full-address">{path}</code>
+        {state.file && <small>{formatBytes(state.file.bytes)}</small>}
+        <span className="item-actions">
+          {state.file?.text != null && <CopyButton iconOnly small text={state.file.text} />}
+          <IconButton small icon="down" label={words.download} needsServer blocked={blocked} onClick={onDownload} />
+          <IconButton small icon="close" label={words.closeFile} onClick={onClose} />
+        </span>
+      </header>
+      {state.problem ? <Notice tone="error">{state.problem}</Notice> : !state.file ? <Loading /> : state.file.text === null ? <p className="empty">{words.binary}</p> : <pre className="subject" tabIndex={0}><code>{state.file.text}</code></pre>}
+    </section>
+  );
+}

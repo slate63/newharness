@@ -1,0 +1,85 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { bubblewrapArguments, closeMounts, openProtectedMounts, type SandboxPolicy } from "./bubblewrap.ts";
+import { syscallFilter } from "./syscall-filter.ts";
+
+let filterFile: string | undefined;
+function openFilter(): number {
+  if (!filterFile) {
+    filterFile = join(mkdtempSync(join(tmpdir(), "nh-filter-")), "filter.bpf");
+    writeFileSync(filterFile, syscallFilter(), { mode: 0o400 });
+  }
+  return openSync(filterFile, "r");
+}
+
+export type SandboxStatus = { available: true } | { available: false; reason: string };
+
+/** Starts a confined child with its own input and output. Every process it starts dies with it. */
+export function spawnSandboxed(policy: SandboxPolicy, command: readonly string[], stdin: "pipe" | "ignore" = "ignore"): ChildProcess {
+  const filter = openFilter();
+  const mounts = openProtectedMounts(policy);
+  try {
+    return spawn("bwrap", bubblewrapArguments(policy, command, mounts), {
+      stdio: [stdin, "pipe", "pipe", filter, ...mounts.map((mount) => mount.descriptor)],
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
+    });
+  } finally {
+    closeSync(filter);
+    closeMounts(mounts);
+  }
+}
+
+export type RunResult = { exitCode: number | null; output: string; timedOut: boolean; truncated: boolean };
+
+export function runSandboxed(
+  policy: SandboxPolicy,
+  command: readonly string[],
+  options: { timeoutMs: number; maxBytes?: number; signal?: AbortSignal; onOutput?: (text: string) => void },
+): Promise<RunResult> {
+  const maxBytes = options.maxBytes ?? 8 * 1024 * 1024;
+  return new Promise((resolve) => {
+    const child = spawnSandboxed(policy, command);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let timedOut = false;
+    let truncated = false;
+    const stop = () => child.kill("SIGKILL");
+    const timer = setTimeout(() => { timedOut = true; stop(); }, options.timeoutMs);
+    if (options.signal?.aborted) stop();
+    options.signal?.addEventListener("abort", stop, { once: true });
+    const collect = (chunk: Buffer) => {
+      if (size >= maxBytes) { truncated = true; return; }
+      chunks.push(chunk);
+      size += chunk.length;
+      options.onOutput?.(chunk.toString("utf8"));
+    };
+    child.stdout?.on("data", collect);
+    child.stderr?.on("data", collect);
+    const finish = (exitCode: number | null, extra = "") => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", stop);
+      resolve({ exitCode, output: Buffer.concat(chunks).toString("utf8") + extra, timedOut, truncated });
+    };
+    child.once("error", (error) => finish(null, error.message));
+    child.once("close", (code) => finish(code));
+  });
+}
+
+/** Really starts a sandbox and checks it is confined; a present binary is not evidence. */
+export async function checkSandbox(): Promise<SandboxStatus> {
+  if (process.platform !== "linux") return { available: false, reason: "The command sandbox runs only on Linux, inside the server container." };
+  const home = mkdtempSync(join(tmpdir(), "nh-check-"));
+  try {
+    const result = await runSandboxed(
+      { mounts: [{ host: home, inside: "/workspace", writable: true }], protectedPaths: [], workingDirectory: "/workspace", home: "/workspace" },
+      ["/bin/sh", "-c", "test ! -e /etc/passwd && test ! -e /data && echo confined"],
+      { timeoutMs: 10_000 },
+    );
+    if (result.exitCode === 0 && result.output.trim() === "confined") return { available: true };
+    return { available: false, reason: `The sandbox could not start on this host: ${result.output.trim().slice(0, 300) || "no output"}` };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}

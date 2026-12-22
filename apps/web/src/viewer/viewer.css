@@ -1,0 +1,15 @@
+html, body { min-height: 100%; }
+.viewer { min-height: 100dvh; }
+.page { max-width: var(--measure); margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+.viewer > pre { padding: 1rem 1.25rem; overflow-x: auto; line-height: 1.55; }
+.viewer > pre:focus-visible { outline-offset: -2px; }
+.viewer > .numbered { padding-inline-start: 0; }
+.lines { display: block; width: max-content; min-width: 100%; counter-reset: line; }
+.line { display: block; counter-increment: line; }
+.line::before { content: counter(line); position: sticky; inset-inline-start: 0; display: inline-block; width: calc(var(--digits) * 1ch + 2rem); margin-inline-end: 1rem; padding-inline-end: 0.75rem; background: var(--page); border-inline-end: 1px solid var(--line); color: var(--muted); text-align: end; user-select: none; }
+.drawing, .viewer > .diagram { display: grid; place-items: center; min-height: 100dvh; padding: 1rem; contain: none; }
+.drawing svg, .viewer > .diagram svg { max-width: 100%; max-height: calc(100dvh - 2rem); }
+/* Drawings are usually made for white paper. */
+.drawing { background: #fff; }
+.code { margin: 0; }
+.markdown-block pre { overflow-x: auto; margin-top: 0.4rem; padding: 0.6rem 0.75rem; border-radius: var(--radius); background: var(--sunken); }

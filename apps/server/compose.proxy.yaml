@@ -1,0 +1,41 @@
+# A reverse proxy in front, with a real certificate for a domain name. For use over the internet or a home network.
+#
+#   NH_DOMAIN=assistant.example.com NH_PUBLIC_URL=https://assistant.example.com docker compose -f compose.yaml -f compose.proxy.yaml up -d
+#
+# Point the domain at this machine and open ports 80 and 443. Caddy fetches and renews the certificate itself.
+# Before opening the server to the internet, read "Reaching the server" in docs/administration.md.
+services:
+  network:
+    # The proxy is the only way in, so the server's own port is not published.
+    ports: !reset []
+    environment:
+      NH_PUBLIC_URL: https://${NH_DOMAIN:?Set NH_DOMAIN to your domain name}
+      # Only the proxy's own fixed address is believed about who is calling.
+      NH_TRUSTED_PROXY: 172.31.250.2
+    networks:
+      default:
+      proxy: { ipv4_address: 172.31.250.3 }
+  server:
+    environment:
+      NH_PUBLIC_URL: https://${NH_DOMAIN:?Set NH_DOMAIN to your domain name}
+      NH_TRUSTED_PROXY: 172.31.250.2
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    ports: ["${NH_HTTP_PORT:-80}:80", "${NH_HTTPS_PORT:-443}:443"]
+    environment:
+      NH_DOMAIN: ${NH_DOMAIN:?Set NH_DOMAIN to your domain name}
+      NH_PORT: ${NH_PORT:-8080}
+      NH_TLS: ${NH_TLS:-}
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    networks:
+      proxy: { ipv4_address: 172.31.250.2 }
+networks:
+  proxy:
+    ipam: { config: [{ subnet: 172.31.250.0/29 }] }
+volumes:
+  caddy:

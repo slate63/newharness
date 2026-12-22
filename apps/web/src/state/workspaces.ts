@@ -1,0 +1,22 @@
+import type { Workspace } from "@newharness/protocol";
+import { attempt, call } from "./calls.ts";
+import { onLeft, onPushed } from "./session.ts";
+import { createStore, useStore } from "./store.ts";
+
+export const workspaces = createStore<{ list: Workspace[] | null }>({ list: null });
+onLeft(() => workspaces.set({ list: null }));
+
+export const loadWorkspaces = async (): Promise<void> => workspaces.set({ list: await call("workspaces.list", {}) });
+onPushed((event) => {
+  if (event.type === "workspaces.changed") void attempt(loadWorkspaces);
+});
+
+export function putWorkspace(workspace: Workspace): void {
+  workspaces.set(({ list }) => {
+    const known = list ?? [];
+    return { list: known.some((each) => each.id === workspace.id) ? known.map((each) => (each.id === workspace.id ? workspace : each)) : [workspace, ...known] };
+  });
+}
+/** Runs a request whose answer is the changed workspace. A problem becomes a message. */
+export const changeWorkspace = (request: Promise<Workspace>): Promise<boolean | undefined> => attempt(async () => { putWorkspace(await request); return true; });
+export const useWorkspace = (id: string | null | undefined): Workspace | null => useStore(workspaces, ({ list }) => list?.find((each) => each.id === id) ?? null);

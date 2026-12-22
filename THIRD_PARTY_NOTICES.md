@@ -1,0 +1,129 @@
+# Third-party notices
+
+NewHarness is licensed under Apache-2.0. It uses the work of others, each under its own licence. This list covers what is in the Docker image, and then what is used only for development.
+
+Names and licences were read on 2026-12-21 from the installed packages, the system packages' copyright files and the labels of the images used. Two were not in those places: the licences of llama.cpp and uv were read from their projects' repositories, and copies are in `licences/`.
+
+The full licence texts of the JavaScript packages are in the image under `/app/node_modules`, those of the system packages under `/usr/share/doc`, that of Node.js in `/usr/share/doc/node/LICENSE`, and those of llama.cpp and uv in `/usr/share/doc/newharness`.
+
+## Programs in the image
+
+These are separate programs that the server starts, or that commands may use.
+
+| Component | Licence |
+|---|---|
+| llama.cpp (`/opt/llama`) | MIT |
+| PostgreSQL, with its client programs | PostgreSQL licence |
+| Node.js | MIT, with parts under other licences listed in its own licence file |
+| npm | Artistic-2.0 |
+| uv | Apache-2.0 or MIT |
+| bubblewrap | LGPL-2.0-or-later |
+| git | GPL-2.0, with parts under other compatible licences |
+| socat | GPL-2.0 with an OpenSSL exception |
+| tini | MIT |
+| ripgrep | MIT or Unlicense |
+| curl | curl licence (MIT style) |
+| unzip, zip | Info-ZIP |
+| Python | PSF-2.0 |
+| pip | MIT, with bundled parts under other licences |
+
+The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-or-later), have their own licences. The source of the Ubuntu packages is available from Ubuntu.
+
+## Libraries and fonts from Ubuntu
+
+| Component | Licence |
+|---|---|
+| OpenSSL (libssl) | Apache-2.0 |
+| libnss-wrapper | BSD-3-Clause |
+| ICU, Kerberos, LDAP, SASL, libxml2, libxslt, readline and other libraries PostgreSQL uses | Their own licences, under `/usr/share/doc` |
+| libstdc++, libgomp | GPL-3.0 with the GCC Runtime Library Exception |
+| fontconfig | HPND style |
+| DejaVu fonts | Bitstream Vera licence; the changes are in the public domain |
+| CA certificates | MPL-2.0 for the list, GPL-2.0-or-later for the scripts |
+
+## Python packages for the document skills
+
+| Component | Licence |
+|---|---|
+| python-docx, openpyxl, python-pptx | MIT |
+| pypdf, ReportLab, lxml | BSD-3-Clause |
+| XlsxWriter | BSD-2-Clause |
+| Pillow | MIT-CMU |
+| typing-extensions | PSF-2.0 |
+
+## Server
+
+| Component | Licence |
+|---|---|
+| pg and its parts (pg-connection-string, pg-pool, pg-protocol, pg-types, pgpass, postgres-array, postgres-bytea, postgres-date, postgres-interval, xtend) | MIT |
+| pg-int8, split2 | ISC |
+| @electric-sql/pglite | Apache-2.0; the PostgreSQL inside it has the PostgreSQL licence |
+| @modelcontextprotocol/client, @modelcontextprotocol/core | Apache-2.0 |
+| @cfworker/json-schema | MIT |
+| diff | BSD-3-Clause |
+| fflate, undici, ws, zod | MIT |
+| pdfjs-dist | Apache-2.0; see below for its parts |
+| yaml | ISC |
+| @napi-rs/canvas (used by pdfjs-dist) | MIT |
+| @opentelemetry/api (an interface the MCP client depends on; NewHarness sends no telemetry) | Apache-2.0 |
+| cross-spawn, eventsource, eventsource-parser, jose, path-key, pkce-challenge, shebang-command, shebang-regex | MIT |
+| isexe, which | ISC |
+
+Parts inside pdfjs-dist:
+
+| Part | Licence |
+|---|---|
+| OpenJPEG | BSD-2-Clause |
+| PDFium's JBIG2 decoder, Foxit fonts | BSD-3-Clause |
+| QCMS, QuickJS | MIT |
+| Adobe character maps | BSD-3-Clause |
+| Liberation fonts | GPL-2.0 with a font exception |
+| Colour profile | CC0-1.0 |
+
+## Interface
+
+| Component | Licence |
+|---|---|
+| react, react-dom, scheduler | MIT |
+| marked | MIT |
+| DOMPurify | MPL-2.0 or Apache-2.0; used under Apache-2.0 |
+| KaTeX | MIT |
+| KaTeX fonts | OFL-1.1 |
+| mermaid and its `@mermaid-js` packages | MIT |
+| Chart.js, @kurkle/color | MIT |
+| D3 and its `d3-` packages, delaunator, internmap | ISC |
+| d3-ease, rw | BSD-3-Clause |
+| robust-predicates | Unlicense |
+| commander, iconv-lite, safer-buffer, @types/trusted-types | MIT |
+
+## Files based on other work
+
+| File | Based on | Licence |
+|---|---|---|
+| `apps/server/security/seccomp.json` | Docker's default seccomp profile (moby) | Apache-2.0 |
+
+## Used with the sample reverse proxy
+
+`compose.proxy.yaml` starts a separate image that Docker downloads from its publisher. It is not part of the NewHarness image.
+
+| Component | Licence |
+|---|---|
+| Caddy | Apache-2.0 |
+
+## Development only
+
+These are not in the image.
+
+| Component | Licence |
+|---|---|
+| @modelcontextprotocol/node, @modelcontextprotocol/server | Apache-2.0 |
+| @modelcontextprotocol/sdk | MIT |
+| @modelcontextprotocol/server-everything | Apache-2.0 and MIT; the project is moving from MIT to Apache-2.0 |
+| @playwright/test, typescript | Apache-2.0 |
+| express, oxlint, vite, @vitejs/plugin-react, vitest | MIT |
+| @types/express, @types/node, @types/react, @types/react-dom, @types/ws | MIT |
+| tcpdump (test image and the recipe in `docs/privacy.md`) | BSD-3-Clause |
+
+## Models
+
+Models are not part of NewHarness. The download screen shows the licence of each model before anything is fetched.

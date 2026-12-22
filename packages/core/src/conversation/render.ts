@@ -1,0 +1,90 @@
+import type { ConversationEvent } from "@newharness/protocol";
+import { type ChatMessage, type ContentPart, historyArguments, type ToolCall } from "@newharness/runtime";
+import type { EventOf, PrefixBody } from "./store.ts";
+
+export type Rendered = { prefix: EventOf<"prefix">; body: PrefixBody; messages: ChatMessage[] };
+
+const collapsedLine = (event: EventOf<"tool">) => `[Earlier ${event.body.name} result, collapsed: ${event.body.summary}]`;
+
+export type ContentOf = (event: EventOf<"user">) => string | ContentPart[];
+
+/**
+ * Turns a branch into the messages the model is sent. Pure and append-only: adding an event never changes
+ * how the ones before it are rendered, which is what keeps the backend's prompt cache valid.
+ */
+export function render(path: readonly ConversationEvent[], prefixOf: (eventId: string) => PrefixBody, contentOf: ContentOf): Rendered | undefined {
+  const prefix = path.findLast((event) => event.kind === "prefix");
+  if (!prefix || prefix.kind !== "prefix") return undefined;
+  const body = prefixOf(prefix.id);
+  const start = path.findIndex((event) => event.id === (body.since ?? prefix.id));
+  const messages: ChatMessage[] = [{ role: "system", content: body.system }];
+  const collapsed = new Set(path.slice(start).flatMap((event) => (event.kind === "trim" ? event.body.collapsed : [])));
+
+  /** Consecutive user messages are joined, because some chat templates insist on turns. */
+  const addUser = (content: string | ContentPart[]) => {
+    const last = messages.at(-1);
+    if (last?.role !== "user") { messages.push({ role: "user", content }); return; }
+    if (typeof last.content === "string" && typeof content === "string") { last.content = `${last.content}\n\n${content}`; return; }
+    const parts = (value: string | ContentPart[]): ContentPart[] => (typeof value === "string" ? [{ type: "text", text: value }] : value);
+    last.content = [...parts(last.content), ...parts(content)];
+  };
+  if (body.background) addUser(body.background);
+  if (prefix.body.summary) addUser(prefix.body.summary);
+
+  for (const event of path.slice(start + 1)) {
+    switch (event.kind) {
+      case "user": addUser(contentOf(event)); break;
+      case "notice": addUser(`<notice>${event.body.text}</notice>`); break;
+      case "assistant": {
+        if (prefix.body.protocol === "shell") {
+          // The reply already holds its command as text; calls from before the switch are described.
+          const described = event.body.text.includes("```") ? "" : event.body.toolCalls.map((call) => `[Used ${call.name} ${call.arguments}]`).join("\n");
+          const content = [event.body.text, described].filter(Boolean).join("\n");
+          if (content) messages.push({ role: "assistant", content });
+          break;
+        }
+        const calls: ToolCall[] = event.body.toolCalls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: historyArguments(call.arguments) } }));
+        if (!event.body.text && !calls.length) break;
+        messages.push({
+          role: "assistant", content: event.body.text,
+          ...(body.resendReasoning && event.body.reasoning ? { reasoning_content: event.body.reasoning } : {}),
+          ...(calls.length ? { tool_calls: calls } : {}),
+        });
+        break;
+      }
+      case "tool": {
+        const content = collapsed.has(event.id) ? collapsedLine(event) : event.body.text;
+        if (prefix.body.protocol === "shell") addUser(`<output>\n${content}\n</output>`);
+        else messages.push({ role: "tool", tool_call_id: event.body.callId, content });
+        break;
+      }
+      default: break;
+    }
+  }
+  return { prefix, body, messages };
+}
+
+export type NextStep = { step: "model" } | { step: "tools"; calls: EventOf<"assistant">["body"]["toolCalls"] } | { step: "done" };
+
+/** What a branch needs next. Derived only from its events, so work can resume after a restart. */
+export function nextStep(path: readonly ConversationEvent[]): NextStep {
+  const answered = new Set<string>();
+  for (const event of path.toReversed()) {
+    if (event.kind === "tool") { answered.add(event.body.callId); continue; }
+    if (event.kind === "user") return { step: "model" };
+    if (event.kind === "notice" && event.body.label === "correction") return { step: "model" };
+    if (event.kind === "assistant") {
+      if (!event.body.toolCalls.length) return { step: "done" };
+      const calls = event.body.toolCalls.filter((call) => !answered.has(call.id));
+      return calls.length ? { step: "tools", calls } : { step: "model" };
+    }
+  }
+  return { step: "done" };
+}
+
+/** In the plain-text protocol the model writes one shell command per turn in a fenced block. */
+export function shellCommand(text: string): string | undefined {
+  const blocks = [...text.matchAll(/```(?:sh|bash|shell|console)[ \t]*\r?\n([\s\S]*?)```/g)];
+  const command = blocks[0]?.[1]?.trim().replace(/^\$ /gm, "");
+  return command || undefined;
+}

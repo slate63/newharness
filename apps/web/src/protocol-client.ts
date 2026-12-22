@@ -1,0 +1,229 @@
+import {
+  Attachment, ConnectorDraft, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, Workspace,
+  type ErrorCode, type MethodName, type Params, type PushedEvent, type RequestMessage, type Result,
+} from "@newharness/protocol";
+
+/** The only module that opens connections. Everything received is checked against the protocol's schemas. */
+
+export type FailureCode = ErrorCode | "disconnected" | "unreadable";
+
+export class RequestError extends Error {
+  readonly code: FailureCode;
+  constructor(code: FailureCode, message: string) {
+    super(message);
+    this.name = "RequestError";
+    this.code = code;
+  }
+}
+
+export type SignInKind = "setup" | "signin" | "invitation" | "reset";
+export type Confirm = NonNullable<RequestMessage["confirm"]>;
+export type ConnectionStatus = "connecting" | "open" | "waiting" | "signed-out" | "outdated" | "closed";
+
+const requestHeader = { "x-nh-request": "1" };
+
+async function readState(response: Response): Promise<SignInState> {
+  const parsed = SignInState.safeParse(await response.json().catch(() => null));
+  if (!parsed.success) throw new RequestError("unreadable", `HTTP ${response.status}`);
+  return parsed.data;
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, { credentials: "same-origin", cache: "no-store", ...init });
+  } catch {
+    throw new RequestError("disconnected", "");
+  }
+}
+
+const post = async (path: string, body: unknown): Promise<SignInState> =>
+  readState(await send(path, { method: "POST", headers: { ...requestHeader, "content-type": "application/json" }, body: JSON.stringify(body) }));
+
+export const getSession = async (): Promise<SignInState> => readState(await send("/api/session"));
+export const postSignIn = (kind: SignInKind, body: Record<string, string>): Promise<SignInState> => post(`/api/${kind}`, body);
+export const postSignOut = (): Promise<SignInState> => post("/api/signout", {});
+
+export type Progress = (share: number) => void;
+
+export const uploadFile = (conversationId: string, file: File, isPrivate: boolean, progress: Progress): Promise<Attachment> =>
+  sendFile(`/api/upload?conversation=${encodeURIComponent(conversationId)}&name=${encodeURIComponent(file.name)}&private=${isPrivate ? 1 : 0}`, file, Attachment, progress);
+export const uploadProjectFile = (projectId: string, file: File, progress: Progress): Promise<ProjectFile> =>
+  sendFile(`/api/project-file?project=${encodeURIComponent(projectId)}&name=${encodeURIComponent(file.name)}`, file, ProjectFile, progress);
+/** Sends a skill to be checked. Nothing is installed until the check is confirmed. */
+export const uploadSkill = (file: File): Promise<SkillScan> => sendFile(`/api/skill?name=${encodeURIComponent(file.name)}`, file, SkillScan, () => undefined);
+
+export const uploadWorkspace = (file: File, progress: Progress): Promise<Workspace> => sendFile(`/api/workspace?name=${encodeURIComponent(file.name)}`, file, Workspace, progress);
+
+/** Reads a connector bundle. Nothing is saved until the user chooses to. */
+export const uploadBundle = (file: File): Promise<ConnectorDraft> => sendFile(`/api/connector-bundle?name=${encodeURIComponent(file.name)}`, file, ConnectorDraft, () => undefined);
+
+/** `fetch` cannot say how much of a body has been sent, so uploads use the older request object. */
+function sendFile<T>(path: string, file: File, schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }, progress: Progress): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", path);
+    for (const [name, value] of Object.entries(requestHeader)) request.setRequestHeader(name, value);
+    request.upload.addEventListener("progress", (event) => event.lengthComputable && progress(event.loaded / event.total));
+    request.addEventListener("error", () => reject(new RequestError("disconnected", "")));
+    request.addEventListener("load", () => {
+      const ok = request.status >= 200 && request.status < 300;
+      const body = readJson(request.responseText);
+      const parsed = schema.safeParse(body);
+      if (ok && parsed.success) return resolve(parsed.data);
+      const problem = typeof body === "object" && body !== null && "problem" in body && typeof body.problem === "string" ? body.problem : "";
+      reject(new RequestError(ok ? "unreadable" : "refused", problem || `HTTP ${request.status}`));
+    });
+    request.send(file);
+  });
+}
+
+export const downloadAddress = (ticket: string): string => `/api/download/${encodeURIComponent(ticket)}`;
+
+type Waiting = { method: MethodName; resolve: (value: unknown) => void; reject: (reason: RequestError) => void };
+export type ClientListener = { status: (status: ConnectionStatus, retryAt: number | null) => void; event: (event: PushedEvent) => void };
+
+const signedOutCode = 4401;
+const firstDelay = 500;
+const longestDelay = 20_000;
+
+export class ProtocolClient {
+  #socket: WebSocket | null = null;
+  #listener: ClientListener;
+  #waiting = new Map<number, Waiting>();
+  #nextId = 1;
+  #delay = firstDelay;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #stopped = false;
+
+  constructor(listener: ClientListener) {
+    this.#listener = listener;
+  }
+
+  connect(): void {
+    clearTimeout(this.#timer);
+    this.#stopped = false;
+    this.#dropSocket();
+    this.#listener.status("connecting", null);
+    const address = new URL("/api/protocol", location.href);
+    address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(address);
+    this.#socket = socket;
+    socket.addEventListener("message", (message) => {
+      if (socket !== this.#socket) return;
+      const parsed = ServerMessage.safeParse(readJson(message.data));
+      if (!parsed.success) {
+        // A message this build cannot read means the two sides no longer match.
+        console.warn("Unreadable message from the server", parsed.error.issues);
+        this.#rejectUnreadable(message.data);
+        return;
+      }
+      const data = parsed.data;
+      if ("hello" in data) {
+        if (data.hello.protocolVersion !== PROTOCOL_VERSION) return this.#stop("outdated");
+        this.#delay = firstDelay;
+        this.#listener.status("open", null);
+      } else if ("event" in data) this.#listener.event(data.event);
+      else this.#settle(data);
+    });
+    socket.addEventListener("close", (event) => {
+      if (socket !== this.#socket) return;
+      this.#socket = null;
+      this.#rejectAll();
+      if (this.#stopped) return;
+      if (event.code === signedOutCode) return this.#stop("signed-out");
+      this.#retry();
+    });
+  }
+
+  /** Tries again now instead of waiting for the back-off. */
+  hurry(): void {
+    if (this.#timer !== undefined && !this.#stopped) this.connect();
+  }
+
+  close(): void {
+    this.#stop("closed");
+  }
+
+  request<M extends MethodName>(method: M, params: Params<M>, confirm?: Confirm): Promise<Result<M>> {
+    const socket = this.#socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return Promise.reject(new RequestError("disconnected", ""));
+    const id = this.#nextId++;
+    const message: RequestMessage = confirm ? { id, method, params, confirm } : { id, method, params };
+    return new Promise<Result<M>>((resolve, reject) => {
+      // The result was checked against this method's schema in #settle.
+      this.#waiting.set(id, { method, resolve: (value) => resolve(value as Result<M>), reject });
+      socket.send(JSON.stringify(message));
+    });
+  }
+
+  #settle(data: Extract<ServerMessage, { id: number }>): void {
+    const waiting = this.#waiting.get(data.id);
+    if (!waiting) return;
+    this.#waiting.delete(data.id);
+    if ("error" in data) return waiting.reject(new RequestError(data.error.code, data.error.message));
+    const parsed = methods[waiting.method].result.safeParse(data.result);
+    if (parsed.success) return waiting.resolve(parsed.data);
+    console.warn(`Unreadable result for ${waiting.method}`, parsed.error.issues);
+    waiting.reject(new RequestError("unreadable", ""));
+  }
+
+  #retry(): void {
+    const wait = this.#delay * (0.75 + Math.random() / 2);
+    this.#delay = Math.min(this.#delay * 2, longestDelay);
+    this.#listener.status("waiting", Date.now() + wait);
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      void this.#reconnect();
+    }, wait);
+  }
+
+  /** A refused upgrade looks like any other failure to a browser, so ask first whether the session still holds. */
+  async #reconnect(): Promise<void> {
+    try {
+      const session = await getSession();
+      if (this.#stopped) return;
+      if (session.protocolVersion !== PROTOCOL_VERSION) return this.#stop("outdated");
+      if (session.state !== "signed-in") return this.#stop("signed-out");
+      this.connect();
+    } catch {
+      if (!this.#stopped) this.#retry();
+    }
+  }
+
+  #stop(status: ConnectionStatus): void {
+    this.#stopped = true;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#dropSocket();
+    this.#listener.status(status, null);
+  }
+
+  #dropSocket(): void {
+    const socket = this.#socket;
+    this.#socket = null;
+    socket?.close();
+    this.#rejectAll();
+  }
+
+  #rejectAll(): void {
+    const waiting = [...this.#waiting.values()];
+    this.#waiting.clear();
+    for (const entry of waiting) entry.reject(new RequestError("disconnected", ""));
+  }
+
+  #rejectUnreadable(raw: unknown): void {
+    const data = readJson(raw);
+    if (typeof data !== "object" || data === null || !("id" in data) || typeof data.id !== "number") return;
+    this.#waiting.get(data.id)?.reject(new RequestError("unreadable", ""));
+    this.#waiting.delete(data.id);
+  }
+}
+
+function readJson(raw: unknown): unknown {
+  if (typeof raw !== "string") return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}

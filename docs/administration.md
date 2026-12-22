@@ -1,0 +1,528 @@
+# Administration
+
+For the person who runs the server. All `docker compose` commands here are run in `apps/server`, the folder with `compose.yaml`.
+
+- [Install](#install)
+- [AppArmor](#apparmor-ubuntu-debian-and-others)
+- [Settings from the environment](#settings-from-the-environment)
+- [Reaching the server](#reaching-the-server)
+- [Wrong passwords and the proxy](#wrong-passwords-and-the-proxy)
+- [Accounts](#accounts)
+- [Model connections and the network](#model-connections-and-the-network)
+- [Limits](#limits)
+- [Backup and restore](#backup-and-restore)
+- [Upgrade](#upgrade)
+- [Update check](#update-check)
+- [Diagnostics and logs](#diagnostics-and-logs)
+- [Disk encryption](#disk-encryption)
+- [The command sandbox](#the-command-sandbox)
+- [Publishing the image](#publishing-the-image)
+
+## Install
+
+NewHarness is an ordinary Docker container. The sample Compose file starts two containers from one Docker image:
+
+- `server` does the work and keeps the data. It has no network at all.
+- `network` is the only container that can be reached or reach out. It keeps no data.
+
+Follow the [quickstart](../README.md#quickstart), which builds the image on your machine. To use a published image instead, see [Using a published image](#using-a-published-image).
+
+Keep your settings in a file named `.env` beside `compose.yaml`. Compose reads it by itself, and git ignores it. Example:
+
+```
+COMPOSE_FILE=compose.yaml:compose.apparmor.yaml
+NH_MODEL_ADDRESS=http://host.docker.internal:11434
+NH_MODEL_KIND=ollama
+```
+
+`COMPOSE_FILE` names the Compose files to use, so you do not have to repeat `-f` on every command. After a change to `.env`, run `docker compose up -d` again.
+
+Data is in four Docker volumes:
+
+| Volume | Holds |
+|---|---|
+| `newharness_database` | The PostgreSQL database: accounts, conversations, memories, settings, logs. Not used with a database of your own |
+| `newharness_data` | Files, skills, saved prompt states and keys |
+| `newharness_workspaces` | The folders agent work happens in |
+| `newharness_models` | Model files for the built-in runtime |
+
+To keep them in folders of your own or on a NAS, see [Folders and network storage](#folders-and-network-storage). To use your own PostgreSQL server, see [The database](#the-database).
+
+One more volume, `newharness_run`, holds only the private sockets between the two containers.
+
+To use a model file you already have, copy it in, then choose **Look for files** on the first screen, or **Test connection** on the built-in runtime under **Settings**, **Models**. Everyone on the machine must be allowed to read the file (`chmod a+r`).
+
+```bash
+docker compose cp my-model.gguf server:/models/
+```
+
+## AppArmor (Ubuntu, Debian and others)
+
+Docker's usual AppArmor profile stops the command sandbox from starting. The server then refuses every command, and the rest works. The profile that ships beside the Compose file allows what the sandbox needs, and is narrower than turning AppArmor off.
+
+Check whether the host has AppArmor:
+
+```bash
+docker info --format '{{.SecurityOptions}}'
+```
+
+If the answer contains `name=apparmor`, load the profile once on the host:
+
+```bash
+sudo install -m 644 security/newharness.apparmor /etc/apparmor.d/newharness && sudo apparmor_parser -r /etc/apparmor.d/newharness
+```
+
+Then start with the extra Compose file, either by the `COMPOSE_FILE` line above or like this:
+
+```bash
+docker compose -f compose.yaml -f compose.apparmor.yaml up -d
+```
+
+The log should say `Command sandbox: ready`:
+
+```bash
+docker compose logs server | grep "Command sandbox"
+```
+
+When Docker runs in a virtual machine, the host is that virtual machine. Load the profile again when an upgrade changes it.
+
+## Settings from the environment
+
+Most settings are in the web interface, under **Settings**, **Server settings**. These are for what has to be known before the server starts. Leave out any you do not need.
+
+| Variable | Meaning | Usual value |
+|---|---|---|
+| `NH_IMAGE` | The Docker image to run | `newharness-server` |
+| `NH_PORT` | The port, inside and outside the container | `8080` |
+| `NH_PUBLISH` | The address on this machine where the port is opened | `127.0.0.1`, this machine only |
+| `NH_PUBLIC_URL` | The address people type in the browser, with the port if it is not the standard one | `http://localhost:<port>` |
+| `NH_CERT_DIR` | A folder on this machine with a certificate and key | `./certificates` |
+| `NH_CERT_FILE`, `NH_KEY_FILE` | Their paths as the container sees them, under `/certificates`. Set both or neither | none |
+| `NH_TRUSTED_PROXY` | Addresses or ranges of proxies in front of the server, separated by commas | none |
+| `NH_PANEL_URL` | A second address for side-panel items, as an extra barrier. It must lead to the same port, and the certificate or proxy must cover it. The sample proxy does not | the public address |
+| `NH_MODEL_ADDRESS` | A model program to connect to. Used once, the first time the server starts with it. Its address is listed as allowed | none |
+| `NH_MODEL_KIND` | Its kind: `llamacpp`, `ollama`, `lmstudio`, `vllm`, `openai` or `anthropic` | `llamacpp` |
+| `NH_JOB_TURNS` | Steps in one task, 1 to 500 | `40` |
+| `NH_JOB_MINUTES` | Minutes in one task, 1 to 10000 | `240` |
+| `NH_RUNNING_JOBS` | Jobs one person can have running, 1 to 50 | `2` |
+| `NH_UPDATE_URL` | The file that names the newest version. See [Update check](#update-check) | none |
+| `NH_DATABASE` | `internal`: PostgreSQL runs inside the container. `external`: it is a server of yours. See [The database](#the-database) | `internal` |
+| `NH_DATABASE_HOST`, `NH_DATABASE_PORT` | Where your PostgreSQL server is | none, `5432` |
+| `NH_DATABASE_NAME`, `NH_DATABASE_USER` | The database and the user | `newharness` for both |
+| `NH_DATABASE_PASSWORD` or `NH_DATABASE_PASSWORD_FILE` | The password, or a file that holds it, such as `/database-files/password` | none |
+| `NH_DATABASE_TLS` | `on`: encrypted, and the certificate must be valid for the host. `unverified`: encrypted, whoever answers. `off`: not encrypted | `on` |
+| `NH_DATABASE_CA_FILE` | A certificate authority to trust for it, such as `/database-files/ca.pem` | the usual public ones |
+| `NH_DATABASE_FILES` | The folder on this machine that the container sees as `/database-files` | `./database-files` |
+| `NH_DATA_FOLDER`, `NH_DATABASE_FOLDER`, `NH_MODELS_FOLDER`, `NH_WORKSPACES_FOLDER` | Folders on this machine to use in place of Docker volumes. See [Folders and network storage](#folders-and-network-storage) | Docker volumes |
+| `NH_USER` | The user and group number everything runs as | `10001:10001` |
+| `NH_SEED` | A number that makes a model's replies repeatable. For tests | none |
+
+The three limits apply only when a new server starts for the first time. After that, change them in Server settings.
+
+With `compose.proxy.yaml` there are also:
+
+| Variable | Meaning | Usual value |
+|---|---|---|
+| `NH_DOMAIN` | The domain name. Required | none |
+| `NH_HTTP_PORT`, `NH_HTTPS_PORT` | The ports opened on this machine | `80`, `443` |
+| `NH_TLS` | One line for the proxy's configuration. `tls internal` makes a certificate of its own, which browsers warn about, so it is for tests | none |
+
+The image reads a few more that the Compose file sets or that suit only a different setup: `NH_ROLE` (`core`, `network`, or both when unset), `NH_BIND`, `NH_DATA_DIR`, `NH_DATABASE_DIR`, `NH_POSTGRES_PROGRAMS`, `NH_MODELS_DIR`, `NH_WORKSPACES_DIR`, `NH_RUN_DIR` and `NH_LLAMA_SERVER`.
+
+## The database
+
+Everything that is not a file is in PostgreSQL. You choose where it runs with `NH_DATABASE`.
+
+### Inside the container
+
+This is the default, `NH_DATABASE=internal`, and there is nothing to set up. PostgreSQL runs beside the server, in the same container, and is reached over a private socket. It listens on no network address. Its files are in the `database` volume.
+
+### On your own PostgreSQL server
+
+Use PostgreSQL 15 or later. Make a user and an empty database that the user owns:
+
+```sql
+CREATE ROLE newharness LOGIN PASSWORD 'choose-a-password';
+CREATE DATABASE newharness OWNER newharness;
+```
+
+Put this in `.env`, then run `docker compose up -d`:
+
+```
+NH_DATABASE=external
+NH_DATABASE_HOST=postgres.lan
+NH_DATABASE_PASSWORD=choose-a-password
+```
+
+- **Encryption** is on, and the server's certificate is checked. If your own authority signed it, put the authority's certificate in `database-files` and set `NH_DATABASE_CA_FILE=/database-files/ca.pem`. For a server in your own network with a certificate it made itself, set `NH_DATABASE_TLS=unverified`. For one without encryption, set `NH_DATABASE_TLS=off`; what people write then crosses your network in the clear.
+- **The machine that runs Docker** is called `host.docker.internal`, not `localhost`.
+- **The connection goes through the network helper,** to that one address, and shows in the connection log. It is not affected by offline mode, because nothing works without the database. Only the `server` container is given the password.
+- **One server for each database.** A second one on the same database does not start.
+- **Connect directly,** not through a pooler such as PgBouncer in transaction mode.
+- **Keep it near.** The server waits for each answer, so a database far away makes everything slow. The same local network is fine.
+- If the server's machine loses power, the database may think the old connection is still open. The server then waits up to about two minutes at its next start.
+- Nobody can delete an account while a backup of the external database is running. They are told to try again later.
+- When the database goes away for a while, people see a message that says so. The server goes on by itself when it is back.
+- Files are not in the database. The `data` and `workspaces` folders belong with it, so back them up together.
+
+Without Compose, the same settings go on the command line. Run this in `apps/server`:
+
+```bash
+docker run -d --name newharness -p 127.0.0.1:8080:8080 \
+  --security-opt no-new-privileges:true --security-opt seccomp=security/seccomp.json --cap-drop ALL \
+  --add-host host.docker.internal:host-gateway \
+  -v newharness_data:/data -v newharness_models:/models -v newharness_workspaces:/workspaces \
+  -e NH_DATABASE=external -e NH_DATABASE_HOST=postgres.lan -e NH_DATABASE_PASSWORD=choose-a-password \
+  newharness-server
+```
+
+For the database inside the container, leave out the last three `-e` settings and add `-v newharness_database:/database`. Compose is still the better choice: there the part that holds your data is in a container without any network. On a host with AppArmor, add `--security-opt apparmor=newharness`.
+
+### Moving from one to the other
+
+The setting alone moves nothing: with an empty database the server starts as a new one. To take everything along from the database inside the container, first make the user and the empty database as above. Then stop anyone from changing things, and copy:
+
+```bash
+docker compose stop network
+docker compose exec -T server pg_dump -h /tmp/newharness-database -U newharness --no-owner newharness | grep -v '^SET transaction_timeout' > newharness.sql
+```
+
+Load the file into your server with `psql`, as the new user. It stops at the first problem:
+
+```bash
+psql -v ON_ERROR_STOP=1 -h postgres.lan -U newharness -d newharness -f newharness.sql
+```
+
+Then change `.env` and run `docker compose up -d`. Keep the `data` and `workspaces` volumes as they are. Delete `newharness.sql` afterwards: it holds everything people wrote.
+
+## Folders and network storage
+
+Each kind of data has its own folder in the container, so each can be kept where it suits:
+
+| In the container | Setting | Holds | On a NAS |
+|---|---|---|---|
+| `/data` | `NH_DATA_FOLDER` | One folder for each person with attachments, side-panel items, skills, snapshots and saved prompt states; also the server's keys | NFS |
+| `/workspaces` | `NH_WORKSPACES_FOLDER` | One folder for each person with the workspaces agent work happens in | NFS |
+| `/models` | `NH_MODELS_FOLDER` | Model files | NFS or a Windows share (SMB) |
+| `/database` | `NH_DATABASE_FOLDER` | The database inside the container | Better on a local disk, or on [your own PostgreSQL server](#on-your-own-postgresql-server). NFS works if it is mounted with `hard` |
+
+### Folders of your own
+
+Name them in `.env`. A path that starts with `/` is a folder on the machine that runs Docker, which may be a NAS share you have mounted there. Any you leave out stay Docker volumes.
+
+```
+NH_DATA_FOLDER=/mnt/nas/newharness/data
+NH_WORKSPACES_FOLDER=/mnt/nas/newharness/workspaces
+NH_MODELS_FOLDER=/mnt/nas/newharness/models
+NH_USER=1026:100
+```
+
+Make the folders first. `NH_USER` is the user and group number that owns them; `ls -ln` shows it. Everything the server writes then belongs to that user, so you can open and back up the files from the NAS as usual. The server checks at the start that it can write to each folder, and says so in the log if it cannot.
+
+If the share is not mounted when Docker starts, Docker uses an empty folder in its place and the server looks new. Make the mount a condition for Docker's start, or use the next way, where Docker does the mounting.
+
+### Straight from a NAS over NFS
+
+With `compose.nfs.yaml`, Docker mounts the share itself. Make the folders `data`, `workspaces` and `models` in the share, let the user in `NH_USER` write to them, and put this in `.env`:
+
+```
+COMPOSE_FILE=compose.yaml:compose.nfs.yaml
+NH_NFS_SERVER=192.168.1.20
+NH_NFS_PATH=/volume1/newharness
+NH_USER=1026:100
+```
+
+`NH_NFS_VERSION` is `4` unless you set it. The database stays in a Docker volume on this machine, or on your own server with `NH_DATABASE=external`.
+
+Docker remembers a volume's address. To change it later, remove the volume first with `docker volume rm newharness_data`; that forgets the address and leaves the files on the NAS alone.
+
+### Changing the user
+
+If you set `NH_USER` on a server that already has data, change the owner of what is there as well, or the server cannot use it. For Docker volumes, with the server stopped and your own numbers in place of `1026:100`:
+
+```bash
+docker run --rm --user 0 --entrypoint chown -v newharness_data:/data -v newharness_database:/database -v newharness_models:/models -v newharness_workspaces:/workspaces -v newharness_run:/run/newharness newharness-server -R 1026:100 /data /database /models /workspaces /run/newharness
+```
+
+Leave out what is on a NAS that decides about owners itself.
+
+### What to know about network storage
+
+- **Windows shares (SMB) are for model files only.** They have no real Unix owners, permissions or links, which PostgreSQL, git and many programs need.
+- **When the NAS goes away,** work waits for it and goes on when it is back.
+- **Agent work with very many small files,** such as installing packages, is slower than on a local disk. Then keep `workspaces` local.
+- **NFS does not encrypt.** Use it only on a network you trust.
+- **One server for each set of folders.** Never let two use the same ones.
+
+## Reaching the server
+
+The server uses plain HTTP only when its public address is `http://localhost`. With any other address it needs a certificate or a named proxy, or it does not start and the log says why. It answers only to the host names in its public address and side-panel address; anything else gets "This server does not answer to that address."
+
+### From this machine
+
+Nothing to do. Open <http://localhost:8080>. The port is not open to other machines.
+
+### From a home, office or private network
+
+You need a name for the server and a certificate that your browsers trust for that name. A private network such as Tailscale or WireGuard is the safest choice, and some of them can give you a certificate. Do not teach people to click through a browser warning: it looks the same when someone is listening in.
+
+Put the certificate and key in a folder, and add to `.env`:
+
+```
+NH_PUBLIC_URL=https://assistant.example.com:8080
+NH_CERT_DIR=/etc/newharness
+NH_CERT_FILE=/certificates/fullchain.pem
+NH_KEY_FILE=/certificates/key.pem
+NH_PUBLISH=0.0.0.0
+```
+
+`NH_PUBLISH=0.0.0.0` opens the port on every network this machine is on. To open it on one only, use this machine's address there.
+
+The container runs as user 10001, which must be able to read the key. On Linux:
+
+```bash
+sudo chown 10001 /etc/newharness/key.pem && sudo chmod 400 /etc/newharness/key.pem
+```
+
+The certificate is read at start. After renewing it, run `docker compose restart network`.
+
+### From the internet
+
+Think twice. A private network does the same job with far less exposure, and there has been no outside security review. If you go ahead:
+
+1. Turn on **Require a second factor** in Server settings.
+2. Point a domain name at this machine and open ports 80 and 443 to it.
+3. Add to `.env`:
+
+   ```
+   COMPOSE_FILE=compose.yaml:compose.apparmor.yaml:compose.proxy.yaml
+   NH_DOMAIN=assistant.example.com
+   ```
+
+   Leave out `compose.apparmor.yaml` on a host without AppArmor.
+4. Run `docker compose up -d`.
+
+This adds a third container with [Caddy](https://caddyserver.com), a reverse proxy, which gets a certificate for the domain and renews it. To do that it contacts a public certificate authority, which can see the domain name. The server's own port is no longer opened, so the proxy is the only way in. The proxy uses the fixed private range 172.31.250.0/29; if that clashes with a network of yours, change it in `compose.proxy.yaml` and `proxy/Caddyfile`.
+
+### With a proxy of your own
+
+Set `NH_PUBLIC_URL` to the https address and `NH_TRUSTED_PROXY` to the address the proxy comes from, as the `network` container sees it. The proxy must:
+
+- pass on the original `Host` header and WebSocket connections,
+- replace any `X-Forwarded-For` header it receives with the caller's real address,
+- not hold back replies, which are streamed.
+
+The server then takes plain HTTP from the proxy, so nobody else may be able to reach its port. Docker often shows every connection through an opened port as coming from its own gateway. If you name that gateway as the proxy, anyone who can reach the port is believed about who they are. Keep the port on `127.0.0.1`, or put the proxy on the same Docker network as in `compose.proxy.yaml`.
+
+## Wrong passwords and the proxy
+
+After five wrong passwords in a row the server makes people wait: 5 seconds, then twice as long after each further failure, up to 15 minutes. There is no permanent lock, because a stranger could use it to lock someone out. The count is forgotten after 24 hours without a failure, or when the person signs in. The same applies to setup, invitation and reset codes.
+
+Without a trusted proxy the waits count per account only, because Docker can make every caller look the same. A stranger who keeps guessing can then make the real person wait too. With a trusted proxy they also count per address.
+
+These protections cannot be turned off.
+
+## Accounts
+
+**The first account.** While there is no administrator, the server writes a setup code to its log on each start, and a new one when the setup page is opened after the last has expired. A code works for 10 minutes.
+
+```bash
+docker compose logs server | grep "Setup code"
+```
+
+**Adding people.** Under **Settings**, **Users**:
+
+- **Invite someone** makes a code that works once, within 7 days. The person chooses **I have an invitation code** on the sign-in page and picks their own username and password. Send it to them yourself; the server sends no email.
+- **Create an account** lets you set the username and password.
+
+Nobody can register without one of these.
+
+**Roles.** Administrators manage accounts, shared models and connectors, and the server's settings. The interface gives them no view of anyone else's conversations, memories or files. Members have their own things only. There is always at least one administrator.
+
+**Leaving.** **Disable** signs a person out and keeps their data. **Delete account** removes their data, including from the copies the server keeps from before an upgrade. Log entries with their username stay, and so do backups you made yourself.
+
+**A lost password.** Choose **Make a password reset code** for the person. They choose **I have a reset code** on the sign-in page. The code works for 24 hours, and their old password works until they use it.
+
+**A lost administrator password.** If another administrator can sign in, they can make the code. Otherwise make one inside the container:
+
+```bash
+docker compose exec server node apps/server/src/reset-password.ts <username>
+```
+
+**Second factor.** Each person can add one under **Account and sessions**, with an authenticator app. **Require a second factor** in Server settings makes everyone do it: until they have, they can do nothing else.
+
+**A lost second factor.** An administrator can remove someone else's under **Accounts**, in the menu beside their name. They are signed out everywhere and sign in with their password alone until they add a new one, so be sure who is asking. A password reset code does not remove it. If you are the only administrator and have lost your own, run this beside the server. It removes the factor and prints a password reset code:
+
+```bash
+docker compose exec server node apps/server/src/reset-password.ts <username> --remove-second-factor
+```
+
+**Sessions** end after 7 days without use, and after 30 days in any case. People see and end their own under **Account and sessions**. You can end all of someone's under Users.
+
+**The audit log** lists sign-ins, failed sign-ins and administrator actions.
+
+## Model connections and the network
+
+The server contacts another machine only by the routes in [privacy.md](privacy.md). Three settings under Server settings control them:
+
+- **Allowed private addresses.** The server refuses loopback, private and link-local addresses unless they are listed, so nobody can use it to look around your network. One per line, such as `host.docker.internal:11434`. When you add a connection, ticking **Allow this private address** adds it here. Members cannot do that.
+- **Hosts that can be offered.** The hosts that members may use for their own model connections, connectors, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one.
+- **Offline mode.** Stops every route except connections to models at listed private addresses. A model program on your own network therefore keeps working.
+
+Everything the server sent, or refused to send, is in the connection log under **Privacy**. Members see their own entries, administrators all of them.
+
+Whichever machine runs the model receives the text of the conversations that use it, and may keep logs of its own.
+
+## Limits
+
+Under **Limits for each person** in Server settings:
+
+| Limit | At first |
+|---|---|
+| Conversations working at the same time | 3 |
+| Jobs running at the same time | 2 |
+| Steps in one task | 40 |
+| Minutes in one task | 240 |
+| Size of one workspace | 5 GB |
+| Storage for one person | 50 GB |
+
+At the storage limit, new files and workspaces are refused until the person deletes something. Two things are cleared without being asked:
+
+- Saved prompt states, which let the built-in runtime go on without reading a conversation again. All of them together take at most 20 GB; the least recently used go first. They do not count towards a person's 50 GB.
+- Snapshots of a workspace, 30 days after they were made.
+
+The audit log and connection log are never shortened.
+
+Docker sets no memory limit on the containers unless you do. The built-in runtime plans with the memory the `server` container may use.
+
+## Backup and restore
+
+A backup is a copy of the `data`, `database` and `workspaces` volumes, made together while the server is stopped. Model files can be downloaded again. If your image has another name, use it in place of `newharness-server`.
+
+```bash
+docker compose stop
+(umask 077; docker run --rm --user 0 --entrypoint tar -v newharness_data:/data:ro -v newharness_database:/database:ro -v newharness_workspaces:/workspaces:ro newharness-server -czf - -C / data database workspaces > newharness-backup.tar.gz)
+docker compose start
+```
+
+With folders of your own, put their paths in place of the volume names. With `NH_DATABASE=external`, leave out `database` and make a copy of your database at the same moment, for example with `pg_dump`. The files and the database refer to each other, so a pair from different days does not fit together.
+
+**The copy contains the server's keys.** Whoever has it can read everything, including saved passwords for other services. Keep it as safe as the server, and encrypt it if it leaves the machine.
+
+To restore, begin with empty volumes. **The first command deletes everything the server has now, including model files:**
+
+```bash
+docker compose down -v
+docker compose create
+docker run --rm -i --user 0 --entrypoint tar -v newharness_data:/data -v newharness_database:/database -v newharness_workspaces:/workspaces newharness-server -xzf - -C / --numeric-owner < newharness-backup.tar.gz
+docker compose up -d
+```
+
+Try a restore before you need one. It works on another machine too. The settings in `.env` are not in the backup, so copy that file as well.
+
+People can also export their own things under **Account and sessions**. That is for taking data away; it cannot be loaded back in.
+
+## Upgrade
+
+1. Make a backup.
+2. Get the new files, because the Compose file and security profiles belong to the version: `git pull`.
+3. Get the new image. With a published image, set its new tag in `.env` and run `docker compose pull`. Otherwise build it again, from the top folder: `docker build -f apps/server/Dockerfile -t newharness-server .`
+4. Run `docker compose up -d`.
+
+The server brings its database up to date by itself, each step whole or not at all. Older versions may not be able to use the new one, so to go back, restore the backup and use the old image.
+
+The image now has PostgreSQL 18. If a later image has a newer one, it does not start on the old files, and says so. Before that upgrade, save the database inside the container with `docker compose exec -T server pg_dump -h /tmp/newharness-database -U newharness newharness > newharness.sql`. A database of your own is not affected.
+
+## Update check
+
+There is nothing to check yet: no version file is published, so the setting does not appear.
+
+The server can read a small file that names the newest version. For that, `NH_UPDATE_URL` has to hold the file's address. The administrator is then asked whether to check, and nothing is requested until they say yes. The check runs at start and once a day, sends nothing but the server's version, and installs nothing. The file looks like this:
+
+```json
+{ "version": "1.2.3", "notes": "What changed." }
+```
+
+If you publish images for your group, you can host such a file yourself. If its address is private, add it to the allowed private addresses.
+
+## Diagnostics and logs
+
+- `docker compose logs server` and `docker compose logs network` show what the containers wrote. The setup code is in there, so do not post the log as it is.
+- `docker compose ps` shows whether both are healthy. `/health` answers with the status and version, without signing in.
+- **Export diagnostics** in Server settings saves a file with versions, settings and a short form of the recent log: when something went wrong, in which request, what kind of error and where in the code. The error's own words are left out, because they can quote names, addresses or keys; the container log has them. It goes nowhere by itself: read it before you share it.
+
+Common problems:
+
+| What you see | What to do |
+|---|---|
+| `The server will not start: …` in the log | It says which setting is wrong |
+| "This server does not answer to that address." | The browser's address differs from `NH_PUBLIC_URL` |
+| "That request did not come from this server's own page." | The same, or the port or `https` differs |
+| The model program cannot be reached | Use `host.docker.internal`, not `localhost`. On Linux the program must listen on more than `127.0.0.1`, and the firewall must let Docker's network in |
+| "Command sandbox: not available" | See [The command sandbox](#the-command-sandbox) |
+
+## Disk encryption
+
+What is stored is protected by the encryption of the disk under Docker, if there is any. The server cannot check it. Turn on full-disk encryption on the host, such as LUKS on Linux.
+
+The server encrypts saved keys, tokens and header values itself, with a key kept in the `data` volume. That helps when one file leaks. It does not help when the whole disk does. Conversations, files and saved prompt states are stored as they are. Whoever runs the server can read them.
+
+## The command sandbox
+
+Commands the model writes run in a sandbox inside the `server` container. A command:
+
+- sees only the folders of the person and conversation it works for,
+- has no network, unless the person allowed a host from your list for that workspace,
+- cannot see the server's data, other people's folders or other processes.
+
+The container is a second wall: it runs without root, extra capabilities or access to Docker, and its own files are read-only. The sandbox is a strong guard rail, not a guarantee against a determined attack.
+
+**When it is not available,** the server refuses commands, scripts in skills and connectors that are programs. In workspaces it also refuses cloning and other git actions, uploads, and downloading everything at once. Nothing runs unprotected instead. Chat, the file tools and remote connectors keep working, but workspaces get no snapshots, so changes cannot be undone. Server settings shows the reason, and so does the log. The usual causes:
+
+- The [AppArmor profile](#apparmor-ubuntu-debian-and-others) is not loaded, or `compose.apparmor.yaml` is not in use. The log then says something like `bwrap: Failed to make / slave: Permission denied`.
+- The host does not let ordinary programs make user namespaces.
+- The container was started without the seccomp profile in `security/seccomp.json`, for example by a tool that ignores that part of the Compose file.
+
+Do not work around it with `privileged` or by turning AppArmor off. That removes the wall instead of mending it.
+
+## Publishing the image
+
+This is for the owner of a copy of the repository on GitHub. The workflow in `.github/workflows/image.yml` runs the tests, builds the Docker image for x86-64 and pushes it to GitHub's container registry as `ghcr.io/<owner>/<repository>`. It uses the token GitHub gives each run, so there is no secret to set up. Registry names are in lower case: where this guide says `<owner>/<repository>` after `ghcr.io/`, write both that way, even if the name on GitHub has capitals.
+
+| What you push | Tags you get |
+|---|---|
+| A commit to `main` | `edge` |
+| A tag such as `v1.2.3` | `1.2.3`, `1.2` and `latest` |
+
+To release a version:
+
+1. Set `version` in `apps/server/package.json` and commit it. The tag must match it, or the run stops.
+2. Tag that commit and push the tag:
+
+   ```bash
+   git tag v1.2.3
+   git push origin v1.2.3
+   ```
+
+**Once, after the first run,** make the package public if others should be able to pull it. On GitHub open the package, then its settings, and change its visibility. The workflow cannot do this for you, and GitHub does not let a public package become private again.
+
+Each image comes with a signed statement of where it was built. Anyone with GitHub's command-line tool can check it:
+
+```bash
+gh attestation verify oci://ghcr.io/<owner>/<repository>:1.2.3 --repo <owner>/<repository>
+```
+
+### Using a published image
+
+You still need the files in `apps/server`, so clone the repository at the same version. Then put the image in `.env`:
+
+```
+NH_IMAGE=ghcr.io/<owner>/<repository>:1.2.3
+```
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Name a full version rather than `latest`, so that the image and the Compose file match and an upgrade happens when you choose. Published images are for x86-64 only. On an Apple silicon Mac such an image starts, but commands and local connector programs are refused, because the translation layer cannot run the sandbox. Build the image on the Mac instead.

@@ -1,0 +1,235 @@
+{
+  "models": [
+    {
+      "id": "qwen3.6-35b-a3b",
+      "name": "Qwen3.6 35B A3B",
+      "publisher": "Qwen",
+      "repository": "unsloth/Qwen3.6-35B-A3B-GGUF",
+      "quantiser": "Unsloth",
+      "file": "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+      "bytes": 22134528992,
+      "sha256": "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61",
+      "quantisation": "UD-Q4_K_M",
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://huggingface.co/Qwen/Qwen3.6-35B-A3B",
+        "commercial": true
+      },
+      "roles": [
+        "main"
+      ],
+      "capabilities": {
+        "vision": false,
+        "tools": true,
+        "reasoning": true
+      },
+      "resendReasoning": true,
+      "sampling": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0
+      },
+      "kvBytesPer1kTokens": 20500000,
+      "measured": [
+        {
+          "hardware": "Apple M1 Max, 64 GB, llama.cpp on the Mac",
+          "build": "b12774",
+          "promptPerSecond": 611,
+          "generatePerSecond": 43.7
+        }
+      ],
+      "conformance": [
+        {
+          "tier": "chat",
+          "build": "b12774",
+          "date": "2026-12-21",
+          "pass": true,
+          "rows": [
+            {
+              "test": "Capability probe round trip",
+              "passed": 1,
+              "of": 1,
+              "floor": 1,
+              "ok": true,
+              "note": "The model made a correct tool call."
+            },
+            {
+              "test": "Single tool call",
+              "passed": 20,
+              "of": 20,
+              "floor": 20,
+              "ok": true
+            },
+            {
+              "test": "Streamed arguments parse at end of stream",
+              "passed": 20,
+              "of": 20,
+              "floor": 20,
+              "ok": true
+            },
+            {
+              "test": "Tool result used correctly",
+              "passed": 20,
+              "of": 20,
+              "floor": 18,
+              "ok": true
+            },
+            {
+              "test": "Reasoning never leaks into arguments",
+              "passed": 20,
+              "of": 20,
+              "floor": 20,
+              "ok": true
+            },
+            {
+              "test": "Malformed output is repaired or returns a clean error",
+              "passed": 8,
+              "of": 8,
+              "floor": 8,
+              "ok": true
+            },
+            {
+              "test": "Cache reuse across 12 turns with 10 tool turns",
+              "passed": 11,
+              "of": 11,
+              "floor": 11,
+              "ok": true,
+              "note": "lowest share cached 99.3%"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gemma-4-e4b",
+      "name": "Gemma 4 E4B",
+      "publisher": "Google",
+      "repository": "unsloth/gemma-4-E4B-it-GGUF",
+      "quantiser": "Unsloth",
+      "file": "gemma-4-E4B-it-Q4_K_M.gguf",
+      "bytes": 4977171584,
+      "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+      "quantisation": "Q4_K_M",
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://huggingface.co/google/gemma-4-E4B-it",
+        "commercial": true
+      },
+      "roles": [
+        "main",
+        "utility"
+      ],
+      "capabilities": {
+        "vision": false,
+        "tools": true,
+        "reasoning": true
+      },
+      "resendReasoning": false,
+      "sampling": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64
+      },
+      "kvBytesPer1kTokens": 17700000,
+      "measured": [
+        {
+          "hardware": "Apple M1 Max, 64 GB, llama.cpp on the Mac",
+          "build": "b12774",
+          "promptPerSecond": 829,
+          "generatePerSecond": 50.6
+        }
+      ],
+      "conformance": [
+        {
+          "tier": "chat",
+          "build": "b12774",
+          "date": "2026-12-21",
+          "pass": true,
+          "rows": [
+            {
+              "test": "Capability probe round trip",
+              "passed": 1,
+              "of": 1,
+              "floor": 1,
+              "ok": true,
+              "note": "The model made a correct tool call."
+            },
+            {
+              "test": "Single tool call",
+              "passed": 20,
+              "of": 20,
+              "floor": 20,
+              "ok": true
+            },
+            {
+              "test": "Streamed arguments parse at end of stream",
+              "passed": 20,
+              "of": 20,
+              "floor": 20,
+              "ok": true
+            },
+            {
+              "test": "Tool result used correctly",
+              "passed": 20,
+              "of": 20,
+              "floor": 18,
+              "ok": true
+            },
+            {
+              "test": "Reasoning never leaks into arguments",
+              "passed": 20,
+              "of": 20,
+              "floor": 20,
+              "ok": true
+            },
+            {
+              "test": "Malformed output is repaired or returns a clean error",
+              "passed": 8,
+              "of": 8,
+              "floor": 8,
+              "ok": true
+            },
+            {
+              "test": "Cache reuse across 12 turns with 10 tool turns",
+              "passed": 11,
+              "of": 11,
+              "floor": 11,
+              "ok": true,
+              "note": "lowest share cached 99.5%"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen3-embedding-0.6b",
+      "name": "Qwen3 Embedding 0.6B",
+      "publisher": "Qwen",
+      "repository": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+      "quantiser": "Qwen",
+      "file": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+      "bytes": 639150592,
+      "sha256": "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+      "quantisation": "Q8_0",
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B",
+        "commercial": true
+      },
+      "roles": [
+        "embedding"
+      ],
+      "capabilities": {
+        "vision": false,
+        "tools": false,
+        "reasoning": false
+      },
+      "resendReasoning": false,
+      "sampling": {},
+      "kvBytesPer1kTokens": null,
+      "measured": [],
+      "conformance": []
+    }
+  ]
+}

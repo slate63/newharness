@@ -1,0 +1,153 @@
+import type { Params, PendingRequest } from "@newharness/protocol";
+import { useEffect, useRef, useState } from "react";
+import { isWebAddress } from "../connectors/form.ts";
+import { readEntered, startValues } from "../connectors/request-form.ts";
+import { FullAddress } from "../connectors/step-dialogs.tsx";
+import { openInBrowser, useHostBlock } from "../host.ts";
+import { announce } from "../state/announcer.ts";
+import { attempt, call } from "../state/calls.ts";
+import { strings } from "../strings.ts";
+import { Button } from "../ui/button.tsx";
+import { SelectField, Switch, TextField } from "../ui/field.tsx";
+import { DiffView } from "../ui/diff-view.tsx";
+import { Icon } from "../ui/icons.tsx";
+import { Badge, ActionButton } from "../ui/parts.tsx";
+
+const words = strings.pending;
+type Answer = Params<"conversations.answer">["answer"];
+
+/** Questions and permission requests. They wait above the composer, are announced, and never take the focus. */
+export function PendingCards({ pending }: { pending: PendingRequest[] }) {
+  const announced = useRef(new Set<string>());
+  useEffect(() => {
+    for (const request of pending) {
+      if (announced.current.has(request.id)) continue;
+      announced.current.add(request.id);
+      announce(announcement(request));
+    }
+  }, [pending]);
+  if (pending.length === 0) return null;
+  return (
+    <section className="pending" aria-label={words.region}>
+      {pending.map((request) => <Card key={request.id} request={request} />)}
+    </section>
+  );
+}
+
+function announcement(request: PendingRequest): string {
+  switch (request.kind) {
+    case "question": return words.announceQuestion(request.question);
+    case "permission": return words.announcePermission(request.title);
+    case "form": return `${words.form(request.connector)}: ${request.message}`;
+    case "link": return `${words.link(request.connector)}: ${request.message}`;
+  }
+}
+
+function Card({ request }: { request: PendingRequest }) {
+  switch (request.kind) {
+    case "question": return <Question request={request} />;
+    case "permission": return <Permission request={request} />;
+    case "form": return <ConnectorForm request={request} />;
+    case "link": return <ConnectorLink request={request} />;
+  }
+}
+
+const reply = (request: PendingRequest, answer: Answer): Promise<unknown> =>
+  attempt(async () => {
+    await call("conversations.answer", { id: request.conversationId, requestId: request.id, answer });
+    // The card goes away with its buttons, so the focus moves to the message box instead of being lost.
+    document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus({ preventScroll: true });
+  });
+
+function Question({ request }: { request: Extract<PendingRequest, { kind: "question" }> }) {
+  const [text, setText] = useState("");
+  return (
+    <div className="card" role="group" aria-label={words.question}>
+      <p className="card-kicker">{words.question}</p>
+      <p className="card-title">{request.question}</p>
+      {request.options.length > 0 && (
+        <div className="card-actions">{request.options.map((option) => <ActionButton key={option} small action={() => reply(request, { kind: "question", text: option })}>{option}</ActionButton>)}</div>
+      )}
+      <form className="card-form" onSubmit={(event) => { event.preventDefault(); if (text.trim()) void reply(request, { kind: "question", text: text.trim() }); }}>
+        <TextField label={words.answer} value={text} onChange={setText} maxLength={20_000} />
+        <ActionButton look="primary" blocked={text.trim() ? null : strings.chat.empty} action={() => reply(request, { kind: "question", text: text.trim() })}>{words.sendAnswer}</ActionButton>
+      </form>
+    </div>
+  );
+}
+
+function Permission({ request }: { request: Extract<PendingRequest, { kind: "permission" }> }) {
+  const [feedback, setFeedback] = useState("");
+  const { title, subject, subjectKind, reason, rule, destructive } = request;
+  const deny: Answer = feedback.trim() ? { kind: "permission", allow: false, feedback: feedback.trim() } : { kind: "permission", allow: false };
+  return (
+    <div className={destructive ? "card card-danger" : "card"} role="group" aria-label={words.permission}>
+      <p className="card-kicker">{words.permission} {destructive && <Badge tone="danger">{words.destructive}</Badge>}</p>
+      <p className="card-title">{title}</p>
+      <p className="card-label">{words.subjects[subjectKind]}</p>
+      {subjectKind === "diff" ? <DiffView diff={subject} label={title} /> : <pre className="subject" tabIndex={0}><code>{subject}</code></pre>}
+      <p><span className="card-label">{words.reason}:</span> {reason || words.noReason}</p>
+      <TextField label={words.feedback} value={feedback} onChange={setFeedback} maxLength={5000} />
+      <div className="card-actions">
+        <ActionButton look="primary" action={() => reply(request, { kind: "permission", allow: true })}>{rule === null ? words.allow : words.allowOnce}</ActionButton>
+        {rule !== null && <ActionButton action={() => reply(request, { kind: "permission", allow: true, always: true })}>{words.always(rule)}</ActionButton>}
+        <ActionButton action={() => reply(request, deny)}>{words.deny}</ActionButton>
+      </div>
+      {rule !== null && <p className="help">{words.alwaysHelp}</p>}
+    </div>
+  );
+}
+
+/** Values a connector asks for. It says who is asking, because the words in the card are the connector's own. */
+function ConnectorForm({ request }: { request: Extract<PendingRequest, { kind: "form" }> }) {
+  const { connector, message, fields } = request;
+  const [entered, setEntered] = useState(() => startValues(fields));
+  const [problems, setProblems] = useState<Record<string, "required" | "number">>({});
+  const send = async (): Promise<void> => {
+    const result = readEntered(fields, entered);
+    setProblems(result.problems);
+    if (Object.keys(result.problems).length === 0) await reply(request, { kind: "form", accept: true, values: result.values });
+  };
+  return (
+    <div className="card" role="group" aria-label={words.form(connector)}>
+      <p className="card-kicker"><Icon name="connector" size={16} />{words.form(connector)}</p>
+      <p className="card-title">{message}</p>
+      <form className="connector-form" onSubmit={(event) => { event.preventDefault(); void send(); }} noValidate>
+        {fields.map((field) => {
+          const value = entered[field.name] ?? "";
+          const set = (next: string): void => setEntered((all) => ({ ...all, [field.name]: next }));
+          const problem = problems[field.name] === "required" ? strings.passwords.required : problems[field.name] === "number" ? words.notNumber : null;
+          const label = field.required && field.type !== "boolean" ? `${field.label} (${strings.connectors.required})` : field.label;
+          const common = { label, help: field.help || undefined, problem };
+          if (field.type === "boolean") return <Switch key={field.name} label={label} help={field.help || undefined} checked={value === "true"} onChange={(on) => set(String(on))} />;
+          if (field.type === "choice") return <SelectField key={field.name} {...common} value={value} onChange={set}><option value="">{words.choose}</option>{field.options.map((option) => <option key={option} value={option}>{option}</option>)}</SelectField>;
+          return <TextField key={field.name} {...common} value={value} onChange={set} inputMode={field.type === "number" ? "decimal" : undefined} maxLength={20_000} autoComplete="off" />;
+        })}
+        <p className="help">{words.formWarning}</p>
+        <div className="card-actions">
+          <Button type="submit" look="primary" needsServer>{words.sendForm}</Button>
+          <ActionButton action={() => reply(request, { kind: "form", accept: false })}>{words.decline}</ActionButton>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** A connector wants a page opened. The whole address is shown first, and only web pages can be opened. */
+function ConnectorLink({ request }: { request: Extract<PendingRequest, { kind: "link" }> }) {
+  const { connector, message, url } = request;
+  const noBrowser = useHostBlock("open-browser");
+  const safe = isWebAddress(url);
+  return (
+    <div className="card" role="group" aria-label={words.link(connector)}>
+      <p className="card-kicker"><Icon name="connector" size={16} />{words.link(connector)}</p>
+      <p className="card-title">{message}</p>
+      <FullAddress url={url} />
+      <p className="help">{safe ? words.linkHost(new URL(url).host) : strings.connectors.badAddress}</p>
+      <div className="card-actions">
+        <Button look="primary" icon="link" needsServer blocked={safe ? noBrowser : strings.connectors.badAddress} onClick={() => { openInBrowser(url); void reply(request, { kind: "link", accept: true }); }}>{words.openLink}</Button>
+        <ActionButton action={() => reply(request, { kind: "link", accept: false })}>{words.decline}</ActionButton>
+      </div>
+    </div>
+  );
+}

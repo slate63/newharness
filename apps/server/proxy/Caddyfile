@@ -1,0 +1,13 @@
+{
+	admin off
+}
+{$NH_DOMAIN} {
+	{$NH_TLS}
+	encode zstd gzip
+	# Uploads can be large and replies are streamed, so nothing is held back.
+	reverse_proxy 172.31.250.3:{$NH_PORT} {
+		flush_interval -1
+		header_up X-Forwarded-For {remote_host}
+	}
+	header Strict-Transport-Security "max-age=31536000"
+}

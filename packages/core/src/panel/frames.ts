@@ -1,0 +1,60 @@
+import { randomBytes } from "node:crypto";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { extname, join, normalize, sep } from "node:path";
+import type { PanelType } from "@newharness/protocol";
+import type { Route } from "../server/http.ts";
+import type { Services } from "../server/services.ts";
+import { pageScriptsAllowed, panelHeaders } from "../web/policies.ts";
+
+const life = 10 * 60_000;
+type Frame = { type: PanelType; title: string; language: string; content: string; theme: "light" | "dark"; expires: number };
+export const scriptsOffReason = "This browser cannot stop a page's script from sending data to other hosts, so the page is shown without script. Chrome, Edge and other Chromium browsers (version 161 or later) can.";
+
+/** Addresses for the isolated frame. A frame's request carries no session, so the address itself is the permission: unguessable and short-lived. */
+export class PanelFrames {
+  readonly #open = new Map<string, Frame>();
+  issue(frame: Omit<Frame, "expires">): string {
+    const at = Date.now();
+    for (const [key, entry] of this.#open) if (entry.expires < at) this.#open.delete(key);
+    while (this.#open.size > 500) this.#open.delete(this.#open.keys().next().value as string);
+    const token = randomBytes(24).toString("base64url");
+    this.#open.set(token, { ...frame, expires: at + life });
+    return token;
+  }
+  take(token: string): Frame | undefined { const frame = this.#open.get(token); return frame && frame.expires > Date.now() ? frame : undefined; }
+}
+
+const json = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, " ");
+function viewerPage(frame: Frame, origin: string): string {
+  const { expires: _expires, ...item } = frame;
+  return `<!doctype html><html lang="en" data-theme="${frame.theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Item</title><link rel="stylesheet" href="${origin}/panel-lib/viewer.css" crossorigin></head><body><script type="application/json" id="item">${json(item)}</script><script type="module" src="${origin}/panel-lib/viewer.js" crossorigin></script></body></html>`;
+}
+const libraryTypes: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
+
+/** `/panel/<token>` and `/panel-lib/`: the only paths a frame may load. */
+export const panelRoutes = (s: Services, frames: PanelFrames): Route => async (request, response, url) => {
+  const { origin, panelOrigin, webDir } = s.config;
+  const panelHost = new URL(panelOrigin).host;
+  const separate = panelOrigin !== origin;
+  const ours = url.pathname.startsWith("/panel/") || url.pathname.startsWith("/panel-lib/");
+  // With a second host name, that host serves nothing else, and the main one serves no items.
+  if (separate && (request.headers.host === panelHost) !== ours) { response.writeHead(404).end(); return true; }
+  if (!ours) return false;
+  if (request.method !== "GET") { response.writeHead(405).end(); return true; }
+  if (url.pathname.startsWith("/panel-lib/")) {
+    const root = join(webDir, "panel-lib");
+    const file = normalize(join(webDir, decodeURIComponent(url.pathname)));
+    if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) { response.writeHead(404).end(); return true; }
+    response.writeHead(200, {
+      "content-type": libraryTypes[extname(file)] ?? "application/octet-stream", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin", "x-content-type-options": "nosniff", "cache-control": "no-cache",
+    });
+    createReadStream(file).pipe(response);
+    return true;
+  }
+  const frame = frames.take(url.pathname.slice("/panel/".length));
+  if (!frame) { response.writeHead(404, { "content-type": "text/plain", "content-security-policy": "sandbox; default-src 'none'" }).end("This view has expired. Reload the item.\n"); return true; }
+  const scripts = frame.type !== "html" ? "viewer" : pageScriptsAllowed(String(request.headers["user-agent"] ?? "")) ? "page" : "none";
+  response.writeHead(200, { ...panelHeaders({ origin, panelOrigin, scripts }), "content-type": "text/html; charset=utf-8" });
+  response.end(frame.type === "html" ? frame.content : viewerPage(frame, panelOrigin));
+  return true;
+};

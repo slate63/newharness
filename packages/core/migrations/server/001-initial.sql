@@ -1,0 +1,24 @@
+CREATE TABLE users (
+  id TEXT PRIMARY KEY, username TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, role TEXT NOT NULL, password_hash TEXT NOT NULL,
+  second_factor INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at BIGINT NOT NULL, last_used_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, address TEXT NOT NULL, browser TEXT NOT NULL
+);
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE TABLE codes (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, code_hash TEXT NOT NULL UNIQUE, user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE sign_in_failures (subject TEXT PRIMARY KEY, count INTEGER NOT NULL, blocked_until BIGINT NOT NULL, updated_at BIGINT NOT NULL);
+CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE audit (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at TEXT NOT NULL, "user" TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE TABLE connection_log (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at TEXT NOT NULL, user_id TEXT NOT NULL, "user" TEXT NOT NULL, purpose TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL,
+  allowed INTEGER NOT NULL, reason TEXT NOT NULL, bytes_up BIGINT NOT NULL, bytes_down BIGINT NOT NULL
+);
+CREATE INDEX connection_log_user ON connection_log(user_id, id);
+CREATE TABLE connections (id TEXT PRIMARY KEY, version INTEGER NOT NULL, hash TEXT NOT NULL, updated_at TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE downloads (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE connectors (id TEXT PRIMARY KEY, version INTEGER NOT NULL, hash TEXT NOT NULL, updated_at TEXT NOT NULL, body TEXT NOT NULL);

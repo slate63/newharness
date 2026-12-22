@@ -1,0 +1,77 @@
+import { createServer, request as httpRequest, type IncomingMessage, type RequestListener, type Server } from "node:http";
+import { createServer as createTlsServer } from "node:https";
+import type { Duplex } from "node:stream";
+import { addressInRanges } from "./addresses.ts";
+
+export type IngressOptions = {
+  coreSocket: string;
+  /** Host names (without port) the server answers to; anything else is refused, which stops DNS rebinding. */
+  hosts: string[];
+  trustedProxies: string[];
+  tls?: { cert: string; key: string };
+};
+
+export function clientAddress(request: IncomingMessage, trustedProxies: readonly string[]): string {
+  const peer = (request.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+  if (!addressInRanges(peer, trustedProxies)) return peer;
+  const chain = String(request.headers["x-forwarded-for"] ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+  // The nearest address the trusted proxies did not add themselves is the client.
+  for (const address of chain.reverse()) if (!addressInRanges(address, trustedProxies)) return address;
+  return peer;
+}
+
+/** The only listener: passes requests to the core over its private socket, marking who asked. */
+export function createIngressServer(options: IngressOptions): Server {
+  const allowed = new Set(options.hosts.map((host) => host.toLowerCase()));
+  const headersFor = (request: IncomingMessage) => {
+    const headers = { ...request.headers };
+    // Whatever the sender claims about its own address is replaced.
+    headers["x-nh-client"] = clientAddress(request, options.trustedProxies);
+    return headers;
+  };
+  const hostAllowed = (request: IncomingMessage) => {
+    const host = String(request.headers.host ?? "").toLowerCase().replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+    return allowed.has(host);
+  };
+  const handler: RequestListener = (request, response) => {
+    if (request.url !== "/health" && !hostAllowed(request)) {
+      response.writeHead(421, { "content-type": "text/plain" }).end("This server does not answer to that address.\n");
+      return;
+    }
+    const forward = httpRequest(
+      { socketPath: options.coreSocket, method: request.method, path: request.url, headers: headersFor(request) },
+      (answer) => {
+        response.writeHead(answer.statusCode ?? 502, answer.headers);
+        answer.pipe(response);
+      },
+    );
+    forward.on("error", () => {
+      if (response.headersSent) response.destroy();
+      else response.writeHead(503, { "content-type": "text/plain" }).end("The server is starting.\n");
+    });
+    response.on("close", () => forward.destroy());
+    request.pipe(forward);
+  };
+  const server = options.tls ? (createTlsServer(options.tls, handler) as unknown as Server) : createServer(handler);
+  server.on("upgrade", (request: IncomingMessage, client: Duplex, head: Buffer) => {
+    client.on("error", () => client.destroy());
+    if (!hostAllowed(request)) return client.destroy();
+    const forward = httpRequest({
+      socketPath: options.coreSocket, method: request.method, path: request.url, headers: headersFor(request),
+    });
+    forward.on("upgrade", (answer, upstream, upstreamHead) => {
+      const lines = [`HTTP/1.1 101 Switching Protocols`];
+      for (let i = 0; i < answer.rawHeaders.length; i += 2) lines.push(`${answer.rawHeaders[i]}: ${answer.rawHeaders[i + 1]}`);
+      client.write(`${lines.join("\r\n")}\r\n\r\n`);
+      if (upstreamHead.length) client.write(upstreamHead);
+      if (head.length) upstream.write(head);
+      upstream.on("error", () => client.destroy());
+      upstream.pipe(client).pipe(upstream);
+      client.on("close", () => upstream.destroy());
+    });
+    forward.on("response", (answer) => client.end(`HTTP/1.1 ${answer.statusCode} Refused\r\ncontent-length: 0\r\n\r\n`));
+    forward.on("error", () => client.destroy());
+    forward.end();
+  });
+  return server;
+}

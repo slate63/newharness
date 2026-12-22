@@ -1,0 +1,145 @@
+import { Component, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { NewAgent } from "./agent/new-agent.tsx";
+import { JobsScreen } from "./jobs/jobs-screen.tsx";
+import { WorkspacesScreen } from "./workspaces/workspaces-screen.tsx";
+import { ConnectorsScreen } from "./connectors/connectors-screen.tsx";
+import { ConversationScreen } from "./conversation/conversation-screen.tsx";
+import { NewChat } from "./conversation/new-chat.tsx";
+import { SidePanel } from "./panel/side-panel.tsx";
+import { MemoryScreen } from "./memory/memory-screen.tsx";
+import { ProjectScreen } from "./projects/project-screen.tsx";
+import { SettingsScreen } from "./settings/settings-screen.tsx";
+import { PasswordDialog } from "./shell/confirm-dialog.tsx";
+import { Sidebar } from "./shell/sidebar.tsx";
+import { Announcer, ConnectionBanner, Toasts } from "./shell/status.tsx";
+import { UpdateQuestion } from "./shell/update-question.tsx";
+import { MustAddFactor } from "./signin/must-add-factor.tsx";
+import { GatePage, SignInPage } from "./signin/sign-in.tsx";
+import { ScanDialog } from "./skills/scan-dialog.tsx";
+import { SkillsScreen } from "./skills/skills-screen.tsx";
+import { conversations } from "./state/conversations.ts";
+import { useProject } from "./state/projects.ts";
+import { route, type Route } from "./state/route.ts";
+import { serverInfo } from "./state/server-info.ts";
+import { link, session, start } from "./state/session.ts";
+import { useStore } from "./state/store.ts";
+import { setMenuOpen, view } from "./state/view.ts";
+import { strings } from "./strings.ts";
+import { Button } from "./ui/button.tsx";
+import { Loading, Notice } from "./ui/parts.tsx";
+
+declare module "react" {
+  interface CSSProperties {
+    "--panel-width"?: string;
+  }
+}
+
+const reload = (): void => location.reload();
+
+/** A failure while drawing must not leave an empty page. */
+export class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  override render(): ReactNode {
+    if (!this.state.failed) return this.props.children;
+    return <GatePage title={strings.app}><Notice tone="error">{strings.errors.render}</Notice><Button look="primary" onClick={reload}>{strings.errors.reload}</Button></GatePage>;
+  }
+}
+
+export function App() {
+  const phase = useStore(session, (state) => state.phase);
+  return (
+    <>
+      <Screen phase={phase} />
+      {phase !== "signed-in" && <Toasts floating />}
+      <Announcer />
+    </>
+  );
+}
+
+function Screen({ phase }: { phase: ReturnType<typeof session.get>["phase"] }) {
+  switch (phase) {
+    case "starting": return <main className="gate"><Loading /></main>;
+    case "unreachable": return <GatePage title={strings.signIn.unreachableTitle}><p>{strings.signIn.unreachable}</p><Button look="primary" onClick={() => void start()}>{strings.retry}</Button></GatePage>;
+    case "outdated": return <GatePage title={strings.signIn.outdatedTitle}><p>{strings.signIn.outdated}</p><Button look="primary" onClick={reload}>{strings.errors.reload}</Button></GatePage>;
+    case "setup": return <SignInPage setup />;
+    case "signed-out": return <SignInPage setup={false} />;
+    case "signed-in": return <SignedIn />;
+  }
+}
+
+const narrow = matchMedia("(max-width: 800px)");
+const subscribeNarrow = (listener: () => void): (() => void) => {
+  narrow.addEventListener("change", listener);
+  return () => narrow.removeEventListener("change", listener);
+};
+
+/** Who the user is decides what they see first, so nothing else is asked for until that is known. */
+function SignedIn() {
+  const mustAdd = useStore(serverInfo, (state) => state.info?.mustAddSecondFactor ?? false);
+  return mustAdd ? <><Toasts floating /><MustAddFactor /></> : <Shell />;
+}
+
+function Shell() {
+  const ready = useStore(link, (state) => state.ready);
+  const known = useStore(serverInfo, (state) => state.info !== null);
+  const isNarrow = useSyncExternalStore(subscribeNarrow, () => narrow.matches);
+  const { menuOpen, panel, panelWidth } = useStore(view);
+  const current = useStore(route);
+  const side = panel && current.screen === "conversation" ? { kind: panel, id: current.id } : null;
+  const menu = useRef<HTMLElement>(null);
+  const drawer = isNarrow && menuOpen;
+  usePageTitle();
+  useEffect(() => setMenuOpen(false), [current]);
+  useEffect(() => {
+    if (!drawer) return;
+    const before = document.activeElement;
+    menu.current?.querySelector<HTMLElement>("button")?.focus();
+    return () => void (before instanceof HTMLElement && before.isConnected && before.focus());
+  }, [drawer]);
+  return (
+    <div className={side ? "shell shell-panel" : "shell"} style={side && panelWidth !== null ? { "--panel-width": `${panelWidth}px` } : undefined}>
+      <a className="skip" href="#main" onClick={(event) => { event.preventDefault(); document.getElementById("main")?.focus(); }}>{strings.skipToContent}</a>
+      <aside ref={menu} className={menuOpen ? "sidebar sidebar-open" : "sidebar"} aria-label={strings.menu.label} onKeyDown={(event) => drawer && event.key === "Escape" && setMenuOpen(false)}><Sidebar /></aside>
+      {drawer && <div className="veil" onClick={() => setMenuOpen(false)} />}
+      <main id="main" className="main" tabIndex={-1} inert={drawer || (isNarrow && side !== null)}>
+        <ConnectionBanner />
+        {!(isNarrow && side) && <Toasts />}
+        {ready && known ? <RouteScreen route={current} /> : <Loading label={strings.connection.connecting} />}
+      </main>
+      {side && <SidePanel kind={side.kind} conversationId={side.id} sheet={isNarrow} inert={drawer} />}
+      <ScanDialog />
+      <PasswordDialog />
+    </div>
+  );
+}
+
+function RouteScreen({ route: current }: { route: Route }) {
+  switch (current.screen) {
+    case "new": return <><UpdateQuestion /><NewChat projectId={current.projectId ?? null} /></>;
+    case "conversation": return <ConversationScreen id={current.id} />;
+    case "project": return <ProjectScreen id={current.id} />;
+    case "skills": return <SkillsScreen id={current.id} projectId={current.projectId ?? null} />;
+    case "memory": return <MemoryScreen />;
+    case "agent": return <NewAgent key={`${current.workspaceId} ${current.projectId}`} workspaceId={current.workspaceId ?? null} projectId={current.projectId ?? null} />;
+    case "jobs": return <JobsScreen />;
+    case "workspaces": return <WorkspacesScreen id={current.id} />;
+    case "connectors": return <ConnectorsScreen id={current.id} />;
+    case "settings": return <SettingsScreen section={current.section} />;
+  }
+}
+
+function usePageTitle(): void {
+  const current = useStore(route);
+  const conversationTitle = useStore(conversations, ({ byId }) => (current.screen === "conversation" ? (byId[current.id]?.title ?? "") : ""));
+  const project = useProject(current.screen === "project" ? current.id : null);
+  const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, connectors: strings.connectors.title, settings: strings.settings.title }[current.screen];
+  const waiting = useStore(conversations, ({ byId }) => Object.values(byId).some((conversation) => conversation.activity === "waiting"));
+  const info = useStore(serverInfo, (state) => state.info);
+  useEffect(() => {
+    const name = title ? `${title} - ${strings.app}` : strings.app;
+    document.title = waiting && info ? `(${strings.menu.activity.waiting}) ${name}` : name;
+  }, [title, waiting, info]);
+}

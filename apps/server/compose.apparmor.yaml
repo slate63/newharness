@@ -1,0 +1,8 @@
+# For hosts with AppArmor. Load the profile once on the host, then add this file:
+#
+#   sudo install -m 644 security/newharness.apparmor /etc/apparmor.d/newharness && sudo apparmor_parser -r /etc/apparmor.d/newharness
+#   docker compose -f compose.yaml -f compose.apparmor.yaml up -d
+services:
+  server:
+    security_opt:
+      - apparmor:newharness

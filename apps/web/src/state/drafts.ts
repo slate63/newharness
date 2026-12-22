@@ -1,0 +1,102 @@
+import type { Attachment, Params } from "@newharness/protocol";
+import { uploadFile } from "../protocol-client.ts";
+import { strings } from "../strings.ts";
+import { attempt, call, explain } from "./calls.ts";
+import { putConversation } from "./conversations.ts";
+import { go } from "./route.ts";
+import { onLeft } from "./session.ts";
+import { createStore } from "./store.ts";
+import { showToast } from "./toasts.ts";
+
+/** What is being written, per conversation, so switching away loses nothing. A new chat keeps its files here until it exists. */
+/** `source` is a file from this device, or something a connector offers, which the server fetches itself. */
+export type DraftSource = { type: "file"; file: File } | { type: "resource"; connectorId: string; uri: string };
+export type DraftFile = { key: number; name: string; source: DraftSource; uploaded: Attachment | null; private: boolean; /** Share of the upload that is done, from 0 to 1. */ progress: number };
+export type Draft = { text: string; files: DraftFile[] };
+export const newChat = "new";
+export const newAgent = "new-agent";
+/** Drafts whose conversation does not exist yet. */
+export const isUnsent = (id: string): boolean => id === newChat || id === newAgent;
+const emptyDraft: Draft = { text: "", files: [] };
+const maxFiles = 20;
+
+export const drafts = createStore<Record<string, Draft>>({});
+onLeft(() => drafts.set({}));
+let nextKey = 1;
+
+export const draftOf = (all: Record<string, Draft>, id: string): Draft => all[id] ?? emptyDraft;
+export const changeDraft = (id: string, change: (draft: Draft) => Draft): void => drafts.set((all) => ({ ...all, [id]: change(draftOf(all, id)) }));
+const fileIn = (id: string, key: number): DraftFile | undefined => draftOf(drafts.get(), id).files.find((each) => each.key === key);
+/** The server drops the copy; the page no longer needs it either way, so a failure is not worth a message. */
+const forget = (conversationId: string, uploaded: Attachment | null | undefined): void => void (uploaded && call("attachments.remove", { conversationId, id: uploaded.id }).catch(() => undefined));
+
+export function removeFile(id: string, key: number): void {
+  forget(id, fileIn(id, key)?.uploaded);
+  changeDraft(id, (draft) => ({ ...draft, files: draft.files.filter((each) => each.key !== key) }));
+}
+
+export const addFiles = (id: string, files: File[]): void => addSources(id, files.map((file) => ({ name: file.name, source: { type: "file", file } })));
+
+export function addSources(id: string, sources: Pick<DraftFile, "name" | "source">[]): void {
+  if (sources.length + draftOf(drafts.get(), id).files.length > maxFiles) return showToast("error", strings.attachments.tooMany);
+  const added = sources.map((each): DraftFile => ({ ...each, key: nextKey++, uploaded: null, private: false, progress: 0 }));
+  changeDraft(id, (draft) => ({ ...draft, files: [...draft.files, ...added] }));
+  if (!isUnsent(id)) for (const entry of added) void upload(id, entry);
+}
+
+const changeFile = (id: string, key: number, change: Partial<DraftFile>): void => changeDraft(id, (draft) => ({ ...draft, files: draft.files.map((each) => (each.key === key ? { ...each, ...change } : each)) }));
+
+/** The server learns about privacy when a file arrives, so a file that is already there is replaced. */
+export function setPrivate(id: string, entry: DraftFile, isPrivate: boolean): void {
+  forget(id, entry.uploaded);
+  const next = { ...entry, private: isPrivate, uploaded: null, progress: 0 };
+  changeFile(id, entry.key, next);
+  if (!isUnsent(id)) void upload(id, next);
+}
+
+async function upload(id: string, entry: DraftFile): Promise<Attachment | null> {
+  try {
+    const { source } = entry;
+    const uploaded = source.type === "file"
+      ? await uploadFile(id, source.file, entry.private, (progress) => changeFile(id, entry.key, { progress }))
+      : await call("connectors.attachResource", { id: source.connectorId, uri: source.uri, conversationId: id });
+    // Meanwhile the file may have been removed, or be on its way again with another privacy.
+    if (fileIn(id, entry.key)?.private === entry.private) changeFile(id, entry.key, { uploaded });
+    else forget(id, uploaded);
+    return uploaded;
+  } catch (error) {
+    if (fileIn(id, entry.key)?.private !== entry.private) return null;
+    removeFile(id, entry.key);
+    showToast("error", strings.attachments.failed(entry.name, explain(error)));
+    return null;
+  }
+}
+
+/** Clears the draft at once and puts it back if the message could not be sent. */
+export async function sendDraft(id: string): Promise<void> {
+  const draft = draftOf(drafts.get(), id);
+  changeDraft(id, () => emptyDraft);
+  try {
+    const attachments = draft.files.flatMap(({ uploaded }) => (uploaded ? [uploaded.id] : []));
+    await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }) });
+  } catch (error) {
+    changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files] }));
+    showToast("error", explain(error));
+  }
+}
+
+export async function startChat(options: Params<"conversations.create">, from: string = newChat): Promise<void> {
+  const draft = draftOf(drafts.get(), from);
+  await attempt(async () => {
+    const conversation = await call("conversations.create", options);
+    putConversation(conversation);
+    const { id } = conversation;
+    changeDraft(id, () => ({ text: "", files: draft.files }));
+    changeDraft(from, () => emptyDraft);
+    go({ screen: "conversation", id });
+    const results = await Promise.all(draft.files.map((entry) => upload(id, entry)));
+    changeDraft(id, (current) => ({ ...current, text: draft.text }));
+    // When a file was refused, the message waits in the composer so the user can decide what to do.
+    if (!results.includes(null)) await sendDraft(id);
+  });
+}

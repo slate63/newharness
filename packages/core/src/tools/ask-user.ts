@@ -1,0 +1,17 @@
+import { z } from "zod";
+import { defineTool } from "./tool.ts";
+
+export const askUser = defineTool({
+  name: "ask_user",
+  description: "Ask the user to choose or decide something you cannot settle yourself. Waits for the answer.",
+  kinds: ["chat", "agent"],
+  parameters: z.object({
+    question: z.string().min(1).describe("One clear question"),
+    options: z.array(z.string()).max(8).optional().describe("Short choices, if there are natural ones"),
+  }),
+  run: async ({ question, options }, context) => {
+    const answer = await context.ask({ kind: "question", question, options: options ?? [] });
+    const text = answer.kind === "question" ? answer.text : "";
+    return { text: `The user answered: ${text}`, summary: `asked "${question.slice(0, 80)}", answered "${text.slice(0, 80)}"` };
+  },
+});

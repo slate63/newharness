@@ -1,0 +1,67 @@
+import type { ModelRef, ReasoningEffort } from "@newharness/protocol";
+import { useState } from "react";
+import { newChat, startChat } from "../state/drafts.ts";
+import { models } from "../state/models.ts";
+import { useProject } from "../state/projects.ts";
+import { serverInfo } from "../state/server-info.ts";
+import { useStore } from "../state/store.ts";
+import { strings } from "../strings.ts";
+import { TextArea, Switch } from "../ui/field.tsx";
+import { Loading } from "../ui/parts.tsx";
+import { AddModel, NoModelForMember } from "./add-model.tsx";
+import { Composer } from "./composer.tsx";
+import { EffortPicker, ModelPicker } from "./controls.tsx";
+import { DropArea, ModelTrouble, ScreenHead } from "./conversation-screen.tsx";
+import { choosable } from "./model-menu.tsx";
+
+const words = strings.chat;
+
+export function NewChat({ projectId }: { projectId: string | null }) {
+  const info = useStore(serverInfo, (state) => state.info);
+  const { connections, roles } = useStore(models);
+  if (!info || !connections || !roles) return <><ScreenHead title={words.newTitle} /><div className="screen-body"><Loading /></div></>;
+  const first = choosable(connections)[0];
+  const fallback: ModelRef | null = first?.models[0] ? { connectionId: first.connection.id, model: first.models[0].id } : null;
+  // Without a main model nothing can answer, unless this person has a connection of their own.
+  if (!roles.main && (info.user.role === "administrator" || !fallback)) return info.user.role === "administrator" ? <AddModel /> : <NoModelForMember />;
+  return <NewChatForm projectId={projectId} main={roles.main ?? fallback} />;
+}
+
+function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: string | null }) {
+  const project = useProject(projectId);
+  const [chosen, setChosen] = useState<ModelRef | null>(null);
+  const model = chosen ?? main;
+  const [effort, setEffort] = useState<ReasoningEffort>("medium");
+  const [incognito, setIncognito] = useState(false);
+  const [instructions, setInstructions] = useState("");
+  const [starting, setStarting] = useState(false);
+
+  const start = async (): Promise<void> => {
+    if (!model) return;
+    setStarting(true);
+    await startChat({ kind: "chat", model, effort, ...(project && { projectId: project.id }), ...(incognito && { incognito }), ...(instructions.trim() && { instructions: instructions.trim() }) });
+    setStarting(false);
+  };
+  return (
+    <DropArea draftId={newChat}>
+      <ScreenHead title={words.newTitle} projectId={projectId} />
+      <div className="new-chat">
+        <div className="new-chat-inner">
+          <p className="new-chat-lead">{project ? strings.projects.newChatIn(project.name) : words.newLead}</p>
+          <ModelTrouble />
+          <Composer
+            draftId={newChat} projectId={projectId} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
+            controls={<><ModelPicker selected={model} onSelect={setChosen} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}
+          />
+          <div className="new-chat-options" role="group" aria-label={words.options}>
+            <Switch label={words.incognito} help={words.incognitoHelp} checked={incognito} onChange={setIncognito} />
+            <details>
+              <summary>{words.instructions}</summary>
+              <TextArea label={words.instructions} help={words.instructionsHelp} placeholder={words.instructionsPlaceholder} rows={4} maxLength={20_000} value={instructions} onChange={setInstructions} />
+            </details>
+          </div>
+        </div>
+      </div>
+    </DropArea>
+  );
+}

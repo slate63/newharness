@@ -1,0 +1,139 @@
+import { createTwoFilesPatch } from "diff";
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
+import { UserError } from "../errors.ts";
+import { decide } from "../permissions/permissions.ts";
+import type { UserSpaces } from "../users/space.ts";
+import type { Workspaces } from "../workspace/registry.ts";
+import type { Workspace } from "../workspace/workspace.ts";
+import { defineTool, type ToolContext, type ToolOutput } from "./tool.ts";
+
+export function unifiedDiff(path: string, before: string, after: string): string {
+  return createTwoFilesPatch(path, path, before, after, "", "", { context: 3 }).split("\n").slice(2).join("\n").slice(0, 200_000);
+}
+
+/** Asks about a change when the mode says so. Returns the refusal to give the model, if any. */
+async function permit(space: ReturnType<UserSpaces["get"]>, context: ToolContext, path: string, diff: string, created: boolean): Promise<string | undefined> {
+  const verdict = decide({ kind: "change-file", path }, space.conversation(context.conversation.id).mode);
+  if (verdict === "allow") return undefined;
+  if (verdict === "block") return "Plan mode is on: files are not changed. Finish the plan and ask the user to approve it.";
+  const answer = await context.ask({ kind: "permission", tool: created ? "write" : "edit", title: created ? `Create ${path}?` : `Change ${path}?`, subject: diff, subjectKind: "diff", reason: "", rule: null, destructive: false });
+  if (answer.kind === "permission" && answer.allow) return undefined;
+  return `The user did not allow this change.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : " Ask what they would like instead."}`;
+}
+
+/** A quick check that a file still parses. Undefined means fine, or a kind of file that is not checked. */
+export async function syntaxProblem(workspace: Workspace, path: string, text: string, signal: AbortSignal): Promise<string | undefined> {
+  const extension = /\.([a-z]+)$/i.exec(path)?.[1]?.toLowerCase();
+  if (extension === "json") { try { JSON.parse(text); return undefined; } catch (error) { return (error as Error).message; } }
+  if (extension === "yaml" || extension === "yml") { try { parseYaml(text, { logLevel: "silent" }); return undefined; } catch (error) { return (error as Error).message.split("\n")[0]; } }
+  const command = ({
+    py: `python3 -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])' "$NH_FILE"`,
+    js: 'node --check "$NH_FILE"', mjs: 'node --check "$NH_FILE"', cjs: 'node --check "$NH_FILE"', sh: 'bash -n "$NH_FILE"', bash: 'bash -n "$NH_FILE"',
+  } as Record<string, string>)[extension ?? ""];
+  if (!command || !workspace.sandbox.available) return undefined;
+  const result = await workspace.run(command, { timeoutMs: 15_000, signal, environment: { NH_FILE: path } });
+  // A module written for the browser or for ES imports is not a mistake.
+  if (result.exitCode === 0 || result.timedOut || /Cannot use import statement|Unexpected token 'export'/.test(result.output)) return undefined;
+  return result.output.trim().split("\n").filter((line) => !/^\s+at |^Node\.js|^$/.test(line)).slice(-6).join("\n").slice(0, 800);
+}
+
+/** Writes, checks, and puts the old text back if the change broke a file that parsed before. */
+async function apply(workspace: Workspace, context: ToolContext, path: string, before: string | undefined, after: string): Promise<{ output?: ToolOutput; diff: string }> {
+  const diff = unifiedDiff(path.replace(/^\/workspace\//, ""), before ?? "", after);
+  await workspace.writeText(path, after);
+  const problem = await syntaxProblem(workspace, path, after, context.signal);
+  if (problem && before !== undefined) {
+    await workspace.writeText(path, before);
+    if (!(await syntaxProblem(workspace, path, before, context.signal))) {
+      return { diff, output: { ok: false, text: `The change was undone, because ${path} would no longer parse:\n${problem}\nThe file is as it was before. Correct the change and try again.`, summary: `change to ${path} undone: does not parse` } };
+    }
+    // It did not parse before either, so the change stands.
+    await workspace.writeText(path, after);
+  }
+  return { diff, ...(problem ? { output: { ok: true, text: `Saved ${path}, but it does not parse:\n${problem}\nFix it if this was not intended.`, summary: `saved ${path}, does not parse`, detail: { path, diff, created: before === undefined } } } : {}) };
+}
+
+/** The passage of a file that looks most like the one that was not found. */
+export function nearestPassage(text: string, wanted: string): string {
+  const lines = text.split("\n");
+  const target = wanted.split("\n").map((line) => line.trim()).filter(Boolean);
+  const size = Math.max(1, wanted.split("\n").length);
+  let best = { score: 0, at: 0 };
+  const words = new Set(target.flatMap((line) => line.match(/\w+/g) ?? []));
+  for (let at = 0; at < lines.length; at++) {
+    const window = lines.slice(at, at + size);
+    const score = window.reduce((sum, line) => sum + (target.includes(line.trim()) && line.trim() ? 3 : 0) + (line.match(/\w+/g) ?? []).filter((word) => words.has(word)).length / 10, 0);
+    if (score > best.score) best = { score, at };
+  }
+  const start = Math.max(0, best.at - 2);
+  return lines.slice(start, best.at + size + 2).map((line, index) => `${start + index + 1}\t${line}`).join("\n").slice(0, 3000);
+}
+
+const changed = (path: string, diff: string, created: boolean): ToolOutput => {
+  const count = (sign: string) => diff.split("\n").filter((line) => line.startsWith(sign) && !line.startsWith(sign.repeat(3))).length;
+  return { text: `${created ? "Created" : "Changed"} ${path}: ${count("+")} lines added, ${count("-")} removed.`, summary: `${created ? "created" : "changed"} ${path}`, detail: { path, diff, created } };
+};
+
+export const searchTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTool({
+  name: "search",
+  description: "Find files by name (mode names, a glob like *.ts or part of a name) or lines by a regular expression (mode content). Skips ignored files.",
+  kinds: ["agent"],
+  parameters: z.object({ mode: z.enum(["names", "content"]), pattern: z.string().min(1), path: z.string().optional().describe("Folder to search, default the whole workspace") }),
+  run: async ({ mode, pattern, path }, { userId, conversation, signal }) => {
+    const { hits, more } = await workspaces.for(spaces.get(userId), conversation).search(mode, pattern, path, 50, signal);
+    return { text: hits.length ? `${hits.join("\n")}${more ? "\n[More than 50 matches. Narrow the pattern or give a path.]" : ""}` : `Nothing matches ${pattern}.`, summary: `${hits.length}${more ? "+" : ""} matches for ${pattern.slice(0, 60)}`, detail: { mode, pattern, count: hits.length } };
+  },
+});
+
+export const editTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTool({
+  name: "edit",
+  description: "Replace one exact passage in a file. old_text must appear exactly once, copied character for character without line numbers; include enough lines around it to make it unique.",
+  kinds: ["agent"],
+  parameters: z.object({ path: z.string().min(1), old_text: z.string().min(1), new_text: z.string() }),
+  run: async ({ path, old_text, new_text }, context) => {
+    const space = spaces.get(context.userId);
+    const workspace = workspaces.for(space, context.conversation);
+    const target = workspace.resolve(path);
+    if (!target.writable) throw new UserError("refused", `${target.path} is protected and cannot be changed.`);
+    const { text } = await workspace.readText(target.path);
+    // Files with Windows line ends are matched and saved as they are.
+    const windows = text.includes("\r\n");
+    const adapt = (value: string) => (windows ? value.replace(/\r?\n/g, "\r\n") : value);
+    let wanted = adapt(old_text);
+    let next = adapt(new_text);
+    let count = text.split(wanted).length - 1;
+    if (count === 0) {
+      // The commonest slip is copying the line numbers that `read` adds.
+      const bare = (value: string) => value.split("\n").map((line) => line.replace(/^\s*\d+\t/, "")).join("\n");
+      if (old_text.split("\n").every((line) => /^\s*\d+\t/.test(line) || line === "")) { wanted = adapt(bare(old_text)); next = adapt(bare(new_text)); count = text.split(wanted).length - 1; }
+    }
+    if (count === 0) return { ok: false, text: `old_text was not found in ${target.path}. The nearest passage is:\n${nearestPassage(text, old_text)}\nCopy the text exactly, without the line numbers.`, summary: `no match in ${target.path}`, detail: { path: target.path, noMatch: true } };
+    if (count > 1) return { ok: false, text: `old_text appears ${count} times in ${target.path}. Include more of the lines around it.`, summary: `${count} matches in ${target.path}`, detail: { path: target.path, noMatch: true } };
+    if (wanted === next) return { ok: false, text: "old_text and new_text are the same, so there is nothing to change.", summary: "no change" };
+    const after = text.replace(wanted, () => next);
+    const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), text, after), false);
+    if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { path: target.path, notAllowed: true } };
+    const { output, diff } = await apply(workspace, context, target.path, text, after);
+    return output ?? changed(target.path, diff, false);
+  },
+});
+
+export const writeTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTool({
+  name: "write",
+  description: "Create a file, or replace all of one. Give the complete content.",
+  kinds: ["agent"],
+  parameters: z.object({ path: z.string().min(1), content: z.string() }),
+  run: async ({ path, content }, context) => {
+    const space = spaces.get(context.userId);
+    const workspace = workspaces.for(space, context.conversation);
+    const target = workspace.resolve(path);
+    if (!target.writable) throw new UserError("refused", `${target.path} is protected and cannot be changed.`);
+    const before = (await workspace.exists(target.path)) ? (await workspace.readText(target.path)).text : undefined;
+    if (before === content) return { text: `${target.path} already holds exactly that.`, summary: "no change" };
+    const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), before ?? "", content), before === undefined);
+    if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { path: target.path, notAllowed: true } };
+    const { output, diff } = await apply(workspace, context, target.path, before, content);
+    return output ?? changed(target.path, diff, before === undefined);
+  },
+});

@@ -1,0 +1,83 @@
+import { request } from "node:http";
+import { WebSocket } from "ws";
+import type { MethodName, Params, PushedEvent, Result, SignInState } from "../../packages/protocol/src/index.ts";
+
+type Reply = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
+
+/** A protocol client for tests; `origin` and headers can be forged. */
+export class TestClient {
+  readonly port: number;
+  readonly origin: string;
+  cookie = "";
+  readonly events: PushedEvent[] = [];
+  closeCode: number | undefined;
+  #socket: WebSocket | undefined;
+  #next = 1;
+  readonly #waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error & { code?: string }) => void }>();
+  /** Sent with every request marked `confirmed`. */
+  password = "correct horse battery";
+
+  constructor(port: number, origin = `http://localhost:${port}`) { this.port = port; this.origin = origin; }
+
+  http(method: string, path: string, body?: string | Buffer, headers: Record<string, string> = {}): Promise<Reply> {
+    return new Promise((resolve, reject) => {
+      const sent = request({ host: "127.0.0.1", port: this.port, method, path, headers: { host: `localhost:${this.port}`, origin: this.origin, "x-nh-request": "1", ...(this.cookie ? { cookie: this.cookie } : {}), ...headers } }, async (response) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of response) chunks.push(chunk as Buffer);
+        resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks).toString("utf8") });
+      });
+      sent.on("error", reject);
+      sent.end(body);
+    });
+  }
+  async signIn(action: "setup" | "signin" | "invitation" | "reset", body: object, headers: Record<string, string> = {}): Promise<SignInState & { status: number }> {
+    const reply = await this.http("POST", `/api/${action}`, JSON.stringify(body), headers);
+    const cookie = reply.headers["set-cookie"]?.[0]?.split(";")[0];
+    if (cookie) this.cookie = cookie;
+    return { ...(JSON.parse(reply.body) as SignInState), status: reply.status };
+  }
+  /** `through` is another port to dial, for a relay in between; the server is still addressed by its own name. */
+  connect(origin = this.origin, through = this.port): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${through}/api/protocol`, { headers: { host: `localhost:${this.port}`, origin, cookie: this.cookie } });
+      this.#socket = socket;
+      socket.on("error", reject);
+      socket.on("close", (code) => { this.closeCode = code; for (const w of this.#waiting.values()) w.reject(new Error("closed")); });
+      socket.on("message", (data) => {
+        const message = JSON.parse(String(data)) as { hello?: unknown; event?: PushedEvent; id?: number; result?: unknown; error?: { code: string; message: string } };
+        if (message.hello) resolve();
+        if (message.event) this.events.push(message.event);
+        const waiting = this.#waiting.get(message.id ?? -1);
+        if (!waiting) return;
+        this.#waiting.delete(message.id as number);
+        if (message.error) waiting.reject(Object.assign(new Error(message.error.message), { code: message.error.code }));
+        else waiting.resolve(message.result);
+      });
+    });
+  }
+  raw(method: string, params: unknown, confirm?: { password: string; secondFactor?: string }): Promise<unknown> {
+    const id = this.#next++;
+    return new Promise((resolve, reject) => {
+      if (this.#socket?.readyState !== WebSocket.OPEN) return reject(new Error("The connection is closed."));
+      this.#waiting.set(id, { resolve, reject });
+      this.#socket?.send(JSON.stringify({ id, method, params, ...(confirm ? { confirm } : {}) }));
+    });
+  }
+  call<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>> { return this.raw(method, params) as Promise<Result<M>>; }
+  confirmed<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>> { return this.raw(method, params, { password: this.password }) as Promise<Result<M>>; }
+  close(): void { this.#socket?.close(); }
+
+  /** Sends a message and waits for the conversation to come to rest. */
+  async say(id: string, text: string, extra: Partial<Params<"conversations.send">> = {}): Promise<Result<"conversations.open">> {
+    await this.call("conversations.send", { id, text, ...extra });
+    return this.settled(id);
+  }
+  async settled(id: string): Promise<Result<"conversations.open">> {
+    for (let i = 0; i < 2400; i++) {
+      const view = await this.call("conversations.open", { id });
+      if (view.conversation.activity === "idle") return view;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("The conversation did not settle.");
+  }
+}

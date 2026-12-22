@@ -1,0 +1,1 @@
+Files the database settings name, such as a certificate authority (ca.pem) or a password file. The server sees them under /database-files. Git ignores them.

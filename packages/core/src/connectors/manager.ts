@@ -1,0 +1,546 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { type CallToolResult, Client, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
+import type { Connector, ConnectorTransport, ToolSetting } from "@newharness/protocol";
+import type { Fetch } from "@newharness/runtime";
+import { notFound, UserError } from "../errors.ts";
+import type { Database, Row } from "../storage/database.ts";
+import { newId, now, sha256 } from "../storage/ids.ts";
+import { type SecretStore, SERVER_OWNER } from "../storage/secrets.ts";
+import type { Answer, Ask } from "../tools/tool.ts";
+import type { SandboxEgress } from "../workspace/egress.ts";
+import { installPackage, type ProgramFolders, startProgram } from "../workspace/programs.ts";
+import type { SandboxStatus } from "../workspace/sandbox-status.ts";
+import { expand, packageRunner } from "./config.ts";
+import { ConnectorSignIn } from "./sign-in.ts";
+import { ProgramTransport } from "./transport.ts";
+
+const callLimit = 300_000;
+const startLimit = 45_000;
+export const packageHosts = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"];
+
+/** Saved once, by whoever added it. `wanted` names the values each user must give. */
+type Stored = { name: string; transport: ConnectorTransport; sharedCredential: boolean; bundleId: string | null; wanted: { name: string; required: boolean }[] };
+/** One person's choices. */
+type Choices = { enabled: boolean; alwaysLoad: boolean; consent: string; hosts: string[]; workspaces: string[]; tools: Record<string, ToolSetting>; signedIn: boolean };
+type Defined = { id: string; version: number; scope: "shared" | "personal"; stored: Stored };
+type Live = {
+  state: Connector["state"]; problem: string; log: string[]; wantsHost: string; client?: Client; tools: McpTool[]; prompts: Connector["prompts"]; protocol: string; hasResources: boolean;
+  starting?: Promise<void>; ask?: ((request: Ask) => Promise<Answer>) | undefined; turn: Promise<unknown>; generation: number;
+};
+export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; full: string };
+
+class HostNeeded extends Error { readonly host: string; constructor(host: string) { super(`It needs to reach ${host}.`); this.host = host; } }
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false };
+
+export type ConnectorServices = {
+  server: Database; userDb: (userId: string) => Database; userFolder: (userId: string) => string; dataDir: string; secrets: SecretStore; origin: string;
+  egress: SandboxEgress; sandbox: () => SandboxStatus; fetchFor: (userId: string) => Fetch; applyNetwork: () => Promise<void>;
+  /** Hosts this person may let something reach: anything for an administrator, else the administrator's list. */
+  mayReach: (userId: string, host: string) => boolean;
+  workspaceMount: (userId: string, workspaceId: string) => { host: string; inside: string } | undefined;
+  changed: (userId: string | null) => void; audit: (userId: string, action: string, detail: string) => void; log: (line: string) => void;
+};
+
+/** Runs connectors on the server: one connection, one process and one set of secrets per person, even for a shared one. */
+export class Connectors {
+  readonly #s: ConnectorServices;
+  readonly #live = new Map<string, Live>();
+  readonly #signIns = new Map<string, { userId: string; connectorId: string; provider: ConnectorSignIn; expires: number }>();
+  constructor(services: ConnectorServices) { this.#s = services; }
+
+  // Definitions and choices
+
+  #defined(userId: string): Defined[] {
+    const read = (rows: Row[], scope: Defined["scope"]) => rows.map((row) => ({ id: String(row.id), version: Number(row.version), scope, stored: JSON.parse(String(row.body)) as Stored }));
+    return [...read(this.#s.server.all("SELECT * FROM connectors ORDER BY id"), "shared"), ...read(this.#s.userDb(userId).all("SELECT * FROM connectors ORDER BY id"), "personal")];
+  }
+  #get(userId: string, id: string): Defined {
+    const found = this.#defined(userId).find((entry) => entry.id === id);
+    if (!found) throw notFound("connector");
+    return found;
+  }
+  #choices(userId: string, id: string): Choices {
+    const row = this.#s.userDb(userId).get("SELECT body FROM connector_choices WHERE connector_id = ?", id);
+    return { ...noChoices, ...(row ? (JSON.parse(String(row.body)) as Partial<Choices>) : {}) };
+  }
+  #choose(userId: string, id: string, change: Partial<Choices>): void {
+    this.#s.userDb(userId).run("INSERT INTO connector_choices VALUES (?, ?) ON CONFLICT(connector_id) DO UPDATE SET body = excluded.body", id, JSON.stringify({ ...this.#choices(userId, id), ...change }));
+  }
+  /** A shared credential is the server's; every other value is the person's own. */
+  #owner(userId: string, connector: Defined): string { return connector.scope === "shared" && connector.stored.sharedCredential ? SERVER_OWNER : userId; }
+  #values(userId: string, connector: Defined): Record<string, string> {
+    const read = (owner: string) => JSON.parse(this.#s.secrets.get(owner, `connector:${connector.id}:values`) ?? "{}") as Record<string, string>;
+    return { ...(connector.scope === "shared" ? read(SERVER_OWNER) : {}), ...read(this.#owner(userId, connector)) };
+  }
+  #needed(stored: Stored): { name: string; required: boolean }[] {
+    const own = stored.transport.type === "program" ? stored.transport.secretEnvironment : stored.transport.secretHeaders;
+    return [...own.map((name) => ({ name, required: true })), ...stored.wanted.filter((entry) => !own.includes(entry.name))];
+  }
+  #missing(userId: string, connector: Defined): string[] {
+    const values = this.#values(userId, connector);
+    return this.#needed(connector.stored).filter((entry) => entry.required && !values[entry.name]).map((entry) => entry.name);
+  }
+  /** The exact thing agreed to. Any change to it means asking again. */
+  #consentText({ stored }: Defined): string {
+    if (stored.transport.type === "remote") return new URL(stored.transport.url).host;
+    const { command, args, environment } = stored.transport;
+    return [...Object.entries(environment).map(([name, value]) => `${name}=${value}`), command, ...args].map((part) => (/^[\w@%+=:,./${}-]+$/.test(part) ? part : JSON.stringify(part))).join(" ");
+  }
+
+  #state(userId: string, id: string): Live {
+    const key = `${userId}:${id}`;
+    let live = this.#live.get(key);
+    if (!live) this.#live.set(key, (live = { state: "off", problem: "", log: [], wantsHost: "", tools: [], prompts: [], protocol: "", hasResources: false, turn: Promise.resolve(), generation: 0 }));
+    return live;
+  }
+  describe(userId: string, id: string): Connector { return this.#describe(userId, this.#get(userId, id)); }
+  #describe(userId: string, connector: Defined): Connector {
+    const choices = this.#choices(userId, connector.id);
+    const live = this.#state(userId, connector.id);
+    const missing = this.#missing(userId, connector);
+    const consent = this.#consentText(connector);
+    const state = !choices.enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
+    return {
+      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: connector.stored.transport, sharedCredential: connector.stored.sharedCredential, enabled: choices.enabled, alwaysLoad: choices.alwaysLoad,
+      state, problem: live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, signedIn: choices.signedIn,
+      tools: live.tools.map((tool) => ({ name: tool.name, description: tool.description ?? "", setting: choices.tools[tool.name] ?? "ask" })), prompts: live.prompts, protocol: live.protocol, log: live.log.slice(-200),
+    };
+  }
+  list(userId: string): Connector[] { return this.#defined(userId).map((connector) => this.#describe(userId, connector)); }
+
+  async save(userId: string, input: { id?: string | undefined; name: string; scope: "shared" | "personal"; transport: ConnectorTransport; sharedCredential?: boolean | undefined; bundleId?: string | null | undefined; values?: Record<string, string> | undefined; wanted?: Stored["wanted"] }): Promise<Connector> {
+    const existing = input.id ? this.#get(userId, input.id) : undefined;
+    if (existing && existing.scope !== input.scope) throw new UserError("invalid", "A connector cannot change between shared and personal. Add a new one.");
+    if (this.#defined(userId).some((entry) => entry.id !== input.id && slug(entry.stored.name) === slug(input.name))) throw new UserError("conflict", "Another connector has that name.");
+    if (input.transport.type === "remote" && (!URL.canParse(input.transport.url) || !/^https?:$/.test(new URL(input.transport.url).protocol))) throw new UserError("invalid", "That address is not valid. Use something like https://example.com/mcp.");
+    const text = JSON.stringify(input.transport);
+    const named = [...text.matchAll(/\$\{([A-Za-z_]\w*)(:-[^}]*)?\}/g)].map((match) => ({ name: match[1] as string, required: match[2] === undefined }));
+    const wanted = [...(existing?.stored.wanted ?? []).filter((entry) => named.some((other) => other.name === entry.name)), ...named].filter((entry, index, all) => all.findIndex((other) => other.name === entry.name) === index);
+    const stored: Stored = { name: input.name, transport: input.transport, sharedCredential: input.scope === "shared" && input.sharedCredential === true, bundleId: input.bundleId ?? existing?.stored.bundleId ?? null, wanted };
+    const id = existing?.id ?? newId();
+    const db = input.scope === "shared" ? this.#s.server : this.#s.userDb(userId);
+    const body = JSON.stringify(stored);
+    db.run("INSERT INTO connectors VALUES (?, 1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET version = connectors.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body", id, sha256(body), now(), body);
+    if (input.values) this.#saveValues(this.#owner(userId, { id, version: 1, scope: input.scope, stored }), id, input.values);
+    if (stored.bundleId) this.#adoptBundle(userId, id, stored.bundleId);
+    for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) await this.#stop(key);
+    this.#s.changed(input.scope === "shared" ? null : userId);
+    return this.describe(userId, id);
+  }
+  #saveValues(owner: string, id: string, values: Record<string, string>): void {
+    const name = `connector:${id}:values`;
+    const current = JSON.parse(this.#s.secrets.get(owner, name) ?? "{}") as Record<string, string>;
+    this.#s.secrets.set(owner, name, JSON.stringify({ ...current, ...values }));
+  }
+  /** Where an uploaded bundle waits until its connector is saved. */
+  bundleFolder(userId: string, bundleId: string): string { return join(this.#s.dataDir, "bundles", "staged", userId, bundleId); }
+  /** What this person's bundles take: the ones waiting and those of their own connectors. */
+  bundleFolders(userId: string): string[] {
+    return [join(this.#s.dataDir, "bundles", "staged", userId), ...this.#s.userDb(userId).all("SELECT id FROM connectors").map((row) => join(this.#s.dataDir, "bundles", String(row.id)))];
+  }
+  /** Bundles that were uploaded and never saved go after an hour, or all at once with the account. */
+  dropStaged(userId?: string, olderThanMs = 0): void {
+    const root = join(this.#s.dataDir, "bundles", "staged");
+    for (const owner of userId ? [userId] : existsSync(root) ? readdirSync(root) : []) {
+      const folder = join(root, owner);
+      for (const name of existsSync(folder) ? readdirSync(folder) : []) if (Date.now() - statSync(join(folder, name)).mtimeMs >= olderThanMs) rmSync(join(folder, name), { recursive: true, force: true });
+      if (!olderThanMs) rmSync(folder, { recursive: true, force: true });
+    }
+  }
+  #adoptBundle(userId: string, id: string, bundleId: string): void {
+    const staged = this.bundleFolder(userId, bundleId);
+    if (!/^\w+$/.test(bundleId) || !existsSync(staged)) return;
+    const target = join(this.#s.dataDir, "bundles", id);
+    rmSync(target, { recursive: true, force: true });
+    mkdirSync(join(target, ".."), { recursive: true });
+    renameSync(staged, target);
+  }
+  async setValues(userId: string, id: string, values: Record<string, string>): Promise<Connector> {
+    const connector = this.#get(userId, id);
+    if (connector.scope === "shared" && connector.stored.sharedCredential) throw new UserError("refused", "The administrator supplies the credential for this connector.");
+    this.#saveValues(userId, id, values);
+    return this.restart(userId, id);
+  }
+  async delete(userId: string, id: string): Promise<void> {
+    const connector = this.#get(userId, id);
+    for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) { await this.#stop(key); this.#live.delete(key); }
+    (connector.scope === "shared" ? this.#s.server : this.#s.userDb(userId)).run("DELETE FROM connectors WHERE id = ?", id);
+    this.#s.userDb(userId).run("DELETE FROM connector_choices WHERE connector_id = ?", id);
+    for (const owner of new Set([userId, this.#owner(userId, connector)])) for (const name of ["values", "sign-in"]) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
+    rmSync(join(this.#s.dataDir, "bundles", id), { recursive: true, force: true });
+    rmSync(join(this.#s.userFolder(userId), "connectors", id), { recursive: true, force: true });
+    await this.#s.applyNetwork();
+    this.#s.changed(connector.scope === "shared" ? null : userId);
+  }
+  async enable(userId: string, id: string, enabled: boolean): Promise<Connector> {
+    this.#get(userId, id);
+    this.#choose(userId, id, { enabled });
+    if (!enabled) await this.#stop(`${userId}:${id}`);
+    await this.#s.applyNetwork();
+    if (enabled) this.#begin(userId, id);
+    this.#s.changed(userId);
+    return this.describe(userId, id);
+  }
+  async consent(userId: string, id: string, consent: string, hosts: string[] = [], workspaces: string[] = []): Promise<Connector> {
+    const connector = this.#get(userId, id);
+    if (consent !== this.#consentText(connector)) throw new UserError("conflict", "The connector changed since you looked. Read it again before you agree.");
+    const { transport } = connector.stored;
+    for (const host of [...hosts, ...(transport.type === "remote" ? [new URL(transport.url).hostname] : [])]) if (!this.#s.mayReach(userId, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
+    this.#choose(userId, id, { consent, hosts, workspaces });
+    return this.restart(userId, id);
+  }
+  async allowHost(userId: string, id: string, host: string): Promise<Connector> {
+    const live = this.#state(userId, id);
+    if (live.wantsHost !== host) throw new UserError("conflict", "The connector is not asking for that host.");
+    if (!this.#s.mayReach(userId, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
+    this.#choose(userId, id, { hosts: [...new Set([...this.#choices(userId, id).hosts, host])] });
+    live.wantsHost = "";
+    return this.restart(userId, id);
+  }
+  setTool(userId: string, id: string, tool: string, setting: ToolSetting): Connector {
+    this.#get(userId, id);
+    this.#choose(userId, id, { tools: { ...this.#choices(userId, id).tools, [tool]: setting } });
+    this.#s.changed(userId);
+    return this.describe(userId, id);
+  }
+  setAlwaysLoad(userId: string, id: string, alwaysLoad: boolean): Connector { this.#get(userId, id); this.#choose(userId, id, { alwaysLoad }); this.#s.changed(userId); return this.describe(userId, id); }
+
+  /** Remote hosts each switched-on connector may contact, for the network helper. */
+  remoteHosts(userIds: string[]): string[] {
+    const hosts = new Set<string>();
+    for (const userId of userIds) {
+      for (const connector of this.#defined(userId)) {
+        const { transport } = connector.stored;
+        const choices = this.#choices(userId, connector.id);
+        if (transport.type !== "remote" || !choices.enabled || choices.consent !== this.#consentText(connector)) continue;
+        hosts.add(new URL(transport.url).hostname);
+        choices.hosts.forEach((host) => hosts.add(host));
+      }
+    }
+    return [...hosts];
+  }
+
+  // Running
+
+  async restart(userId: string, id: string): Promise<Connector> {
+    await this.#stop(`${userId}:${id}`);
+    await this.#s.applyNetwork();
+    this.#begin(userId, id);
+    this.#s.changed(userId);
+    return this.describe(userId, id);
+  }
+  async #stop(key: string): Promise<void> {
+    const live = this.#live.get(key);
+    if (!live) return;
+    live.generation++;
+    const { client } = live;
+    Object.assign(live, { state: "off", problem: "", client: undefined, tools: [], prompts: [], starting: undefined, hasResources: false });
+    await client?.close().catch(() => undefined);
+    this.#s.egress.close(`connector:${key}`);
+  }
+  async closeAll(userId?: string): Promise<void> { await Promise.all([...this.#live.keys()].filter((key) => !userId || key.startsWith(`${userId}:`)).map((key) => this.#stop(key))); }
+
+  #begin(userId: string, id: string): void {
+    const described = this.describe(userId, id);
+    if (["off", "needs-values", "needs-consent"].includes(described.state)) return;
+    const live = this.#state(userId, id);
+    live.starting ??= this.#start(userId, id, live).finally(() => { live.starting = undefined as never; this.#s.changed(userId); });
+  }
+  async #start(userId: string, id: string, live: Live): Promise<void> {
+    const generation = live.generation;
+    const connector = this.#get(userId, id);
+    const log = (line: string) => { live.log.push(line.slice(0, 2000)); if (live.log.length > 400) live.log.splice(0, 200); };
+    const set = (change: Partial<Live>) => { if (live.generation === generation) Object.assign(live, change); };
+    set({ state: "starting", problem: "", wantsHost: "" });
+    try {
+      const client = connector.stored.transport.type === "program" ? await this.#startProgram(userId, connector, live, log, set) : await this.#connectRemote(userId, connector, live);
+      if (live.generation !== generation) { await client.close(); return; }
+      client.onclose = () => { if (live.generation === generation && live.client === client) { Object.assign(live, { state: "failed", problem: "The connector stopped. Restart it to try again.", client: undefined }); this.#s.changed(userId); } };
+      const capabilities = client.getServerCapabilities();
+      const tools = capabilities?.tools ? (await client.listTools(undefined, { timeout: startLimit })).tools : [];
+      const prompts = capabilities?.prompts ? (await client.listPrompts(undefined, { timeout: startLimit }).catch(() => ({ prompts: [] }))).prompts : [];
+      set({
+        client, tools, state: "ready", problem: "", protocol: client.getProtocolEra() === "modern" ? "2026-07-28" : "earlier handshake", hasResources: Boolean(capabilities?.resources),
+        prompts: prompts.map((prompt) => ({ name: prompt.name, description: prompt.description ?? "", arguments: (prompt.arguments ?? []).map((argument) => ({ name: argument.name, required: argument.required === true })) })),
+      });
+    } catch (error) {
+      const cause = findCause(error);
+      if (cause instanceof HostNeeded) set({ state: "needs-host", wantsHost: cause.host, problem: `It signs in through ${cause.host}.` });
+      else if (cause instanceof UnauthorizedError) { this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "" }); }
+      else {
+        const missing = live.log.findLast((line) => /not found|No such file/i.test(line));
+        set({ state: "failed", problem: missing && connector.stored.transport.type === "program" ? `The program "${connector.stored.transport.command}" is not in the server's image, or could not start: ${missing}` : (cause instanceof Error ? cause.message : String(cause)).slice(0, 500) });
+        log(`Start failed: ${String(cause instanceof Error ? cause.message : cause)}`);
+      }
+    }
+  }
+
+  #newClient(live: Live): Client {
+    const client = new Client({ name: "NewHarness", version: "0.1.0" }, { capabilities: { elicitation: { form: {}, url: {} } }, versionNegotiation: { mode: "auto", probe: { timeoutMs: 8000 } }, logger: {} as never });
+    client.setRequestHandler("elicitation/create", async (request) => {
+      const { ask } = live;
+      if (!ask) return { action: "cancel" };
+      const params = request.params as { mode?: string; message?: string; url?: string; requestedSchema?: { properties?: Record<string, { type?: string; title?: string; description?: string; enum?: unknown[]; oneOf?: { const: string }[]; default?: unknown }>; required?: string[] } };
+      const message = String(params.message ?? "");
+      if (params.mode === "url") {
+        if (!/^https:\/\//i.test(params.url ?? "")) return { action: "decline" };
+        const answer = await ask({ kind: "link", connector: "", message, url: params.url as string });
+        return { action: answer.kind === "link" && answer.accept ? "accept" : "decline" };
+      }
+      const required = params.requestedSchema?.required ?? [];
+      const fields = Object.entries(params.requestedSchema?.properties ?? {}).map(([name, field]) => {
+        const options = (field.enum ?? field.oneOf?.map((entry) => entry.const) ?? []).map(String);
+        return { name, label: field.title ?? name, help: field.description ?? "", options, required: required.includes(name), initial: field.default === undefined ? "" : String(field.default), type: options.length ? "choice" as const : field.type === "boolean" ? "boolean" as const : field.type === "number" || field.type === "integer" ? "number" as const : "text" as const };
+      });
+      const answer = await ask({ kind: "form", connector: "", message, fields });
+      return answer.kind === "form" && answer.accept ? { action: "accept", content: answer.values ?? {} } : { action: "decline" };
+    });
+    return client;
+  }
+
+  async #startProgram(userId: string, connector: Defined, live: Live, log: (line: string) => void, set: (change: Partial<Live>) => void): Promise<Client> {
+    const sandbox = this.#s.sandbox();
+    if (!sandbox.available) throw new UserError("unavailable", `Connector programs cannot run on this server: ${sandbox.reason}`);
+    const { transport } = connector.stored;
+    if (transport.type !== "program") throw new Error("not a program");
+    const choices = this.#choices(userId, connector.id);
+    const values = this.#values(userId, connector);
+    const base = join(this.#s.userFolder(userId), "connectors", connector.id);
+    const bundle = join(this.#s.dataDir, "bundles", connector.id);
+    const extra = choices.workspaces.flatMap((id) => { const mount = this.#s.workspaceMount(userId, id); return mount ? [{ ...mount, writable: true }] : []; });
+    const folders: ProgramFolders = { home: join(base, "home"), install: join(base, "install"), bundle: existsSync(bundle) ? bundle : null, extra };
+    const environment = Object.fromEntries([...Object.entries(transport.environment).map(([name, value]) => [name, expand(value, values)]), ...transport.secretEnvironment.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
+    let command = [transport.command, ...transport.args].map((part) => expand(part, values));
+    const run = packageRunner(command[0] ?? "", command.slice(1));
+    if (run) command = await this.#ensureInstalled(userId, connector, folders, run, log, set);
+    const key = `connector:${userId}:${connector.id}`;
+    const socket = await this.#s.egress.socket(key, { user: userId, purpose: "sandbox", hosts: () => this.#choices(userId, connector.id).hosts });
+    const client = this.#newClient(live);
+    log(`Starting: ${this.#consentText(connector)}`);
+    const child = startProgram(folders, command, environment, socket);
+    await client.connect(new ProgramTransport(child, log), { timeout: startLimit });
+    return client;
+  }
+
+  /** Installs a package once, from the registry only, and from then on runs that copy without any network. */
+  async #ensureInstalled(userId: string, connector: Defined, folders: ProgramFolders, run: NonNullable<ReturnType<typeof packageRunner>>, log: (line: string) => void, set: (change: Partial<Live>) => void): Promise<string[]> {
+    const marker = join(folders.install, "..", `installed-${sha256(run.name).slice(0, 16)}`);
+    if (!existsSync(marker)) {
+      set({ state: "installing" });
+      this.#s.changed(userId);
+      rmSync(folders.install, { recursive: true, force: true });
+      const key = `install:${userId}:${connector.id}`;
+      const socket = await this.#s.egress.socket(key, { user: userId, purpose: "package", hosts: () => packageHosts });
+      const command = run.kind === "npm"
+        ? ["npm", "install", "--prefix", "/install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", run.name]
+        : ["uv", "pip", "install", "--python", "/usr/bin/python3", "--target", "/install", "--no-config", run.name];
+      try {
+        this.#installing.add(key);
+        await this.#s.applyNetwork();
+        const result = await installPackage(folders, command, socket as string, AbortSignal.timeout(310_000));
+        result.output.split("\n").filter(Boolean).slice(-40).forEach(log);
+        if (result.exitCode !== 0) throw new UserError("unavailable", `${run.name} could not be installed. The log says why.`);
+      } finally {
+        this.#installing.delete(key);
+        this.#s.egress.close(key);
+        await this.#s.applyNetwork();
+      }
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(marker, now());
+      set({ state: "starting" });
+    }
+    let { program } = run;
+    if (run.kind === "npm" && !program) {
+      const name = run.name.replace(/(?<=.)@[^/]*$/, "");
+      const manifest = JSON.parse(readFileSync(join(folders.install, "node_modules", name, "package.json"), "utf8")) as { bin?: string | Record<string, string>; version: string };
+      const short = name.split("/").at(-1) as string;
+      program = typeof manifest.bin === "string" ? short : ((manifest.bin && (short in manifest.bin ? short : Object.keys(manifest.bin)[0])) ?? short);
+      log(`Using ${name} ${manifest.version}`);
+    }
+    return [run.kind === "npm" ? `/install/node_modules/.bin/${program}` : `/install/bin/${program}`, ...run.rest];
+  }
+  readonly #installing = new Set<string>();
+  get installing(): boolean { return this.#installing.size > 0; }
+
+  /** Every request of a remote connector goes through the helper, and only to hosts this person agreed to. */
+  #remoteFetch(userId: string, connector: Defined) {
+    const { transport } = connector.stored;
+    const home = transport.type === "remote" ? new URL(transport.url).hostname : "";
+    const fetch = this.#s.fetchFor(userId);
+    return async (input: string | URL, init?: RequestInit): Promise<Response> => {
+      let url = new URL(String(input));
+      for (let hop = 0; hop < 5; hop++) {
+        if (url.hostname !== home && !this.#choices(userId, connector.id).hosts.includes(url.hostname)) throw new HostNeeded(url.hostname);
+        const headers = Object.fromEntries(new Headers(init?.headers));
+        const response = await fetch(url.href, { method: init?.method ?? "GET", headers, ...(init?.body ? { body: String(init.body) } : {}), ...(init?.signal ? { signal: init.signal } : {}) });
+        const next = [301, 302, 307, 308].includes(response.status) && (init?.method ?? "GET") === "GET" ? response.headers.get("location") : null;
+        if (!next) return response;
+        await response.body?.cancel();
+        const target = new URL(next, url);
+        // A token is never carried to another host by a redirect.
+        if (target.host !== url.host && headers.authorization) throw new HostNeeded(target.hostname);
+        url = target;
+      }
+      throw new Error("Too many redirects.");
+    };
+  }
+  #provider(userId: string, connector: Defined, interactive: boolean): ConnectorSignIn {
+    const { transport } = connector.stored;
+    return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", origin: this.#s.origin, interactive });
+  }
+  async #connectRemote(userId: string, connector: Defined, live: Live, provider = this.#provider(userId, connector, false)): Promise<Client> {
+    const { transport } = connector.stored;
+    if (transport.type !== "remote") throw new Error("not remote");
+    const values = this.#values(userId, connector);
+    const headers = Object.fromEntries([...Object.entries(transport.headers).map(([name, value]) => [name, expand(value, values)]), ...transport.secretHeaders.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
+    const url = new URL(expand(transport.url, values));
+    const fetch = this.#remoteFetch(userId, connector);
+    const own = Object.keys(headers).some((name) => name.toLowerCase() === "authorization");
+    const options = { fetch, requestInit: { headers }, ...(own ? {} : { authProvider: provider }) };
+    const connect = async (channel: Transport) => { const client = this.#newClient(live); await client.connect(channel, { timeout: startLimit }); return client; };
+    try {
+      return await connect(new StreamableHTTPClientTransport(url, options));
+    } catch (error) {
+      const cause = findCause(error);
+      // Only an old-style server answers this way; anything else is a real failure.
+      const status = Number((cause as { status?: number; code?: number }).status ?? (cause as { code?: number }).code);
+      if (cause instanceof HostNeeded || cause instanceof UnauthorizedError || ![404, 405].includes(status)) throw error;
+      return connect(new SSEClientTransport(url, options as never));
+    }
+  }
+
+  // Signing in to a third party
+
+  async signIn(userId: string, id: string): Promise<{ url: string }> {
+    const connector = this.#get(userId, id);
+    if (connector.stored.transport.type !== "remote") throw new UserError("invalid", "This connector has nothing to sign in to.");
+    const provider = this.#provider(userId, connector, true);
+    provider.invalidateCredentials("tokens");
+    const live = this.#state(userId, id);
+    try {
+      const client = await this.#connectRemote(userId, connector, live, provider);
+      await client.close();
+    } catch (error) {
+      const cause = findCause(error);
+      if (cause instanceof HostNeeded) { Object.assign(live, { state: "needs-host", wantsHost: cause.host, problem: `It signs in through ${cause.host}.` }); this.#s.changed(userId); throw new UserError("refused", `It signs in through ${cause.host}. Allow that host first.`); }
+      if (!provider.address) throw new UserError("unavailable", `The sign-in could not start: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
+    if (!provider.address) { await this.restart(userId, id); throw new UserError("conflict", "This connector does not need a sign-in."); }
+    if (!["https:", "http:"].includes(provider.address.protocol)) throw new UserError("refused", "The connector asked for a sign-in address that is not a web page.");
+    const at = Date.now();
+    for (const [state, entry] of this.#signIns) if (entry.expires < at) this.#signIns.delete(state);
+    this.#signIns.set(provider.stateValue, { userId, connectorId: id, provider, expires: at + 15 * 60_000 });
+    return { url: provider.address.href };
+  }
+  /** The browser came back with a code. It counts only for the person who started, and once. */
+  async finishSignIn(userId: string, params: URLSearchParams): Promise<string> {
+    const state = params.get("state") ?? "";
+    const pending = this.#signIns.get(state);
+    this.#signIns.delete(state);
+    if (!pending || pending.expires < Date.now() || pending.userId !== userId) throw new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the connector's page.");
+    if (params.get("error")) throw new UserError("refused", `The sign-in was not completed: ${params.get("error_description") ?? params.get("error")}`);
+    const connector = this.#get(userId, pending.connectorId);
+    const { transport } = connector.stored;
+    if (transport.type !== "remote") throw notFound("connector");
+    const channel = new StreamableHTTPClientTransport(new URL(transport.url), { authProvider: pending.provider, fetch: this.#remoteFetch(userId, connector) });
+    await channel.finishAuth(params);
+    this.#choose(userId, connector.id, { signedIn: true });
+    await this.restart(userId, connector.id);
+    return connector.stored.name;
+  }
+  async signOut(userId: string, id: string): Promise<Connector> {
+    this.#provider(userId, this.#get(userId, id), false).forget();
+    this.#choose(userId, id, { signedIn: false });
+    return this.restart(userId, id);
+  }
+
+  // What conversations use
+
+  /** Starts what is switched on but not running, and waits a little for it. */
+  async #ready(userId: string): Promise<void> {
+    const waiting: Promise<void>[] = [];
+    for (const connector of this.list(userId)) {
+      if (connector.state === "starting" && this.#state(userId, connector.id).state === "off") this.#begin(userId, connector.id);
+      const { starting } = this.#state(userId, connector.id);
+      if (starting) waiting.push(starting);
+    }
+    if (waiting.length) await Promise.race([Promise.all(waiting), new Promise((resolve) => setTimeout(resolve, 20_000))]);
+  }
+  wake(userId: string): void { void this.#ready(userId); }
+  async tools(userId: string): Promise<FoundTool[]> {
+    await this.#ready(userId);
+    return this.#defined(userId).flatMap((connector) => {
+      const live = this.#state(userId, connector.id);
+      if (live.state !== "ready") return [];
+      const choices = this.#choices(userId, connector.id);
+      return live.tools.map((tool) => ({ connector: connector.stored.name, connectorId: connector.id, tool, setting: choices.tools[tool.name] ?? "ask" as const, full: `${slug(connector.stored.name)}.${tool.name}` })).filter((entry) => entry.setting !== "block");
+    });
+  }
+  /** Names of what is ready now, without waiting for anything to start. */
+  readyNow(userId: string): FoundTool[] {
+    return this.#defined(userId).flatMap((connector) => {
+      const live = this.#state(userId, connector.id);
+      const choices = this.#choices(userId, connector.id);
+      return live.state !== "ready" ? [] : live.tools.map((tool) => ({ connector: connector.stored.name, connectorId: connector.id, tool, setting: choices.tools[tool.name] ?? "ask" as const, full: `${slug(connector.stored.name)}.${tool.name}` })).filter((entry) => entry.setting !== "block");
+    });
+  }
+  alwaysLoaded(userId: string): string[] { return this.#defined(userId).filter((connector) => { const choices = this.#choices(userId, connector.id); return choices.enabled && choices.alwaysLoad; }).map((connector) => connector.id); }
+
+  /** One call at a time per connection, so a question the connector asks reaches the conversation that called it. */
+  async call(userId: string, found: FoundTool, args: Record<string, unknown>, ask: (request: Ask) => Promise<Answer>, signal: AbortSignal): Promise<CallToolResult> {
+    const live = this.#state(userId, found.connectorId);
+    const work = live.turn.catch(() => undefined).then(async () => {
+      const { client } = live;
+      if (!client) throw new UserError("unavailable", `${found.connector} is not running. The user can restart it on the Connectors screen.`);
+      live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);
+      try {
+        return (await client.callTool({ name: found.tool.name, arguments: args }, { timeout: callLimit, signal, resetTimeoutOnProgress: true, onprogress: () => {} })) as CallToolResult;
+      } finally { live.ask = undefined; }
+    });
+    live.turn = work;
+    const connector = this.#get(userId, found.connectorId);
+    if (connector.scope === "shared" && connector.stored.sharedCredential) this.#s.audit(userId, "used a shared connector", `${found.connector}: ${found.tool.name}`);
+    return work;
+  }
+  async prompt(userId: string, connectorSlug: string, name: string, args: string): Promise<string | undefined> {
+    await this.#ready(userId);
+    const connector = this.#defined(userId).find((entry) => slug(entry.stored.name) === slug(connectorSlug));
+    const live = connector && this.#state(userId, connector.id);
+    const prompt = live?.prompts.find((entry) => entry.name === name);
+    if (!live?.client || !prompt) return undefined;
+    const words = args.match(/"[^"]*"|\S+/g)?.map((word) => word.replace(/^"|"$/g, "")) ?? [];
+    // The last argument takes whatever is left.
+    const values = Object.fromEntries(prompt.arguments.map((argument, index) => [argument.name, index === prompt.arguments.length - 1 ? words.slice(index).join(" ") : (words[index] ?? "")]).filter(([, value]) => value));
+    const missing = prompt.arguments.filter((argument) => argument.required && !values[argument.name]);
+    if (missing.length) throw new UserError("invalid", `/${connectorSlug}:${name} needs: ${missing.map((argument) => argument.name).join(", ")}.`);
+    const result = await live.client.getPrompt({ name, arguments: values });
+    return result.messages.map((message) => (message.content.type === "text" ? message.content.text : message.content.type === "resource" && "text" in message.content.resource ? String(message.content.resource.text) : "")).filter(Boolean).join("\n\n");
+  }
+  async resources(userId: string, id: string): Promise<{ uri: string; name: string; description: string }[]> {
+    this.#get(userId, id);
+    const live = this.#state(userId, id);
+    if (!live.client || !live.hasResources) return [];
+    return (await live.client.listResources(undefined, { timeout: startLimit })).resources.slice(0, 1000).map((resource) => ({ uri: resource.uri, name: resource.title ?? resource.name, description: resource.description ?? "" }));
+  }
+  async readResource(userId: string, id: string, uri: string): Promise<{ name: string; bytes: Buffer }> {
+    this.#get(userId, id);
+    const { client } = this.#state(userId, id);
+    if (!client) throw new UserError("unavailable", "That connector is not running.");
+    const { contents } = await client.readResource({ uri }, { timeout: 60_000 });
+    const first = contents[0];
+    if (!first) throw new UserError("not-found", "That resource is empty.");
+    const base = decodeURIComponent(uri.split(/[/?#]/).filter(Boolean).at(-1) ?? "resource");
+    if ("text" in first && typeof first.text === "string") return { name: /\.\w{1,5}$/.test(base) ? base : `${base}.txt`, bytes: Buffer.from(contents.map((entry) => ("text" in entry ? entry.text : "")).join("\n\n")) };
+    return { name: base, bytes: Buffer.from(String((first as { blob?: string }).blob ?? ""), "base64") };
+  }
+}
+
+/** The library wraps failures; the reason is the innermost error that means something here. */
+function findCause(error: unknown): unknown {
+  for (let current = error, depth = 0; current && depth < 6; current = (current as { cause?: unknown }).cause, depth++) if (current instanceof HostNeeded || current instanceof UnauthorizedError || current instanceof UserError) return current;
+  let deepest = error;
+  while (deepest instanceof Error && deepest.cause instanceof Error) deepest = deepest.cause;
+  return deepest;
+}

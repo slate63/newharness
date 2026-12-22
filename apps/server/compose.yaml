@@ -1,0 +1,95 @@
+# NewHarness: the core and the network helper, from one image.
+#
+#   docker compose up -d
+#   docker compose logs server | grep "Setup code"
+#
+# The core's container has no network at all. The helper's is the only one that can reach out or be reached.
+# On hosts with AppArmor (Ubuntu, Debian), running commands also needs compose.apparmor.yaml; see docs/administration.md.
+name: newharness
+
+x-common: &common
+  image: ${NH_IMAGE:-newharness-server}
+  restart: unless-stopped
+  # The user everything runs as. Set it to the owner of the folders if they are your own; see "Folders and network storage" in docs/administration.md.
+  user: ${NH_USER:-10001:10001}
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: ["/tmp:mode=1777"]
+
+services:
+  server:
+    <<: *common
+    network_mode: none
+    # PostgreSQL needs a moment to finish cleanly.
+    stop_grace_period: 30s
+    environment:
+      <<: &environment
+        NH_ROLE: core
+        NH_PORT: ${NH_PORT:-8080}
+        NH_PUBLIC_URL: ${NH_PUBLIC_URL:-}
+        NH_PANEL_URL: ${NH_PANEL_URL:-}
+        NH_CERT_FILE: ${NH_CERT_FILE:-}
+        NH_KEY_FILE: ${NH_KEY_FILE:-}
+        NH_TRUSTED_PROXY: ${NH_TRUSTED_PROXY:-}
+        # A model program to connect to on first start, for example http://host.docker.internal:8081
+        NH_MODEL_ADDRESS: ${NH_MODEL_ADDRESS:-}
+        NH_MODEL_KIND: ${NH_MODEL_KIND:-}
+        NH_SEED: ${NH_SEED:-}
+        # Limits a new server starts with; the administrator can change them in Server settings.
+        NH_JOB_TURNS: ${NH_JOB_TURNS:-}
+        NH_JOB_MINUTES: ${NH_JOB_MINUTES:-}
+        NH_RUNNING_JOBS: ${NH_RUNNING_JOBS:-}
+        # The file that names the newest version. Read only if the administrator says yes to the update check.
+        NH_UPDATE_URL: ${NH_UPDATE_URL:-}
+        # internal: PostgreSQL runs inside this container. external: it is a server of yours, at the address below.
+        NH_DATABASE: ${NH_DATABASE:-internal}
+        NH_DATABASE_HOST: ${NH_DATABASE_HOST:-}
+        NH_DATABASE_PORT: ${NH_DATABASE_PORT:-}
+      # Only this container knows how to sign in to the database. NH_DATABASE_PASSWORD_FILE can name a file instead, such as a Docker secret.
+      NH_DATABASE_NAME: ${NH_DATABASE_NAME:-}
+      NH_DATABASE_USER: ${NH_DATABASE_USER:-}
+      NH_DATABASE_PASSWORD: ${NH_DATABASE_PASSWORD:-}
+      NH_DATABASE_PASSWORD_FILE: ${NH_DATABASE_PASSWORD_FILE:-}
+      # on: encrypted, and the certificate is checked. unverified: encrypted only. off: neither.
+      NH_DATABASE_TLS: ${NH_DATABASE_TLS:-}
+      NH_DATABASE_CA_FILE: ${NH_DATABASE_CA_FILE:-}
+    security_opt:
+      - no-new-privileges:true
+      # Docker's default profile plus the calls the command sandbox needs. Nothing else is granted.
+      - seccomp:./security/seccomp.json
+    pids_limit: 2048
+    volumes:
+      # Each is a Docker volume unless you name a folder of your own, for example NH_MODELS_FOLDER=/mnt/nas/models
+      - ${NH_DATA_FOLDER:-data}:/data
+      - ${NH_DATABASE_FOLDER:-database}:/database
+      - ${NH_MODELS_FOLDER:-models}:/models
+      - ${NH_WORKSPACES_FOLDER:-workspaces}:/workspaces
+      # For a private certificate authority or a password file, which the settings above then name, such as /database-files/ca.pem
+      - ${NH_DATABASE_FILES:-./database-files}:/database-files:ro
+      - run:/run/newharness
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/newharness/core.sock", "http://core/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+
+  network:
+    <<: *common
+    environment:
+      <<: *environment
+      NH_ROLE: network
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      # Only this machine. To open it to a network, set NH_PUBLIC_URL and a certificate first, then NH_PUBLISH=0.0.0.0
+      - "${NH_PUBLISH:-127.0.0.1}:${NH_PORT:-8080}:${NH_PORT:-8080}"
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - run:/run/newharness
+      - ${NH_CERT_DIR:-./certificates}:/certificates:ro
+
+volumes:
+  data:
+  database:
+  models:
+  workspaces:
+  run:

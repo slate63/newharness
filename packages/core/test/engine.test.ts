@@ -1,0 +1,297 @@
+import { existsSync, readFileSync } from "node:fs";
+import { expect, describe, it } from "vitest";
+import { z } from "zod";
+import { UserSpaces } from "../src/users/space.ts";
+import { defineTool } from "../src/tools/tool.ts";
+import { createHarness } from "./harness.ts";
+
+const lookup = defineTool({
+  name: "lookup", description: "Looks something up.", kinds: ["chat", "agent"], parameters: z.object({ n: z.number(), size: z.number().optional() }),
+  run: async ({ n, size }) => ({ text: `record ${n} ${"x".repeat(size ?? 10)} end`, summary: `looked up ${n}` }),
+});
+const withLookup = { tools: () => [lookup] };
+const texts = (request: { messages: { content: unknown }[] }) => request.messages.map((m) => m.content);
+
+describe("the turn loop", () => {
+  it("streams a reply, keeps it, and gives the conversation its events", async () => {
+    const h = await createHarness(() => ({ text: "Hello there, Ada.", reasoning: "thinking" }));
+    const { id } = h.create();
+    await h.say(id, "Hi");
+    expect(h.reply(id)?.body).toMatchObject({ text: "Hello there, Ada.", reasoning: "thinking", finish: "stop" });
+    expect(h.pushed.filter((e) => e.type === "conversation.delta" && e.part === "text").length).toBeGreaterThan(1);
+    expect(h.engine.view(h.ada, id)).toMatchObject({ partial: null, conversation: { activity: "idle" } });
+  });
+
+  it("runs tools until the model is done, and never rewrites what it already sent", async () => {
+    const h = await createHarness((_r, i) => (i < 3 ? { calls: [{ name: "lookup", args: { n: i } }] } : { text: "Done." }), withLookup);
+    const { id } = h.create();
+    await h.say(id, "Look things up");
+    h.model.script = () => ({ text: "Again." });
+    await h.say(id, "More");
+    const { requests } = h.model;
+    expect(requests).toHaveLength(5);
+    for (let i = 1; i < requests.length; i++) {
+      const before = requests[i - 1];
+      expect(requests[i]?.messages.slice(0, before?.messages.length)).toEqual(before?.messages);
+      expect(requests[i]?.tools).toEqual(before?.tools);
+    }
+    expect(h.reply(id)?.body).toMatchObject({ text: "Again.", usage: { cachedTokens: expect.any(Number) } });
+  });
+
+  it("repairs near-miss calls and explains bad ones to the model", async () => {
+    const h = await createHarness((_r, i) => [{ calls: [{ name: "LookUp", args: '{"n":"4"' }] }, { calls: [{ name: "lookup", args: {} }] }, { text: "ok" }][i] ?? {}, withLookup);
+    const { id } = h.create();
+    await h.say(id, "go");
+    const results = h.ada.conversations.path(id).filter((e) => e.kind === "tool");
+    expect(results.map((e) => e.body.ok)).toEqual([true, false]);
+    expect(results[1]?.body.text).toMatch(/Invalid arguments for lookup.*n/);
+  });
+
+  it("never sends a malformed call back, which would make the backend refuse everything after it", async () => {
+    const h = await createHarness((_r, i) => [{ calls: [{ name: "lookup", args: '{"n": "Os' }] }, { calls: [{ name: "lookup", args: "[1]" }] }, { text: "ok" }][i] ?? {}, withLookup);
+    const { id } = h.create();
+    await h.say(id, "go");
+    const sent = h.model.requests.at(-1)?.messages.flatMap((m) => (m.role === "assistant" ? (m.tool_calls ?? []) : [])) ?? [];
+    expect(sent.map((call) => call.function.arguments)).toEqual(["{}", "{}"]);
+    expect(h.reply(id)?.body.text).toBe("ok");
+  });
+  it("falls back to shell commands as plain text after three failed calls, keeping the history", async () => {
+    const ran: string[] = [];
+    const run = defineTool({ name: "run", description: "", kinds: ["chat"], parameters: z.object({ command: z.string() }), run: async ({ command }) => { ran.push(command); return { text: "file.txt", summary: "ran" }; } });
+    const h = await createHarness((r, i) => {
+      if (i < 3) return { calls: [{ name: "rnu_it", args: "{{" }] };
+      if (!JSON.stringify(r.messages).includes("file.txt")) return { text: "Let me look.\n\n```sh\nls -la\n```" };
+      return { text: "There is one file." };
+    }, { tools: () => [run] });
+    const { id } = h.create();
+    await h.say(id, "What files are here?");
+    expect(ran).toEqual(["ls -la"]);
+    expect(h.reply(id)?.body.text).toBe("There is one file.");
+    const last = h.model.requests.at(-1);
+    expect(last?.tools).toBeUndefined();
+    expect(String(last?.messages[0]?.content)).toContain("fenced block marked sh");
+    expect(JSON.stringify(last?.messages)).toContain("What files are here?");
+    expect(h.ada.conversations.path(id).findLast((e) => e.kind === "prefix")?.body).toMatchObject({ reason: "fallback", protocol: "shell" });
+  });
+
+  it("gives up after three bad calls, after calls written as text, and refuses a repeated call", async () => {
+    const bad = await createHarness(() => ({ calls: [{ name: "nothing", args: {} }] }), withLookup);
+    const first = bad.create();
+    await bad.say(first.id, "go");
+    expect(bad.model.requests).toHaveLength(3);
+    expect(bad.reply(first.id)?.body.problem).toMatch(/valid tool call/);
+
+    const text = await createHarness((_r, i) => (i === 0 ? { text: "<tool_call>{}</tool_call>" } : { text: "Sorry, here it is." }), withLookup);
+    const second = text.create();
+    await text.say(second.id, "go");
+    expect(text.reply(second.id)?.body.text).toBe("Sorry, here it is.");
+
+    const same = await createHarness((_r, i) => (i < 4 ? { calls: [{ name: "lookup", args: { n: 1 } }] } : { text: "fine" }), withLookup);
+    const third = same.create();
+    await same.say(third.id, "go");
+    expect(same.ada.conversations.path(third.id).filter((e) => e.kind === "tool").map((e) => e.body.ok)).toEqual([true, true, true, false]);
+  });
+
+  it("caps long results and saves the whole text", async () => {
+    const h = await createHarness((_r, i) => (i === 0 ? { calls: [{ name: "lookup", args: { n: 1, size: 50_000 } }] } : { text: "ok" }), withLookup);
+    const { id } = h.create();
+    await h.say(id, "go");
+    const result = h.ada.conversations.path(id).find((e) => e.kind === "tool");
+    expect(result?.body.text.length).toBeLessThan(8000);
+    expect(result?.body.text).toMatch(/end$/);
+    expect(readFileSync(result?.body.spill as string, "utf8").length).toBeGreaterThan(50_000);
+  });
+
+  it("waits for the user's answer, and shows the question to a browser that opens later", async () => {
+    const h = await createHarness((_r, i) => (i === 0 ? { calls: [{ name: "ask_user", args: { question: "Red or blue?", options: ["red", "blue"] } }] } : { text: "Blue it is." }));
+    const { id } = h.create();
+    const { finished } = await h.engine.send(h.ada, id, { text: "choose", attachments: [] });
+    await expect.poll(() => h.engine.view(h.ada, id).pending.length).toBe(1);
+    const view = h.engine.view(h.ada, id);
+    expect(view.conversation.activity).toBe("waiting");
+    expect(() => h.engine.answer(h.ada, id, view.pending[0]?.id as string, { kind: "permission", allow: true })).toThrow();
+    h.engine.answer(h.ada, id, view.pending[0]?.id as string, { kind: "question", text: "blue" });
+    await finished;
+    expect(JSON.stringify(texts(h.model.requests[1] as never))).toContain("The user answered: blue");
+  });
+});
+
+describe("when things go wrong", () => {
+  it("keeps the partial reply when the backend dies, and retries as a branch", async () => {
+    const h = await createHarness(() => ({ text: "This is a longer reply that dies.", dieAfter: 2 }));
+    const { id } = h.create();
+    const event = await h.say(id, "go");
+    expect(h.reply(id)?.body).toMatchObject({ finish: "failed", text: "This is a longer reply t", problem: expect.stringContaining("retry") });
+    h.model.script = () => ({ text: "Better." });
+    await h.engine.regenerate(h.ada, id, event.id);
+    await expect.poll(() => h.reply(id)?.body.text).toBe("Better.");
+    expect(h.ada.conversations.events(id).filter((e) => e.kind === "assistant")).toHaveLength(2);
+    expect(texts(h.model.requests[1] as never)).toEqual(texts(h.model.requests[0] as never));
+  });
+  it("stops mid-reply and mid-tool, leaving a history that can go on", async () => {
+    let started = false;
+    const slow = defineTool({ name: "slow", description: "", kinds: ["chat"], parameters: z.object({}), run: (_a, { signal }) => { started = true; return new Promise((_r, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))); } });
+    const h = await createHarness((_r, i) => (i === 0 ? { calls: [{ name: "slow", args: {} }] } : { text: "word ".repeat(50), delayMs: 20 }), { tools: () => [slow] });
+    const { id } = h.create();
+    await h.engine.send(h.ada, id, { text: "go", attachments: [] });
+    await expect.poll(() => started).toBe(true);
+    await h.engine.stop(id);
+    expect(h.ada.conversations.path(id).at(-1)).toMatchObject({ kind: "tool", body: { ok: false } });
+    await h.engine.send(h.ada, id, { text: "again", attachments: [] });
+    await expect.poll(() => h.engine.view(h.ada, id).partial?.text.length ?? 0).toBeGreaterThan(10);
+    await h.engine.stop(id);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stopped" });
+    expect(h.engine.isRunning(id)).toBe(false);
+  });
+  it("picks up after a restart from what was recorded", async () => {
+    const h = await createHarness((_r, i) => (i === 0 ? { calls: [{ name: "ask_user", args: { question: "?" } }] } : { text: "ok" }));
+    const { id } = h.create();
+    await h.engine.send(h.ada, id, { text: "go", attachments: [] });
+    await expect.poll(() => h.engine.view(h.ada, id).pending.length).toBe(1);
+    // A second core on the same files stands in for the restarted server.
+    const reopened = new UserSpaces(h.dir, h.tables).get("ada");
+    expect(h.engine.needsWork(reopened, id)).toBe(true);
+    await h.engine.stop(id);
+  });
+  it("refuses a second message while working, without losing the first", async () => {
+    const h = await createHarness(() => ({ text: "slow reply here", delayMs: 20 }));
+    const { id } = h.create();
+    const [a, b] = await Promise.allSettled([h.engine.send(h.ada, id, { text: "one", attachments: [] }), h.engine.send(h.ada, id, { text: "two", attachments: [] })]);
+    expect([a.status, b.status]).toEqual(["fulfilled", "rejected"]);
+    if (a.status === "fulfilled") await a.value.finished;
+    expect(h.ada.conversations.events(id).filter((e) => e.kind === "user")).toHaveLength(1);
+  });
+});
+
+describe("the window", () => {
+  it("collapses old results once past 60%, keeping the five newest", async () => {
+    const h = await createHarness((_r, i) => (i < 24 ? { calls: [{ name: "lookup", args: { n: i, size: 5000 } }] } : { text: "done" }), withLookup);
+    const { id } = h.create();
+    await h.say(id, "go");
+    const trims = h.ada.conversations.path(id).filter((e) => e.kind === "trim");
+    expect(trims.length).toBeGreaterThan(0);
+    const last = h.model.requests.at(-1)?.messages.filter((m) => m.role === "tool") ?? [];
+    expect(last.slice(-5).every((m) => String(m.content).startsWith("record"))).toBe(true);
+    expect(String(last[0]?.content)).toBe("[Earlier lookup result, collapsed: looked up 0]");
+  });
+  it("summarises past 80% and carries on with the newest message intact", async () => {
+    const h = await createHarness((r) => (JSON.stringify(r.messages.at(-1)).includes("about to be shortened") ? { text: "Goal: remember the number 7." } : { text: "word ".repeat(3000) }));
+    const { id } = h.create();
+    for (let i = 0; i < 12; i++) await h.say(id, `message ${i} ${"y".repeat(400)}`);
+    const path = h.ada.conversations.path(id);
+    const compactions = path.filter((e) => e.kind === "prefix" && e.body.reason === "compaction");
+    expect(compactions.length).toBeGreaterThan(0);
+    expect(h.reply(id)?.body.finish).toBe("stop");
+    const after = h.model.requests.find((r, i) => i > 0 && JSON.stringify(r.messages[1]).includes("remember the number 7"));
+    expect(JSON.stringify(after?.messages[1])).toMatch(/message \d+/);
+    const use = h.engine.contextUse(h.ada, id);
+    expect(use.used).toBeLessThan(use.window);
+  });
+  const summariser = (seen: string[]): Parameters<typeof createHarness>[0] => (r) => {
+    const last = JSON.stringify(r.messages.at(-1));
+    if (!last.includes("about to be shortened")) return { text: "word ".repeat(3000) };
+    seen.push(last);
+    return { text: "Goal: go on." };
+  };
+  const compacted = (h: Awaited<ReturnType<typeof createHarness>>, id: string) => h.ada.conversations.path(id).filter((e) => e.kind === "prefix" && e.body.reason === "compaction").length;
+  it("summarises at the share the person chose, and says so while it does", async () => {
+    const h = await createHarness(summariser([]));
+    h.ada.updateSettings({ compaction: { automatic: true, at: 0.5 } });
+    const { id } = h.create();
+    let most = 0;
+    for (let i = 0; i < 6; i++) { await h.say(id, `message ${i}`); const { used, window } = h.engine.contextUse(h.ada, id); most = Math.max(most, used / window); }
+    expect(compacted(h, id)).toBeGreaterThan(0);
+    expect(most).toBeLessThan(0.75);
+    const states = h.pushed.flatMap((event) => (event.type === "conversation.context" ? [event.context.compacting] : []));
+    expect(states).toContain(true);
+    expect(states.at(-1)).toBe(false);
+  });
+  it("never summarises by itself when that is off, refuses before the backend would cut, and keeps what is asked for", async () => {
+    const seen: string[] = [];
+    const h = await createHarness(summariser(seen));
+    h.ada.updateSettings({ compaction: { automatic: false, at: 0.8 } });
+    const { id } = h.create();
+    for (let i = 0; i < 14 && h.reply(id)?.body.finish !== "failed"; i++) await h.say(id, `message ${i}`);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "failed", problem: expect.stringMatching(/automatic summaries are off/) });
+    expect(compacted(h, id)).toBe(0);
+    expect(seen).toEqual([]);
+    await h.engine.compactNow(h.ada, id, "the port $& 8443");
+    expect(seen[0]).toContain("keep this in particular: the port $& 8443");
+    expect(compacted(h, id)).toBe(1);
+    await h.say(id, "again");
+    expect(h.reply(id)?.body.finish).toBe("stop");
+  });
+  it("does not summarise again and again when what is left is not the conversation", async () => {
+    const h = await createHarness((r) => (JSON.stringify(r.messages.at(-1)).includes("about to be shortened") ? { text: "Goal: go on." } : { text: "ok" }));
+    h.ada.updateSettings({ compaction: { automatic: true, at: 0.5 } });
+    const { id } = h.create({ instructions: "rule ".repeat(15_000) });
+    for (let i = 0; i < 3; i++) await h.say(id, `message ${i}`);
+    expect(h.engine.contextUse(h.ada, id).used).toBeGreaterThan(h.engine.contextUse(h.ada, id).compactAt);
+    expect(compacted(h, id)).toBe(0);
+  });
+  it("summarises and retries once when the backend says the prompt is too long", async () => {
+    let refused = false;
+    const h = await createHarness((r) => {
+      if (JSON.stringify(r.messages.at(-1)).includes("about to be shortened")) return { text: "Goal: go on." };
+      if (r.messages.length > 3 && !refused) { refused = true; return { error: { status: 400, message: "request exceeds the available context size" } }; }
+      return { text: "ok" };
+    });
+    const { id } = h.create();
+    await h.say(id, "one");
+    await h.say(id, "two");
+    expect(h.reply(id)?.body).toMatchObject({ text: "ok", finish: "stop" });
+  });
+  it("starts a new prefix only when the user changed their instructions, keeping the history", async () => {
+    const h = await createHarness();
+    const { id } = h.create();
+    await h.say(id, "one");
+    await h.say(id, "two");
+    h.ada.updateSettings({ instructions: "Answer in French." });
+    await h.say(id, "three");
+    expect(h.ada.conversations.path(id).filter((e) => e.kind === "prefix").map((e) => e.body.reason)).toEqual(["start", "instructions"]);
+    const last = h.model.requests.at(-1);
+    expect(String(last?.messages[0]?.content)).toContain("Answer in French.");
+    expect(texts(last as never).slice(1)).toEqual(["one", "Hello.", "two", "Hello.", "three"]);
+  });
+});
+
+describe("branches", () => {
+  it("edits an earlier message without touching the original", async () => {
+    const h = await createHarness((r) => ({ text: `re: ${String(r.messages.at(-1)?.content)}` }));
+    const { id } = h.create();
+    await h.say(id, "one");
+    const two = await h.say(id, "two");
+    const { finished } = await h.engine.send(h.ada, id, { text: "deux", attachments: [] }, { parentId: two.parentId });
+    await finished;
+    expect(h.reply(id)?.body.text).toBe("re: deux");
+    h.engine.selectBranch(h.ada, id, two.id);
+    expect(h.reply(id)?.body.text).toBe("re: two");
+  });
+  it("search finds words, code and nothing from other people", async () => {
+    const h = await createHarness(() => ({ text: "Use parse_date(x) here" }));
+    const { id } = h.create();
+    await h.say(id, "How do I handle Ålesund timestamps?");
+    for (const query of ["timestamps", "alesund", "timest", "se_date(", "handle timestamps"]) expect(h.ada.conversations.search(query).map((hit) => hit.conversationId), query).toContain(id);
+    expect(h.spaces.get("eve").conversations.search("timestamps")).toEqual([]);
+  });
+});
+
+it("incognito leaves nothing behind", async () => {
+  const h = await createHarness(() => ({ text: "zanzibar reply" }));
+  const { id } = h.create({ incognito: true });
+  await h.say(id, "my zanzibar secret");
+  expect(h.ada.conversations.list()).toEqual([]);
+  expect(h.ada.conversations.search("zanzibar")).toEqual([]);
+  const folder = h.ada.conversationFolder(id);
+  h.ada.deleteConversation(id);
+  expect(existsSync(folder)).toBe(false);
+  expect(() => h.ada.conversation(id)).toThrow();
+  for (const table of h.ada.db.tables()) expect(JSON.stringify(h.ada.db.all(`SELECT * FROM "${table}"`)), table).not.toContain("zanzibar");
+});
+it("one person cannot name another's conversation", async () => {
+  const h = await createHarness();
+  const { id } = h.create();
+  const eve = h.spaces.get("eve");
+  expect(() => h.engine.view(eve, id)).toThrow(/no longer exists/);
+  await expect(h.engine.send(eve, id, { text: "hi", attachments: [] })).rejects.toThrow(/no longer exists/);
+});

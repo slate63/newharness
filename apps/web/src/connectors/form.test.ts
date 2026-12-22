@@ -1,0 +1,51 @@
+import type { ConnectorTransport } from "@newharness/protocol";
+import { describe, expect, it } from "vitest";
+import { argumentHint, draftParams, emptyForm, formOf, isWebAddress, newPair, nextStep, promptCommand, readForm, valueNames, whereItRuns } from "./form.ts";
+import { readEntered, startValues, type FormField } from "./request-form.ts";
+
+const program: ConnectorTransport = { type: "program", command: "npx", args: ["-y", "files", "${ROOT}"], environment: { MODE: "${MODE:-read}" }, secretEnvironment: ["TOKEN"] };
+
+describe("a connector's definition", () => {
+  it("keeps secret values out of it", () => {
+    const { transport, values } = readForm({ ...emptyForm("program"), command: " npx ", args: "-y\n  two words\n\n", pairs: [newPair({ name: "MODE", value: "read" }), newPair({ name: " TOKEN ", value: "s3cret", secret: true }), newPair({ value: "nameless" })] });
+    expect(transport).toEqual({ type: "program", command: "npx", args: ["-y", "  two words"], environment: { MODE: "read" }, secretEnvironment: ["TOKEN"] });
+    expect(values).toEqual({ TOKEN: "s3cret" });
+    expect(JSON.stringify(transport)).not.toContain("s3cret");
+  });
+  it("survives being opened and saved again, leaving saved secrets alone", () => {
+    expect(readForm(formOf("x", program))).toEqual({ transport: program, values: {} });
+    const remote: ConnectorTransport = { type: "remote", url: "https://a.example/mcp", headers: { "X-Team": "1" }, secretHeaders: ["Authorization"], clientId: "abc" };
+    expect(readForm(formOf("x", remote)).transport).toEqual(remote);
+  });
+  it("knows which values it can be given", () => {
+    expect(valueNames({ transport: program, missingValues: ["TOKEN", "extra"] })).toEqual(["TOKEN", "extra", "ROOT", "MODE"]);
+  });
+  it("sends only the values that were filled in", () => {
+    const draft = { name: "a", transport: program, wanted: [], bundleId: "b1", description: "", warnings: [] };
+    expect(draftParams(draft, " a ", { TOKEN: "x", ROOT: "" }, "shared", true)).toEqual({ name: "a", scope: "shared", transport: program, bundleId: "b1", values: { TOKEN: "x" }, sharedCredential: true });
+    expect(draftParams(draft, "a", {}, "personal", true)).not.toHaveProperty("sharedCredential");
+  });
+  it("describes itself", () => {
+    expect(whereItRuns(program)).toBe("npx -y files ${ROOT}");
+    expect(whereItRuns({ type: "remote", url: "https://a.example:8443/mcp", headers: {}, secretHeaders: [], clientId: "" })).toBe("a.example:8443");
+    expect(["https://a.example", "javascript:alert(1)", "file:///x", "a.example"].map(isWebAddress)).toEqual([true, false, false, false]);
+    expect([nextStep({ state: "needs-host" }), nextStep({ state: "ready" })]).toEqual(["host", null]);
+    expect(promptCommand("My notes 2.0", "daily")).toBe("My-notes-2-0:daily");
+    expect(argumentHint([{ name: "day", required: true }, { name: "tag", required: false }])).toBe("<day> [tag]");
+  });
+});
+
+describe("a form a connector asks for", () => {
+  const field = (name: string, change: Partial<FormField> = {}): FormField => ({ name, label: name, help: "", type: "text", options: [], required: false, initial: "", ...change });
+  const fields = [field("a", { required: true }), field("n", { type: "number" }), field("b", { type: "boolean" }), field("c", { type: "choice", options: ["x"], initial: "x" })];
+  it("starts from what the connector suggests", () => {
+    expect(startValues(fields)).toEqual({ a: "", n: "", b: "false", c: "x" });
+  });
+  it("returns typed values and leaves out what is empty", () => {
+    expect(readEntered(fields, { a: "hi", n: "2,5", b: "true", c: "x" })).toEqual({ values: { a: "hi", n: 2.5, b: true, c: "x" }, problems: {} });
+    expect(readEntered(fields, { a: "hi", n: "", b: "false", c: "" }).values).toEqual({ a: "hi", b: false });
+  });
+  it("names what is missing or wrong", () => {
+    expect(readEntered(fields, { a: " ", n: "many", b: "false" }).problems).toEqual({ a: "required", n: "number" });
+  });
+});

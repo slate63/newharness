@@ -1,0 +1,110 @@
+# Privacy
+
+This is about a NewHarness server that you or your group run. The project runs no service and receives nothing from your server: no usage data, no crash reports, no accounts.
+
+## What is kept, and who can see it
+
+Your conversations, projects, files, memories, skills, workspaces and settings are stored on the server, in tables and a folder of your own. The administrator chooses where the server keeps them: on its own disk, on storage in their network, or on a PostgreSQL server they name. Other people with accounts cannot see them, and the interface shows them to no administrator.
+
+**Whoever runs the server can read what is stored on it,** because they control the machine. The sign-in page says so too. If that matters to you, run your own.
+
+- **Passwords** are stored only as Argon2id hashes. Saved keys, tokens and header values are encrypted, with a key kept on the same server.
+- **Saved prompt states** are what the built-in runtime has read of your conversations, kept so that it can go on faster. They hold conversation text. **Clear caches**, under **Storage**, removes them.
+- **Incognito conversations** are kept in memory, and their attachments in a temporary folder on the server. They never go into the database. They are wiped when you close them or the server restarts. The model still receives their text.
+- **Model programs you share.** A model program that several people use through a connection keeps text it has read to answer faster, for everyone who uses it. This server empties the model's slot between people where the program allows it, and stops showing how much was read from the cache. Someone patient could still learn from the speed of an answer that a text had been read before. The built-in runtime does not have this problem, because it is emptied every time. For your own llama.cpp server, `--cache-ram 0` keeps it from holding older prompts.
+- **Logs.** The audit log records sign-ins and administrator actions, with the username and, for sign-ins, the network address. The connection log records each connection the server made for you: time, purpose, host, port and amount of data, but not the content. Administrators can read both. They stay after an account is deleted.
+
+You can export your data and delete it under **Account and sessions**. What you delete is gone from the server at once. As in most databases, traces can stay in the database's own files and logs until that space is used again. Deleting does not reach backups the administrator made, or copies kept by a model program or another service you connected.
+
+## What can leave the server
+
+These are all the routes. Each is off until the person named turns it on. All of them go through one part of the server, the network helper, and appear in the connection log.
+
+| Route | Turned on by | Who sees what |
+|---|---|---|
+| A model on another machine, including the machine that runs Docker | The administrator, or a member within the allowed addresses, by saving a connection and switching it on | That machine receives the conversation text and attached files |
+| Downloading a model | The administrator, by choosing to download it | Hugging Face sees the server's internet address and what was fetched |
+| Downloading a model that needs permission | The administrator, by pasting an access token | Hugging Face also sees whose token it is |
+| Installing a connector's package | Someone adding a connector that needs one and agreeing to run it | The npm registry or the Python Package Index sees the server's address and the package name |
+| A connector program that uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
+| A remote connector, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools |
+| A host a command may reach | A person, for one workspace, from the administrator's list | That host sees whatever the command sends |
+| Cloning, fetching, pulling or pushing a repository | A person entering its address and starting the action | That git host, including your token if you gave one |
+| The database, if it is not inside the container | The administrator, with `NH_DATABASE=external` | That PostgreSQL server stores everything but files and incognito conversations, and whoever runs it can read that |
+| Checking for a new version | The administrator answering yes | The host of the version file sees the server's address and version. No such file is published yet, so there is nothing to check |
+
+Two rules apply to all of them:
+
+- **Private addresses are refused** unless the administrator has listed them or named them as the database, so nobody can use the server to look around the network it is in.
+- **Members can only use hosts the administrator has listed.**
+
+**Offline mode** stops every route except models at private addresses the administrator has listed, and the database, without which nothing works.
+
+To find a host, the server's machine looks up its name, as every program does. Whoever runs its name service can see which names are looked up.
+
+### Not part of the server itself
+
+- **Network storage.** If the administrator keeps the folders on a NAS, the machine that runs Docker sends the files there. This does not go through the network helper or its log.
+- **Docker** contacts its registries when you build or pull an image.
+- **The sample reverse proxy** in `compose.proxy.yaml` contacts a public certificate authority to get a certificate. The domain name then appears in public certificate lists. This does not go through the network helper or its log.
+- **The model program** you connect to follows its own rules. Check whether it keeps logs or contacts anyone.
+
+### In the browser
+
+Pages come only from your server. The interface loads nothing from other hosts, and pages the model writes are shown in a frame that may not contact any. If you follow a link, or sign in to a connector, your browser goes there itself.
+
+## What comes in
+
+One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells a connector's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. Everything else needs a signed-in session.
+
+## Check it yourself
+
+An administrator can watch what the server really sends. These commands are run on the machine with Docker, in `apps/server`, and need no changes to the server. The container names are those of the sample Compose file.
+
+**1. The part that holds your data has no network.** This should print only `lo`, which leads nowhere:
+
+```bash
+docker compose exec server ls /sys/class/net
+```
+
+This should fail without printing a page:
+
+```bash
+docker compose exec server curl -sm4 https://example.com
+```
+
+**2. Watch the one container that has a network.** Build a small image with `tcpdump`. This downloads Alpine Linux and `tcpdump`:
+
+```bash
+docker build -t newharness-tcpdump -f ../../tests/container/tcpdump.Dockerfile ../../tests/container
+```
+
+Then start watching. This shows everything except visits from browsers and the container's own health check. If you changed `NH_PORT`, put your port in place of 8080:
+
+```bash
+docker run --rm --net container:newharness-network-1 newharness-tcpdump -nn -q -l -i any 'not host 127.0.0.1 and not port 8080'
+```
+
+Use the server as usual in the browser, then press Ctrl and C to stop. A chat with a model on the Docker machine looks like this:
+
+```
+eth0  Out IP 172.19.0.2.49468 > 192.168.5.2.8121: tcp 197
+eth0  In  IP 192.168.5.2.8121 > 172.19.0.2.49468: tcp 221
+```
+
+The first address is the container. The second is the model program, with its port at the end. To see which address your model program has:
+
+```bash
+docker compose exec network getent hosts host.docker.internal
+```
+
+**3. Compare.** Every other address should belong to a route that somebody turned on. The connection log under **Privacy** lists the same connections by name; an entry appears when its connection closes. You may also see:
+
+- lines with `ICMP6` or `ARP`, which are the network's own housekeeping,
+- lines with port 53, which are name lookups. Depending on the host, Docker makes these itself and they do not show.
+
+If your model program uses the same port as the server, the filter hides it. To see all traffic, leave out everything after `-i any`.
+
+**4. Try it with everything off.** Turn on offline mode and watch again. Only a model at a listed private address should be left.
+
+This was last tried on 2026-12-21, with Docker 29.5.2 in a virtual machine on a Mac, up to step 3. In a chat on a fresh server, the only traffic apart from the browser was with the model program, and one housekeeping line.

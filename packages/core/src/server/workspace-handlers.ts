@@ -1,0 +1,137 @@
+import { join } from "node:path";
+import { UserError } from "../errors.ts";
+import { newId, now } from "../storage/ids.ts";
+import type { UserSpace } from "../users/space.ts";
+import { Checkpoints } from "../workspace/checkpoints.ts";
+import type { Route } from "./http.ts";
+import type { Handlers, Services } from "./services.ts";
+
+/** The snapshot store of one conversation. */
+export function checkpointsOf(s: Services, space: UserSpace, conversationId: string): Checkpoints | undefined {
+  const conversation = space.conversation(conversationId);
+  if (conversation.kind !== "agent" || !conversation.workspaceId || !s.sandbox().available) return undefined;
+  return new Checkpoints(s.workspaceManager.folder(space, conversation.workspaceId), join(space.conversationFolder(conversationId), "checkpoints"));
+}
+/** The first snapshot on the current branch: what "changed in this session" is measured from. */
+function baseline(space: UserSpace, conversationId: string): string | undefined {
+  const store = space.storeFor(conversationId);
+  for (const event of store.path(conversationId)) {
+    const row = event.kind === "user" ? store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", event.id) : undefined;
+    if (row) return String(row.snapshot);
+  }
+  return undefined;
+}
+const notCovered = ["Files the workspace ignores (such as installed packages) were left as they are.", "Anything commands did outside the workspace is not undone."];
+
+export const workspaceHandlers: Handlers = {
+  "workspaces.list": { run: (_p, { space }, s) => s.workspaceManager.list(space) },
+  "workspaces.create": {
+    run: async ({ name, kind, url, branch, credential }, { space }, s) => {
+      await s.disk.ensureRoom(space.id, s.promptStates.bytes(space.id));
+      if (kind === "scratch") return s.workspaceManager.createScratch(space, name);
+      if (!url) throw new UserError("invalid", "Give the repository's address.");
+      return s.workspaceManager.clone(space, { name, url, branch, credential });
+    },
+  },
+  "workspaces.update": { sensitive: ({ hosts }, _c) => hosts !== undefined && hosts.length > 0, run: ({ id, ...change }, { space }, s) => s.workspaceManager.update(space, id, change) },
+  "workspaces.hostChoices": { run: (_p, _c, s) => s.workspaceManager.hostChoices() },
+  "workspaces.git": { run: ({ id, action, credential }, { space }, s) => s.workspaceManager.gitAction(space, id, action, credential) },
+  "workspaces.files": { run: ({ id, path }, { space }, s) => s.workspaceManager.browse(space, id, path) },
+  "workspaces.file": { run: ({ id, path }, { space }, s) => s.workspaceManager.file(space, id, path) },
+  "workspaces.findFiles": { run: async ({ id, query }, { space }, s) => (await s.workspaceManager.files(space, id).search("names", query || "*", undefined, 50, AbortSignal.timeout(15_000))).hits },
+  "workspaces.download": {
+    run: async ({ id, path }, { user, space }, s) => {
+      const name = s.workspaceManager.name(space, id).replace(/[^\p{L}\p{N} ._-]/gu, "") || "workspace";
+      if (!path) return s.tickets.issue(user.id, { name: `${name}.zip`, mediaType: "application/zip", open: () => s.workspaceManager.archive(space, id) });
+      const bytes = await s.workspaceManager.files(space, id).readBytes(path, 500_000_000);
+      return s.tickets.issue(user.id, { name: path.split("/").at(-1) ?? "file", mediaType: "application/octet-stream", open: () => bytes });
+    },
+  },
+  "workspaces.delete": {
+    run: async ({ id }, { space }, s) => {
+      const using = space.conversations.all().filter((conversation) => conversation.workspaceId === id);
+      if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Stop it first.");
+      for (const conversation of using) await s.workspaces.close(conversation.id);
+      await s.workspaceManager.delete(space, id);
+      return {};
+    },
+  },
+
+  "changes.list": {
+    run: async ({ conversationId }, { space }, s) => {
+      const from = baseline(space, conversationId);
+      return from ? ((await checkpointsOf(s, space, conversationId)?.changes(from)) ?? []) : [];
+    },
+  },
+  "changes.revert": {
+    run: async ({ conversationId, path }, { space }, s) => {
+      if (s.engine.isRunning(conversationId)) throw new UserError("conflict", "Stop the agent before reverting its changes.");
+      const from = baseline(space, conversationId);
+      const checkpoints = checkpointsOf(s, space, conversationId);
+      if (!from || !checkpoints) throw new UserError("not-found", "There is no snapshot to go back to.");
+      // Only what is listed as changed can be named, so the path cannot point elsewhere.
+      if (!(await checkpoints.changes(from)).some((change) => change.path === path)) throw new UserError("not-found", "That file has not changed.");
+      await checkpoints.restoreFile(from, path);
+      s.engine.append(space, conversationId, "notice", { label: "reverted", text: `The user put ${path} back as it was before this conversation. Read it again before you rely on it.` });
+      s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
+      return checkpoints.changes(from);
+    },
+  },
+  "changes.rewind": {
+    run: async ({ conversationId, eventId, what }, { space }, s) => {
+      if (s.engine.isRunning(conversationId)) throw new UserError("conflict", "Stop the agent before rewinding.");
+      const store = space.storeFor(conversationId);
+      const event = store.event(conversationId, eventId);
+      if (event.kind !== "user") throw new UserError("invalid", "Rewind to one of your own messages.");
+      const notes: string[] = [];
+      if (what !== "conversation") {
+        const row = store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", eventId);
+        const checkpoints = checkpointsOf(s, space, conversationId);
+        if (!row || !checkpoints) throw new UserError("not-found", "There is no snapshot from then: the workspace was over the 2 GB cap, or the snapshot was older than 30 days.");
+        await s.workspaces.opened(conversationId)?.close();
+        // How it was just before is kept too, and listed so that it goes after 30 days like the others.
+        const before = await checkpoints.take();
+        if (before) store.db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", `rewind-${newId()}`, conversationId, before, now());
+        await checkpoints.restore(String(row.snapshot));
+        notes.push(...notCovered);
+      }
+      if (what !== "files") {
+        store.setHead(conversationId, event.parentId);
+        s.bus.toOpen(space.id, conversationId, { type: "conversation.head", id: conversationId, head: event.parentId });
+      } else s.engine.append(space, conversationId, "notice", { label: "rewound", text: "The user put the workspace's files back as they were at an earlier message. Read files again before you rely on them." });
+      s.engine.announce(space, conversationId);
+      s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
+      return { head: store.head(conversationId), notes };
+    },
+  },
+  "conversations.stopBackground": { run: async ({ id, handle }, { space }, s) => { await s.workspaces.for(space, space.conversation(id)).stopBackground(handle); s.sendWork(space, id); return {}; } },
+  "conversations.approvePlan": {
+    sensitive: ({ mode }) => mode === "auto-run",
+    run: async ({ id, mode }, { space }, s) => {
+      if (space.conversation(id).mode !== "plan") throw new UserError("conflict", "This conversation is not in plan mode.");
+      space.storeFor(id).update(id, { mode });
+      s.engine.announce(space, id);
+      await s.engine.send(space, id, { text: "The plan is approved. Carry it out.", attachments: [] }, { notices: [{ label: "mode", text: `Plan mode is off. The permission mode is now "${mode}", so you can change files and run commands.` }] });
+      return {};
+    },
+  },
+  "conversations.continueAsAgent": {
+    run: async ({ id, workspaceId }, { space }, s) => {
+      const chat = space.conversation(id);
+      s.workspaceManager.folder(space, workspaceId);
+      const summary = await s.engine.summarise(space, id);
+      const agent = space.createConversation({ kind: "agent", pinned: false, incognito: chat.incognito, projectId: chat.projectId, workspaceId, model: chat.model, window: "agent", effort: chat.effort, mode: "ask", instructions: chat.instructions, title: chat.title, seed: summary });
+      s.engine.announce(space, agent.id);
+      return s.engine.withActivity(agent);
+    },
+  },
+};
+
+/** `POST /api/workspace?name=<file name>`: an uploaded folder or archive becomes a workspace. */
+export const workspaceUpload = (s: Services): Route => async (request, response, url, signedIn) => {
+  if (url.pathname !== "/api/workspace" || request.method !== "POST") return false;
+  const answer = (status: number, body: unknown) => { response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body)); return true; };
+  const caller = request.headers["x-nh-request"] === "1" && request.headers.origin === s.config.origin ? signedIn() : undefined;
+  if (!caller) return answer(401, { problem: "Sign in first." });
+  return answer(200, await s.workspaceManager.upload(caller.space, url.searchParams.get("name") ?? "upload.zip", request));
+};

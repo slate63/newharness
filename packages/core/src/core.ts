@@ -1,0 +1,339 @@
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ConnectionRecord, connectControl, createDialer, hostMatches } from "@newharness/nethelper";
+import { type Fetch, fetchThrough, readCatalogue } from "@newharness/runtime";
+import { Accounts } from "./accounts/accounts.ts";
+import type { CoreConfig } from "./config.ts";
+import { UserError } from "./errors.ts";
+import { Engine } from "./conversation/engine.ts";
+import { writeTitle } from "./conversation/titles.ts";
+import { BundledRuntime } from "./models/bundled.ts";
+import { PromptStates } from "./models/prompt-states.ts";
+import { DiskUse, forgetOldCheckpoints, UpdateCheck } from "./server/upkeep.ts";
+import { Connections, hostPort, normaliseAddress } from "./models/connections.ts";
+import { downloadHosts, Downloads } from "./models/downloads.ts";
+import { accountHandlers } from "./server/account-handlers.ts";
+import { conversationHandlers } from "./server/conversation-handlers.ts";
+import { createCoreServer, type Route } from "./server/http.ts";
+import { modelHandlers } from "./server/model-handlers.ts";
+import { NetworkPolicy } from "./server/network.ts";
+import type { Services } from "./server/services.ts";
+import { Tickets } from "./server/tickets.ts";
+import { DatabaseError, Store } from "./storage/database.ts";
+import { FileSecretStore, SERVER_OWNER } from "./storage/secrets.ts";
+import { readServerSettings, writeServerSettings } from "./storage/settings.ts";
+import { askUser } from "./tools/ask-user.ts";
+import { Attachments } from "./attachments/attachments.ts";
+import { Connectors, packageHosts } from "./connectors/manager.ts";
+import { connectorHandlers, connectorRoutes } from "./server/connector-handlers.ts";
+import { alwaysLoaded, callTool, connectedServices, toolSource } from "./tools/call-tool.ts";
+import { SandboxEgress } from "./workspace/egress.ts";
+import { delegateTool } from "./tools/delegate.ts";
+import { editTool, searchTool, writeTool } from "./tools/files.ts";
+import { todoOn, todoTool } from "./tools/todo.ts";
+import { checkpointsOf, workspaceHandlers, workspaceUpload } from "./server/workspace-handlers.ts";
+import { readInstructionFiles } from "./workspace/instruction-files.ts";
+import { WorkspaceManager } from "./workspace/manager.ts";
+import { Jobs } from "./jobs/jobs.ts";
+import { jobHandlers } from "./server/job-handlers.ts";
+import { userHandlers } from "./server/user-handlers.ts";
+import { Embedder } from "./knowledge/embedder.ts";
+import { describeReply, knowledgeSource, memorySource } from "./knowledge/sources.ts";
+import { Memories } from "./memory/memories.ts";
+import { reviewConversation } from "./memory/review.ts";
+import { windowSizes } from "./models/connections.ts";
+import { PanelFrames, panelRoutes } from "./panel/frames.ts";
+import { Panel } from "./panel/panel.ts";
+import { Projects } from "./projects/projects.ts";
+import { panelHandlers } from "./server/panel-handlers.ts";
+import { panelTool } from "./tools/panel.ts";
+import { cosine, lexicalScores, mergeRankings, rankByScore } from "./search/rank.ts";
+import { fileUploads, knowledgeHandlers, memoryChanged } from "./server/knowledge-handlers.ts";
+import { noteTool } from "./tools/note.ts";
+import { Bus } from "./users/bus.ts";
+import { type UserSpace, UserSpaces } from "./users/space.ts";
+import { skillHandlers, skillUpload } from "./server/skill-handlers.ts";
+import { Skills } from "./skills/service.ts";
+import { findTool } from "./tools/find.ts";
+import { readTool } from "./tools/read.ts";
+import { runTool } from "./tools/run.ts";
+import type { Tool } from "./tools/tool.ts";
+import { Workspaces } from "./workspace/registry.ts";
+import { checkSandbox, type SandboxStatus } from "./workspace/sandbox-status.ts";
+
+export type RunningCore = { services: Services; close: () => Promise<void> };
+
+/** Builds a core and starts it listening on its private socket. */
+export async function startCore(given: CoreConfig): Promise<RunningCore> {
+  // The latest lines are kept in memory for "Export diagnostics"; nothing sends them anywhere.
+  const logLines: string[] = [];
+  const config: CoreConfig = { ...given, log: (line) => { logLines.push(`${new Date().toISOString()} ${line}`); logLines.splice(0, Math.max(0, logLines.length - 500)); given.log(line); } };
+  // Sockets stay on this machine: the data folder may be on network storage, which cannot hold them.
+  const socketDir = mkdtempSync(join(tmpdir(), "nh-"));
+  const tables = new Store(config.database);
+  const db = tables.server;
+  config.log(`Database: ready (${config.database.kind === "embedded" ? "embedded" : config.database.external ? "external" : "internal"})`);
+  const secrets = new FileSecretStore(config.dataDir);
+  const bus = new Bus();
+  const spaces = new UserSpaces(config.dataDir, tables);
+  const accounts = new Accounts(db, secrets, { countAddresses: config.countAddresses });
+  const settings = () => readServerSettings(db);
+
+  // The log is written a moment later and together. A connection that failed because the database is away can only be written once it is back.
+  const unwritten: ConnectionRecord[] = [];
+  let writing: NodeJS.Timeout | undefined;
+  const writeLog = () => {
+    clearTimeout(writing);
+    writing = undefined;
+    try { while (unwritten[0]) { write(unwritten[0]); unwritten.shift(); } } catch (error) {
+      if (!(error instanceof DatabaseError) || error.code !== "unreachable") { unwritten.shift(); config.log(`Connection log: ${String(error)}`); }
+      writing = setTimeout(writeLog, 5000).unref();
+    }
+  };
+  const record = (entry: ConnectionRecord) => {
+    if (unwritten.push(entry) > 5000) unwritten.shift();
+    writing ??= setTimeout(writeLog, 250).unref();
+  };
+  const write = (entry: ConnectionRecord) => {
+    const user = entry.user === SERVER_OWNER ? SERVER_OWNER : (accounts.user(entry.user)?.username ?? "a removed user");
+    db.run('INSERT INTO connection_log (at, user_id, "user", purpose, host, port, allowed, reason, bytes_up, bytes_down) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      entry.at, entry.user, user, entry.purpose, entry.host, entry.port, entry.allowed ? 1 : 0, entry.reason, entry.bytesUp, entry.bytesDown);
+  };
+  const control = await connectControl(join(config.runDir, "control.sock"), record);
+  const network = new NetworkPolicy(control, settings);
+  const dial = createDialer(join(config.runDir, "egress.sock"));
+
+  // One set of connections per person and purpose, so the log says whose traffic it was.
+  const fetches = new Map<string, ReturnType<typeof fetchThrough>>();
+  const fetchFor = (purpose: "model" | "download" | "connector" | "update", userId: string): Fetch => {
+    const key = `${purpose}:${userId}`;
+    let fetch = fetches.get(key);
+    if (!fetch) fetches.set(key, (fetch = fetchThrough(({ host, port }) => dial({ host, port, purpose, user: userId }))));
+    return fetch;
+  };
+
+  const catalogue = readCatalogue(config.catalogueFile);
+  const bundled = new BundledRuntime({ program: config.llamaServer, modelsDir: config.modelsDir, dataDir: config.dataDir, socketDir, log: config.log });
+  const promptStates = new PromptStates({ exchange: bundled.exchange, usersDir: join(config.dataDir, "users") });
+  bundled.onSwap = (role, endpoint) => promptStates.leave(`bundled:${role}`, endpoint);
+  const updates = new UpdateCheck(config.updateUrl, config.version, fetchFor("update", SERVER_OWNER));
+  network.addSource("update", () => (settings().updateCheck ? updates.host : []));
+  const disk = new DiskUse((id) => [spaces.get(id).folder, join(config.workspacesDir, id), ...connectors.bundleFolders(id)], () => settings().limits.personBytes, (id) => spaces.get(id).db.bytes());
+  const connections = new Connections({
+    server: db, userDb: (id) => spaces.get(id).db, secrets, bundled, catalogue, memoryBytes: config.memoryBytes, networkFetch: (userId) => fetchFor("model", userId), extendedWindow: () => settings().extendedWindow,
+  });
+  network.addSource("model", () => connections.addresses(accounts.users().filter((user) => !user.disabled).map((user) => user.id)));
+  const downloads = new Downloads(db, config.modelsDir, fetchFor("download", SERVER_OWNER), (download) => {
+    for (const user of accounts.users()) if (user.role === "administrator") bus.toUser(user.id, { type: "download.changed", download });
+  });
+  network.addSource("download", () => (downloads.running ? downloadHosts : []));
+  downloads.onActivity = () => network.apply();
+
+  let sandbox: SandboxStatus = { available: false, reason: "The sandbox has not been checked yet." };
+  const workspaces = new Workspaces(() => sandbox);
+  const skills = new Skills(config.skillsDir, spaces, workspaces);
+  const embedder: Embedder = new Embedder(connections, (key) => engine.queue(key));
+  const projects = new Projects(embedder);
+  const memories = new Memories(embedder);
+  const attachments = new Attachments(connections, workspaces, () => engine);
+  // Words and, when an embedding model is there, meaning.
+  skills.ranker = async (userId, query, texts) => {
+    const byWords = rankByScore(lexicalScores(query, texts));
+    const [asked, known] = await Promise.all([embedder.embed(userId, [query], "query", AbortSignal.timeout(15_000)), embedder.embed(userId, texts, "passage", AbortSignal.timeout(60_000))]);
+    if (!asked || !known) return byWords;
+    const byMeaning = rankByScore(known.vectors.map((vector) => cosine(asked.vectors[0] as Float32Array, vector)));
+    return mergeRankings([byWords, byMeaning], texts.length);
+  };
+  // Anything the person did not type themselves makes a proposal wait for them, even with approval off.
+  const tainted = ({ userId, conversation }: { userId: string; conversation: { id: string } }) => spaces.get(userId).storeFor(conversation.id).path(conversation.id)
+    .some((event) => (event.kind === "user" && event.body.attachments.length > 0) || (event.kind === "tool" && !["ask_user", "note", "todo", "panel"].includes(event.body.name)) || (event.kind === "notice" && event.body.label.startsWith("skill:")));
+  const egress = new SandboxEgress(join(socketDir, "egress"), dial);
+  /** Administrators may let things reach any host; members only what is on the administrator's list. */
+  const mayReach = (userId: string, host: string) => accounts.user(userId)?.role === "administrator" || settings().hostList.some((entry) => hostMatches(entry, host, 443) || hostMatches(entry, host, 80));
+  const connectors: Connectors = new Connectors({
+    server: db, userDb: (id) => spaces.get(id).db, userFolder: (id) => spaces.get(id).folder, dataDir: config.dataDir, secrets, origin: config.origin, egress, sandbox: () => sandbox,
+    fetchFor: (userId) => fetchFor("connector", userId), applyNetwork: () => network.apply(), mayReach, workspaceMount: (userId, id) => { try { return { host: workspaceManager.folder(spaces.get(userId), id), inside: `/folders/${workspaceManager.name(spaces.get(userId), id).replace(/[^\w.-]+/g, "-")}` }; } catch { return undefined; } }, log: config.log,
+    changed: (userId) => { if (userId) bus.toUser(userId, { type: "connectors.changed" }); else bus.toEveryone({ type: "connectors.changed" }); },
+    audit: (userId, action, detail) => accounts.audit(accounts.user(userId)?.username ?? "", action, detail),
+  });
+  const activeUsers = () => accounts.users().filter((user) => !user.disabled).map((user) => user.id);
+  network.addSource("connector", () => connectors.remoteHosts(activeUsers()));
+  network.addSource("package", () => (connectors.installing ? packageHosts : []));
+  network.addSource("sandbox", () => activeUsers().flatMap((id) => connectors.list(id).filter((entry) => entry.enabled && entry.transport.type === "program").flatMap((entry) => entry.hosts)));
+  const workspaceManager: WorkspaceManager = new WorkspaceManager({
+    root: config.workspacesDir, secrets, egress, sandbox: () => sandbox, applyNetwork: () => network.apply(), limitBytes: () => settings().limits.workspaceBytes, mayReach, hostList: () => settings().hostList,
+    changed: (userId) => bus.toUser(userId, { type: "workspaces.changed" }),
+  });
+  const workspaceExists = (space: UserSpace, id: string) => { try { workspaceManager.folder(space, id); return true; } catch { return false; } };
+  network.addSource("git", () => workspaceManager.gitHosts());
+  network.addSource("sandbox", () => activeUsers().flatMap((id) => workspaceManager.allHosts(spaces.get(id))));
+  workspaces.agentFolder = (space, conversation) => workspaceManager.folder(space, conversation.workspaceId ?? "");
+  const egressKey = (id: string) => `conversation:${id}`;
+  workspaces.egressSocket = async (space, conversation) => {
+    if (conversation.kind !== "agent" || !conversation.workspaceId || !settings().hostList.length) return undefined;
+    return egress.socket(egressKey(conversation.id), { user: space.id, purpose: "sandbox", hosts: () => workspaceManager.hosts(space, conversation.workspaceId as string), evenIfNone: true });
+  };
+  workspaces.refusedHosts = (id) => egress.takeRefused(egressKey(id));
+  const work = (space: UserSpace, conversation: { id: string }) => ({
+    todo: todoOn(space.storeFor(conversation.id).path(conversation.id)), background: (workspaces.opened(conversation.id)?.background() ?? []).map(({ handle, command, running, exitCode }) => ({ handle, command, running, exitCode })),
+  });
+  const sendWork = (space: UserSpace, id: string) => bus.toOpen(space.id, id, { type: "conversation.work", id, ...work(space, { id }) });
+  const allowHost = {
+    listed: (_userId: string, host: string) => settings().hostList.some((entry) => hostMatches(entry, host, 443) || hostMatches(entry, host, 80)),
+    allow: async (userId: string, id: string, host: string) => { const space = spaces.get(userId); await workspaceManager.update(space, id, { hosts: [...new Set([...workspaceManager.hosts(space, id), host])] }); },
+  };
+  const panel = new Panel();
+  const frames = new PanelFrames();
+  const quiet = new Map<string, NodeJS.Timeout>();
+  const toolset: Tool[] = [
+    readTool(spaces, workspaces), runTool(spaces, workspaces, allowHost), searchTool(spaces, workspaces), editTool(spaces, workspaces), writeTool(spaces, workspaces), todoTool, delegateTool(spaces, workspaces, () => engine), panelTool(spaces, panel, (userId, item) => bus.toUser(userId, { type: "panel.changed", item })), callTool(spaces, connectors), findTool([skills.source(), toolSource(connectors, () => skills.ranker), knowledgeSource(spaces, projects), memorySource(spaces, memories)]), skills.tool(), askUser,
+    noteTool(spaces, memories, tainted, (userId) => memoryChanged(services, spaces.get(userId))),
+  ];
+  const engine: Engine = new Engine({
+    bus, connections, log: config.log, seed: config.seed,
+    hooks: {
+      tools: (_space, conversation) => toolset.filter((tool) => tool.kinds.includes(conversation.kind) && (sandbox.available || tool.name !== "run") && !(conversation.parentId && (tool.name === "delegate" || tool.name === "ask_user"))),
+      work: (space, conversation) => ({ ...work(space, conversation), jobId: conversation.incognito ? null : (jobs.forConversation(space, conversation.id)?.id ?? null) }),
+      beforeTurn: async (space, conversation, event) => {
+        if (conversation.parentId) return;
+        const checkpoints = checkpointsOf(services, space, conversation.id);
+        const snapshot = await checkpoints?.take().catch((error: unknown) => { config.log(`Checkpoint: ${error instanceof Error ? error.message : String(error)}`); return undefined; });
+        if (snapshot) space.storeFor(conversation.id).db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", event.id, conversation.id, snapshot, event.at);
+      },
+      prefixParts: async (space, conversation, first) => [
+        ...projects.prefixParts(space, conversation.projectId),
+        ...(conversation.kind === "agent" && conversation.workspaceId && workspaceManager.trusted(space, conversation.workspaceId)
+          ? [{ name: "Instruction files", text: await readInstructionFiles(workspaces.for(space, conversation), 2500) }].filter((part) => part.text) : []),
+        ...(await connectedServices(connectors, space.id)), ...(await alwaysLoaded(connectors, space.id, conversation.kind === "agent" ? 1000 : 500)), ...(await skills.catalogue(space, conversation, first)),
+      ],
+      background: async (space, conversation, first, compacting) => [
+        ...(conversation.seed && !compacting ? [{ name: "Earlier chat", text: `<notice>This work continues a chat. Its summary:\n\n${conversation.seed}</notice>` }] : []),
+        ...(await memories.background(space, conversation.projectId, conversation.incognito, first)), ...projects.background(space, conversation.projectId, windowSizes[conversation.window]),
+        ...(compacting ? await skills.retained(space, conversation) : []),
+      ],
+      userContent: (space, event) => attachments.content(space, event),
+      describeReply: (space, conversation, reply) => describeReply(conversation.projectId ? projects.get(space, conversation.projectId).files.map((file) => file.name) : [], reply),
+      afterTools: async (space, conversation, calls) => {
+        engine.announce(space, conversation.id);
+        if (conversation.kind === "agent") {
+          if (calls.some((call) => ["todo", "run"].includes(call.name))) sendWork(space, conversation.id);
+          if (calls.some((call) => ["edit", "write", "run", "delegate"].includes(call.name))) bus.toOpen(space.id, conversation.id, { type: "changes.changed", conversationId: conversation.id });
+        }
+        return skills.offerByPath(space, conversation, calls);
+      },
+      suggestedSkills: (_space, conversation) => skills.suggestions(conversation.id),
+      spill: (space, conversation, name, text) => workspaces.for(space, conversation).spill(name, text),
+      turnLimit: (space, conversation) => (conversation.incognito || conversation.kind !== "agent" ? undefined : jobs.forConversation(space, conversation.id)?.limits.turns) ?? settings().limits.turns,
+      recorded: (space, id, event) => jobs.recorded(space, id, event), waiting: (space, id, pending) => jobs.waiting(space, id, pending),
+      heldBack: async (space, conversation) => {
+        if (conversation.kind !== "agent") return undefined;
+        try { await disk.ensureRoom(space.id, promptStates.bytes(space.id), 0, 60_000); return undefined; } catch (error) { if (error instanceof UserError) return error.message; throw error; }
+      }, chatLimit: () => settings().limits.openChats, promptStates,
+      settled: (space, conversation, model) => {
+        if (conversation.kind === "agent" && conversation.workspaceId && sandbox.available) {
+          void workspaceManager.measure(space, conversation.workspaceId).catch(() => undefined);
+          bus.toOpen(space.id, conversation.id, { type: "changes.changed", conversationId: conversation.id });
+        }
+        void writeTitle(engine, connections, space, conversation, model).catch(() => undefined);
+        clearTimeout(quiet.get(conversation.id));
+        quiet.set(conversation.id, setTimeout(() => {
+          quiet.delete(conversation.id);
+          void reviewConversation({ engine, connections, memories, space, conversationId: conversation.id }).then((count) => { if (count) memoryChanged(services, space); }).catch(() => undefined);
+        }, config.idleReviewMs ?? 180_000).unref());
+        void skills.suggest(space, conversation).then((names) => { if (names.length) bus.toOpen(space.id, conversation.id, { type: "conversation.suggested-skills", id: conversation.id, skills: names }); }).catch(() => undefined);
+      },
+    },
+  });
+  const jobs: Jobs = new Jobs({
+    spaces, engine, settings, userIds: () => activeUsers(), push: (userId, event) => bus.toUser(userId, event), log: config.log,
+    workspaceExists,
+    modelKey: (space, conversation) => { const connection = connections.get(space.id, conversation.model.connectionId); return connection.kind === "bundled" ? "bundled" : connection.address; },
+    createConversation: (space, input) => {
+      const model = input.model ?? connections.defaultModel(space.id);
+      if (!model) throw new UserError("unavailable", "There is no model yet, so nothing can run.");
+      workspaceManager.touch(space, input.workspaceId);
+      return space.createConversation({ kind: "agent", pinned: false, incognito: false, projectId: null, workspaceId: input.workspaceId, model, window: "agent", effort: "medium", mode: input.mode, instructions: "", title: input.title });
+    },
+  });
+  const services: Services = {
+    config, db, secrets, accounts, spaces, bus, engine, connections, bundled, downloads, catalogue, network, tickets: new Tickets(), sandbox: () => sandbox, workspaces, skills, projects, memories, attachments, panel, connectors, workspaceManager, sendWork, jobs, settings, promptStates, disk, updates, logLines, writeLog,
+    workspaceExists, workspaceName: (space, id) => { if (id === null) return "Chats"; try { return workspaceManager.name(space, id); } catch { return "A deleted workspace"; } }, features: new Set(["chat", "models", "account", "privacy", "skills", "tools", "projects", "attachments", "memory", "panel", "connectors", "agent", "jobs", "users", "personal-connections", "personal-connectors", "storage", ...(config.updateUrl ? ["update-check"] : [])]), removers: [(userId) => promptStates.clear(userId), (userId) => skills.forget(userId), (userId) => connectors.closeAll(userId), (userId) => workspaceManager.removeAll(userId), (userId) => connectors.dropStaged(userId), (userId) => disk.forget(userId)],
+  };
+
+  // A new reference file is made known to the project's conversations that are in use.
+  projects.onChanged = (space) => bus.toUser(space.id, { type: "projects.changed" });
+  connections.ensureBundled();
+  downloads.onInstalled = () => { void adoptBundledModel(services); };
+  if (!db.get("SELECT 1 AS one FROM settings WHERE name = 'server'") && Object.keys(config.firstLimits).length) writeServerSettings(db, { limits: { ...settings().limits, ...config.firstLimits } });
+  if (config.firstModel && !db.get("SELECT 1 AS one FROM settings WHERE name = 'first-model'")) {
+    const url = normaliseAddress(config.firstModel.address);
+    writeServerSettings(db, { allowedPrivate: [...new Set([...settings().allowedPrivate, hostPort(url)])] });
+    connections.save(SERVER_OWNER, "shared", { name: url.hostname, kind: config.firstModel.kind as never, address: url.href, enabled: true });
+    db.run("INSERT INTO settings VALUES ('first-model', 'true')");
+  }
+  await network.apply();
+  sandbox = await checkSandbox();
+  config.log(sandbox.available ? "Command sandbox: ready" : `Command sandbox: not available, so commands are refused. ${sandbox.reason}`);
+
+  const routes: Route[] = [panelRoutes(services, frames), skillUpload(services), fileUploads(services), connectorRoutes(services), workspaceUpload(services)];
+  const server = createCoreServer(services, { ...accountHandlers, ...modelHandlers, ...conversationHandlers, ...skillHandlers, ...knowledgeHandlers, ...panelHandlers(frames), ...connectorHandlers, ...workspaceHandlers, ...jobHandlers, ...userHandlers }, routes);
+  const socket = join(config.runDir, "core.sock");
+  rmSync(socket, { force: true });
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(socket, resolve); });
+  chmodSync(socket, 0o600);
+
+  // Ask every backend what it has, without holding up the start.
+  void (async () => {
+    for (const connection of connections.list(SERVER_OWNER)) if (connection.enabled) await connections.refresh(SERVER_OWNER, connection.id);
+    await adoptBundledModel(services);
+  })().catch((error: unknown) => config.log(`Model check: ${String(error)}`));
+
+  jobs.start();
+
+  connectors.dropStaged();
+  const upkeep = () => {
+    connectors.dropStaged(undefined, 3_600_000);
+    void forgetOldCheckpoints(services).catch((error: unknown) => config.log(`Old checkpoints: ${String(error)}`));
+    if (settings().updateCheck) void updates.check();
+  };
+  upkeep();
+  const daily = setInterval(upkeep, 86_400_000);
+
+  accounts.onSetupCode = (code) => config.log(`Setup code: ${code}   Open ${config.origin} and enter it within 10 minutes to create the administrator account.`);
+  accounts.offerSetupCode(true);
+
+  return {
+    services,
+    close: async () => {
+      clearInterval(daily);
+      jobs.close();
+      server.close();
+      server.closeAllConnections();
+      for (const timer of quiet.values()) clearTimeout(timer);
+      await engine.stopAll();
+      await workspaces.closeAll();
+      await connectors.closeAll();
+      egress.closeAll();
+      await promptStates.close((slot) => (slot === "bundled:main" ? bundled.endpoint("main") : undefined)).catch((error: unknown) => config.log(`Prompt states: ${String(error)}`));
+      await bundled.close();
+      for (const fetch of fetches.values()) void fetch.close().catch(() => undefined);
+      control.close();
+      writeLog();
+      clearTimeout(writing);
+      spaces.close();
+      tables.close();
+      rmSync(socketDir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** When the server still has no main model, a chat model that is now there takes the role. */
+async function adoptBundledModel({ connections, bus, bundled }: Services): Promise<void> {
+  if (bundled.available) await connections.refresh(SERVER_OWNER, "bundled").catch(() => undefined);
+  if (!connections.roles().main) {
+    const main = connections.defaultModel(SERVER_OWNER);
+    if (main) connections.setRoles({ main });
+  }
+  bus.toEveryone({ type: "models.changed" });
+}

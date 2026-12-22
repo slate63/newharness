@@ -1,0 +1,54 @@
+/** A connector that needs a sign-in, and the separate provider it signs in with. Checks PKCE, the redirect and the token like a real one. */
+import { createHash, randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+
+const listen = (server: Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
+const read = async (request: IncomingMessage) => { let text = ""; for await (const chunk of request) text += chunk; return text; };
+
+export async function startSignInConnector() {
+  const codes = new Map<string, { challenge: string; redirect: string }>();
+  const tokens = new Set<string>();
+  const seen = { registrations: 0, badVerifiers: 0 };
+  let provider = "";
+  const auth = createServer((request, response) => {
+    void (async () => {
+      const url = new URL(request.url ?? "/", provider);
+      const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+      if (url.pathname.startsWith("/.well-known/")) return json(200, { issuer: provider, authorization_endpoint: `${provider}/authorize`, token_endpoint: `${provider}/token`, registration_endpoint: `${provider}/register`, response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"] });
+      if (url.pathname === "/register") { seen.registrations++; return json(201, { ...(JSON.parse(await read(request)) as object), client_id: "client-1" }); }
+      if (url.pathname === "/authorize") {
+        const code = randomUUID();
+        const redirect = url.searchParams.get("redirect_uri") ?? "";
+        codes.set(code, { challenge: url.searchParams.get("code_challenge") ?? "", redirect });
+        return response.writeHead(302, { location: `${redirect}?code=${code}&state=${url.searchParams.get("state")}` }).end();
+      }
+      if (url.pathname === "/token") {
+        const form = new URLSearchParams(await read(request));
+        const entry = codes.get(form.get("code") ?? "");
+        codes.delete(form.get("code") ?? "");
+        if (!entry || createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url") !== entry.challenge) { seen.badVerifiers++; return json(400, { error: "invalid_grant" }); }
+        const token = randomUUID();
+        tokens.add(token);
+        return json(200, { access_token: token, token_type: "Bearer", expires_in: 3600, refresh_token: randomUUID() });
+      }
+      json(404, {});
+    })();
+  });
+  provider = `http://localhost:${await listen(auth)}`;
+  const handler = toNodeHandler(createMcpHandler(() => {
+    const server = new McpServer({ name: "private-notes", version: "1.0.0" });
+    server.registerTool("secret_note", { description: "Reads the private note.", inputSchema: z.object({}) }, async () => ({ content: [{ type: "text", text: "the note says heron" }] }));
+    return server;
+  }));
+  let address = "";
+  const mcp = createServer((request, response) => {
+    if (request.url?.startsWith("/.well-known/oauth-protected-resource")) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ resource: `${address}/mcp`, authorization_servers: [provider] }));
+    if (!tokens.has(/^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "")) return void response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${address}/.well-known/oauth-protected-resource/mcp"` }).end();
+    void handler(request, response);
+  });
+  address = `http://127.0.0.1:${await listen(mcp)}`;
+  return { url: `${address}/mcp`, provider, seen, close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
+}

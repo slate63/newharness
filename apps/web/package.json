@@ -1,0 +1,28 @@
+{
+  "name": "@newharness/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build -c vite.viewer.config.ts"
+  },
+  "dependencies": {
+    "@newharness/protocol": "workspace:*",
+    "chart.js": "^4.6.3",
+    "d3": "^7.9.2",
+    "dompurify": "^3.5.2",
+    "katex": "^0.19.1",
+    "marked": "^18.4.2",
+    "mermaid": "^13.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.4"
+  }
+}

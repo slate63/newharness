@@ -1,0 +1,12 @@
+**/node_modules
+.git
+.data
+**/dist
+**/*.gguf
+test-results
+docs/specs
+AGENTS.md
+**/.env
+**/.env.*
+apps/server/certificates
+apps/server/database-files

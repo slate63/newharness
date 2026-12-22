@@ -1,0 +1,36 @@
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { confirmPassword, expect, send, test } from "./helpers.ts";
+
+test("a connector from a pasted config is agreed to, asked about in chat, and used", async ({ admin: page, server, script }) => {
+  const child = spawn(process.execPath, [join(import.meta.dirname, "../fixtures/mcp/current-http.ts")], { stdio: ["ignore", "pipe", "ignore"] });
+  const port = await new Promise<number>((resolve) => child.stdout.once("data", (line: Buffer) => resolve((JSON.parse(line.toString()) as { port: number }).port)));
+  const { writeServerSettings, readServerSettings } = await import("../../packages/core/src/storage/settings.ts");
+  const { db, network } = server.core.services;
+  writeServerSettings(db, { allowedPrivate: [...readServerSettings(db).allowedPrivate, `127.0.0.1:${port}`] });
+  await network.apply();
+  await page.goto(`http://localhost:${server.port}/#/connectors`);
+  await page.getByRole("button", { name: /add a connector|add connector/i }).first().click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByText(/import|config/i).first().click();
+  await dialog.getByRole("textbox").first().fill(JSON.stringify({ mcpServers: { adder: { url: `http://127.0.0.1:${port}/mcp` } } }));
+  await dialog.getByRole("button", { name: /read|find|next|continue/i }).first().click();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("adder");
+  await dialog.getByRole("button", { name: /save|add/i }).last().click();
+  await confirmPassword(page);
+  await expect(page.getByText("adder").first()).toBeVisible();
+  await page.screenshot({ path: "test-results/connector-1.png" });
+  await page.getByRole("switch", { name: /adder/i }).first().click();
+  await confirmPassword(page);
+  await page.getByRole("button", { name: /agree|review/i }).first().click();
+  await page.locator("dialog[open]").getByRole("button", { name: /agree|allow/i }).last().click();
+  await confirmPassword(page);
+  await expect(page.getByText(/ready/i).first()).toBeVisible();
+  script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "It is 42." } : { calls: [{ name: "call_tool", args: { name: "adder.add", arguments: { a: 40, b: 2 } } }] }));
+  await page.goto(`http://localhost:${server.port}/#/new`);
+  await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
+  await send(page, "add 40 and 2");
+  await page.getByRole("button", { name: /^allow/i }).first().click();
+  await expect(page.getByRole("article").getByText("It is 42.")).toBeVisible();
+  child.kill();
+});

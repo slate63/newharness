@@ -1,0 +1,341 @@
+import type { ConversationEvent, Job, JobEvent, JobLimits, JobState, ModelRef, PendingRequest, PermissionMode, PushedEvent, Schedule, ServerSettings } from "@newharness/protocol";
+import type { Engine } from "../conversation/engine.ts";
+import type { StoredConversation } from "../conversation/store.ts";
+import { notFound, UserError } from "../errors.ts";
+import { priority } from "../models/queue.ts";
+import { DatabaseError, type Row } from "../storage/database.ts";
+import { newId, now, sha256 } from "../storage/ids.ts";
+import type { UserSpace, UserSpaces } from "../users/space.ts";
+import { nextRun, parseCron } from "./cron.ts";
+
+type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode"> & { modelKey: string };
+const active: JobState[] = ["queued", "running", "waiting_approval", "waiting_answer", "paused"];
+const underWay: JobState[] = ["running", "waiting_approval", "waiting_answer"];
+
+export type JobServices = {
+  spaces: UserSpaces; engine: Engine; settings: () => ServerSettings; userIds: () => string[]; push: (userId: string, event: PushedEvent) => void;
+  createConversation: (space: UserSpace, input: { workspaceId: string; model: ModelRef | undefined; mode: PermissionMode; title: string }) => StoredConversation;
+  modelKey: (space: UserSpace, conversation: StoredConversation) => string; workspaceExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
+};
+export type NewJob = { prompt: string; title?: string | undefined; workspaceId: string; model?: ModelRef | undefined; mode: PermissionMode; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; scheduleId?: string };
+
+/** Agent conversations that run by themselves: queued, one at a time per model, people served in turn. */
+export class Jobs {
+  readonly #s: JobServices;
+  readonly #clock: () => number;
+  readonly #lastServed = new Map<string, number>();
+  readonly #timers = new Map<string, NodeJS.Timeout>();
+  readonly #stopping = new Map<string, JobState>();
+  /** People whose account is being deleted: nothing of theirs is started any more. */
+  readonly #leaving = new Set<string>();
+  /** Jobs that ended while the database was away. It still says they are running. */
+  readonly #unsettled = new Map<string, { space: UserSpace; end?: { state: JobState; change: Partial<Stored> } }>();
+  #turn = 0;
+  #tick: NodeJS.Timeout | undefined;
+  #closed = false;
+
+  constructor(services: JobServices) { this.#s = services; this.#clock = services.clock ?? Date.now; }
+
+  /** Everyone whose jobs can run. A person whose data cannot be opened does not hold up the others. */
+  #spaces(): UserSpace[] {
+    return this.#s.userIds().filter((id) => !this.#leaving.has(id)).flatMap((id) => {
+      try { return this.#s.spaces.get(id); } catch (error) {
+        if (error instanceof DatabaseError && error.code === "unreachable") throw error;
+        this.#s.log(`Jobs of account ${id}: ${String(error)}`);
+        return [];
+      }
+    });
+  }
+  /** Starts nothing more for this person, until the returned function is called. */
+  leave(userId: string): () => void { this.#leaving.add(userId); return () => { this.#leaving.delete(userId); }; }
+  /** Work that goes on after a failure nobody waits for. */
+  #quietly(space: UserSpace, id: string, work: () => unknown): void {
+    const failed = (error: unknown) => {
+      if (this.#leaving.has(space.id)) return;
+      this.#s.log(`Job ${id}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      if (error instanceof DatabaseError && !this.#unsettled.has(id)) this.#unsettled.set(id, { space });
+    };
+    try { void Promise.resolve(work()).catch(failed); } catch (error) { failed(error); }
+  }
+
+  // Reading
+
+  #job(space: UserSpace, row: Row, positions?: Map<string, number>): Job {
+    const { modelKey: _key, ...stored } = JSON.parse(String(row.body)) as Stored;
+    const id = String(row.id);
+    const conversationId = String(row.conversation_id);
+    return { ...stored, id, conversationId, state: row.state as JobState, createdAt: String(row.created_at), mode: space.conversations.get(conversationId).mode, position: row.state === "queued" ? ((positions ?? this.#positions(space)).get(id) ?? null) : null };
+  }
+  #positions(space: UserSpace): Map<string, number> { return new Map(space.db.all("SELECT id FROM jobs WHERE state = 'queued' ORDER BY place").map((row, index) => [String(row.id), index + 1])); }
+  list(space: UserSpace): Job[] { const positions = this.#positions(space); return space.db.all("SELECT * FROM jobs ORDER BY created_at DESC").map((row) => this.#job(space, row, positions)); }
+  get(space: UserSpace, id: string): Job {
+    const row = space.db.get("SELECT * FROM jobs WHERE id = ?", id);
+    if (!row) throw notFound("job");
+    return this.#job(space, row);
+  }
+  forConversation(space: UserSpace, conversationId: string): Job | undefined { const row = space.db.get("SELECT * FROM jobs WHERE conversation_id = ?", conversationId); return row && this.#job(space, row); }
+  events(space: UserSpace, id: string, afterSeq: number): JobEvent[] {
+    this.get(space, id);
+    return space.db.all("SELECT * FROM job_events WHERE job_id = ? AND seq > ? ORDER BY seq", id, afterSeq).map((row) => ({ jobId: id, seq: Number(row.seq), at: String(row.at), kind: row.kind as JobEvent["kind"], body: JSON.parse(String(row.body)) as unknown }));
+  }
+
+  // Recording: a request takes effect when it is an event
+
+  #record(space: UserSpace, id: string, kind: JobEvent["kind"], body: unknown): void { this.#s.push(space.id, { type: "job.event", event: this.#store(space, id, kind, body) }); }
+  #store(space: UserSpace, id: string, kind: JobEvent["kind"], body: unknown): JobEvent {
+    const seq = Number(space.db.get("SELECT coalesce(max(seq), -1) + 1 AS next FROM job_events WHERE job_id = ?", id)?.next);
+    const event: JobEvent = { jobId: id, seq, at: now(), kind, body };
+    space.db.run("INSERT INTO job_events VALUES (?, ?, ?, ?, ?)", id, seq, event.at, kind, JSON.stringify(body));
+    return event;
+  }
+  #change(space: UserSpace, id: string, state: JobState | undefined, change: Partial<Stored> = {}): Job {
+    const row = space.db.get("SELECT state, body FROM jobs WHERE id = ?", id);
+    if (!row) throw notFound("job");
+    const event = space.db.transaction(() => {
+      space.db.run("UPDATE jobs SET state = ?, body = ? WHERE id = ?", state ?? String(row.state), JSON.stringify({ ...(JSON.parse(String(row.body)) as Stored), ...change }), id);
+      return state && state !== row.state ? this.#store(space, id, "state", { state, ...(change.problem ? { problem: change.problem } : {}) }) : undefined;
+    });
+    if (event) this.#s.push(space.id, { type: "job.event", event });
+    const job = this.get(space, id);
+    this.#s.push(space.id, { type: "job.changed", job });
+    return job;
+  }
+  /** From the engine: everything a job's conversation records becomes part of its event log. */
+  recorded(space: UserSpace, conversationId: string, event: ConversationEvent): void {
+    const id = space.db.get("SELECT id FROM jobs WHERE conversation_id = ?", conversationId)?.id;
+    if (typeof id !== "string") return;
+    if (event.kind === "assistant") {
+      this.#record(space, id, "message", { eventId: event.id, from: "assistant", text: event.body.text, ...(event.body.problem ? { problem: event.body.problem } : {}) });
+      for (const call of event.body.toolCalls) this.#record(space, id, "tool_call", { eventId: event.id, ...call });
+    } else if (event.kind === "user") this.#record(space, id, "message", { eventId: event.id, from: "user", text: event.body.text });
+    else if (event.kind === "tool") this.#record(space, id, "tool_result", { eventId: event.id, callId: event.body.callId, name: event.body.name, ok: event.body.ok, summary: event.body.summary });
+  }
+  waiting(space: UserSpace, conversationId: string, pending: PendingRequest[]): boolean {
+    const job = this.forConversation(space, conversationId);
+    if (!job || !underWay.includes(job.state)) return false;
+    const request = pending[0];
+    const state: JobState = !request ? "running" : request.kind === "question" ? "waiting_answer" : "waiting_approval";
+    if (request && state !== job.state) this.#record(space, job.id, "approval", { requestId: request.id, kind: request.kind, asked: request.kind === "question" ? request.question : request.kind === "permission" ? request.title : request.message });
+    if (state !== job.state) {
+      this.#change(space, job.id, state);
+      if (request) this.#s.push(space.id, { type: "notification", title: `${job.title}: ${request.kind === "question" ? "has a question" : "needs your approval"}`, body: (request.kind === "question" ? request.question : request.kind === "permission" ? request.title : request.message).slice(0, 200), conversationId });
+    }
+    // A job that waits for a person leaves its place to the next one.
+    if (request) this.#next();
+    return request !== undefined;
+  }
+
+  // Control
+
+  create(space: UserSpace, input: NewJob): Job {
+    if (!this.#s.workspaceExists(space, input.workspaceId)) throw notFound("workspace");
+    const defaults = this.#s.settings().limits;
+    const limits: JobLimits = { turns: Math.min(input.limits?.turns ?? defaults.turns, 1000), minutes: Math.min(input.limits?.minutes ?? defaults.minutes, defaults.minutes) };
+    const title = input.title?.trim() || (input.prompt.replace(/\s+/g, " ").trim().slice(0, 80) || "Job");
+    const conversation = this.#s.createConversation(space, { workspaceId: input.workspaceId, model: input.model, mode: input.mode, title });
+    const id = newId();
+    const stored: Stored = { title, prompt: input.prompt, workspaceId: input.workspaceId, limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", modelKey: this.#s.modelKey(space, conversation) };
+    const place = Number(space.db.get("SELECT coalesce(max(place), 0) + 1 AS next FROM jobs")?.next);
+    space.db.run("INSERT INTO jobs VALUES (?, ?, 'queued', ?, ?, ?)", id, conversation.id, place, now(), JSON.stringify(stored));
+    this.#record(space, id, "state", { state: "queued" });
+    this.#s.push(space.id, { type: "job.changed", job: this.get(space, id) });
+    this.#next();
+    return this.get(space, id);
+  }
+  async #halt(space: UserSpace, job: Job, state: JobState, change: Partial<Stored> = {}): Promise<Job> {
+    this.#stopping.set(job.id, state);
+    try {
+      await this.#s.engine.stop(job.conversationId);
+      this.#clearTimer(job.id);
+      try { return this.#change(space, job.id, state, change); } catch (error) {
+        // The work has stopped. What was wanted is written down once the database is back.
+        if (error instanceof DatabaseError) this.#unsettled.set(job.id, { space, end: { state, change } });
+        throw error;
+      }
+    } finally { this.#stopping.delete(job.id); this.#next(); }
+  }
+  async pause(space: UserSpace, id: string): Promise<Job> {
+    const job = this.get(space, id);
+    if (![...underWay, "queued"].includes(job.state)) throw new UserError("conflict", "Only a queued or running job can be paused.");
+    return this.#halt(space, job, "paused");
+  }
+  resume(space: UserSpace, id: string): Job {
+    const job = this.get(space, id);
+    if (!["paused", "failed"].includes(job.state)) throw new UserError("conflict", "Only a paused or failed job can be resumed.");
+    const resumed = this.#change(space, id, "queued", { problem: "", endedAt: null });
+    this.#next();
+    return resumed;
+  }
+  async cancel(space: UserSpace, id: string): Promise<Job> {
+    const job = this.get(space, id);
+    if (!active.includes(job.state)) throw new UserError("conflict", "That job has already ended.");
+    return this.#halt(space, job, "cancelled", { endedAt: now() });
+  }
+  move(space: UserSpace, id: string, position: number): Job[] {
+    if (this.get(space, id).state !== "queued") throw new UserError("conflict", "Only a queued job has a place in the queue.");
+    const order = space.db.all("SELECT id FROM jobs WHERE state = 'queued' ORDER BY place").map((row) => String(row.id)).filter((entry) => entry !== id);
+    order.splice(position - 1, 0, id);
+    space.db.transaction(() => order.forEach((entry, index) => space.db.run("UPDATE jobs SET place = ? WHERE id = ?", index + 1, entry)));
+    for (const entry of order) this.#s.push(space.id, { type: "job.changed", job: this.get(space, entry) });
+    return this.list(space);
+  }
+  delete(space: UserSpace, id: string): string {
+    const job = this.get(space, id);
+    if (active.includes(job.state)) throw new UserError("conflict", "Cancel the job before deleting it.");
+    this.#s.push(space.id, { type: "job.deleted", id });
+    return job.conversationId;
+  }
+
+  // The queue
+
+  #next(): void {
+    if (this.#closed) return;
+    const { runningJobs } = this.#s.settings().limits;
+    const busy = new Set<string>();
+    const waiting: { space: UserSpace; id: string; key: string; served: number }[] = [];
+    for (const space of this.#spaces()) {
+      const rows = space.db.all("SELECT id, state, body FROM jobs WHERE state IN ('queued', 'running') ORDER BY place");
+      const running = rows.filter((row) => row.state === "running");
+      for (const row of running) busy.add((JSON.parse(String(row.body)) as Stored).modelKey);
+      const first = rows.find((row) => row.state === "queued");
+      if (first && running.length < runningJobs) waiting.push({ space, id: String(first.id), key: (JSON.parse(String(first.body)) as Stored).modelKey, served: this.#lastServed.get(space.id) ?? -1 });
+    }
+    // Whoever was served longest ago goes first.
+    for (const entry of waiting.sort((a, b) => a.served - b.served)) {
+      if (busy.has(entry.key)) continue;
+      busy.add(entry.key);
+      this.#lastServed.set(entry.space.id, this.#turn++);
+      this.#run(entry.space, entry.id);
+    }
+  }
+  #run(space: UserSpace, id: string): void {
+    const started = this.get(space, id);
+    let job: Job;
+    try { job = this.#change(space, id, "running", { startedAt: started.startedAt ?? now(), problem: "" }); } catch (error) {
+      // It may or may not have been written, and nothing is running.
+      if (error instanceof DatabaseError) this.#unsettled.set(id, { space });
+      throw error;
+    }
+    const minutes = job.limits.minutes;
+    this.#timers.set(id, setTimeout(() => this.#quietly(space, id, () => this.#halt(space, job, "failed", { endedAt: now(), problem: `Stopped at its time limit of ${minutes} minutes. Resume it to go on.` })), minutes * 60_000));
+    void (async () => {
+      const store = space.conversations;
+      if (!this.#s.workspaceExists(space, job.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
+      if (store.path(job.conversationId).some((event) => event.kind === "user")) {
+        // A stop or a failure left a marker that says "done"; the work goes on from before it.
+        this.#beforeMarker(space, job.conversationId);
+        await this.#s.engine.resume(space, job.conversationId, priority.job);
+      } else await (await this.#s.engine.send(space, job.conversationId, { text: job.prompt, attachments: [] }, { level: priority.job })).finished;
+      if (this.#s.engine.wasCut(job.conversationId)) throw new DatabaseError("The connection to the database was lost.", "unreachable");
+      this.#settle(space, id);
+    })().catch((error: unknown) => {
+      if (!(error instanceof UserError)) this.#s.log(`Job ${id}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      if (this.#stopping.has(id) || this.#leaving.has(space.id)) return;
+      this.#clearTimer(id);
+      if (error instanceof DatabaseError) { this.#unsettled.set(id, { space }); return; }
+      this.#quietly(space, id, () => this.#end(space, id, "failed", { problem: error instanceof UserError ? error.message : "Something went wrong inside the server." }));
+    });
+  }
+  #beforeMarker(space: UserSpace, conversationId: string): void {
+    const tip = space.conversations.path(conversationId).at(-1);
+    if (tip?.kind === "assistant" && (tip.body.finish === "stopped" || tip.body.finish === "failed")) space.conversations.setHead(conversationId, tip.parentId);
+  }
+  #settle(space: UserSpace, id: string): void {
+    if (this.#stopping.has(id) || this.#closed) return;
+    const job = this.get(space, id);
+    if (!underWay.includes(job.state)) return;
+    const last = space.conversations.path(job.conversationId).findLast((event) => event.kind === "assistant");
+    const body = last?.kind === "assistant" ? last.body : undefined;
+    if (body?.finish === "stop" || body?.finish === "length") this.#end(space, id, "finished", { summary: body.text });
+    else if (body?.finish === "stopped") this.#end(space, id, "paused", { problem: body.problem ?? "Stopped." });
+    else this.#end(space, id, "failed", { problem: body?.problem ?? "The model gave no answer." });
+  }
+  #end(space: UserSpace, id: string, state: "finished" | "failed" | "paused", change: Partial<Stored>): void {
+    this.#clearTimer(id);
+    const job = this.#change(space, id, state, { ...change, ...(state === "paused" ? {} : { endedAt: now() }) });
+    this.#s.push(space.id, { type: "notification", title: `${job.title}: ${state}`, body: (state === "finished" ? job.summary : job.problem).slice(0, 200), conversationId: job.conversationId });
+    this.#next();
+  }
+  #clearTimer(id: string): void { clearTimeout(this.#timers.get(id)); this.#timers.delete(id); }
+
+  // Schedules
+
+  #schedule(row: Row): Schedule { return { ...(JSON.parse(String(row.body)) as Omit<Schedule, "id" | "version">), id: String(row.id), version: Number(row.version) }; }
+  schedules(space: UserSpace): Schedule[] { return space.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.#schedule(row)); }
+  #saveSchedule(space: UserSpace, id: string, body: Omit<Schedule, "id" | "version">): Schedule {
+    const text = JSON.stringify(body);
+    space.db.run("INSERT INTO schedules VALUES (?, 1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET version = schedules.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body", id, sha256(text), now(), text);
+    this.#s.push(space.id, { type: "schedules.changed" });
+    return this.#schedule(space.db.get("SELECT * FROM schedules WHERE id = ?", id) as Row);
+  }
+  saveSchedule(space: UserSpace, input: { id?: string | undefined; name: string; prompt: string; workspaceId: string; mode: PermissionMode; model?: ModelRef | null | undefined; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; enabled: boolean; cron: string; timeZone: string }): Schedule {
+    if (!this.#s.workspaceExists(space, input.workspaceId)) throw notFound("workspace");
+    const existing = input.id ? this.schedules(space).find((entry) => entry.id === input.id) : undefined;
+    if (input.id && !existing) throw notFound("schedule");
+    parseCron(input.cron);
+    const next = nextRun(input.cron, input.timeZone, this.#clock());
+    if (next === undefined) throw new UserError("invalid", "That schedule never comes round.");
+    const { turns, minutes } = this.#s.settings().limits;
+    return this.#saveSchedule(space, existing?.id ?? newId(), {
+      name: input.name, prompt: input.prompt, workspaceId: input.workspaceId, mode: input.mode, model: input.model ?? null, limits: { turns: input.limits?.turns ?? turns, minutes: input.limits?.minutes ?? minutes },
+      enabled: input.enabled, cron: input.cron.trim(), timeZone: input.timeZone, nextRunAt: input.enabled ? new Date(next).toISOString() : null, lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null,
+    });
+  }
+  deleteSchedule(space: UserSpace, id: string): void { if (!space.db.run("DELETE FROM schedules WHERE id = ?", id)) throw notFound("schedule"); this.#s.push(space.id, { type: "schedules.changed" }); }
+  runSchedule(space: UserSpace, id: string): Job {
+    const schedule = this.schedules(space).find((entry) => entry.id === id);
+    if (!schedule) throw notFound("schedule");
+    const job = this.create(space, { prompt: schedule.prompt, title: schedule.name, workspaceId: schedule.workspaceId, model: schedule.model ?? undefined, mode: schedule.mode, limits: schedule.limits, scheduleId: id });
+    const { id: _id, version: _version, ...body } = schedule;
+    this.#saveSchedule(space, id, { ...body, lastRunAt: now(), lastJobId: job.id });
+    return job;
+  }
+  /** Starts what is due. Runs missed while the server was off are due too, once. */
+  checkSchedules(): void {
+    const at = this.#clock();
+    for (const space of this.#spaces()) {
+      for (const schedule of this.schedules(space)) {
+        if (!schedule.enabled || !schedule.nextRunAt || Date.parse(schedule.nextRunAt) > at) continue;
+        const { id, version: _version, ...body } = schedule;
+        const next = nextRun(schedule.cron, schedule.timeZone, at);
+        this.#saveSchedule(space, id, { ...body, nextRunAt: next === undefined ? null : new Date(next).toISOString() });
+        try { this.runSchedule(space, id); } catch (error) {
+          this.#s.push(space.id, { type: "notification", title: `${schedule.name} could not start`, body: error instanceof Error ? error.message : String(error) });
+        }
+      }
+    }
+  }
+
+  /** Straight back to the front of the person's queue. */
+  #requeue(space: UserSpace, id: string, what: string): void {
+    const job = this.get(space, id);
+    if (!underWay.includes(job.state)) return;
+    this.#beforeMarker(space, job.conversationId);
+    this.#s.engine.closeOpenCalls(space, job.conversationId, `${what} while this was running, so it may have been done in part. Check before doing it again.`);
+    space.db.run("UPDATE jobs SET place = (SELECT min(place) FROM jobs) - 1 WHERE id = ?", job.id);
+    this.#change(space, job.id, "queued");
+  }
+  /** Once the database is back, jobs it cut short go on from their last completed step. */
+  #takeUp(): void {
+    for (const [id, { space, end }] of this.#unsettled) {
+      this.#clearTimer(id);
+      if (!this.#leaving.has(space.id) && space.db.get("SELECT 1 AS one FROM jobs WHERE id = ?", id)) {
+        if (end) this.#change(space, id, end.state, end.change);
+        else this.#requeue(space, id, "The database was away");
+      }
+      this.#unsettled.delete(id);
+    }
+  }
+
+  /** On start: work a restart cut short goes on from its last completed step. */
+  start(): void {
+    for (const space of this.#spaces()) {
+      for (const row of space.db.all("SELECT id FROM jobs WHERE state IN ('running', 'waiting_approval', 'waiting_answer') ORDER BY place")) this.#requeue(space, String(row.id), "The server restarted");
+    }
+    this.checkSchedules();
+    this.#next();
+    this.#tick = setInterval(() => { try { this.#takeUp(); this.checkSchedules(); this.#next(); } catch (error) { this.#s.log(`Schedules: ${String(error)}`); } }, 10_000);
+  }
+  /** Leaves states as they are, so a restart knows what was running. */
+  close(): void { this.#closed = true; clearInterval(this.#tick); for (const id of [...this.#timers.keys()]) this.#clearTimer(id); }
+}

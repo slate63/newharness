@@ -1,0 +1,174 @@
+import type { Attachment, Conversation, ConversationEvent, SearchHit } from "@newharness/protocol";
+import type { ReasoningEffort, Sampling, ToolDefinition } from "@newharness/runtime";
+import { notFound } from "../errors.ts";
+import type { Database, Row } from "../storage/database.ts";
+import { newId, now, sha256 } from "../storage/ids.ts";
+import { excerpt, fold, queryWord, unfoldedPlace, wordSet, wordsOf } from "../storage/words.ts";
+
+export type EventKind = ConversationEvent["kind"];
+export type EventOf<K extends EventKind> = Extract<ConversationEvent, { kind: K }>;
+export type StoredConversation = Omit<Conversation, "activity"> & {
+  /** One-time consents given in this conversation, such as running commands in a chat's folder. */
+  consents: string[];
+  /** Skills still listed but no longer carried across a compaction. */
+  retiredSkills: string[];
+  /** Set on a helper's conversation: hidden, and removed when the helper is done. */
+  parentId: string | null;
+  /** The summary of the chat this agent conversation continues. */
+  seed: string;
+};
+
+/** Exactly what the model is sent ahead of the history. Written once and never changed. */
+export type PrefixBody = {
+  system: string;
+  tools: ToolDefinition[];
+  /** Memories, project notes and reference files; sent as the first message after the prefix. */
+  background: string;
+  sampling: Sampling;
+  resendReasoning: boolean;
+  /** Tokens granted: the size asked for, or the backend's own if smaller. */
+  window: number;
+  askedWindow: number;
+  effort: ReasoningEffort;
+  parts: { name: string; tokens: number }[];
+  /** The prefix event whose following history this one keeps. Absent: history starts at this event. */
+  since?: string;
+  /** Changes when the user edits instructions, so the next message starts a new prefix. */
+  instructionsHash: string;
+};
+
+type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "seed">;
+type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "seed"> & { parentId?: string; seed?: string };
+
+/** One person's conversations. Every method is scoped to the database it was given, which holds nobody else's data. */
+export class ConversationStore {
+  readonly #db: Database;
+  constructor(db: Database) { this.#db = db; }
+  /** For the tables other features keep beside a conversation. */
+  get db(): Database { return this.#db; }
+
+  #conversation(row: Row): StoredConversation {
+    return {
+      skills: [], consents: [], retiredSkills: [], parentId: null, seed: "", ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
+      projectId: row.project_id === null ? null : String(row.project_id), createdAt: String(row.created_at), updatedAt: String(row.updated_at),
+    };
+  }
+  #event(row: Row): ConversationEvent {
+    return {
+      id: String(row.id), conversationId: String(row.conversation_id), seq: Number(row.seq), parentId: row.parent_id === null ? null : String(row.parent_id),
+      at: String(row.at), kind: String(row.kind), body: JSON.parse(String(row.body)) as unknown,
+    } as ConversationEvent;
+  }
+
+  create(input: NewBody & { title?: string; projectId: string | null }): StoredConversation {
+    const { title = "", projectId, ...body } = input;
+    const id = newId();
+    const at = now();
+    const text = JSON.stringify(body);
+    this.#db.run("INSERT INTO conversations (id, version, hash, updated_at, created_at, title, project_id, body) VALUES (?, 1, ?, ?, ?, ?, ?, ?)", id, sha256(title + text), at, at, title, projectId, text);
+    return this.get(id);
+  }
+  get(id: string): StoredConversation {
+    const row = this.#db.get("SELECT * FROM conversations WHERE id = ?", id);
+    if (!row) throw notFound("conversation");
+    return this.#conversation(row);
+  }
+  has(id: string): boolean { return this.#db.get("SELECT 1 AS one FROM conversations WHERE id = ?", id) !== undefined; }
+  list(filter: { archived?: boolean | undefined; projectId?: string | null | undefined } = {}): StoredConversation[] {
+    const rows = this.#db.all("SELECT * FROM conversations WHERE archived = ? ORDER BY updated_at DESC", filter.archived ? 1 : 0);
+    return rows.map((row) => this.#conversation(row)).filter((entry) => !entry.parentId).filter((entry) => filter.projectId === undefined || entry.projectId === filter.projectId);
+  }
+  all(): StoredConversation[] { return this.#db.all("SELECT * FROM conversations ORDER BY created_at").map((row) => this.#conversation(row)); }
+
+  update(id: string, change: Partial<Omit<StoredConversation, "id" | "version" | "createdAt" | "updatedAt">>, touch = false): StoredConversation {
+    const { title, archived, projectId, id: _id, version, createdAt: _createdAt, updatedAt, ...body } = { ...this.get(id), ...change };
+    const text = JSON.stringify(body);
+    this.#db.run("UPDATE conversations SET version = ?, hash = ?, updated_at = ?, title = ?, archived = ?, project_id = ?, body = ? WHERE id = ?",
+      version + 1, sha256(title + text), touch ? now() : updatedAt, title, archived ? 1 : 0, projectId, text, id);
+    if (change.title !== undefined) this.#index(id, null, title);
+    return this.get(id);
+  }
+  delete(id: string): void {
+    if (!this.#db.run("DELETE FROM conversations WHERE id = ?", id)) throw notFound("conversation");
+  }
+
+  head(id: string): string | null { return (this.#db.get("SELECT head FROM conversations WHERE id = ?", id)?.head as string | null | undefined) ?? null; }
+  setHead(id: string, eventId: string | null): void {
+    if (eventId !== null) this.event(id, eventId);
+    this.#db.run("UPDATE conversations SET head = ? WHERE id = ?", eventId, id);
+  }
+  event(conversationId: string, eventId: string): ConversationEvent {
+    const row = this.#db.get("SELECT * FROM events WHERE id = ? AND conversation_id = ?", eventId, conversationId);
+    if (!row) throw notFound("message");
+    return this.#event(row);
+  }
+  events(id: string, afterSeq = -1): ConversationEvent[] {
+    return this.#db.all("SELECT * FROM events WHERE conversation_id = ? AND seq > ? ORDER BY seq", id, afterSeq).map((row) => this.#event(row));
+  }
+
+  /** Adds to the end of the current branch and moves the head there. */
+  append<K extends EventKind>(conversationId: string, kind: K, body: EventOf<K>["body"], prefix?: PrefixBody): EventOf<K> {
+    return this.#db.transaction(() => {
+      const seq = Number(this.#db.get("SELECT coalesce(max(seq), -1) + 1 AS next FROM events WHERE conversation_id = ?", conversationId)?.next);
+      const id = newId();
+      const parent = this.head(conversationId);
+      const at = now();
+      this.#db.run("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)", id, conversationId, seq, parent, kind, at, JSON.stringify(body));
+      if (prefix) this.#db.run("INSERT INTO prefixes VALUES (?, ?)", id, JSON.stringify(prefix));
+      this.#db.run("UPDATE conversations SET head = ?, version = version + 1, updated_at = ? WHERE id = ?", id, at, conversationId);
+      if (kind === "user" || kind === "assistant") this.#index(conversationId, id, (body as { text: string }).text);
+      return { id, conversationId, seq, parentId: parent, kind, at, body } as unknown as EventOf<K>;
+    });
+  }
+  prefix(eventId: string): PrefixBody { return JSON.parse(String(this.#db.get("SELECT body FROM prefixes WHERE event_id = ?", eventId)?.body)) as PrefixBody; }
+
+  /** The branch that ends at `from`, oldest first. */
+  path(conversationId: string, from: string | null = this.head(conversationId)): ConversationEvent[] {
+    if (from === null) return [];
+    return this.#db.all(
+      `WITH RECURSIVE branch(id, parent_id, depth) AS (
+         SELECT id, parent_id, 0 FROM events WHERE id = ? AND conversation_id = ?
+         UNION ALL SELECT e.id, e.parent_id, depth + 1 FROM events e JOIN branch b ON e.id = b.parent_id
+       ) SELECT e.* FROM branch b JOIN events e ON e.id = b.id ORDER BY depth DESC`, from, conversationId).map((row) => this.#event(row));
+  }
+  /** The newest end of the branch that starts at `eventId`. */
+  tipBelow(conversationId: string, eventId: string): string {
+    let current = this.event(conversationId, eventId).id;
+    // In order of age, so the newest child of each is the one that stays.
+    const newest = new Map(this.#db.all("SELECT id, parent_id FROM events WHERE conversation_id = ? AND parent_id IS NOT NULL ORDER BY seq", conversationId).map((row) => [String(row.parent_id), String(row.id)]));
+    for (let next = newest.get(current); next !== undefined; next = newest.get(current)) current = next;
+    return current;
+  }
+
+  #index(conversationId: string, eventId: string | null, text: string): void {
+    if (eventId === null) this.#db.run("DELETE FROM search_texts WHERE conversation_id = ? AND event_id IS NULL", conversationId);
+    if (!text) return;
+    const folded = fold(text);
+    this.#db.run("INSERT INTO search_texts (conversation_id, event_id, at, text, folded, words) VALUES (?, ?, ?, ?, ?, array_to_tsvector(string_to_array(?, ' ')))",
+      conversationId, eventId, now(), text, folded, wordSet(wordsOf(folded)));
+  }
+  /** Newest first. Finds texts with every word, the last one perhaps unfinished; failing that, texts with exactly these characters. */
+  search(query: string): SearchHit[] {
+    const wanted = fold(query.trim());
+    const words = wordsOf(wanted);
+    const plain = words.length > 0 && !/[^\p{L}\p{N}\s]/u.test(wanted);
+    const find = (condition: string, value: string) => this.#db.all(
+      `SELECT t.conversation_id, t.event_id, t.at, t.text, t.folded, c.title FROM search_texts t JOIN conversations c ON c.id = t.conversation_id WHERE ${condition} ORDER BY t.at DESC, t.id DESC LIMIT 50`, value);
+    let rows = plain ? find("t.words @@ ?::tsquery", words.map((word, i) => queryWord(word, i === words.length - 1)).join(" & ")) : [];
+    if (!rows.length && wanted.length >= 3) rows = find("strpos(t.folded, ?) > 0", wanted);
+    return rows.map((row) => {
+      const found = unfoldedPlace(String(row.text), Math.max(0, String(row.folded).indexOf(plain ? (words[0] as string) : wanted)));
+      return { conversationId: String(row.conversation_id), title: String(row.title), eventId: row.event_id === null ? null : String(row.event_id), excerpt: excerpt(String(row.text), found), at: String(row.at) };
+    });
+  }
+
+  saveAttachment(conversationId: string, attachment: Attachment): void {
+    this.#db.run("INSERT INTO attachments VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body", attachment.id, conversationId, JSON.stringify(attachment));
+  }
+  deleteAttachment(id: string): void { this.#db.run("DELETE FROM attachments WHERE id = ?", id); }
+  attachment(conversationId: string, id: string): Attachment {
+    const row = this.#db.get("SELECT body FROM attachments WHERE id = ? AND conversation_id = ?", id, conversationId);
+    if (!row) throw notFound("attachment");
+    return JSON.parse(String(row.body)) as Attachment;
+  }
+}

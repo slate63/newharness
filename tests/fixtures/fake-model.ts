@@ -1,0 +1,103 @@
+import { createServer, type Server } from "node:http";
+import type { ChatMessage, Fetch, ToolDefinition } from "../../packages/runtime/src/index.ts";
+
+export type FakeRequest = { messages: ChatMessage[]; tools?: ToolDefinition[]; max_tokens?: number; response_format?: unknown; model: string };
+export type FakeReply = { text?: string; reasoning?: string; calls?: { name: string; args: unknown }[]; finish?: string; dieAfter?: number; error?: { status: number; message: string }; delayMs?: number };
+export type Script = (request: FakeRequest, index: number) => FakeReply;
+
+const perToken = 4;
+
+/** A scripted stand-in for a model backend. It reports cached tokens the way a real prompt cache behaves: by common prefix. */
+export class FakeModel {
+  readonly requests: FakeRequest[] = [];
+  /** Titles and other utility requests, kept apart so scripts see only the conversation. */
+  readonly utilityRequests: FakeRequest[] = [];
+  script: Script;
+  contextSize = 65_536;
+  #cached = "";
+  #calls = 0;
+  constructor(script: Script = () => ({ text: "Hello." })) { this.script = script; }
+
+  readonly fetch: Fetch = async (url, init) => {
+    const { pathname } = new URL(url);
+    if (pathname === "/v1/models") return Response.json({ data: [{ id: "fake-model" }, { id: "fake-embed" }] });
+    if (pathname === "/props") return Response.json({ default_generation_settings: { n_ctx: this.contextSize } });
+    if (pathname.startsWith("/slots/")) { this.#cached = ""; return Response.json({}); }
+    if (pathname === "/v1/embeddings") {
+      const { input } = JSON.parse(init?.body ?? "{}") as { input: string[] };
+      return Response.json({ data: input.map((text, index) => ({ index, embedding: embedWords(text) })) });
+    }
+    if (pathname !== "/v1/chat/completions") return new Response("not found", { status: 404 });
+    return this.#chat(JSON.parse(init?.body ?? "{}") as FakeRequest, init?.signal);
+  };
+
+  #chat(request: FakeRequest, signal?: AbortSignal): Response {
+    const first = String(request.messages[0]?.content ?? "");
+    const utility = first.startsWith("[utility]");
+    let reply: FakeReply;
+    const last = request.messages.at(-1);
+    if (JSON.stringify(last).includes("record the number 42")) reply = { calls: [{ name: "record_number", args: { value: 42 } }] };
+    else if (utility) { this.utilityRequests.push(request); reply = { text: "A short title" }; }
+    else { this.requests.push(structuredClone(request)); reply = this.script(request, this.requests.length - 1); }
+    if (reply.error) return Response.json({ error: { message: reply.error.message } }, { status: reply.error.status });
+
+    const text = JSON.stringify(request.tools ?? []) + request.messages.map((m) => JSON.stringify(m)).join("\n");
+    let common = 0;
+    while (common < text.length && text[common] === this.#cached[common]) common++;
+    if (!utility) this.#cached = text;
+    const usage = { prompt_tokens: Math.ceil(text.length / perToken), completion_tokens: 10, prompt_tokens_details: { cached_tokens: Math.floor(common / perToken) } };
+
+    const chunks: unknown[] = [];
+    if (reply.reasoning) chunks.push({ choices: [{ delta: { reasoning_content: reply.reasoning } }] });
+    for (const part of reply.text?.match(/[\s\S]{1,12}/g) ?? []) chunks.push({ choices: [{ delta: { content: part } }] });
+    reply.calls?.forEach((call, index) => {
+      const args = typeof call.args === "string" ? call.args : JSON.stringify(call.args);
+      chunks.push({ choices: [{ delta: { tool_calls: [{ index, id: `call_${this.#calls++}`, function: { name: call.name, arguments: "" } }] } }] });
+      for (const part of args.match(/[\s\S]{1,16}/g) ?? []) chunks.push({ choices: [{ delta: { tool_calls: [{ index, function: { arguments: part } }] } }] });
+    });
+    const complete = reply.dieAfter === undefined;
+    if (complete) chunks.push({ choices: [{ delta: {}, finish_reason: reply.finish ?? (reply.calls ? "tool_calls" : "stop") }] }, { choices: [], usage, timings: { prompt_ms: 5, predicted_per_second: 50 } });
+    else chunks.length = Math.min(chunks.length, reply.dieAfter ?? 0);
+    const encoder = new TextEncoder();
+    return new Response(new ReadableStream({
+      async start(controller) {
+        for (const chunk of chunks) {
+          if (reply.delayMs) await new Promise((r) => setTimeout(r, reply.delayMs));
+          if (signal?.aborted) { controller.error(new Error("aborted")); return; }
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+        }
+        if (complete) controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      },
+    }), { headers: { "content-type": "text/event-stream" } });
+  }
+
+  /** The same model behind a real port, for tests that go through the whole server. */
+  listen(port = 0, host = "127.0.0.1"): Promise<Server> {
+    const server = createServer((request, response) => {
+      void (async () => {
+        let body = "";
+        for await (const chunk of request) body += chunk;
+        const abort = new AbortController();
+        response.on("close", () => abort.abort());
+        const answer = await this.fetch(`http://fake${request.url}`, { method: request.method ?? "GET", body, signal: abort.signal });
+        response.writeHead(answer.status, Object.fromEntries(answer.headers));
+        try { for await (const chunk of answer.body ?? []) response.write(chunk); } catch { /* aborted */ }
+        response.end();
+      })();
+    });
+    return new Promise((resolve) => server.listen(port, host, () => resolve(server)));
+  }
+}
+
+/** Words hashed into a small vector: close enough to compare texts that share words. */
+export function embedWords(text: string): number[] {
+  const vector = Array<number>(64).fill(0);
+  for (const word of text.toLowerCase().match(/[a-z0-9]+/g) ?? []) {
+    let hash = 7;
+    for (const c of word.replace(/(ing|ed|s)$/, "")) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+    vector[hash % 64] = (vector[hash % 64] ?? 0) + 1;
+  }
+  const length = Math.hypot(...vector) || 1;
+  return vector.map((value) => value / length);
+}

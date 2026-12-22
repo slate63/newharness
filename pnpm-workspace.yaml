@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+minimumReleaseAgeExclude:
+  - '@electric-sql/pglite@0.6.4'
+onlyBuiltDependencies:
+  - esbuild

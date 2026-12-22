@@ -1,0 +1,41 @@
+const stop = new Set("a an and are as at be by can do does for from has have how i if in into is it its me my of on or our please that the their them then there this to use using was we what when which will with you your".split(" "));
+
+export function terms(text: string): string[] {
+  return (text.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter((word) => word.length > 1 && !stop.has(word)).map(stem);
+}
+/** Takes off common endings. A word that is nothing but an ending, such as one half of a word broken at a line end, stays. */
+function stem(word: string): string { return withoutEnding(word) || word; }
+function withoutEnding(word: string): string {
+  if (word.length < 5) return word.replace(/s$/, "");
+  return word.replace(/(ations?|ings?|edly|ed|ies|es|s|ly|ment|ments|er|ers)$/, "");
+}
+
+/** BM25 over texts held in memory. `all` describes the larger set the texts were picked from, if they were. */
+export function lexicalScores(query: string, documents: readonly string[], all?: { count: number; frequency: ReadonlyMap<string, number> }): number[] {
+  const wanted = [...new Set(terms(query))];
+  const bags = documents.map((text) => terms(text));
+  const average = bags.reduce((sum, bag) => sum + bag.length, 0) / (bags.length || 1) || 1;
+  const total = all?.count ?? bags.length;
+  const frequency = all?.frequency ?? new Map(wanted.map((word) => [word, bags.filter((bag) => bag.includes(word)).length]));
+  return bags.map((bag) => wanted.reduce((score, word) => {
+    const count = bag.filter((entry) => entry === word).length;
+    if (!count) return score;
+    const seen = frequency.get(word) ?? 0;
+    const rarity = Math.log(1 + (total - seen + 0.5) / (seen + 0.5));
+    return score + (rarity * count * 2.2) / (count + 1.2 * (0.25 + (0.75 * bag.length) / average));
+  }, 0));
+}
+export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  let dot = 0; let left = 0; let right = 0;
+  for (let i = 0; i < a.length; i++) { const x = a[i] ?? 0; const y = b[i] ?? 0; dot += x * y; left += x * x; right += y * y; }
+  return left && right ? dot / Math.sqrt(left * right) : 0;
+}
+
+/** Merges rankings by position, so scores on different scales can be combined. */
+export function mergeRankings(rankings: readonly (readonly number[])[], count: number): number[] {
+  const points = new Map<number, number>();
+  for (const ranking of rankings) ranking.forEach((item, place) => points.set(item, (points.get(item) ?? 0) + 1 / (60 + place)));
+  return [...points].sort((a, b) => b[1] - a[1]).slice(0, count).map(([item]) => item);
+}
+export const rankByScore = (scores: readonly number[]): number[] => scores.map((score, index) => ({ score, index })).filter((e) => e.score > 0).sort((a, b) => b.score - a.score).map((e) => e.index);

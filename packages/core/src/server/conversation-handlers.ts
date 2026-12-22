@@ -1,0 +1,125 @@
+import { Attachment } from "@newharness/protocol";
+import { UserError } from "../errors.ts";
+import { todoOn } from "../tools/todo.ts";
+import { toolHint } from "../tools/call-tool.ts";
+import type { Handlers } from "./services.ts";
+
+export const planNotice = "Plan mode is on. Look and think, but change nothing: no edits and no commands. When you know enough, reply with a plan: what you will change, file by file, and how you will check it. The user will then approve it or ask for changes.";
+
+export const conversationHandlers: Handlers = {
+  "conversations.list": {
+    run: ({ archived, projectId }, { space }, s) => {
+      const stored = space.conversations.list({ archived, projectId });
+      // Jobs have a view of their own.
+      const jobs = new Set(space.db.all("SELECT conversation_id FROM jobs").map((row) => String(row.conversation_id)));
+      const incognito = archived || projectId ? [] : space.incognitoConversations();
+      return [...incognito, ...stored.filter((conversation) => !jobs.has(conversation.id))].map((conversation) => s.engine.withActivity(conversation));
+    },
+  },
+  "conversations.create": {
+    sensitive: ({ mode, kind }) => kind === "agent" && mode === "auto-run",
+    run: (input, { user, space }, s) => {
+      const model = input.model ?? s.connections.defaultModel(user.id);
+      if (!model) throw new UserError("unavailable", user.role === "administrator" ? "There is no model yet. Add one in Settings, under Models." : "There is no model yet. Ask your administrator to add one.");
+      s.connections.get(user.id, model.connectionId);
+      const kind = input.kind;
+      if (kind === "agent" && !s.features.has("agent")) throw new UserError("unavailable", "Agent conversations are not available yet.");
+      if (input.projectId && !s.features.has("projects")) throw new UserError("unavailable", "Projects are not available yet.");
+      if (input.projectId) s.projects.get(space, input.projectId);
+      if (kind === "agent") {
+        if (!input.workspaceId) throw new UserError("invalid", "Choose a workspace for the agent to work in.");
+        s.workspaceManager.touch(space, (s.workspaceManager.folder(space, input.workspaceId), input.workspaceId));
+      }
+      const conversation = space.createConversation({
+        kind, pinned: false, incognito: input.incognito ?? false, projectId: input.projectId ?? null, workspaceId: kind === "agent" ? (input.workspaceId ?? null) : null, model,
+        window: input.window ?? kind, effort: input.effort ?? "medium", mode: input.mode ?? "ask", instructions: input.instructions ?? "",
+      });
+      s.engine.announce(space, conversation.id);
+      return s.engine.withActivity(conversation);
+    },
+  },
+  "conversations.open": { run: ({ id, afterSeq }, { space, open }, s) => { const view = s.engine.view(space, id, afterSeq); open.add(id); return view; } },
+  "conversations.close": {
+    run: async ({ id }, { user, space, open }, s) => {
+      open.delete(id);
+      // Closing the last window on an incognito conversation ends it.
+      if (space.incognitoConversations().some((entry) => entry.id === id) && !s.bus.isOpen(user.id, id)) {
+        await s.engine.stop(id);
+        await s.workspaces.close(id);
+        space.deleteConversation(id);
+        s.bus.toUser(user.id, { type: "conversation.deleted", id });
+      }
+      return {};
+    },
+  },
+  "conversations.update": {
+    sensitive: ({ id, mode }, { space }) => mode === "auto-run" && space.conversation(id).mode !== "auto-run",
+    run: ({ id, ...change }, { space }, s) => {
+      const store = space.storeFor(id);
+      if (change.projectId) s.projects.get(space, change.projectId);
+      const before = store.get(id);
+      const wanted = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
+      store.update(id, wanted);
+      if (change.mode && change.mode !== before.mode && before.kind === "agent" && store.head(id)) {
+        s.engine.append(space, id, "notice", { label: "mode", text: change.mode === "plan" ? planNotice : `The permission mode is now "${change.mode}".` });
+      }
+      s.engine.announce(space, id);
+      return s.engine.withActivity(store.get(id));
+    },
+  },
+  "conversations.delete": {
+    run: async ({ id }, { user, space }, s) => {
+      space.conversation(id);
+      await s.engine.stop(id);
+      await s.workspaces.close(id);
+      space.deleteConversation(id);
+      s.bus.toUser(user.id, { type: "conversation.deleted", id });
+      return {};
+    },
+  },
+  "conversations.send": {
+    run: async ({ id, text, attachments, parentId }, { space }, s) => {
+      if (!text.trim() && !attachments?.length) throw new UserError("invalid", "Write a message first.");
+      const store = space.storeFor(id);
+      const conversation = store.get(id);
+      s.skills.retire(space, conversation, todoOn(store.path(id)).some((item) => item.state !== "done"));
+      const started = await s.skills.fromMessage(space, conversation, text);
+      const planning = conversation.mode === "plan" && !store.path(id).some((event) => event.kind === "user") ? [{ label: "mode", text: planNotice }] : [];
+      const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
+      const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? ""));
+      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from a connector. Its text:\n<source name="${prompt[1]}">\n${prompted}\n</source>` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
+      const { event } = await s.engine.send(space, id, { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}) },
+        { ...(parentId === undefined ? {} : { parentId }), notices: [...planning, ...notices] });
+      if (started) s.engine.announce(space, id);
+      return { eventId: event.id };
+    },
+  },
+  "conversations.regenerate": {
+    run: async ({ id, eventId, model }, { user, space }, s) => {
+      if (model) s.connections.get(user.id, model.connectionId);
+      await s.engine.regenerate(space, id, eventId, model);
+      return {};
+    },
+  },
+  "conversations.selectBranch": { run: ({ id, eventId }, { space }, s) => ({ head: s.engine.selectBranch(space, id, eventId) }) },
+  "conversations.stop": { run: async ({ id }, { space }, s) => { space.conversation(id); await s.engine.stop(id); return {}; } },
+  "conversations.compact": { run: async ({ id, keep }, { space }, s) => { await s.engine.compactNow(space, id, keep); return {}; } },
+  "conversations.answer": {
+    sensitive: ({ id, requestId, answer }, _caller, s) => {
+      if (answer.kind !== "permission" || !answer.allow) return false;
+      const request = s.engine.pendingRequest(id, requestId);
+      // Allowing a host opens a route, so it needs the password like a standing rule does.
+      return answer.always === true || (request?.kind === "permission" && request.tool === "network");
+    },
+    run: ({ id, requestId, answer }, { space }, s) => { s.engine.answer(space, id, requestId, answer); return {}; },
+  },
+  "conversations.performance": {
+    run: ({ id }, { space }) => {
+      const labels = { prefix: "Prompt rebuilt", trim: "Old results collapsed", assistant: "Reply" } as Record<string, string>;
+      return space.storeFor(id).path(id).filter((event) => event.kind in labels).map((event) => ({
+        at: event.at, label: event.kind === "prefix" ? `Prompt rebuilt: ${event.body.reason}` : (labels[event.kind] as string), usage: event.kind === "assistant" ? (event.body.usage ?? null) : null,
+      }));
+    },
+  },
+  search: { run: ({ query }, { space }) => space.conversations.search(query) },
+};

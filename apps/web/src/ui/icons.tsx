@@ -1,0 +1,59 @@
+/** One drawn set: 20 by 20, 1.6 wide strokes. Decorative, so always hidden from screen readers. */
+const paths = {
+  menu: "M3 5.5h14M3 10h14M3 14.5h14",
+  plus: "M10 4v12M4 10h12",
+  search: "M9 15A6 6 0 1 0 9 3a6 6 0 0 0 0 12ZM13.5 13.5 17 17",
+  close: "M5 5l10 10M15 5 5 15",
+  more: "M5 10h.01M10 10h.01M15 10h.01",
+  settings: "M3 6h7M14 6h3M3 14h3M10 14h7M12 4v4M8 12v4",
+  chevronDown: "M5.5 8 10 12.5 14.5 8",
+  chevronLeft: "M12 5.5 7.5 10l4.5 4.5",
+  chevronRight: "M8 5.5 12.5 10 8 14.5",
+  up: "M10 16V4.5M5 9l5-5 5 5",
+  down: "M10 4v11.5M5 11l5 5 5-5",
+  stop: "M6 6h8v8H6z",
+  copy: "M7 7h9v9H7zM13 7V4H4v9h3",
+  check: "M4 10.5 8.2 15 16 6",
+  retry: "M15.5 6.5A6.5 6.5 0 1 0 16.5 11M16 3.5v3.5h-3.5",
+  edit: "M4 16l.8-3.4L13 4.4l2.6 2.6-8.2 8.2L4 16Z",
+  clip: "M14.5 9.5 9.6 14.4a3 3 0 0 1-4.3-4.2l6-6a2 2 0 0 1 2.9 2.8l-5.9 5.9a.9.9 0 0 1-1.3-1.3l4.7-4.7",
+  pin: "M7 3h6l-1 6 3 3H5l3-3-1-6ZM10 12v5",
+  warning: "M10 3.5 17.5 16h-15L10 3.5ZM10 8.5v3.2M10 14h.01",
+  gauge: "M3.5 14a7 7 0 1 1 13 0M10 12l3-4",
+  incognito: "M3 9.5h14M5.5 9.5 7 4.5h6l1.5 5M6.5 15.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM13.5 15.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8.5 13.2h3",
+  tool: "M12.5 3.5a3.8 3.8 0 0 0-3.3 5.6L4 14.3 5.7 16l5.2-5.2a3.8 3.8 0 0 0 5-4.8l-2.3 2.2-1.8-1.8L14 4a3.8 3.8 0 0 0-1.5-.5Z",
+  folder: "M3 15V5.5A1.5 1.5 0 0 1 4.500 4H8l2 2h5.500A1.500 1.500 0 0 1 17 7.500V15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z",
+  memory: "M6 3.500h8a1 1 0 0 1 1 1V17l-5-3.200L5 17V4.500a1 1 0 0 1 1-1Z",
+  connector: "M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0V7ZM10 15v3",
+  at: "M13 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm0 0v1a2 2 0 0 0 4 0v-1a7 7 0 1 0-3 5.700",
+  agent: "M4 5h12v9H4zM7 8l2 2-2 2M10.500 12H13M7 17h6",
+  box: "M3.500 6.500 10 3l6.500 3.500v7L10 17l-6.500-3.500v-7ZM3.500 6.500 10 10l6.500-3.500M10 10v7",
+  rewind: "M9 5 4 10l5 5M4 10h7a5 5 0 0 1 5 5",
+  changes: "M6 3.500v8M3 7.500h6M12 16.500h5M8 16.500H3M16 3.500l-3 13",
+  clock: "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM10 6v4.200l2.800 1.800",
+  panel: "M3 4.500h14v11H3zM11.500 4.500v11",
+  skill: "M5 3.5h8.5L16 6v10.5H5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 5 3.5ZM7 8h5.5M7 11h5.5",
+  network: "M4 7h10M11 4l3 3-3 3M16 13H6M9 10l-3 3 3 3",
+  offline: "M4 4l12 12M10 15h.01M7 12a4.5 4.5 0 0 1 3-1.2M4 9a9 9 0 0 1 3-1.9M10.5 6.2A9 9 0 0 1 16 9",
+  out: "M8 4H4v12h4M8 10h8M13 7l3 3-3 3",
+  link: "M8.5 11.5l3-3M9 6.5l1.5-1.5a3 3 0 0 1 4.3 4.3L13.5 11M11 13.5 9.5 15a3 3 0 0 1-4.3-4.3L6.5 9",
+} as const;
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+      <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth={name === "more" ? 2.6 : 1.6} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function Mark({ size = 24 }: { size?: number }) {
+  return (
+    <svg className="mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <rect width="32" height="32" rx="7" fill="var(--accent-strong)" />
+      <path d="M9 7v18M23 7v18M9 16h14" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" />
+      <circle cx="16" cy="16" r="3.6" fill="var(--accent-strong)" stroke="#fff" strokeWidth="2.4" />
+    </svg>
+  );
+}

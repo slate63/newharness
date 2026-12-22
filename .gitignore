@@ -1,0 +1,19 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+*.gguf
+*.safetensors
+.DS_Store
+.data/
+coverage/
+test-results/
+playwright-report/
+apps/server/certificates/*
+!apps/server/certificates/README
+apps/server/database-files/*
+!apps/server/database-files/README
+# Kept on the owner's machine only.
+/AGENTS.md
+/docs/specs/

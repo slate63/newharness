@@ -1,0 +1,60 @@
+import type { Connector, ConnectorDraft, ConnectorTransport, Params } from "@newharness/protocol";
+
+/** Pure work on connectors: turning what a person fills in into a definition, and back. */
+
+/** One environment variable or header. A saved secret is never sent back, so only the fact that it exists is known. */
+export type NamedValue = { key: number; name: string; value: string; secret: boolean; saved: boolean };
+export type ConnectorForm = { type: ConnectorTransport["type"]; name: string; command: string; args: string; url: string; clientId: string; pairs: NamedValue[] };
+export const emptyForm = (type: ConnectorForm["type"]): ConnectorForm => ({ type, name: "", command: "", args: "", url: type === "remote" ? "https://" : "", clientId: "", pairs: [] });
+
+let nextKey = 1;
+export const newPair = (change: Partial<NamedValue> = {}): NamedValue => ({ key: nextKey++, name: "", value: "", secret: false, saved: false, ...change });
+
+export function formOf(name: string, transport: ConnectorTransport): ConnectorForm {
+  const [plain, secret] = transport.type === "program" ? [transport.environment, transport.secretEnvironment] : [transport.headers, transport.secretHeaders];
+  const pairs = [...Object.entries(plain).map(([each, value]) => newPair({ name: each, value })), ...secret.map((each) => newPair({ name: each, secret: true, saved: true }))];
+  const blank = emptyForm(transport.type);
+  return transport.type === "program" ? { ...blank, name, command: transport.command, args: transport.args.join("\n"), pairs } : { ...blank, name, url: transport.url, clientId: transport.clientId, pairs };
+}
+
+/** Secret values travel beside the definition, so the definition itself can always be shown. */
+export function readForm(form: ConnectorForm): { transport: ConnectorTransport; values: Record<string, string> } {
+  const pairs = form.pairs.map((pair) => ({ ...pair, name: pair.name.trim() })).filter((pair) => pair.name !== "");
+  const plain = Object.fromEntries(pairs.filter((pair) => !pair.secret).map((pair) => [pair.name, pair.value]));
+  const secret = pairs.filter((pair) => pair.secret);
+  const names = secret.map((pair) => pair.name);
+  const values = Object.fromEntries(secret.filter((pair) => pair.value !== "").map((pair) => [pair.name, pair.value]));
+  if (form.type === "remote") return { transport: { type: "remote", url: form.url.trim(), headers: plain, secretHeaders: names, clientId: form.clientId.trim() }, values };
+  const args = form.args.split("\n").map((line) => line.replace(/\r$/, "")).filter((line) => line.trim() !== "");
+  return { transport: { type: "program", command: form.command.trim(), args, environment: plain, secretEnvironment: names }, values };
+}
+
+export const isWebAddress = (address: string): boolean => URL.canParse(address) && /^https?:$/.test(new URL(address).protocol);
+export const nameIsValid = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/.test(name);
+
+/** Every value a person may give for a saved connector: its secrets, and what `${NAME}` stands for in its definition. */
+export function valueNames({ transport, missingValues }: Pick<Connector, "transport" | "missingValues">): string[] {
+  const texts = transport.type === "program" ? [transport.command, ...transport.args, ...Object.values(transport.environment)] : [transport.url, ...Object.values(transport.headers)];
+  const secrets = transport.type === "program" ? transport.secretEnvironment : transport.secretHeaders;
+  const inside = texts.flatMap((text) => [...text.matchAll(/\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g)].map((match) => match[1] ?? ""));
+  return [...new Set([...missingValues, ...secrets, ...inside])].filter(Boolean);
+}
+
+export const draftParams = (draft: ConnectorDraft, name: string, given: Record<string, string>, scope: Connector["scope"], sharedCredential: boolean): Params<"connectors.save"> => ({
+  name: name.trim(), scope, transport: draft.transport, bundleId: draft.bundleId, values: Object.fromEntries(Object.entries(given).filter(([, value]) => value !== "")), ...(scope === "shared" && { sharedCredential }),
+});
+
+/** Where a connector lives, in a few words: the machine it talks to, or the program it runs. */
+export function whereItRuns(transport: ConnectorTransport): string {
+  if (transport.type === "program") return [transport.command, ...transport.args].join(" ");
+  return URL.canParse(transport.url) ? new URL(transport.url).host : transport.url;
+}
+
+/** The one thing that moves a connector on from its state, if a person can do it. */
+export type Step = "enable" | "values" | "consent" | "sign-in" | "host" | "restart";
+const steps: Partial<Record<Connector["state"], Step>> = { off: "enable", "needs-values": "values", "needs-consent": "consent", "needs-sign-in": "sign-in", "needs-host": "host", failed: "restart" };
+export const nextStep = (connector: Pick<Connector, "state">): Step | null => steps[connector.state] ?? null;
+
+/** Prompts are started like skills, as `/connector:prompt`. Spaces and dots in a connector's name become dashes. */
+export const promptCommand = (connector: string, prompt: string): string => `${connector.replace(/[^\w-]+/g, "-")}:${prompt}`;
+export const argumentHint = (list: { name: string; required: boolean }[]): string => list.map(({ name, required }) => (required ? `<${name}>` : `[${name}]`)).join(" ");

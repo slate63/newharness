@@ -1,0 +1,353 @@
+import { z } from "zod";
+
+export const PROTOCOL_VERSION = 1;
+
+const id = z.string().min(1).max(64);
+const time = z.string();
+
+export const Role = z.enum(["administrator", "member"]);
+export type Role = z.infer<typeof Role>;
+
+export const User = z.object({ id, username: z.string(), role: Role, secondFactor: z.boolean(), disabled: z.boolean(), createdAt: time });
+export type User = z.infer<typeof User>;
+
+export const Session = z.object({ id, current: z.boolean(), createdAt: time, lastUsedAt: time, expiresAt: time, address: z.string(), browser: z.string() });
+export type Session = z.infer<typeof Session>;
+
+export const ConnectionKind = z.enum(["bundled", "llamacpp", "ollama", "lmstudio", "vllm", "openai", "anthropic"]);
+export type ConnectionKind = z.infer<typeof ConnectionKind>;
+
+/** Which model, on which saved connection. */
+export const ModelRef = z.object({ connectionId: id, model: z.string().min(1).max(300) });
+export type ModelRef = z.infer<typeof ModelRef>;
+
+export const ReasoningEffort = z.enum(["off", "low", "medium", "high"]);
+export type ReasoningEffort = z.infer<typeof ReasoningEffort>;
+
+export const Sampling = z.object({
+  temperature: z.number().min(0).max(3).optional(), top_p: z.number().min(0).max(1).optional(), top_k: z.number().int().min(0).max(1000).optional(),
+  min_p: z.number().min(0).max(1).optional(), presence_penalty: z.number().min(-2).max(2).optional(),
+});
+
+export const Fit = z.object({ label: z.enum(["fits", "tight", "too big", "not measured"]), needBytes: z.number(), budgetBytes: z.number() });
+export type Fit = z.infer<typeof Fit>;
+
+export const ConnectionModel = z.object({
+  id: z.string(),
+  purpose: z.enum(["chat", "embedding"]),
+  hidden: z.boolean(),
+  /** Filled in by the capability probe; null until it has run. */
+  tools: z.boolean().nullable(),
+  reasoning: z.boolean().nullable(),
+  vision: z.boolean(),
+  contextSize: z.number().nullable(),
+  sampling: Sampling,
+  cache: z.enum(["confirmed", "not confirmed"]),
+  measured: z.boolean(),
+  fit: Fit.nullable(),
+  detail: z.string(),
+});
+export type ConnectionModel = z.infer<typeof ConnectionModel>;
+
+/** What an endpoint needs that differs from the usual. Not for the bundled runtime. */
+export const ConnectionCustom = z.object({
+  /** Where its API starts. Empty means `/v1`. */
+  apiPath: z.string().max(200),
+  /** Models to offer besides the ones it lists, for endpoints that list none or not all. */
+  modelNames: z.array(z.string().min(1).max(300)).max(100),
+  /** The window, in tokens, where the endpoint does not say. */
+  contextSize: z.number().int().min(1024).max(10_000_000).nullable(),
+  /** Added to the body of every chat request, for example `{"chat_template_kwargs": {"enable_thinking": false}}`. */
+  extraBody: z.record(z.string(), z.unknown()),
+});
+export type ConnectionCustom = z.infer<typeof ConnectionCustom>;
+
+export const Connection = z.object({
+  id, version: z.number(), name: z.string(), kind: ConnectionKind, address: z.string(), scope: z.enum(["shared", "personal"]),
+  enabled: z.boolean(), hasKey: z.boolean(),
+  /** The machine that receives the conversation text. */
+  machine: z.string(),
+  /** Memory of that machine, when the administrator has entered it; enables the fit label. */
+  machineMemoryBytes: z.number().nullable(),
+  models: z.array(ConnectionModel),
+  problem: z.string().nullable(),
+  custom: ConnectionCustom,
+  /** Names of the extra headers sent with every request. Their values are secret and never leave the server. */
+  headerNames: z.array(z.string()),
+});
+export type Connection = z.infer<typeof Connection>;
+
+export const ModelRoles = z.object({ main: ModelRef.nullable(), utility: ModelRef.nullable(), embedding: ModelRef.nullable() });
+export type ModelRoles = z.infer<typeof ModelRoles>;
+
+export const CatalogueModel = z.object({
+  id: z.string(), name: z.string(), publisher: z.string(), repository: z.string(), file: z.string(), bytes: z.number(), quantisation: z.string(),
+  licence: z.object({ id: z.string(), url: z.string(), commercial: z.boolean() }),
+  roles: z.array(z.enum(["main", "utility", "embedding"])), chatTier: z.boolean(), agentTier: z.boolean(), fit: Fit, installed: z.boolean(),
+});
+export type CatalogueModel = z.infer<typeof CatalogueModel>;
+
+export const Download = z.object({
+  id, file: z.string(), bytes: z.number(), received: z.number(), state: z.enum(["running", "paused", "checking", "done", "failed"]), problem: z.string().nullable(),
+});
+export type Download = z.infer<typeof Download>;
+
+export const ConversationKind = z.enum(["chat", "agent"]);
+export const WindowName = z.enum(["chat", "agent", "extended"]);
+export const PermissionMode = z.enum(["ask", "accept-edits", "auto-run", "plan"]);
+export type PermissionMode = z.infer<typeof PermissionMode>;
+
+/** A skill whose instructions are in force in a conversation. */
+export const ActiveSkill = z.object({ id: z.string(), name: z.string(), by: z.enum(["model", "user"]) });
+export type ActiveSkill = z.infer<typeof ActiveSkill>;
+
+export const Conversation = z.object({
+  id, version: z.number(), kind: ConversationKind, title: z.string(), pinned: z.boolean(), archived: z.boolean(), incognito: z.boolean(),
+  projectId: id.nullable(), workspaceId: id.nullable(), model: ModelRef, window: WindowName, effort: ReasoningEffort, mode: PermissionMode,
+  instructions: z.string(), createdAt: time, updatedAt: time, skills: z.array(ActiveSkill),
+  /** What it is doing now. */
+  activity: z.enum(["idle", "queued", "running", "waiting"]),
+});
+export type Conversation = z.infer<typeof Conversation>;
+
+export const Usage = z.object({
+  promptTokens: z.number(), cachedTokens: z.number().optional(), completionTokens: z.number(), promptMs: z.number().optional(), tokensPerSecond: z.number().optional(),
+});
+
+export const ToolCall = z.object({ id: z.string(), name: z.string(), arguments: z.string() });
+export type ToolCall = z.infer<typeof ToolCall>;
+
+export const Attachment = z.object({
+  id, name: z.string(), mediaType: z.string(), bytes: z.number(), private: z.boolean(),
+  /** How the model receives it. */
+  delivery: z.enum(["text", "image", "stored", "unreadable"]), note: z.string(),
+});
+export type Attachment = z.infer<typeof Attachment>;
+
+/** One entry of a conversation's append-only history. `parentId` makes branches. */
+const base = { id, conversationId: id, seq: z.number().int(), parentId: id.nullable(), at: time };
+export const ConversationEvent = z.discriminatedUnion("kind", [
+  /** Starts a frozen prefix; everything before it on the branch is no longer sent to the model. */
+  z.object({ ...base, kind: z.literal("prefix"), body: z.object({
+    reason: z.enum(["start", "compaction", "instructions", "model", "fallback", "window"]), model: ModelRef, protocol: z.enum(["tools", "shell"]),
+    tokens: z.number(), summary: z.string(),
+  }) }),
+  z.object({ ...base, kind: z.literal("user"), body: z.object({ text: z.string(), attachments: z.array(Attachment), skill: z.string().optional() }) }),
+  z.object({ ...base, kind: z.literal("assistant"), body: z.object({
+    text: z.string(), reasoning: z.string(), toolCalls: z.array(ToolCall), model: z.string(), finish: z.enum(["stop", "tools", "length", "stopped", "failed"]),
+    problem: z.string().optional(), usage: Usage.optional(), usedMemory: z.boolean().optional(), sources: z.array(z.string()).optional(),
+  }) }),
+  z.object({ ...base, kind: z.literal("tool"), body: z.object({
+    callId: z.string(), name: z.string(), ok: z.boolean(), text: z.string(), summary: z.string(), spill: z.string().optional(), detail: z.unknown().optional(),
+  }) }),
+  /** Text given to the model outside a user message: a permission change, an offered skill, a new file. */
+  z.object({ ...base, kind: z.literal("notice"), body: z.object({ text: z.string(), label: z.string() }) }),
+  /** Collapses older tool results to one line each. */
+  z.object({ ...base, kind: z.literal("trim"), body: z.object({ collapsed: z.array(z.string()) }) }),
+]);
+export type ConversationEvent = z.infer<typeof ConversationEvent>;
+
+/** Something the conversation is waiting for the user to decide. */
+export const PendingRequest = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("question"), id, conversationId: id, question: z.string(), options: z.array(z.string()) }),
+  z.object({
+    kind: z.literal("permission"), id, conversationId: id, tool: z.string(), title: z.string(),
+    /** The exact command or change. */
+    subject: z.string(), subjectKind: z.enum(["command", "diff", "text"]), reason: z.string(),
+    /** Offered as an "always allow" rule, which needs the password. */
+    rule: z.string().nullable(), destructive: z.boolean(),
+  }),
+  /** A connector asks for a few values. */
+  z.object({
+    kind: z.literal("form"), id, conversationId: id, connector: z.string(), message: z.string(),
+    fields: z.array(z.object({ name: z.string(), label: z.string(), help: z.string(), type: z.enum(["text", "number", "boolean", "choice"]), options: z.array(z.string()), required: z.boolean(), initial: z.string() })),
+  }),
+  /** A connector asks the user to open an address outside this app. */
+  z.object({ kind: z.literal("link"), id, conversationId: id, connector: z.string(), message: z.string(), url: z.string() }),
+]);
+export type PendingRequest = z.infer<typeof PendingRequest>;
+
+export const ContextUse = z.object({
+  window: z.number(), used: z.number(), trimAt: z.number(), compactAt: z.number(),
+  parts: z.array(z.object({ name: z.string(), tokens: z.number() })),
+  /** Whether earlier messages are summarised without being asked, and whether that is happening now. */
+  automatic: z.boolean(), compacting: z.boolean(),
+});
+export type ContextUse = z.infer<typeof ContextUse>;
+
+
+const skillFacts = {
+  name: z.string(), description: z.string(), licence: z.string(), loadCommands: z.array(z.string()), tools: z.array(z.string()),
+  /** Tools the skill asks for that this app does not have. */
+  missingTools: z.array(z.string()), unsupported: z.array(z.string()), tokens: z.number(), warnings: z.array(z.string()),
+};
+export const Skill = z.object({
+  ...skillFacts, id: z.string(), source: z.enum(["bundled", "user", "project"]), projectId: id.nullable(), enabled: z.boolean(), pinned: z.boolean(), shadowedBy: z.string().nullable(),
+  compatibility: z.string(), argumentHint: z.string(), pathTriggers: z.array(z.string()), modelMayActivate: z.boolean(), userMayActivate: z.boolean(), separateContext: z.boolean(), loadConsent: z.boolean(),
+});
+export type Skill = z.infer<typeof Skill>;
+/** What an upload contains, shown before anything is installed. */
+export const SkillScan = z.object({ ...skillFacts, stagingId: z.string(), files: z.array(z.string()), scripts: z.array(z.string()), instructions: z.string(), replaces: z.boolean() });
+export type SkillScan = z.infer<typeof SkillScan>;
+/** "Always allow" for one command in one workspace. */
+export const ApprovalRule = z.object({ id, workspaceId: id.nullable(), workspace: z.string(), rule: z.string(), createdAt: time });
+export type ApprovalRule = z.infer<typeof ApprovalRule>;
+
+export const ProjectFile = z.object({ id, name: z.string(), mediaType: z.string(), bytes: z.number(), tokens: z.number(), state: z.enum(["ready", "unreadable"]), problem: z.string(), addedAt: time });
+export type ProjectFile = z.infer<typeof ProjectFile>;
+export const Project = z.object({
+  id, version: z.number(), name: z.string(), instructions: z.string(),
+  /** The project's memory: Markdown the user edits freely and `note` proposes additions to. */
+  notes: z.string(),
+  memory: z.boolean(), createdAt: time, updatedAt: time, files: z.array(ProjectFile),
+});
+export type Project = z.infer<typeof Project>;
+export const Memory = z.object({ id, version: z.number(), text: z.string(), createdAt: time, conversationId: id.nullable(), conversationTitle: z.string() });
+export type Memory = z.infer<typeof Memory>;
+export const MemoryProposal = z.object({ id, scope: z.enum(["project", "everywhere"]), projectId: id.nullable(), text: z.string(), conversationId: id, createdAt: time });
+export type MemoryProposal = z.infer<typeof MemoryProposal>;
+
+export const PanelType = z.enum(["markdown", "code", "html", "svg", "diagram"]);
+export type PanelType = z.infer<typeof PanelType>;
+/** Something the model made that is shown beside the conversation. Every change is a new version. */
+export const PanelItem = z.object({
+  id, conversationId: id, type: PanelType, title: z.string(), language: z.string(), versions: z.array(z.object({ number: z.number().int(), at: time, by: z.enum(["model", "user"]) })), updatedAt: time,
+});
+export type PanelItem = z.infer<typeof PanelItem>;
+
+export const ToolSetting = z.enum(["ask", "allow", "block"]);
+export type ToolSetting = z.infer<typeof ToolSetting>;
+/** How a connector is reached. Values that are secret are only named here; the values themselves are never sent back. */
+export const ConnectorTransport = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("program"), command: z.string().min(1).max(500), args: z.array(z.string().max(4000)).max(100), environment: z.record(z.string(), z.string().max(4000)), secretEnvironment: z.array(z.string().max(200)) }),
+  z.object({ type: z.literal("remote"), url: z.string().max(2000), headers: z.record(z.string(), z.string().max(4000)), secretHeaders: z.array(z.string().max(200)), clientId: z.string().max(500) }),
+]);
+export type ConnectorTransport = z.infer<typeof ConnectorTransport>;
+export const Connector = z.object({
+  id, version: z.number(), name: z.string(), scope: z.enum(["shared", "personal"]), transport: ConnectorTransport,
+  /** Shared connectors: everyone uses the administrator's credential, and calls are recorded per person. */
+  sharedCredential: z.boolean(), enabled: z.boolean(), alwaysLoad: z.boolean(),
+  state: z.enum(["off", "needs-values", "needs-consent", "installing", "starting", "ready", "needs-sign-in", "needs-host", "failed"]),
+  problem: z.string(),
+  /** What the person is being asked to agree to: the exact command, or the host. */
+  consent: z.string(),
+  missingValues: z.array(z.string()), hosts: z.array(z.string()), workspaces: z.array(id), wantsHost: z.string(), signedIn: z.boolean(),
+  tools: z.array(z.object({ name: z.string(), description: z.string(), setting: ToolSetting })),
+  prompts: z.array(z.object({ name: z.string(), description: z.string(), arguments: z.array(z.object({ name: z.string(), required: z.boolean() })) })),
+  protocol: z.string(), log: z.array(z.string()),
+});
+export type Connector = z.infer<typeof Connector>;
+/** A connector found in an imported config or bundle, not saved yet. */
+export const ConnectorDraft = z.object({
+  name: z.string(), transport: ConnectorTransport,
+  /** Values the user must give, with what the bundle or config says about them. */
+  wanted: z.array(z.object({ name: z.string(), title: z.string(), help: z.string(), secret: z.boolean(), required: z.boolean(), initial: z.string() })),
+  bundleId: z.string().nullable(), description: z.string(), warnings: z.array(z.string()),
+});
+export type ConnectorDraft = z.infer<typeof ConnectorDraft>;
+
+/** A folder on the server where an agent works. It belongs to one person. */
+export const Workspace = z.object({
+  id, version: z.number(), name: z.string(), kind: z.enum(["clone", "upload", "scratch"]), origin: z.string(),
+  /** Until trusted, its instruction files and connector configs are not read. */
+  trusted: z.boolean(), bytes: z.number(), limitBytes: z.number(), createdAt: time, lastUsedAt: time,
+  /** Hosts its commands may reach, from the administrator's list. */
+  hosts: z.array(z.string()),
+  /** A clone, fetch or push that is running now. */
+  busy: z.string(), problem: z.string(),
+  git: z.object({ branch: z.string(), changed: z.number(), ahead: z.number(), behind: z.number() }).nullable(), instructionFiles: z.array(z.string()),
+});
+export type Workspace = z.infer<typeof Workspace>;
+export const FileEntry = z.object({ name: z.string(), path: z.string(), kind: z.enum(["file", "folder", "link"]), bytes: z.number() });
+export type FileEntry = z.infer<typeof FileEntry>;
+/** What an agent conversation changed since it began. `diff` is a unified diff, empty for binary files. */
+export const FileChange = z.object({ path: z.string(), status: z.enum(["added", "modified", "deleted"]), added: z.number(), removed: z.number(), binary: z.boolean(), diff: z.string() });
+export type FileChange = z.infer<typeof FileChange>;
+export const TodoItem = z.object({ text: z.string(), state: z.enum(["open", "doing", "done"]) });
+export type TodoItem = z.infer<typeof TodoItem>;
+export const BackgroundCommand = z.object({ handle: z.string(), command: z.string(), running: z.boolean(), exitCode: z.number().nullable() });
+export type BackgroundCommand = z.infer<typeof BackgroundCommand>;
+
+export const JobState = z.enum([
+  "queued", "running", "waiting_approval", "waiting_answer",
+  "waiting_device", // reserved for the desktop phase
+  "paused", "finished", "failed", "cancelled",
+]);
+export type JobState = z.infer<typeof JobState>;
+export const JobLimits = z.object({ turns: z.number().int().min(1).max(1000), minutes: z.number().int().min(1).max(10_000) });
+export type JobLimits = z.infer<typeof JobLimits>;
+/** An agent conversation that runs without someone watching. Its messages are those of its conversation. */
+export const Job = z.object({
+  id, conversationId: id, title: z.string(), prompt: z.string(), workspaceId: id, state: JobState, mode: PermissionMode, limits: JobLimits, scheduleId: id.nullable(),
+  /** Place in the queue, from 1; null when not queued. */
+  position: z.number().int().nullable(), createdAt: time, startedAt: time.nullable(), endedAt: time.nullable(), summary: z.string(), problem: z.string(),
+});
+export type Job = z.infer<typeof Job>;
+export const JobEvent = z.object({
+  jobId: id, seq: z.number().int().nonnegative(), // strictly increasing per job
+  at: time, kind: z.enum(["message", "tool_call", "tool_result", "approval", "state"]), body: z.unknown(),
+});
+export type JobEvent = z.infer<typeof JobEvent>;
+export const Schedule = z.object({
+  id, version: z.number(), name: z.string(), prompt: z.string(), workspaceId: id, mode: PermissionMode, model: ModelRef.nullable(), limits: JobLimits, enabled: z.boolean(),
+  /** Five cron fields: minute hour day month weekday, in `timeZone`. */
+  cron: z.string(), timeZone: z.string(), nextRunAt: time.nullable(), lastRunAt: time.nullable(), lastJobId: id.nullable(),
+});
+export type Schedule = z.infer<typeof Schedule>;
+
+export const ConversationView = z.object({
+  conversation: Conversation, events: z.array(ConversationEvent), head: id.nullable(), pending: z.array(PendingRequest), context: ContextUse,
+  /** Agent conversations: the visible task list and the commands running in the background. */
+  todo: z.array(TodoItem), background: z.array(BackgroundCommand),
+  /** Set when the conversation is a job. */
+  jobId: id.nullable(),
+  /** Skills that fit the first message, when the model used none. */
+  suggestedSkills: z.array(z.string()),
+  /** Text streamed so far in a reply that has not finished. */
+  partial: z.object({ text: z.string(), reasoning: z.string(), tool: z.string() }).nullable(),
+});
+export type ConversationView = z.infer<typeof ConversationView>;
+
+export const HostFunctionName = z.enum(["pick-folder", "pick-file", "save-file", "open-in-app", "notify", "open-browser", "link-folder"]);
+export const HostFunction = z.object({ name: HostFunctionName, available: z.boolean(), via: z.enum(["browser", "host", "none"]), reason: z.string() });
+export type HostFunction = z.infer<typeof HostFunction>;
+
+export const UserSettings = z.object({
+  instructions: z.string().max(20_000), theme: z.enum(["system", "light", "dark"]),
+  memory: z.object({ enabled: z.boolean(), approval: z.boolean() }),
+  notifications: z.boolean(),
+  /** When a conversation fills the window: summarise by itself, and at which share of it. */
+  compaction: z.object({ automatic: z.boolean(), at: z.number().min(0.5).max(0.9) }),
+});
+export type UserSettings = z.infer<typeof UserSettings>;
+
+export const ServerSettings = z.object({
+  offline: z.boolean(), allowedPrivate: z.array(z.string().max(300)).max(200), hostList: z.array(z.string().max(300)).max(500), requireSecondFactor: z.boolean(),
+  updateCheck: z.boolean().nullable(), extendedWindow: z.boolean(),
+  limits: z.object({ openChats: z.number().int().min(1).max(100), runningJobs: z.number().int().min(1).max(50), turns: z.number().int().min(1).max(500),
+    minutes: z.number().int().min(1).max(10_000), workspaceBytes: z.number().min(1e6).max(1e13), personBytes: z.number().min(1e6).max(1e14) }),
+});
+export type ServerSettings = z.infer<typeof ServerSettings>;
+
+export const ServerInfo = z.object({
+  version: z.string(), protocolVersion: z.number(), user: User, hostFunctions: z.array(HostFunction),
+  sandbox: z.object({ available: z.boolean(), reason: z.string() }), offline: z.boolean(), panelOrigin: z.string(), modelReady: z.boolean(),
+  /** The server requires a second factor and this person has none: everything but adding one is refused. */
+  mustAddSecondFactor: z.boolean(),
+  /** Parts of the product this build has; the interface shows only these. */
+  features: z.array(z.string()),
+});
+export type ServerInfo = z.infer<typeof ServerInfo>;
+
+/** What the update check found. `configured` is false in a build that names no version file. */
+export const UpdateState = z.object({ configured: z.boolean(), current: z.string(), latest: z.string().nullable(), newer: z.boolean(), notes: z.string(), checkedAt: time.nullable(), problem: z.string() });
+export type UpdateState = z.infer<typeof UpdateState>;
+
+export const AuditEntry = z.object({ id: z.number(), at: time, user: z.string(), action: z.string(), detail: z.string() });
+export type AuditEntry = z.infer<typeof AuditEntry>;
+export const ConnectionLogEntry = z.object({
+  id: z.number(), at: time, user: z.string(), purpose: z.string(), host: z.string(), port: z.number(), allowed: z.boolean(), reason: z.string(), bytesUp: z.number(), bytesDown: z.number(),
+});
+export type ConnectionLogEntry = z.infer<typeof ConnectionLogEntry>;
+export const SearchHit = z.object({ conversationId: id, title: z.string(), eventId: id.nullable(), excerpt: z.string(), at: time });
+export type SearchHit = z.infer<typeof SearchHit>;

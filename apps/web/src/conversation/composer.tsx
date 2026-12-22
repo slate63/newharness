@@ -1,0 +1,117 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { pickFiles, useHostBlock } from "../host.ts";
+import { addFiles, changeDraft, draftOf, drafts, isUnsent, removeFile, setPrivate, type DraftFile } from "../state/drafts.ts";
+import { useFeature } from "../state/server-info.ts";
+import { useStore } from "../state/store.ts";
+import { strings } from "../strings.ts";
+import { Button, IconButton } from "../ui/button.tsx";
+import { Icon } from "../ui/icons.tsx";
+import type { ChatCommand } from "./chat-command.ts";
+import { ComposerMenuList, menuAttributes, useComposerMenu } from "./composer-menu.tsx";
+import { formatBytes } from "../ui/format.ts";
+
+const words = strings.chat;
+
+/** Why files cannot be attached, or null when they can. */
+export function useAttachBlock(): string | null {
+  const offered = useFeature("attachments");
+  const host = useHostBlock("pick-file");
+  return offered ? host : strings.attachments.unavailable;
+}
+
+/** The message box with its controls. `draftId` says whose draft it edits; `controls` are the pickers beside the send button. */
+export function Composer({ draftId, projectId = null, workspaceId = null, blocked, onSend, onCommand, onStop, controls }: {
+  draftId: string; projectId?: string | null; workspaceId?: string | null; blocked: string | null; onSend: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; controls: ReactNode;
+}) {
+  const draft = useStore(drafts, (all) => draftOf(all, draftId));
+  const box = useRef<HTMLTextAreaElement>(null);
+  const menuId = useId();
+  const [caret, setCaret] = useState(0);
+  const noFiles = useAttachBlock();
+  const menu = useComposerMenu({ draftId, projectId, workspaceId, text: draft.text, caret, mayAttach: useFeature("attachments"), inConversation: onCommand !== undefined });
+  const uploading = !isUnsent(draftId) && draft.files.some((entry) => !entry.uploaded);
+  const reason = blocked ?? (uploading ? strings.attachments.uploading : draft.text.trim() === "" && draft.files.length === 0 ? words.empty : null);
+
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [draft.text]);
+  useEffect(() => {
+    // On a phone this would throw the keyboard over the conversation.
+    if (matchMedia("(pointer: fine)").matches) box.current?.focus({ preventScroll: true });
+  }, [draftId]);
+
+  return (
+    <form className="composer" onSubmit={(event) => { 
+      event.preventDefault();
+      if (reason) return;
+      if (!menu.command || !onCommand) return onSend();
+      changeDraft(draftId, (current) => ({ ...current, text: "" }));
+      onCommand(menu.command);
+    }}>
+      {draft.files.length > 0 && (
+        <ul className="chips" aria-label={strings.attachments.list}>
+          {draft.files.map((entry) => (
+            <FileChip key={entry.key} draftId={draftId} entry={entry} />
+          ))}
+        </ul>
+      )}
+      <ComposerMenuList id={menuId} menu={menu} />
+      <textarea
+        {...menuAttributes(menuId, menu)}
+        ref={box} rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={words.placeholder} aria-description={words.sendHint}
+        onChange={(event) => { setCaret(event.target.selectionStart); changeDraft(draftId, (current) => ({ ...current, text: event.target.value })); }}
+        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+        onKeyDown={(event) => {
+          if (menu.onKey(event)) return;
+          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.currentTarget.form?.requestSubmit();
+        }}
+        onPaste={(event) => {
+          const files = [...event.clipboardData.files];
+          // Copied text may bring a picture of itself along; then the text is what was meant.
+          if (files.length === 0 || noFiles || event.clipboardData.getData("text/plain")) return;
+          event.preventDefault();
+          addFiles(draftId, files);
+        }}
+      />
+      <div className="composer-row">
+        <IconButton icon="clip" label={strings.attachments.add} blocked={noFiles} needsServer onClick={() => void pickFiles().then((files) => addFiles(draftId, files))} />
+        <div className="composer-controls">{controls}</div>
+        {onStop
+          ? <Button look="primary" icon="stop" needsServer onClick={onStop}>{words.stop}</Button>
+          : <Button type="submit" look="primary" icon="up" needsServer blocked={reason} hint={words.sendHint} aria-label={words.send} />}
+      </div>
+    </form>
+  );
+}
+
+/** One attached file before it is sent: how it is getting there, how the model will receive it, and whether it is private. */
+function FileChip({ draftId, entry }: { draftId: string; entry: DraftFile }) {
+  const { name, source, uploaded, progress } = entry;
+  const canRemember = useFeature("memory");
+  const percent = Math.round(progress * 100);
+  const isWaiting = uploaded === null && isUnsent(draftId);
+  // The server's note says more than the plain label, except for text, where there is nothing to explain.
+  const status = uploaded ? (uploaded.delivery !== "text" && uploaded.note) || strings.attachments.delivery[uploaded.delivery] : isWaiting ? (source.type === "file" ? formatBytes(source.file.size) : strings.attachments.later) : source.type === "file" ? strings.attachments.progress(percent) : strings.attachments.fetching;
+  return (
+    <li className={uploaded?.delivery === "unreadable" ? "file-chip file-chip-warn" : "file-chip"}>
+      <div className="file-chip-head">
+        <Icon name={source.type === "file" ? "clip" : "connector"} size={14} />
+        <span className="chip-name" title={name}>{name}</span>
+        <IconButton small icon="close" label={strings.attachments.remove(name)} onClick={() => removeFile(draftId, entry.key)} />
+      </div>
+      <small>{status}</small>
+      {!uploaded && !isWaiting && source.type === "file" && <progress value={progress} aria-label={strings.attachments.progress(percent)} />}
+      {canRemember && source.type === "file" && (
+        <label className="file-chip-private" title={strings.attachments.privateHelp}>
+          <input type="checkbox" checked={entry.private} aria-label={strings.attachments.privateLabel(name)} aria-description={strings.attachments.privateHelp} onChange={(event) => setPrivate(draftId, entry, event.target.checked)} />
+          {strings.attachments.makePrivate}{entry.private && <small>{strings.attachments.privateHelp}</small>}
+        </label>
+      )}
+    </li>
+  );
+}

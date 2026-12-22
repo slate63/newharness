@@ -1,0 +1,116 @@
+import { mkdtempSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  checkPublicAddress, clientAddress, type ConnectionRecord, createDialer, createEgressServer, createIngressServer, decide,
+  type EgressPolicy, isPrivateAddress,
+} from "./index.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "nh-"));
+const servers: { close: () => void }[] = [];
+afterAll(() => servers.forEach((server) => server.close()));
+
+describe("private addresses", () => {
+  it.each(["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.31.0.1", "169.254.169.254", "100.100.0.1", "0.0.0.0", "::1", "fe80::1",
+    "fd00::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "0:0:0:0:0:ffff:a00:1", "64:ff9b::7f00:1", "2002:7f00:1::", "not-an-ip"])("%s is private", (a) => {
+    expect(isPrivateAddress(a)).toBe(true);
+  });
+  it.each(["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "::ffff:1.1.1.1"])("%s is public", (a) => {
+    expect(isPrivateAddress(a)).toBe(false);
+  });
+});
+
+describe("decide", () => {
+  const policy: EgressPolicy = { offline: false, allowedPrivate: ["mac:8080"], hosts: { model: ["mac:8080", "api.example"], sandbox: ["*.example"] } };
+  const ask = (purpose: "model" | "sandbox" | "git", host: string, port: number, addresses: string[], p = policy) =>
+    decide(p, { purpose, host, port, user: "u" }, addresses).allowed;
+  it("allows only listed hosts for the purpose", () => {
+    expect(ask("model", "api.example", 443, ["1.1.1.1"])).toBe(true);
+    expect(ask("git", "api.example", 443, ["1.1.1.1"])).toBe(false);
+    expect(ask("sandbox", "a.example", 443, ["1.1.1.1"])).toBe(true);
+    expect(ask("sandbox", "badexample", 443, ["1.1.1.1"])).toBe(false);
+  });
+  it("refuses unlisted private addresses, including a public name that resolves to one", () => {
+    expect(ask("model", "api.example", 443, ["1.1.1.1", "10.0.0.1"])).toBe(false);
+    expect(ask("model", "mac", 8080, ["192.168.5.2"])).toBe(true);
+    expect(ask("model", "mac", 9090, ["192.168.5.2"])).toBe(false);
+  });
+  it("keeps only listed private model connections when offline", () => {
+    const offline = { ...policy, offline: true };
+    expect(ask("model", "mac", 8080, ["192.168.5.2"], offline)).toBe(true);
+    expect(ask("model", "api.example", 443, ["1.1.1.1"], offline)).toBe(false);
+  });
+});
+
+describe("egress proxy", () => {
+  it("connects allowed targets, refuses others, and records both", async () => {
+    const target = createServer((_q, r) => r.end("hello")).listen(0, "127.0.0.1");
+    servers.push(target);
+    await new Promise((r) => target.once("listening", r));
+    const port = (target.address() as { port: number }).port;
+    const log: ConnectionRecord[] = [];
+    const policy: EgressPolicy = { offline: false, allowedPrivate: [`box:${port}`], hosts: { model: [`box:${port}`], connector: [`other:${port}`] } };
+    const proxy = createEgressServer({ policy: () => policy, record: (e) => log.push(e), resolve: async () => ["::1", "127.0.0.1"] });
+    servers.push(proxy);
+    const path = join(dir, "e.sock");
+    await new Promise<void>((r) => proxy.listen(path, r));
+    const dial = createDialer(path);
+    const socket = await dial({ host: "box", port, purpose: "model", user: "u1" });
+    socket.write("GET / HTTP/1.1\r\nhost: box\r\nconnection: close\r\n\r\n");
+    let text = "";
+    for await (const chunk of socket) text += chunk;
+    expect(text).toContain("hello");
+    await expect(dial({ host: "other", port, purpose: "connector", user: "u1" })).rejects.toThrow(/private address/);
+    await expect.poll(() => log.length).toBe(2);
+    expect(log.find((e) => e.allowed)?.bytesDown).toBeGreaterThan(5);
+  });
+});
+
+describe("ingress", () => {
+  it("strips forged headers, checks the host name, and passes upgrades", async () => {
+    const core = createServer((q, r) => r.end(JSON.stringify(q.headers)));
+    core.on("upgrade", (_q, s) => { s.write("HTTP/1.1 101 Switching Protocols\r\nupgrade: x\r\nconnection: Upgrade\r\n\r\n"); s.pipe(s); });
+    const coreSocket = join(dir, "c.sock");
+    await new Promise<void>((r) => core.listen(coreSocket, r));
+    const ingress = createIngressServer({ coreSocket, hosts: ["localhost"], trustedProxies: [] });
+    await new Promise<void>((r) => ingress.listen(0, "127.0.0.1", r));
+    servers.push(core, ingress);
+    const port = (ingress.address() as { port: number }).port;
+    const get = (host: string) => new Promise<{ status: number; body: string }>((resolve) => {
+      request({ port, host: "127.0.0.1", headers: { host, "x-nh-client": "6.6.6.6", "x-forwarded-for": "7.7.7.7" } }, async (r) => {
+        let body = ""; for await (const c of r) body += c; resolve({ status: r.statusCode ?? 0, body });
+      }).end();
+    });
+    expect(JSON.parse((await get(`localhost:${port}`)).body)["x-nh-client"]).toBe("127.0.0.1");
+    expect((await get("evil.example")).status).toBe(421);
+    const echoed = await new Promise<string>((resolve) => {
+      const s = connect(port, "127.0.0.1", () => s.write("GET / HTTP/1.1\r\nhost: localhost\r\nupgrade: x\r\nconnection: Upgrade\r\n\r\n"));
+      let seen = "";
+      s.on("data", (d) => { seen += d; if (seen.endsWith("\r\n\r\n")) s.write("ping"); if (seen.endsWith("ping")) { s.destroy(); resolve(seen); } });
+    });
+    expect(echoed).toContain("101");
+  });
+  it("believes a forwarded address only from a trusted proxy", () => {
+    const from = (peer: string, forwarded: string) => ({ socket: { remoteAddress: peer }, headers: { "x-forwarded-for": forwarded } }) as never;
+    expect(clientAddress(from("10.0.0.2", "9.9.9.9"), [])).toBe("10.0.0.2");
+    expect(clientAddress(from("10.0.0.2", "6.6.6.6, 9.9.9.9"), ["10.0.0.0/8"])).toBe("9.9.9.9");
+  });
+});
+
+describe("public address", () => {
+  const check = (publicUrl: string, hasCertificate = false, trustedProxies: string[] = []) => checkPublicAddress({ publicUrl, hasCertificate, trustedProxies }).ok;
+  it("allows plain HTTP for localhost only", () => {
+    expect(check("http://localhost:8080")).toBe(true);
+    expect(check("http://home.example")).toBe(false);
+    expect(check("http://home.example", true)).toBe(false);
+  });
+  it("needs a certificate or trusted proxy elsewhere", () => {
+    expect(check("https://home.example")).toBe(false);
+    expect(check("https://home.example", true)).toBe(true);
+    expect(check("https://home.example", false, ["172.18.0.0/16"])).toBe(true);
+    expect(check("https://home.example", false, ["nonsense"])).toBe(false);
+  });
+});

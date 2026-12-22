@@ -1,0 +1,90 @@
+import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Button, type ButtonProps } from "./button.tsx";
+import { Icon, type IconName } from "./icons.tsx";
+
+const gap = 6;
+
+/**
+ * A button and the box it opens, on the browser's own popover: it closes on Escape or a click elsewhere, and focus returns to the button.
+ * With `menu`, the arrow keys move between the items.
+ */
+export function Popover({ button, label, menu = false, children }: { button: ButtonProps; label: string; menu?: boolean; children: (close: () => void) => ReactNode }) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback((): void => document.getElementById(id)?.hidePopover(), [id]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    // The box has no size until the browser has opened it, which is just before the next frame is drawn.
+    const frame = requestAnimationFrame(() => place(trigger.current, box.current, menu));
+    return () => cancelAnimationFrame(frame);
+  }, [open, menu]);
+
+  return (
+    <>
+      <Button {...button} ref={trigger} popoverTarget={button.blocked ? undefined : id} aria-haspopup={menu ? "menu" : "dialog"} aria-expanded={open} />
+      <div
+        ref={box}
+        id={id}
+        popover="auto"
+        className={menu ? "popover popover-menu" : "popover"}
+        role={menu ? "menu" : "dialog"}
+        aria-label={label}
+        tabIndex={-1}
+        onBeforeToggle={(event) => event.target === event.currentTarget && setOpen(event.newState === "open")}
+        onKeyDown={menu ? moveInMenu : undefined}
+      >
+        {open && children(close)}
+      </div>
+    </>
+  );
+}
+
+function place(trigger: HTMLElement | null, element: HTMLElement | null, menu: boolean): void {
+  if (!trigger || !element) return;
+  const anchor = trigger.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = element;
+  const below = anchor.bottom + gap + height <= innerHeight || anchor.top < innerHeight - anchor.bottom;
+  const left = anchor.left + width <= innerWidth - gap ? anchor.left : anchor.right - width;
+  element.style.left = `${Math.max(gap, Math.min(left, innerWidth - width - gap))}px`;
+  element.style.top = `${Math.max(gap, below ? anchor.bottom + gap : anchor.top - gap - height)}px`;
+  const first = menu ? (element.querySelector<HTMLElement>('[aria-checked="true"]') ?? items(element)[0]) : element;
+  first?.focus({ preventScroll: true });
+  if (menu) first?.scrollIntoView({ block: "nearest" });
+}
+
+const items = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+
+function moveInMenu(event: KeyboardEvent<HTMLDivElement>): void {
+  const list = items(event.currentTarget);
+  const at = list.indexOf(document.activeElement as HTMLElement);
+  const target = event.key === "ArrowDown" ? (at + 1) % list.length : event.key === "ArrowUp" ? (at - 1 + list.length) % list.length
+    : event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : null;
+  if (event.key === "Tab") event.currentTarget.hidePopover();
+  if (target === null) return;
+  event.preventDefault();
+  list[target]?.focus();
+}
+
+export function MenuItem({ icon, danger = false, checked, blocked, onSelect, children }: {
+  icon?: IconName; danger?: boolean; checked?: boolean; blocked?: string | null; onSelect: () => void; children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role={checked === undefined ? "menuitem" : "menuitemradio"}
+      aria-checked={checked}
+      aria-disabled={blocked ? true : undefined}
+      title={blocked ?? undefined}
+      tabIndex={-1}
+      className={danger ? "menu-item menu-item-danger" : "menu-item"}
+      onClick={() => !blocked && onSelect()}
+    >
+      {icon && <Icon name={icon} size={16} />}
+      {checked !== undefined && <span className="menu-check">{checked && <Icon name="check" size={16} />}</span>}
+      <span className="menu-text">{children}</span>
+    </button>
+  );
+}

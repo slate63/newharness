@@ -1,0 +1,297 @@
+import { z } from "zod";
+import * as e from "./entities.ts";
+
+const id = z.string().min(1).max(64);
+const none = z.object({});
+const done = z.object({});
+const username = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,39}$/u, "Use up to 40 letters, digits, dots, dashes or underscores.");
+const password = z.string().min(10, "Use at least 10 characters.").max(200);
+
+export type Method<P extends z.ZodType = z.ZodType, R extends z.ZodType = z.ZodType> = { params: P; result: R };
+const method = <P extends z.ZodType, R extends z.ZodType>(params: P, result: R): Method<P, R> => ({ params, result });
+
+/** Requests made before there is a session, sent as plain HTTP under `/api`. */
+export const signInRequests = {
+  setup: z.object({ code: z.string().max(40), username, password }),
+  signin: z.object({ username: z.string().max(100), password: z.string().max(200), secondFactor: z.string().max(10).optional() }),
+  invitation: z.object({ code: z.string().max(40), username, password }),
+  reset: z.object({ username: z.string().max(100), code: z.string().max(40), password }),
+};
+export const SignInState = z.object({
+  state: z.enum(["setup", "signed-out", "signed-in"]), protocolVersion: z.number(),
+  /** Set when a request was refused. */
+  problem: z.string().optional(), retryAfterSeconds: z.number().optional(), needsSecondFactor: z.boolean().optional(),
+});
+export type SignInState = z.infer<typeof SignInState>;
+
+/** Every request the interface can make of a core. Sensitive ones also need `confirm` on the message. */
+export const methods = {
+  "server.info": method(none, e.ServerInfo),
+
+  "account.sessions": method(none, z.array(e.Session)),
+  "account.revokeSession": method(z.object({ id }), done),
+  "account.changePassword": method(z.object({ password }), done),
+  "account.startSecondFactor": method(none, z.object({ secret: z.string(), uri: z.string() })),
+  "account.finishSecondFactor": method(z.object({ code: z.string().max(10) }), done),
+  "account.removeSecondFactor": method(none, done),
+  "account.export": method(none, z.object({ ticket: z.string() })),
+  "account.deleteEverything": method(z.object({ username: z.string() }), done),
+
+  "settings.get": method(none, e.UserSettings),
+  "settings.update": method(e.UserSettings.partial(), e.UserSettings),
+  /** How much disk the caller's data takes. `cacheBytes` is the part that is only saved prompt states. */
+  "account.storage": method(none, z.object({ bytes: z.number(), cacheBytes: z.number(), mostBytes: z.number() })),
+  "account.clearCaches": method(none, done),
+  "server.update": method(z.object({ checkNow: z.boolean().optional() }), e.UpdateState),
+  "server.diagnostics": method(none, z.object({ ticket: z.string() })),
+  "server.settings": method(none, e.ServerSettings),
+  "server.updateSettings": method(e.ServerSettings.partial(), e.ServerSettings),
+  "server.audit": method(z.object({ before: z.number().optional() }), z.array(e.AuditEntry)),
+  "privacy.log": method(z.object({ before: z.number().optional() }), z.array(e.ConnectionLogEntry)),
+
+  "models.connections": method(none, z.array(e.Connection)),
+  "models.saveConnection": method(z.object({
+    id: id.optional(), name: z.string().min(1).max(80), kind: e.ConnectionKind, address: z.string().max(500), key: z.string().max(500).optional(),
+    scope: z.enum(["shared", "personal"]), enabled: z.boolean(), machineMemoryBytes: z.number().positive().nullable().optional(),
+    /** Left out: unchanged on an existing connection, the usual on a new one. */
+    custom: e.ConnectionCustom.optional(),
+    /** Replaces all extra headers. Left out: unchanged. Empty: none. */
+    headers: z.record(z.string().min(1).max(100), z.string().max(2000)).optional(),
+    /** Administrator only: also list this private address as allowed. */
+    allowPrivate: z.boolean().optional(),
+  }), e.Connection),
+  "models.deleteConnection": method(z.object({ id }), done),
+  "models.refresh": method(z.object({ id }), e.Connection),
+  "models.probe": method(e.ModelRef, e.ConnectionModel),
+  "models.updateModel": method(z.object({ ref: e.ModelRef, hidden: z.boolean().optional(), vision: z.boolean().optional(), sampling: e.Sampling.optional() }), e.ConnectionModel),
+  "models.roles": method(none, e.ModelRoles),
+  "models.setRoles": method(e.ModelRoles.partial(), e.ModelRoles),
+  "models.catalogue": method(none, z.array(e.CatalogueModel)),
+  "models.download": method(z.object({ catalogueId: z.string().max(100), token: z.string().max(300).optional() }), e.Download),
+  "models.downloads": method(none, z.array(e.Download)),
+  "models.cancelDownload": method(z.object({ id, remove: z.boolean() }), done),
+
+  "conversations.list": method(z.object({ archived: z.boolean().optional(), projectId: id.nullable().optional() }), z.array(e.Conversation)),
+  "conversations.create": method(z.object({
+    kind: e.ConversationKind, model: e.ModelRef.optional(), projectId: id.nullable().optional(), workspaceId: id.nullable().optional(), incognito: z.boolean().optional(),
+    window: e.WindowName.optional(), effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), instructions: z.string().max(20_000).optional(),
+  }), e.Conversation),
+  /** Also subscribes this connection to the conversation's live events until `conversations.close`. */
+  "conversations.open": method(z.object({ id, afterSeq: z.number().int().optional() }), e.ConversationView),
+  "conversations.close": method(z.object({ id }), done),
+  "conversations.update": method(z.object({
+    id, title: z.string().min(1).max(200).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), projectId: id.nullable().optional(),
+    effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), window: e.WindowName.optional(),
+  }), e.Conversation),
+  "conversations.delete": method(z.object({ id }), done),
+  /** With `parentId`, the message starts a branch after that event (null: from the beginning). */
+  "conversations.send": method(z.object({ id, text: z.string().max(400_000), attachments: z.array(id).max(20).optional(), parentId: id.nullable().optional() }), z.object({ eventId: id })),
+  /** Answers an earlier user message again, as a branch; optionally with another model. */
+  "conversations.regenerate": method(z.object({ id, eventId: id, model: e.ModelRef.optional() }), done),
+  "conversations.selectBranch": method(z.object({ id, eventId: id }), z.object({ head: id })),
+  "conversations.stop": method(z.object({ id }), done),
+  /** Summarises earlier messages now. `keep` says what the summary must not lose. */
+  "conversations.compact": method(z.object({ id, keep: z.string().max(2000).optional() }), done),
+  "conversations.answer": method(z.object({
+    id, requestId: id,
+    answer: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("question"), text: z.string().max(20_000) }),
+      z.object({ kind: z.literal("form"), accept: z.boolean(), values: z.record(z.string(), z.union([z.string().max(20_000), z.number(), z.boolean()])).optional() }),
+      z.object({ kind: z.literal("link"), accept: z.boolean() }),
+      z.object({ kind: z.literal("permission"), allow: z.boolean(), always: z.boolean().optional(), feedback: z.string().max(5000).optional() }),
+    ]),
+  }), done),
+  "conversations.export": method(z.object({ id, format: z.enum(["markdown", "json"]) }), z.object({ ticket: z.string() })),
+  "conversations.performance": method(z.object({ id }), z.array(z.object({ at: z.string(), label: z.string(), usage: e.Usage.nullable() }))),
+  /** Stops following a skill in this conversation. */
+  "conversations.dismissSkill": method(z.object({ id, skillId: z.string().max(200) }), done),
+
+  /** Files are added with `POST /api/project-file?project=<id>&name=<file name>`, which returns a `ProjectFile`. */
+  "projects.list": method(none, z.array(e.Project)),
+  "projects.create": method(z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional() }), e.Project),
+  "projects.update": method(z.object({ id, name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), notes: z.string().max(100_000).optional(), memory: z.boolean().optional() }), e.Project),
+  /** Its conversations stay, outside any project, unless they are to go too. */
+  "projects.delete": method(z.object({ id, conversations: z.boolean() }), done),
+  "projects.removeFile": method(z.object({ id, fileId: id }), done),
+  "projects.downloadFile": method(z.object({ id, fileId: id }), z.object({ ticket: z.string() })),
+
+  "attachments.remove": method(z.object({ conversationId: id, id }), done),
+
+  "panel.list": method(z.object({ conversationId: id }), z.array(e.PanelItem)),
+  "panel.content": method(z.object({ conversationId: id, id, version: z.number().int().optional() }), z.object({ version: z.number().int(), content: z.string() })),
+  /** An address for the isolated frame. It carries no session and stops working after a short while; ask again to reload. */
+  "panel.frame": method(z.object({ conversationId: id, id, version: z.number().int().optional(), theme: z.enum(["light", "dark"]) }), z.object({
+    url: z.string(),
+    /** False when this browser cannot stop a page's script from reaching other hosts, so the page is shown without script. */
+    scripts: z.boolean(), reason: z.string(),
+  })),
+  /** Steps back: an earlier version becomes the newest. */
+  "panel.restore": method(z.object({ conversationId: id, id, version: z.number().int() }), e.PanelItem),
+  "panel.download": method(z.object({ conversationId: id, id, version: z.number().int().optional() }), z.object({ ticket: z.string() })),
+
+  /** Bundles go to `POST /api/connector-bundle?name=<file name>` (.mcpb), which returns a `ConnectorDraft`. */
+  "connectors.list": method(none, z.array(e.Connector)),
+  /** Reads a config file's text in the common `mcpServers` shape. Saves nothing. */
+  "connectors.readConfig": method(z.object({ text: z.string().max(500_000) }), z.array(e.ConnectorDraft)),
+  "connectors.save": method(z.object({
+    id: id.optional(), name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/, "Use up to 60 letters, digits, spaces, dots, dashes or underscores."), scope: z.enum(["shared", "personal"]), transport: e.ConnectorTransport,
+    sharedCredential: z.boolean().optional(), bundleId: z.string().max(64).nullable().optional(),
+    /** Values for `secretEnvironment`, `secretHeaders` and the wanted values of a draft. Left out ones keep what was saved. */
+    values: z.record(z.string(), z.string().max(20_000)).optional(),
+  }), e.Connector),
+  "connectors.delete": method(z.object({ id }), done),
+  /** Each person gives their own values for a shared connector. */
+  "connectors.setValues": method(z.object({ id, values: z.record(z.string(), z.string().max(20_000)) }), e.Connector),
+  "connectors.enable": method(z.object({ id, enabled: z.boolean() }), e.Connector),
+  /** Agrees to the exact command or host shown, with any extra folders and hosts. */
+  "connectors.consent": method(z.object({ id, consent: z.string(), hosts: z.array(z.string().max(300)).max(20).optional(), workspaces: z.array(id).max(20).optional() }), e.Connector),
+  "connectors.allowHost": method(z.object({ id, host: z.string().max(300) }), e.Connector),
+  "connectors.restart": method(z.object({ id }), e.Connector),
+  "connectors.setTool": method(z.object({ id, tool: z.string().max(300), setting: e.ToolSetting }), e.Connector),
+  "connectors.setAlwaysLoad": method(z.object({ id, alwaysLoad: z.boolean() }), e.Connector),
+  /** The address to open. The third party returns the browser to this server. */
+  "connectors.signIn": method(z.object({ id }), z.object({ url: z.string() })),
+  "connectors.signOut": method(z.object({ id }), e.Connector),
+  "connectors.resources": method(z.object({ id }), z.array(z.object({ uri: z.string(), name: z.string(), description: z.string() }))),
+  "connectors.attachResource": method(z.object({ id, uri: z.string().max(4000), conversationId: id }), e.Attachment),
+
+  /** An uploaded folder or archive becomes a workspace: `POST /api/workspace?name=<file name>` (.zip, .tar, .tar.gz), which returns a `Workspace`. */
+  "workspaces.list": method(none, z.array(e.Workspace)),
+  "workspaces.create": method(z.object({
+    name: z.string().min(1).max(120), kind: z.enum(["scratch", "clone"]), url: z.string().max(2000).optional(), branch: z.string().max(200).optional(),
+    /** For a private repository. Kept in the secret store and used only by clone, fetch and push. */
+    credential: z.object({ username: z.string().max(200), password: z.string().max(2000) }).optional(),
+  }), e.Workspace),
+  "workspaces.update": method(z.object({ id, name: z.string().min(1).max(120).optional(), trusted: z.boolean().optional(), hosts: z.array(z.string().max(300)).max(50).optional() }), e.Workspace),
+  /** Hosts a person may choose from. */
+  "workspaces.hostChoices": method(none, z.array(z.string())),
+  "workspaces.git": method(z.object({ id, action: z.enum(["fetch", "pull", "push"]), credential: z.object({ username: z.string().max(200), password: z.string().max(2000) }).optional() }), e.Workspace),
+  "workspaces.files": method(z.object({ id, path: z.string().max(4000) }), z.array(e.FileEntry)),
+  "workspaces.file": method(z.object({ id, path: z.string().max(4000) }), z.object({ text: z.string().nullable(), bytes: z.number() })),
+  /** One file, or without a path the whole workspace as a zip. */
+  "workspaces.download": method(z.object({ id, path: z.string().max(4000).optional() }), z.object({ ticket: z.string() })),
+  "workspaces.delete": method(z.object({ id }), done),
+  /** Paths for `@` in an agent conversation. */
+  "workspaces.findFiles": method(z.object({ id, query: z.string().max(300) }), z.array(z.string())),
+
+  "changes.list": method(z.object({ conversationId: id }), z.array(e.FileChange)),
+  "changes.revert": method(z.object({ conversationId: id, path: z.string().max(4000) }), z.array(e.FileChange)),
+  /** Goes back to just before a message. The answer says what could not be covered. */
+  "changes.rewind": method(z.object({ conversationId: id, eventId: id, what: z.enum(["files", "conversation", "both"]) }), z.object({ head: id.nullable(), notes: z.array(z.string()) })),
+  "conversations.stopBackground": method(z.object({ id, handle: z.string().max(20) }), done),
+  /** Leaves plan mode for the chosen one and tells the model to carry the plan out. */
+  "conversations.approvePlan": method(z.object({ id, mode: z.enum(["ask", "accept-edits", "auto-run"]) }), done),
+  /** Makes an agent conversation that starts from a summary of a chat. */
+  "conversations.continueAsAgent": method(z.object({ id, workspaceId: id }), e.Conversation),
+
+  "jobs.list": method(none, z.array(e.Job)),
+  "jobs.create": method(z.object({ prompt: z.string().min(1).max(100_000), title: z.string().max(200).optional(), workspaceId: id, model: e.ModelRef.optional(), mode: e.PermissionMode, limits: e.JobLimits.partial().optional() }), e.Job),
+  "jobs.pause": method(z.object({ id }), e.Job),
+  "jobs.resume": method(z.object({ id }), e.Job),
+  "jobs.cancel": method(z.object({ id }), e.Job),
+  "jobs.setMode": method(z.object({ id, mode: e.PermissionMode }), e.Job),
+  /** Moves a queued job to a place among the person's own queued jobs, from 1. */
+  "jobs.move": method(z.object({ id, position: z.number().int().min(1) }), z.array(e.Job)),
+  "jobs.delete": method(z.object({ id }), done),
+  /** Everything after event `afterSeq`; live events follow as `job.event`. */
+  "jobs.follow": method(z.object({ id, afterSeq: z.number().int().min(-1) }), z.array(e.JobEvent)),
+  "schedules.list": method(none, z.array(e.Schedule)),
+  "schedules.save": method(z.object({
+    id: id.optional(), name: z.string().min(1).max(120), prompt: z.string().min(1).max(100_000), workspaceId: id, mode: e.PermissionMode, model: e.ModelRef.nullable().optional(), limits: e.JobLimits.partial().optional(),
+    enabled: z.boolean(), cron: z.string().max(100), timeZone: z.string().max(100),
+  }), e.Schedule),
+  "schedules.delete": method(z.object({ id }), done),
+  "schedules.runNow": method(z.object({ id }), e.Job),
+
+  "users.list": method(none, z.array(e.User.extend({ sessions: z.number(), storageBytes: z.number() }))),
+  "users.create": method(z.object({ username, password, role: e.Role }), e.User),
+  /** A single-use code that lets one person make their own account. */
+  "users.invite": method(z.object({ role: e.Role }), z.object({ code: z.string(), expiresAt: z.string() })),
+  "users.invitations": method(none, z.array(z.object({ id, role: e.Role, expiresAt: z.string() }))),
+  "users.withdrawInvitation": method(z.object({ id }), done),
+  "users.update": method(z.object({ id, role: e.Role.optional(), disabled: z.boolean().optional() }), e.User),
+  "users.resetCode": method(z.object({ id }), z.object({ code: z.string(), expiresAt: z.string() })),
+  /** For someone who lost their authenticator. They are signed out everywhere and sign in with their password. */
+  "users.removeSecondFactor": method(z.object({ id }), done),
+  "users.endSessions": method(z.object({ id }), done),
+  /** Removes the account and everything the person has on the server. */
+  "users.delete": method(z.object({ id, username: z.string() }), done),
+
+  "memory.list": method(z.object({ query: z.string().max(300).optional() }), z.array(e.Memory)),
+  "memory.add": method(z.object({ text: z.string().min(1).max(500) }), e.Memory),
+  "memory.edit": method(z.object({ id, text: z.string().min(1).max(500) }), e.Memory),
+  "memory.delete": method(z.object({ id }), done),
+  "memory.forgetEverything": method(none, done),
+  "memory.proposals": method(none, z.array(e.MemoryProposal)),
+  "memory.decide": method(z.object({ id, accept: z.boolean(), text: z.string().min(1).max(500).optional() }), done),
+
+  /** Uploads go to `POST /api/skill?name=<file name>` (zip, .skill or SKILL.md) and return a `SkillScan`. */
+  "skills.list": method(z.object({ projectId: id.nullable().optional() }), z.array(e.Skill)),
+  "skills.contents": method(z.object({ id: z.string().max(200) }), z.array(z.object({ path: z.string(), text: z.string().nullable() }))),
+  "skills.create": method(z.object({ name: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lowercase letters, digits and single dashes.").max(64), description: z.string().min(1).max(1024) }), e.SkillScan),
+  /** Scans a draft the model wrote in a conversation's folder. */
+  "skills.stageDraft": method(z.object({ conversationId: id, path: z.string().max(1000) }), e.SkillScan),
+  "skills.install": method(z.object({ stagingId: z.string().max(64), projectId: id.nullable().optional() }), e.Skill),
+  "skills.discard": method(z.object({ stagingId: z.string().max(64) }), done),
+  "skills.update": method(z.object({ id: z.string().max(200), enabled: z.boolean().optional(), pinned: z.boolean().optional(), loadConsent: z.boolean().optional() }), e.Skill),
+  "skills.uninstall": method(z.object({ id: z.string().max(200) }), done),
+  "permissions.rules": method(none, z.array(e.ApprovalRule)),
+  "permissions.removeRule": method(z.object({ id }), done),
+
+  "search": method(z.object({ query: z.string().min(1).max(300) }), z.array(e.SearchHit)),
+} as const;
+
+export type Methods = typeof methods;
+export type MethodName = keyof Methods;
+export type Params<M extends MethodName> = z.input<Methods[M]["params"]>;
+export type ParsedParams<M extends MethodName> = z.output<Methods[M]["params"]>;
+export type Result<M extends MethodName> = z.output<Methods[M]["result"]>;
+
+/** Pushed by the core to every connection the data belongs to. */
+export const PushedEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("conversation.changed"), conversation: e.Conversation }),
+  z.object({ type: z.literal("conversation.deleted"), id }),
+  /** The next six go only to connections that opened the conversation. */
+  z.object({ type: z.literal("conversation.event"), event: e.ConversationEvent, head: id }),
+  z.object({ type: z.literal("conversation.head"), id, head: id.nullable() }),
+  z.object({ type: z.literal("conversation.delta"), id, part: z.enum(["text", "reasoning", "tool", "output"]), text: z.string() }),
+  z.object({ type: z.literal("conversation.partial-cleared"), id }),
+  z.object({ type: z.literal("conversation.context"), id, context: e.ContextUse }),
+  z.object({ type: z.literal("conversation.pending"), id, pending: z.array(e.PendingRequest) }),
+  z.object({ type: z.literal("conversation.suggested-skills"), id, skills: z.array(z.string()) }),
+  z.object({ type: z.literal("skills.changed") }),
+  z.object({ type: z.literal("projects.changed") }),
+  z.object({ type: z.literal("connectors.changed") }),
+  z.object({ type: z.literal("workspaces.changed") }),
+  z.object({ type: z.literal("job.changed"), job: e.Job }),
+  z.object({ type: z.literal("job.deleted"), id }),
+  z.object({ type: z.literal("job.event"), event: e.JobEvent }),
+  z.object({ type: z.literal("schedules.changed") }),
+  z.object({ type: z.literal("users.changed") }),
+  /** To connections that opened the conversation. */
+  z.object({ type: z.literal("conversation.work"), id, todo: z.array(e.TodoItem), background: z.array(e.BackgroundCommand) }),
+  z.object({ type: z.literal("changes.changed"), conversationId: id }),
+  z.object({ type: z.literal("panel.changed"), item: e.PanelItem }),
+  z.object({ type: z.literal("memory.changed"), proposals: z.array(e.MemoryProposal) }),
+  z.object({ type: z.literal("models.changed") }),
+  z.object({ type: z.literal("download.changed"), download: e.Download }),
+  z.object({ type: z.literal("server.changed"), offline: z.boolean(), modelReady: z.boolean() }),
+  /** The helper is or is not carrying this user's traffic to another machine. */
+  z.object({ type: z.literal("network.activity"), active: z.boolean() }),
+  z.object({ type: z.literal("notification"), title: z.string(), body: z.string(), conversationId: id.optional() }),
+]);
+export type PushedEvent = z.infer<typeof PushedEvent>;
+
+export const ErrorCode = z.enum(["invalid", "not-found", "refused", "password-required", "second-factor-required", "wrong-password", "conflict", "unavailable", "internal"]);
+export type ErrorCode = z.infer<typeof ErrorCode>;
+export const Confirmation = z.object({ password: z.string().max(200), secondFactor: z.string().max(10).optional() });
+
+export const RequestMessage = z.object({ id: z.number().int(), method: z.string(), params: z.unknown(), confirm: Confirmation.optional() });
+export type RequestMessage = z.infer<typeof RequestMessage>;
+export const ServerMessage = z.union([
+  z.object({ id: z.number().int(), result: z.unknown() }),
+  z.object({ id: z.number().int(), error: z.object({ code: ErrorCode, message: z.string() }) }),
+  z.object({ hello: z.object({ protocolVersion: z.number() }) }),
+  z.object({ event: PushedEvent }),
+]);
+export type ServerMessage = z.infer<typeof ServerMessage>;

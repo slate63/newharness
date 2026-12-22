@@ -1,0 +1,196 @@
+import type { Conversation, PanelItem } from "@newharness/protocol";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ModePicker } from "../agent/modes.tsx";
+import { PlanCard } from "../agent/plan-card.tsx";
+import { RewindDialog } from "../agent/rewind-dialog.tsx";
+import { WorkStrip } from "../agent/work-strip.tsx";
+import { JobBar } from "../jobs/job-bar.tsx";
+import { isOpen } from "../jobs/states.ts";
+import { changeJob, useJob } from "../state/jobs.ts";
+import { attempt, call } from "../state/calls.ts";
+import { changes, loadChanges } from "../state/changes.ts";
+import { conversations, updateConversation } from "../state/conversations.ts";
+import { addFiles, sendDraft } from "../state/drafts.ts";
+import { modelLabel, models } from "../state/models.ts";
+import { open, openConversation, type OpenConversation } from "../state/open-conversation.ts";
+import { loadPanel, openItem, panel } from "../state/panel.ts";
+import { link } from "../state/session.ts";
+import { serverInfo, useFeature } from "../state/server-info.ts";
+import { useStore } from "../state/store.ts";
+import { useWorkspace } from "../state/workspaces.ts";
+import { closePanel, setMenuOpen, showPanel, view, type PanelKind } from "../state/view.ts";
+import { strings } from "../strings.ts";
+import { Button, IconButton } from "../ui/button.tsx";
+import { DropTarget } from "../ui/drop-target.tsx";
+import { Icon } from "../ui/icons.tsx";
+import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
+import { Popover } from "../ui/popover.tsx";
+import { Composer, useAttachBlock } from "./composer.tsx";
+import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
+import { EffortPicker } from "./controls.tsx";
+import { buildItems, type EventOf, type Item } from "./history.ts";
+import { LiveReply, MarkerView, Reply, UserMessage } from "./messages.tsx";
+import { PendingCards } from "./pending.tsx";
+import { ConversationProposals } from "../memory/proposals.tsx";
+import { useProject } from "../state/projects.ts";
+import { routeAddress } from "../state/route.ts";
+import { SkillBar } from "./skill-bar.tsx";
+import { useFollowing } from "./use-following.ts";
+import { useSpokenReply } from "./use-spoken-reply.ts";
+
+const words = strings.chat;
+const none: PanelItem[] = [];
+
+export function ConversationScreen({ id }: { id: string }) {
+  const opened = useStore(openConversation, (state) => (state.current?.id === id ? state.current : null));
+  const conversation = useStore(conversations, (state) => state.byId[id] ?? null);
+  useEffect(() => void open(id), [id]);
+  if (opened?.status === "gone") return <Problem text={words.gone} />;
+  if (opened?.status === "failed") return <Problem text={`${words.failed} ${opened.problem ?? ""}`} retry={() => void open(id)} />;
+  if (!opened || !conversation || opened.status === "loading") return <><ScreenHead title={conversation?.title ?? words.title} /><div className="screen-body"><Loading label={words.loading} /></div></>;
+  return <OpenedConversation key={id} opened={opened} conversation={conversation} />;
+}
+
+export function ScreenHead({ title, projectId = null, workspaceId = null, children }: { title: string; projectId?: string | null; workspaceId?: string | null; children?: ReactNode }) {
+  return (
+    <header className="screen-head">
+      <IconButton icon="menu" className="only-narrow" label={strings.menu.open} onClick={() => setMenuOpen(true)} />
+      <ProjectLink id={projectId} />
+      <WorkspaceLink id={workspaceId} />
+      <h1 title={title}>{title}</h1>
+      {children}
+    </header>
+  );
+}
+
+/** Says which project the screen belongs to and leads there. */
+function ProjectLink({ id }: { id: string | null }) {
+  const project = useProject(id);
+  return project && <a className="project-link" href={routeAddress({ screen: "project", id: project.id })} title={strings.projects.in(project.name)}><Icon name="folder" size={16} /><span>{project.name}</span></a>;
+}
+
+function WorkspaceLink({ id }: { id: string | null }) {
+  const workspace = useWorkspace(id);
+  return workspace && <a className="project-link" href={routeAddress({ screen: "workspaces", id: workspace.id })} title={strings.workspaces.in(workspace.name)}><Icon name="box" size={16} /><span>{workspace.name}</span></a>;
+}
+
+function Problem({ text, retry }: { text: string; retry?: () => void }) {
+  return (
+    <>
+      <ScreenHead title={words.title} />
+      <div className="screen-body"><Notice tone="error" action={retry && <Button small needsServer onClick={retry}>{strings.retry}</Button>}>{text}</Notice></div>
+    </>
+  );
+}
+
+function OpenedConversation({ opened, conversation }: { opened: OpenConversation; conversation: Conversation }) {
+  const { id, events, head, partial, pending, context } = opened;
+  const { activity, model } = conversation;
+  const busy = activity !== "idle";
+  const history = useMemo(() => buildItems(events, head), [events, head]);
+  const { scroller, content, following, jump } = useFollowing();
+  useSpokenReply(partial, events, activity === "running");
+  const open = useStore(view, (state) => state.panel);
+
+  const hasPanel = useFeature("panel");
+  const items = useStore(panel, (state) => (state.conversationId === id ? state.items : none));
+  const online = useStore(link, ({ status }) => status === "open");
+  useEffect(() => {
+    if (hasPanel && online) void loadPanel(id);
+  }, [hasPanel, online, id]);
+  // Kept here because the message it belongs to disappears when the conversation goes back.
+  const [rewinding, setRewinding] = useState<EventOf<"user"> | null>(null);
+  const isAgent = conversation.kind === "agent";
+  useEffect(() => {
+    if (isAgent && online) void loadChanges(id);
+  }, [isAgent, online, id]);
+  const changed = useStore(changes, (state) => (state.conversationId === id ? (state.list?.length ?? 0) : 0));
+  useEffect(() => closePanel, []);
+  const toggle = (kind: PanelKind) => (): void => {
+    if (open === kind) return closePanel();
+    const newest = items.toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt)).at(-1);
+    if (kind === "items" && newest) openItem(newest.id, null);
+    else showPanel(kind);
+  };
+
+  const last = history.at(-1);
+  const lastUser = history.findLast((item) => item.type === "user")?.event ?? null;
+  const working = activity === "running" || activity === "queued" || partial !== null;
+  const job = useJob(opened.jobId);
+  // Stopping a job means pausing it, so that it can go on later.
+  const stop = (): void => void (job ? changeJob(call("jobs.pause", { id: job.id })) : attempt(() => call("conversations.stop", { id })));
+  return (
+    <DropArea draftId={id}>
+      <ScreenHead title={conversation.title || strings.menu.untitled} projectId={conversation.projectId} workspaceId={conversation.workspaceId}>
+        {conversation.instructions && (
+          <Popover label={words.instructionsShown} button={{ look: "quiet", small: true, children: words.instructions, className: "only-wide" }}>
+            {() => <p className="pre-line">{conversation.instructions}</p>}
+          </Popover>
+        )}
+        {items.length > 0 && <Button look="quiet" small icon="panel" aria-expanded={open === "items"} hint={strings.panel.openHint} aria-label={`${strings.panel.label}: ${strings.panel.open(items.length)}`} onClick={toggle("items")}><span className="only-wide">{strings.panel.open(items.length)}</span></Button>}
+        {isAgent && <Button look="quiet" small icon="changes" aria-expanded={open === "changes"} aria-label={`${strings.agent.changes}: ${strings.agent.files(changed)}`} onClick={toggle("changes")}><span className="only-wide">{strings.agent.changes}</span>{changed > 0 && <span className="button-count">{changed}</span>}</Button>}
+        <Button look="quiet" small icon="gauge" aria-expanded={open === "performance"} hint={words.detailsHint} aria-label={words.details} onClick={toggle("performance")}><span className="only-wide">{words.details}</span></Button>
+      </ScreenHead>
+      {job && <JobBar job={job} />}
+      {conversation.incognito && <div className="incognito-bar"><Icon name="incognito" />{words.incognitoOn}</div>}
+      <div className="transcript" ref={scroller} tabIndex={-1} id="conversation">
+        <div className="transcript-inner" ref={content}>
+          {history.map((item) => <ItemView key={item.key} id={id} item={item} busy={busy} live={busy && item === last} conversation={conversation} onRewind={isAgent ? setRewinding : null} />)}
+          {working && (partial !== null || pending.length === 0) && !(last?.type === "reply" && activity === "running" && partial === null && hasRunningTool(last)) && (
+            <LiveReply partial={partial} model={model} showHead={last?.type !== "reply"} waiting={activity === "queued" ? words.queued : context?.compacting ? strings.context.compactingNow : words.reading} />
+          )}
+          {!working && !busy && last?.type === "user" && (
+            <Notice tone="warn" action={<ActionButton small icon="retry" action={() => attempt(() => call("conversations.regenerate", { id, eventId: last.event.id }))}>{words.noReplyRetry}</ActionButton>}>{words.noReply}</Notice>
+          )}
+        </div>
+      </div>
+      <div className="dock">
+        {!following && <Button small icon="down" className="jump" onClick={jump}>{words.jump}</Button>}
+        <PendingCards pending={pending} />
+        {isAgent && conversation.mode === "plan" && !busy && last?.type === "reply" && last.last?.body.finish === "stop" && <PlanCard id={id} />}
+        <WorkStrip id={id} todo={opened.todo} background={opened.background} />
+        <ConversationProposals id={id} />
+        <SkillBar id={id} projectId={conversation.projectId} active={conversation.skills} suggested={opened.suggested} last={lastUser} busy={busy} />
+        <ModelTrouble />
+        {context && <ContextWarning id={id} context={context} busy={busy} />}
+        <Composer
+          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={busy ? words.busy : job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onCommand={(command) => runCommand(id, command)} onStop={busy ? stop : undefined}
+          controls={
+            <>
+              <span className="picker-fixed" title={words.modelFixed}>{modelLabel(model)}</span>
+              {isAgent && <ModePicker mode={conversation.mode} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
+              <EffortPicker model={model} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
+              {context && <ContextMeter id={id} context={context} busy={busy} />}
+            </>
+          }
+        />
+      </div>
+      {rewinding && <RewindDialog id={id} eventId={rewinding.id} text={rewinding.body.text} onClose={() => setRewinding(null)} />}
+    </DropArea>
+  );
+}
+
+const hasRunningTool = (item: Extract<Item, { type: "reply" }>): boolean => {
+  const step = item.steps.at(-1);
+  return step?.type === "assistant" && step.tools.some((use) => !use.result);
+};
+
+function ItemView({ id, item, busy, live, conversation, onRewind }: { id: string; item: Item; busy: boolean; live: boolean; conversation: Conversation; onRewind: ((event: EventOf<"user">) => void) | null }) {
+  if (item.type === "user") return <UserMessage id={id} item={item} busy={busy} onRewind={onRewind} />;
+  if (item.type === "marker") return <MarkerView event={item.event} />;
+  return <Reply id={id} item={item} busy={busy} live={live} waiting={conversation.activity === "waiting"} lastModel={conversation.model} />;
+}
+
+/** The main model was chosen but cannot answer now. */
+export function ModelTrouble() {
+  const info = useStore(serverInfo, (state) => state.info);
+  const { roles, connections } = useStore(models);
+  if (!info || info.modelReady || !roles?.main) return null;
+  const problem = connections?.find((connection) => connection.id === roles.main?.connectionId)?.problem;
+  return <Notice tone="warn">{words.notReady} {problem ?? ""} {info.user.role === "administrator" ? words.notReadyHelp : words.notReadyMember}</Notice>;
+}
+
+/** Files dropped anywhere on the conversation are attached. */
+export function DropArea({ draftId, children }: { draftId: string; children: ReactNode }) {
+  return <DropTarget className="conversation" blocked={useAttachBlock()} label={strings.attachments.drop} onFiles={(files) => addFiles(draftId, files)}>{children}</DropTarget>;
+}

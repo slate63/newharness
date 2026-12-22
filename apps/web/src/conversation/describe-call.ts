@@ -1,0 +1,67 @@
+import type { ToolCall } from "@newharness/protocol";
+
+const telling = ["command", "path", "query", "handle", "question", "pattern", "title", "name", "task", "text"];
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
+/** What a finished command left behind. The core sends these facts for the interface only, so nothing about them is certain. */
+export type RunFacts = { exitCode: number | null; handle: string; outputPath: string; notAllowed: boolean; timedOut: boolean };
+export function runFacts(detail: unknown): RunFacts {
+  const facts = isRecord(detail) ? detail : {};
+  const text = (name: string): string => (typeof facts[name] === "string" ? facts[name] : "");
+  return { exitCode: typeof facts["exitCode"] === "number" ? facts["exitCode"] : null, handle: text("handle"), outputPath: text("outputPath"), notAllowed: facts["notAllowed"] === true, timedOut: facts["timedOut"] === true };
+}
+
+/** Which side-panel item a call made or changed. */
+export function panelFacts(detail: unknown): { itemId: string; version: number | null } | null {
+  if (!isRecord(detail) || typeof detail["itemId"] !== "string" || detail["itemId"] === "") return null;
+  return { itemId: detail["itemId"], version: typeof detail["version"] === "number" ? detail["version"] : null };
+}
+
+/** What an edit or a new file did, for the interface to draw. */
+export function changeFacts(detail: unknown): { path: string; diff: string; created: boolean } | null {
+  if (!isRecord(detail) || typeof detail["diff"] !== "string" || typeof detail["path"] !== "string") return null;
+  return { path: detail["path"], diff: detail["diff"], created: detail["created"] === true };
+}
+
+/** What a subtask was asked, and how many steps it took. */
+export function delegateFacts(detail: unknown): { task: string; turns: number | null } | null {
+  if (!isRecord(detail) || typeof detail["task"] !== "string") return null;
+  return { task: detail["task"], turns: typeof detail["turns"] === "number" ? detail["turns"] : null };
+}
+
+/** Which connector and tool a `call_tool` went to. The core says so in the detail; the call itself names them together. */
+export function connectorCall(call: ToolCall, detail: unknown): { connector: string; tool: string } {
+  const facts = isRecord(detail) ? detail : {};
+  if (typeof facts["connector"] === "string" && typeof facts["tool"] === "string") return { connector: facts["connector"], tool: facts["tool"] };
+  const name = argument(call, "name");
+  const match = /^(.+?)(?:__|\/|:)(.+)$/.exec(name);
+  return { connector: match?.[1] ?? "", tool: match?.[2] ?? name };
+}
+
+/** One text argument of a call, or nothing when it is missing or the arguments cannot be read. */
+export function argument(call: ToolCall, name: string): string {
+  try {
+    const parsed: unknown = JSON.parse(call.arguments);
+    const value = isRecord(parsed) ? parsed[name] : "";
+    return typeof value === "string" ? value : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The one argument that says most about a call, and all of them written out for reading. */
+export function describeCall(call: ToolCall): { subject: string; pretty: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(call.arguments);
+  } catch {
+    return { subject: "", pretty: call.arguments };
+  }
+  if (typeof parsed !== "object" || parsed === null) return { subject: "", pretty: call.arguments };
+  const entries = Object.entries(parsed);
+  const found = telling.map((name) => entries.find(([key, value]) => key === name && typeof value === "string")?.[1] as string | undefined).find(Boolean) ?? "";
+  // A lone text argument reads better as itself than as JSON.
+  const only = entries.length === 1 && typeof entries[0]?.[1] === "string" ? entries[0][1] : null;
+  return { subject: found.split("\n")[0]?.slice(0, 200) ?? "", pretty: only ?? JSON.stringify(parsed, null, 2) };
+}

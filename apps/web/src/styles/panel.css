@@ -1,0 +1,29 @@
+.panel:focus-visible { outline: none; }
+.panel-head h2 { display: flex; align-items: center; }
+.panel-head h2:not(:has(button)) { display: block; }
+.item-menu { max-width: 100%; margin-inline-start: -0.55rem; color: var(--text); font-size: 0.9375rem; font-weight: 650; }
+.divider { position: absolute; inset: 0 auto 0 -4px; z-index: 3; width: 8px; cursor: col-resize; touch-action: none; }
+.divider::after { content: ""; position: absolute; inset: 0 3px; background: transparent; transition: background 0.12s; }
+.divider:hover::after, .divider:focus-visible::after, .divider-active::after { background: var(--accent); }
+.divider:focus-visible { outline-offset: -1px; }
+/* The frame would otherwise swallow the pointer half-way through a drag. */
+.divider-active ~ * iframe { pointer-events: none; }
+.item-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.75rem; min-height: 2.5rem; padding: 0.25rem 0.75rem 0.25rem 1.25rem; border-bottom: 1px solid var(--line); font-size: var(--small); }
+.item-type { color: var(--muted); }
+.item-actions { display: flex; align-items: center; margin-inline-start: auto; }
+.panel > .notice { border-radius: 0; }
+.item-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--page); }
+.item-view > .notice { border-radius: 0; }
+.item-view > .loading { position: absolute; inset: 0 auto auto 0.5rem; }
+.item-note { padding: 0.45rem 1.25rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--small); }
+.item-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--page); }
+.item-source { flex: 1; min-height: 0; overflow: auto; padding: 1rem 1.25rem; background: var(--page); font-size: 0.8125rem; line-height: 1.5; }
+.item-source:focus-visible { outline-offset: -2px; }
+.panel-card { display: flex; align-items: center; gap: 0.75rem; width: min(26rem, 100%); padding: 0.6rem 0.9rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--raised); text-align: start; cursor: pointer; }
+.panel-card:hover { background: var(--hover); }
+.panel-card-open { border-color: var(--accent); }
+.panel-card > .icon { color: var(--accent); }
+.panel-card > span:nth-child(2) { flex: 1; min-width: 0; }
+.panel-card strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.panel-card small { color: var(--muted); }
+.panel-card-open-word { color: var(--accent); font-size: var(--small); font-weight: 600; }

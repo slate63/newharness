@@ -60,10 +60,24 @@ export async function answerOf<Shape extends z.ZodType>(service: string, respons
   return read.data;
 }
 
+/** A text without its tags, also without those that only come together when another is taken out of them. */
+function withoutTags(text: string): string {
+  let kept = "";
+  let signs: number[] = [];
+  for (const part of text.split(/(?=<)|(?<=>)|(?=>)/)) {
+    if (part.startsWith("<")) signs.push(kept.length);
+    if (part !== ">") { kept += part; continue; }
+    const start = signs.pop();
+    if (start !== undefined && /^<[!/]?[a-z-]/i.test(kept.slice(start, start + 3))) kept = kept.slice(0, start);
+    else { kept += part; signs = []; }
+  }
+  return kept;
+}
+
 const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 /** Words of a service on one line, without tags and without what nobody can see. That goes first too, because it can hide a tag. */
 function plain(text: string, most: number): string {
-  const words = readable(firstOf(text, 20 * most)).replace(/<[!/]?[a-z-][^<>]*>/gi, "").replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi, (whole, decimal?: string, hex?: string, name?: string) => {
+  const words = withoutTags(readable(firstOf(text, 20 * most))).replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi, (whole, decimal?: string, hex?: string, name?: string) => {
     if (name) return named[name.toLowerCase()] ?? whole;
     const code = decimal ? Number(decimal) : Number.parseInt(hex ?? "", 16);
     return code <= 0x10ffff ? String.fromCodePoint(code) : "";

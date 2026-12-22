@@ -145,6 +145,15 @@ describe("a result", () => {
     expect(long).toMatchObject({ title: "t".repeat(200), snippet: "s".repeat(499) });
   });
 
+  it("leaves no tag that comes together when another is taken out of it", async () => {
+    const said = async (snippet: string) => (await search("brave", cases.brave.answer([{ title: "Ferry", address: "https://a.example/", snippet }]))).found[0]?.snippet;
+    expect(await said("a <scr<script>ipt>b</scr</script>ipt> c")).toBe("a b c");
+    expect(await said("<<b>b>x 1 < 2 > 1 <b y")).toBe("x 1 < 2 > 1 <b y");
+    const start = performance.now();
+    await said("<b".repeat(100_000) + ">".repeat(100_000));
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("has no tag either when its signs were kept apart, and no half characters", async () => {
     const { found: [page] } = await search("brave", cases.brave.answer([{ title: "<\u200bb>Ferry<\u2060/b> \ud800times", address: "https://a.example/", snippet: "from &#xd800;6" }]));
     expect(page).toMatchObject({ title: "Ferry \ufffdtimes", snippet: "from \ufffd6" });

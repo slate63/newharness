@@ -1,7 +1,7 @@
-import type { UserSettings } from "@newharness/protocol";
+import { PROTOCOL_VERSION, type UserSettings } from "@newharness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { updatePreferences } from "./preferences.ts";
-import { client } from "./session.ts";
+import { chooseTheme, chooseThemeOnDevice, chosenTheme, loadPreferences, updatePreferences } from "./preferences.ts";
+import { client, submitSignIn } from "./session.ts";
 
 const settings: UserSettings = {
   instructions: "private words", theme: "system", memory: { enabled: true, approval: true }, notifications: false, compaction: { automatic: true, at: 0.8 },
@@ -28,5 +28,68 @@ describe("the theme remembered on this device", () => {
     vi.spyOn(client, "request").mockResolvedValue({ ...settings, theme: "a secret" as UserSettings["theme"] });
     await updatePreferences({});
     expect([...stored]).toEqual([["newharness.theme", "system"]]);
+  });
+});
+
+describe("choosing a theme", () => {
+  let saved: UserSettings["theme"];
+  const asked: unknown[] = [];
+  beforeEach(() => {
+    saved = "system";
+    asked.length = 0;
+    const dataset: Record<string, string> = {};
+    vi.stubGlobal("localStorage", { setItem: () => undefined });
+    vi.stubGlobal("document", { documentElement: { dataset, removeAttribute: () => delete dataset["theme"] } });
+    vi.spyOn(client, "connect").mockImplementation(() => undefined);
+    vi.spyOn(client, "request").mockImplementation((async (method: string, params: { theme?: UserSettings["theme"] }) => {
+      asked.push(method);
+      if (method === "settings.update" && params.theme) saved = params.theme;
+      return { ...settings, theme: saved };
+    }) as never);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const enter = async (kind: "setup" | "signin"): Promise<void> => {
+    vi.stubGlobal("fetch", async () => Response.json({ state: "signed-in", protocolVersion: PROTOCOL_VERSION }));
+    await submitSignIn(kind, {});
+    await loadPreferences();
+  };
+
+  it("gives way to the saved setting after signing in", async () => {
+    saved = "light";
+    chooseThemeOnDevice("dark");
+    expect(chosenTheme()).toBe("dark");
+    await enter("signin");
+    expect(chosenTheme()).toBe("light");
+    expect(asked).toEqual(["settings.get"]);
+  });
+  it("becomes the setting of an account made on this page, once", async () => {
+    chooseThemeOnDevice("dark");
+    await enter("setup");
+    expect([saved, chosenTheme()]).toEqual(["dark", "dark"]);
+    saved = "light";
+    await loadPreferences();
+    expect([saved, chosenTheme()]).toEqual(["light", "light"]);
+  });
+  it("shows at once, and goes back when it cannot be saved", async () => {
+    await updatePreferences({ theme: "light" });
+    vi.spyOn(client, "request").mockRejectedValue(new Error("away"));
+    const saving = chooseTheme("dark");
+    expect(chosenTheme()).toBe("dark");
+    await expect(saving).rejects.toThrow("away");
+    expect(chosenTheme()).toBe("light");
+  });
+  it("keeps the last of several quick choices", async () => {
+    const answers: (() => void)[] = [];
+    vi.spyOn(client, "request").mockImplementation(((_method: string, params: { theme: UserSettings["theme"] }) => new Promise((resolve) => answers.push(() => resolve({ ...settings, ...params })))) as never);
+    const both = [chooseTheme("light"), chooseTheme("dark")];
+    answers[0]?.();
+    await both[0];
+    expect(chosenTheme()).toBe("dark");
+    answers[1]?.();
+    await both[1];
+    expect(chosenTheme()).toBe("dark");
   });
 });

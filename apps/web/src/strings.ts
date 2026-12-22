@@ -280,7 +280,8 @@ export const strings = {
   },
   general: {
     instructions: "Instructions for every conversation", instructionsHelp: "Given to the model at the start of each new conversation. Changing them makes open conversations read everything again once.",
-    theme: "Theme", themes: { system: "Same as the device", light: "Light", dark: "Dark" }, notifications: "Notifications", notificationsHelp: "Tells you when a reply is ready or something needs your decision while you are looking elsewhere.",
+    theme: "Appearance", themeHelp: "Applies as soon as you choose, and follows you to every device you sign in on.",
+    themes: { system: "Same as this device", light: "White", dark: "Dark" }, deviceNow: (dark: boolean) => `${dark ? "Dark" : "White"} at the moment`, notifications: "Notifications", notificationsHelp: "Tells you when a reply is ready or something needs your decision while you are looking elsewhere.",
     limit: (used: number) => `${used} of 20,000 characters`,
     compaction: "Long conversations", automatic: "Summarise earlier messages by itself", automaticHelp: "A model can only take so much text at once. When a conversation nears that limit, its earlier messages are replaced by a summary for the model. You still see all of them. Jobs always do this.",
     at: "Summarise when the window is this full", atHelp: "Earlier leaves more room for long replies. Later keeps the exact words longer.", percent: (value: number) => `${value}%`,

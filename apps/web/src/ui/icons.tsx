@@ -52,8 +52,8 @@ export function Mark({ size = 24 }: { size?: number }) {
   return (
     <svg className="mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
       <rect width="32" height="32" rx="7" fill="var(--accent-strong)" />
-      <path d="M9 7v18M23 7v18M9 16h14" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" />
-      <circle cx="16" cy="16" r="3.6" fill="var(--accent-strong)" stroke="#fff" strokeWidth="2.4" />
+      <path d="M9 7v18M23 7v18M9 16h14" stroke="var(--accent-text)" strokeWidth="3" fill="none" strokeLinecap="round" />
+      <circle cx="16" cy="16" r="3.6" fill="var(--accent-strong)" stroke="var(--accent-text)" strokeWidth="2.4" />
     </svg>
   );
 }

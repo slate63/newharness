@@ -1,27 +1,27 @@
-/* Colours come in pairs, light then dark. Text pairs meet 4.5 to 1 on every surface they are used on; control edges meet 3 to 1. */
+/* Colours come in pairs, light then dark: neutral greys, with red, amber and green only for danger, warnings and success. Text pairs meet 4.5 to 1 on every surface they are used on; control edges meet 3 to 1. */
 :root {
   color-scheme: light dark;
-  --page: light-dark(#ffffff, #141a19);
-  --side: light-dark(#edf1ef, #0e1312);
-  --raised: light-dark(#f5f8f7, #1c2423);
-  --sunken: light-dark(#eaefed, #0f1514);
-  --hover: light-dark(#dfe6e3, #26302e);
-  --text: light-dark(#16201e, #e3eae8);
-  --muted: light-dark(#4d5e59, #a0b0ab);
-  --line: light-dark(#d5ddda, #2a3533);
-  --edge: light-dark(#768782, #6d7e79);
-  --accent: light-dark(#0b625e, #63c9c0);
-  --accent-strong: light-dark(#0b625e, #0f716c);
-  --accent-text: light-dark(#ffffff, #ffffff);
-  --accent-soft: light-dark(#d8eae7, #17383a);
+  --page: light-dark(#ffffff, #161616);
+  --side: light-dark(#f7f7f7, #101010);
+  --raised: light-dark(#fafafa, #1e1e1e);
+  --sunken: light-dark(#f2f2f2, #262626);
+  --hover: light-dark(#ededed, #2a2a2a);
+  --text: light-dark(#171717, #ededed);
+  --muted: light-dark(#5c5c5c, #a8a8a8);
+  --line: light-dark(#e0e0e0, #323232);
+  --edge: light-dark(#7e7e7e, #828282);
+  --accent: light-dark(#171717, #ededed);
+  --accent-strong: light-dark(#171717, #ededed);
+  --accent-text: light-dark(#ffffff, #171717);
+  --accent-soft: light-dark(#e6e6e6, #333333);
   --danger: light-dark(#a3231b, #ff9f95);
   --danger-soft: light-dark(#fbe9e7, #3a1d1b);
-  --danger-strong: light-dark(#a3231b, #b0362d);
+  --danger-strong: light-dark(#a3231b, #c43d33);
   --warn: light-dark(#6f4b00, #e9c274);
   --warn-soft: light-dark(#fbf0d6, #362b14);
   --ok: light-dark(#1c6436, #86d3a0);
   --ok-soft: light-dark(#dff1e4, #18321f);
-  --shadow: 0 8px 28px light-dark(rgb(18 38 34 / 16%), rgb(0 0 0 / 55%));
+  --shadow: 0 8px 28px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 55%));
 
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
@@ -33,7 +33,7 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 @media (prefers-contrast: more) {
-  :root { --muted: light-dark(#2f3d39, #cbd6d3); --line: var(--edge); --edge: light-dark(#3f4f4a, #b4c3bf); --accent: light-dark(#064a46, #8fe3db); }
+  :root { --muted: light-dark(#333333, #d6d6d6); --line: var(--edge); --edge: light-dark(#4a4a4a, #bdbdbd); --accent: light-dark(#000000, #ffffff); --accent-strong: var(--accent); }
 }
 
 *, *::before, *::after { box-sizing: border-box; }

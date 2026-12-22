@@ -5,7 +5,7 @@
 .button:hover { background: var(--hover); }
 .button[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .button-primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--accent-text); }
-.button-primary:hover { background: color-mix(in srgb, var(--accent-strong), black 14%); }
+.button-primary:hover { background: color-mix(in srgb, var(--accent-strong), var(--page) 18%); }
 .button-danger { background: var(--danger-strong); border-color: var(--danger-strong); color: #fff; }
 .button-danger:hover { background: color-mix(in srgb, var(--danger-strong), black 14%); }
 .button-quiet { background: transparent; border-color: transparent; color: var(--muted); }
@@ -33,13 +33,13 @@
 .switch { flex: none; width: 2.5rem; height: 1.5rem; margin-top: 0.05rem; padding: 0.15rem; border: 1px solid var(--edge); border-radius: 1rem; background: var(--sunken); cursor: pointer; }
 .switch span { display: block; width: 1.08rem; height: 1.08rem; border-radius: 50%; background: var(--edge); transition: transform 0.12s; }
 .switch[aria-checked="true"] { background: var(--accent-strong); border-color: var(--accent-strong); }
-.switch[aria-checked="true"] span { transform: translateX(1rem); background: #fff; }
+.switch[aria-checked="true"] span { transform: translateX(1rem); background: var(--accent-text); }
 .switch[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 
 .dialog { width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: var(--text); box-shadow: var(--shadow); overflow: auto; }
 /* Controls that get the focus must not end up behind the buttons that stay at the bottom. */
 .dialog { scroll-padding-block: 1rem 5rem; }
-.dialog::backdrop { background: rgb(8 16 14 / 50%); }
+.dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .dialog-wide { width: min(46rem, calc(100vw - 2rem)); }
 .dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin: -0.25rem -0.25rem 0.75rem 0; }
 .dialog-head h2 { font-size: 1.125rem; padding-top: 0.35rem; }

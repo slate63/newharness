@@ -1,6 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { TestClient } from "../fixtures/client.ts";
 import { startTestServer } from "../fixtures/server.ts";
+import type { Workspace } from "../../packages/core/src/workspace/workspace.ts";
+
+/** Both tests are about a server without the command sandbox. A Linux machine may have one, and then lacks the program that searches in it. */
+const withoutSandbox = <T extends Workspace>(workspace: T): T => Object.assign(workspace, { sandbox: { available: false, reason: "test" } });
 
 it("answers everyone else while a search with a pattern that never ends runs", async () => {
   const server = await startTestServer({
@@ -21,7 +25,7 @@ it("answers everyone else while a search with a pattern that never ends runs", a
     const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId });
     const { spaces, workspaces } = server.core.services;
     const space = spaces.get(user.id);
-    await workspaces.for(space, space.conversation(id)).writeText("a".repeat(80), "");
+    await withoutSandbox(workspaces.for(space, space.conversation(id))).writeText("a".repeat(80), "");
     await ada.call("conversations.send", { id, text: "look for it" });
     await expect.poll(async () => JSON.stringify(await ada.call("conversations.open", { id })).includes('"search"'), { timeout: 5000 }).toBe(true);
     // Long enough for the search to have reached the name.
@@ -58,7 +62,7 @@ it("does not take part of a folder for a whole skill when its files could not al
     const { id } = await ada.call("conversations.create", { kind: "chat" });
     const { spaces, workspaces } = server.core.services;
     const space = spaces.get((await ada.call("server.info", {})).user.id);
-    const workspace = workspaces.for(space, space.conversation(id));
+    const workspace = withoutSandbox(workspaces.for(space, space.conversation(id)));
     await workspace.writeText("draft/SKILL.md", "---\nname: draft\ndescription: A draft.\n---\nText");
     const listed = vi.spyOn(workspace, "search").mockResolvedValueOnce({ hits: ["SKILL.md"], more: false, note: "[Stopped after 10 seconds. Give a path or a simpler pattern.]" });
     await expect(ada.call("skills.stageDraft", { conversationId: id, path: "/workspace/draft" })).rejects.toThrow("could not all be listed");

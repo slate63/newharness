@@ -67,6 +67,11 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | @opentelemetry/api (an interface the MCP client and server depend on; NewHarness sends no telemetry) | Apache-2.0 |
 | cross-spawn, eventsource, eventsource-parser, jose, path-key, pkce-challenge, shebang-command, shebang-regex | MIT |
 | isexe, which | ISC |
+| @mozilla/readability, cssomnom (used by linkedom) | Apache-2.0 |
+| linkedom, boolbase, uhyphen | ISC |
+| turndown, @joplin/turndown-plugin-gfm, dom-serializer, html-escaper, htmlparser2 | MIT |
+| @mixmark-io/domino (used by turndown) | BSD-2-Clause and MIT |
+| css-select, css-what, domelementtype, domhandler, domutils, entities, nth-check | BSD-2-Clause |
 
 Parts inside pdfjs-dist:
 

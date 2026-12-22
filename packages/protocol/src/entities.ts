@@ -199,6 +199,8 @@ export const ContextUse = z.object({
   due: z.boolean(),
   /** The model program did not say how much the model takes, so the window is this app's own assumption. */
   assumed: z.boolean(),
+  /** The model all this is about. It differs from the conversation's own after an answer from another model. */
+  model: ModelRef.optional(),
   /** Estimated room of each skill's instructions in the window, those of closed skills included until the next compaction. */
   skills: z.array(z.object({ name: z.string(), tokens: z.number() })).optional(),
 });

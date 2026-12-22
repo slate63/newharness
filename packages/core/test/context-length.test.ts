@@ -188,6 +188,51 @@ describe("a model that is not loaded", () => {
     await h.connections.checkLengths("ada", h.connection.id, "fake-model");
     expect(listed(h)).toMatchObject({ contextSize: 65_536, contextMaximum: 262_144 });
   });
+  it("is noticed for each connection, also when two lead to the same program", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    const own = h.connections.save("ada", "personal", { name: "Mine", kind: "llamacpp", address: "http://fake:1", enabled: true });
+    await h.connections.refresh("ada", own.id);
+    h.model.contextSize = 8192;
+    minutes(1);
+    for (const id of [h.connection.id, own.id]) await h.connections.checkLengths("ada", id);
+    for (const id of [h.connection.id, own.id]) expect(h.connections.lengthOf("ada", { connectionId: id, model: "fake-model" })?.size).toBe(8192);
+    // Nor does what the first was told keep a turn on the second from asking.
+    h.model.contextSize = 16_384;
+    minutes(4);
+    await h.connections.checkLengths("ada", h.connection.id);
+    expect(await h.connections.learnContextSize("ada", await h.connections.resolve("ada", { connectionId: own.id, model: "fake-model" }))).toBe(16_384);
+  });
+  it("is known to be the wrong one to ask about once another model answers", async () => {
+    const h = await createHarness();
+    const { id } = h.create();
+    expect(h.engine.contextUse(h.ada, id).model).toEqual(h.ref);
+    await h.say(id, "one");
+    const other = { ...h.ref, model: "other" };
+    await h.engine.regenerate(h.ada, id, h.ada.conversations.path(id).findLast((event) => event.kind === "user")?.id as string, other);
+    expect(h.engine.contextUse(h.ada, id).model).toEqual(other);
+    expect(h.ada.conversation(id).model).toEqual(h.ref);
+    await expect.poll(() => h.reply(id)?.body.model).toBe("other");
+  });
+  it.each(["fake-model", undefined])("is not worth asking about again when its program answers without any length (%s)", async (only) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    let answer: () => unknown = () => ({ data: [{ id: "fake-model" }] });
+    answers(h, (path) => (path === "/v1/models" ? answer() : new Response("", { status: 404 })));
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "openai", address: "http://fake:5", enabled: true });
+    await h.connections.refresh("ada", h.connection.id);
+    const check = () => { minutes(1); return h.connections.checkLengths("ada", h.connection.id, only); };
+    expect(await check()).toBe(true);
+    // Asked too soon, it goes by the last answer.
+    expect(await h.connections.checkLengths("ada", h.connection.id, only)).toBe(true);
+    // One that is busy or gone may still say, and so may one that gives a maximum.
+    answer = () => new Response("", { status: 503 });
+    expect(await check()).toBe(false);
+    answer = () => { throw new Error("nobody there"); };
+    expect(await check()).toBe(false);
+    answer = () => ({ data: [{ id: "fake-model", max_context_length: 8192 }] });
+    expect(await check()).toBe(false);
+  });
   it("counts for a message sent soon after it was loaded", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const h = await createHarness();

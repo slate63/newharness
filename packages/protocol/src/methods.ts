@@ -72,9 +72,10 @@ export const methods = {
   "models.refresh": method(z.object({ id }), e.Connection),
   /**
    * Asks the program again how much its models take, or one of them, because a model can be loaded at any time. Often asked in a row, it asks
-   * the program only now and then. What it learns arrives as `models.changed` and `conversation.context`.
+   * the program only now and then. What it learns arrives as `models.changed` and `conversation.context`. With `statesNothing` the program
+   * answers but gives neither a length nor a maximum, so there is no use in asking again.
    */
-  "models.checkLengths": method(z.object({ id, model: z.string().max(300).optional() }), done),
+  "models.checkLengths": method(z.object({ id, model: z.string().max(300).optional() }), z.object({ statesNothing: z.boolean().optional() })),
   "models.probe": method(e.ModelRef, e.ConnectionModel),
   "models.updateModel": method(z.object({ ref: e.ModelRef, hidden: z.boolean().optional(), vision: z.boolean().optional(), sampling: e.Sampling.optional() }), e.ConnectionModel),
   "models.roles": method(none, e.ModelRoles),

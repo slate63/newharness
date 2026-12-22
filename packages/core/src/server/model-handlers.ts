@@ -83,9 +83,9 @@ export const modelHandlers: Handlers = {
   "models.refresh": { run: async ({ id }, caller, s) => { const result = await s.connections.refresh(caller.user.id, id); changed(s, caller, false); return result; } },
   "models.checkLengths": {
     run: async ({ id, model }, { user, space, open }, s) => {
-      await s.connections.checkLengths(user.id, id, model);
+      const statesNothing = await s.connections.checkLengths(user.id, id, model);
       for (const conversationId of open) if (space.has(conversationId)) s.engine.sendContext(space, conversationId);
-      return {};
+      return { statesNothing };
     },
   },
   "models.probe": {

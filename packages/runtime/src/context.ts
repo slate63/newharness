@@ -44,14 +44,15 @@ export function listedLength(entry: unknown, list: unknown[] = []): ContextLengt
 }
 
 /** Addresses that were not there or did not answer, and until when not to ask them again. */
-const missing = new Map<string, number>();
+const missing = new Map<string, { until: number; unsure: boolean }>();
 type Question = { body?: unknown; /** Only a guess that this program has such an address. */ guess?: boolean; again?: boolean };
 type Reply = { value?: Record<string, unknown>; silent?: boolean; /** It may well be there, but gave no answer this time. */ unsure?: boolean };
 
 async function ask(endpoint: ModelEndpoint, url: string, understood: (value: Record<string, unknown>) => boolean, { body, guess = false, again = false }: Question = {}): Promise<Reply> {
   const key = `${endpoint.connection ?? ""} ${url}`;
-  if (guess && !again && (missing.get(key) ?? 0) > Date.now()) return {};
-  const forget = (time: number) => { if (guess) missing.set(key, Date.now() + time); };
+  const before = missing.get(key);
+  if (guess && !again && before && before.until > Date.now()) return { unsure: before.unsure };
+  const forget = (time: number) => { if (guess) missing.set(key, { until: Date.now() + time, unsure: time === silentFor }); };
   try {
     const response = await endpoint.fetch(url, { headers: headersFor(endpoint), signal: AbortSignal.timeout(patience), ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }) });
     const text = await response.text();
@@ -179,11 +180,11 @@ export async function contextLength(endpoint: ModelEndpoint): Promise<ContextLen
   const listed = new Map<string, ContextLength>();
   // These two say nothing about it in their list.
   if (endpoint.kind !== "ollama" && endpoint.kind !== "lmstudio") {
-    const { value, silent } = await ask(endpoint, apiUrl(endpoint, endpoint.kind === "anthropic" ? "/models?limit=1000" : "/models"), (answer) => Array.isArray(answer.data));
+    const { value, silent, unsure } = await ask(endpoint, apiUrl(endpoint, endpoint.kind === "anthropic" ? "/models?limit=1000" : "/models"), (answer) => Array.isArray(answer.data));
     // Nobody is there, so there is no point in asking for more, nor in remembering that it was missing.
-    if (silent) return {};
+    if (silent) return { unsure: true };
     const list = records(value?.data);
-    listed.set(model, listedLength(list.find((entry) => entry.id === model), list));
+    listed.set(model, unsure ? { unsure } : listedLength(list.find((entry) => entry.id === model), list));
   }
   return (await contextLengths(endpoint, [model], listed)).get(model) ?? {};
 }

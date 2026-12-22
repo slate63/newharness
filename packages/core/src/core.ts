@@ -208,7 +208,8 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
         ...projects.prefixParts(space, conversation.projectId),
         ...(conversation.kind === "agent" && conversation.workspaceId && workspaceManager.trusted(space, conversation.workspaceId)
           ? [{ name: "Instruction files", text: await readInstructionFiles(workspaces.for(space, conversation), 2500) }].filter((part) => part.text) : []),
-        ...(await connectedServices(connectors, space.id)), ...(await alwaysLoaded(connectors, space.id, conversation.kind === "agent" ? 1000 : 500)), ...(await skills.catalogue(space, conversation, first)),
+        ...(mayUse(conversation, "call_tool") ? [...(await connectedServices(connectors, space.id)), ...(await alwaysLoaded(connectors, space.id, conversation.kind === "agent" ? 1000 : 500))] : []),
+        ...(mayUse(conversation, "activate_skill") ? await skills.catalogue(space, conversation, first) : []),
       ],
       background: async (space, conversation, first, compacting) => [
         ...(conversation.seed && !compacting ? [{ name: "Earlier chat", text: `<notice>This work continues a chat. Its summary:\n\n${conversation.seed}</notice>` }] : []),
@@ -227,7 +228,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
             bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
           }
         }
-        return skills.offerByPath(space, conversation, calls);
+        return mayUse(conversation, "activate_skill") ? skills.offerByPath(space, conversation, calls) : [];
       },
       suggestedSkills: (_space, conversation) => skills.suggestions(conversation.id),
       spill: (space, conversation, name, text) => workspaces.for(space, conversation).spill(name, text),

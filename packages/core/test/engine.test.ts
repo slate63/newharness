@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { expect, describe, it } from "vitest";
 import { z } from "zod";
+import { blockCall } from "../src/conversation/render.ts";
+import { helperBrief, type Helper } from "../src/helpers/kinds.ts";
 import { UserSpaces } from "../src/users/space.ts";
 import { defineTool } from "../src/tools/tool.ts";
 import { createHarness } from "./harness.ts";
@@ -72,6 +74,40 @@ describe("the turn loop", () => {
     expect(String(last?.messages[0]?.content)).toContain("fenced block marked sh");
     expect(JSON.stringify(last?.messages)).toContain("What files are here?");
     expect(h.ada.conversations.path(id).findLast((e) => e.kind === "prefix")?.body).toMatchObject({ reason: "fallback", protocol: "shell" });
+  });
+
+  it("lets a helper with files of its own write them as a block, because its commands cannot make them", async () => {
+    const calls: string[] = [];
+    const run = defineTool({ name: "run", description: "", kinds: ["agent"], parameters: z.object({ command: z.string() }), run: async ({ command }) => { calls.push(command); return { text: "ran", summary: "ran" }; } });
+    const write = defineTool({ name: "write", description: "", kinds: ["agent"], parameters: z.object({ path: z.string(), content: z.string() }), run: async ({ path, content }) => { calls.push(`${path}: ${content}`); return { text: "written", summary: "written" }; } });
+    const system = async (helper: Helper | null) => {
+      calls.length = 0;
+      const h = await createHarness((_r, i) => (i < 3 ? { calls: [{ name: "rnu_it", args: "{{" }] } : [{ text: "Making it.\n\n```write src/new.ts\nexport const a = 1;\n```" }, { text: "```sh\ncat src/new.ts\n```" }][i - 3] ?? { text: "Made." }), {
+        tools: () => [run, write], prefixParts: async () => (helper ? [{ name: "Helper", text: helperBrief(helper, true) }] : []),
+      });
+      const { id } = h.create({ kind: "agent", helper });
+      await h.say(id, "Make it");
+      return String(h.model.requests.at(-1)?.messages[0]?.content);
+    };
+    const limited = await system({ kind: "builder", files: ["src/new.ts"], taskId: "t" });
+    expect(calls).toEqual(["src/new.ts: export const a = 1;\n", "cat src/new.ts"]);
+    expect(limited).toContain("block marked write");
+    expect(limited).not.toMatch(/heredoc|use edit/);
+    // Everyone else keeps to commands: such a block is only text there.
+    expect(await system(null)).toContain("heredoc");
+    expect(calls).toEqual([]);
+    expect(await system({ kind: "builder", files: null, taskId: "t" })).toContain("heredoc");
+    expect(await system({ kind: "checker", files: null, taskId: "t" })).not.toMatch(/heredoc|marked write/);
+    expect(calls).toEqual([]);
+  });
+  it("reads one block from a plain-text reply, and never a command from inside a file", () => {
+    const write = (path: string, content: string) => ({ name: "write", args: { path, content } });
+    expect(blockCall("````write a b.md\r\n```sh\nrm -rf x\n```\n````\nDone.", true)).toEqual(write("a b.md", "```sh\nrm -rf x\n```\n"));
+    expect(blockCall("```write empty\n```", true)).toEqual(write("empty", ""));
+    expect(blockCall("```sh\nls\n```\n```write a\nx\n```", true)).toEqual({ name: "run", args: { command: "ls" } });
+    expect(blockCall("````write a.md\n```sh\nrm -rf x\n```\ncut off", true)).toBeUndefined();
+    expect(blockCall("```write a\nx\n```", false)).toBeUndefined();
+    expect(blockCall("Nothing to run.", true)).toBeUndefined();
   });
 
   it("gives up after three bad calls, after calls written as text, and refuses a repeated call", async () => {

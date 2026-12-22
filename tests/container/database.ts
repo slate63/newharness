@@ -56,11 +56,14 @@ check("and the first one goes on", inside.exec("server", psql("SELECT 1")).outpu
 inside.compose("stop");
 starts("another user on that folder is told whose it is", ["-v", "nhdbin_database:/database", "--user", "1234:1234"], /belongs to user 10001.*NH_USER/s);
 const mode = (value: string) => run("run", "--rm", "--entrypoint", "chmod", "-v", "nhdbin_database:/database", "newharness-server", value, "/database/postgres");
-mode("755");
+const settings = (script: string) => run("run", "--rm", "--entrypoint", "sh", "-v", "nhdbin_database:/database", "newharness-server", "-c", `cd /database/postgres && ${script}`);
+settings("cp postgresql.conf kept && echo nonsense >> postgresql.conf");
 starts("a database that cannot start ends the container at once", ["-v", "nhdbin_database:/database"], /database inside the container ended/);
-mode("700");
+settings("mv kept postgresql.conf");
+mode("777");
 inside.up();
 await inside.ready();
+check("a database folder that was opened to everyone is made private again", inside.exec("server", "stat -c %a /database/postgres").output.trim() === "700" && !/decides itself/.test(inside.compose("logs", "server")));
 
 // On a server of the administrator's, with a certificate of its own
 run("rm", "-f", "-v", "nh-postgres");

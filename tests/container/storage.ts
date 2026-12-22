@@ -1,6 +1,7 @@
 /**
- * Folders of the administrator's own, and folders on a NAS over NFS.
+ * Folders of the administrator's own, folders on a NAS over NFS, and folders on a NAS that keeps access lists of its own.
  * Usage: node tests/container/storage.ts <NFS server as the Docker host sees it> <exported path> <uid:gid that owns the files there>
+ * With "lists" in place of the NFS server only the last is tested. It needs bindfs on the Docker host.
  * The exported path must be on the Docker host itself, so that the test can look at it and clear it.
  */
 import { spawnSync } from "node:child_process";
@@ -46,6 +47,24 @@ async function tryOut(name: string, stack: Stack, where: string): Promise<void> 
   check(`${name}: everything is there after new containers`, state.state === "signed-in" && (await again.call("conversations.open", { id })).events.length > 3 && (await again.call("workspaces.file", { id: workspace.id, path: "made.txt" })).text === "hello\n");
   again.close();
 }
+
+// A folder that shows everyone may do everything, whatever is set, as NAS systems with access lists of their own do
+const lists = "/var/tmp/nh-lists-test";
+const listed = `umount ${lists}/shown 2>/dev/null; rm -rf ${lists}`;
+const [uid, gid] = owner.split(":");
+const mounted = host(`${listed}; mkdir -p ${lists}/kept ${lists}/shown && chown ${owner} ${lists}/kept && systemd-run -q --collect bindfs -f --chmod-ignore --chown-ignore -p a=rwX,ugo+x -u ${uid} -g ${gid} --create-for-user=${uid} --create-for-group=${gid} -o allow_other ${lists}/kept ${lists}/shown && sleep 1 && mountpoint -q ${lists}/shown && cd ${lists}/shown && mkdir data database models workspaces && chmod 700 database && stat -c %a database`);
+check("access lists: the folder ignores what is set, or this proves nothing", mounted.output === "777", mounted.output);
+const shown = new Stack("nhlists", 8118, { ...common, NH_DATA_FOLDER: `${lists}/shown/data`, NH_DATABASE_FOLDER: `${lists}/shown/database`, NH_MODELS_FOLDER: `${lists}/shown/models`, NH_WORKSPACES_FOLDER: `${lists}/shown/workspaces` });
+shown.remove();
+await tryOut("access lists", shown, `${lists}/shown`);
+check("access lists: the log says that the storage decides who can open the database", /decides itself who can open files/.test(shown.compose("logs", "server")));
+shown.compose("kill", "server");
+shown.up();
+await shown.ready();
+check("access lists: the database comes back after a sudden stop", /Database: ready/.test(shown.compose("logs", "server")));
+shown.remove();
+host(listed);
+if (server === "lists") { backend.closeAllConnections(); backend.close(); process.exit(failures ? 1 : 0); }
 
 // The ready-made file: files on the NAS, the database in a volume here
 host(`rm -rf ${path}/* && mkdir -p ${path}/data ${path}/workspaces ${path}/models && chown -R ${owner} ${path}`);

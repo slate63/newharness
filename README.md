@@ -117,7 +117,9 @@ docker run -d \
   ghcr.io/slate63/newharness-server:edge
 ```
 
-On a host with AppArmor, load the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`.
+The database can be in a folder of yours too: put `-v /mnt/nas/newharness/database:/database` in place of the volume. The server needs to be able to read and write these folders, and no more than that. NAS systems that show `rwxrwxrwx` for everything are fine.
+
+**On a host with AppArmor**, such as Ubuntu, Debian and some NAS systems, a single container does not start without the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others). Load it and add `--security-opt apparmor=newharness`. If you cannot load it, use Compose: there everything works without it except running commands.
 
 Then get the setup code, and go on as in the quickstart:
 

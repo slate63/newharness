@@ -176,7 +176,7 @@ docker run -d --name newharness -p 127.0.0.1:8080:8080 \
   ghcr.io/slate63/newharness-server:edge
 ```
 
-For the database inside the container, leave out the last three `-e` settings and add `-v newharness_database:/database`. Compose is still the better choice: there the part that holds your data is in a container without any network. On a host with AppArmor, add `--security-opt apparmor=newharness`.
+For the database inside the container, leave out the last three `-e` settings and add `-v newharness_database:/database`. Compose is still the better choice: there the part that holds your data is in a container without any network. On a host with AppArmor, load the [profile](#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`; without it a single container does not start, while Compose does.
 
 ### Moving from one to the other
 
@@ -204,7 +204,7 @@ Each kind of data has its own folder in the container, so each can be kept where
 | `/data` | `NH_DATA_FOLDER` | One folder for each person with attachments, side-panel items, skills, snapshots and saved prompt states; also the server's keys | NFS |
 | `/workspaces` | `NH_WORKSPACES_FOLDER` | One folder for each person with the workspaces agent work happens in | NFS |
 | `/models` | `NH_MODELS_FOLDER` | Model files | NFS or a Windows share (SMB) |
-| `/database` | `NH_DATABASE_FOLDER` | The database inside the container | Better on a local disk, or on [your own PostgreSQL server](#on-your-own-postgresql-server). NFS works if it is mounted with `hard` |
+| `/database` | `NH_DATABASE_FOLDER` | The database inside the container | Better on a local disk, or on [your own PostgreSQL server](#on-your-own-postgresql-server). A folder on the NAS itself works when Docker runs there, and NFS works if it is mounted with `hard` |
 
 ### Folders of your own
 
@@ -217,7 +217,7 @@ NH_MODELS_FOLDER=/mnt/nas/newharness/models
 NH_USER=1026:100
 ```
 
-Make the folders first. `NH_USER` is the user and group number that owns them; `ls -ln` shows it. Everything the server writes then belongs to that user, so you can open and back up the files from the NAS as usual. The server checks at the start that it can write to each folder, and says so in the log if it cannot.
+Make the folders first. `NH_USER` is the user and group number that owns them; `ls -ln` shows it. Everything the server writes then belongs to that user, so you can open and back up the files from the NAS as usual. The server checks at the start that it can write to each folder, and says so in the log if it cannot. Being able to read and write is all it needs: no particular permissions have to be set.
 
 If the share is not mounted when Docker starts, Docker uses an empty folder in its place and the server looks new. Make the mount a condition for Docker's start, or use the next way, where Docker does the mounting.
 
@@ -249,6 +249,7 @@ Leave out what is on a NAS that decides about owners itself.
 ### What to know about network storage
 
 - **Windows shares (SMB) are for model files only.** They have no real Unix owners, permissions or links, which PostgreSQL, git and many programs need.
+- **NAS systems with access lists of their own** show `rwxrwxrwx`, often with a `+`, whatever is set. The server works there, the database included, and says in the log that it cannot make the database private. Who can open the folders is then up to the NAS, so allow only the right accounts: `data` holds the server's keys and `database` everything people wrote.
 - **When the NAS goes away,** work waits for it and goes on when it is back.
 - **Agent work with very many small files,** such as installing packages, is slower than on a local disk. Then keep `workspaces` local.
 - **NFS does not encrypt.** Use it only on a network you trust.

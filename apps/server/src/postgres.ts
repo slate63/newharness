@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, type SpawnOptions, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { PostgresPlace } from "./config.ts";
@@ -42,6 +42,22 @@ function lock(folder: string): string | undefined {
     : `the database folder ${folder} cannot be locked (${taken.stderr?.trim() || taken.error?.message}). It must be on storage that supports locks, such as a local disk or NFS 4.`;
 }
 
+const isPrivate = (folder: string) => (statSync(folder).mode & 0o027) === 0;
+
+/**
+ * Whether PostgreSQL's demand for a private folder can be met here. A folder that was merely opened up is made private again. Storage with
+ * access lists of its own, as on many NAS systems, goes on showing what it likes; being able to read and write it is then enough.
+ */
+function canBePrivate(folder: string, data: string | undefined): boolean {
+  if (data) {
+    if (isPrivate(data)) return true;
+    try { chmodSync(data, 0o700); } catch { /* the storage does not allow it */ }
+    return isPrivate(data);
+  }
+  const probe = mkdtempSync(join(folder, ".newharness-"));
+  try { return isPrivate(probe); } finally { rmSync(probe, { recursive: true, force: true }); }
+}
+
 /** Makes the database's folder on the first start, and gives the command that runs it. It listens on a private socket only. */
 export async function preparePostgres(place: PostgresPlace): Promise<Prepared> {
   const { folder, programs, runDir } = place;
@@ -56,7 +72,14 @@ export async function preparePostgres(place: PostgresPlace): Promise<Prepared> {
   if (problem) return refuse(problem);
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   chmodSync(runDir, 0o700);
-  const env = { PATH: process.env.PATH ?? "", LC_ALL: "C.UTF-8", TZ: "UTC", ...nameFor(runDir) };
+  const env: Record<string, string> = { PATH: process.env.PATH ?? "", LC_ALL: "C.UTF-8", TZ: "UTC", ...nameFor(runDir) };
+  try {
+    if (!canBePrivate(folder, present ? data : undefined)) {
+      env.LD_PRELOAD = [env.LD_PRELOAD, "/usr/local/lib/newharness/open-folder.so"].filter(Boolean).join(":");
+      env.NH_OPEN_FOLDER = data;
+      console.warn(`The storage of ${folder} decides itself who can open files, so the server cannot make the database private. It works, but check on the storage that only the right people can open that folder.`);
+    }
+  } catch (error) { return refuse(`the database folder ${folder} cannot be used: ${(error as Error).message}`); }
   const version = /postgres \(PostgreSQL\) (\d+)/.exec((await finish(join(programs, "postgres"), ["--version"], { env })).output)?.[1];
   if (present) {
     let made: string;
@@ -68,7 +91,7 @@ export async function preparePostgres(place: PostgresPlace): Promise<Prepared> {
     try {
       rmSync(making, { recursive: true, force: true });
       const made = await finish(join(programs, "initdb"), ["--pgdata", making, "--username", "newharness", "--encoding", "UTF8", "--locale-provider", "builtin", "--builtin-locale", "C.UTF-8", "--locale", "C.UTF-8", "--auth", "trust", "--data-checksums", "--no-instructions"], { env });
-      if (made.status !== 0) return refuse(`the database could not be made in ${folder}. The folder must be on storage with Unix owners and permissions, such as a local disk or NFS; a Windows share (SMB) does not work. PostgreSQL said: ${made.errors.trim().split("\n").slice(-4).join(" ")}`);
+      if (made.status !== 0) return refuse(`the database could not be made in ${folder}. The folder must be on storage with Unix owners, such as a local disk or NFS; a Windows share (SMB) does not work. PostgreSQL said: ${made.errors.trim().split("\n").slice(-4).join(" ")}`);
       renameSync(making, data);
     } catch (error) { return refuse(`the database could not be made in ${folder}: ${(error as Error).message}`); }
   }

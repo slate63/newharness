@@ -20,6 +20,11 @@ COPY . .
 RUN pnpm build && rm -rf node_modules apps/*/node_modules packages/*/node_modules \
   && pnpm install --frozen-lockfile --prod >/dev/null
 
+FROM ubuntu:26.04 AS open-folder
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
+COPY apps/server/open-folder.c /
+RUN gcc -shared -fPIC -O2 -Wall -Werror -o /open-folder.so /open-folder.c
+
 FROM ubuntu:26.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bubblewrap ca-certificates curl fontconfig fonts-dejavu-core git libgomp1 libnss-wrapper libssl3t64 libstdc++6 \
@@ -33,6 +38,7 @@ COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
 COPY --from=llama /app /opt/llama
+COPY --from=open-folder /open-folder.so /usr/local/lib/newharness/open-folder.so
 COPY --from=build /app /app
 # The licences of the programs copied in above; those of the system packages are under /usr/share/doc.
 COPY --from=node /usr/local/LICENSE /usr/share/doc/node/LICENSE

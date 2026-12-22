@@ -13,9 +13,10 @@ const ownTools = ["ask_user", "note", "todo", "panel"];
  * - the summary of the chat that this conversation continues, and the project's reference files;
  * - a cloned or uploaded workspace the person trusts, and in any workspace the instruction files that were read into the prefix;
  * - tool descriptions of MCP servers that are always loaded;
- * - for a helper, reports of other helpers in its brief, and everything the conversation it works for holds;
+ * - for a helper, reports of other helpers in its brief or the instructions of a skill that did not come with the app, and everything the conversation it works for holds;
  * - attached files;
  * - skills that did not come with the app, whether the person or the assistant started them or the app offered them, and prompts from MCP servers;
+ * - the report of a helper that did a skill, whoever made the skill, because the helper read things of its own;
  * - results of every tool, except the four above, bundled skills, and what the built-in MCP server or a search in its tools says in its own words;
  * - what a feature says it brought in, by its `outsideText`.
  * What the conversation was given at any time counts, also when it has since left the project or the text was changed: it stays in the history.
@@ -41,8 +42,8 @@ export function holdsOutsideText(s: Services, space: UserSpace, conversationId: 
       return from === "prompt" || (from !== undefined && !bundled(name));
     }
     if (event.kind !== "tool") return false;
-    const detail = (event.body.detail ?? {}) as { builtIn?: boolean; foreign?: boolean; skill?: string };
-    if (event.body.name === "activate_skill") return detail.skill !== undefined && !bundled(detail.skill);
+    const detail = (event.body.detail ?? {}) as { builtIn?: boolean; foreign?: boolean; skill?: string; forked?: boolean };
+    if (event.body.name === "activate_skill") return detail.forked === true || (detail.skill !== undefined && !bundled(detail.skill));
     return !ownTools.includes(event.body.name) && (detail.builtIn !== true || detail.foreign === true);
   });
 }

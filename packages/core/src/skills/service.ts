@@ -1,13 +1,19 @@
+import type { ConversationEvent } from "@newharness/protocol";
 import { nearestNames } from "@newharness/runtime";
 import { z } from "zod";
 import type { SkillBefore } from "../conversation/engine.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
+import { plainName, quoteOutside, quoteTag } from "../conversation/source.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { skillPart } from "../conversation/skill-texts.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
+import { UserError } from "../errors.ts";
+import { chooseEffort, chooseKind, type ModelChoice } from "../helpers/choice.ts";
+import type { RunOne } from "../helpers/run-one.ts";
+import { decide } from "../permissions/permissions.ts";
 import { lexicalScores, lowestScore, mergeRankings, rankByScore } from "../search/rank.ts";
 import type { FindSource } from "../tools/find.ts";
-import { type Ask, type Answer, defineTool } from "../tools/tool.ts";
+import { type Ask, type Answer, defineTool, type ToolContext, type ToolOutput } from "../tools/tool.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { fitsPattern } from "./file-patterns.ts";
@@ -28,6 +34,21 @@ const short = (text: string) => { const line = text.replace(/\s+/g, " "); return
 /** The argument hint is shown because the model fills the arguments in. */
 export const catalogueLine = (skill: LoadedSkill) => `- ${skill.name}: ${short(skill.description)}${skill.argumentHint ? ` Arguments: ${skill.argumentHint.slice(0, 80)}` : ""}`;
 
+const cannotRunApart = "This skill asks to run apart, which only agent work can do. It runs here.";
+/** What the arguments of a call in a message may take, as they are written down. */
+const longestStart = 100_000;
+
+/** The message that a call was made for: the one that asked for it, or the last. */
+function messageFor(path: readonly ConversationEvent[], { callId, startedBy }: Pick<ToolContext, "callId" | "startedBy">): EventOf<"user"> | undefined {
+  const at = startedBy ? path.findLastIndex((event) => event.kind === "assistant" && event.body.toolCalls.some((call) => call.id === callId)) : path.length;
+  const users = path.slice(0, at).filter((event) => event.kind === "user");
+  const step = path[at];
+  if (step?.kind !== "assistant") return users.at(-1);
+  // Several messages can have waited, each with a call. The calls are in their order.
+  const calls = step.body.toolCalls;
+  return users.filter((event) => event.body.start).slice(-calls.length)[calls.findIndex((call) => call.id === callId)] ?? users.at(-1);
+}
+
 export class Skills {
   readonly #libraries = new Map<string, SkillLibrary>();
   readonly #bundled: string;
@@ -35,6 +56,10 @@ export class Skills {
   readonly #workspaces: Workspaces;
   readonly #suggested = new Map<string, string[]>();
   ranker: Ranker = lexicalRanker;
+  /** The way to have a helper do a skill. Without it every skill runs in the conversation. */
+  apart: RunOne | undefined;
+  /** Finds the model that a skill which runs apart names. */
+  chooseModel: (userId: string, named: string) => ModelChoice = () => ({});
 
   constructor(bundledFolder: string, spaces: UserSpaces, workspaces: Workspaces) { this.#bundled = bundledFolder; this.#spaces = spaces; this.#workspaces = workspaces; }
 
@@ -75,8 +100,8 @@ export class Skills {
     }];
   }
 
-  /** Loads a skill into a conversation: a snapshot of its files, and its instructions as text for the model. */
-  async activate(space: UserSpace, conversation: StoredConversation, skill: LoadedSkill, args: string, by: "model" | "user", ask?: (request: Ask) => Promise<Answer>, carried = false): Promise<string> {
+  /** Puts a skill where a conversation can use it: a snapshot of its files, and its instructions as text for the model. */
+  async #load(space: UserSpace, conversation: StoredConversation, skill: LoadedSkill, args: string, ask?: (request: Ask) => Promise<Answer>): Promise<string> {
     const library = this.library(space);
     library.copyTo(skill, this.#workspaces.skillFolder(space, conversation.id, skill.name));
     const folder = `/skills/${skill.name}`;
@@ -92,17 +117,47 @@ export class Skills {
       if (allowed) for (const command of skill.loadCommands) outputs.set(command, (await workspace.run(command, { timeoutMs: 20_000, signal: AbortSignal.timeout(25_000) })).output.trim().slice(0, 8000));
     }
     const files = library.contents(skill.id).map((file) => file.path).filter((path) => path !== "SKILL.md");
+    const notes = [
+      files.length ? `Files in ${folder}: ${files.slice(0, 40).join(", ")}${files.length > 40 ? `, and ${files.length - 40} more` : ""}. Read or run them when the instructions say so.` : "",
+      skill.missingTools.length ? `This app has no ${skill.missingTools.join(", ")}; work without ${skill.missingTools.length > 1 ? "them" : "it"}.` : "",
+    ].filter(Boolean).join("\n");
+    return `<skill name="${skill.name}" folder="${folder}">\n${fillInstructions(skill.parsed.instructions, { folder, args, outputs })}\n</skill>${notes ? `\n${notes}` : ""}`;
+  }
+  /** Loads a skill into a conversation, which follows it from then on. */
+  async activate(space: UserSpace, conversation: StoredConversation, skill: LoadedSkill, args: string, by: "model" | "user", ask?: (request: Ask) => Promise<Answer>, carried = false): Promise<string> {
+    const text = await this.#load(space, conversation, skill, args, ask);
     const store = space.storeFor(conversation.id);
     const current = store.get(conversation.id);
     // Closed while its commands ran: carrying it on would bring it back.
     if (carried && !current.skills.some((entry) => entry.name === skill.name)) return "";
     store.update(conversation.id, { skills: [...current.skills.filter((entry) => entry.name !== skill.name), { id: skill.id, name: skill.name, by }], retiredSkills: current.retiredSkills.filter((name) => name !== skill.name) });
     this.#suggested.delete(conversation.id);
-    const notes = [
-      files.length ? `Files in ${folder}: ${files.slice(0, 40).join(", ")}${files.length > 40 ? `, and ${files.length - 40} more` : ""}. Read or run them when the instructions say so.` : "",
-      skill.missingTools.length ? `This app has no ${skill.missingTools.join(", ")}; work without ${skill.missingTools.length > 1 ? "them" : "it"}.` : "",
-    ].filter(Boolean).join("\n");
-    return `<skill name="${skill.name}" folder="${folder}">\n${fillInstructions(skill.parsed.instructions, { folder, args, outputs })}\n</skill>${notes ? `\n${notes}` : ""}`;
+    return skill.separateContext ? `${cannotRunApart}\n${text}` : text;
+  }
+
+  /** Whether a helper does this skill. The conversation is read again, because its mode may have changed. */
+  #runsApart(space: UserSpace, conversationId: string, skill: LoadedSkill): boolean {
+    const { kind, parentId, mode } = space.conversation(conversationId);
+    return skill.separateContext && this.apart !== undefined && kind === "agent" && !parentId && decide({ kind: "delegate" }, mode) !== "block";
+  }
+  /** Has a helper do a skill. It sees the instructions and the person's message, and the conversation gets its report. */
+  async #runApart(runOne: RunOne, space: UserSpace, context: ToolContext, skill: LoadedSkill, args: string): Promise<ToolOutput> {
+    const { agent, model: named, effort: wanted } = skill.parsed.header;
+    const { model, problem } = this.chooseModel(space.id, named);
+    const effort = chooseEffort(wanted);
+    const { text = "", attachments = [] } = messageFor(space.storeFor(context.conversation.id).path(context.conversation.id), context)?.body ?? {};
+    const outcome = await runOne(space, context, {
+      kind: chooseKind(agent), files: null, id: skill.name, reports: skill.source !== "bundled", ...(model ? { model } : {}), ...(effort ? { effort } : {}),
+      text: async (child) => [
+        `This skill is your task. Follow it now.\n${await this.#load(space, child, skill, args, context.ask)}`,
+        text.trim() && `The user's last message, which the skill was started for:\n<message>\n${quoteTag(text, "message")}\n</message>`,
+        attachments.length && `These files came with the message and cannot be read here: ${attachments.map((file) => plainName(file.name)).join(", ")}. If the skill needs one, say so in your report.`,
+      ].filter(Boolean).join("\n\n"),
+    }, { signal: context.signal, away: (wait) => wait() });
+    return {
+      ok: outcome.state === "done", text: quoteOutside([problem, outcome.text].filter(Boolean).join("\n\n")), detail: { skill: skill.name, forked: true },
+      summary: `skill ${skill.name} ran apart: ${outcome.state} after ${outcome.turns} ${outcome.turns === 1 ? "step" : "steps"}`,
+    };
   }
 
   readonly tool = () => defineTool({
@@ -112,10 +167,12 @@ export class Skills {
     parameters: z.object({ name: z.string().min(1), arguments: z.string().optional().describe("The skill's arguments as plain values in the order its hint gives, separated by spaces") }),
     run: async ({ name, arguments: args = "" }, context) => {
       const space = this.#spaces.get(context.userId);
-      const usable = this.library(space).usable(context.conversation.projectId).filter((entry) => entry.modelMayActivate);
+      const byPerson = context.startedBy === "person";
+      const usable = this.library(space).usable(context.conversation.projectId).filter((entry) => (byPerson ? entry.userMayActivate : entry.modelMayActivate));
       const skill = usable.find((entry) => entry.name === name) ?? usable.find((entry) => entry.name.toLowerCase() === name.trim().replace(/^\//, "").toLowerCase());
       if (!skill) return { ok: false, text: usable.length ? `There is no skill named "${name}". The nearest are: ${nearestNames(name, usable.map((entry) => entry.name)).join(", ")}.` : "No skills are installed.", summary: `no skill "${name}"` };
-      const text = await this.activate(space, context.conversation, skill, args, "model", context.ask);
+      if (this.apart && this.#runsApart(space, context.conversation.id, skill)) return this.#runApart(this.apart, space, context, skill, args);
+      const text = await this.activate(space, context.conversation, skill, args, byPerson ? "user" : "model", context.ask);
       return { text, summary: `activated skill ${skill.name}`, uncapped: true, keep: true, detail: { skill: skill.name } };
     },
   });
@@ -130,12 +187,18 @@ export class Skills {
     },
   });
 
-  /** A message that begins with `/name`. */
-  async fromMessage(space: UserSpace, conversation: StoredConversation, text: string): Promise<{ skill: string; notices: EventOf<"notice">["body"][] } | undefined> {
+  /** A message that begins with `/name`. A skill that runs apart is not loaded here: `start` is the call that does it, which the message carries. */
+  async fromMessage(space: UserSpace, conversation: StoredConversation, text: string): Promise<{ skill: string; notices: EventOf<"notice">["body"][]; start?: EventOf<"user">["body"]["start"] } | undefined> {
     const match = /^\/([\w:-]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
     const skill = match && this.library(space).find(conversation.projectId, match[1] as string);
     if (!match || !skill?.userMayActivate) return undefined;
-    return { skill: skill.name, notices: [{ label: `skill:${skill.name}`, text: `The user started a skill. Follow it now.\n${await this.activate(space, conversation, skill, match[2]?.trim() ?? "", "user")}` }] };
+    const args = match[2]?.trim() ?? "";
+    if (this.#runsApart(space, conversation.id, skill)) {
+      const start = { tool: "activate_skill" as const, arguments: JSON.stringify({ name: skill.name, ...(args ? { arguments: args } : {}) }) };
+      if (start.arguments.length > longestStart) throw new UserError("invalid", "That is too long to start a skill with. Put it in a file in the workspace and name the file.");
+      return { skill: skill.name, notices: [], start };
+    }
+    return { skill: skill.name, notices: [{ label: `skill:${skill.name}`, text: `The user started a skill. Follow it now.\n${await this.activate(space, conversation, skill, args, "user")}` }] };
   }
 
   /**
@@ -203,7 +266,8 @@ export class Skills {
   async suggest(space: UserSpace, conversation: StoredConversation): Promise<string[]> {
     const path = space.storeFor(conversation.id).path(conversation.id);
     const messages = path.filter((event) => event.kind === "user");
-    if (messages.length !== 1 || conversation.skills.length) { this.#suggested.delete(conversation.id); return []; }
+    const ranApart = path.some((event) => event.kind === "tool" && (event.body.detail as { forked?: boolean } | undefined)?.forked);
+    if (messages.length !== 1 || conversation.skills.length || ranApart) { this.#suggested.delete(conversation.id); return []; }
     const usable = this.library(space).usable(conversation.projectId).filter((skill) => skill.userMayActivate);
     const scores = lexicalScores(messages[0]?.body.text ?? "", usable.map(describe));
     const names = scores.map((score, index) => ({ score, name: usable[index]?.name as string })).filter((entry) => entry.score > lowestScore(3.5, usable.length)).sort((a, b) => b.score - a.score).slice(0, 3).map((entry) => entry.name);

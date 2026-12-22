@@ -17,8 +17,9 @@ export function skillTexts(path: readonly ConversationEvent[], prefixId: string,
   for (const part of body.parts) if (part.name.startsWith(skillPart)) add(part.name.slice(skillPart.length), part.tokens);
   for (const event of path.slice(path.findIndex((entry) => entry.id === (body.since ?? prefixId)) + 1)) {
     if (event.kind === "tool" && event.body.name === "activate_skill") {
-      const { skill } = (event.body.detail ?? {}) as { skill?: string };
-      if (skill) add(skill, estimateTokens(event.body.text, model));
+      const { skill, forked } = (event.body.detail ?? {}) as { skill?: string; forked?: boolean };
+      // Of one that a helper did there is only the report.
+      if (skill && !forked) add(skill, estimateTokens(event.body.text, model));
     }
     if (event.kind !== "notice") continue;
     const [kind, name = ""] = event.body.label.split(/:(.*)/s);

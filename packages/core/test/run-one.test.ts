@@ -72,6 +72,12 @@ describe("one helper's run", () => {
     expect(JSON.stringify(h.model.requests[1]?.messages)).toContain("the whole story");
     h.gone();
   });
+  it("counts only the steps of the model, not a call that was started for it", async () => {
+    const h = await setup(() => ({ text: "Done." }));
+    const send = h.engine.send.bind(h.engine);
+    h.engine.send = (space, id, body, options) => send(space, id, { ...body, start: { tool: "delegate", arguments: "{}" } }, options);
+    expect(await h.run({})).toEqual({ state: "done", text: "Done.", turns: 1 });
+  });
   it("cuts a long report of another helper and names a path that the helper who got it can read", async () => {
     const long = `${Array.from({ length: 4000 }, (_, index) => `line ${index} of the report`).join("\n")}\nthe very end`;
     const h = await setup((request) => {

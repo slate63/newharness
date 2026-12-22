@@ -1,0 +1,22 @@
+# 0044: Skills that a helper does
+
+Date: 2026-12-22
+
+Skills written for other tools can say `context: fork`: run this apart from the conversation. The app read the line and did nothing with it. In agent work such a skill is now done by a helper.
+
+- **The helper sees no history.** It gets the skill's instructions with the arguments filled in, and the person's last message. The skill's files are put into the helper's own `/skills`, and its commands for loading run there, after the same consent as before. All of that goes when the helper ends, and the conversation keeps only the report.
+- **It is the same helper as any other.** It is run by `helpers/run-one.ts`, as those of `delegate` are, with the rights, rules and limits of the work that asked. There is no new tool: the call is still `activate_skill`.
+- **`agent`, `model` and `effort` count for these skills only.** `explore` and `plan`, names that other tools use, give a scout. A name nobody knows gives a builder, because a skill must not fail over a word written for another tool. A model that is missing, switched off or not the person's to use is replaced by that of the work, and the report begins by saying so.
+- **The report counts as text from outside, whoever made the skill,** because the helper read things of its own. A skill that did not come with the app also marks the helper's own conversation, since its instructions are somebody else's.
+- **The skill does not count as active.** The conversation never had its instructions, so there is nothing to follow further, to carry across a summary or to close.
+- **`/name` needs no choice by the model.** The person's message carries the call, and the server makes it before the model is asked. A skill that only a person may start works that way, and a call of it by the model is answered as if there were no such skill.
+- **Where no helper can be used it runs in the conversation,** with a line before the instructions that says so: in a chat, in plan mode and in a helper.
+- **Files attached to the message are named to the helper and not given to it.** A helper has no attachments of its own.
+
+**A fork leaves such a call to the original.** A message can be copied while the call it asks for is still open. If the copy kept the call, its first message would make it again, and two helpers would do the same work on the same files at the same time. So the copy keeps the message and loses the call, as it loses any round of tools that has not ended. A call that has ended comes along with its report, and "Answer again" makes it again there.
+
+**Steps a helper reports are those of its model.** A call that was started for it is not counted.
+
+**What is given up.** The person sees that the skill is at work, but not the helper's single steps, as they do for `delegate`.
+
+Checked by `packages/core/test/skill-apart.test.ts`, `packages/core/test/run-one.test.ts` and `packages/core/src/skills/skills.test.ts`.

@@ -15,8 +15,13 @@ describe("reading SKILL.md", () => {
   it("reads every fixture", () => { for (const name of readdirSync(fixtures)) expect(parseSkill(readFileSync(join(fixtures, name, "SKILL.md"), "utf8"), name).warnings, name).toEqual([]); });
   it("reads the optional fields", () => {
     const { header } = parseSkill(source("a", 'allowed-tools: Read Bash(git add *), WebFetch\nwhen_to_use: often\npaths:\n  - "*.ts"\nuser-invocable: false\ndisable-model-invocation: true\ncontext: fork\nmodel: x\n'), "a");
-    expect(header).toMatchObject({ allowedTools: ["Read", "Bash(git add *)", "WebFetch"], whenToUse: "often", pathTriggers: ["*.ts"], userMayActivate: false, modelMayActivate: false, separateContext: true, unsupported: ["model"] });
+    expect(header).toMatchObject({ allowedTools: ["Read", "Bash(git add *)", "WebFetch"], whenToUse: "often", pathTriggers: ["*.ts"], userMayActivate: false, modelMayActivate: false, separateContext: true, model: "x", unsupported: [] });
     expect(mapTools(header.allowedTools)).toEqual({ mapped: ["read", "run"], missing: ["WebFetch"] });
+  });
+  it("takes the helper, model and effort only from a skill that runs apart", () => {
+    const fields = "agent: Explore\nmodel: utility\neffort: max\nhooks: x\n";
+    expect(parseSkill(source("a", `${fields}context: fork\n`), "a").header).toMatchObject({ agent: "Explore", model: "utility", effort: "max", unsupported: ["hooks"] });
+    expect(parseSkill(source("a", fields), "a").header).toMatchObject({ separateContext: false, unsupported: ["model", "hooks", "effort"] });
   });
   it("forgives an unquoted colon, warns about names, and refuses what has no header", () => {
     expect(parseSkill("---\nname: a\ndescription: Use this: always\n---\nx", "a").header.description).toBe("Use this: always");

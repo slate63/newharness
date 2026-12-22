@@ -96,9 +96,10 @@ export const conversationHandlers: Handlers = {
       const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? ""));
       const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
-      const body = { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}) };
+      const body = { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}), ...(started?.start ? { start: started.start } : {}) };
       const all = [...planning, ...notices];
-      const skill = started && {
+      // One that runs apart does not become one of the conversation's own, so there is nothing to put back.
+      const skill = !started || started.start ? undefined : {
         name: started.skill, before: conversation.retiredSkills.includes(started.skill) ? "retired" as const : conversation.skills.some((entry) => entry.name === started.skill) ? "active" as const : "none" as const,
         restore: (before: SkillBefore) => { s.skills.restore(space, id, started.skill, before); s.engine.announce(space, id); s.engine.sendContext(space, id); },
       };

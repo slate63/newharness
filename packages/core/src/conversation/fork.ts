@@ -23,11 +23,17 @@ const everywhere = <T>(value: T, change: (text: string) => string): T => {
 /**
  * The path up to where nothing is still open: a round of tools that has not ended belongs to the original alone.
  * What the model was to be told meanwhile, such as a new permission mode, still counts.
+ * So does a call that a message asks for and that has not ended: made here too, it would put a second helper on the same files.
  */
 export function settledPath(path: readonly ConversationEvent[]): ConversationEvent[] {
-  if (nextStep(path).step !== "tools") return [...path];
-  const open = path.findLastIndex((event) => event.kind === "assistant");
-  return path.filter((event, index) => index < open || event.kind === "notice");
+  const open = nextStep(path).step === "tools" ? path.findLastIndex((event) => event.kind === "assistant") : path.length;
+  const settled = path.filter((event, index) => index < open || event.kind === "notice");
+  const answered = settled.findLastIndex((event) => event.kind === "assistant" || event.kind === "tool");
+  return settled.map((event, index) => {
+    if (index <= answered || event.kind !== "user" || !event.body.start) return event;
+    const { start: _start, skill: _skill, ...body } = event.body;
+    return { ...event, body };
+  });
 }
 
 /**

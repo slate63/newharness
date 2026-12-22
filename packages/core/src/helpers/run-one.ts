@@ -20,7 +20,7 @@ export type OneTask = {
   /** What it may change, if its kind may change files at all. Null means every file. */
   files: string[] | null;
   id: string;
-  /** Whether its text holds what other helpers reported. */
+  /** Whether its text holds what other helpers reported, or other text that the person did not write. */
   reports: boolean;
   /** Without these it takes those of the work that asked. */
   model?: ModelRef;
@@ -51,7 +51,8 @@ export function runOneWith(_spaces: UserSpaces, workspaces: Workspaces, engine: 
         level: engine().levelOf(parent.id), ...(turns ? { turns } : {}), ask: (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.kind } }, signal)), ...(watch ? { watch } : {}),
       });
       await finished;
-      const replies = space.storeFor(child.id).path(child.id).filter((event) => event.kind === "assistant");
+      // A call that was started for it is no step of the model.
+      const replies = space.storeFor(child.id).path(child.id).flatMap((event) => (event.kind === "assistant" && !event.body.startedBy ? [event] : []));
       const last = replies.at(-1)?.body;
       if (signal.aborted) return { ...stopped(last?.text), turns: replies.length };
       const problem = last?.problem ? `[It stopped early: ${last.problem}]` : "";

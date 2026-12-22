@@ -6,6 +6,8 @@ export type SkillHeader = {
   allowedTools: string[];
   whenToUse: string; argumentHint: string; pathTriggers: string[];
   modelMayActivate: boolean; userMayActivate: boolean; separateContext: boolean;
+  /** Which helper does a skill that runs apart, and with what, as written. They count for such a skill only. */
+  agent: string; model: string; effort: string;
   /** Fields this app reads but does not act on. */
   unsupported: string[];
 };
@@ -40,6 +42,7 @@ export function parseSkill(source: string, folderName: string): ParsedSkill {
   if (name !== folderName) warnings.push(`The name "${name}" differs from its folder "${folderName}".`);
   if (description.length > 1024) warnings.push("The description is longer than the specification's 1,024 characters.");
   const metadata = field("metadata");
+  const separateContext = text(field("context")) === "fork";
   return {
     instructions: (match[2] as string).trim(), warnings,
     header: {
@@ -47,7 +50,8 @@ export function parseSkill(source: string, folderName: string): ParsedSkill {
       metadata: metadata && typeof metadata === "object" ? Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, typeof value === "object" ? JSON.stringify(value) : String(value)])) : {},
       allowedTools: list(field("allowed-tools", "allowed_tools", "tools")), whenToUse: text(field("when_to_use", "when-to-use")), argumentHint: text(field("argument-hint", "argument_hint")),
       pathTriggers: list(field("paths", "globs")), modelMayActivate: !flag(field("disable-model-invocation"), false), userMayActivate: flag(field("user-invocable"), true),
-      separateContext: text(field("context")) === "fork", unsupported: ["model", "hooks", "effort"].filter((key) => fields[key] !== undefined),
+      separateContext, agent: text(field("agent")), model: text(field("model")), effort: text(field("effort")),
+      unsupported: (separateContext ? ["hooks"] : ["model", "hooks", "effort"]).filter((key) => fields[key] !== undefined),
     },
   };
 }

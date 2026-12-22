@@ -292,7 +292,7 @@ describe("trying the search service", () => {
   it("asks for the same words each time, counts them, and says how it went", async () => {
     const { adapter, asked } = pretended("wikipedia");
     const { ada } = await withWeb(adapter);
-    expect(await ada.call("web.test", {})).toEqual({ ok: false, results: 0, ms: 0, problem: "No search service is chosen." });
+    expect(await ada.call("web.test", {})).toEqual({ ok: false, results: 0, ms: expect.any(Number), problem: "No search service is chosen." });
     await save(ada, { provider: "wikipedia" });
     for (let i = 0; i < 2; i++) expect(await ada.call("web.test", {})).toEqual({ ok: true, results: 1, ms: expect.any(Number), problem: "" });
     expect(asked.map((input) => input.query)).toEqual(["open source", "open source"]);

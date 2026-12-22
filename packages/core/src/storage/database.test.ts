@@ -1,11 +1,37 @@
+import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
 import { ConversationStore } from "../conversation/store.ts";
-import { DatabaseError, Store } from "./database.ts";
+import { DatabaseError, Store, waitForSignal } from "./database.ts";
 import { fold, wordSet, wordsOf } from "./words.ts";
 
 let next = 0;
 const make = () => new Store({ kind: "embedded", folder: null, prefix: `d${process.pid}_${next++}_` });
 const conversation = { kind: "chat", pinned: false, incognito: false, workspaceId: null, projectId: null, model: null, window: "chat", effort: "off", mode: "ask", instructions: "" } as never;
+
+describe("waiting for an answer", () => {
+  /** Wakes whoever waits again and again, as a wake that comes late does, and sets the flag only after a while, if at all. */
+  const wakes = (setsAfter: number | null) => {
+    const flag = new Int32Array(new SharedArrayBuffer(4));
+    const worker = new Worker(`const { flag, setsAfter } = require("node:worker_threads").workerData;
+      const start = performance.now();
+      const again = setInterval(() => { if (setsAfter !== null && performance.now() - start > setsAfter) { Atomics.store(flag, 0, 1); clearInterval(again); } Atomics.notify(flag, 0); }, 1);`, { eval: true, workerData: { flag, setsAfter } });
+    return { flag, worker };
+  };
+  it("goes on when it is woken before there is one", async () => {
+    const { flag, worker } = wakes(150);
+    waitForSignal(flag, 20_000);
+    expect(Atomics.load(flag, 0)).toBe(1);
+    await worker.terminate();
+  });
+  it("still ends when there never is one", async () => {
+    const { flag, worker } = wakes(null);
+    const start = performance.now();
+    waitForSignal(flag, 300);
+    expect(performance.now() - start).toBeGreaterThanOrEqual(295);
+    expect(Atomics.load(flag, 0)).toBe(0);
+    await worker.terminate();
+  });
+});
 
 describe("the tables", () => {
   it("of one person are out of reach for another's statements", () => {

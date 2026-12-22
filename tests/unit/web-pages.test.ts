@@ -142,7 +142,7 @@ describe("a page that is opened", () => {
     const hidden = "ferry\u200b ti\u{e0041}mes";
     const docx = Buffer.from(zipSync({ "word/document.xml": strToU8(`<w:document><w:p><w:r><w:t>${hidden}</w:t></w:r></w:p><w:p><w:r><w:t>${"long ".repeat(600)}</w:t></w:r></w:p></w:document>`) }));
     web.site("example.org", (path) => (path === "/a.txt" ? { headers: { "content-type": "text/plain; charset=utf-8" }, body: hidden } : { headers: { "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }, body: docx }));
-    web.site("pdf.example", () => ({ headers: { "content-type": "application/pdf" }, body: pdf("BT /F1 12 Tf 50 700 Td (The ferry got its bell in 1911.) Tj ET") }));
+    web.site("pdf.example", () => ({ headers: { "content-type": "application/pdf" }, body: pdf("BT /F1 12 Tf 50 700 Td (The fer~ry got its bell in 1911.) Tj ET") }));
     await opened(pages, space, id, "http://example.org/a.txt");
     expect(pages.text(space, id, 1).text).toBe("ferry times");
     expect(await opened(pages, space, id, "http://example.org/b.docx")).toMatchObject({ state: "read", title: "example.org" });
@@ -190,8 +190,8 @@ describe("many pages at once", () => {
     for (const host of hosts) web.site(host, (path) => {
       if (path === "/robots.txt") return { status: 404 };
       count(host, 1);
-      setTimeout(() => count(host, -1), 95);
-      return { ...page(`${host}${path}`), delayMs: 100 };
+      setTimeout(() => count(host, -1), 290);
+      return { ...page(`${host}${path}`), delayMs: 300 };
     });
     const addresses = Array.from({ length: 10 }, (_, index) => `http://${hosts[index % 3]}/${index}`);
     const all = await Promise.all(addresses.map((address) => opened(pages, space, id, address, { typed: false })));
@@ -199,6 +199,24 @@ describe("many pages at once", () => {
     expect(all.map(({ number }) => number).sort((a, b) => a - b)).toEqual(Array.from({ length: 10 }, (_, index) => index + 1));
     expect(most).toEqual({ all: 4, host: 2 });
   });
+
+  it("are at most twelve for the server, however many people ask", async () => {
+    const { web, server, ada, services, space, pages, id } = await online();
+    const people = [{ space, id }];
+    for (const name of ["bob", "eve", "dan"]) {
+      const client = await member(server, ada, name);
+      people.push({ space: services.spaces.get((await client.call("server.info", {})).user.id), id: await chat(client) });
+    }
+    let now = 0, most = 0;
+    for (let index = 0; index < 16; index++) web.site(`s${index}.example`, () => {
+      most = Math.max(most, ++now);
+      setTimeout(() => now--, 990);
+      return { ...page("Timetable"), delayMs: 1000 };
+    });
+    const all = await Promise.all(people.flatMap((person, at) => [0, 1, 2, 3].map((index) => opened(pages, person.space, person.id, `http://s${at * 4 + index}.example/`))));
+    expect(all.map(({ state }) => state)).toEqual(Array(16).fill("read"));
+    expect(most).toBe(12);
+  }, 30_000);
 
   it("do not wait for longer than they have, and give their places back", async () => {
     const { web, space, pages, id } = await online();
@@ -339,13 +357,15 @@ describe("the pages of a conversation", () => {
   });
 });
 
-/** One page in Helvetica. */
+/** One page in Helvetica. Its text says that the sign ~ is a letter nobody can see. */
 function pdf(content: string): Buffer {
+  const letters = "begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n1 beginbfchar\n<7E> <3164>\nendbfchar\nendcmap";
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>",
+    `<< /Length ${letters.length} >>\nstream\n${letters}\nendstream`,
   ];
   let file = "%PDF-1.7\n";
   const places = objects.map((object, index) => { const at = file.length; file += `${index + 1} 0 obj\n${object}\nendobj\n`; return `${String(at).padStart(10, "0")} 00000 n \n`; });
-  return Buffer.from(`${file}xref\n0 6\n0000000000 65535 f \n${places.join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${file.length}\n%%EOF`, "latin1");
+  return Buffer.from(`${file}xref\n0 7\n0000000000 65535 f \n${places.join("")}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${file.length}\n%%EOF`, "latin1");
 }

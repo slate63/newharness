@@ -388,7 +388,7 @@ describe("what everybody may know", () => {
 });
 
 describe("pages of a conversation", () => {
-  it("are asked for in the person's own conversations, and there are none yet", async () => {
+  it("are asked for in the person's own conversations, and a new one has none", async () => {
     const { ada, space } = await withWeb();
     const id = await chat(ada);
     expect(await ada.call("web.pages", { conversationId: id })).toEqual([]);

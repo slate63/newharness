@@ -1,4 +1,3 @@
-import { notFound } from "../errors.ts";
 import type { Handlers } from "../server/services.ts";
 import { webOf } from "./web.ts";
 
@@ -15,7 +14,6 @@ export const webHandlers: Handlers = {
     },
   },
   "web.test": { administrator: true, run: (_p, { user }, s) => webOf(s).test(user.id) },
-  // Nothing opens pages yet, so no conversation has any.
-  "web.pages": { run: ({ conversationId }, { space }) => { space.conversation(conversationId); return []; } },
-  "web.pageText": { run: ({ conversationId }, { space }) => { space.conversation(conversationId); throw notFound("web page"); } },
+  "web.pages": { run: ({ conversationId }, { space }, s) => webOf(s).pages.list(space, conversationId) },
+  "web.pageText": { run: ({ conversationId, number }, { space }, s) => webOf(s).pages.text(space, conversationId, number) },
 };

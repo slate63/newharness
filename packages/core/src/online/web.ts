@@ -4,6 +4,7 @@ import type { Services } from "../server/services.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { withoutHidden } from "./characters.ts";
 import { within } from "./fetch-page.ts";
+import { WebPages } from "./pages.ts";
 import { rootOf } from "./root.ts";
 import { type FoundPage, limitedFetch, type SearchAdapter, unusable, usable } from "./search/adapter.ts";
 import { adapters } from "./search/index.ts";
@@ -42,18 +43,19 @@ function problemOf(error: unknown, provider: Exclude<SearchProvider, "none">, ho
   return error instanceof TypeError && error.message === "fetch failed" ? say(`${host} cannot be reached.`) : unusable(serviceNames[provider]);
 }
 
-/** The web for one server: what is allowed, and searching. Made once, and found again with `webOf`. */
+/** The web for one server: what is allowed, searching, and the pages of conversations. Made once, and found again with `webOf`. */
 export class Web {
   readonly #services: Services;
   readonly #use: WebUse;
   /** Answers by person, conversation and words. One still on its way is there too, so the same words asked twice at once are sent once. */
   readonly #answers = new Map<string, { userId: string; at: number; answer: Promise<SearchAnswer> }>();
+  readonly pages: WebPages;
   /** The services this version can use. */
   adapters: readonly SearchAdapter[] = adapters;
   /** What asks the person before words leave or a page is opened. It sets itself here while the server is built. Without one the web is offered to nobody. */
   guard: object | undefined;
 
-  constructor(services: Services) { this.#services = services; this.#use = new WebUse(services.db); }
+  constructor(services: Services) { this.#services = services; this.#use = new WebUse(services.db); this.pages = new WebPages(services, () => this.settings()); }
 
   settings(): StoredWebSettings { return readWebSettings(this.#services); }
   /** The settings as an administrator sees them. */

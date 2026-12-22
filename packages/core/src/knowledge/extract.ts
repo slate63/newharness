@@ -26,10 +26,11 @@ const byNumber = (a: string, b: string) => Number(/(\d+)\.xml$/.exec(a)?.[1] ?? 
 
 function word(bytes: Uint8Array): string {
   const xml = office(bytes, /^word\/document\.xml$/)["word/document.xml"] ?? "";
+  // The last pattern also takes a tag that is never closed, so no "<" of the markup is left.
   return unescape(xml
     .replace(/<w:pStyle w:val="Heading(\d)"\/>/g, (_whole, level: string) => `\u0001${"#".repeat(Number(level))} `).replace(/<w:pStyle w:val="Title"\/>/g, "\u0001# ")
     .replace(/<w:tab\/>/g, "\t").replace(/<w:br[^>]*\/>/g, "\n").replace(/<\/w:tc>/g, " | ").replace(/<\/w:tr>/g, "\n").replace(/<\/w:p>(?=\s*<\/w:tc>)/g, " ").replace(/<\/w:p>/g, "\n")
-    .replace(/<w:instrText[^>]*>[\s\S]*?<\/w:instrText>/g, "").replace(/<[^>]+>/g, "")).split("\u0001").join("").replace(/\n{3,}/g, "\n\n").trim();
+    .replace(/<w:instrText[^>]*>[\s\S]*?<\/w:instrText>/g, "").replace(/<[^>]*(?:>|$)/g, "")).split("\u0001").join("").replace(/\n{3,}/g, "\n\n").trim();
 }
 function slides(bytes: Uint8Array): string {
   const parts = office(bytes, /^ppt\/(slides|notesSlides)\/\w+\.xml$/);

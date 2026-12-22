@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { zipSync, strToU8 } from "../../packages/core/node_modules/fflate/esm/browser.js";
+import { extractText } from "../../packages/core/src/knowledge/extract.ts";
 import type { Attachment, ProjectFile } from "../../packages/protocol/src/index.ts";
 import type { TestClient } from "../fixtures/client.ts";
 import { corpus } from "../fixtures/retrieval.ts";
@@ -96,6 +97,11 @@ describe("attachments", () => {
     expect(text).toContain("/attachments/long.txt");
     expect(text.length).toBeLessThan(30_000);
     await expect(client.call("attachments.remove", { conversationId: id, id: small.id })).rejects.toThrow(/part of a message/);
+  });
+  it("lose all markup from a Word document, also a tag that is never closed, and keep escaped text", async () => {
+    const read = async (xml: string) => extractText(zipSync({ "word/document.xml": strToU8(xml) }), "a.docx");
+    expect(await read("<w:p><w:t>if a &lt; b, use &lt;b&gt;</w:t></w:p><w:p><w:t>Next</w:t></w:p>")).toEqual({ kind: "text", text: "if a < b, use <b>\nNext" });
+    expect(await read("<w:p><w:t>One</w:t></w:p><><<script>Two<script src='x'")).toEqual({ kind: "text", text: "One\nTwo" });
   });
   it("are refused without a session, and for someone else's conversation", async () => {
     const { client } = await start();

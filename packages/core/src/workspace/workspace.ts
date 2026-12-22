@@ -17,7 +17,8 @@ export interface Workspace {
   /** Where relative paths start. */
   readonly folder: string;
   readonly sandbox: SandboxStatus;
-  resolve(path: string): { path: string; writable: boolean };
+  /** `refusal` says why a file cannot be changed. */
+  resolve(path: string): { path: string; writable: boolean; refusal?: string };
   readText(path: string): Promise<FileText>;
   readBytes(path: string, limit: number): Promise<Buffer>;
   writeText(path: string, text: string): Promise<{ created: boolean }>;

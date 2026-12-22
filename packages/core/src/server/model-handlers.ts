@@ -25,18 +25,16 @@ export const modelHandlers: Handlers = {
       if (input.scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can add a shared connection.");
       if (input.scope === "personal" && !s.features.has("personal-connections")) throw new UserError("unavailable", "Personal connections are not available yet.");
       if (input.id) own(s, caller, input.id);
-      if (input.kind !== "bundled") {
-        const url = normaliseAddress(input.address);
-        const settings = readServerSettings(s.db);
-        const listed = [url.hostname, hostPort(url)].some((entry) => settings.allowedPrivate.includes(entry));
-        if (looksPrivate(url.hostname) && !listed) {
-          if (user.role !== "administrator") throw new UserError("refused", `${url.hostname} is on this server's private network. Ask the administrator to list it as allowed.`);
-          if (!input.allowPrivate) throw new UserError("refused", `${url.hostname} is a private address. Tick "allow this private address" to let the server reach it.`);
-          writeServerSettings(s.db, { allowedPrivate: [...settings.allowedPrivate, hostPort(url)] });
-          s.accounts.audit(user.username, "allowed a private address", hostPort(url));
-        } else if (input.scope === "personal" && !listed && !settings.hostList.some((entry) => entry === url.hostname || entry === hostPort(url) || (entry.startsWith("*.") && url.hostname.endsWith(entry.slice(1))))) {
-          throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
-        }
+      const url = normaliseAddress(input.address);
+      const settings = readServerSettings(s.db);
+      const listed = [url.hostname, hostPort(url)].some((entry) => settings.allowedPrivate.includes(entry));
+      if (looksPrivate(url.hostname) && !listed) {
+        if (user.role !== "administrator") throw new UserError("refused", `${url.hostname} is on this server's private network. Ask the administrator to list it as allowed.`);
+        if (!input.allowPrivate) throw new UserError("refused", `${url.hostname} is a private address. Tick "allow this private address" to let the server reach it.`);
+        writeServerSettings(s.db, { allowedPrivate: [...settings.allowedPrivate, hostPort(url)] });
+        s.accounts.audit(user.username, "allowed a private address", hostPort(url));
+      } else if (input.scope === "personal" && !listed && !settings.hostList.some((entry) => entry === url.hostname || entry === hostPort(url) || (entry.startsWith("*.") && url.hostname.endsWith(entry.slice(1))))) {
+        throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
       }
       const saved = s.connections.save(user.id, input.scope, input);
       if (input.scope === "shared") s.accounts.audit(user.username, input.id ? "changed a model connection" : "added a model connection", saved.name);
@@ -92,25 +90,4 @@ export const modelHandlers: Handlers = {
       return roles;
     },
   },
-  "models.catalogue": {
-    run: (_p, _c, s) => {
-      const installed = new Set(s.bundled.files().map((file) => file.name));
-      return s.catalogue.map((entry) => ({
-        id: entry.id, name: entry.name, publisher: entry.publisher, repository: entry.repository, file: entry.file, bytes: entry.bytes, quantisation: entry.quantisation, licence: entry.licence, roles: entry.roles,
-        chatTier: entry.conformance.some((run) => run.tier === "chat" && run.pass), agentTier: entry.conformance.some((run) => run.tier === "agent" && run.pass), fit: s.connections.fitFor(entry), installed: installed.has(entry.file),
-      }));
-    },
-  },
-  "models.download": {
-    administrator: true,
-    run: ({ catalogueId, token }, caller, s) => {
-      const entry = s.catalogue.find((model) => model.id === catalogueId);
-      if (!entry) throw new UserError("not-found", "That model is not in the catalogue.");
-      if (readServerSettings(s.db).offline) throw new UserError("refused", "The offline switch is on. Turn it off in Server settings to download.");
-      s.accounts.audit(caller.user.username, "started a model download", entry.file);
-      return s.downloads.start(entry, token);
-    },
-  },
-  "models.downloads": { administrator: true, run: (_p, _c, s) => s.downloads.list() },
-  "models.cancelDownload": { administrator: true, run: ({ id, remove }, _c, s) => { s.downloads.cancel(id, remove); return {}; } },
 };

@@ -85,12 +85,12 @@ export class DiskUse {
   }
   forget(userId: string): void { this.#known.delete(userId); this.#last.delete(userId); }
   /**
-   * Refuses anything that would store more for a person who is at their limit. Saved prompt states do not count: they make way by themselves.
+   * Refuses anything that would store more for a person who is at their limit.
    * What is accepted is reserved until the returned function is called, once it is on disk or has failed.
    */
-  async ensureRoom(userId: string, stateBytes: number, adding = 0, freshMs = 10_000): Promise<() => void> {
+  async ensureRoom(userId: string, adding = 0, freshMs = 10_000): Promise<() => void> {
     const reserved = () => this.#reserved.get(userId) ?? 0;
-    const total = (counted: number) => counted + (this.#known.get(userId)?.added ?? 0) + reserved() - stateBytes + adding;
+    const total = (counted: number) => counted + (this.#known.get(userId)?.added ?? 0) + reserved() + adding;
     let used = total(await this.bytes(userId, freshMs));
     // Before refusing, look again: something may have been deleted since.
     if (used > this.#most()) used = total(await this.bytes(userId, 0));
@@ -150,7 +150,7 @@ export class UpdateCheck {
 }
 
 /** Lines the server writes itself, with nothing in them that came from a person or another program. */
-const ownLines = /^(Listening on port \d+|Command sandbox: ready|Database: ready \((?:embedded|external|internal)\)|Loading [\w.-]+ as (main|utility|embedding) with a window of \d+|Model server for [\w.-]+ ended \(\w+\))$/;
+const ownLines = /^(Listening on port \d+|Command sandbox: ready|Database: ready \((?:embedded|external|internal)\))$/;
 /** Keeps when, where and what kind of error. The message itself may quote names, addresses or keys, so it is left out. */
 export function plainLine(line: string): string {
   const [, at = "", text = ""] = /^(\S+) ([\s\S]*)$/.exec(line) ?? [];
@@ -166,9 +166,9 @@ export function diagnostics(s: Services, lines: readonly string[]): string {
   const settings = s.settings();
   const problems = s.connections.list("server").map((connection) => ({ kind: connection.kind, scope: connection.scope, enabled: connection.enabled, models: connection.models.length, hasProblem: connection.problem !== null }));
   return JSON.stringify({
-    madeAt: new Date().toISOString(), version: s.config.version, node: process.version, platform: `${process.platform} ${process.arch}`, uptimeSeconds: Math.round(process.uptime()), memory: process.memoryUsage(), plannedMemory: s.config.memoryBytes,
-    sandbox: { available: sandbox.available }, bundledRuntime: s.bundled.available, accounts: s.accounts.users().length, connections: problems,
-    settings: { offline: settings.offline, requireSecondFactor: settings.requireSecondFactor, updateCheck: settings.updateCheck, extendedWindow: settings.extendedWindow, limits: settings.limits, allowedPrivate: settings.allowedPrivate.length, hostList: settings.hostList.length },
+    madeAt: new Date().toISOString(), version: s.config.version, node: process.version, platform: `${process.platform} ${process.arch}`, uptimeSeconds: Math.round(process.uptime()), memory: process.memoryUsage(),
+    sandbox: { available: sandbox.available }, accounts: s.accounts.users().length, connections: problems,
+    settings: { offline: settings.offline, requireSecondFactor: settings.requireSecondFactor, updateCheck: settings.updateCheck, limits: settings.limits, allowedPrivate: settings.allowedPrivate.length, hostList: settings.hostList.length },
     log: lines.map(plainLine),
   }, null, 2);
 }

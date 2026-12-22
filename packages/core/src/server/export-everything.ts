@@ -22,7 +22,7 @@ export function exportEverything(space: UserSpace, user: User): Buffer {
     files[`items/${name}.json`] = strToU8(JSON.stringify(space.db.all(`SELECT * FROM "${name}"`), (key, value: unknown) => (value instanceof Uint8Array || key === "words" ? undefined : value), 2));
   }
   for (const entry of globSync("**/*", { cwd: space.folder, withFileTypes: true })) {
-    if (!entry.isFile() || entry.name.endsWith(".prompt-state")) continue;
+    if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
     const bytes = readInside(space.folder, path);
     if (bytes) files[`files/${relative(space.folder, path)}`] = bytes;

@@ -30,9 +30,12 @@ export class Jobs {
   readonly #leaving = new Set<string>();
   /** Jobs that ended while the database was away. It still says they are running. */
   readonly #unsettled = new Map<string, { space: UserSpace; end?: { state: JobState; change: Partial<Stored> } }>();
+  /** The requests of each job that its log already names. Several helpers can ask at once. */
+  readonly #asked = new Map<string, string[]>();
   #turn = 0;
   #tick: NodeJS.Timeout | undefined;
   #closed = false;
+  #started = false;
 
   constructor(services: JobServices) { this.#s = services; this.#clock = services.clock ?? Date.now; }
 
@@ -114,8 +117,11 @@ export class Jobs {
     const job = this.forConversation(space, conversationId);
     if (!job || !underWay.includes(job.state)) return false;
     const request = pending[0];
+    const known = this.#asked.get(job.id) ?? [];
+    this.#asked.set(job.id, pending.map((entry) => entry.id));
     const state: JobState = !request ? "running" : request.kind === "question" ? "waiting_answer" : "waiting_approval";
-    if (request && state !== job.state) this.#record(space, job.id, "approval", { requestId: request.id, kind: request.kind, asked: request.kind === "question" ? request.question : request.kind === "permission" ? request.title : request.message });
+    for (const entry of pending) if (!known.includes(entry.id)) this.#record(space, job.id, "approval", { requestId: entry.id, kind: entry.kind, asked: entry.kind === "question" ? entry.question : entry.kind === "permission" ? entry.title : entry.message });
+    if (!request) this.#asked.delete(job.id);
     if (state !== job.state) {
       this.#change(space, job.id, state);
       if (request) this.#s.push(space.id, { type: "notification", title: `${job.title}: ${request.kind === "question" ? "has a question" : "needs your approval"}`, body: (request.kind === "question" ? request.question : request.kind === "permission" ? request.title : request.message).slice(0, 200), conversationId });
@@ -189,7 +195,7 @@ export class Jobs {
   // The queue
 
   #next(): void {
-    if (this.#closed) return;
+    if (this.#closed || !this.#started) return;
     const { runningJobs } = this.#s.settings().limits;
     const busy = new Set<string>();
     const waiting: { space: UserSpace; id: string; key: string; served: number }[] = [];
@@ -256,7 +262,7 @@ export class Jobs {
     this.#s.push(space.id, { type: "notification", title: `${job.title}: ${state}`, body: (state === "finished" ? job.summary : job.problem).slice(0, 200), conversationId: job.conversationId });
     this.#next();
   }
-  #clearTimer(id: string): void { clearTimeout(this.#timers.get(id)); this.#timers.delete(id); }
+  #clearTimer(id: string): void { clearTimeout(this.#timers.get(id)); this.#timers.delete(id); this.#asked.delete(id); }
 
   // Schedules
 
@@ -329,9 +335,11 @@ export class Jobs {
 
   /** On start: work a restart cut short goes on from its last completed step. */
   start(): void {
+    if (this.#closed) return;
     for (const space of this.#spaces()) {
       for (const row of space.db.all("SELECT id FROM jobs WHERE state IN ('running', 'waiting_approval', 'waiting_answer') ORDER BY place")) this.#requeue(space, String(row.id), "The server restarted");
     }
+    this.#started = true;
     this.checkSchedules();
     this.#next();
     this.#tick = setInterval(() => { try { this.#takeUp(); this.checkSchedules(); this.#next(); } catch (error) { this.#s.log(`Schedules: ${String(error)}`); } }, 10_000);

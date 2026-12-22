@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { streamMessages } from "./anthropic.ts";
 import { eventData } from "./events.ts";
-import { apiUrl, causeOf, headersFor, isOverflow, readFailure } from "./http.ts";
+import { apiUrl, causeOf, headersFor, readFailure, refusal } from "./http.ts";
 import type { ChatDelta, ChatRequest, ModelEndpoint, ToolCall, Usage } from "./types.ts";
 import { ModelError } from "./types.ts";
 
@@ -10,7 +10,7 @@ function reasoningFields(endpoint: ModelEndpoint, request: ChatRequest): Record<
   if (!request.reasoning) return {};
   const off = request.reasoning === "off";
   switch (endpoint.kind) {
-    case "bundled": case "llamacpp": case "vllm":
+    case "llamacpp": case "vllm":
       return { chat_template_kwargs: { enable_thinking: !off }, ...(off ? {} : { reasoning_effort: request.reasoning }) };
     default:
       return { reasoning_effort: off ? "none" : request.reasoning };
@@ -18,7 +18,7 @@ function reasoningFields(endpoint: ModelEndpoint, request: ChatRequest): Record<
 }
 
 export function requestBody(endpoint: ModelEndpoint, request: ChatRequest): Record<string, unknown> {
-  const local = endpoint.kind === "bundled" || endpoint.kind === "llamacpp";
+  const local = endpoint.kind === "llamacpp";
   const { temperature, top_p, presence_penalty, ...rest } = request.sampling ?? {};
   return {
     model: endpoint.model,
@@ -46,7 +46,7 @@ type Chunk = {
     tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string | object } }[] }; finish_reason?: string | null }[];
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | null;
   timings?: { prompt_ms?: number; predicted_per_second?: number; cache_n?: number };
-  error?: { message?: string } | string;
+  error?: { message?: string; n_ctx?: unknown } | string;
 };
 
 /** One streamed reply. Always ends with a `done` delta or throws a `ModelError`. */
@@ -87,7 +87,7 @@ async function* streamCompletions(endpoint: ModelEndpoint, request: ChatRequest)
       try { chunk = JSON.parse(data) as Chunk; } catch { continue; }
       if (chunk.error) {
         const message = typeof chunk.error === "string" ? chunk.error : (chunk.error.message ?? "The model backend failed.");
-        throw new ModelError(isOverflow(message) ? "overflow" : "refused", message);
+        throw refusal(message, typeof chunk.error === "object" ? chunk.error.n_ctx : undefined);
       }
       if (chunk.usage) {
         const cached = chunk.usage.prompt_tokens_details?.cached_tokens ?? chunk.timings?.cache_n;

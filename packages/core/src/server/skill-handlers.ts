@@ -3,9 +3,10 @@ import { closedNotice } from "../conversation/skill-texts.ts";
 import { notFound, UserError } from "../errors.ts";
 import { ApprovalRules } from "../permissions/rules.ts";
 import type { LoadedSkill } from "../skills/library.ts";
-import { readBody, type Route } from "./http.ts";
+import { readBody } from "./body.ts";
+import type { Route } from "./http.ts";
 import type { Handlers, Services } from "./services.ts";
-import { sameOrigin } from "../web/origin.ts";
+import { fromOwnPageOrKey } from "../web/origin.ts";
 
 const visible = ({ folder: _folder, parsed: _parsed, ...skill }: LoadedSkill): Skill => skill;
 
@@ -56,7 +57,7 @@ export const skillHandlers: Handlers = {
 /** `POST /api/skill?name=<file name>`: scans an upload. Nothing is installed until the scan is confirmed. */
 export const skillUpload = (s: Services): Route => async (request, response, url, signedIn) => {
   if (url.pathname !== "/api/skill" || request.method !== "POST") return false;
-  const caller = request.headers["x-nh-request"] === "1" && sameOrigin(s.config, request) ? signedIn() : undefined;
+  const caller = fromOwnPageOrKey(s.config, request) ? signedIn() : undefined;
   if (!caller) { response.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ problem: "Sign in first." })); return true; }
   const scan = s.skills.library(caller.space).stageArchive(await readBody(request, 50 * 1024 * 1024), url.searchParams.get("name") ?? "skill.zip");
   response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(scan));

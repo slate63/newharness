@@ -1,6 +1,7 @@
 import type { Attachment, Conversation, ConversationEvent, SearchHit } from "@newharness/protocol";
 import type { ReasoningEffort, Sampling, ToolDefinition } from "@newharness/runtime";
 import { notFound } from "../errors.ts";
+import type { Helper } from "../helpers/kinds.ts";
 import type { Database, Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import { excerpt, fold, queryWord, unfoldedPlace, wordSet, wordsOf } from "../storage/words.ts";
@@ -14,6 +15,8 @@ export type StoredConversation = Omit<Conversation, "activity"> & {
   retiredSkills: string[];
   /** Set on a helper's conversation: hidden, and removed when the helper is done. */
   parentId: string | null;
+  /** Which kind of helper it is and what it may change. Absent on older ones. */
+  helper: Helper | null;
   /** The summary of the chat this agent conversation continues. */
   seed: string;
 };
@@ -37,8 +40,8 @@ export type PrefixBody = {
   instructionsHash: string;
 };
 
-type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "seed">;
-type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "seed"> & { parentId?: string; seed?: string };
+type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed">;
+type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed"> & { parentId?: string; helper?: Helper | null; seed?: string };
 
 /** One person's conversations. Every method is scoped to the database it was given, which holds nobody else's data. */
 export class ConversationStore {
@@ -49,7 +52,7 @@ export class ConversationStore {
 
   #conversation(row: Row): StoredConversation {
     return {
-      skills: [], consents: [], retiredSkills: [], parentId: null, seed: "", ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
+      skills: [], consents: [], retiredSkills: [], parentId: null, helper: null, seed: "", ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
       projectId: row.project_id === null ? null : String(row.project_id), createdAt: String(row.created_at), updatedAt: String(row.updated_at),
     };
   }

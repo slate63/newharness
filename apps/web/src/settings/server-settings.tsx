@@ -44,7 +44,6 @@ export function ServerSettingsScreen() {
       <Part plain title={words.addresses}><Lines label={words.addresses} help={words.addressesHelp} saved={settings.allowedPrivate} most={200} onSave={(allowedPrivate) => update({ allowedPrivate })} /></Part>
       <Part plain title={words.hosts}><Lines label={words.hosts} help={words.hostsHelp} saved={settings.hostList} most={500} onSave={(hostList) => update({ hostList })} /></Part>
       <Part title={words.limits}><Limits saved={settings.limits} update={update} /></Part>
-      <Part plain title={words.extended}><Switch label={words.extended} help={words.extendedHelp} checked={settings.extendedWindow} onChange={(extendedWindow) => update({ extendedWindow })} /></Part>
       <Part title={words.sandbox}><Notice tone={info.sandbox.available ? "info" : "warn"}>{info.sandbox.available ? words.sandboxOk : words.sandboxBad(info.sandbox.reason)}</Notice></Part>
       <Part title={strings.storage.disk}><p>{strings.storage.diskText}</p></Part>
       <Part title={words.diagnostics} help={words.diagnosticsHelp}><ActionButton icon="down" blocked={noSaving} action={saveDiagnostics}>{words.diagnosticsSave}</ActionButton></Part>

@@ -1,5 +1,7 @@
 # 0005: Endpoints, and what is kept on disk
 
+*The built-in runtime named here was removed later; see [0013](0013-no-built-in-engine.md). What this record says about connections, shared models, storage and snapshots still holds.*
+
 ## No NVIDIA image
 
 The spec planned a second image that ran models on an NVIDIA card. The owner dropped it. Models run in a program of their own, and the server connects to it, so the server's image does not need a graphics card's libraries. There is one image. Its built-in runtime uses the processor and suits small models.
@@ -19,6 +21,8 @@ Every kind but the built-in runtime takes custom settings: the API path, model n
 - Some give a tool call's arguments whole at the start instead of in pieces, and some ignore `stream` and answer in one piece. Both are read.
 
 ## Saved prompt states
+
+*Removed with the built-in runtime, the only thing that used them.*
 
 Before a model answers, it reads the whole conversation. What it has read can be saved and put back, so returning to a conversation does not mean reading it again.
 
@@ -48,4 +52,4 @@ One person could otherwise fill the disk for everyone. The limit covers a person
 
 A workspace snapshot used to build on the one before it, so an old one could not be deleted without the newer ones. Each now stands alone, with files that are the same stored once. Snapshots older than 30 days are deleted, on start and once a day, and the newer ones still work. A conversation at work is left for the next round, and git commands on one store never overlap, because pruning during a snapshot was seen to break it.
 
-**Checked by** `tests/container/upkeep.ts` (saved states with `--bundled`, and snapshots), `tests/container/backends.ts` (llama.cpp, LM Studio and Ollama) `tests/unit/upkeep.test.ts` and `tests/unit/hardening.test.ts` (the findings of the review before the end of phase nine).
+**Checked by** `tests/container/upkeep.ts` (snapshots), `tests/container/backends.ts` (llama.cpp, LM Studio and Ollama), `tests/unit/upkeep.test.ts` and `tests/unit/hardening.test.ts` (the findings of the review before the end of phase nine).

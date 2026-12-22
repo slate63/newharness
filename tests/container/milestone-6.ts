@@ -118,6 +118,13 @@ check("and can be stopped", (await client.call("conversations.open", { id: secon
 const before = (await client.call("conversations.list", {})).length;
 run = await play(second, "delegate", [call("delegate", { task: "Write helper.txt" }), call("write", { path: "helper.txt", content: "by helper\n" }), { text: "I wrote helper.txt." }, { text: "The helper is done." }]);
 check("a helper works in the same workspace and only its report comes back", run.results.at(-1)?.body.text === "I wrote helper.txt." && (await read(id, "helper.txt")) === "by helper\n" && (await client.call("conversations.list", {})).length === before, run.results.at(-1)?.body.text);
+const part = (name: string, needs: string[] = []) => ({ id: name, helper: "builder", task: `Write ${name}.txt`, files: [`${name}.txt`], needs });
+run = await play(second, "delegate a list", [call("delegate", { tasks: [part("part-one"), part("part-two", ["part-one"])] }), call("write", { path: "part-one.txt", content: "1\n" }), { text: "One." }, call("write", { path: "part-two.txt", content: "2\n" }), { text: "Two." }, { text: "Both are done." }]);
+const made = (await client.call("changes.list", { conversationId: second })).map((change) => change.path);
+check("the changes show what every helper of a list did", run.results.at(-1)?.body.ok === true && ["part-one.txt", "part-two.txt"].every((path) => made.includes(path)), made.join());
+await client.call("changes.rewind", { conversationId: second, eventId: run.eventId, what: "files" });
+const kept = (await client.call("workspaces.files", { id, path: "" })).map((entry) => entry.name);
+check("and one rewind undoes all of it, and nothing from before", !kept.some((name) => name.startsWith("part-")) && kept.includes("helper.txt"), kept.join());
 
 // Clone, and what a member of the public would try with it.
 await expectRefusal("a host that is not listed is refused for a member's clone", () => client.call("workspaces.create", { name: "x", kind: "clone", url: "file:///data" }));

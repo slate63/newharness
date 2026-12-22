@@ -1,23 +1,26 @@
-.settings { flex: 1; min-height: 0; display: grid; grid-template-columns: 13rem minmax(0, 1fr); overflow: hidden; }
-.settings-nav { padding: 1rem 0.75rem; overflow-y: auto; border-inline-end: 1px solid var(--line); }
-.settings-body { min-width: 0; overflow-y: auto; padding: 1.5rem 2rem 4rem; }
+.settings { flex: 1; min-height: 0; display: grid; grid-template-columns: 15rem minmax(0, 1fr); overflow: hidden; }
+.settings-side { min-height: 0; display: flex; flex-direction: column; border-inline-end: 1px solid var(--line); }
+.settings-side-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 3.25rem; padding: 0 0.75rem 0 1.35rem; border-bottom: 1px solid var(--line); font-weight: 650; }
+.settings-nav { min-height: 0; padding: 0.25rem 0.75rem 1rem; overflow-y: auto; }
+.settings-nav .sign-out { width: 100%; justify-content: flex-start; margin-top: 0.75rem; border: 0; color: var(--text); font-weight: 400; }
+.settings-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.settings-pane .screen-body > * { margin-inline: 0; }
+.settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0.25rem 1.25rem 4rem; }
+.settings-body > .part:first-child { border-top: 0; }
 .settings-body > * { max-width: 50rem; }
-.settings-title { font-size: 1.375rem; margin-bottom: 1.25rem; }
 .part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; justify-items: start; padding: 1.25rem 0; border-top: 1px solid var(--line); }
-.part > .field, .part > .notice, .part > .rows, .part > article, .part > .grid-two, .part > .grid-three, .part > .table-box, .part > .second-factor, .part > .downloads { width: 100%; }
+.part > .field, .part > .notice, .part > .rows, .part > article, .part > .grid-two, .part > .grid-three, .part > .table-box, .part > .second-factor { width: 100%; }
 .part > .field { max-width: 36rem; }
 .part-head { width: 100%; display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
 .part-head h2, .part-head h3 { font-size: 1rem; }
 .part-head .help { max-width: 40rem; margin-top: 0.2rem; }
 .part-head .button { flex: none; white-space: nowrap; }
 .part-plain > .field > label, .part-plain .switch-row label { font-size: 0.9375rem; font-weight: 650; }
-.downloads { margin: 0.75rem 0; padding: 0.75rem 1rem 0.25rem; border: 1px solid var(--line); border-radius: 8px; }
-.downloads h3 { font-size: 0.9375rem; }
 .part-actions, .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
 .grid-two, .grid-three { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
 .connection { padding: 0.95rem 1rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; }
 .connection > header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.6rem 1rem; }
-.connection h4 { font-size: 0.9375rem; }
+.connection h3 { font-size: 0.9375rem; }
 .connection > .notice { margin-top: 0.6rem; }
 .receives { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.6rem; font-size: var(--small); font-weight: 550; }
 .receives .icon { color: var(--accent); }
@@ -26,7 +29,7 @@
 .rows { width: 100%; }
 .row-card { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
 .connection .rows { margin-top: 0.6rem; }
-.part > .rows > .row-card:first-child, .choose .row-card:first-child, .downloads .row-card:first-child { border-top: 0; }
+.part > .rows > .row-card:first-child, .choose .row-card:first-child { border-top: 0; }
 .row-main { min-width: 0; flex: 1 1 14rem; }
 .row-main h2, .row-main h3 { font-size: 0.9375rem; }
 .download-name { font-weight: 600; overflow-wrap: anywhere; }
@@ -42,11 +45,7 @@ progress { width: 100%; height: 6px; margin: 0.35rem 0; accent-color: var(--acce
 .log td { min-width: 5rem; }
 .log td:first-child { white-space: nowrap; }
 .lead { font-size: 1rem; }
-.ways { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
-.way { display: grid; gap: 0.5rem; align-content: start; justify-items: start; grid-template-rows: auto 1fr auto; padding: 1.1rem; border: 1px solid var(--line); border-radius: 8px; }
-.way-open { border-color: var(--accent); }
-.way h2, .choose h2 { font-size: 1rem; }
-.way p { color: var(--muted); font-size: var(--small); }
+.choose h2 { font-size: 1rem; }
 .choose { padding: 1rem 1.1rem 0.4rem; border: 1px solid var(--accent); border-radius: 8px; }
 .choose h2 small { display: block; color: var(--muted); font-weight: 400; }
 
@@ -89,11 +88,14 @@ progress { width: 100%; height: 6px; margin: 0.35rem 0; accent-color: var(--acce
   .add-memory > :last-child { margin-top: 0; justify-self: start; }
   .facts-list > div { grid-template-columns: 1fr; gap: 0.1rem; }
   .settings { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .settings-nav { display: flex; align-items: center; gap: 0.25rem; padding: 0.4rem 0.6rem; overflow-x: auto; border-inline-end: 0; border-bottom: 1px solid var(--line); }
-  .settings-nav ul { display: flex; gap: 0.25rem; }
-  .settings-nav .section-title { display: none; }
-  .settings-nav .side-link { white-space: nowrap; }
-  .settings-body { padding: 1.25rem 1rem 3rem; }
+  .settings-list { flex: 1; min-height: 0; overflow-y: auto; }
+  .settings-nav .side-link { min-height: 2.75rem; }
+  .settings-bar { display: flex; align-items: center; gap: 0.25rem; min-height: 3.25rem; padding: 0 0.5rem; border-bottom: 1px solid var(--line); }
+  .settings-bar > :last-child { margin-inline-start: auto; }
+  /* The bar above already opens the menu. */
+  .settings-pane .screen-head > .only-narrow:first-child { display: none; }
+  .settings-pane .screen-head { min-height: 3rem; padding-inline: 1.25rem 0.75rem; }
+  .settings-body { padding: 0.25rem 1.25rem 3rem; }
   .part-head { flex-wrap: wrap; }
   .row-card { flex-wrap: wrap; }
 }
@@ -104,3 +106,5 @@ progress { width: 100%; height: 6px; margin: 0.35rem 0; accent-color: var(--acce
 .row-main h2 a, .row-main h3 a { display: inline-block; min-height: 1.5rem; padding-block: 0.1rem; }
 .custom-settings > summary { width: fit-content; font-weight: 550; }
 .custom-fields { display: grid; gap: 0.9rem; margin-top: 0.6rem; }
+.api-example { width: 100%; max-width: 100%; margin: 0; font-size: 0.8125rem; }
+.facts:has(.mono) { align-items: baseline; }

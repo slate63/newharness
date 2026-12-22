@@ -1,5 +1,5 @@
 import { closeSync, existsSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, normalize, relative } from "node:path";
 import { openInside } from "./open-inside.ts";
 
 /** One folder a command can see. `inside` is the path the command knows it by. */
@@ -9,6 +9,8 @@ export type SandboxPolicy = {
   mounts: Mount[];
   /** Paths, as seen inside, that stay read-only although their mount is writable. */
   protectedPaths: string[];
+  /** Paths, as seen inside, that can be written although their mount is read-only. A protected path stays protected. */
+  writablePaths?: string[];
   workingDirectory: string;
   /** Must be inside a writable mount. */
   home: string;
@@ -27,14 +29,24 @@ export type ProtectedMount = { path: string; writable: boolean; descriptor: numb
 /**
  * Opens each protected path, and the folders above it inside the writable mount. Mounting those folders over
  * themselves pins them: a mount point cannot be renamed, so a command cannot move `.git` away and make its own.
+ * Writable paths are opened the same way: what is mounted is what was opened, whatever takes its name afterwards.
  */
 export function openProtectedMounts(policy: SandboxPolicy): ProtectedMount[] {
   const mounts = new Map<string, ProtectedMount>();
+  const holds = (folder: string, path: string) => path === folder || path.startsWith(`${folder}/`);
+  for (const path of (policy.writablePaths ?? []).map((entry) => normalize(entry))) {
+    const mount = policy.mounts.find((candidate) => !candidate.writable && candidate.inside !== path && holds(candidate.inside, path));
+    if (!mount || mounts.has(path) || policy.protectedPaths.some((entry) => holds(entry, path))) continue;
+    const descriptor = openInside(mount.host, join(mount.host, relative(mount.inside, path)));
+    if (descriptor !== undefined) mounts.set(path, { path, writable: true, descriptor });
+  }
+  const own = [...mounts.keys()].sort((a, b) => a.length - b.length);
   for (const path of policy.protectedPaths) {
-    const mount = policy.mounts.find((candidate) => candidate.writable && !relative(candidate.inside, path).startsWith(".."));
-    if (!mount) continue;
+    const mount = policy.mounts.find((candidate) => candidate.writable && !relative(candidate.inside, path).startsWith("..")) ?? policy.mounts.find((candidate) => holds(candidate.inside, path));
+    const top = mount?.writable ? mount.inside : own.find((entry) => holds(entry, path));
+    if (!mount || top === undefined) continue;
     const parents: string[] = [];
-    for (let folder = dirname(path); folder !== mount.inside && folder.startsWith(mount.inside); folder = dirname(folder)) parents.unshift(folder);
+    for (let folder = dirname(path); folder !== top && folder.startsWith(top); folder = dirname(folder)) parents.unshift(folder);
     for (const [target, writable] of [...parents.map((folder) => [folder, true] as const), [path, false] as const]) {
       if (mounts.has(target)) continue;
       const descriptor = openInside(mount.host, join(mount.host, relative(mount.inside, target)));

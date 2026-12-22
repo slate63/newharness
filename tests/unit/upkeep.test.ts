@@ -52,7 +52,7 @@ it("refuses uploads and workspaces beyond a person's disk limit", async () => {
   const refused = await ada.http("POST", `/api/upload?conversation=${id}&name=x.txt`, "hello");
   expect([refused.status, refused.body]).toEqual([400, expect.stringMatching(/Delete a workspace/)]);
   await expect(ada.call("workspaces.create", { name: "w", kind: "scratch" })).rejects.toThrow(/you may use/);
-  expect(await ada.call("account.storage", {})).toMatchObject({ mostBytes: 1e6, cacheBytes: 0 });
+  expect(await ada.call("account.storage", {})).toMatchObject({ mostBytes: 1e6 });
 });
 
 it("tells the owner when a job needs them", async () => {

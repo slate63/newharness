@@ -16,5 +16,6 @@ PY
 python3 $S/spreadsheets/scripts/check.py s.xlsx | grep -q OK; ! python3 $S/spreadsheets/scripts/check.py bad.xlsx; python3 $S/spreadsheets/scripts/show.py s.xlsx --formulas | grep -q SUM
 echo '{"title":"T","slides":[{"title":"P","bullets":["a"],"notes":"n"},{"title":"C","chart":{"type":"pie","categories":["x"],"series":{"s":[1]}}},{"title":"T","table":[["a"],["b"]]},{"section":"S"},{"title":"2","left":["l"],"right":["r"]}]}' > k.json
 python3 $S/presentations/scripts/build.py k.json k.pptx && python3 $S/presentations/scripts/show.py k.pptx | grep -q "Notes: n"
+python3 $S/write-a-skill/scripts/check.py $S/plan-in-parallel
 mkdir -p my-skill && printf -- '---\nname: my-skill\ndescription: Does a thing. Use when asked.\n---\n\nDo the thing step by step.\n' > my-skill/SKILL.md && python3 $S/write-a-skill/scripts/check.py my-skill
 echo "all bundled skill scripts ran offline"

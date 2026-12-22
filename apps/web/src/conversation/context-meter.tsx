@@ -47,7 +47,7 @@ export function ContextMeter({ id, context, busy, skills }: { id: string; contex
           <dl className="context-parts">
             {[...parts, { name: words.free, tokens: Math.max(0, window - used) }].map((part) => (
               <div key={part.name}>
-                <dt>{part.name}</dt>
+                <dt>{words.partNames[part.name] ?? part.name}</dt>
                 <dd>{formatTokens(part.tokens)}</dd>
                 <span className="bar" aria-hidden="true"><span style={{ inlineSize: `${window > 0 ? (part.tokens / window) * 100 : 0}%` }} /></span>
               </div>

@@ -52,9 +52,9 @@ async function tryOut(name: string, stack: Stack, where: string): Promise<void> 
 const lists = "/var/tmp/nh-lists-test";
 const listed = `umount ${lists}/shown 2>/dev/null; rm -rf ${lists}`;
 const [uid, gid] = owner.split(":");
-const mounted = host(`${listed}; mkdir -p ${lists}/kept ${lists}/shown && chown ${owner} ${lists}/kept && systemd-run -q --collect bindfs -f --chmod-ignore --chown-ignore -p a=rwX,ugo+x -u ${uid} -g ${gid} --create-for-user=${uid} --create-for-group=${gid} -o allow_other ${lists}/kept ${lists}/shown && sleep 1 && mountpoint -q ${lists}/shown && cd ${lists}/shown && mkdir data database models workspaces && chmod 700 database && stat -c %a database`);
+const mounted = host(`${listed}; mkdir -p ${lists}/kept ${lists}/shown && chown ${owner} ${lists}/kept && systemd-run -q --collect bindfs -f --chmod-ignore --chown-ignore -p a=rwX,ugo+x -u ${uid} -g ${gid} --create-for-user=${uid} --create-for-group=${gid} -o allow_other ${lists}/kept ${lists}/shown && sleep 1 && mountpoint -q ${lists}/shown && cd ${lists}/shown && mkdir data database workspaces && chmod 700 database && stat -c %a database`);
 check("access lists: the folder ignores what is set, or this proves nothing", mounted.output === "777", mounted.output);
-const shown = new Stack("nhlists", 8118, { ...common, NH_DATA_FOLDER: `${lists}/shown/data`, NH_DATABASE_FOLDER: `${lists}/shown/database`, NH_MODELS_FOLDER: `${lists}/shown/models`, NH_WORKSPACES_FOLDER: `${lists}/shown/workspaces` });
+const shown = new Stack("nhlists", 8118, { ...common, NH_DATA_FOLDER: `${lists}/shown/data`, NH_DATABASE_FOLDER: `${lists}/shown/database`, NH_WORKSPACES_FOLDER: `${lists}/shown/workspaces` });
 shown.remove();
 await tryOut("access lists", shown, `${lists}/shown`);
 check("access lists: the log says that the storage decides who can open the database", /decides itself who can open files/.test(shown.compose("logs", "server")));
@@ -67,17 +67,17 @@ host(listed);
 if (server === "lists") { backend.closeAllConnections(); backend.close(); process.exit(failures ? 1 : 0); }
 
 // The ready-made file: files on the NAS, the database in a volume here
-host(`rm -rf ${path}/* && mkdir -p ${path}/data ${path}/workspaces ${path}/models && chown -R ${owner} ${path}`);
+host(`rm -rf ${path}/* && mkdir -p ${path}/data ${path}/workspaces && chown -R ${owner} ${path}`);
 const nas = new Stack("nhnas", 8115, { ...common, NH_NFS_SERVER: server, NH_NFS_PATH: path }, ["compose.nfs.yaml"]);
 nas.remove();
 await tryOut("NFS", nas, path);
-check("NFS: it really is network storage", /nfs/.test(nas.exec("server", "stat -f -c %T /data /workspaces /models").output) && !/nfs/.test(nas.exec("server", "stat -f -c %T /database").output));
+check("NFS: it really is network storage", /nfs/.test(nas.exec("server", "stat -f -c %T /data /workspaces").output) && !/nfs/.test(nas.exec("server", "stat -f -c %T /database").output));
 nas.remove();
 
 // Folders of one's own on the host; here the database is on the NAS as well
 const own = "/var/tmp/nh-storage-test";
-host(`umount ${own}/database 2>/dev/null; rm -rf ${own} ${path}/*; mkdir -p ${own}/data ${own}/workspaces ${own}/models ${own}/database ${path}/database && chown -R ${owner} ${own} ${path} && mount -t nfs4 -o hard ${server}:${path}/database ${own}/database`);
-const folders = { ...common, NH_DATA_FOLDER: `${own}/data`, NH_WORKSPACES_FOLDER: `${own}/workspaces`, NH_MODELS_FOLDER: `${own}/models`, NH_DATABASE_FOLDER: `${own}/database` };
+host(`umount ${own}/database 2>/dev/null; rm -rf ${own} ${path}/*; mkdir -p ${own}/data ${own}/workspaces ${own}/database ${path}/database && chown -R ${owner} ${own} ${path} && mount -t nfs4 -o hard ${server}:${path}/database ${own}/database`);
+const folders = { ...common, NH_DATA_FOLDER: `${own}/data`, NH_WORKSPACES_FOLDER: `${own}/workspaces`, NH_DATABASE_FOLDER: `${own}/database` };
 const bound = new Stack("nhbound", 8116, folders);
 bound.remove();
 await tryOut("own folders", bound, own);

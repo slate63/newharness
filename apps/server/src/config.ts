@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { totalmem } from "node:os";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { CoreConfig, DatabaseConfig } from "@newharness/core";
 import { checkPublicAddress } from "@newharness/nethelper";
@@ -14,15 +13,6 @@ export type ServerConfig = {
   postgres: PostgresPlace | null;
 };
 export type PostgresPlace = { folder: string; programs: string; runDir: string };
-
-/** Memory this container may use, or the machine's when it has no limit. */
-function memoryLimit(): number {
-  try {
-    const limit = Number(readFileSync("/sys/fs/cgroup/memory.max", "utf8").trim());
-    if (limit > 0) return Math.min(limit, totalmem());
-  } catch { /* no limit set */ }
-  return totalmem();
-}
 
 type Environment = (name: string) => string | undefined;
 type DatabaseChoice = { ok: true; database: DatabaseConfig; address?: { host: string; port: number }; postgres: PostgresPlace | null } | { ok: false; reason: string };
@@ -85,7 +75,6 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
     if (!/^\d+$/.test(given) || Number(given) < 1 || Number(given) > most) return { ok: false, reason: `${name} must be a whole number from 1 to ${most}.` };
     firstLimits[limit] = Number(given);
   }
-  const llama = value("NH_LLAMA_SERVER") ?? "/opt/llama/llama-server";
   const firstModel = value("NH_MODEL_ADDRESS");
   const runDir = value("NH_RUN_DIR") ?? "/run/newharness";
   const dataDir = value("NH_DATA_DIR") ?? "/data";
@@ -95,9 +84,9 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
     ok: true,
     config: {
       core: {
-        dataDir, database: storage.database, modelsDir: value("NH_MODELS_DIR") ?? "/models", workspacesDir: value("NH_WORKSPACES_DIR") ?? "/workspaces", runDir,
-        webDir: join(root, "apps/web/dist"), catalogueFile: join(root, "catalogue/models.json"), skillsDir: join(root, "skills"),
-        llamaServer: existsSync(llama) ? llama : null, memoryBytes: memoryLimit(), origin: address.origin, panelOrigin: panelUrl ? new URL(panelUrl).origin : address.origin, homeNetwork,
+        dataDir, database: storage.database, workspacesDir: value("NH_WORKSPACES_DIR") ?? "/workspaces", runDir,
+        webDir: join(root, "apps/web/dist"), skillsDir: join(root, "skills"),
+        origin: address.origin, panelOrigin: panelUrl ? new URL(panelUrl).origin : address.origin, homeNetwork,
         countAddresses: trustedProxies.length > 0, firstModel: firstModel ? { kind: value("NH_MODEL_KIND") ?? "llamacpp", address: firstModel } : null,
         ...(value("NH_SEED") ? { seed: Number(value("NH_SEED")) } : {}),
         updateUrl: value("NH_UPDATE_URL") ?? null,

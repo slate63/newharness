@@ -14,8 +14,8 @@ export function formatTokens(value: number): string {
   return value < 10_000 ? number.format(value) : `${oneDecimal.format(value / 1000)}k`;
 }
 
-/** Windows are powers of two and known by their round names. */
-export const formatWindow = (tokens: number): string => (tokens % 1024 === 0 ? `${number.format(tokens / 1024)}k` : formatTokens(tokens));
+/** Windows are known by their round names: 131,072 is 128k, and so is 128,000, which also divides by 1024. */
+export const formatWindow = (tokens: number): string => (tokens % 1024 === 0 && tokens % 1000 !== 0 ? `${number.format(tokens / 1024)}k` : formatTokens(tokens));
 
 export function formatBytes(bytes: number): string {
   const units = ["bytes", "KB", "MB", "GB", "TB"];

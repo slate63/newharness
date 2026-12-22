@@ -1,21 +1,23 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ContextUse, Conversation, ConversationEvent, ConversationView, ModelRef, PendingRequest } from "@newharness/protocol";
+import { builtInEngine, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest } from "@newharness/protocol";
 import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
+import { writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowSizes } from "../models/connections.ts";
 import { ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { newId } from "../storage/ids.ts";
 import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput } from "../tools/tool.ts";
 import type { Bus } from "../users/bus.ts";
-import type { PromptStates } from "../models/prompt-states.ts";
+import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
 import { continueAfterSummary, summaryRequestFor } from "./instructions.ts";
 import { buildPrefix, instructionsHash, type PrefixPart } from "./prefix.ts";
-import { nextStep, render, type Rendered, shellCommand } from "./render.ts";
+import { blockCall, nextStep, render, type Rendered } from "./render.ts";
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
+import { summaryMessages } from "./summary-messages.ts";
 import { capText, characters, estimateTokens, learnRatio, tokensFor } from "./tokens.ts";
 
 /** Old tool results are shortened well before anything is summarised. */
@@ -30,6 +32,11 @@ const identicalCalls = 3;
 const failuresAllowed = 3;
 const failureSpan = 10;
 
+/** Tries at a summary, each with less of the conversation, before giving up. */
+const summaryTries = 4;
+const smallestWindow = 4096;
+
+const tooSmall = (model: string, window: number): string => `${model} is loaded with a window of only ${window} tokens. Load it with at least 8,192.`;
 const windowFull = "This conversation fills the model's window, and automatic summaries are off in your settings. Summarise it, then send your message again.";
 
 type Run = {
@@ -37,6 +44,8 @@ type Run = {
   partial: { text: string; reasoning: string; tool: string } | null;
   pending: Map<string, { request: PendingRequest; resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
   finished: Promise<void>;
+  /** Replies so far. A helper of a job counts on the job's own. */
+  turns: { count: number };
   compacting?: boolean;
   /** The connection to the database was lost on the way, so the work is unfinished rather than failed. */
   cut?: boolean;
@@ -59,8 +68,10 @@ export type EngineHooks = {
   /** Facts about a finished reply: the sources it names, and whether it drew on a memory. */
   describeReply: (space: UserSpace, conversation: StoredConversation, reply: { text: string; background: string; path: ConversationEvent[] }) => { usedMemory?: boolean; sources?: string[] };
   /** The task list and background commands of agent work, and the job it belongs to. */
-  work: (space: UserSpace, conversation: StoredConversation) => Pick<ConversationView, "todo" | "background" | "jobId">;
+  work: (space: UserSpace, conversation: StoredConversation) => Pick<ConversationView, "todo" | "background" | "jobId" | "helpers">;
   turnLimit: (space: UserSpace, conversation: StoredConversation) => number;
+  /** How many helpers of one conversation may work at the same time. */
+  helpersAtOnce: (space: UserSpace, conversation: StoredConversation) => number;
   /** Everything recorded, and what a conversation waits for: jobs keep their own log from this. */
   recorded: (space: UserSpace, conversationId: string, event: ConversationEvent) => void;
   /** Returns true when it has told the person itself. */
@@ -68,7 +79,7 @@ export type EngineHooks = {
   /** Why an agent may not go on now, such as a full disk; nothing when it may. */
   heldBack: (space: UserSpace, conversation: StoredConversation) => Promise<string | undefined>;
   chatLimit: () => number;
-  promptStates?: PromptStates;
+  sharedSlots?: SharedSlots;
   /** After a user message is recorded and before the model answers: agent work is snapshotted here. */
   beforeTurn: (space: UserSpace, conversation: StoredConversation, event: EventOf<"user">) => Promise<void>;
   /** After the conversation comes to rest. */
@@ -83,7 +94,7 @@ export const defaultHooks: EngineHooks = {
     writeFileSync(join(folder, `${name}.txt`), text);
     return join(folder, `${name}.txt`);
   },
-  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 40, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
+  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 40, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
 };
 
 /** Runs conversations: one loop per conversation, driven only by what its history says comes next. */
@@ -153,18 +164,19 @@ export class Engine {
     if (level === priority.interactive && open >= this.#hooks.chatLimit()) throw new UserError("unavailable", `You already have ${open} conversations working. Wait for one to finish.`);
   }
 
-  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer> } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
+  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; turns?: { count: number } } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
     const level = options.level ?? priority.interactive;
     this.#refuseIfBusy(space, id, options.ask ? priority.job : level);
     const store = space.storeFor(id);
     // Claim the conversation before the first await, so two quick messages cannot both start.
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
+    if (options.turns) run.turns = options.turns;
     try {
       if (options.parentId !== undefined) store.setHead(id, options.parentId);
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
       await this.#ensurePrefix(space, id, body.text);
-      const window = this.#prefixOnPath(space, id)?.body.window ?? windowSizes.chat;
+      const { window } = this.contextUse(space, id);
       const size = estimateTokens(body.text);
       if (size > window * 0.6) throw new UserError("invalid", `That message is about ${size} tokens, too long for this model's window of ${window}. Attach it as a file or split it.`);
       const event = this.append(space, id, "user", body);
@@ -202,6 +214,13 @@ export class Engine {
   /** Whether a job's last run ended because the database went away. Asked once. */
   wasCut(id: string): boolean { return this.#cut.delete(id); }
   levelOf(id: string): Priority { return this.#runs.get(id)?.level ?? priority.interactive; }
+  turnsOf(id: string): { count: number } | undefined { return this.#runs.get(id)?.turns; }
+  helpersAtOnce(space: UserSpace, conversation: StoredConversation): number { return this.#hooks.helpersAtOnce(space, conversation); }
+  /** Helpers at work follow a change of their conversation's mode, so they never have more rights than it has. */
+  passOnMode(space: UserSpace, id: string): void {
+    const { mode } = space.conversation(id);
+    for (const { userId, conversationId } of this.#runs.values()) if (userId === space.id && space.conversation(conversationId).parentId === id) space.storeFor(conversationId).update(conversationId, { mode });
+  }
   modelInUse(space: UserSpace, id: string): ModelRef | undefined { return this.#prefixOnPath(space, id)?.prefix.body.model; }
 
   /** A summary of a whole conversation, for carrying it on elsewhere. Changes nothing in it. */
@@ -262,7 +281,8 @@ export class Engine {
     this.#refuseIfBusy(space, id, priority.interactive);
     if (!this.#prefixOnPath(space, id)) throw new UserError("invalid", "There is nothing to summarise yet.");
     const run = this.#claim(space, id, priority.interactive);
-    run.finished = this.#compact(space, run, keep).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
+    // A model that took over is recorded first, so that the page can say who wrote the summary.
+    run.finished = this.#ensurePrefix(space, id, "").then(() => this.#compact(space, run, keep)).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
     await run.finished;
   }
 
@@ -270,7 +290,7 @@ export class Engine {
 
   #claim(space: UserSpace, id: string, level: Priority): Run {
     if (this.#barred.has(space.id)) throw notFound("account");
-    const run: Run = { userId: space.id, conversationId: id, abort: new AbortController(), activity: "running", level, partial: null, pending: new Map(), finished: Promise.resolve() };
+    const run: Run = { userId: space.id, conversationId: id, abort: new AbortController(), activity: "running", level, partial: null, pending: new Map(), finished: Promise.resolve(), turns: { count: 0 } };
     this.#runs.set(id, run);
     try { this.announce(space, id); } catch (error) { this.#runs.delete(id); throw error; }
     return run;
@@ -308,7 +328,7 @@ export class Engine {
     const store = space.storeFor(id);
     const { signal } = run.abort;
     let overflowed = false;
-    for (let turn = 0; ; ) {
+    for (;;) {
       if (signal.aborted) return;
       const path = store.path(id);
       const next = nextStep(path);
@@ -327,7 +347,7 @@ export class Engine {
         continue;
       }
       const limit = this.#hooks.turnLimit(space, store.get(id));
-      if (turn++ >= limit) return this.#fail(space, run, `Paused after ${limit} turns. Send a message to let it continue.`, "stopped");
+      if (run.turns.count++ >= limit) return this.#fail(space, run, `Paused after ${limit} turns. Send a message to let it continue.`, "stopped");
       const held = await this.#hooks.heldBack(space, store.get(id));
       if (held) return this.#fail(space, run, held, "stopped");
       try {
@@ -336,6 +356,7 @@ export class Engine {
         await this.#makeRoom(space, run);
         this.#tellClosed(space, id);
         const reply = await this.#reply(space, run);
+        void this.#learnAfterReply(space, id);
         if (reply.toolCalls.length === 0 && looksLikeUnparsedCall(reply.text)) {
           this.append(space, id, "notice", { label: "correction", text: "Your last reply contained a tool call written as text, so nothing ran. Make the call with the tool interface, or answer without tools." });
           if (this.#recentFailures(space, id) >= failuresAllowed && !(await this.#fallBack(space, id))) {
@@ -344,10 +365,11 @@ export class Engine {
         }
       } catch (error) {
         if (signal.aborted) return this.#fail(space, run, "", "stopped");
+        if (error instanceof ModelError && error.limit) await this.#learnFromRefusal(space, id, error.limit);
         if (error instanceof ModelError && error.code === "overflow" && !overflowed && this.contextUse(space, id).automatic) {
           overflowed = true;
           run.partial = null;
-          await this.#compact(space, run);
+          await this.#compact(space, run, undefined, error.limit);
           continue;
         }
         if (error instanceof ModelError || error instanceof UserError) return this.#fail(space, run, this.#explain(error, this.contextUse(space, id).automatic));
@@ -377,33 +399,39 @@ export class Engine {
     return `The model backend refused the request: ${error.message}`;
   }
 
-  /** Makes the model's slot this conversation's (or, with none, a passing request's) before anything is sent. Needs its place in the queue. */
-  async takeSlot(model: ResolvedModel, space: UserSpace, conversationId: string | null, changedUser: boolean): Promise<void> {
-    await model.load?.();
-    await this.#hooks.promptStates?.enter(model.queueKey, model.endpoint, {
-      user: space.id, conversation: conversationId,
-      ...(conversationId === null || space.conversation(conversationId).incognito ? {} : { folder: () => (space.conversations.has(conversationId) ? space.conversationFolder(conversationId) : undefined) }),
-    }, changedUser);
-  }
+  /** Makes the model's slot this person's before anything is sent. Needs its place in the queue. */
+  async takeSlot(model: ResolvedModel, changedUser: boolean): Promise<void> { await this.#hooks.sharedSlots?.enter(model.queueKey, model.endpoint, changedUser); }
 
   /** Runs one passing request with the model's place in the queue held. */
   async withModel(model: ResolvedModel, space: UserSpace, signal: AbortSignal, work: () => Promise<void>, level: Priority = priority.interactive): Promise<void> {
     const lease = await this.queue(model.queueKey).acquire(space.id, level, signal);
-    try { await this.takeSlot(model, space, null, lease.changedUser); await work(); } finally { lease.release(); }
+    try { await this.takeSlot(model, lease.changedUser); await work(); } finally { lease.release(); }
   }
-  /** How much the model takes. The bundled runtime says so only once the model is loaded, which waits its turn. */
-  async #windowOf(space: UserSpace, id: string, model: ResolvedModel): Promise<number | undefined> {
-    if (!model.load) return this.#connections.learnContextSize(space.id, model);
-    if (model.loadedSize?.() === undefined) {
-      const run = this.#runs.get(id);
-      const lease = await this.queue(model.queueKey).acquire(space.id, run?.level ?? priority.interactive, run?.abort.signal).catch((error: unknown) => {
-        throw run?.abort.signal.aborted ? new UserError("conflict", "Stopped before the model was ready. Your message was not sent.") : error;
-      });
-      try { await model.load(); } finally { lease.release(); }
-    }
-    const size = model.loadedSize?.();
-    if (size) this.#connections.noteSize(space.id, model.ref, size);
-    return size;
+  /** The window as it is now. A program can load the model with another length at any time; the prefix stays as it was built. */
+  #windowNow(space: UserSpace, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }): number {
+    const known = this.#connections.lengthOf(space.id, prefix.body.model);
+    return known ? Math.min(body.askedWindow, known.size ?? known.maximum ?? Number.POSITIVE_INFINITY) : body.window;
+  }
+  /** Before a turn: a length that may be out of date is asked for again. Whatever goes wrong here, the turn itself reports. */
+  async #checkWindow(space: UserSpace, id: string): Promise<void> {
+    const before = this.contextUse(space, id).window;
+    const model = await this.#modelOf(space, id).catch(() => undefined);
+    if (!model) return;
+    await this.#connections.learnContextSize(space.id, model).catch(() => undefined);
+    if (this.contextUse(space, id).window !== before) this.#sendContext(space, id);
+  }
+  async #learnAfterReply(space: UserSpace, id: string): Promise<void> {
+    try {
+      const model = await this.#modelOf(space, id);
+      if (!model) return;
+      const before = this.contextUse(space, id).window;
+      await this.#connections.learnAfterReply(space.id, model);
+      if (this.contextUse(space, id).window !== before) this.#sendContext(space, id);
+    } catch { /* the conversation or its connection is gone, or the server is closing */ }
+  }
+  async #learnFromRefusal(space: UserSpace, id: string, limit: number): Promise<void> {
+    const model = await this.#modelOf(space, id).catch(() => undefined);
+    if (model) this.#connections.learnFromRefusal(space.id, model, limit);
   }
 
   async #modelOf(space: UserSpace, id: string): Promise<ResolvedModel | undefined> {
@@ -418,14 +446,14 @@ export class Engine {
     const lease = await this.queue(model.queueKey).acquire(space.id, run.level, run.abort.signal);
     try {
       this.#setActivity(space, run, "running");
-      await this.takeSlot(model, space, id, lease.changedUser);
+      await this.takeSlot(model, lease.changedUser);
       const rendered = this.#render(space, id) as Rendered;
       const { body, messages } = rendered;
       const partial = { text: "", reasoning: "", tool: "" };
       run.partial = partial;
       const conversation = space.conversation(id);
       for await (const delta of streamChat(model.endpoint, {
-        messages, tools: body.tools, sampling: body.sampling, signal: run.abort.signal, ...(this.#seed === undefined ? {} : { seed: this.#seed }), maxTokens: Math.max(1024, Math.floor(body.window * 0.25)),
+        messages, tools: body.tools, sampling: body.sampling, signal: run.abort.signal, ...(this.#seed === undefined ? {} : { seed: this.#seed }), maxTokens: Math.max(1024, Math.floor(this.#windowNow(space, rendered) * 0.25)),
         ...(model.info.reasoning === false ? {} : { reasoning: conversation.effort }),
       })) {
         if (delta.type === "text") partial.text += delta.text;
@@ -434,12 +462,12 @@ export class Engine {
         else {
           const { message, finish } = delta;
           const { cachedTokens, ...counts } = delta.usage ?? { promptTokens: 0, completionTokens: 0 };
-          const shown = cachedTokens !== undefined && this.#hooks.promptStates?.showsCache(model.queueKey) !== false;
+          const shown = cachedTokens !== undefined && this.#hooks.sharedSlots?.showsCache(model.queueKey) !== false;
           const usage = delta.usage && { ...counts, ...(shown ? { cachedTokens } : {}) };
           run.partial = null;
           if (usage) learnRatio(model.ref.model, characters(messages, body.tools), usage.promptTokens);
-          const command = rendered.prefix.body.protocol === "shell" ? shellCommand(message.content) : undefined;
-          if (command) message.toolCalls = [{ id: `sh_${newId()}`, type: "function", function: { name: "run", arguments: JSON.stringify({ command }) } }];
+          const block = rendered.prefix.body.protocol === "shell" ? blockCall(message.content, writesBlocks(conversation)) : undefined;
+          if (block) message.toolCalls = [{ id: `sh_${newId()}`, type: "function", function: { name: block.name, arguments: JSON.stringify(block.args) } }];
           const event = this.append(space, id, "assistant", {
             text: message.content, reasoning: message.reasoning, model: model.ref.model, ...(usage ? { usage } : {}),
             toolCalls: message.toolCalls.map((call) => ({ id: call.id, name: call.function.name, arguments: call.function.arguments })),
@@ -460,7 +488,7 @@ export class Engine {
     const id = run.conversationId;
     const conversation = space.conversation(id);
     const rendered = this.#render(space, id) as Rendered;
-    const outputCap = Math.floor(rendered.body.window * 0.05);
+    const outputCap = Math.floor(this.#windowNow(space, rendered) * 0.05);
     const finish = async (name: string, output: ToolOutput, invalid = false) => {
       const body = output.text === "" ? "(The tool returned nothing.)" : output.text;
       let capped = output.uncapped ? { text: body, cut: false } : capText(body, outputCap, "");
@@ -573,6 +601,9 @@ export class Engine {
   async #ensurePrefix(space: UserSpace, id: string, firstMessage: string): Promise<void> {
     const current = this.#prefixOnPath(space, id);
     if (!current) return this.#newPrefix(space, id, "start", { firstMessage });
+    const model = this.#connections.inUse(space.id, current.prefix.body.model);
+    if (model !== current.prefix.body.model) return this.#newPrefix(space, id, "model", { firstMessage, model });
+    await this.#checkWindow(space, id);
     if (!firstMessage) return;
     // Instructions are only compared when the user speaks: that is when a re-prefix is allowed to happen.
     const conversation = space.conversation(id);
@@ -585,11 +616,13 @@ export class Engine {
     const store = space.storeFor(id);
     const conversation = store.get(id);
     const current = this.#prefixOnPath(space, id);
-    const ref = options.model ?? current?.prefix.body.model ?? conversation.model;
-    const model = await this.#connections.resolve(space.id, ref);
-    const available = await this.#windowOf(space, id, model);
-    const window = Math.min(windowSizes[conversation.window], available ?? Number.POSITIVE_INFINITY);
-    if (window < 4096) throw new UserError("unavailable", `${ref.model} is loaded with a window of only ${window} tokens. Load it with at least 8,192.`);
+    const model = await this.#connections.resolve(space.id, options.model ?? current?.prefix.body.model ?? conversation.model);
+    const { ref } = model;
+    // The old choice led nowhere, so what reads it later finds the model that took over.
+    if (conversation.model.connectionId === builtInEngine) store.update(id, { model: ref });
+    const available = await this.#connections.learnContextSize(space.id, model);
+    const window = Math.min(windowSizes[conversation.window], available ?? this.#connections.lengthOf(space.id, ref)?.maximum ?? Number.POSITIVE_INFINITY);
+    if (window < smallestWindow) throw new UserError("unavailable", tooSmall(ref.model, window));
     const topic = options.firstMessage || store.path(id).filter((event) => event.kind === "user").map((event) => event.body.text).at(-1) || "";
     const tools = this.#hooks.tools(space, conversation);
     // A model that failed the tool test starts in the plain-text protocol. A new model is judged afresh.
@@ -613,7 +646,11 @@ export class Engine {
     const { automatic, at } = space.settings().compaction;
     // Nobody watches a job or a helper, so they always make room for themselves.
     const rest = (window: number) => ({ window, trimAt: window * trimAt(at), compactAt: window * at, automatic: automatic || run?.level === priority.job || run?.ask !== undefined, compacting: run?.compacting === true });
-    if (!rendered) return { ...rest(windowSizes[space.conversation(id).window]), used: 0, parts: [] };
+    if (!rendered) {
+      const { window, model } = space.conversation(id);
+      const known = this.#connections.lengthOf(space.id, model);
+      return { ...rest(Math.min(windowSizes[window], known?.size ?? known?.maximum ?? Number.POSITIVE_INFINITY)), used: 0, parts: [] };
+    }
     const { body, messages, prefix } = rendered;
     const used = tokensFor(characters(messages, body.tools), prefix.body.model.model);
     const fixed = body.parts.reduce((sum, part) => sum + part.tokens, 0);
@@ -623,13 +660,14 @@ export class Engine {
     // Carried skills share one line, because one that was closed since must not look as if it were in use.
     const carried = body.parts.filter((part) => part.name.startsWith(skillPart)).reduce((sum, part) => sum + part.tokens, 0);
     const parts = [...body.parts.filter((part) => !part.name.startsWith(skillPart)), ...(carried ? [{ name: "Skills", tokens: carried }] : [])];
-    return { ...rest(body.window), used, skills, parts: [...parts, { name: "Conversation", tokens: Math.max(0, used - fixed) }] };
+    return { ...rest(this.#windowNow(space, rendered)), used, skills, parts: [...parts, { name: "Conversation", tokens: Math.max(0, used - fixed) }] };
   }
   #sendContext(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.context", id, context: this.contextUse(space, id) }); }
 
   async #makeRoom(space: UserSpace, run: Run): Promise<void> {
     const id = run.conversationId;
     let use = this.contextUse(space, id);
+    if (use.window < smallestWindow) throw new UserError("unavailable", tooSmall(this.modelInUse(space, id)?.model ?? "", use.window));
     if (use.used > use.trimAt) {
       const path = space.storeFor(id).path(id);
       const already = new Set(path.flatMap((event) => (event.kind === "trim" ? event.body.collapsed : [])));
@@ -651,47 +689,48 @@ export class Engine {
   }
 
   /** The main model writes the summary, because the history is already in its cache. */
-  async #writeSummary(space: UserSpace, run: Run, keep?: string): Promise<string> {
+  async #writeSummary(space: UserSpace, run: Run, keep?: string, limit?: number): Promise<string> {
     const id = run.conversationId;
     const rendered = this.#render(space, id) as Rendered;
     const model = (await this.#modelOf(space, id)) as ResolvedModel;
     const lease = await this.queue(model.queueKey).acquire(space.id, run.level, run.abort.signal);
     const request = summaryRequestFor(keep);
-    let summary: string;
+    let summary = "";
     try {
-      await this.takeSlot(model, space, id, lease.changedUser);
-      const messages = [...rendered.messages];
-      const last = messages.at(-1);
-      const ending = last?.role === "user" && typeof last.content === "string" ? { ...last, content: `${last.content}\n\n${request}` } : undefined;
-      if (ending) messages[messages.length - 1] = ending; else messages.push({ role: "user", content: request });
-      const ask = (list: typeof messages) => completeChat(model.endpoint, {
-        messages: list, tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: 3000, signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
-      });
-      try {
-        summary = (await ask(messages)).message.content;
-      } catch (error) {
-        if (!(error instanceof ModelError) || error.code !== "overflow") throw error;
-        // Too long even to summarise: drop the oldest half and say so.
-        const kept = messages.slice(Math.floor(messages.length / 2));
-        while (kept.length && kept[0]?.role !== "user") kept.shift();
-        summary = `(The oldest messages could not be read.)\n${(await ask([messages[0] as (typeof messages)[0], ...kept])).message.content}`;
+      await this.takeSlot(model, lease.changedUser);
+      // The window may have become smaller than the conversation, and some programs then drop its start without a word.
+      let room = Math.floor(Math.min(this.#windowNow(space, rendered), limit ?? Number.POSITIVE_INFINITY) * noRoom);
+      for (let tried = 1; ; tried++) {
+        const { messages, tokens, cut } = summaryMessages(rendered.messages, request, rendered.body.tools, model.ref.model, room);
+        try {
+          const reply = await completeChat(model.endpoint, {
+            messages, tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: Math.min(3000, Math.max(1024, room - tokens)), signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
+          });
+          summary = cut ? `(The oldest messages could not be read.)\n${reply.message.content}` : reply.message.content;
+          break;
+        } catch (error) {
+          if (!(error instanceof ModelError) || error.code !== "overflow" || tried === summaryTries) throw error;
+          // The estimate or the known length was wrong. The stated limit is tried first, then half as much each time.
+          const stated = Math.floor((error.limit ?? Number.POSITIVE_INFINITY) * noRoom);
+          room = stated < room ? stated : Math.floor(Math.min(room, tokens) / 2);
+        }
       }
     } finally { lease.release(); }
     if (!summary.trim()) throw new UserError("unavailable", "The model did not produce a summary, so the conversation cannot continue. Start a new one, or retry.");
     return summary;
   }
-  async #compact(space: UserSpace, run: Run, keep?: string): Promise<void> {
+  async #compact(space: UserSpace, run: Run, keep?: string, limit?: number): Promise<void> {
     const id = run.conversationId;
     if (!this.#prefixOnPath(space, id)) return;
     run.compacting = true;
     this.#sendContext(space, id);
-    try { await this.#replaceWithSummary(space, run, keep); } finally { run.compacting = false; }
+    try { await this.#replaceWithSummary(space, run, keep, limit); } finally { run.compacting = false; }
     this.#sendContext(space, id);
   }
-  async #replaceWithSummary(space: UserSpace, run: Run, keep: string | undefined): Promise<void> {
+  async #replaceWithSummary(space: UserSpace, run: Run, keep: string | undefined, limit: number | undefined): Promise<void> {
     const id = run.conversationId;
     const before = space.conversation(id).skills;
-    const summary = await this.#writeSummary(space, run, keep);
+    const summary = await this.#writeSummary(space, run, keep, limit);
     const path = space.storeFor(id).path(id);
     const last = path.findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
     const open = nextStep(path).step !== "done";

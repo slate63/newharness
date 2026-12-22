@@ -1,3 +1,4 @@
+import type { CommandStatus } from "@newharness/protocol";
 import type { ReasoningEffort } from "@newharness/runtime";
 import { helperKinds, writableFiles, writesBlocks } from "../helpers/kinds.ts";
 import { type ResolvedModel, windowSizes } from "../models/connections.ts";
@@ -16,6 +17,8 @@ export type PrefixInput = {
   parts: PrefixPart[];
   background: PrefixPart[];
   protocol: "tools" | "shell";
+  /** Where its commands run. */
+  commands: CommandStatus;
 };
 
 /** Parts that list what happens to be available. A change in them waits for the next prefix. */

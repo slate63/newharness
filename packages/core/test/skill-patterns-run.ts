@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { Skills } from "../src/skills/service.ts";
 import { writeTool } from "../src/tools/files.ts";
+import { Engines } from "../src/workspace/engines/engines.ts";
 import { Workspaces } from "../src/workspace/registry.ts";
 import { createHarness } from "./harness.ts";
 
@@ -14,7 +15,7 @@ const skills = JSON.parse(await text(process.stdin)) as Record<string, string[]>
 const path = process.argv[2] as string;
 
 let took = 0;
-const workspaces = new Workspaces(() => ({ available: false, reason: "not in this test" }));
+const workspaces = new Workspaces(new Engines());
 const h = await createHarness(
   (request) => (request.messages.some((message) => message.role === "tool") ? { text: "Written." } : { calls: [{ name: "write", args: { path, content: "x\n" } }] }),
   { tools: () => [writeTool(h.spaces, workspaces)], afterTools: async (space, conversation, calls) => {

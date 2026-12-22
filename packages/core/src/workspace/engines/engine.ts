@@ -1,0 +1,55 @@
+import type { CommandStatus } from "@newharness/protocol";
+import { UserError } from "../../errors.ts";
+import type { WritableFiles } from "../../helpers/scope.ts";
+import type { UserSpace } from "../../users/space.ts";
+import type { CommandResult, Root } from "../workspace.ts";
+
+/** Whose commands they are, and what those may reach. */
+export type EnginePlace = {
+  userId: string;
+  /** Null when it belongs to a workspace alone. */
+  conversationId: string | null;
+  /** Null for a chat, which has only a folder of its own. */
+  workspaceId: string | null;
+  folder: "/workspace";
+  /** A function, because an activated skill adds one. */
+  roots: () => Root[];
+  /** What may be changed in the workspace folder; null for all of it. */
+  files: WritableFiles;
+  spillFolder: string;
+  egressSocket: () => Promise<string | undefined>;
+  /** Hosts a command tried to reach and was refused since the last time this was asked. */
+  refusedHosts: () => string[];
+  /** The hosts that `egressSocket` opens now. */
+  hosts: () => string[];
+};
+
+export type CommandOptions = { timeoutMs?: number; signal: AbortSignal; onOutput?: (text: string) => void; environment?: Record<string, string> };
+export type BackgroundState = { handle: string; command: string; running: boolean; exitCode: number | null; outputPath: string; startedAt: string; endedAt: string | null };
+
+/** Carries out the commands of one conversation. */
+export interface CommandEngine {
+  status(): CommandStatus;
+  /** For a command without a time of its own. */
+  readonly longestMs: number;
+  /** `folder` and `environment` as the command left them, where that is known. */
+  run(command: string, options: CommandOptions): Promise<CommandResult & { folder?: string; environment?: Record<string, string> }>;
+  /** Starts a command that outlives the call. Absent where nothing runs in the background. */
+  runInBackground?(command: string): Promise<{ handle: string; outputPath: string }>;
+  stopBackground?(handle: string): Promise<boolean>;
+  background(): BackgroundState[];
+  /** Whether a file parses, where that is quick; undefined when it is not checked. */
+  parses?(path: string, text: string, signal: AbortSignal): Promise<string | undefined>;
+  /** Ends everything that runs. Another command may still follow. */
+  close(): Promise<void>;
+}
+
+/** What a place for commands is asked about. Null: the server as a whole. */
+export type CommandsOf = { kind: "chat" | "agent"; workspaceId: string | null } | null;
+export type EngineSource = {
+  /** Undefined: not for this one. `engine: "none"` with a reason: it would be, but cannot. */
+  status(space: UserSpace | null, of: CommandsOf): CommandStatus | undefined;
+  open(place: EnginePlace): CommandEngine;
+};
+
+export const cannotRun = ({ reason }: Pick<CommandStatus, "reason">): UserError => new UserError("unavailable", `Commands cannot run on this server: ${reason}`);

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { basename, join } from "node:path";
-import type { Branches, FileEntry, Workspace as WorkspaceInfo } from "@newharness/protocol";
+import type { Branches, CommandStatus, FileEntry, Workspace as WorkspaceInfo } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -10,7 +10,8 @@ import type { SecretStore } from "../storage/secrets.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { SandboxEgress } from "./egress.ts";
 import { FileError, type FilesCaller, openFiles, quiet, type WorkspaceFiles } from "./files.ts";
-import { isMounted, LocalWorkspace, readInside } from "./local.ts";
+import { isMounted, sandboxSource } from "./engines/sandbox.ts";
+import { LocalWorkspace, readInside } from "./local.ts";
 import { runConfined, streamConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
 
@@ -40,7 +41,9 @@ const quote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
 
 export type WorkspaceServices = {
   root: string; secrets: SecretStore; egress: SandboxEgress; sandbox: () => SandboxStatus; applyNetwork: () => Promise<void>; limitBytes: () => number;
-  mayReach: (userId: string, host: string) => boolean; hostList: () => string[]; changed: (userId: string) => void;
+  mayReach: (userId: string, host: string) => boolean; hostList: () => string[];
+  /** Where the commands of agents in this workspace run. */
+  commands: (space: UserSpace, id: string) => CommandStatus; changed: (userId: string) => void;
 };
 
 /** A person's workspaces: folders on the server, each inside that person's own tree. */
@@ -71,7 +74,7 @@ export class WorkspaceManager {
   }
   files(space: UserSpace, id: string): LocalWorkspace {
     const host = this.folder(space, id);
-    return new LocalWorkspace({ roots: () => [{ inside: "/workspace", host, writable: false }], spillFolder: host, sandbox: this.#s.sandbox() });
+    return new LocalWorkspace({ roots: () => [{ inside: "/workspace", host, writable: false }], spillFolder: host, commands: sandboxSource(this.#s.sandbox) });
   }
 
   /** The files of a workspace for changes by this caller. Meanwhile somebody may replace all of them: then a person is told, and the work of a model waits. */
@@ -94,7 +97,7 @@ export class WorkspaceManager {
     const files = this.files(space, id);
     const instructionFiles: string[] = [];
     for (const name of ["AGENTS.md", "CLAUDE.md", ".mcp.json"]) if (!busy && (await files.exists(name))) instructionFiles.push(name);
-    return { id, version: Number(row.version), createdAt: String(row.created_at), lastUsedAt: String(row.last_used_at), ...shown, limitBytes: this.#s.limitBytes(), busy, instructionFiles, git: busy ? null : await this.#gitState(space, id) };
+    return { id, version: Number(row.version), createdAt: String(row.created_at), lastUsedAt: String(row.last_used_at), ...shown, limitBytes: this.#s.limitBytes(), busy, instructionFiles, commands: this.#s.commands(space, id), git: busy ? null : await this.#gitState(space, id) };
   }
   async list(space: UserSpace): Promise<WorkspaceInfo[]> { return Promise.all(space.db.all("SELECT id FROM workspaces ORDER BY last_used_at DESC").map((row) => this.describe(space, String(row.id)))); }
   name(space: UserSpace, id: string): string { return this.#stored(space, id).name; }

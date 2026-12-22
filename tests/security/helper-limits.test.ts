@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { sandboxSource } from "../../packages/core/src/workspace/engines/sandbox.ts";
 import { LocalWorkspace } from "../../packages/core/src/workspace/local.ts";
 import { startTestServer } from "../fixtures/server.ts";
 
@@ -13,7 +14,7 @@ const helper = (files: string[] | null, name = "one") => {
   const [temp, spill] = [join(base, `tmp-${name}`), join(base, `spill-${name}`)];
   for (const path of [temp, spill]) mkdirSync(path, { recursive: true });
   return new LocalWorkspace({
-    files, spillFolder: spill, sandbox: { available: true },
+    files, spillFolder: spill, commands: sandboxSource(() => ({ available: true })),
     roots: () => [{ inside: "/tmp", host: temp, writable: true }, { inside: "/workspace", host: ws, writable: true }, { inside: "/spill", host: spill, writable: false }],
   });
 };

@@ -18,7 +18,7 @@ export const conversationHandlers: Handlers = {
       // Jobs have a view of their own.
       const jobs = new Set(space.db.all("SELECT conversation_id FROM jobs").map((row) => String(row.conversation_id)));
       const incognito = archived || projectId ? [] : space.incognitoConversations().filter((conversation) => !conversation.parentId);
-      return [...incognito, ...stored.filter((conversation) => !jobs.has(conversation.id))].map((conversation) => s.engine.withActivity(conversation));
+      return [...incognito, ...stored.filter((conversation) => !jobs.has(conversation.id))].map((conversation) => s.engine.withActivity(space, conversation));
     },
   },
   "conversations.create": {
@@ -40,7 +40,7 @@ export const conversationHandlers: Handlers = {
         window: input.window ?? kind, effort: input.effort ?? "medium", mode: input.mode ?? "ask", instructions: input.instructions ?? "",
       });
       s.engine.announce(space, conversation.id);
-      return s.engine.withActivity(conversation);
+      return s.engine.withActivity(space, conversation);
     },
   },
   "conversations.open": { run: ({ id, afterSeq }, { space, open }, s) => { const view = s.engine.view(space, id, afterSeq); open.add(id); return view; } },
@@ -71,7 +71,7 @@ export const conversationHandlers: Handlers = {
         s.engine.append(space, id, "notice", modeNotice(change.mode));
       }
       s.engine.announce(space, id);
-      return s.engine.withActivity(store.get(id));
+      return s.engine.withActivity(space, store.get(id));
     },
   },
   "conversations.delete": {
@@ -115,7 +115,7 @@ export const conversationHandlers: Handlers = {
     run: async ({ id }, { space }, s) => {
       const fork = await forkConversation(space, id, (bytes) => s.disk.ensureRoom(space.id, bytes));
       s.engine.announce(space, fork.id);
-      return s.engine.withActivity(fork);
+      return s.engine.withActivity(space, fork);
     },
   },
   "conversations.regenerate": {

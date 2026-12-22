@@ -45,11 +45,13 @@ export type Tool = {
   description: string;
   kinds: Conversation["kind"][];
   parameters: z.ZodType;
+  /** What a call may hold, when that is more than `parameters`, which makes the definition: arguments of older definitions. Calls are parsed with this. */
+  accepts?: z.ZodType;
   run: (args: never, context: ToolContext) => Promise<ToolOutput>;
 };
 
-/** Ties a tool's argument type to its schema. */
-export function defineTool<S extends z.ZodType>(tool: Omit<Tool, "parameters" | "run"> & { parameters: S; run: (args: z.output<S>, context: ToolContext) => Promise<ToolOutput> }): Tool {
+/** Ties a tool's argument type to its schema: to what it accepts, where that is more. */
+export function defineTool<S extends z.ZodType, A extends z.ZodType = S>(tool: Omit<Tool, "parameters" | "accepts" | "run"> & { parameters: S; accepts?: A; run: (args: z.output<A>, context: ToolContext) => Promise<ToolOutput> }): Tool {
   return tool as unknown as Tool;
 }
 

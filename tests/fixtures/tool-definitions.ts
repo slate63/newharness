@@ -29,7 +29,7 @@ export async function startEveryTool(): Promise<SentBeforeTheFirstWord> {
       const tools = request.tools ?? [];
       return {
         system: String(request.messages[0]?.content ?? ""),
-        tools: tools.some((entry) => entry.function.name === "run") ? tools : [...tools.slice(0, 1), toolDefinition(runTool(server.core.services.spaces, server.core.services.workspaces)), ...tools.slice(1)],
+        tools: tools.some((entry) => entry.function.name === "run") ? tools : [...tools.slice(0, 1), toolDefinition(runTool(server.core.services.spaces, server.core.services.workspaces)({ engine: "sandbox", reason: "", background: true, network: true, device: null })), ...tools.slice(1)],
       };
     };
     const chat = await first((await client.call("conversations.create", { kind: "chat" })).id);

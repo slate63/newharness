@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { sandboxSource } from "./engines/sandbox.ts";
 import { LocalWorkspace } from "./local.ts";
 import { type SearchAsk, searchInWorker } from "./search.ts";
 
@@ -34,7 +35,7 @@ async function longestGap<T>(work: Promise<T>): Promise<{ result: T; gap: number
 describe("a search that would never end", () => {
   it("is stopped when its pattern is the reason, keeps what it found, says so to the model, and holds nobody up", async () => {
     put("a.txt", `a\n${endlessLine}\n`);
-    const workspace = new LocalWorkspace({ spillFolder: base, sandbox: { available: false, reason: "test" }, roots: () => [{ inside: "/workspace", host: root, writable: true }] });
+    const workspace = new LocalWorkspace({ spillFolder: base, commands: sandboxSource(() => ({ available: false, reason: "test" })), roots: () => [{ inside: "/workspace", host: root, writable: true }] });
     const { result, gap, took } = await longestGap(Promise.all([find("content", endless.content), workspace.search("content", endless.content, undefined, 50, never())]));
     expect(result[0]).toEqual({ hits: ["a.txt:1:a"], more: false, cut: "time" });
     expect(result[1]).toEqual({ hits: ["a.txt:1:a"], more: false, note: "[Stopped after 10 seconds. Give a path or a simpler pattern.]" });

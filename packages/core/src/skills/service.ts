@@ -107,7 +107,7 @@ export class Skills {
     const folder = `/skills/${skill.name}`;
     const workspace = this.#workspaces.for(space, conversation);
     const outputs = new Map<string, string>();
-    if (skill.loadCommands.length && workspace.sandbox.available) {
+    if (skill.loadCommands.length && workspace.commands.engine !== "none") {
       let allowed = skill.loadConsent;
       if (!allowed && ask) {
         const answer = await ask({ kind: "permission", tool: "activate_skill", title: `Let the skill "${skill.name}" run these commands each time it loads?`, subject: skill.loadCommands.join("\n"), subjectKind: "command", reason: "They run in the sandbox and their output becomes part of the instructions.", rule: null, destructive: false });

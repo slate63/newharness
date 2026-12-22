@@ -140,7 +140,7 @@ export const workspaceHandlers: Handlers = {
       const summary = await s.engine.summarise(space, id);
       const agent = space.createConversation({ kind: "agent", pinned: false, incognito: chat.incognito, projectId: chat.projectId, workspaceId, model: chat.model, window: "agent", effort: chat.effort, mode: "ask", instructions: chat.instructions, title: chat.title, seed: summary });
       s.engine.announce(space, agent.id);
-      return s.engine.withActivity(agent);
+      return s.engine.withActivity(space, agent);
     },
   },
 };

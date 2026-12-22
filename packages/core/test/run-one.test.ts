@@ -11,6 +11,7 @@ import { delegateTool } from "../src/tools/delegate.ts";
 import { writeTool } from "../src/tools/files.ts";
 import { readTool } from "../src/tools/read.ts";
 import type { Tool, ToolContext } from "../src/tools/tool.ts";
+import { Engines } from "../src/workspace/engines/engines.ts";
 import { Workspaces } from "../src/workspace/registry.ts";
 import { createHarness } from "./harness.ts";
 
@@ -22,7 +23,7 @@ const turnOf = (request: FakeRequest) => request.messages.filter((message) => me
 
 /** An agent's conversation, and the way to run one helper for it without the delegate tool. */
 async function setup(script: (request: FakeRequest) => FakeReply) {
-  const workspaces = new Workspaces(() => ({ available: false, reason: "not in this test" }));
+  const workspaces = new Workspaces(new Engines());
   let tools: Tool[] = [];
   const h = await createHarness(script, { tools: (_space, conversation) => tools.filter((tool) => mayUse(conversation, tool.name)) });
   workspaces.agentFolder = (space) => { const folder = join(h.dir, "work", space.id); mkdirSync(folder, { recursive: true }); return folder; };

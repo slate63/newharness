@@ -4,22 +4,25 @@ import type { StoredConversation } from "../conversation/store.ts";
 import { writableFiles } from "../helpers/kinds.ts";
 import type { UserSpace } from "../users/space.ts";
 import { LocalWorkspace } from "./local.ts";
-import type { SandboxStatus } from "./sandbox-status.ts";
+import type { Engines } from "./engines/engines.ts";
+import { runsInSandbox } from "./engines/sandbox.ts";
 import type { Root, Workspace } from "./workspace.ts";
 
 /** One workspace per conversation: the chat's own scratch folder, or the workspace an agent works in. */
 export class Workspaces {
   readonly #open = new Map<string, Workspace>();
-  readonly #sandbox: () => SandboxStatus;
+  readonly #engines: Pick<Engines, "status" | "open">;
   /** Where an agent conversation's own folder is; set by the workspaces feature. */
   agentFolder: (space: UserSpace, conversation: StoredConversation) => string = () => { throw new Error("Agent workspaces are not available."); };
   egressSocket: (space: UserSpace, conversation: StoredConversation) => Promise<string | undefined> = async () => undefined;
+  /** The hosts its commands can reach now. */
+  hosts: (space: UserSpace, conversation: StoredConversation) => string[] = () => [];
   refusedHosts: (conversationId: string) => string[] = () => [];
 
   /** Told when a conversation is done with its workspace. */
   closed: (conversationId: string) => void = () => {};
 
-  constructor(sandbox: () => SandboxStatus) { this.#sandbox = sandbox; }
+  constructor(engines: Pick<Engines, "status" | "open">) { this.#engines = engines; }
 
   for(space: UserSpace, conversation: StoredConversation): Workspace {
     const existing = this.#open.get(conversation.id);
@@ -34,7 +37,10 @@ export class Workspaces {
       { inside: "/spill", host: parts.spill, writable: false },
     ];
     const workspace = new LocalWorkspace({
-      files: writableFiles(conversation), spillFolder: parts.spill, sandbox: this.#sandbox(), egressSocket: () => this.egressSocket(space, conversation), refusedHosts: () => this.refusedHosts(conversation.id),
+      files: writableFiles(conversation), spillFolder: parts.spill, refusedHosts: () => this.refusedHosts(conversation.id),
+      egressSocket: () => this.egressSocket(space, conversation), hosts: () => this.hosts(space, conversation),
+      of: { userId: space.id, conversationId: conversation.id, workspaceId: conversation.kind === "agent" ? conversation.workspaceId : null },
+      commands: { status: () => this.#engines.status(space, conversation), open: (place) => this.#engines.open(space, conversation, place) },
       roots: () => [...fixed, ...(existsSync(parts.skills) ? readdirSync(parts.skills).map((name) => ({ inside: `/skills/${name}`, host: join(parts.skills, name), writable: false })) : [])],
     });
     this.#open.set(conversation.id, workspace);
@@ -42,6 +48,8 @@ export class Workspaces {
   }
   /** The workspace if the conversation has used one, without making it. */
   opened(conversationId: string): Workspace | undefined { return this.#open.get(conversationId); }
+  /** Whether a command runs in the sandbox in this workspace now, in any conversation. */
+  commandRuns(workspaceId: string): boolean { return runsInSandbox(workspaceId); }
   skillFolder(space: UserSpace, conversationId: string, name: string): string { return join(space.conversationFolder(conversationId), "skills", name); }
   async close(conversationId: string): Promise<void> {
     const workspace = this.#open.get(conversationId);

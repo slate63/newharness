@@ -6,6 +6,7 @@ import type { StoredConversation } from "../conversation/store.ts";
 import { sha256 } from "../storage/ids.ts";
 import { editTool, writeTool } from "../tools/files.ts";
 import { readTool } from "../tools/read.ts";
+import { Engines } from "./engines/engines.ts";
 import { Workspaces } from "./registry.ts";
 
 const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
@@ -17,7 +18,7 @@ const stale = "The file changed since it was read. Read it again.";
 async function setup(over: Partial<Omit<StoredConversation, "parentId">> = {}) {
   let next: { name: string; args: object } | undefined;
   const h = await createHarness(() => { const call = next; next = undefined; return call ? { calls: [call] } : { text: "Done." }; }, { tools: () => [readTool(h.spaces, workspaces), editTool(h.spaces, workspaces), writeTool(h.spaces, workspaces)] });
-  const workspaces = new Workspaces(() => ({ available: false, reason: "not in this test" }));
+  const workspaces = new Workspaces(new Engines());
   const folder = join(h.dir, "work");
   mkdirSync(folder);
   workspaces.agentFolder = () => folder;

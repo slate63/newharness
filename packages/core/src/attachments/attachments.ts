@@ -102,7 +102,7 @@ export class Attachments {
 
   async #pages(space: UserSpace, conversation: StoredConversation, file: string): Promise<string[]> {
     const workspace = this.#workspaces.for(space, conversation);
-    if (!workspace.sandbox.available || /['"\\]/.test(file)) return [];
+    if (workspace.commands.engine === "none" || /['"\\]/.test(file)) return [];
     const folder = `pages-${newId()}`;
     await workspace.run(pagePictures(file, folder), { timeoutMs: 60_000, signal: AbortSignal.timeout(65_000) });
     const pages: string[] = [];

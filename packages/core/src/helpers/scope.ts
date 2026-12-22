@@ -122,6 +122,8 @@ export function filesProblem(files: readonly string[]): string | undefined {
   const wrong = files.find((file) => !parse(file));
   return wrong === undefined ? undefined : `"${wrong.slice(0, 200)}" cannot be used in files. Give paths or patterns inside ${root}, such as src/app.ts, src/pages or src/**/*.css, without "..".`;
 }
+/** What a helper with these files is told when it tries to change others. */
+export const limitOf = (files: WritableFiles): string => (files?.length ? `You may change only: ${listFiles(files, 20)}.` : "You may change nothing in /workspace.");
 /** The list as a sentence can carry it. With `most`, the rest is left to the brief, which names them all. */
 export function listFiles(files: readonly string[], most = files.length): string {
   const shown = files.slice(0, most).map((file) => posix.join(root, file.trim().replace(/^(\/workspace(?=\/|$)|~(?=\/|$))/, "")));

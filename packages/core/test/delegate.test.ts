@@ -13,6 +13,7 @@ import { writeTool } from "../src/tools/files.ts";
 import { readTool } from "../src/tools/read.ts";
 import type { Tool } from "../src/tools/tool.ts";
 import type { UserSpace } from "../src/users/space.ts";
+import { Engines } from "../src/workspace/engines/engines.ts";
 import { Workspaces } from "../src/workspace/registry.ts";
 import { createHarness } from "./harness.ts";
 
@@ -30,7 +31,7 @@ const t = (id: string, over: object = {}) => ({ id, helper: "builder", task: `[$
 /** An agent whose first turn hands on `tasks`, on a model that plays each helper by the name in its task. */
 async function setup(options: { tasks: object; turns?: Turns; atOnce?: number; hooks?: Partial<EngineHooks>; sharesTurns?: boolean }) {
   const { turns = {}, atOnce = 1, hooks = {}, sharesTurns = false } = options;
-  const workspaces = new Workspaces(() => ({ available: false, reason: "not in this test" }));
+  const workspaces = new Workspaces(new Engines());
   const shown: string[] = [];
   let boards: HelperBoards | undefined;
   let tools: Tool[] = [];

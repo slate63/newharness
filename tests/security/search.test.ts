@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { sandboxSource } from "../../packages/core/src/workspace/engines/sandbox.ts";
 import { LocalWorkspace } from "../../packages/core/src/workspace/local.ts";
 
 const never = () => new AbortController().signal;
@@ -14,7 +15,7 @@ function both() {
   writeFileSync(join(base, "secret-needle.txt"), "needle");
   symlinkSync("../secret-needle.txt", join(ws, "secret-needle.txt"));
   symlinkSync("/etc", join(ws, "etc"));
-  const make = (sandbox: { available: true } | { available: false; reason: string }) => new LocalWorkspace({ spillFolder: spill, sandbox, roots: () => [{ inside: "/workspace", host: ws, writable: true }] });
+  const make = (sandbox: { available: true } | { available: false; reason: string }) => new LocalWorkspace({ spillFolder: spill, commands: sandboxSource(() => sandbox), roots: () => [{ inside: "/workspace", host: ws, writable: true }] });
   return [make({ available: true }), make({ available: false, reason: "test" })] as const;
 }
 

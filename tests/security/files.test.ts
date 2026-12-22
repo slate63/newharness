@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { Checkpoints } from "../../packages/core/src/workspace/checkpoints.ts";
 import { openFiles } from "../../packages/core/src/workspace/files.ts";
+import { sandboxSource } from "../../packages/core/src/workspace/engines/sandbox.ts";
 import { LocalWorkspace } from "../../packages/core/src/workspace/local.ts";
 
 /** Swaps the folder `ws/a` and a link that leads out of `ws` for each other until it is ended, and says when it has done so 10,000 times. */
@@ -60,7 +61,7 @@ it("a file that a helper's running command has mounted by name is written in pla
   };
   const { ino } = now();
   const workspace = (files: string[] | null) => new LocalWorkspace({
-    files, spillFolder: join(base, "spill"), sandbox: { available: true },
+    files, spillFolder: join(base, "spill"), commands: sandboxSource(() => ({ available: true })),
     roots: () => [{ inside: "/tmp", host: join(base, "tmp"), writable: true }, { inside: "/workspace", host: join(base, "ws"), writable: true }, { inside: "/spill", host: join(base, "spill"), writable: false }],
   });
   const helper = workspace(["mine.txt"]);

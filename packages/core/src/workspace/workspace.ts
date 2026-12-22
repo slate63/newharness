@@ -1,5 +1,5 @@
-import type { FileEntry } from "@newharness/protocol";
-import type { SandboxStatus } from "@newharness/sandbox";
+import type { CommandStatus, FileEntry } from "@newharness/protocol";
+import type { BackgroundState, CommandOptions } from "./engines/engine.ts";
 
 /** A folder the model can name. Paths are the ones the model sees, never the server's own layout. */
 export type Root = { inside: string; host: string; writable: boolean };
@@ -18,7 +18,8 @@ export type SearchHits = { hits: string[]; more: boolean; note?: string };
 export interface Workspace {
   /** Where relative paths start. */
   readonly folder: string;
-  readonly sandbox: SandboxStatus;
+  /** Where its commands run now. */
+  readonly commands: CommandStatus;
   /** `refusal` says why a file cannot be changed. */
   resolve(path: string): { path: string; writable: boolean; refusal?: string };
   readText(path: string): Promise<FileText>;
@@ -27,11 +28,11 @@ export interface Workspace {
   exists(path: string): Promise<boolean>;
   list(path: string): Promise<FileEntry[]>;
   search(mode: "names" | "content", pattern: string, path: string | undefined, limit: number, signal: AbortSignal): Promise<SearchHits>;
-  run(command: string, options: { timeoutMs: number; signal: AbortSignal; onOutput?: (text: string) => void; environment?: Record<string, string> }): Promise<CommandResult>;
+  run(command: string, options: CommandOptions): Promise<CommandResult>;
   /** Starts a command that outlives the call. Its output goes to a file the model can read. */
   runInBackground(command: string): Promise<{ handle: string; outputPath: string }>;
   stopBackground(handle: string): Promise<boolean>;
-  background(): { handle: string; command: string; running: boolean; exitCode: number | null; outputPath: string }[];
+  background(): BackgroundState[];
   /** Hosts a command tried to reach and was refused since the last time this was asked. */
   refusedHosts(): string[];
   /** Saves long output where `read` can reach it, and returns the path. */

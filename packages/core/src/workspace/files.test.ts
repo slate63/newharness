@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserError } from "../errors.ts";
 import type { UserSpace } from "../users/space.ts";
 import { FileError, type FilesCaller, type FilesOptions, isTemporary, openFiles, refusalFor, type WorkspaceFiles } from "./files.ts";
+import { sandboxSource } from "./engines/sandbox.ts";
 import { LocalWorkspace } from "./local.ts";
 import { WorkspaceManager, type WorkspaceServices } from "./manager.ts";
 
@@ -380,7 +381,7 @@ describe("the files of a workspace", () => {
 });
 
 describe("the file tools", () => {
-  const workspace = () => new LocalWorkspace({ spillFolder: base, sandbox: { available: false, reason: "test" }, roots: () => [{ inside: "/workspace", host: root, writable: true }] });
+  const workspace = () => new LocalWorkspace({ spillFolder: base, commands: sandboxSource(() => ({ available: false, reason: "test" })), roots: () => [{ inside: "/workspace", host: root, writable: true }] });
   it("leave the old file when a write fails, and say so in the paths the model knows", async () => {
     put("a.txt", "old");
     disk.rename = "ENOSPC";

@@ -1,10 +1,13 @@
+import type { CommandStatus } from "@newharness/protocol";
 import { z } from "zod";
-import { UserError } from "../errors.ts";
 import { decide, destructiveReason, ruleAllows, ruleFor } from "../permissions/permissions.ts";
 import { ApprovalRules } from "../permissions/rules.ts";
-import type { UserSpaces } from "../users/space.ts";
+import type { StoredConversation } from "../conversation/store.ts";
+import type { Services } from "../server/services.ts";
+import type { UserSpace, UserSpaces } from "../users/space.ts";
+import { cannotRun } from "../workspace/engines/engine.ts";
 import type { Workspaces } from "../workspace/registry.ts";
-import { defineTool, type ToolContext } from "./tool.ts";
+import { defineTool, type Tool, type ToolContext } from "./tool.ts";
 
 const foregroundLimit = 120_000;
 
@@ -34,7 +37,11 @@ async function permit(command: string, reason: string, context: ToolContext, spa
   return undefined;
 }
 
-export type AllowHost = { listed: (userId: string, host: string) => boolean; allow: (userId: string, workspaceId: string, host: string) => Promise<void> };
+export type AllowHost = {
+  listed: (userId: string, host: string) => boolean; allow: (userId: string, workspaceId: string, host: string) => Promise<void>;
+  /** Hosts that commands of this conversation can reach now. Empty for a chat, without a list of hosts, and where commands have no network. */
+  hosts: (space: UserSpace, conversation: StoredConversation) => string[];
+};
 /** A command was refused a host. If the administrator lists it, the person may allow it for this workspace. */
 async function offerHosts(hosts: string[], context: ToolContext, spaces: UserSpaces, allowHost: AllowHost | undefined): Promise<string> {
   const { conversation, userId } = context;
@@ -48,13 +55,17 @@ async function offerHosts(hosts: string[], context: ToolContext, spaces: UserSpa
   return notes.join("\n");
 }
 
-export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: AllowHost) => defineTool({
+const parameters = z.object({
+  command: z.string().optional(), reason: z.string().optional().describe("Why, in a few words, for the user"), background: z.boolean().optional(), handle: z.string().optional().describe("A background command to stop"),
+});
+/** Made once for the server; `services` is asked only when a command runs. The function it gives makes the tool for one place. */
+export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: AllowHost, _services?: () => Services) => (place: CommandStatus): Tool => defineTool({
   name: "run",
   description: "Run a bash command in /workspace. Python 3, Node, git and common tools are there. There is no network unless the user allowed a host. Set background for servers and long jobs, then read its output file. Pass a handle to stop a background command.",
   kinds: ["chat", "agent"],
-  parameters: z.object({
-    command: z.string().optional(), reason: z.string().optional().describe("Why, in a few words, for the user"), background: z.boolean().optional(), handle: z.string().optional().describe("A background command to stop"),
-  }),
+  parameters,
+  // A conversation that began in one place may go on in another, whose definition holds less.
+  accepts: parameters,
   run: async ({ command, reason, background, handle }, context) => {
     const workspace = workspaces.for(spaces.get(context.userId), context.conversation);
     if (handle) {
@@ -62,7 +73,7 @@ export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: 
       return { text: stopped ? `Stopped ${handle}.` : `${handle} is not running.`, summary: `stop ${handle}` };
     }
     if (!command?.trim()) return { ok: false, text: "Give a command to run.", summary: "no command" };
-    if (!workspace.sandbox.available) throw new UserError("unavailable", `Commands cannot run on this server: ${workspace.sandbox.reason}`);
+    if (place.engine === "none") throw cannotRun(place);
     const refusal = await permit(command, reason ?? "", context, spaces);
     if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { command, notAllowed: true } };
     const short = command.replace(/\s+/g, " ").slice(0, 100);

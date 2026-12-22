@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeF
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { sandboxSource } from "./engines/sandbox.ts";
 import { LocalWorkspace } from "./local.ts";
 
 let base: string;
@@ -12,7 +13,7 @@ beforeEach(() => {
   for (const name of ["ws", "spill", "attachments"]) mkdirSync(join(base, name));
   writeFileSync(join(base, "secret"), "secret");
   workspace = new LocalWorkspace({
-    spillFolder: join(base, "spill"), sandbox: { available: false, reason: "test" },
+    spillFolder: join(base, "spill"), commands: sandboxSource(() => ({ available: false, reason: "test" })),
     roots: () => [{ inside: "/workspace", host: join(base, "ws"), writable: true }, { inside: "/spill", host: join(base, "spill"), writable: false }],
   });
 });
@@ -65,7 +66,7 @@ describe("file tools", () => {
 
 describe("a helper's limits", () => {
   const limited = (files: string[] | null) => new LocalWorkspace({
-    files, spillFolder: join(base, "spill"), sandbox: { available: false, reason: "test" },
+    files, spillFolder: join(base, "spill"), commands: sandboxSource(() => ({ available: false, reason: "test" })),
     roots: () => [{ inside: "/workspace", host: join(base, "ws"), writable: true }, { inside: "/tmp", host: join(base, "spill"), writable: true }],
   });
   it("refuse a file that is not its own, and say which are", async () => {

@@ -1,6 +1,7 @@
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { startTestServer } from "../fixtures/server.ts";
 import { checkSandbox, runSandboxed, type SandboxPolicy } from "../../packages/sandbox/src/index.ts";
 
 let root: string;
@@ -85,3 +86,41 @@ describe("command sandbox", () => {
     expect(result.exitCode, result.output).toBe(0);
   });
 });
+
+it("while a command runs in the background, a person cannot change what is protected from it, and can afterwards", async () => {
+  const server = await startTestServer();
+  try {
+    const ada = await server.administrator();
+    const { spaces, workspaces, workspaceManager } = server.core.services;
+    const space = spaces.get((await ada.call("server.info", {})).user.id);
+    const { id: workspaceId } = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
+    const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId });
+    const file = join(workspaceManager.folder(space, workspaceId), ".envrc");
+    const text = () => readFileSync(file, "utf8");
+    writeFileSync(file, "old");
+    const mine = workspaceManager.filesFor(space, workspaceId, "person");
+    const commands = workspaces.for(space, space.conversation(id));
+    expect(workspaces.commandRuns(workspaceId)).toBe(false);
+    const { handle } = await commands.runInBackground("sleep 0.5; echo no > .envrc; mv .envrc gone; rm -f .envrc; echo tried > tried; sleep 5");
+    expect(workspaces.commandRuns(workspaceId)).toBe(true);
+    const refused = { message: "A command is still running here. Stop it first." };
+    await expect(mine.writeBytes(".envrc", Buffer.from("new"))).rejects.toMatchObject(refused);
+    await expect(mine.remove(".envrc")).rejects.toMatchObject(refused);
+    // Everything else stays open to the person.
+    await mine.writeBytes("a.txt", Buffer.from("a"));
+    await expect.poll(() => existsSync(join(file, "../tried")), { timeout: 4000 }).toBe(true);
+    expect(text()).toBe("old");
+    await commands.stopBackground(handle);
+    expect(workspaces.commandRuns(workspaceId)).toBe(false);
+    await mine.writeBytes(".envrc", Buffer.from("new"));
+    expect(text()).toBe("new");
+    // One in the foreground counts too.
+    const slow = commands.run("sleep 1", { signal: AbortSignal.timeout(20_000) });
+    await expect.poll(() => workspaces.commandRuns(workspaceId)).toBe(true);
+    await expect(mine.remove(".envrc")).rejects.toMatchObject(refused);
+    await slow;
+    await mine.remove(".envrc");
+    expect(existsSync(file)).toBe(false);
+    ada.close();
+  } finally { await server.stop(); }
+}, 40_000);

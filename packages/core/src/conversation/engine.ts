@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Attachment, builtInEngine, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest, type QueuedMessage } from "@newharness/protocol";
+import { type Attachment, builtInEngine, type CommandStatus, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest, type QueuedMessage } from "@newharness/protocol";
 import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -85,7 +85,13 @@ export type Watch = { event: (event: ConversationEvent) => void; delta: (part: "
 
 /** What the rest of the core adds to a conversation. Later milestones plug in here. */
 export type EngineHooks = {
-  tools: (space: UserSpace, conversation: StoredConversation) => Tool[];
+  /**
+   * `held`: names of the tools in the conversation's beginning. Given only when a call of the model is carried out; a tool named there is given even
+   * when there is no place for commands any more, so that it can say why.
+   */
+  tools: (space: UserSpace, conversation: StoredConversation, held?: readonly string[]) => Tool[];
+  /** Where its commands run now. */
+  commands: (space: UserSpace, conversation: StoredConversation) => CommandStatus;
   /** Parts of the frozen prefix after the instructions. */
   prefixParts: (space: UserSpace, conversation: StoredConversation, firstMessage: string) => Promise<PrefixPart[]>;
   background: (space: UserSpace, conversation: StoredConversation, firstMessage: string, compacting: boolean, window: number) => Promise<PrefixPart[]>;
@@ -123,7 +129,7 @@ export type EngineHooks = {
   settled: (space: UserSpace, conversation: StoredConversation, model: ResolvedModel | undefined) => void;
 };
 export const defaultHooks: EngineHooks = {
-  tools: () => [], prefixParts: async () => [], background: async () => [], userContent: (_space, event) => event.body.text,
+  tools: () => [], commands: () => ({ engine: "none", reason: "", background: false, network: false, device: null }), prefixParts: async () => [], background: async () => [], userContent: (_space, event) => event.body.text,
   afterTools: async () => [], suggestedSkills: () => [],
   spill: async (space, conversation, name, text) => {
     const folder = join(space.conversationFolder(conversation.id), "spill");
@@ -173,14 +179,14 @@ export class Engine {
   /** A connection was changed. What waits for its model may be able to start now. */
   atOnceChanged(connectionId: string, queueKey: string, atOnce: number): void { this.#queues.get(queueKey)?.setCapacity(atOnce, connectionId); }
   isRunning(conversationId: string): boolean { return this.#runs.has(conversationId); }
-  withActivity(conversation: StoredConversation): Conversation {
+  withActivity(space: UserSpace, conversation: StoredConversation): Conversation {
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
-    return { ...conversation, skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle" };
+    return { ...conversation, skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", commands: this.#hooks.commands(space, conversation) };
   }
 
   announce(space: UserSpace, id: string): void {
     if (space.conversation(id).parentId) return;
-    this.#bus.toUser(space.id, { type: "conversation.changed", conversation: this.withActivity(space.conversation(id)) });
+    this.#bus.toUser(space.id, { type: "conversation.changed", conversation: this.withActivity(space, space.conversation(id)) });
   }
   append<K extends EventKind>(space: UserSpace, id: string, kind: K, body: EventOf<K>["body"], prefix?: PrefixBody, eventId?: string): EventOf<K> {
     const event = space.storeFor(id).append(id, kind, body, prefix, eventId);
@@ -202,7 +208,7 @@ export class Engine {
     const store = space.storeFor(id);
     const run = this.#runs.get(id);
     return {
-      conversation: this.withActivity(store.get(id)), events: store.events(id, afterSeq), head: store.head(id),
+      conversation: this.withActivity(space, store.get(id)), events: store.events(id, afterSeq), head: store.head(id),
       pending: run ? [...run.pending.values()].map((entry) => entry.request) : [], partial: run?.partial ?? null, context: this.contextUse(space, id),
       suggestedSkills: this.#hooks.suggestedSkills(space, store.get(id)), ...this.#hooks.work(space, store.get(id)), ...(this.#waiting(space, id).length ? { queued: shownQueue(this.#waiting(space, id)) } : {}),
     };
@@ -851,16 +857,17 @@ export class Engine {
         callId: call.id, name, ok: output.ok !== false, text: capped.text, summary: output.summary.slice(0, 200), ...(spill ? { spill } : {}), ...(Object.keys(detail).length ? { detail } : {}),
       });
     };
-    const tools = this.#hooks.tools(space, conversation);
     // The person chooses from what there is today. The model keeps to what the conversation began with.
-    const definitions = startedBy || rendered.prefix.body.protocol === "shell" ? tools.map(toolDefinition) : rendered.body.tools;
+    const shell = rendered.prefix.body.protocol === "shell";
+    const tools = this.#hooks.tools(space, conversation, startedBy ? undefined : shell ? ["run"] : rendered.body.tools.map((entry) => entry.function.name));
+    const definitions = startedBy || shell ? tools.map((entry) => toolDefinition(entry)) : rendered.body.tools;
     const checked = checkToolCall({ id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }, definitions);
     if (!checked.ok) return finish(call.name, { ok: false, text: checked.error, summary: "invalid call" }, true);
     if (this.#repeats(space, id, call) >= identicalCalls) {
       return finish(checked.name, { ok: false, text: `You have made this exact call ${identicalCalls} times in a row. The result will not change. Do something different, or tell the user what is blocking you.`, summary: "repeated call refused" }, true);
     }
     const tool = tools.find((entry) => entry.name === checked.name);
-    const args = tool?.parameters.safeParse(checked.args);
+    const args = (tool?.accepts ?? tool?.parameters)?.safeParse(checked.args);
     if (!tool || !args?.success) {
       return finish(checked.name, { ok: false, text: tool ? `Invalid arguments: ${args?.error?.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}` : `The tool ${checked.name} is not available now.`, summary: "invalid call" }, true);
     }
@@ -994,7 +1001,7 @@ export class Engine {
     const protocol = options.protocol ?? (unable ? "shell" : options.model ? "tools" : (current?.prefix.body.protocol ?? "tools"));
     const userInstructions = space.settings().instructions;
     const body = buildPrefix({
-      conversation, model, window, userInstructions, outsideInstructions: isOutsideText(space.db, userInstructions), tools: model.info.tools === false ? [] : tools, protocol,
+      conversation, model, window, userInstructions, outsideInstructions: isOutsideText(space.db, userInstructions), tools: model.info.tools === false ? [] : tools, protocol, commands: this.#hooks.commands(space, conversation),
       parts: await this.#hooks.prefixParts(space, conversation, topic), background: await this.#hooks.background(space, conversation, topic, reason === "compaction", window),
     });
     const keepsHistory = current && reason !== "compaction";

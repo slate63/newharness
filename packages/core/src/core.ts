@@ -66,10 +66,12 @@ import { skillHandlers, skillUpload } from "./server/skill-handlers.ts";
 import { Skills } from "./skills/service.ts";
 import { findTool } from "./tools/find.ts";
 import { readTool } from "./tools/read.ts";
-import { runTool } from "./tools/run.ts";
+import { type AllowHost, runTool } from "./tools/run.ts";
 import type { StoredConversation } from "./conversation/store.ts";
 import type { Tool } from "./tools/tool.ts";
 import { Workspaces } from "./workspace/registry.ts";
+import { enginesOf } from "./workspace/engines/engines.ts";
+import { sandboxSource } from "./workspace/engines/sandbox.ts";
 import { checkSandbox, type SandboxStatus } from "./workspace/sandbox-status.ts";
 
 export type RunningCore = { services: Services; dispatch: Dispatch; close: () => Promise<void> };
@@ -134,7 +136,11 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   network.addSource("model", () => connections.addresses(accounts.users().filter((user) => !user.disabled).map((user) => user.id)));
 
   let sandbox: SandboxStatus = { available: false, reason: "The sandbox has not been checked yet." };
-  const workspaces = new Workspaces(() => sandbox);
+  // Where commands run is asked for each conversation. Features make other places known.
+  const engines = enginesOf({ spaces });
+  engines.set("sandbox", sandboxSource(() => sandbox));
+  const commandsFor = engines.status.bind(engines);
+  const workspaces = new Workspaces(engines);
   const skills = new Skills(config.skillsDir, spaces, workspaces);
   const embedder: Embedder = new Embedder(connections, (key) => engine.queue(key));
   const projects = new Projects(embedder);
@@ -167,16 +173,22 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   network.addSource("sandbox", () => activeUsers().flatMap((id) => connectors.list(id).filter((entry) => entry.enabled && entry.transport.type === "program").flatMap((entry) => entry.hosts)));
   const workspaceManager: WorkspaceManager = new WorkspaceManager({
     root: config.workspacesDir, secrets, egress, sandbox: () => sandbox, applyNetwork: () => network.apply(), limitBytes: () => settings().limits.workspaceBytes, mayReach, hostList: () => settings().hostList,
+    commands: (space, id) => commandsFor(space, { kind: "agent", workspaceId: id }),
     changed: (userId) => bus.toUser(userId, { type: "workspaces.changed" }),
   });
+  workspaceManager.commandRuns = (id) => workspaces.commandRuns(id);
   const workspaceExists = (space: UserSpace, id: string) => { try { workspaceManager.folder(space, id); return true; } catch { return false; } };
   network.addSource("git", () => workspaceManager.gitHosts());
   network.addSource("sandbox", () => activeUsers().flatMap((id) => workspaceManager.allHosts(spaces.get(id))));
   workspaces.agentFolder = (space, conversation) => workspaceManager.folder(space, conversation.workspaceId ?? "");
   const egressKey = (id: string) => `conversation:${id}`;
+  /** The hosts that commands of a conversation can reach now. Everything that opens or names them asks here, so what is closed here is closed everywhere. */
+  const hostsFor = (space: UserSpace, conversation: StoredConversation): string[] =>
+    (conversation.kind === "agent" && conversation.workspaceId && settings().hostList.length && commandsFor(space, conversation).network ? workspaceManager.hosts(space, conversation.workspaceId) : []);
+  workspaces.hosts = hostsFor;
   workspaces.egressSocket = async (space, conversation) => {
     if (conversation.kind !== "agent" || !conversation.workspaceId || !settings().hostList.length) return undefined;
-    return egress.socket(egressKey(conversation.id), { user: space.id, purpose: "sandbox", hosts: () => workspaceManager.hosts(space, conversation.workspaceId as string), evenIfNone: true });
+    return egress.socket(egressKey(conversation.id), { user: space.id, purpose: "sandbox", hosts: () => hostsFor(space, conversation), evenIfNone: true });
   };
   workspaces.refusedHosts = (id) => egress.takeRefused(egressKey(id));
   workspaces.closed = (id) => { egress.close(egressKey(id)); egress.takeRefused(egressKey(id)); };
@@ -190,7 +202,8 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
     };
   };
   const sendWork = (space: UserSpace, id: string) => bus.toOpen(space.id, id, { type: "conversation.work", id, ...work(space, { id }) });
-  const allowHost = {
+  const allowHost: AllowHost = {
+    hosts: hostsFor,
     listed: (_userId: string, host: string) => isListed(host),
     allow: async (userId: string, id: string, host: string) => { const space = spaces.get(userId); await workspaceManager.update(space, id, { hosts: [...new Set([...workspaceManager.hosts(space, id), host])] }); },
   };
@@ -202,14 +215,15 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   const engine: Engine = new Engine({
     bus, connections, log: config.log, seed: config.seed,
     hooks: {
-      tools: (space, conversation) => toolset.map((tool) => (typeof tool === "function" ? tool(space, conversation) : tool)).filter((tool) => tool.kinds.includes(conversation.kind) && (sandbox.available || tool.name !== "run") && mayUse(conversation, tool.name)),
+      tools: (space, conversation, held) => toolset.map((tool) => (typeof tool === "function" ? tool(space, conversation) : tool)).filter((tool) => tool.kinds.includes(conversation.kind) && (tool.name !== "run" || held?.includes("run") || commandsFor(space, conversation).engine !== "none") && mayUse(conversation, tool.name)),
+      commands: commandsFor,
       work: (space, conversation) => ({ ...work(space, conversation), jobId: conversation.incognito ? null : (jobs.forConversation(space, conversation.id)?.id ?? null) }),
       still: async ({ workspaceId }, signal) => { if (workspaceId) await workspaceManager.still(workspaceId, signal); },
       beforeTurn: async (space, conversation, event, append) => { await atMessage(services, space, conversation, event, append); await features.hooks.beforeTurn(space, conversation, event, append); },
       beforeAgain: async (space, conversation, event, append) => { if (!isMarked(space, conversation.id, event.id)) await atMessage(services, space, conversation, event, append); },
       atTurn: async (space, conversation, own, append) => { await atTurn(services, space, conversation, own, append); await features.hooks.atTurn(space, conversation, own, append); },
       prefixParts: async (space, conversation, first) => [
-        ...(conversation.helper ? [{ name: "Helper", text: helperBrief(conversation.helper, sandbox.available) }] : []),
+        ...(conversation.helper ? [{ name: "Helper", text: helperBrief(conversation.helper, commandsFor(space, conversation).engine !== "none") }] : []),
         ...projects.prefixParts(space, conversation.projectId),
         ...(conversation.kind === "agent" && conversation.workspaceId && workspaceManager.trusted(space, conversation.workspaceId)
           ? [{ name: "Instruction files", text: await readInstructionFiles(workspaces.for(space, conversation), 2500) }].filter((part) => part.text) : []),
@@ -286,9 +300,10 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   };
 
   const ownFinds = [skills.source(), toolSource(connectors, () => skills.ranker), knowledgeSource(spaces, projects), memorySource(spaces, memories)];
-  // `read` and `find` are made for each conversation, from what is on offer in it.
+  const runIn = runTool(spaces, workspaces, allowHost, () => services);
+  // `read`, `run` and `find` are made for each conversation, from what is on offer in it.
   const toolset: (Tool | ((space: UserSpace, conversation: StoredConversation) => Tool))[] = [
-    (space, conversation) => { const { on, off } = features.reads(space, conversation); return readTool(spaces, workspaces, on, off); }, runTool(spaces, workspaces, allowHost), searchTool(spaces, workspaces), editTool(spaces, workspaces), writeTool(spaces, workspaces), todoTool, delegateTool(spaces, workspaces, () => engine, {
+    (space, conversation) => { const { on, off } = features.reads(space, conversation); return readTool(spaces, workspaces, on, off); }, (space, conversation) => runIn(commandsFor(space, conversation)), searchTool(spaces, workspaces), editTool(spaces, workspaces), writeTool(spaces, workspaces), todoTool, delegateTool(spaces, workspaces, () => engine, {
       progress: (space, id) => sendWork(space, id), boards: helperBoards, sharesTurns: (space, id) => !space.conversation(id).incognito && jobs.forConversation(space, id) !== undefined,
     }), panelTool(spaces, panel, (userId, item) => bus.toUser(userId, { type: "panel.changed", item })), callTool(spaces, connectors, services), (space, conversation) => { const { on, off } = features.finds(space, conversation); return findTool(on, off); }, skills.tool(), askUser,
     noteTool(spaces, memories, tainted, (userId) => memoryChanged(services, spaces.get(userId))),

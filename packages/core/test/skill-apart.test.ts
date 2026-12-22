@@ -146,7 +146,7 @@ describe("a skill that asks to run apart, in agent work", () => {
     const ran: { command: string; helper: boolean; requests: number }[] = [];
     const spy = vi.spyOn(workspaces, "for").mockImplementation((user, conversation) => new Proxy(real(user, conversation), {
       get: (target, key) => {
-        if (key === "sandbox") return { available: true };
+        if (key === "commands") return { engine: "sandbox" };
         if (key === "run") return async (command: string) => { ran.push({ command, helper: conversation.parentId !== null, requests: server.model.requests.length }); return { output: "all clean" }; };
         const value = Reflect.get(target, key, target) as unknown;
         return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;

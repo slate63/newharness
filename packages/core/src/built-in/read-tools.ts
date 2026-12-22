@@ -33,7 +33,7 @@ export const readTools: BuiltInTool[] = [
     run: async (_args, { read, caller }) => {
       const [own, storage, info] = [await read("settings.get"), await read("account.storage"), await read("server.info")];
       const lines = [
-        `Version ${info.version}. The user is ${info.user.role === "administrator" ? "an administrator" : "a member"}. Commands ${info.sandbox.available ? "can run" : "cannot run on this server"}.`,
+        `Version ${info.version}. The user is ${info.user.role === "administrator" ? "an administrator" : "a member"}. Commands ${(info.commands?.engine ?? "none") === "none" ? "cannot run on this server" : "can run"}.`,
         `Theme: ${own.theme}`, `Memory: ${onOff(own.memory.enabled)}`, `Notifications: ${onOff(own.notifications)}`, `Auto-compact: ${own.compaction.automatic ? `on, at ${Math.round(own.compaction.at * 100)}% of the window` : "off"}`,
         `Standing instructions: ${own.instructions ? quoted(own.instructions, 1000) : "none"}`, `Storage used: ${gigabytes(storage.bytes)} of ${gigabytes(storage.mostBytes)}`,
       ];

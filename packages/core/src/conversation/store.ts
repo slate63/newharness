@@ -8,7 +8,7 @@ import { excerpt, fold, queryWord, unfoldedPlace, wordSet, wordsOf } from "../st
 
 export type EventKind = ConversationEvent["kind"];
 export type EventOf<K extends EventKind> = Extract<ConversationEvent, { kind: K }>;
-export type StoredConversation = Omit<Conversation, "activity"> & {
+export type StoredConversation = Omit<Conversation, "activity" | "commands"> & {
   /** One-time consents given in this conversation, such as running commands in a chat's folder. */
   consents: string[];
   /** Skills still listed but no longer carried across a compaction. */

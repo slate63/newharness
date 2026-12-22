@@ -50,7 +50,7 @@ export async function syntaxProblem(workspace: Workspace, path: string, text: st
     py: `python3 -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])' "$NH_FILE"`,
     js: 'node --check "$NH_FILE"', mjs: 'node --check "$NH_FILE"', cjs: 'node --check "$NH_FILE"', sh: 'bash -n "$NH_FILE"', bash: 'bash -n "$NH_FILE"',
   } as Record<string, string>)[extension ?? ""];
-  if (!command || !workspace.sandbox.available) return undefined;
+  if (!command || workspace.commands.engine !== "sandbox") return undefined;
   const result = await workspace.run(command, { timeoutMs: 15_000, signal, environment: { NH_FILE: path } });
   // A module written for the browser or for ES imports is not a mistake.
   if (result.exitCode === 0 || result.timedOut || /Cannot use import statement|Unexpected token 'export'/.test(result.output)) return undefined;

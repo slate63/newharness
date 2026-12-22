@@ -1,6 +1,7 @@
 import { UserError } from "../errors.ts";
 import { conversationJson, conversationMarkdown } from "../conversation/export.ts";
 import { readServerSettings, writeServerSettings } from "../storage/settings.ts";
+import { enginesOf } from "../workspace/engines/engines.ts";
 import { removePerson } from "./user-handlers.ts";
 import { diagnostics } from "./upkeep.ts";
 import { exportEverything } from "./export-everything.ts";
@@ -11,10 +12,10 @@ const host = /^(\*\.)?[a-z0-9.-]+(:\d{1,5})?$|^\[?[0-9a-f:]+\]?(:\d{1,5})?$/i;
 
 export const accountHandlers: Handlers = {
   "server.info": {
-    run: (_p, { user, panelOrigin }, s) => {
+    run: (_p, { user, space, panelOrigin }, s) => {
       const sandbox = s.sandbox();
       return {
-        version: s.config.version, protocolVersion: PROTOCOL_VERSION, user, hostFunctions, sandbox: { available: sandbox.available, reason: sandbox.available ? "" : sandbox.reason },
+        version: s.config.version, protocolVersion: PROTOCOL_VERSION, user, hostFunctions, sandbox: { available: sandbox.available, reason: sandbox.available ? "" : sandbox.reason }, commands: enginesOf(s).status(space, null),
         offline: readServerSettings(s.db).offline, panelOrigin, modelReady: s.connections.defaultModel(user.id) !== undefined, features: [...s.features], mustAddSecondFactor: readServerSettings(s.db).requireSecondFactor && !user.secondFactor,
       };
     },

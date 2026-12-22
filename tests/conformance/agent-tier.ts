@@ -127,6 +127,7 @@ export async function editFormats(endpoint: ModelEndpoint): Promise<ConformanceR
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
+  const { sandboxSource } = await import("../../packages/core/src/workspace/engines/sandbox.ts");
   const { LocalWorkspace } = await import("../../packages/core/src/workspace/local.ts");
   const tools = [tool("read", "Read a file with line numbers.", { path: text }), tool("edit", "Replace one exact passage in a file. old_text must appear exactly once, copied character for character without line numbers; include enough lines around it to make it unique.", { path: text, old_text: text, new_text: text }), tool("write", "Create a file, or replace all of one. Give the complete content.", { path: text, content: text })];
   const make = (count: number, seed: number) => Array.from({ length: count }, (_, index) => (index % 6 === 0 ? `def step_${seed}_${index}(value):` : index % 6 === 5 ? "" : index % 6 === 4 ? `    return value + ${index * seed}` : `    value = value * ${(index % 5) + 1}  # part ${index % 6}`)).join("\n") + "\n";
@@ -138,7 +139,7 @@ export async function editFormats(endpoint: ModelEndpoint): Promise<ConformanceR
     const line = long ? 6 * (30 + index) + 4 : 6 * (index % 7) + 4;
     const after = before.replace(`    return value + ${line * seed}\n`, `    return value - ${line * seed}\n`);
     const host = mkdtempSync(join(tmpdir(), "nh-edit-"));
-    const workspace = new LocalWorkspace({ roots: () => [{ inside: "/workspace", host, writable: true }], spillFolder: host, sandbox: { available: false, reason: "" } });
+    const workspace = new LocalWorkspace({ roots: () => [{ inside: "/workspace", host, writable: true }], spillFolder: host, commands: sandboxSource(() => ({ available: false, reason: "" })) });
     await workspace.writeText("steps.py", before);
     const numbered = before.split("\n").map((value, at) => `${at + 1}\t${value}`).slice(long ? line - 40 : 0, long ? line + 40 : undefined).join("\n");
     const { message } = await completeChat(endpoint, {

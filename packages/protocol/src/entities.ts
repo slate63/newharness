@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CommandStatus } from "./areas/commands.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -122,6 +123,8 @@ export const Conversation = z.object({
   instructions: z.string(), createdAt: time, updatedAt: time, skills: z.array(ActiveSkill),
   /** What it is doing now. */
   activity: z.enum(["idle", "queued", "running", "waiting"]),
+  /** Where its commands run. A server from before this was told does not send it. */
+  commands: CommandStatus.optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 
@@ -321,6 +324,8 @@ export const Workspace = z.object({
   /** A clone, fetch or push that is running now. */
   busy: z.string(), problem: z.string(),
   git: z.object({ branch: z.string(), changed: z.number(), ahead: z.number(), behind: z.number() }).nullable(), instructionFiles: z.array(z.string()),
+  /** Where the commands of agents that work in it run. */
+  commands: CommandStatus.optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 /** Newest work first; `more` when there are others that are not in the list. `local` is false for a branch that so far is only on the git host, as of the last fetch. */
@@ -451,7 +456,8 @@ export type ServerSettings = z.infer<typeof ServerSettings>;
 
 export const ServerInfo = z.object({
   version: z.string(), protocolVersion: z.number(), user: User, hostFunctions: z.array(HostFunction),
-  sandbox: z.object({ available: z.boolean(), reason: z.string() }), offline: z.boolean(), panelOrigin: z.string(), modelReady: z.boolean(),
+  /** The command sandbox of this machine. `commands` says where commands run when nothing more is known, such as which workspace. */
+  sandbox: z.object({ available: z.boolean(), reason: z.string() }), commands: CommandStatus.optional(), offline: z.boolean(), panelOrigin: z.string(), modelReady: z.boolean(),
   /** The server requires a second factor and this person has none: everything but adding one is refused. */
   mustAddSecondFactor: z.boolean(),
   /** Parts of the product this build has; the interface shows only these. */

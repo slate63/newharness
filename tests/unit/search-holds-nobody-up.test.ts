@@ -1,10 +1,11 @@
 import { expect, it, vi } from "vitest";
 import { TestClient } from "../fixtures/client.ts";
-import { startTestServer } from "../fixtures/server.ts";
-import type { Workspace } from "../../packages/core/src/workspace/workspace.ts";
+import { startTestServer, type TestServer } from "../fixtures/server.ts";
+import { enginesOf } from "../../packages/core/src/workspace/engines/engines.ts";
+import { sandboxSource } from "../../packages/core/src/workspace/engines/sandbox.ts";
 
 /** Both tests are about a server without the command sandbox. A Linux machine may have one, and then lacks the program that searches in it. */
-const withoutSandbox = <T extends Workspace>(workspace: T): T => Object.assign(workspace, { sandbox: { available: false, reason: "test" } });
+const withoutSandbox = (server: TestServer): void => enginesOf(server.core.services).set("sandbox", sandboxSource(() => ({ available: false, reason: "test" })));
 
 it("answers everyone else while a search with a pattern that never ends runs", async () => {
   const server = await startTestServer({
@@ -14,6 +15,7 @@ it("answers everyone else while a search with a pattern that never ends runs", a
       return request.messages.some((message) => message.role === "tool") ? { text: "Done." } : { calls: [{ name: "search", args: { mode: "names", pattern: `${"*a".repeat(20)}b` } }] };
     },
   });
+  withoutSandbox(server);
   const ada = await server.administrator();
   const bob = new TestClient(server.port);
   try {
@@ -25,7 +27,7 @@ it("answers everyone else while a search with a pattern that never ends runs", a
     const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId });
     const { spaces, workspaces } = server.core.services;
     const space = spaces.get(user.id);
-    await withoutSandbox(workspaces.for(space, space.conversation(id))).writeText("a".repeat(80), "");
+    await workspaces.for(space, space.conversation(id)).writeText("a".repeat(80), "");
     await ada.call("conversations.send", { id, text: "look for it" });
     await expect.poll(async () => JSON.stringify(await ada.call("conversations.open", { id })).includes('"search"'), { timeout: 5000 }).toBe(true);
     // Long enough for the search to have reached the name.
@@ -57,12 +59,13 @@ it("answers everyone else while a search with a pattern that never ends runs", a
 
 it("does not take part of a folder for a whole skill when its files could not all be listed", async () => {
   const server = await startTestServer();
+  withoutSandbox(server);
   const ada = await server.administrator();
   try {
     const { id } = await ada.call("conversations.create", { kind: "chat" });
     const { spaces, workspaces } = server.core.services;
     const space = spaces.get((await ada.call("server.info", {})).user.id);
-    const workspace = withoutSandbox(workspaces.for(space, space.conversation(id)));
+    const workspace = workspaces.for(space, space.conversation(id));
     await workspace.writeText("draft/SKILL.md", "---\nname: draft\ndescription: A draft.\n---\nText");
     const listed = vi.spyOn(workspace, "search").mockResolvedValueOnce({ hits: ["SKILL.md"], more: false, note: "[Stopped after 10 seconds. Give a path or a simpler pattern.]" });
     await expect(ada.call("skills.stageDraft", { conversationId: id, path: "/workspace/draft" })).rejects.toThrow("could not all be listed");

@@ -160,6 +160,14 @@ function enterFound(folder: Folder, name: Buffer): Folder | undefined {
 async function within<T>(folder: Folder, work: (folder: Folder) => T | Promise<T>): Promise<T> { try { return await work(folder); } finally { closeSync(folder.descriptor); } }
 const namesIn = (folder: Folder) => readdirSync(folder.at, { encoding: "buffer" });
 
+/** What a folder below `root` holds, sorted, with a slash after a folder's name. Nothing when it is no folder or is reached through a link. */
+export function namesInside(root: string, host: string): string[] {
+  const descriptor = openInside(root, host, constants.O_RDONLY | constants.O_DIRECTORY);
+  if (descriptor === undefined) return [];
+  try { return readdirSync(placed(descriptor, host).at, { withFileTypes: true }).filter((entry) => !isTemporary(entry.name)).map((entry) => entry.name + (entry.isDirectory() ? "/" : "")).sort(); }
+  finally { closeSync(descriptor); }
+}
+
 const missing = (path: string) => new FileError("ENOENT", `${shown(path)} does not exist.`);
 const notThrough = (path: string) => new FileError("ENOTDIR", `${path} goes through something that is not a folder.`);
 const changedSince = (path: string) => new FileError("ECHANGED", `${path} has changed since. Nothing was changed.`);

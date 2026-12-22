@@ -1,4 +1,4 @@
-import type { Attachment, Conversation, Params } from "@newharness/protocol";
+import type { Attachment, Conversation, Params, QueuedMessage } from "@newharness/protocol";
 import { uploadFile } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { attempt, call, explain } from "./calls.ts";
@@ -72,15 +72,28 @@ async function upload(id: string, entry: DraftFile): Promise<Attachment | null> 
   }
 }
 
+/** The last message from this page, with its files, in case it is taken back. */
+let sent: { eventId: string; draft: Draft } | null = null;
+onLeft(() => { sent = null; });
+/** A message with files can only be taken back where they were chosen. */
+export const canTakeBack = ({ id, attachments }: QueuedMessage): boolean => attachments.length === 0 || sent?.eventId === id;
+/** Takes back a message that the model has not read, and puts it in the message box. */
+export const takeBack = (id: string, message: QueuedMessage): Promise<void | undefined> => attempt(async () => {
+  await call("conversations.unsend", { id, eventId: message.id });
+  putBack(id, sent?.eventId === message.id ? sent.draft : { text: message.text, files: [] });
+});
+const putBack = (id: string, draft: Draft): void => changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files] }));
+
 /** Clears the draft at once and puts it back if the message could not be sent. */
 export async function sendDraft(id: string): Promise<void> {
   const draft = draftOf(drafts.get(), id);
   changeDraft(id, () => emptyDraft);
   try {
     const attachments = draft.files.flatMap(({ uploaded }) => (uploaded ? [uploaded.id] : []));
-    await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }) });
+    const { eventId } = await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }) });
+    sent = { eventId, draft };
   } catch (error) {
-    changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files] }));
+    putBack(id, draft);
     showToast("error", explain(error));
   }
 }

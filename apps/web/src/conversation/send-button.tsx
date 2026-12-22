@@ -11,7 +11,7 @@ const wait = { open: 150, close: 250 };
  * Sends on a click. Resting the mouse on it offers the other way to send; so do an arrow key while it has the focus, and a long press
  * on a touch screen. The writing goes on meanwhile: a menu that a mouse opened does not take the focus.
  */
-export function SendButton({ blocked, onFork }: { blocked: string | null; onFork?: (() => unknown) | undefined }) {
+export function SendButton({ blocked, busy, onFork }: { blocked: string | null; /** The model works, so the message waits for its step to end. */ busy: boolean; onFork?: (() => unknown) | undefined }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -49,7 +49,7 @@ export function SendButton({ blocked, onFork }: { blocked: string | null; onFork
         onToggle={(event) => setOpen(event.newState === "open")}
         onKeyDown={moveInMenu}
       >
-        <MenuItem icon="up" blocked={reason} onSelect={() => { hide(); button.current?.form?.requestSubmit(); }}>{words.send}</MenuItem>
+        <MenuItem icon="up" blocked={reason} onSelect={() => { hide(); button.current?.form?.requestSubmit(); }}>{words.send}{busy && <small>{words.sendWhileBusy}</small>}</MenuItem>
         <MenuItem icon="branch" blocked={reason} onSelect={() => void fork()}>{words.sendToFork}<small>{words.sendToForkHelp}</small></MenuItem>
       </div>
     </span>

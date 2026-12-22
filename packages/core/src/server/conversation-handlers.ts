@@ -86,18 +86,21 @@ export const conversationHandlers: Handlers = {
       if (!text.trim() && !attachments?.length) throw new UserError("invalid", "Write a message first.");
       const store = space.storeFor(id);
       const conversation = store.get(id);
-      s.skills.retire(space, conversation, todoOn(store.path(id)).some((item) => item.state !== "done"));
+      s.skills.retire(space, conversation, (parentId === undefined && s.engine.takesMessages(id)) || todoOn(store.path(id)).some((item) => item.state !== "done"));
       const started = await s.skills.fromMessage(space, conversation, text);
       const planning = conversation.mode === "plan" && !store.path(id).some((event) => event.kind === "user") ? [modeNotice("plan")] : [];
       const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? ""));
       const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n<source name="${prompt[1]}">\n${prompted}\n</source>` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
-      const { event } = await s.engine.send(space, id, { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}) },
-        { ...(parentId === undefined ? {} : { parentId }), notices: [...planning, ...notices] });
+      const body = { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}) };
+      const all = [...planning, ...notices];
+      const eventId = (parentId === undefined ? await s.engine.addToRun(space, id, body, all) : undefined)
+        ?? (await s.engine.send(space, id, body, { ...(parentId === undefined ? {} : { parentId }), notices: all })).event.id;
       if (started) s.engine.announce(space, id);
-      return { eventId: event.id };
+      return { eventId };
     },
   },
+  "conversations.unsend": { run: ({ id, eventId }, { space }, s) => { s.engine.takeBack(space, id, eventId); return {}; } },
   "conversations.fork": {
     // As for a new conversation in that mode.
     sensitive: ({ id }, { space }) => { const { kind, mode } = space.conversation(id); return kind === "agent" && mode === "auto-run"; },

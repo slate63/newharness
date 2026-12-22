@@ -30,8 +30,10 @@ export function Composer({ draftId, projectId = null, workspaceId = null, blocke
   const [caret, setCaret] = useState(0);
   const noFiles = useAttachBlock();
   const menu = useComposerMenu({ draftId, projectId, workspaceId, text: draft.text, caret, mayAttach: useFeature("attachments"), inConversation: onCommand !== undefined });
+  const isEmpty = draft.text.trim() === "" && draft.files.length === 0;
   const uploading = !isUnsent(draftId) && draft.files.some((entry) => !entry.uploaded);
-  const reason = blocked ?? (uploading ? strings.attachments.uploading : draft.text.trim() === "" && draft.files.length === 0 ? words.empty : null);
+  // A command is about the conversation itself, which is at work.
+  const reason = blocked ?? (onStop && menu.command ? words.busy : null) ?? (uploading ? strings.attachments.uploading : isEmpty ? words.empty : null);
 
   useLayoutEffect(() => {
     const element = box.current;
@@ -63,7 +65,7 @@ export function Composer({ draftId, projectId = null, workspaceId = null, blocke
       <div className="composer-line">
         <textarea
           {...menuAttributes(menuId, menu)}
-          ref={box} rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={words.placeholder} aria-description={words.sendHint}
+          ref={box} rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={onStop && !blocked ? words.placeholderBusy : words.placeholder} aria-description={words.sendHint}
           onChange={(event) => { setCaret(event.target.selectionStart); changeDraft(draftId, (current) => ({ ...current, text: event.target.value })); }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onKeyDown={(event) => {
@@ -80,9 +82,8 @@ export function Composer({ draftId, projectId = null, workspaceId = null, blocke
             addFiles(draftId, files);
           }}
         />
-        {onStop
-          ? <Button look="primary" icon="stop" needsServer onClick={onStop}>{words.stop}</Button>
-          : <SendButton blocked={reason} onFork={menu.command ? undefined : onFork} />}
+        {onStop && <Button look={isEmpty ? "primary" : "plain"} icon="stop" needsServer onClick={onStop} {...(isEmpty ? { children: words.stop } : { "aria-label": words.stop, hint: words.stop })} />}
+        {(!onStop || !isEmpty) && <SendButton blocked={reason} busy={onStop !== undefined} onFork={menu.command ? undefined : onFork} />}
       </div>
       <div className="composer-row">
         <IconButton icon="clip" label={strings.attachments.add} blocked={noFiles} needsServer onClick={() => void pickFiles().then((files) => addFiles(draftId, files))} />

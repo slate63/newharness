@@ -374,6 +374,10 @@ export const Schedule = z.object({
 });
 export type Schedule = z.infer<typeof Schedule>;
 
+/** A message sent while the model works. It becomes the event with this id once the step under way is done. */
+export const QueuedMessage = z.object({ id, text: z.string(), attachments: z.array(Attachment) });
+export type QueuedMessage = z.infer<typeof QueuedMessage>;
+
 export const ConversationView = z.object({
   conversation: Conversation, events: z.array(ConversationEvent), head: id.nullable(), pending: z.array(PendingRequest), context: ContextUse,
   /** Agent conversations: the visible task list and the commands running in the background. */
@@ -386,6 +390,8 @@ export const ConversationView = z.object({
   suggestedSkills: z.array(z.string()),
   /** Text streamed so far in a reply that has not finished. */
   partial: z.object({ text: z.string(), reasoning: z.string(), tool: z.string() }).nullable(),
+  /** Present while messages wait. */
+  queued: z.array(QueuedMessage).optional(),
 });
 export type ConversationView = z.infer<typeof ConversationView>;
 

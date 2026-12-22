@@ -93,8 +93,13 @@ export const methods = {
     effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), window: e.WindowName.optional(),
   }), e.Conversation),
   "conversations.delete": method(z.object({ id }), done),
-  /** With `parentId`, the message starts a branch after that event (null: from the beginning). */
+  /**
+   * While the conversation works, the message waits for the step under way and is then read before the next one; `eventId` names it already.
+   * With `parentId`, the message starts a branch after that event (null: from the beginning).
+   */
   "conversations.send": method(z.object({ id, text: z.string().max(400_000), attachments: z.array(id).max(20).optional(), parentId: id.nullable().optional() }), z.object({ eventId: id })),
+  /** Takes back a message that still waits. */
+  "conversations.unsend": method(z.object({ id, eventId: id }), done),
   /** A copy of the conversation as it stands, to go on in without touching the original, which may be at work. Agent work goes on in the same workspace. */
   "conversations.fork": method(z.object({ id }), e.Conversation),
   /** Answers an earlier user message again, as a branch; optionally with another model. */
@@ -274,13 +279,14 @@ export type Result<M extends MethodName> = z.output<Methods[M]["result"]>;
 export const PushedEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("conversation.changed"), conversation: e.Conversation }),
   z.object({ type: z.literal("conversation.deleted"), id }),
-  /** The next six go only to connections that opened the conversation. */
+  /** The next eight go only to connections that opened the conversation. */
   z.object({ type: z.literal("conversation.event"), event: e.ConversationEvent, head: id }),
   z.object({ type: z.literal("conversation.head"), id, head: id.nullable() }),
   z.object({ type: z.literal("conversation.delta"), id, part: z.enum(["text", "reasoning", "tool", "output"]), text: z.string() }),
   z.object({ type: z.literal("conversation.partial-cleared"), id }),
   z.object({ type: z.literal("conversation.context"), id, context: e.ContextUse }),
   z.object({ type: z.literal("conversation.pending"), id, pending: z.array(e.PendingRequest) }),
+  z.object({ type: z.literal("conversation.queued"), id, queued: z.array(e.QueuedMessage) }),
   z.object({ type: z.literal("conversation.suggested-skills"), id, skills: z.array(z.string()) }),
   z.object({ type: z.literal("skills.changed") }),
   z.object({ type: z.literal("projects.changed") }),

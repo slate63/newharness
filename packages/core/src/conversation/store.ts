@@ -115,10 +115,9 @@ export class ConversationStore {
   }
 
   /** Adds to the end of the current branch and moves the head there. */
-  append<K extends EventKind>(conversationId: string, kind: K, body: EventOf<K>["body"], prefix?: PrefixBody): EventOf<K> {
+  append<K extends EventKind>(conversationId: string, kind: K, body: EventOf<K>["body"], prefix?: PrefixBody, id = newId()): EventOf<K> {
     return this.#db.transaction(() => {
       const seq = Number(this.#db.get("SELECT coalesce(max(seq), -1) + 1 AS next FROM events WHERE conversation_id = ?", conversationId)?.next);
-      const id = newId();
       const parent = this.head(conversationId);
       const at = now();
       this.#db.run("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)", id, conversationId, seq, parent, kind, at, JSON.stringify(body));

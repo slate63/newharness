@@ -11,7 +11,7 @@ import { attempt, call } from "../state/calls.ts";
 import { changes, loadChanges } from "../state/changes.ts";
 import { conversations, updateConversation } from "../state/conversations.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
-import { addFiles, sendDraft, sendToFork } from "../state/drafts.ts";
+import { addFiles, canTakeBack, sendDraft, sendToFork, takeBack } from "../state/drafts.ts";
 import { findModel, modelLabel, models } from "../state/models.ts";
 import { open, openConversation, type OpenConversation } from "../state/open-conversation.ts";
 import { loadPanel, openItem, panel } from "../state/panel.ts";
@@ -119,6 +119,8 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
     else showPanel(kind);
   };
 
+  // The event and the shorter list arrive one after the other.
+  const queued = (opened.queued ?? []).filter((message) => !events.some((event) => event.id === message.id));
   const last = history.at(-1);
   const lastUser = history.findLast((item) => item.type === "user")?.event ?? null;
   const working = activity === "running" || activity === "queued" || partial !== null;
@@ -145,6 +147,17 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
           {working && (partial !== null || pending.length === 0) && !(last?.type === "reply" && activity === "running" && partial === null && hasRunningTool(last)) && (
             <LiveReply partial={partial} model={model} showHead={last?.type !== "reply"} waiting={activity === "queued" ? words.queued : context?.compacting ? strings.context.compactingNow : words.reading} />
           )}
+          {queued.length > 0 && (
+            <ul className="queued" aria-label={words.queuedList}>
+              {queued.map((message) => (
+                <li key={message.id} className="message message-user message-queued">
+                  <p className="user-text">{message.text}</p>
+                  {message.attachments.length > 0 && <p className="help">{message.attachments.map((file) => file.name).join(", ")}</p>}
+                  <footer className="message-foot"><span role="status">{pending.length > 0 ? words.queuedForAnswer : words.queuedMessage}</span>{canTakeBack(message) && <Button look="quiet" small needsServer onClick={() => void takeBack(id, message)}>{words.takeBack}</Button>}</footer>
+                </li>
+              ))}
+            </ul>
+          )}
           {!working && !busy && last?.type === "user" && (
             <Notice tone="warn" action={<ActionButton small icon="retry" action={() => attempt(() => call("conversations.regenerate", { id, eventId: last.event.id }))}>{words.noReplyRetry}</ActionButton>}>{words.noReply}</Notice>
           )}
@@ -162,7 +175,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
         <NothingAnswers model={model} />
         {context && <ContextWarning id={id} context={context} busy={busy} onCompact={jump} />}
         <Composer
-          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={busy ? words.busy : job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
+          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
           controls={
             <>
               <span className="picker-fixed" title={words.modelFixed}>{modelLabel(model)}</span>

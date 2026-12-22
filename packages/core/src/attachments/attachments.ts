@@ -138,7 +138,7 @@ export class Attachments {
   remove(space: UserSpace, conversationId: string, id: string): void {
     const store = space.storeFor(conversationId);
     const stored = store.attachment(conversationId, id) as Stored;
-    if (store.events(conversationId).some((event) => event.kind === "user" && event.body.attachments.some((entry) => entry.id === id))) throw new UserError("conflict", "That file is part of a message. Delete the conversation to remove it.");
+    if (this.#engine().queuedFiles(conversationId).includes(id) || store.events(conversationId).some((event) => event.kind === "user" && event.body.attachments.some((entry) => entry.id === id))) throw new UserError("conflict", "That file is part of a message. Delete the conversation to remove it.");
     for (const file of [stored.file, stored.textFile, ...(stored.pages ?? [])]) if (file) rmSync(join(this.#folder(space, conversationId), file), { force: true });
     store.deleteAttachment(id);
   }

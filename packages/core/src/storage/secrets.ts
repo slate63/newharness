@@ -12,6 +12,15 @@ export interface SecretStore {
 /** The owner of secrets that belong to the server and not to one person. */
 export const SERVER_OWNER = "server";
 
+/** Only a missing file gets a new key, and "wx" refuses to replace one that appeared since the read. */
+function readOrCreateKey(path: string): Buffer {
+  try { return readFileSync(path); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  const key = randomBytes(32);
+  writeFileSync(path, key, { mode: 0o400, flag: "wx" });
+  return key;
+}
+
 /** Files in the data volume, encrypted with a key derived for each owner from the server's own. */
 export class FileSecretStore implements SecretStore {
   readonly #master: Buffer;
@@ -22,8 +31,7 @@ export class FileSecretStore implements SecretStore {
     this.#folder = join(dataDir, "secrets");
     mkdirSync(dirname(keyPath), { recursive: true, mode: 0o700 });
     mkdirSync(this.#folder, { recursive: true, mode: 0o700 });
-    if (!existsSync(keyPath)) writeFileSync(keyPath, randomBytes(32), { mode: 0o400, flag: "wx" });
-    this.#master = readFileSync(keyPath);
+    this.#master = readOrCreateKey(keyPath);
   }
 
   /** Also used to sign short-lived values. */

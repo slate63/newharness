@@ -3,8 +3,8 @@ import type { Page } from "@playwright/test";
 import { readServerSettings, writeServerSettings } from "../../packages/core/src/storage/settings.ts";
 import { expect, send, test } from "./helpers.ts";
 
-/** A program that states its lengths as Ollama does, and loads a model when it is first used. */
-async function program() {
+/** A program that states its lengths as Ollama does, and loads a model when it is first used. Without `keeps` it unloads it again at once. */
+async function program(keeps = true) {
   const lengths: Record<string, number> = { "garden:12b": 131_072, "meadow:4b": 262_144, "sprout:1b": 8192 };
   const loaded = new Map([["garden:12b", 16_384]]);
   const server = createServer((request, response) => {
@@ -18,7 +18,7 @@ async function program() {
         case "/api/ps": return json({ models: [...loaded].map(([name, size]) => ({ name, model: name, context_length: size })) });
         case "/api/show": return json({ model_info: { "general.architecture": "plant", "plant.context_length": lengths[model] } });
         case "/v1/chat/completions": {
-          loaded.set(model, loaded.get(model) ?? 8192);
+          if (keeps) loaded.set(model, loaded.get(model) ?? 8192);
           response.writeHead(200, { "content-type": "text/event-stream" });
           return response.end([{ choices: [{ delta: { content: "Hello from the garden." } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }].map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n");
         }
@@ -84,5 +84,38 @@ test("the settings and the model menu say how much a model takes, and who says s
     await send(page, "hello there");
     await expect(page.getByRole("article").getByText("Hello from the garden.")).toBeVisible();
     await looks(page, "menu-after", open("Answer again with another model", "Context length 8k, reported by the program, Model maximum 256k"));
+  } finally { garden.stop(); }
+});
+
+test("after an answer from another model, that one's length is shown and noticed", async ({ admin: page, server }) => {
+  const garden = await program(false);
+  try {
+    const { services } = server.core;
+    writeServerSettings(services.db, { allowedPrivate: [...readServerSettings(services.db).allowedPrivate, new URL(garden.address).host] });
+    const user = services.accounts.users()[0]?.id as string;
+    const { id } = services.connections.save(user, "shared", { name: "Garden", kind: "ollama", address: garden.address, enabled: true });
+    await services.network.apply();
+    await services.connections.refresh(user, id);
+    services.connections.setRoles({ main: { connectionId: id, model: "garden:12b" } });
+    await page.goto(`http://localhost:${server.port}/#/`);
+    await page.reload();
+    await send(page, "hello there");
+    const answer = page.getByRole("article").getByText("Hello from the garden.");
+    await expect(answer).toBeVisible();
+    await page.getByRole("button", { name: "Answer again with another model" }).click();
+    await page.getByRole("menuitemradio", { name: /meadow:4b/ }).first().click();
+    const meter = page.locator(".meter");
+    const panel = page.locator(".context");
+    await expect(async () => {
+      if (!(await panel.isVisible())) await meter.click();
+      await expect(panel).toContainText("up to 262.1k", { timeout: 500 });
+    }).toPass();
+    await expect(panel).toContainText("~");
+    // Loaded in the model program itself.
+    await page.waitForTimeout(10_000);
+    garden.load("meadow:4b", 4096);
+    await page.evaluate("dispatchEvent(new Event('focus'))");
+    await expect(panel).not.toContainText("~");
+    await expect(panel).toContainText("/ 4.1k");
   } finally { garden.stop(); }
 });

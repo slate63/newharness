@@ -33,6 +33,8 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
   const registered: { redirect_uris?: string[]; application_type?: string }[] = [];
   const clients: (string | null)[] = [];
   const seen = { registrations: 0, badVerifiers: 0 };
+  /** The error every request for a token is answered with, when set. */
+  let refusal = "";
   let provider = "";
   const auth = createServer((request, response) => {
     void (async () => {
@@ -57,6 +59,7 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
       }
       if (url.pathname === "/token") {
         const form = new URLSearchParams(await read(request));
+        if (refusal) return json(400, { error: refusal });
         if (secret && form.get("client_secret") !== secret) return json(401, { error: "invalid_client" });
         const entry = codes.get(form.get("code") ?? "");
         codes.delete(form.get("code") ?? "");
@@ -89,5 +92,5 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
     })();
   });
   address = `http://127.0.0.1:${await listen(mcp)}`;
-  return { url: `${address}/mcp`, provider, seen, asked, registered, clients, /** Codes given out and not used yet are forgotten, as after a while. */ forgetCodes: () => codes.clear(), close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
+  return { url: `${address}/mcp`, provider, seen, asked, registered, clients, /** Codes given out and not used yet are forgotten, as after a while. */ forgetCodes: () => codes.clear(), /** Tokens given out count no longer. */ forgetTokens: () => tokens.clear(), refuseTokens: (error: string) => { refusal = error; }, close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
 }

@@ -113,8 +113,9 @@ export class Connectors {
   }
   #hasAppSecret({ transport }: Stored): boolean { return transport.type === "remote" && transport.clientSecret === true; }
   #needed(stored: Stored): { name: string; required: boolean }[] {
-    const own = stored.transport.type === "program" ? stored.transport.secretEnvironment : stored.transport.secretHeaders;
-    return [...[...new Set([...own, ...(this.#hasAppSecret(stored) ? [appSecret] : [])])].map((name) => ({ name, required: true })), ...stored.wanted.filter((entry) => !own.includes(entry.name))];
+    const named = stored.transport.type === "program" ? stored.transport.secretEnvironment : stored.transport.secretHeaders;
+    const own = [...new Set([...named, ...(this.#hasAppSecret(stored) ? [appSecret] : [])])];
+    return [...own.map((name) => ({ name, required: true })), ...stored.wanted.filter((entry) => !own.includes(entry.name))];
   }
   #missing(userId: string, connector: Defined): string[] {
     const values = this.#values(userId, connector);
@@ -335,7 +336,8 @@ export class Connectors {
     } catch (error) {
       const cause = findCause(error);
       if (cause instanceof HostNeeded) set({ state: "needs-host", wantsHost: cause.host, problem: `It signs in through ${cause.host}.` });
-      else if (cause instanceof UnauthorizedError) { this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "" }); }
+      // Whatever reason the service gives for not renewing a sign-in, a new one is what helps.
+      else if (cause instanceof UnauthorizedError || cause instanceof OAuthError) { this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "" }); }
       else if (cause instanceof InsufficientScopeError && !this.#ownKey(connector)) { const wantsScope = this.#missingScopes(userId, connector, cause).join(" "); this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "", wantsScope }); }
       else {
         const missing = live.log.findLast((line) => /not found|No such file/i.test(line));
@@ -620,6 +622,8 @@ export class Connectors {
       const cause = findCause(error);
       if (cause instanceof HostNeeded) throw this.#hostNeeded(userId, this.#state(userId, connector.id), cause);
       if (cause instanceof OAuthError && cause.code === OAuthErrorCode.InvalidGrant) throw new UserError("refused", id === undefined ? "The service no longer accepts this sign-in. Start it again from the MCP server's page." : "The service no longer accepts this address. Start the sign-in again and paste the address sooner.");
+      // The service no longer knows the app, so nothing else that was started with that registration can succeed.
+      if (cause instanceof OAuthError && [OAuthErrorCode.InvalidClient, OAuthErrorCode.UnauthorizedClient].some((code) => code === cause.code)) for (const [other, entry] of this.#signIns) if (entry.userId === userId && entry.connectorId === connector.id) this.#signIns.delete(other);
       // Said here and never logged, without anything that was sent to the service, because an answer can repeat it.
       const reason = [...params.values()].reduce((text, value) => (value.length > 3 ? text.replaceAll(value, "[hidden]") : text), cause instanceof Error ? cause.message : String(cause));
       throw new UserError("unavailable", `The sign-in could not be completed: ${this.withoutSecrets(userId, connector.id, reason).slice(0, 500)}`);

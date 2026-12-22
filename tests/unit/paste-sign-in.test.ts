@@ -150,6 +150,34 @@ describe("a person at a home address", () => {
     await client.call("connectors.restart", { id });
     expect((await settle(client, id))?.state).toBe("ready");
   });
+  it("is registered anew when the service no longer knows the app", async () => {
+    const { client } = await home();
+    const provider = await provide();
+    const id = await save(client, provider);
+    await use(client, id, provider);
+    // As when the person is asked for permissions first: two are under way with one registration.
+    const [, address] = [await open(client, id), await open(client, id)];
+    expect(provider.seen.registrations).toBe(1);
+    provider.refuseTokens("invalid_client");
+    await expect(client.call("connectors.finishSignIn", { id, address })).rejects.toThrow("The sign-in could not be completed");
+    provider.refuseTokens("");
+    expect((await paste(client, id, await open(client, id)))?.state).toBe("ready");
+    expect(provider.clients.at(-1)).toBe("client-2");
+  });
+  it("has to sign in again whatever reason the service gives for not renewing", async () => {
+    const { client } = await home();
+    const provider = await provide();
+    const id = await save(client, provider);
+    await use(client, id, provider);
+    for (const error of ["invalid_grant", "invalid_request", "bad_refresh_token"]) {
+      provider.refuseTokens("");
+      expect((await paste(client, id, await open(client, id)))?.state, error).toBe("ready");
+      provider.forgetTokens();
+      provider.refuseTokens(error);
+      await client.call("connectors.restart", { id });
+      expect(await settle(client, id), error).toMatchObject({ state: "needs-sign-in", signedIn: false });
+    }
+  });
   it("can choose the other way back", async () => {
     const { client } = await home();
     const provider = await provide();
@@ -275,6 +303,12 @@ describe("how the app names itself", () => {
     expect((await settle(client, id))?.state).toBe("ready");
     expect(provider.clients).toEqual(["client-1"]);
     expect((await client.http("GET", "/oauth-client.json")).status).toBe(404);
+    // A service that only reads documents is not sent to one it cannot reach.
+    const reads = await provide(back, { readsDocuments: true });
+    const other = await save(client, reads, { name: "Other" });
+    await use(client, other, reads);
+    await expect(client.call("connectors.signIn", { id: other })).rejects.toThrow("The sign-in could not start");
+    expect(reads.clients).toEqual([]);
   });
   it("uses the document at a public address only where registering is not possible", async () => {
     const { client } = await proxied("https://app.example.org");

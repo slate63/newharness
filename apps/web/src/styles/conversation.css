@@ -100,7 +100,7 @@
 .message-queued .message-foot { justify-content: space-between; margin-left: 0; color: var(--muted); font-size: 0.8125rem; }
 .composer-line > .send { flex: none; margin: 0.45rem 0.5rem 0 0; }
 .send > .button-primary { border-radius: 8px; }
-.composer-line > .button-plain ~ .send { margin-left: 0.4rem; }
+.composer-line > .button-plain + :is(.send, .button-primary) { margin-left: 0.4rem; }
 .composer-line > .button-primary { flex: none; margin: 0.45rem 0.5rem 0 0; border-radius: 8px; }
 .composer textarea { display: block; flex: 1; min-width: 0; max-height: 40dvh; padding: 0.75rem 0.95rem 0.25rem; border: 0; background: none; resize: none; outline: none; line-height: 1.5; overflow-y: auto; }
 .composer textarea::placeholder { color: var(--muted); opacity: 1; }

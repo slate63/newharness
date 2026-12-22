@@ -10,6 +10,9 @@ updates:
   - package-ecosystem: docker
     directory: /apps/server
     schedule: { interval: weekly, day: monday }
+    # A new major version of Node is a decision: only even ones are supported for long. Updates within a version arrive with every build.
+    ignore:
+      - { dependency-name: node, update-types: ["version-update:semver-major"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }

@@ -1,5 +1,5 @@
 # The server image plus the test runner. Never published.
-FROM node:24-bookworm-slim AS dev
+FROM node:26-bookworm-slim AS dev
 RUN npm install -g pnpm@12.30.1 >/dev/null
 WORKDIR /app
 COPY . .

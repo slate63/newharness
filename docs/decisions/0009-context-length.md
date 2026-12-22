@@ -1,4 +1,4 @@
-# 0008: How much a model takes is asked from its program
+# 0009: How much a model takes is asked from its program
 
 The owner asked that the context length come from the API of the program that runs the model. Before, it was asked once, only from some programs, and kept for ever.
 

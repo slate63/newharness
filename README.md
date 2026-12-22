@@ -1,6 +1,6 @@
 # NewHarness
 
-NewHarness is an assistant for open-weight models that you run yourself. It is a server with a web interface: you and the people you let in sign in from a browser, and chat, tools, skills, projects, memory, connectors, agent work and scheduled jobs all run on your server. The model runs wherever you choose, normally in a model program on your own hardware.
+NewHarness is an assistant for open-weight models that you run yourself. It is a server with a web interface: you and the people you let in sign in from a browser, and chat, tools, skills, projects, memory, connections to MCP servers, agent work and scheduled jobs all run on your server. The model runs wherever you choose, normally in a model program on your own hardware.
 
 There is no hosted service, no third-party account and no telemetry. NewHarness is a working title; the final name is not chosen yet.
 
@@ -102,7 +102,7 @@ docker run -d \
   ghcr.io/slate63/newharness-server:edge
 ```
 
-On many NAS systems the assistant cannot run commands, skill scripts or connector programs, because the kernel cannot confine them, and the log says `Command sandbox: not available`. Everything else works.
+On many NAS systems the assistant cannot run commands, skill scripts or MCP servers that are programs, because the kernel cannot confine them, and the log says `Command sandbox: not available`. Everything else works.
 
 **An extra protection, if the log mentions it.** The server sends everything through one logged way out. Normally the kernel enforces that as well, so that even a flaw in the server could not get round it. Many NAS kernels let only root set that up. Add `--cap-add SYS_ADMIN` to the command, and a [small program](apps/server/launch.c) uses that right once, to put the part that holds your data where there is no network. It gives up root and every right before the server starts.
 
@@ -164,7 +164,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - A meter for the model's window, with a warning before it fills. Earlier messages are summarised by themselves, at a share you choose, or when you type `/compact`.
 - Projects with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame.
-- Skills in the open Agent Skills format (`SKILL.md`), and connectors that speak MCP.
+- Skills in the open Agent Skills format (`SKILL.md`), and MCP servers, which give the assistant tools through the open Model Context Protocol.
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set.
 - Jobs that go on when the browser is closed, by hand or on a schedule.
 - Memory across conversations, kept only with your agreement unless you change that.
@@ -186,6 +186,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 
 - [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
+- [The HTTP API](docs/api.md): using the server from your own programs.
 - [Security](SECURITY.md): how to report a problem.
 - [Contributing](CONTRIBUTING.md).
 - [Decision records](docs/decisions/): why things are built the way they are.

@@ -2,10 +2,11 @@ import type { Connector, ConnectorDraft } from "@newharness/protocol";
 import { useState } from "react";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { uploadBundle } from "../protocol-client.ts";
-import { attempt, call } from "../state/calls.ts";
+import { call } from "../state/calls.ts";
 import { putConnector } from "../state/connectors.ts";
 import { showToast } from "../state/toasts.ts";
 import { strings } from "../strings.ts";
+import { useAttemptHere } from "../ui/attempt-here.tsx";
 import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
 import { TextArea, TextField } from "../ui/field.tsx";
@@ -41,6 +42,7 @@ export function AddConnectorDialog({ onClose }: { onClose: () => void }) {
 
 function ReadConfig({ onFound, onClose }: { onFound: (drafts: ConnectorDraft[]) => void; onClose: () => void }) {
   const [text, setText] = useState("");
+  const [problem, attempt] = useAttemptHere();
   const noFile = useHostBlock("pick-file");
   const read = (source: string): Promise<unknown> => attempt(async () => onFound(await call("connectors.readConfig", { text: source })));
   const pick = async (): Promise<void> => {
@@ -52,6 +54,7 @@ function ReadConfig({ onFound, onClose }: { onFound: (drafts: ConnectorDraft[]) 
       <p className="help">{words.configHelp}</p>
       <div><ActionButton icon="up" blocked={noFile} busyLabel={words.reading} action={pick}>{words.configPick}</ActionButton></div>
       <TextArea label={words.configPaste} className="mono" rows={8} spellCheck={false} maxLength={500_000} value={text} onChange={setText} placeholder={'{ "mcpServers": { } }'} />
+      {problem}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
         <ActionButton look="primary" blocked={text.trim() ? null : strings.passwords.required} busyLabel={words.reading} action={() => read(text)}>{words.readConfig}</ActionButton>
@@ -61,6 +64,7 @@ function ReadConfig({ onFound, onClose }: { onFound: (drafts: ConnectorDraft[]) 
 }
 
 function ReadBundle({ onFound, onClose }: { onFound: (draft: ConnectorDraft) => void; onClose: () => void }) {
+  const [problem, attempt] = useAttemptHere();
   const noFile = useHostBlock("pick-file");
   const pick = async (): Promise<void> => {
     const [file] = await pickFiles({ accept: ".mcpb,.dxt" });
@@ -69,6 +73,7 @@ function ReadBundle({ onFound, onClose }: { onFound: (draft: ConnectorDraft) => 
   return (
     <>
       <p className="help">{words.bundleHelp}</p>
+      {problem}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
         <ActionButton look="primary" icon="up" blocked={noFile} busyLabel={words.reading} action={pick}>{words.bundlePick}</ActionButton>
@@ -84,6 +89,7 @@ function Drafts({ drafts, onClose, onSaved }: { drafts: ConnectorDraft[]; onClos
   const [list, setList] = useState<Chosen[]>(() => drafts.map((draft) => ({ draft, include: true, name: draft.name, values: Object.fromEntries(draft.wanted.map((want) => [want.name, want.initial])) })));
   const [sharing, setSharing] = useSharing(null);
   const [saved, setSaved] = useState<Connector[]>([]);
+  const [problem, attempt] = useAttemptHere();
   const change = (index: number, next: Partial<Chosen>): void => setList((all) => all.map((each, at) => (at === index ? { ...each, ...next } : each)));
   const chosen = list.filter((each) => each.include);
   const blocked = chosen.length === 0 ? words.chooseOne : chosen.some((each) => !nameIsValid(each.name.trim())) ? words.nameProblem : null;
@@ -123,6 +129,7 @@ function Drafts({ drafts, onClose, onSaved }: { drafts: ConnectorDraft[]; onClos
         </article>
       ))}
       <SharingFields sharing={sharing} onChange={setSharing} />
+      {problem}
       <div className="dialog-actions dialog-actions-stay">
         <Button onClick={onClose}>{strings.cancel}</Button>
         <ActionButton look="primary" blocked={blocked} busyLabel={strings.saving} action={save}>{words.saveMany(chosen.length)}</ActionButton>

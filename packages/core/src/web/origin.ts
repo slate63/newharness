@@ -17,5 +17,11 @@ export function originsOf(config: Pick<CoreConfig, "origin" | "panelOrigin" | "h
 /** Whether the browser says the request comes from this server's own page. */
 export const sameOrigin = (config: CoreConfig, request: IncomingMessage): boolean => request.headers.origin === originsOf(config, request).origin;
 
+/** The API key a program sent. Other kinds of `Authorization`, which a proxy in front may add, are not ours. */
+export const keyOf = (request: Pick<IncomingMessage, "headers">): string | undefined => /^Bearer +(nh_\S*)$/i.exec(request.headers.authorization ?? "")?.[1];
+
+/** For uploads: a browser must be on our own page and say so. With a key the cookie is not looked at, so there is nothing another site could borrow. */
+export const fromOwnPageOrKey = (config: CoreConfig, request: IncomingMessage): boolean => keyOf(request) !== undefined || (request.headers["x-nh-request"] === "1" && sameOrigin(config, request));
+
 /** Browsers keep a Secure cookie only from https or from the machine itself. */
 export const keepsSecureCookies = (origin: string): boolean => { const { protocol, hostname } = new URL(origin); return protocol === "https:" || hostname === "localhost"; };

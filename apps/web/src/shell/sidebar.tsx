@@ -4,14 +4,12 @@ import { attempt, call, explain } from "../state/calls.ts";
 import { conversations, groupConversations, loadArchive } from "../state/conversations.ts";
 import { route, routeAddress } from "../state/route.ts";
 import { serverInfo, useFeature } from "../state/server-info.ts";
-import { memory } from "../state/memory.ts";
 import { projects } from "../state/projects.ts";
 import { ProjectNameDialog } from "../projects/dialogs.tsx";
-import { needsPerson } from "../jobs/states.ts";
-import { jobs } from "../state/jobs.ts";
-import { signOut } from "../state/session.ts";
 import { useStore } from "../state/store.ts";
 import { setMenuOpen } from "../state/view.ts";
+import { useWaiting } from "../state/waiting.ts";
+import { entryOf } from "../settings/menu.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { formatWhen } from "../ui/format.ts";
@@ -47,34 +45,20 @@ export function Sidebar() {
   );
 }
 
+/** Everything but the conversations is in the settings, so this says whose they are and whether something there waits. */
 function SidebarFoot() {
-  const info = useStore(serverInfo, (state) => state.info);
-  const screen = useStore(route, (current) => current.screen);
-  const hasSkills = useFeature("skills");
-  const hasMemory = useFeature("memory");
-  const hasJobs = useFeature("jobs");
-  const jobsWaiting = useStore(jobs, (state) => state.list?.filter((job) => needsPerson(job.state)).length ?? 0);
-  const hasAgent = useFeature("agent");
-  const hasConnectors = useFeature("connectors");
-  const waiting = useStore(memory, (state) => state.proposals.length);
+  const username = useStore(serverInfo, (state) => state.info?.user.username ?? "");
+  const inSettings = useStore(route, (current) => entryOf(current) !== undefined);
+  const { jobs, memory } = useWaiting();
+  const waiting = jobs + memory;
   return (
     <div className="sidebar-foot">
       <div className="sidebar-status"><NetworkStatus /></div>
-      {hasAgent && <a className="side-link" href={routeAddress({ screen: "workspaces", id: null })} aria-current={screen === "workspaces" ? "page" : undefined}><Icon name="box" />{strings.workspaces.title}</a>}
-      {hasJobs && <a className="side-link" href={routeAddress({ screen: "jobs" })} aria-current={screen === "jobs" ? "page" : undefined}><Icon name="clock" />{strings.jobs.screen}{jobsWaiting > 0 && <Badge tone="warn">{strings.jobs.waitingCount(jobsWaiting)}</Badge>}</a>}
-      {hasMemory && <a className="side-link" href={routeAddress({ screen: "memory" })} aria-current={screen === "memory" ? "page" : undefined}><Icon name="memory" />{strings.memory.title}{waiting > 0 && <Badge tone="accent">{strings.memory.count(waiting)}</Badge>}</a>}
-      {hasSkills && <a className="side-link" href={routeAddress({ screen: "skills", id: null })} aria-current={screen === "skills" ? "page" : undefined}><Icon name="skill" />{words.skills}</a>}
-      {hasConnectors && <a className="side-link" href={routeAddress({ screen: "connectors", id: null })} aria-current={screen === "connectors" ? "page" : undefined}><Icon name="connector" />{strings.connectors.title}</a>}
-      <a className="side-link" href={routeAddress({ screen: "settings", section: "general" })} aria-current={screen === "settings" ? "page" : undefined}><Icon name="settings" />{words.settings}</a>
-      {info && (
-        <div className="account">
-          <a className="side-link" href={routeAddress({ screen: "settings", section: "account" })} aria-label={words.account(info.user.username)}>
-            <span className="avatar" aria-hidden="true">{info.user.username.slice(0, 1).toUpperCase()}</span>
-            <span className="account-name">{info.user.username}<small>{info.user.role === "administrator" ? words.administrator : words.member}</small></span>
-          </a>
-          <IconButton icon="out" label={words.signOut} needsServer onClick={() => void attempt(signOut)} />
-        </div>
-      )}
+      <a className="side-link" href={routeAddress({ screen: "settings", section: null })} aria-current={inSettings ? "page" : undefined} aria-label={words.settingsFor(username, waiting)}>
+        <Icon name="settings" />
+        <span className="account-name">{words.settings}<small>{username}</small></span>
+        {waiting > 0 && <Badge tone="warn">{waiting}</Badge>}
+      </a>
     </div>
   );
 }

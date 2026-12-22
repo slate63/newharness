@@ -3,7 +3,7 @@ import type { ModelEndpoint } from "./types.ts";
 
 /**
  * How much a model takes, as its program states it. `size` is in force for each request to the loaded model;
- * `maximum` is what the model could do at most, which a program often does not load. See decision record 0008.
+ * `maximum` is what the model could do at most, which a program often does not load. See decision record 0009.
  */
 export type ContextLength = {
   size?: number; maximum?: number;

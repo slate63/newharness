@@ -14,6 +14,17 @@ export type User = z.infer<typeof User>;
 export const Session = z.object({ id, current: z.boolean(), createdAt: time, lastUsedAt: time, expiresAt: time, address: z.string(), browser: z.string() });
 export type Session = z.infer<typeof Session>;
 
+/** What an API key may do: only read, or everything its owner may, apart from what needs a browser. */
+export const KeyAccess = z.enum(["read", "change"]);
+export type KeyAccess = z.infer<typeof KeyAccess>;
+export const ApiKey = z.object({
+  id, name: z.string(), access: KeyAccess,
+  /** How the key begins, to recognise it by. The rest is never shown again. */
+  start: z.string(),
+  createdAt: time, lastUsedAt: time.nullable(), expiresAt: time.nullable(),
+});
+export type ApiKey = z.infer<typeof ApiKey>;
+
 export const ConnectionKind = z.enum(["bundled", "llamacpp", "ollama", "lmstudio", "vllm", "openai", "anthropic"]);
 export type ConnectionKind = z.infer<typeof ConnectionKind>;
 

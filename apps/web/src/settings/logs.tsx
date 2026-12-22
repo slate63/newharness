@@ -55,7 +55,7 @@ export function ConnectionLog() {
           <tr key={entry.id}>
             <td>{formatFull(entry.at)}</td>
             {administrator && <td>{entry.user}</td>}
-            <td>{entry.purpose}</td>
+            <td>{words.purposes[entry.purpose] ?? entry.purpose}</td>
             <td className="mono">{entry.host}:{entry.port}</td>
             <td>{entry.allowed ? words.allowed : <><Badge tone="warn">{words.refused}</Badge> {entry.reason}</>}</td>
             <td className="number">{formatBytes(entry.bytesUp)}</td>

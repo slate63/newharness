@@ -55,7 +55,7 @@ function ConnectionCard({ connection, editable }: { connection: Connection; edit
     <article className="connection" aria-label={name}>
       <header>
         <div>
-          <h4>{name} {!enabled && <Badge tone="warn">{words.disabled}</Badge>}</h4>
+          <h3>{name} {!enabled && <Badge tone="warn">{words.disabled}</Badge>}</h3>
           <p className="facts"><span>{words.kinds[kind]}</span>{address && <span className="mono">{address}</span>}<span>{scope === "shared" ? words.shared : words.personal}</span>{hasKey && <span>{words.hasKey}</span>}</p>
         </div>
         <div className="row-actions">

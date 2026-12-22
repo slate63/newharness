@@ -9,12 +9,14 @@ export const session = createStore<{ phase: Phase; notice: string | null }>({ ph
 /** The live connection. `ready` turns true once the server has greeted this page for the first time. */
 export const link = createStore<{ status: ConnectionStatus; retryAt: number | null; ready: boolean }>({ status: "closed", retryAt: null, ready: false });
 
-type Hooks = { opened: (() => void)[]; pushed: ((event: PushedEvent) => void)[]; left: (() => void)[] };
-const hooks: Hooks = { opened: [], pushed: [], left: [] };
+type Hooks = { created: (() => void)[]; opened: (() => void)[]; pushed: ((event: PushedEvent) => void)[]; left: (() => void)[] };
+const hooks: Hooks = { created: [], opened: [], pushed: [], left: [] };
 /** State modules register here: after each (re)connection, for each pushed event, and when the user signs out. */
 export const onOpened = (hook: () => void): void => void hooks.opened.push(hook);
 export const onPushed = (hook: (event: PushedEvent) => void): void => void hooks.pushed.push(hook);
 export const onLeft = (hook: () => void): void => void hooks.left.push(hook);
+/** Runs when this page has just created the account it is now signed in to. */
+export const onCreated = (hook: () => void): void => void hooks.created.push(hook);
 
 export const client = new ProtocolClient({
   status(status, retryAt) {
@@ -52,6 +54,7 @@ export async function start(): Promise<void> {
 export async function submitSignIn(kind: SignInKind, body: Record<string, string>): Promise<SignInState> {
   const state = await postSignIn(kind, body);
   if (!state.problem && !state.needsSecondFactor) {
+    if (state.state === "signed-in" && (kind === "setup" || kind === "invitation")) for (const hook of hooks.created) hook();
     accept(state);
     if (kind === "reset" && state.state === "signed-out") session.set({ phase: "signed-out", notice: strings.reset.done });
   }

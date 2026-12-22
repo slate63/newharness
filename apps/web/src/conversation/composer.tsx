@@ -59,31 +59,33 @@ export function Composer({ draftId, projectId = null, workspaceId = null, blocke
         </ul>
       )}
       <ComposerMenuList id={menuId} menu={menu} />
-      <textarea
-        {...menuAttributes(menuId, menu)}
-        ref={box} rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={words.placeholder} aria-description={words.sendHint}
-        onChange={(event) => { setCaret(event.target.selectionStart); changeDraft(draftId, (current) => ({ ...current, text: event.target.value })); }}
-        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-        onKeyDown={(event) => {
-          if (menu.onKey(event)) return;
-          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          event.currentTarget.form?.requestSubmit();
-        }}
-        onPaste={(event) => {
-          const files = [...event.clipboardData.files];
-          // Copied text may bring a picture of itself along; then the text is what was meant.
-          if (files.length === 0 || noFiles || event.clipboardData.getData("text/plain")) return;
-          event.preventDefault();
-          addFiles(draftId, files);
-        }}
-      />
-      <div className="composer-row">
-        <IconButton icon="clip" label={strings.attachments.add} blocked={noFiles} needsServer onClick={() => void pickFiles().then((files) => addFiles(draftId, files))} />
-        <div className="composer-controls">{controls}</div>
+      <div className="composer-line">
+        <textarea
+          {...menuAttributes(menuId, menu)}
+          ref={box} rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={words.placeholder} aria-description={words.sendHint}
+          onChange={(event) => { setCaret(event.target.selectionStart); changeDraft(draftId, (current) => ({ ...current, text: event.target.value })); }}
+          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+          onKeyDown={(event) => {
+            if (menu.onKey(event)) return;
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }}
+          onPaste={(event) => {
+            const files = [...event.clipboardData.files];
+            // Copied text may bring a picture of itself along; then the text is what was meant.
+            if (files.length === 0 || noFiles || event.clipboardData.getData("text/plain")) return;
+            event.preventDefault();
+            addFiles(draftId, files);
+          }}
+        />
         {onStop
           ? <Button look="primary" icon="stop" needsServer onClick={onStop}>{words.stop}</Button>
           : <Button type="submit" look="primary" icon="up" needsServer blocked={reason} hint={words.sendHint} aria-label={words.send} />}
+      </div>
+      <div className="composer-row">
+        <IconButton icon="clip" label={strings.attachments.add} blocked={noFiles} needsServer onClick={() => void pickFiles().then((files) => addFiles(draftId, files))} />
+        <div className="composer-controls">{controls}</div>
       </div>
     </form>
   );

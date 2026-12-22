@@ -8,10 +8,10 @@ import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
 import { SelectField, TextField } from "../ui/field.tsx";
 import { formatFull, formatWhen } from "../ui/format.ts";
 import { Badge, CopyButton, Loading, Notice } from "../ui/parts.tsx";
+import { ApiReference } from "./api-reference.tsx";
 import { Part } from "./part.tsx";
 
 const words = strings.api;
-const description = "/api/v1/openapi.json";
 /** A key stands in the example only as a name, so the line can be shared as it is. */
 const example = (): string => `curl ${location.origin}/api/v1/projects.list \\\n  -H "Authorization: Bearer $NEWHARNESS_KEY" \\\n  -d '{}'`;
 
@@ -42,8 +42,8 @@ export function ApiSettings() {
       </Part>
       <Part title={words.use} help={words.useHelp} action={<CopyButton text={example()} label={words.copyExample} />}>
         <pre className="subject api-example" tabIndex={0} aria-label={words.example}><code>{example()}</code></pre>
-        <p className="help">{words.describedBefore}<a href={description} target="_blank" rel="noreferrer">{words.described}</a>{words.describedAfter}</p>
       </Part>
+      <ApiReference />
       {making && <MakeKeyDialog onClose={() => setMaking(false)} onMade={(key) => { setMaking(false); setMade(key); load(); }} />}
       {made && <NewKeyDialog apiKey={made} onClose={() => setMade(null)} />}
     </>

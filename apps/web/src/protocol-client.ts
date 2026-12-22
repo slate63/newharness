@@ -43,6 +43,27 @@ export const getSession = async (): Promise<SignInState> => readState(await send
 export const postSignIn = (kind: SignInKind, body: Record<string, string>): Promise<SignInState> => post(`/api/${kind}`, body);
 export const postSignOut = (): Promise<SignInState> => post("/api/signout", {});
 
+/** The description of the HTTP API. It is the same for everyone and needs nobody's name, so the cookie stays behind. */
+export const getApiDescription = async (): Promise<unknown> => {
+  const response = await send("/api/v1/openapi.json", { credentials: "omit" });
+  if (!response.ok) throw new RequestError("unreadable", `HTTP ${response.status}`);
+  return response.json().catch(() => { throw new RequestError("unreadable", `HTTP ${response.status}`); });
+};
+
+/**
+ * One request to the HTTP API, made as a program of the person's would make it: with an API key and never with the session's cookie,
+ * so that the answer is the one that program will get. Only for the API reference in Settings. The key is used for this request and kept nowhere.
+ */
+export const askWithKey = async (path: string, key: string, body: string): Promise<{ status: number; body: string }> => {
+  if (!path.startsWith("/api/v1/")) throw new RequestError("invalid", path);
+  const response = await send(path, { method: "POST", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body });
+  try {
+    return { status: response.status, body: await response.text() };
+  } catch {
+    throw new RequestError("disconnected", "");
+  }
+};
+
 export type Progress = (share: number) => void;
 
 export const uploadFile = (conversationId: string, file: File, isPrivate: boolean, progress: Progress): Promise<Attachment> =>

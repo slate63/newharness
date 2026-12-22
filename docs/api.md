@@ -4,6 +4,7 @@ Everything the interface can do, a program of yours can do too, with an API key.
 
 - [Make a key](#make-a-key)
 - [Make a request](#make-a-request)
+- [Try it in Settings](#try-it-in-settings)
 - [When the password is needed](#when-the-password-is-needed)
 - [Answers and refusals](#answers-and-refusals)
 - [Files](#files)
@@ -43,6 +44,16 @@ curl http://localhost:8080/api/v1/projects.create \
 Every method a key can use, with its values and its answer, is in the OpenAPI description at `/api/v1/openapi.json`. That address needs no key, because it says nothing about your server but its version. Many tools can read it.
 
 A session cookie is not accepted here, and pages of other sites cannot use the API.
+
+## Try it in Settings
+
+**Settings**, **API** ends with the **API reference**: every method a key can use, by area, with its values and its answer. A filter finds a method by name.
+
+To try one, paste a key into **Key to try with**, open the method, change the request and choose **Send**. The request is the real one, made with the key and without your sign-in, so the status and the answer are what your program will get. It acts on your own data: a method that changes things asks first, each time.
+
+- The key is kept only while that page is open. It is not saved in the browser, and **Forget the key** drops it at once.
+- **Copy as curl** gives the same request for a terminal, with `$NEWHARNESS_KEY` in place of the key.
+- The addresses under [Files](#files) are described there and not sent from there.
 
 ## When the password is needed
 

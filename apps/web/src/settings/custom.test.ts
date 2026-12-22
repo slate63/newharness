@@ -32,9 +32,19 @@ describe("custom settings of a connection", () => {
     for (const contextSize of ["12", "4096.5", "many", "20000000"]) expect(readCustom(typed({ contextSize })).problems.contextSize, contextSize).toBeTruthy();
     expect(readCustom(typed({ contextSize: "8192" })).problems).toEqual({});
   });
+  it("takes 1 to 16 requests at once, and leaves the usual one out", () => {
+    for (const requestsAtOnce of ["0", "17", "1.5", "-2", "many"]) expect(readCustom(typed({ requestsAtOnce })).problems.requestsAtOnce, requestsAtOnce).toBeTruthy();
+    for (const requestsAtOnce of ["", "1", " 1 "]) expect(readCustom(typed({ requestsAtOnce })), requestsAtOnce).toEqual(readCustom(writeCustom()));
+    expect(readCustom(writeCustom())).toMatchObject({ problems: {} });
+    expect(readCustom(writeCustom()).custom).not.toHaveProperty("requestsAtOnce");
+    expect(writeCustom(saved).requestsAtOnce).toBe("1");
+    expect(customChange({ ...writeCustom(saved), requestsAtOnce: "4" }, saved)).toEqual({ custom: { ...saved, requestsAtOnce: 4 } });
+    expect(customChange(writeCustom({ ...saved, requestsAtOnce: 4 }), { ...saved, requestsAtOnce: 4 })).toEqual({});
+  });
   it("knows when anything is set", () => {
     const connection = { custom: writeCustomless(), headerNames: [] as string[] } as unknown as Connection;
     expect([hasCustom(null), hasCustom(connection), hasCustom({ ...connection, headerNames: ["X-One"] }), hasCustom({ ...connection, custom: saved })]).toEqual([false, false, true, true]);
+    expect(hasCustom({ ...connection, custom: { ...writeCustomless(), requestsAtOnce: 2 } })).toBe(true);
   });
 });
 const writeCustomless = () => ({ apiPath: "", modelNames: [], contextSize: null, extraBody: {} });

@@ -63,6 +63,8 @@ export const ConnectionModel = z.object({
 });
 export type ConnectionModel = z.infer<typeof ConnectionModel>;
 
+export const mostRequestsAtOnce = 16;
+
 /** What an endpoint needs that differs from the usual. */
 export const ConnectionCustom = z.object({
   /** Where its API starts. Empty means `/v1`. */
@@ -71,6 +73,8 @@ export const ConnectionCustom = z.object({
   modelNames: z.array(z.string().min(1).max(300)).max(100),
   /** The window, in tokens, where the endpoint does not say. */
   contextSize: z.number().int().min(1024).max(10_000_000).nullable(),
+  /** How many requests of one person it may work on together. Left out: one. */
+  requestsAtOnce: z.number().int().min(1).max(mostRequestsAtOnce).optional(),
   /** Added to the body of every chat request, for example `{"chat_template_kwargs": {"enable_thinking": false}}`. */
   extraBody: z.record(z.string(), z.unknown()),
 });
@@ -83,6 +87,8 @@ export const Connection = z.object({
   machine: z.string(),
   models: z.array(ConnectionModel),
   problem: z.string().nullable(),
+  /** How many requests at once the program says it takes, such as llama.cpp's slots. Null when it does not say. */
+  offeredAtOnce: z.number().nullable().default(null),
   custom: ConnectionCustom,
   /** Names of the extra headers sent with every request. Their values are secret and never leave the server. */
   headerNames: z.array(z.string()),

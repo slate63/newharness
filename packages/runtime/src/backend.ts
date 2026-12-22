@@ -33,14 +33,37 @@ export function cacheIsConfirmed(kind: ModelEndpoint["kind"]): boolean {
   return kind === "llamacpp";
 }
 
-/** Empties the model's slot so the next user's prompt is never matched against this one's. */
-export async function clearSlot(endpoint: ModelEndpoint): Promise<"cleared" | "unsupported" | "failed"> {
-  try {
-    const response = await endpoint.fetch(`${endpoint.baseUrl}/slots/0?action=erase`, { method: "POST", headers: headersFor(endpoint), body: "{}", signal: AbortSignal.timeout(20_000) });
-    await response.arrayBuffer();
+/** More slots than any program has; only so that one which answers to every number is not asked for ever. */
+const mostSlots = 256;
+
+/**
+ * Empties all of the program's slots, so the next user's prompt is never matched against this one's. They are gone through
+ * until there are no more: any of them may have been used, whatever number of requests at once is set now.
+ */
+export async function clearSlots(endpoint: ModelEndpoint): Promise<"cleared" | "unsupported" | "failed"> {
+  let failed = false;
+  for (let slot = 0; slot < mostSlots; slot++) {
+    let response: Response;
+    let emptied: unknown;
+    try {
+      response = await endpoint.fetch(`${endpoint.baseUrl}/slots/${slot}?action=erase`, { method: "POST", headers: headersFor(endpoint), body: "{}", signal: AbortSignal.timeout(20_000) });
+      const text = await response.text();
+      try { emptied = (JSON.parse(text) as { id_slot?: unknown } | null)?.id_slot; } catch { /* not llama.cpp's own answer */ }
+    } catch { return "failed"; }
+    if (response.ok) {
+      // llama.cpp names the slot it emptied. What does not is another program, whose numbers mean nothing.
+      if (emptied !== slot) break;
+      continue;
+    }
     // Only these say that there is no such request. A wrong key, for one, says nothing about it.
-    return response.ok ? "cleared" : [404, 405, 501].includes(response.status) ? "unsupported" : "failed";
-  } catch { return "failed"; }
+    if (slot === 0) return [404, 405, 501].includes(response.status) ? "unsupported" : "failed";
+    // To a slot it does not have, llama.cpp answers 400.
+    if ([400, 404].includes(response.status)) break;
+    // One that cannot be emptied must not keep the others from it.
+    if (failed) break;
+    failed = true;
+  }
+  return failed ? "failed" : "cleared";
 }
 
 export async function embed(endpoint: ModelEndpoint, input: string[]): Promise<number[][]> {

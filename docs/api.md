@@ -1,0 +1,127 @@
+# The HTTP API
+
+Everything the interface can do, a program of yours can do too, with an API key. It uses the same requests, the same checks and the same refusals as the interface.
+
+- [Make a key](#make-a-key)
+- [Make a request](#make-a-request)
+- [When the password is needed](#when-the-password-is-needed)
+- [Answers and refusals](#answers-and-refusals)
+- [Files](#files)
+- [Send a message and read the reply](#send-a-message-and-read-the-reply)
+- [What a key can never do](#what-a-key-can-never-do)
+
+## Make a key
+
+In **Settings**, **API**, choose **Make a key**. It needs your password.
+
+- **Reading only** can look at everything you can see and changes nothing. **Reading and changing** can do what you can do, including deleting things, starting work and answering permission requests.
+- An end date is optional.
+- The key is shown once. The server keeps only a hash of it, so a lost key is replaced, not found.
+
+A key acts as you and has your role. It can see nothing that you cannot. Whoever has it can do the same, so keep it like a password: not in a command's arguments on a shared machine, and not in a repository.
+
+A key stops working at once when you remove it, when its end date passes, when you change your password, and when an administrator ends all your sessions, removes your second factor, disables your account or deletes it.
+
+If the server is open to your home network without a certificate, keys cross that network unencrypted, as passwords do. See [Reaching the server](administration.md#reaching-the-server).
+
+## Make a request
+
+`POST /api/v1/<method>`, with the key in a header and the method's values under `params`:
+
+```bash
+export NEWHARNESS_KEY='nh_...'
+
+curl http://localhost:8080/api/v1/projects.list \
+  -H "Authorization: Bearer $NEWHARNESS_KEY" \
+  -d '{}'
+
+curl http://localhost:8080/api/v1/projects.create \
+  -H "Authorization: Bearer $NEWHARNESS_KEY" \
+  -d '{"params": {"name": "Garden"}}'
+```
+
+Every method a key can use, with its values and its answer, is in the OpenAPI description at `/api/v1/openapi.json`. That address needs no key, because it says nothing about your server but its version. Many tools can read it.
+
+A session cookie is not accepted here, and pages of other sites cannot use the API.
+
+## When the password is needed
+
+Some requests ask for the password again in the interface, for example deleting an account or saving a model connection. They need it here too, in `confirm` beside `params`. If you have a second factor, add its current code.
+
+```bash
+curl http://localhost:8080/api/v1/server.updateSettings \
+  -H "Authorization: Bearer $NEWHARNESS_KEY" \
+  -d '{"params": {"offline": true}, "confirm": {"password": "...", "secondFactor": "123456"}}'
+```
+
+Avoid storing your password in a script. Most requests do not need it.
+
+## Answers and refusals
+
+What a method answers is under `result`. A refusal has a code and a sentence that says what to do:
+
+```json
+{"error": {"code": "not-found", "message": "That project no longer exists."}}
+```
+
+| Status | Meaning |
+|---|---|
+| 200 | Done |
+| 400 `invalid` | A value is missing or wrong. The message names it |
+| 401 | No key, a wrong one, or one that has ended |
+| 403 `refused` | This key or this person may not do that |
+| 403 `password-required`, `second-factor-required`, `wrong-password` | See above |
+| 404 `not-found` | No such method, or no such thing of yours |
+| 405 | Not a `POST` |
+| 409 `conflict` | It clashes with what is there or what is going on |
+| 413 | The body is larger than 4 MB |
+| 429 | Too many wrong keys, or 20 requests of this key are still waiting. `Retry-After` says how many seconds to wait |
+| 500 `internal` | Something went wrong in the server. Its log has the details |
+| 503 | Something it needs is missing, such as a model or the database |
+
+Wrong keys are slowed down as wrong passwords are. See [Wrong passwords and the proxy](administration.md#wrong-passwords-and-the-proxy).
+
+## Files
+
+Files go in as the plain body of a `POST` to an address of their own, with the same header. This needs a key that may change things.
+
+| Address | What it takes |
+|---|---|
+| `/api/upload?conversation=<id>&name=<file name>` | A file for a message. Name the `id` it answers with in `attachments` of `conversations.send` |
+| `/api/project-file?project=<id>&name=<file name>` | A reference file for a project |
+| `/api/skill?name=<file name>` | A skill. It is scanned, and `skills.install` installs it |
+| `/api/connector-bundle?name=<file name>` | A `.mcpb` bundle. It is read, and `connectors.save` saves it |
+| `/api/workspace?name=<file name>` | An archive that becomes a workspace |
+
+```bash
+curl "http://localhost:8080/api/project-file?project=$PROJECT&name=plan.md" \
+  -H "Authorization: Bearer $NEWHARNESS_KEY" --data-binary @plan.md
+```
+
+Methods that produce a file answer with a `ticket`. It works once, for a minute, with a key of the same person:
+
+```bash
+curl http://localhost:8080/api/download/$TICKET \
+  -H "Authorization: Bearer $NEWHARNESS_KEY" -o conversation.md
+```
+
+For these addresses a refusal is `{"problem": "..."}`.
+
+## Send a message and read the reply
+
+Sending answers as soon as the message is in, not when the reply is done. Ask for the conversation until its `activity` is `idle`; `afterSeq` leaves out the events you already have.
+
+```bash
+curl http://localhost:8080/api/v1/conversations.create \
+  -H "Authorization: Bearer $NEWHARNESS_KEY" -d '{"params": {"kind": "chat"}}'
+curl http://localhost:8080/api/v1/conversations.send \
+  -H "Authorization: Bearer $NEWHARNESS_KEY" -d '{"params": {"id": "<id>", "text": "Hello"}}'
+curl http://localhost:8080/api/v1/conversations.open \
+  -H "Authorization: Bearer $NEWHARNESS_KEY" -d '{"params": {"id": "<id>"}}'
+```
+
+There are no live events over HTTP. An incognito conversation made this way stays in memory until you delete it with `conversations.delete` or the server restarts.
+
+## What a key can never do
+
+A key cannot make, list or remove API keys, or change your password or second factor. An administrator's key cannot make password reset codes or remove someone's second factor. Those need a browser, so a stolen key cannot be turned into a new way in to your account.

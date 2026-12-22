@@ -28,7 +28,7 @@ Nothing has been released yet. Until there are releases, only the newest code on
 
 Reports are welcome about anything that breaks these promises:
 
-- Signing in: getting in without an account, getting around the waits after wrong passwords, or using an expired or ended session.
+- Signing in: getting in without an account, getting around the waits after wrong passwords, or using an expired or ended session or API key.
 - Separation: one account reading or changing what belongs to another.
 - Network: anything leaving the server by a route that is not in [docs/privacy.md](docs/privacy.md), or a request reaching a private address the administrator has not listed.
 - Sandbox: a command the model wrote reading or writing outside its folders, reaching the network without permission, or running when the sandbox is not available.

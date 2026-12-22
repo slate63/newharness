@@ -13,12 +13,14 @@ import { PromptStates } from "./models/prompt-states.ts";
 import { DiskUse, forgetOldCheckpoints, UpdateCheck } from "./server/upkeep.ts";
 import { Connections, hostPort, normaliseAddress } from "./models/connections.ts";
 import { downloadHosts, Downloads } from "./models/downloads.ts";
+import { apiKeyHandlers } from "./server/api-key-handlers.ts";
 import { accountHandlers } from "./server/account-handlers.ts";
 import { conversationHandlers } from "./server/conversation-handlers.ts";
+import { createDispatch, type Dispatch } from "./server/dispatch.ts";
 import { createCoreServer, type Route } from "./server/http.ts";
 import { modelHandlers } from "./server/model-handlers.ts";
 import { NetworkPolicy } from "./server/network.ts";
-import type { Services } from "./server/services.ts";
+import type { Handlers, Services } from "./server/services.ts";
 import { Tickets } from "./server/tickets.ts";
 import { DatabaseError, Store } from "./storage/database.ts";
 import { FileSecretStore, SERVER_OWNER } from "./storage/secrets.ts";
@@ -62,7 +64,7 @@ import type { Tool } from "./tools/tool.ts";
 import { Workspaces } from "./workspace/registry.ts";
 import { checkSandbox, type SandboxStatus } from "./workspace/sandbox-status.ts";
 
-export type RunningCore = { services: Services; close: () => Promise<void> };
+export type RunningCore = { services: Services; dispatch: Dispatch; close: () => Promise<void> };
 
 /** Builds a core and starts it listening on its private socket. */
 export async function startCore(given: CoreConfig): Promise<RunningCore> {
@@ -258,7 +260,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   });
   const services: Services = {
     config, db, secrets, accounts, spaces, bus, engine, connections, bundled, downloads, catalogue, network, tickets: new Tickets(), sandbox: () => sandbox, workspaces, skills, projects, memories, attachments, panel, connectors, workspaceManager, sendWork, jobs, settings, promptStates, disk, updates, logLines, writeLog,
-    workspaceExists, workspaceName: (space, id) => { if (id === null) return "Chats"; try { return workspaceManager.name(space, id); } catch { return "A deleted workspace"; } }, features: new Set(["chat", "models", "account", "privacy", "skills", "tools", "projects", "attachments", "memory", "panel", "connectors", "agent", "jobs", "users", "personal-connections", "personal-connectors", "storage", ...(config.updateUrl ? ["update-check"] : [])]), removers: [(userId) => promptStates.clear(userId), (userId) => skills.forget(userId), (userId) => connectors.closeAll(userId), (userId) => workspaceManager.removeAll(userId), (userId) => connectors.dropStaged(userId), (userId) => disk.forget(userId)],
+    workspaceExists, workspaceName: (space, id) => { if (id === null) return "Chats"; try { return workspaceManager.name(space, id); } catch { return "A deleted workspace"; } }, features: new Set(["chat", "models", "account", "privacy", "skills", "tools", "projects", "attachments", "memory", "panel", "connectors", "agent", "jobs", "users", "personal-connections", "personal-connectors", "storage", "api", ...(config.updateUrl ? ["update-check"] : [])]), removers: [(userId) => promptStates.clear(userId), (userId) => skills.forget(userId), (userId) => connectors.closeAll(userId), (userId) => workspaceManager.removeAll(userId), (userId) => connectors.dropStaged(userId), (userId) => disk.forget(userId)],
   };
 
   // A new reference file is made known to the project's conversations that are in use.
@@ -277,7 +279,9 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   config.log(sandbox.available ? "Command sandbox: ready" : `Command sandbox: not available, so commands are refused. ${sandbox.reason}`);
 
   const routes: Route[] = [panelRoutes(services, frames), skillUpload(services), fileUploads(services), connectorRoutes(services), workspaceUpload(services)];
-  const server = createCoreServer(services, { ...accountHandlers, ...modelHandlers, ...conversationHandlers, ...skillHandlers, ...knowledgeHandlers, ...panelHandlers(frames), ...connectorHandlers, ...workspaceHandlers, ...jobHandlers, ...userHandlers }, routes);
+  const handlers: Handlers = { ...accountHandlers, ...apiKeyHandlers, ...modelHandlers, ...conversationHandlers, ...skillHandlers, ...knowledgeHandlers, ...panelHandlers(frames), ...connectorHandlers, ...workspaceHandlers, ...jobHandlers, ...userHandlers };
+  const dispatch = createDispatch(services, handlers);
+  const server = createCoreServer(services, handlers, dispatch, routes);
   const socket = join(config.runDir, "core.sock");
   rmSync(socket, { force: true });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(socket, resolve); });
@@ -307,7 +311,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   accounts.offerSetupCode(true);
 
   return {
-    services,
+    services, dispatch,
     close: async () => {
       clearInterval(daily);
       jobs.close();

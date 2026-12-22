@@ -5,13 +5,13 @@ import { UserError } from "../errors.ts";
 import { newId } from "../storage/ids.ts";
 import { readBody, type Route } from "./http.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
-import { sameOrigin } from "../web/origin.ts";
+import { fromOwnPageOrKey } from "../web/origin.ts";
 
 function mayChange(s: Services, { user }: Caller, id: string): void {
   if (s.connectors.describe(user.id, id).scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can change a shared connector.");
 }
 export const connectorHandlers: Handlers = {
-  "connectors.list": { run: (_p, { user }, s) => { s.connectors.wake(user.id); return s.connectors.list(user.id); } },
+  "connectors.list": { run: (_p, { user, by }, s) => { if (by.kind === "session" || by.access === "change") s.connectors.wake(user.id); return s.connectors.list(user.id); } },
   "connectors.readConfig": { run: ({ text }) => readConfig(text) },
   "connectors.save": {
     sensitive: true,
@@ -49,7 +49,7 @@ const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;",
 
 export const connectorRoutes = (s: Services): Route => async (request, response, url, signedIn) => {
   if (url.pathname === "/api/connector-bundle" && request.method === "POST") {
-    const caller = request.headers["x-nh-request"] === "1" && sameOrigin(s.config, request) ? signedIn() : undefined;
+    const caller = fromOwnPageOrKey(s.config, request) ? signedIn() : undefined;
     const answer = (status: number, body: unknown) => { response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body)); return true; };
     if (!caller) return answer(401, { problem: "Sign in first." });
     const id = newId();

@@ -1,8 +1,8 @@
 import { createStore } from "./store.ts";
 
-export type SettingsSection = "general" | "models" | "permissions" | "account" | "privacy" | "storage" | "users" | "server" | "audit";
+export type SettingsSection = "general" | "models" | "permissions" | "account" | "privacy" | "storage" | "users" | "server" | "audit" | "api";
 export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection };
-const sections: readonly string[] = ["general", "models", "permissions", "account", "privacy", "storage", "users", "server", "audit"];
+const sections: readonly string[] = ["general", "models", "permissions", "account", "privacy", "storage", "users", "server", "audit", "api"];
 
 /** Holds the place of a part that is left out. */
 const nothing = "-";

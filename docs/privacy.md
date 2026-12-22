@@ -9,6 +9,7 @@ Your conversations, projects, files, memories, skills, workspaces and settings a
 **Whoever runs the server can read what is stored on it,** because they control the machine. The sign-in page says so too. If that matters to you, run your own.
 
 - **Passwords** are stored only as Argon2id hashes. Saved keys, tokens and header values are encrypted, with a key kept on the same server.
+- **API keys** let your own programs use the server as you. Only a hash of each is stored, with its name, when it was made and when it was last used.
 - **Saved prompt states** are what the built-in runtime has read of your conversations, kept so that it can go on faster. They hold conversation text. **Clear caches**, under **Storage**, removes them.
 - **Incognito conversations** are kept in memory, and their attachments in a temporary folder on the server. They never go into the database. They are wiped when you close them or the server restarts. The model still receives their text.
 - **Model programs you share.** A model program that several people use through a connection keeps text it has read to answer faster, for everyone who uses it. This server empties the model's slot between people where the program allows it, and stops showing how much was read from the cache. Someone patient could still learn from the speed of an answer that a text had been read before. The built-in runtime does not have this problem, because it is emptied every time. For your own llama.cpp server, `--cache-ram 0` keeps it from holding older prompts.
@@ -55,7 +56,7 @@ Pages come only from your server. The interface loads nothing from other hosts, 
 
 ## What comes in
 
-One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells a connector's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. Everything else needs a signed-in session.
+One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells a connector's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. The description of the [API](api.md) can be read as well; it is the same for every server of a version. Everything else needs a signed-in session or an API key.
 
 ## Check it yourself
 

@@ -104,3 +104,5 @@ progress { width: 100%; height: 6px; margin: 0.35rem 0; accent-color: var(--acce
 .row-main h2 a, .row-main h3 a { display: inline-block; min-height: 1.5rem; padding-block: 0.1rem; }
 .custom-settings > summary { width: fit-content; font-weight: 550; }
 .custom-fields { display: grid; gap: 0.9rem; margin-top: 0.6rem; }
+.api-example { width: 100%; max-width: 100%; margin: 0; font-size: 0.8125rem; }
+.facts:has(.mono) { align-items: baseline; }

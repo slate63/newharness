@@ -186,6 +186,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 
 - [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
+- [The HTTP API](docs/api.md): using the server from your own programs.
 - [Security](SECURITY.md): how to report a problem.
 - [Contributing](CONTRIBUTING.md).
 - [Decision records](docs/decisions/): why things are built the way they are.

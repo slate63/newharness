@@ -6,6 +6,7 @@ import { strings } from "../strings.ts";
 import { Notice } from "../ui/parts.tsx";
 import { UsersSettings } from "../users/users-settings.tsx";
 import { AccountSettings } from "./account.tsx";
+import { ApiSettings } from "./api-settings.tsx";
 import { AuditLog, ConnectionLog } from "./logs.tsx";
 import { GeneralSettings } from "./general.tsx";
 import { ModelSettings } from "./model-settings.tsx";
@@ -22,10 +23,10 @@ export function SettingsScreen({ section }: { section: SettingsSection }) {
   // On a narrow screen the sections are a row that scrolls sideways.
   useEffect(() => void nav.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" }), [section]);
   const hasUsers = useFeature("users");
-  const offered = { models: useFeature("models"), permissions: useFeature("tools"), account: useFeature("account"), privacy: useFeature("privacy"), storage: useFeature("account") };
-  const own = (["general", "models", "permissions", "account", "privacy", "storage"] as const).filter((each) => each === "general" || offered[each]);
+  const offered = { models: useFeature("models"), permissions: useFeature("tools"), account: useFeature("account"), privacy: useFeature("privacy"), storage: useFeature("account"), api: useFeature("api") };
+  const own = (["general", "models", "permissions", "account", "privacy", "storage", "api"] as const).filter((each) => each === "general" || offered[each]);
   const screens: Record<SettingsSection, ReactNode> = {
-    general: <GeneralSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />,
+    general: <GeneralSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />, api: <ApiSettings />,
     users: administrator ? <UsersSettings /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     server: administrator ? <ServerSettingsScreen /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     audit: administrator ? <AuditLog /> : <Notice tone="warn">{words.notAllowed}</Notice>,

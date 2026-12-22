@@ -311,7 +311,7 @@ The server then takes plain HTTP from the proxy, so nobody else may be able to r
 
 ## Wrong passwords and the proxy
 
-After five wrong passwords in a row the server makes people wait: 5 seconds, then twice as long after each further failure, up to 15 minutes. There is no permanent lock, because a stranger could use it to lock someone out. The count is forgotten after 24 hours without a failure, or when the person signs in. The same applies to setup, invitation and reset codes.
+After five wrong passwords in a row the server makes people wait: 5 seconds, then twice as long after each further failure, up to 15 minutes. There is no permanent lock, because a stranger could use it to lock someone out. The count is forgotten after 24 hours without a failure, or when the person signs in. The same applies to setup, invitation and reset codes, and to wrong API keys.
 
 Without a trusted proxy the waits count per account only, because Docker can make every caller look the same. A stranger who keeps guessing can then make the real person wait too. With a trusted proxy they also count per address.
 
@@ -353,6 +353,8 @@ docker compose exec server node apps/server/src/reset-password.ts <username> --r
 ```
 
 **Sessions** end after 7 days without use, and after 30 days in any case. People see and end their own under **Account and sessions**. You can end all of someone's under Users.
+
+**API keys** let a person's own programs use the server as them, with their role and nothing more. Each person makes and removes their own under **Settings**, **API**; see [The HTTP API](api.md). You cannot see them, but the audit log says when one is made or removed. Ending all of someone's sessions, or disabling their account, ends their keys too.
 
 **The audit log** lists sign-ins, failed sign-ins and administrator actions.
 

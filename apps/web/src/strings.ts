@@ -182,10 +182,10 @@ export const strings = {
     invite: "Invite someone", inviteHelp: "Makes a code that works once. The person enters it on the sign-in page and chooses their own username and password.", inviteCodeTitle: "Invitation code", inviteCodeHelp: "Give this code to the person you are inviting. On the sign-in page they choose \"I have an invitation code\".",
     code: "Code", copyCode: "Copy the code", shownOnce: "This is the only time the code is shown.", expires: (when: string) => `Expires ${when}`, haveIt: "I have it", makeCode: "Make a code", invitations: "Open invitations", invitationsHelp: "Codes that have not been used yet.", noInvitations: "There are none.", invitationFor: (role: string) => `For a new account, ${role.toLowerCase()}`, withdraw: "Withdraw",
     makeRole: (role: string) => `Change to ${role.toLowerCase()}`, changeRole: "Change role", roleTitle: (name: string, role: string) => `Change ${name} to ${role.toLowerCase()}?`, toAdministrator: "They will be able to manage accounts and every server setting.", toMember: "They will no longer be able to manage accounts or server settings.",
-    disable: "Disable", enable: "Enable", disableTitle: (name: string) => `Disable ${name}?`, disableText: "They are signed out and cannot sign in, and their work stops. Everything they have is kept.", enableTitle: (name: string) => `Enable ${name}?`, enableText: "They can sign in again.",
+    disable: "Disable", enable: "Enable", disableTitle: (name: string) => `Disable ${name}?`, disableText: "They are signed out and cannot sign in, their work stops and their API keys end. Everything else they have is kept.", enableTitle: (name: string) => `Enable ${name}?`, enableText: "They can sign in again.",
     resetCode: "Make a password reset code", resetTitle: (name: string) => `Reset the password of ${name}?`, resetText: "This makes a code with which they choose a new password. Their old one works until they do.", resetCodeTitle: (name: string) => `Reset code for ${name}`, resetCodeHelp: "Give this code to them yourself. On the sign-in page they choose \"I have a reset code\".",
     removeFactor: "Remove their second factor", factorTitle: (name: string) => `Remove the second factor of ${name}?`, factorText: "Do this only when you are sure who is asking: until they add a new one, their password alone is enough to sign in. They are signed out everywhere.", factorRemoved: (name: string) => `${name} can now sign in with their password alone.`,
-    endSessions: "End all sessions", sessionsTitle: (name: string) => `Sign ${name} out everywhere?`, sessionsText: "Every browser they are signed in with has to sign in again.", sessionsEnded: (name: string) => `${name} is signed out everywhere.`,
+    endSessions: "End all sessions", sessionsTitle: (name: string) => `Sign ${name} out everywhere?`, sessionsText: "Every browser they are signed in with has to sign in again, and their API keys stop working.", sessionsEnded: (name: string) => `${name} is signed out everywhere.`,
     delete: "Delete account", deleteTitle: (name: string) => `Delete the account of ${name}?`, deleteText: "Their conversations, projects, memories, workspaces and settings are deleted from the server. This cannot be undone.", typeName: (name: string) => `Type ${name} to confirm`, notTyped: "Type the username exactly.",
   },
   connectors: {
@@ -275,7 +275,7 @@ export const strings = {
   },
 
   settings: {
-    title: "Settings", sections: { general: "General", models: "Models", permissions: "Permissions", account: "Account and sessions", privacy: "Privacy", server: "Server settings", audit: "Audit log", users: "Users", storage: "Storage" }, administration: "Administration",
+    title: "Settings", sections: { general: "General", models: "Models", permissions: "Permissions", account: "Account and sessions", privacy: "Privacy", server: "Server settings", audit: "Audit log", users: "Users", storage: "Storage", api: "API" }, administration: "Administration",
     unsaved: "Not saved yet", backToChat: "Back to chat", notAllowed: "Only the administrator can see this screen.",
   },
   general: {
@@ -325,7 +325,7 @@ export const strings = {
     badHeader: (line: number) => `Line ${line} is not a usable header. Write it as Name: value.`, twiceHeader: (name: string) => `The header ${name} is there twice.`,
   },
   account: {
-    password: "Password", passwordHelp: "Changing it signs you out everywhere else.", newPassword: "New password", changePassword: "Change password", passwordChanged: "Your password is changed.",
+    password: "Password", passwordHelp: "Changing it signs you out everywhere else and ends your API keys.", newPassword: "New password", changePassword: "Change password", passwordChanged: "Your password is changed.",
     second: "Second factor", secondOff: "Off. A code from an authenticator app, asked for along with your password, keeps others out even if they learn it.", secondOn: "On. Signing in needs a code from your authenticator app.",
     start: "Set up a second factor", beginSecond: "Begin", removeSecond: "Remove the second factor", removeSecondText: "Signing in will need only your password.", secret: "Secret key", uri: "Setup address", secretHelp: "Add this key to your authenticator app by hand, or open the setup address on a device that has one. Then enter the code it shows.",
     code: "Six-digit code", finish: "Turn it on", secondEnabled: "The second factor is on.", secondRemoved: "The second factor is off.",
@@ -333,6 +333,16 @@ export const strings = {
     export: "Export", exportHelp: "Everything the server stores for you, in one file.", exportAction: "Export everything", exportStarted: "The export is on its way to your downloads.",
     delete: "Delete everything", deleteHelp: "Deletes every conversation, project, memory, workspace, file and setting you have here. The audit log and the connection log are kept: your username, when and from which address you signed in, and which hosts were contacted for you. They never held what you wrote. This cannot be undone.", deleteAction: "Delete everything", deleteTitle: "Delete all your data?",
     deleteConfirm: (name: string) => `Type your username, ${name}, to confirm.`, deleteMismatch: "That is not your username.",
+  },
+  api: {
+    keys: "API keys", keysHelp: "With a key, a program of yours can do what you can do here. Give each program its own, so that you can remove one without the others.", make: "Make a key", none: "There are no keys yet.",
+    access: { read: "Reading only", change: "Reading and changing" }, accessHelp: { read: "It can look at everything you can see, and change nothing.", change: "It can also change and delete things, start work and answer permission requests in your name. Never your password, second factor or API keys." },
+    name: "Name", nameHelp: "What will use it, for example Backup script.", needsName: "Give the key a name.", may: "What it may do", end: "Works until (optional)", endHelp: "Empty means until you remove it.", endPast: "Choose today or a later day.",
+    created: (when: string) => `Made ${when}`, lastUsed: (when: string) => `Last used ${when}`, neverUsed: "Never used", endsOn: (when: string) => `Works until ${when}`, endedOn: (when: string) => `Ended ${when}`, noEnd: "No end date", expired: "Ended",
+    removeLabel: (name: string) => `Remove the key ${name}`, removeTitle: (name: string) => `Remove the key ${name}?`, removeText: "Programs that use it are refused from now on. This cannot be undone.", remove: "Remove the key",
+    madeTitle: (name: string) => `Your key for ${name}`, madeText: "Copy it to the program now. Whoever has it can use this server as you, so keep it like a password.", key: "Key", copyKey: "Copy the key", shownOnce: "This is the only time the key is shown.", haveIt: "I have it",
+    use: "Using a key", useHelp: "Send the key with every request. What needs your password here needs it there too.", example: "Example", copyExample: "Copy the example",
+    describedBefore: "Everything a key can do is listed in the ", described: "API description", describedAfter: ", an OpenAPI file that many tools can read.",
   },
   mustAdd: { title: "Add a second factor", text: "This server requires a second factor, and your account has none yet. You need an authenticator app on your phone or computer. Everything else opens when this is done." },
   storage: {

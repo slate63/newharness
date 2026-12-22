@@ -72,7 +72,7 @@ describe("the time limit of a job", () => {
   });
 
   it("counts the work before and after a question together", async () => {
-    const t = await setUp((_request, index) => (index === 0 ? { ...asks, delayMs: 200 } : working));
+    const t = await setUp((_request, index) => (index === 0 ? { ...asks, delayMs: 1000 } : working));
     const job = t.create();
     await t.asked(1);
     t.later(40 * minute);

@@ -63,7 +63,13 @@ export async function prepareNotifications(): Promise<string | null> {
 /** Returns false when it could not be shown, so the caller can show it in the page instead. */
 export function notify(title: string, body: string, onClick: () => void): boolean {
   if (!hostAbility("notify").available || !("Notification" in window) || Notification.permission !== "granted") return false;
-  const notification = new Notification(title, { body, icon: "/icon.svg" });
+  let notification: Notification;
+  try {
+    notification = new Notification(title, { body, icon: "/icon.svg" });
+  } catch {
+    // Chrome on Android has the class and the permission, but throws here.
+    return false;
+  }
   notification.addEventListener("click", () => {
     window.focus();
     onClick();

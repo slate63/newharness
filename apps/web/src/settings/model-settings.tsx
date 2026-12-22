@@ -84,6 +84,7 @@ function ModelRow({ connectionId, byHand, model, editable }: { connectionId: str
   const name = model.id;
   const ref: ModelRef = { connectionId, model: model.id };
   const probe = (): Promise<unknown> => attempt(async () => putModel(connectionId, await call("models.probe", ref)));
+  const lengthFacts = model.purpose === "chat" ? [...contextFacts(model, byHand), ...(model.listedAs ? [words.length.listedAs(model.listedAs)] : [])] : [];
   return (
     <li className="row-card">
       <div className="row-main">
@@ -96,7 +97,7 @@ function ModelRow({ connectionId, byHand, model, editable }: { connectionId: str
             </>
           )}
         </p>
-        {model.purpose === "chat" && <p className="facts">{[...contextFacts(model, byHand), ...(model.listedAs ? [words.length.listedAs(model.listedAs)] : [])].map((fact) => <span key={fact}>{fact}</span>)}</p>}
+        {lengthFacts.length > 0 && <p className="facts">{lengthFacts.map((fact) => <span key={fact}>{fact}</span>)}</p>}
         {model.detail && <p className="help">{model.detail}</p>}
       </div>
       <div className="row-actions">

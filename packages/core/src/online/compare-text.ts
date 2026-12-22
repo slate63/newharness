@@ -2,8 +2,8 @@ import { splitPassages } from "../projects/projects.ts";
 import { lexicalScores, rankByScore } from "../search/rank.ts";
 import { firstOf, withoutHidden } from "./characters.ts";
 
-/** Numbers of pages, one or several in a row. A name before them makes them code, a bracket behind them a link. */
-export const pageNumbers = /(?<![\p{L}_]\p{N}{0,20}|[\]\\])(?:\[[1-9]\d{0,2}\])+(?!\()/gu;
+/** Numbers of pages, one or several in a row. A name before them makes them code, but not a word of a language that writes without spaces. A bracket behind them makes them a link. */
+export const pageNumbers = /(?<!(?:(?![\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}])\p{L}|_)\p{N}{0,20}|[\]\\])(?:\[[1-9]\d{0,2}\])+(?!\()/gu;
 /** Addresses, and what links lead to. */
 export const addresses = /\]\((?:[^()\s]|\([^()\s]*\))*\)|\b(?:https?:\/\/|www\.)\S*[^\s.,;:!?)\]]/gi;
 const inQuotes = {

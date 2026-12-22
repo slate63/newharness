@@ -76,6 +76,10 @@ describe("the numbers of pages in a reply", () => {
     expect(numbers("Code:\n```\n[3]\n```\nIt sails [4] at `x` [5], in 2026[6] (or so)[7] and ` [8]")).toEqual([4, 5, 6, 7, 8]);
     expect(numbers("- one\n\n    still one [3]")).toEqual([3]);
   });
+  it("stand right behind a word in a language that writes without spaces", () => {
+    expect(citedPages("渡船票价为1,240克朗[3]。周日停运[4]。")).toEqual([{ sentence: "渡船票价为1,240克朗[3]。", number: 3 }, { sentence: "周日停运[4]。", number: 4 }]);
+    expect(numbers("港のフェリー[3]。เรือออกทุกชั่วโมง[4]")).toEqual([3, 4]);
+  });
   it("stay with a quotation of several sentences", () => {
     expect(citedPages("He wrote “It sails. It costs 1,240.” [3] So be it.")).toEqual([{ sentence: "He wrote “It sails. It costs 1,240.” [3]", number: 3 }]);
   });

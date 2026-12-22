@@ -1,0 +1,110 @@
+import { constants, type Stats } from "node:fs";
+import { access, type FileHandle, lstat, open, readdir, readlink } from "node:fs/promises";
+
+export type Entry = {
+  /** Below the root, in bytes as the disk has it, parts joined by "/". Names are bytes on Linux, and not always readable as text. */
+  path: Buffer;
+  kind: "file" | "folder" | "link" | "other";
+  /** Of a file, when it was opened. 0 for anything else. */
+  bytes: number;
+  modified: Date;
+  /** Of a file: open until the next entry is asked for. */
+  file?: FileHandle;
+  /** Of a link: what it says, which is never followed. */
+  target?: Buffer;
+  /** Why it could not be opened, as a sentence. Nothing in such a folder is given. */
+  problem?: string;
+};
+export type WalkOptions = {
+  /** Asked before anything is opened. `skip` of a folder leaves out all of it. */
+  skip?: (path: string, kind: Entry["kind"]) => boolean;
+  /** Called off, the walk fails, so that half of a folder never passes for all of it. */
+  signal?: AbortSignal;
+};
+
+/** Why an entry is passed over: it is gone or something else by now, cannot be read, or is no file, folder or link. */
+const itsOwn = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EINVAL", "EACCES", "EPERM", "ENXIO", "EOPNOTSUPP", "ENOTSUP"]);
+/** Anything else, such as too many open files, is no reason to leave something out in silence. */
+export const passOver = (error: NodeJS.ErrnoException, codes: ReadonlySet<string> = itsOwn): undefined => { if (!codes.has(error.code ?? "")) throw error; return undefined; };
+const reasonOf = (error: NodeJS.ErrnoException): string => {
+  passOver(error);
+  return error.code === "EACCES" || error.code === "EPERM" ? "The server has no right to read it." : "It was changed or removed meanwhile.";
+};
+/** A command can nest folders without end, and each one above an entry is held open. No path on Linux is longer than this. */
+const longestPath = 4096;
+
+/** Fails for a link. Non-blocking, so that a named pipe left by a command cannot hang the server. */
+const openEntry = (path: string | Buffer, flags = 0): Promise<FileHandle> => open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | flags);
+export const openFolder = (path: string): Promise<FileHandle> => openEntry(path, constants.O_DIRECTORY);
+/** A path to what was opened, whatever has its name by now: the descriptor on Linux, the volume and file number on macOS. */
+export async function placeOf(opened: FileHandle): Promise<string> {
+  if (process.platform === "linux") return `/proc/self/fd/${opened.fd}`;
+  const { dev, ino } = await opened.stat({ bigint: true });
+  return `/.vol/${dev}/${ino}`;
+}
+export const namesIn = async (folder: FileHandle): Promise<Buffer[]> => readdir(await placeOf(folder), { encoding: "buffer" });
+const kindOf = (stat: Stats): Entry["kind"] => (stat.isFile() ? "file" : stat.isDirectory() ? "folder" : stat.isSymbolicLink() ? "link" : "other");
+
+/**
+ * Everything in a folder that a command may be changing, each folder before what is in it. The command can swap a folder for a link
+ * at any moment, so every step is opened from its opened parent and no link is followed. Leaving the loop early closes everything.
+ * Fails when the root itself cannot be read, which would otherwise look like an empty one.
+ * The server runs on Linux; on macOS, for development, it relies on a disk that can be read by file number, and fails on any other.
+ */
+export async function* walk(root: string, options: WalkOptions = {}): AsyncGenerator<Entry> {
+  const folder = await openFolder(root);
+  try {
+    await access(await placeOf(folder));
+    yield* walkOpened(folder, await namesIn(folder), options);
+  } finally { await folder.close(); }
+}
+
+/** The same for a folder that is open already, and stays open, and the names in it. */
+export async function* walkOpened(root: FileHandle, inRoot: readonly Buffer[], { skip, signal }: WalkOptions = {}): AsyncGenerator<Entry> {
+  /** The folders above the present entry, with the names in them that are still to come. */
+  const above = [{ folder: root, path: Buffer.alloc(0), names: inRoot.values() }];
+  try {
+    for (let level = above.at(-1); level; level = above.at(-1)) {
+      signal?.throwIfAborted();
+      const next = level.names.next();
+      if (next.done) {
+        above.pop();
+        if (level.folder !== root) await level.folder.close();
+        continue;
+      }
+      const path = Buffer.concat([level.path, next.value]);
+      const source = Buffer.concat([Buffer.from(`${await placeOf(level.folder)}/`), next.value]);
+      let problem: string | undefined;
+      const stat = await lstat(source).catch((error) => { problem = reasonOf(error); return undefined; });
+      const entry: Entry = { path, kind: stat ? kindOf(stat) : "other", bytes: stat?.isFile() ? stat.size : 0, modified: stat?.mtime ?? new Date(0) };
+      if (skip?.(path.toString(), entry.kind)) continue;
+      if (entry.kind === "folder" && path.length > longestPath) problem = "It lies too deep in other folders.";
+      if (problem !== undefined) { yield { ...entry, problem }; continue; }
+      if (entry.kind === "other") { yield entry; continue; }
+      const target = entry.kind === "link" ? await readlink(source, { encoding: "buffer" }).catch((error) => passOver(error)) : undefined;
+      if (target) { yield { ...entry, target }; continue; }
+
+      const opened = await openEntry(source).catch((error) => { problem = reasonOf(error); return undefined; });
+      if (!opened) { yield { ...entry, problem }; continue; }
+      let keep = false;
+      try {
+        // What was opened counts, not what had the name a moment ago.
+        const found = await opened.stat();
+        const kind = kindOf(found);
+        const now: Entry = { path, kind, bytes: found.isFile() ? found.size : 0, modified: found.mtime };
+        if (kind !== entry.kind && skip?.(path.toString(), kind)) continue;
+        if (kind === "file") yield { ...now, file: opened };
+        else if (kind === "folder") {
+          const names = await namesIn(opened).catch((error) => { problem = reasonOf(error); return undefined; });
+          if (names) {
+            above.push({ folder: opened, path: Buffer.concat([path, Buffer.from("/")]), names: names.values() });
+            keep = true;
+          }
+          yield names ? now : { ...now, problem };
+        } else yield now;
+      } finally { if (!keep) await opened.close(); }
+    }
+  } finally {
+    await Promise.all(above.map(({ folder }) => (folder === root ? undefined : folder.close())));
+  }
+}

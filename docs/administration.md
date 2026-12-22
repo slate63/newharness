@@ -374,6 +374,13 @@ Everything the server sent, or refused to send, is in the connection log under *
 
 Whichever machine runs the model receives the text of the conversations that use it, and may keep logs of its own.
 
+**Requests at once.** A connection works on one request at a time. To let helpers in agent work run side by side, edit the connection, open **Custom settings** and raise **Requests at once**, up to 16.
+
+- If the model program says how many it offers, as llama.cpp does, that number is shown next to the field. The server never uses more than that, and never raises the number by itself.
+- It is only faster if the program can really work on several at once. On a small machine, each reply may just get slower.
+- On a llama.cpp server, set the number with `--parallel`. The window given with `--ctx-size` is then split among the slots, so make it larger too: `--parallel 4 --ctx-size 131072` gives each request 32,768 tokens.
+- Requests of two people never run together on one model. When another person's turn comes, the running requests end first. A llama.cpp server is then also told to empty all its slots, which it only does if it was started with `--slot-save-path`.
+
 ## Limits
 
 Under **Limits for each person** in Server settings:

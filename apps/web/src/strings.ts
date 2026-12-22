@@ -6,7 +6,7 @@ export const strings = {
   skipToContent: "Skip to the conversation",
 
   time: {
-    today: "Today",
+    today: "Today", moment: "under 1 s", span: (parts: [number, string][]) => parts.filter(([count]) => count > 0).map(([count, unit]) => `${count} ${unit}`).join(" "),
     seconds: (count: number) => (count === 1 ? "1 second" : `${count} seconds`),
     minutes: (count: number) => (count === 1 ? "1 minute" : `${count} minutes`),
   },
@@ -226,8 +226,17 @@ export const strings = {
   tools: {
     running: "Running", waiting: "Waiting for you", ok: "Done", failed: "Failed", noResult: "No result was recorded.", summary: "Summary", steps: (count: number) => (count === 1 ? "1 step" : `${count} steps`), request: "Request", result: "Result", output: "Output so far", printed: "Output", command: "Command", exit: (code: number) => `Exit code ${code}`, timedOut: "Timed out", notAllowed: "Not allowed", background: "In the background",
     backgroundHelp: (handle: string, path: string) => `Runs as ${handle}. Its output goes to ${path}.`, findKinds: { skills: "in skills", tools: "in MCP tools", knowledge: "in project files", memory: "in memories" } as Record<string, string>,
-    handed: (count: number) => (count === 1 ? "1 task" : `${count} tasks`), helpersDone: (done: number, count: number) => `${done} of ${count} done`, taskAsked: "What it was asked", taskCheck: (check: string) => `Done when: ${check}`, reportCut: "This report is too long to show in full. Only the beginning is here.", taskNeeds: (ids: string) => `After ${ids}`, taskFiles: (files: string) => `May change ${files}`,
-    helperStates: { waiting: "Not started yet", running: "Working", asking: "Waiting for you", done: "Done", failed: "Failed", skipped: "Skipped", stopped: "Stopped" } as Record<string, string>,
+    handed: (count: number) => (count === 1 ? "1 task" : `${count} tasks`), taskAsked: "What it was asked", taskCheck: (check: string) => `Done when: ${check}`, reportCut: "This report is too long to show in full. Only the beginning is here.",
+    helpersNow: { done: (done: number, count: number) => `${done} of ${count} done`, atWork: (count: number) => `${count} at work`, asking: (count: number) => (count === 1 ? "1 needs you" : `${count} need you`), notDone: (count: number) => `${count} not done` },
+    helpersOver: (summary: string) => `The helpers are finished. ${summary}.`, helperList: "Tasks", helperLabel: (id: string, kind: string) => `${id} (${kind})`, stopHelper: (id: string) => `Stop ${id}`, stopLone: "Stop this helper",
+    waitsFor: (ids: string) => `Waits for ${ids}`, waitsTurn: "Waits for its turn", asksAbove: "Its request is above the message box", sideBySide: (ids: string) => `At the same time as ${ids}`, workedBeside: (ids: string) => `It worked at the same time as ${ids}.`, others: (count: number) => (count === 1 ? "1 other" : `${count} others`),
+    taskFiles: (files: string) => `May change ${files}`, taskAnyFile: "May change any file in the workspace", taskNoFile: "Changes no files", taskAbout: (files: string) => `About ${files}. Changes no files`, taskNeeds: (ids: string) => `Needs the report of ${ids}`,
+    helperSteps: "What it did", noSteps: "No steps yet.", notStarted: "It has not started yet.", earlierSteps: (count: number) => (count === 1 ? "1 earlier step is not shown." : `${count} earlier steps are not shown.`), helperText: "Latest text", textCut: "Only the end is shown.", helperReport: "Report", openingHelper: "Opening",
+    doing: {
+      queued: "Waiting for the model to be free", thinking: "Thinking", writing: "Writing", next: (name: string) => `Next: ${name}`, other: (name: string, about: string) => (about ? `${name}: ${about}` : name),
+      tools: { read: (about: string) => `Reading ${about}`, run: (about: string) => `Running ${about}`, search: (about: string) => `Searching for ${about}`, find: (about: string) => `Looking up ${about}`, edit: (about: string) => `Editing ${about}`, write: (about: string) => `Writing ${about}`, activate_skill: (about: string) => `Loading the skill ${about}`, call_tool: (about: string) => `Using ${about}` } as Record<string, (about: string) => string>,
+    },
+    helperStates: { interrupted: "Cut short", waiting: "Not started yet", running: "Working", asking: "Waiting for you", done: "Done", failed: "Failed", skipped: "Skipped", stopped: "Stopped" } as Record<string, string>,
     spilled: "The full output was too long to include. The model can read the rest from a file.",
     names: {
       read: "Read file", run: "Run command", panel: "Side panel", find: "Look up", activate_skill: "Load skill", call_tool: "Use an MCP tool", ask_user: "Question for you",
@@ -349,6 +358,8 @@ export const strings = {
     path: "API path", pathHelp: "Where the API starts at this address. Empty means /v1.",
     models: "Model names", modelsHelp: "One per line. Offered besides the models the endpoint lists, for one that lists none or not all.", badModels: "Enter at most 100 names, each at most 300 characters long.",
     window: "Window, in tokens", windowHelp: "How much text the model can take at once. Leave it empty and the server asks the program, and asks again when the answer may have changed. A number here always wins.",
+    atOnce: "Requests at once", atOnceHelp: "From 1 to 16. With more than 1, helpers in agent work can run side by side. This is only faster if the model program can really work on several at once. On a llama.cpp server they may have to share the window, so each can get less.",
+    offers: (count: number) => `The model program offers ${count}.`, usesOffered: (count: number) => `The server uses no more than ${count}.`,
     body: "Extra request fields", bodyHelp: 'JSON, added to every chat request. For example {"chat_template_kwargs": {"enable_thinking": false}} turns off thinking in some programs.', badBody: 'This must be a JSON object, like {"chat_template_kwargs": {"enable_thinking": false}}.',
     headers: "Extra headers", headersHelp: "One per line, as Name: value. Sent with every request. The values are kept encrypted and are never shown again.",
     headersKept: (names: string) => `Saved: ${names}. Leave the box empty to keep them. Whatever you enter replaces all of them.`, headersReplaced: (names: string) => `Saving replaces the saved headers: ${names}.`, headersRemove: "Remove the saved headers",

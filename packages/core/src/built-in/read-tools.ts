@@ -56,7 +56,7 @@ export const readTools: BuiltInTool[] = [
       const name = (ref: { connectionId: string; model: string } | null) => (ref ? `${quoted(ref.model)} on ${quoted(connections.find((each) => each.id === ref.connectionId)?.name ?? "a removed connection")}` : "not chosen");
       const describe = connections.map((each) => {
         const models = each.models.filter((model) => !model.hidden).map((model) => `  - ${quoted(model.id)}, ${model.purpose}${model.purpose === "chat" ? `, ${model.tools === null ? "not tested yet" : model.tools ? "tested, can use tools" : "tested, cannot use tools"}` : ""}`);
-        return [`- ${quoted(each.name)}, ${each.kind}, ${quoted(each.address)}, ${each.scope}, ${onOff(each.enabled)}, ${each.hasKey ? "key saved" : "no key"}, id ${each.id}${each.problem ? `. Problem it reported: ${quoted(each.problem, 300)}` : ""}`, ...models.slice(0, most)].join("\n");
+        return [`- ${quoted(each.name)}, ${each.kind}, ${quoted(each.address)}, ${each.scope}, ${onOff(each.enabled)}, ${each.hasKey ? "key saved" : "no key"}, ${each.custom.requestsAtOnce ?? 1} at once${each.offeredAtOnce ? ` of ${each.offeredAtOnce} it offers` : ""}, id ${each.id}${each.problem ? `. Problem it reported: ${quoted(each.problem, 300)}` : ""}`, ...models.slice(0, most)].join("\n");
       });
       return {
         text: `Main model: ${name(roles.main)}\nUtility model, for titles and small tasks: ${name(roles.utility)}\nEmbedding model, for searching by meaning: ${name(roles.embedding)}\n${connections.length ? `Connections:\n${describe.join("\n")}\n${problemNote}` : "There is no model connection yet."}`,

@@ -37,7 +37,7 @@ export const userHandlers: Handlers = {
       const target = someone(s, id);
       if ((role === "member" && target.role === "administrator") || disabled) lastOne(s, id);
       if (role) s.accounts.setRole(id, role);
-      if (disabled !== undefined) { s.accounts.setDisabled(id, disabled); if (disabled) void s.engine.stopAll(id); }
+      if (disabled !== undefined) { s.accounts.setDisabled(id, disabled); if (disabled) s.engine.stopAll(id).catch((error: unknown) => { s.config.log(`Stopping the work of ${target.username}: ${String(error)}`); }); }
       s.accounts.audit(user.username, "changed an account", `${target.username}: ${[role, disabled === undefined ? "" : disabled ? "disabled" : "enabled"].filter(Boolean).join(", ")}`);
       void s.network.apply();
       s.bus.toEveryone({ type: "users.changed" });

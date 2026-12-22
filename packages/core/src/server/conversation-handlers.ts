@@ -1,10 +1,11 @@
-import { Attachment } from "@newharness/protocol";
+import { Attachment, type PermissionMode } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { todoOn } from "../tools/todo.ts";
 import { toolHint } from "../tools/call-tool.ts";
 import type { Handlers } from "./services.ts";
 
-export const planNotice = "Plan mode is on. Look and think, but change nothing: no edits and no commands. When you know enough, reply with a plan: what you will change, file by file, and how you will check it. The user will then approve it or ask for changes.";
+const planNotice = "Plan mode is on. Look and think, but change nothing: no edits and no commands. When you know enough, reply with a plan: what you will change, file by file, and how you will check it. The user will then approve it or ask for changes.";
+export const modeNotice = (mode: PermissionMode) => ({ label: "mode", text: mode === "plan" ? planNotice : `The permission mode is now "${mode}".` });
 
 export const conversationHandlers: Handlers = {
   "conversations.list": {
@@ -62,7 +63,7 @@ export const conversationHandlers: Handlers = {
       store.update(id, wanted);
       if (change.mode) s.engine.passOnMode(space, id);
       if (change.mode && change.mode !== before.mode && before.kind === "agent" && store.head(id)) {
-        s.engine.append(space, id, "notice", { label: "mode", text: change.mode === "plan" ? planNotice : `The permission mode is now "${change.mode}".` });
+        s.engine.append(space, id, "notice", modeNotice(change.mode));
       }
       s.engine.announce(space, id);
       return s.engine.withActivity(store.get(id));
@@ -85,7 +86,7 @@ export const conversationHandlers: Handlers = {
       const conversation = store.get(id);
       s.skills.retire(space, conversation, todoOn(store.path(id)).some((item) => item.state !== "done"));
       const started = await s.skills.fromMessage(space, conversation, text);
-      const planning = conversation.mode === "plan" && !store.path(id).some((event) => event.kind === "user") ? [{ label: "mode", text: planNotice }] : [];
+      const planning = conversation.mode === "plan" && !store.path(id).some((event) => event.kind === "user") ? [modeNotice("plan")] : [];
       const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? ""));
       const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n<source name="${prompt[1]}">\n${prompted}\n</source>` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
@@ -104,6 +105,9 @@ export const conversationHandlers: Handlers = {
   },
   "conversations.selectBranch": { run: ({ id, eventId }, { space }, s) => ({ head: s.engine.selectBranch(space, id, eventId) }) },
   "conversations.stop": { run: async ({ id }, { space }, s) => { space.conversation(id); await s.engine.stop(id); return {}; } },
+  "conversations.openHelper": { run: (helper, { space, open }, s) => { space.conversation(helper.id); return s.helperBoards.open(space.id, helper, open); } },
+  "conversations.closeHelper": { run: (helper, { open }, s) => { s.helperBoards.close(helper, open); return {}; } },
+  "conversations.stopHelper": { run: async (helper, { space }, s) => { space.conversation(helper.id); await s.helperBoards.stop(space.id, helper); return {}; } },
   "conversations.compact": { run: async ({ id, keep }, { space }, s) => { await s.engine.compactNow(space, id, keep); return {}; } },
   "conversations.answer": {
     sensitive: ({ id, requestId, answer }, _caller, s) => {

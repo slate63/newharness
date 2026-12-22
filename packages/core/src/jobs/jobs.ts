@@ -228,6 +228,8 @@ export class Jobs {
       const store = space.conversations;
       if (!this.#s.workspaceExists(space, job.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
       if (store.path(job.conversationId).some((event) => event.kind === "user")) {
+        // The person may be having it summarised, and that must not find its history moved.
+        if (this.#s.engine.isRunning(job.conversationId)) throw new UserError("conflict", "This conversation is still working. Resume the job when it has finished.");
         // A stop or a failure left a marker that says "done"; the work goes on from before it.
         this.#beforeMarker(space, job.conversationId);
         await this.#s.engine.resume(space, job.conversationId, priority.job);
@@ -243,8 +245,19 @@ export class Jobs {
     });
   }
   #beforeMarker(space: UserSpace, conversationId: string): void {
-    const tip = space.conversations.path(conversationId).at(-1);
-    if (tip?.kind === "assistant" && (tip.body.finish === "stopped" || tip.body.finish === "failed")) space.conversations.setHead(conversationId, tip.parentId);
+    const store = space.conversations;
+    const path = store.path(conversationId);
+    const at = path.findLastIndex((event) => event.kind === "assistant" || event.kind === "user" || event.kind === "tool");
+    const marker = path[at];
+    if (marker?.kind !== "assistant" || (marker.body.finish !== "stopped" && marker.body.finish !== "failed")) return;
+    store.setHead(conversationId, marker.parentId);
+    // What came after it still counts, such as a new permission mode or a summary the person asked for.
+    const again = new Map<string, string>();
+    for (const event of path.slice(at + 1)) {
+      const prefix = event.kind === "prefix" ? store.prefix(event.id) : undefined;
+      if (prefix?.since) prefix.since = again.get(prefix.since) ?? prefix.since;
+      again.set(event.id, this.#s.engine.append(space, conversationId, event.kind, event.body, prefix).id);
+    }
   }
   #settle(space: UserSpace, id: string): void {
     if (this.#stopping.has(id) || this.#closed) return;

@@ -1,7 +1,8 @@
 import type { HelperProgress } from "@newharness/protocol";
 import { z } from "zod";
-import type { Engine } from "../conversation/engine.ts";
+import type { Engine, Watch } from "../conversation/engine.ts";
 import { capText, estimateTokens } from "../conversation/tokens.ts";
+import { HelperBoard, type HelperBoards, limits } from "../helpers/board.ts";
 import { type HelperKind, helperKinds, helperNames } from "../helpers/kinds.ts";
 import { type HelperTask, readPlan } from "../helpers/plan.ts";
 import { type Outcome, type Place, type Report, schedule } from "../helpers/schedule.ts";
@@ -11,7 +12,6 @@ import type { UserSpace, UserSpaces } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { defineTool, type ToolContext } from "./tool.ts";
 
-const longestShown = 20_000;
 /** Text from a helper goes between tags, so it must not be able to close them. */
 const inside = (text: string, tag: string): string => text.replace(new RegExp(`</(?=\\s*${tag})`, "gi"), "<\\/");
 
@@ -45,13 +45,15 @@ function brief(task: HelperTask, reports: readonly { id: string; helper: HelperK
 type Options = {
   /** Shows how far the helpers are; nothing once they have ended. */
   progress?: (space: UserSpace, conversationId: string, progress: HelperProgress | undefined) => void;
+  /** Where a person can look at the helpers while they work, and stop one. */
+  boards?: HelperBoards;
   /** Whether the helpers' turns count towards the limit of the conversation itself, as they do for a job. */
   sharesTurns?: (space: UserSpace, conversationId: string) => boolean;
 };
 
 export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine: () => Engine, options: Options = {}) => {
   /** One task, by a helper with a conversation of its own that is gone afterwards. */
-  const help = async (space: UserSpace, context: ToolContext, task: HelperTask, needed: Report[], { signal, away }: Place): Promise<Outcome> => {
+  const help = async (space: UserSpace, context: ToolContext, task: HelperTask, needed: Report[], { signal, away }: Place, watch: Watch): Promise<Outcome> => {
     const stopped = (text = "") => ({ state: "stopped" as const, text: `Stopped before it finished, so its part may be half done.${text ? ` Its last words: ${text}` : ""}` });
     // Read again, because the mode may have changed since the call began.
     const parent = space.conversation(context.conversation.id);
@@ -67,7 +69,7 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
       const turns = options.sharesTurns?.(space, parent.id) ? engine().turnsOf(parent.id) : undefined;
       if (signal.aborted) return { ...stopped(), turns: 0 };
       const { finished } = await engine().send(space, child.id, { text: brief(task, needed.map((report, index) => ({ ...report, text: texts[index] as string }))), attachments: [] }, {
-        level: engine().levelOf(parent.id), ...(turns ? { turns } : {}), ask: (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.helper } })),
+        level: engine().levelOf(parent.id), ...(turns ? { turns } : {}), ask: (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.helper } }, signal)), watch,
       });
       await finished;
       const replies = space.storeFor(child.id).path(child.id).filter((event) => event.kind === "assistant");
@@ -114,28 +116,28 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
 
       /** What is shown never decides how the work goes. */
       const show = (now: HelperProgress | undefined) => { try { options.progress?.(space, parent.id, now); } catch { /* the browser catches up from the record */ } };
-      const progress: HelperProgress = { callId: context.callId, tasks: tasks.map(({ id, helper }) => ({ id, helper, state: "waiting" })) };
+      const board = new HelperBoard(context.callId, tasks);
+      const takeAway = options.boards?.show(space.id, parent.id, board);
+      show(board.progress());
       let reports: Report[];
       try {
         reports = await schedule(tasks, {
-          atOnce: () => engine().helpersAtOnce(space, parent), signal: context.signal, run: (task, needed, place) => help(space, context, task, needed, place),
-          changed: (id, state) => {
-            progress.tasks = progress.tasks.map((task) => (task.id === id ? { ...task, state } : task));
-            show(progress);
-          },
+          atOnce: () => engine().helpersAtOnce(space, parent), signal: context.signal, run: (task, needed, place) => help(space, context, task, needed, place, board.watch(task.id)),
+          changed: (id, state, outcome) => { if (board.set(id, state, outcome)) show(board.progress()); },
+          stopper: (stop) => { board.stop = stop; },
         });
-      } finally { show(undefined); }
+      } finally { takeAway?.(); show(undefined); }
 
       const ok = reports.every((report) => report.state === "done");
       const [only] = reports;
-      if (!args.tasks?.length && only) return { ok, text: only.text, summary: `helper finished after ${only.turns} turns`, detail: { task: (args.task ?? "").slice(0, 2000), turns: only.turns } };
+      if (!args.tasks?.length && only) return { ok, text: only.text, summary: `helper finished after ${only.turns} turns`, detail: { task: (args.task ?? "").slice(0, 2000), turns: only.turns, state: only.state, ...board.kept(only.id) } };
       const frame = ({ id, helper, state }: Report, text: string) => `<report id="${id}" helper="${helper}" state="${state}">\n${inside(text, "report")}\n</report>`;
       const room = context.outputCap - reports.reduce((sum, report) => sum + estimateTokens(frame(report, "")) + 2, 0);
       const texts = await shareRoom(reports.map((report) => report.text), room, (index, text) => workspaces.for(space, parent).spill(`${context.callId}-${reports[index]?.id}`, text));
       const others = reports.filter((report) => report.state !== "done").map(({ id, state }) => `${id} ${state}`).join(", ");
       return {
         ok, text: reports.map((report, index) => frame(report, texts[index] as string)).join("\n\n"), summary: `${reports.filter((report) => report.state === "done").length} of ${reports.length} helpers done${others && `: ${others}`}`,
-        detail: { reports: reports.map((report) => ({ ...report, text: report.text.slice(0, longestShown), ...(report.text.length > longestShown ? { cut: true } : {}) })) },
+        detail: { reports: reports.map((report) => ({ ...board.kept(report.id), ...report, text: report.text.slice(0, limits.report), ...(report.text.length > limits.report ? { cut: true } : {}) })) },
       };
     },
   });

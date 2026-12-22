@@ -3,7 +3,7 @@ import type { PushedEvent } from "@newharness/protocol";
 export type Listener = {
   userId: string;
   sessionId: string;
-  /** Conversations this browser has open; it alone gets their live events. */
+  /** Conversations, and helpers in them, that this browser has open; it alone gets their live events. */
   open: Set<string>;
   send: (event: PushedEvent) => void;
 };
@@ -19,6 +19,8 @@ export class Bus {
   toOpen(userId: string, conversationId: string, event: PushedEvent): void {
     for (const l of this.#listeners) if (l.userId === userId && l.open.has(conversationId)) deliver(l, event);
   }
+  /** Nothing more will come for this; browsers that had it open need not say so. */
+  forget(userId: string, id: string): void { for (const l of this.#listeners) if (l.userId === userId) l.open.delete(id); }
   toEveryone(event: PushedEvent): void { for (const l of this.#listeners) deliver(l, event); }
   /** The conversations a person has open in any browser. */
   openFor(userId: string): Set<string> { return new Set([...this.#listeners].flatMap((l) => (l.userId === userId ? [...l.open] : []))); }

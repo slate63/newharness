@@ -1,19 +1,19 @@
-import type { Connection, ConnectionCustom } from "@newharness/protocol";
+import { type Connection, type ConnectionCustom, mostRequestsAtOnce } from "@newharness/protocol";
 import { strings } from "../strings.ts";
 
 const words = strings.connectionCustom;
 
 /** The custom part of a connection as it is typed. */
-export type CustomText = { apiPath: string; modelNames: string; contextSize: string; extraBody: string; headers: string; removeHeaders: boolean };
+export type CustomText = { apiPath: string; modelNames: string; contextSize: string; requestsAtOnce: string; extraBody: string; headers: string; removeHeaders: boolean };
 export type CustomProblems = { [K in keyof CustomText]?: string };
 export type ReadCustom = { custom: ConnectionCustom; headers: Record<string, string>; problems: CustomProblems };
 
 const usual: ConnectionCustom = { apiPath: "", modelNames: [], contextSize: null, extraBody: {} };
 const windowSize = { min: 1024, max: 10_000_000 };
 
-export function writeCustom({ apiPath, modelNames, contextSize, extraBody }: ConnectionCustom = usual): CustomText {
+export function writeCustom({ apiPath, modelNames, contextSize, requestsAtOnce = 1, extraBody }: ConnectionCustom = usual): CustomText {
   return {
-    apiPath, modelNames: modelNames.join("\n"), contextSize: contextSize === null ? "" : String(contextSize),
+    apiPath, modelNames: modelNames.join("\n"), contextSize: contextSize === null ? "" : String(contextSize), requestsAtOnce: String(requestsAtOnce),
     extraBody: Object.keys(extraBody).length > 0 ? JSON.stringify(extraBody, null, 2) : "", headers: "", removeHeaders: false,
   };
 }
@@ -47,14 +47,16 @@ export function readCustom(text: CustomText): ReadCustom {
   const modelNames = [...new Set(linesOf(text.modelNames))];
   const size = text.contextSize.trim();
   const contextSize = size === "" ? null : Number(size);
+  const requestsAtOnce = Number(text.requestsAtOnce.trim() || 1);
   const extraBody = readObject(text.extraBody);
   const { headers, problem } = readHeaders(text.headers);
   const problems: CustomProblems = {};
   if (modelNames.length > 100 || modelNames.some((name) => name.length > 300)) problems.modelNames = words.badModels;
   if (contextSize !== null && !(Number.isInteger(contextSize) && contextSize >= windowSize.min && contextSize <= windowSize.max)) problems.contextSize = strings.server.number(String(windowSize.min), String(windowSize.max));
+  if (!(Number.isInteger(requestsAtOnce) && requestsAtOnce >= 1 && requestsAtOnce <= mostRequestsAtOnce)) problems.requestsAtOnce = strings.server.number("1", String(mostRequestsAtOnce));
   if (!extraBody) problems.extraBody = words.badBody;
   if (problem) problems.headers = problem;
-  return { custom: { apiPath: text.apiPath.trim(), modelNames, contextSize, extraBody: extraBody ?? {} }, headers, problems };
+  return { custom: { apiPath: text.apiPath.trim(), modelNames, contextSize, ...(requestsAtOnce === 1 ? {} : { requestsAtOnce }), extraBody: extraBody ?? {} }, headers, problems };
 }
 
 /** What to send: nothing for what was left alone, so that a saved connection keeps it. */

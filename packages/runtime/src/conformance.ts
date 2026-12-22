@@ -1,4 +1,4 @@
-import { clearSlot, probeModel } from "./backend.ts";
+import { clearSlots, probeModel } from "./backend.ts";
 import { completeChat } from "./chat.ts";
 import { checkToolCall } from "./repair.ts";
 import type { ChatMessage, ModelEndpoint, ToolDefinition } from "./types.ts";
@@ -75,7 +75,7 @@ export async function runChatTier(endpoint: ModelEndpoint, options: ConformanceO
 
 /** History is append-only here, exactly as the core builds it. */
 async function cacheReuse(endpoint: ModelEndpoint): Promise<{ passed: number; of: number; note: string }> {
-  await clearSlot(endpoint);
+  await clearSlots(endpoint);
   const rules = Array.from({ length: 420 }, (_, i) => `Rule ${i}: keep answers short and check record ${i * 7} before replying.`).join("\n");
   const messages: ChatMessage[] = [{ role: "system", content: rules }, { role: "user", content: "Say hello." }];
   let passed = 0;

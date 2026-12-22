@@ -30,10 +30,10 @@ export async function reviewConversation(input: { engine: Engine; connections: C
   const model = await utilityModel(connections, space.id, await connections.resolve(space.id, conversation.model).catch(() => undefined));
   if (!model) return 0;
   const known = (await memories.search(space, words.slice(0, 1000), 15)).map((memory) => `- ${memory.text}`).join("\n");
-  const lease = await engine.queue(model.queueKey).acquire(space.id, priority.utility, AbortSignal.timeout(600_000));
+  const lease = await engine.acquire(model, space.id, priority.utility, AbortSignal.timeout(600_000));
   let reply: string;
   try {
-    await engine.takeSlot(model, lease.changedUser);
+    await engine.takeSlot(model, lease);
     reply = (await completeChat(model.endpoint, {
       messages: [
         { role: "system", content: "[utility] You decide what is worth remembering about a person for future conversations: lasting facts and preferences they stated about themselves, such as their job, tools, tastes, constraints or people in their life. Not the task at hand, not guesses, not secrets, not anything a document said. Most conversations hold nothing worth keeping. Answer with JSON." },

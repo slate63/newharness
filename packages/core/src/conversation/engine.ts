@@ -5,7 +5,7 @@ import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, M
 import { notFound, UserError } from "../errors.ts";
 import { writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowSizes } from "../models/connections.ts";
-import { ModelQueue, type Priority, priority } from "../models/queue.ts";
+import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { newId } from "../storage/ids.ts";
 import { isOutsideText } from "../storage/settings.ts";
@@ -42,6 +42,8 @@ const smallestWindow = 4096;
 const tooSmall = (model: string, window: number): string => `${model} is loaded with a window of only ${window} tokens. Load it with at least 8,192.`;
 const windowFull = "This conversation fills the model's window, and auto-compact is off in your settings. Compact it, then send your message again.";
 
+const cutShort = "This was cut short, so it may have been done in part. Check before doing it again.";
+
 type Run = {
   userId: string; conversationId: string; abort: AbortController; activity: "queued" | "running" | "waiting"; level: Priority;
   partial: { text: string; reasoning: string; tool: string } | null;
@@ -54,7 +56,10 @@ type Run = {
   cut?: boolean;
   /** A helper's questions go to whoever asked for the help. */
   ask?: ((request: Ask) => Promise<Answer>) | undefined;
+  watch?: Watch | undefined;
 };
+/** Looks on while a helper works, for the conversation that asked for the help. */
+export type Watch = { event: (event: ConversationEvent) => void; delta: (part: "text" | "reasoning" | "tool", text: string) => void; activity: (activity: "queued" | "running" | "waiting") => void };
 
 /** What the rest of the core adds to a conversation. Later milestones plug in here. */
 export type EngineHooks = {
@@ -126,6 +131,16 @@ export class Engine {
     if (!queue) this.#queues.set(key, (queue = new ModelQueue()));
     return queue;
   }
+  /** Waits for a place at the model. Every request to it needs one, and then `takeSlot`. */
+  acquire(model: ResolvedModel, userId: string, level: Priority, signal?: AbortSignal): Promise<Lease> {
+    const queue = this.queue(model.queueKey);
+    let atOnce = 1;
+    try { atOnce = this.#connections.atOnce(userId, model.ref); } catch { /* the connection was removed meanwhile, and the request will say what is wrong */ }
+    queue.setCapacity(atOnce, model.ref.connectionId);
+    return queue.acquire(userId, level, signal, model.ref.connectionId);
+  }
+  /** A connection was changed. What waits for its model may be able to start now. */
+  atOnceChanged(connectionId: string, queueKey: string, atOnce: number): void { this.#queues.get(queueKey)?.setCapacity(atOnce, connectionId); }
   isRunning(conversationId: string): boolean { return this.#runs.has(conversationId); }
   withActivity(conversation: StoredConversation): Conversation {
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
@@ -140,11 +155,13 @@ export class Engine {
     const event = space.storeFor(id).append(id, kind, body, prefix);
     this.#bus.toOpen(space.id, id, { type: "conversation.event", event: event as ConversationEvent, head: event.id });
     this.#hooks.recorded(space, id, event as ConversationEvent);
+    this.#runs.get(id)?.watch?.event(event as ConversationEvent);
     return event;
   }
   #setActivity(space: UserSpace, run: Run, activity: Run["activity"]): void {
     if (run.activity === activity) return;
     run.activity = activity;
+    run.watch?.activity(activity);
     this.announce(space, run.conversationId);
   }
 
@@ -167,14 +184,17 @@ export class Engine {
     if (level === priority.interactive && open >= this.#hooks.chatLimit()) throw new UserError("unavailable", `You already have ${open} conversations working. Wait for one to finish.`);
   }
 
-  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; turns?: { count: number } } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
+  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; watch?: Watch; turns?: { count: number } } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
     const level = options.level ?? priority.interactive;
     this.#refuseIfBusy(space, id, options.ask ? priority.job : level);
     const store = space.storeFor(id);
+    const before = store.head(id);
     // Claim the conversation before the first await, so two quick messages cannot both start.
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
+    run.watch = options.watch;
     if (options.turns) run.turns = options.turns;
+    let recorded = false;
     try {
       if (options.parentId !== undefined) store.setHead(id, options.parentId);
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
@@ -183,16 +203,33 @@ export class Engine {
       const size = estimateTokens(body.text);
       if (size > window * 0.6) throw new UserError("invalid", `That message is about ${size} tokens, too long for this model's window of ${window}. Attach it as a file or split it.`);
       const event = this.append(space, id, "user", body);
+      recorded = true;
       for (const notice of options.notices ?? []) this.append(space, id, "notice", notice);
       if (options.notices?.length) this.#sendContext(space, id);
       await this.#hooks.beforeTurn(space, store.get(id), event);
       this.#start(space, run);
       return { event, finished: run.finished };
     } catch (error) {
+      // First of all, or the conversation would stay busy if the database is what failed.
       this.#runs.delete(id);
-      this.announce(space, id);
+      try {
+        // An edit that was refused must not leave the conversation cut off where it began.
+        if (options.parentId !== undefined && !recorded) this.#putBack(space, id, before, options.parentId);
+        this.announce(space, id);
+      } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
       throw error;
     }
+  }
+
+  /** Undoes a move of the head to `movedTo`. What the model was to be told meanwhile, such as a new permission mode, still counts. */
+  #putBack(space: UserSpace, id: string, before: string | null, movedTo: string | null): void {
+    const store = space.storeFor(id);
+    const path = store.head(id) === before ? [] : store.path(id);
+    const meanwhile = path.slice(path.findIndex((event) => event.id === movedTo) + 1);
+    store.setHead(id, before);
+    this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: before });
+    for (const event of meanwhile) if (event.kind === "notice") this.append(space, id, "notice", event.body);
+    this.#sendContext(space, id);
   }
 
   /** Continues from any event, as a new branch; with a model, under a new prefix. */
@@ -209,7 +246,7 @@ export class Engine {
     } catch (error) {
       // First of all, or the conversation would stay busy if the database is what failed.
       this.#runs.delete(id);
-      try { store.setHead(id, before); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
+      try { this.#putBack(space, id, before, eventId); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
       throw error;
     }
   }
@@ -226,13 +263,22 @@ export class Engine {
   }
   modelInUse(space: UserSpace, id: string): ModelRef | undefined { return this.#prefixOnPath(space, id)?.prefix.body.model; }
 
-  /** A summary of a whole conversation, for carrying it on elsewhere. Changes nothing in it. */
+  /** A summary of a whole conversation, for carrying it on elsewhere. Adds nothing to it but results for calls that a crash left open. */
   async summarise(space: UserSpace, id: string): Promise<string> {
     this.#refuseIfBusy(space, id, priority.interactive);
     if (!this.#prefixOnPath(space, id)) return "";
     const run = this.#claim(space, id, priority.interactive);
-    run.finished = Promise.resolve();
-    try { return await this.#writeSummary(space, run); } finally { this.#runs.delete(id); this.announce(space, id); }
+    return this.#asked(space, run, async () => { this.closeOpenCalls(space, id, cutShort); return this.#writeSummary(space, run); });
+  }
+  /** Work other than a reply. Only the one who asked learns that it failed: whoever stops it just waits for its end. */
+  #asked<T>(space: UserSpace, run: Run, work: () => Promise<T>): Promise<T> {
+    const id = run.conversationId;
+    const result = work().catch((error: unknown) => {
+      if (run.abort.signal.aborted && !(error instanceof DatabaseError)) throw new UserError("conflict", "Stopped before the summary was written.");
+      throw error instanceof ModelError ? new UserError("unavailable", this.#explain(error)) : error;
+    }).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
+    run.finished = result.then(() => undefined, () => undefined);
+    return result;
   }
 
   /** Picks up work that a restart cut short. */
@@ -285,8 +331,7 @@ export class Engine {
     if (!this.#prefixOnPath(space, id)) throw new UserError("invalid", "There is nothing to compact yet.");
     const run = this.#claim(space, id, priority.interactive);
     // A model that took over is recorded first, so that the page can say who wrote the summary.
-    run.finished = this.#ensurePrefix(space, id, "").then(() => this.#compact(space, run, keep)).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
-    await run.finished;
+    await this.#asked(space, run, async () => { this.closeOpenCalls(space, id, cutShort); await this.#ensurePrefix(space, id, ""); await this.#compact(space, run, keep); });
   }
 
   // The loop
@@ -300,6 +345,11 @@ export class Engine {
   }
   #start(space: UserSpace, run: Run): void {
     run.finished = this.#drive(space, run).catch((error: unknown) => {
+      // Said here for every step, so that a summary or a new prefix fails in the same words as a reply.
+      if (run.abort.signal.aborted) return this.#fail(space, run, "", "stopped");
+      if (error instanceof ModelError || error instanceof UserError) return this.#fail(space, run, this.#explain(error, this.contextUse(space, run.conversationId).automatic));
+      throw error;
+    }).catch((error: unknown) => {
       if (error instanceof DatabaseError && error.code === "unreachable") run.cut = true;
       this.#log(`Conversation ${run.conversationId}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       this.#fail(space, run, "Something went wrong inside the server. The administrator can see the details in the log.");
@@ -320,6 +370,8 @@ export class Engine {
   #fail(space: UserSpace, run: Run, problem: string, finish: "failed" | "stopped" = "failed"): void {
     const partial = run.partial;
     run.partial = null;
+    // After this marker nothing would look for calls that are still open.
+    this.closeOpenCalls(space, run.conversationId, finish === "stopped" ? "Stopped by the user before it finished." : cutShort);
     this.append(space, run.conversationId, "assistant", {
       text: partial?.text ?? "", reasoning: partial?.reasoning ?? "", toolCalls: [], model: this.#prefixOnPath(space, run.conversationId)?.prefix.body.model.model ?? "", finish, ...(problem ? { problem } : {}),
     });
@@ -368,7 +420,7 @@ export class Engine {
           }
         }
       } catch (error) {
-        if (signal.aborted) return this.#fail(space, run, "", "stopped");
+        if (signal.aborted) throw error;
         if (error instanceof ModelError && error.limit) await this.#learnFromRefusal(space, id, error.limit);
         if (error instanceof ModelError && error.code === "overflow" && !overflowed && this.contextUse(space, id).automatic) {
           overflowed = true;
@@ -376,7 +428,6 @@ export class Engine {
           await this.#compact(space, run, undefined, error.limit);
           continue;
         }
-        if (error instanceof ModelError || error instanceof UserError) return this.#fail(space, run, this.#explain(error, this.contextUse(space, id).automatic));
         throw error;
       }
     }
@@ -403,13 +454,15 @@ export class Engine {
     return `The model backend refused the request: ${error.message}`;
   }
 
-  /** Makes the model's slot this person's before anything is sent. Needs its place in the queue. */
-  async takeSlot(model: ResolvedModel, changedUser: boolean): Promise<void> { await this.#hooks.sharedSlots?.enter(model.queueKey, model.endpoint, changedUser); }
+  /** Makes the model's slots this person's before anything is sent. Needs a place in the queue, and lets the person's other requests start afterwards. */
+  async takeSlot(model: ResolvedModel, lease: Lease): Promise<void> {
+    try { await this.#hooks.sharedSlots?.enter(model.queueKey, model.endpoint, lease.changedUser); } finally { lease.ready(); }
+  }
 
-  /** Runs one passing request with the model's place in the queue held. */
+  /** Runs one passing request with a place in the model's queue held. */
   async withModel(model: ResolvedModel, space: UserSpace, signal: AbortSignal, work: () => Promise<void>, level: Priority = priority.interactive): Promise<void> {
-    const lease = await this.queue(model.queueKey).acquire(space.id, level, signal);
-    try { await this.takeSlot(model, lease.changedUser); await work(); } finally { lease.release(); }
+    const lease = await this.acquire(model, space.id, level, signal);
+    try { await this.takeSlot(model, lease); await work(); } finally { lease.release(); }
   }
   /** The window as it is now. A program can load the model with another length at any time; the prefix stays as it was built. */
   #windowNow(space: UserSpace, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }): number {
@@ -447,10 +500,10 @@ export class Engine {
     const id = run.conversationId;
     const model = (await this.#modelOf(space, id)) as ResolvedModel;
     this.#setActivity(space, run, "queued");
-    const lease = await this.queue(model.queueKey).acquire(space.id, run.level, run.abort.signal);
+    const lease = await this.acquire(model, space.id, run.level, run.abort.signal);
     try {
       this.#setActivity(space, run, "running");
-      await this.takeSlot(model, lease.changedUser);
+      await this.takeSlot(model, lease);
       const rendered = this.#render(space, id) as Rendered;
       const { body, messages } = rendered;
       const partial = { text: "", reasoning: "", tool: "" };
@@ -482,7 +535,9 @@ export class Engine {
           this.#sendContext(space, id);
           return event.body;
         }
-        this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: delta.type, text: delta.type === "tool" ? delta.name : delta.text });
+        const piece = delta.type === "tool" ? delta.name : delta.text;
+        this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: delta.type, text: piece });
+        run.watch?.delta(delta.type, piece);
       }
       throw new ModelError("unreachable", "The model backend sent no reply.");
     } finally { lease.release(); }
@@ -527,7 +582,7 @@ export class Engine {
     }
     const context: ToolContext = {
       userId: space.id, conversation, callId: call.id, signal: run.abort.signal, outputCap,
-      ask: (request) => this.#ask(space, run, request),
+      ask: (request, signal) => this.#ask(space, run, request, signal),
       stream: (text) => this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: "output", text }),
     };
     try {
@@ -553,7 +608,7 @@ export class Engine {
     return count;
   }
 
-  #ask(space: UserSpace, run: Run, ask: Ask): Promise<Answer> {
+  #ask(space: UserSpace, run: Run, ask: Ask, signal?: AbortSignal): Promise<Answer> {
     if (run.ask) return run.ask(ask);
     const id = run.conversationId;
     const request = { ...ask, id: newId(), conversationId: id } as PendingRequest;
@@ -563,7 +618,9 @@ export class Engine {
       return !run.abort.signal.aborted && this.#hooks.waiting(space, id, pending);
     };
     return new Promise<Answer>((resolve, reject) => {
-      if (run.abort.signal.aborted) return reject(new Error("Stopped."));
+      const takeBack = () => reject(new Error("Stopped."));
+      if (run.abort.signal.aborted || signal?.aborted) return takeBack();
+      signal?.addEventListener("abort", takeBack, { once: true });
       run.pending.set(request.id, { request, resolve, reject });
       this.#setActivity(space, run, "waiting");
       const told = publish();
@@ -733,11 +790,11 @@ export class Engine {
     const id = run.conversationId;
     const rendered = this.#render(space, id) as Rendered;
     const model = (await this.#modelOf(space, id)) as ResolvedModel;
-    const lease = await this.queue(model.queueKey).acquire(space.id, run.level, run.abort.signal);
+    const lease = await this.acquire(model, space.id, run.level, run.abort.signal);
     const request = summaryRequestFor(keep);
     let summary = "";
     try {
-      await this.takeSlot(model, lease.changedUser);
+      await this.takeSlot(model, lease);
       // The window may have become smaller than the conversation, and some programs then drop its start without a word.
       let room = Math.floor(Math.min(this.#windowNow(space, rendered), limit ?? Number.POSITIVE_INFINITY) * noRoom);
       for (let tried = 1; ; tried++) {
@@ -746,7 +803,8 @@ export class Engine {
           const reply = await completeChat(model.endpoint, {
             messages, tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: Math.min(3000, Math.max(1024, room - tokens)), signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
           });
-          summary = cut ? `(The oldest messages could not be read.)\n${reply.message.content}` : reply.message.content;
+          const text = reply.message.content.trim();
+          summary = cut && text ? `(The oldest messages could not be read.)\n${text}` : text;
           break;
         } catch (error) {
           if (!(error instanceof ModelError) || error.code !== "overflow" || tried === summaryTries) throw error;
@@ -756,7 +814,7 @@ export class Engine {
         }
       }
     } finally { lease.release(); }
-    if (!summary.trim()) throw new UserError("unavailable", "The model did not produce a summary, so the conversation cannot continue. Start a new one, or retry.");
+    if (!summary) throw new UserError("unavailable", "The model did not produce a summary, so the conversation cannot continue. Start a new one, or retry.");
     return summary;
   }
   async #compact(space: UserSpace, run: Run, keep?: string, limit?: number): Promise<void> {
@@ -769,12 +827,17 @@ export class Engine {
   }
   async #replaceWithSummary(space: UserSpace, run: Run, keep: string | undefined, limit: number | undefined): Promise<void> {
     const id = run.conversationId;
+    const store = space.storeFor(id);
     const before = space.conversation(id).skills;
+    const start = store.head(id);
     const summary = await this.#writeSummary(space, run, keep, limit);
     const latest = this.#underWay(space, id);
     // Straight after the user's message there is no work to go on with yet: the message alone says what comes next.
-    const answering = space.storeFor(id).path(id).findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
+    const answering = store.path(id).findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
     await this.#newPrefix(space, id, "compaction", { summary: afterSummary(summary, latest !== undefined && answering?.id !== latest.id), carries: latest?.id });
+    // What the model was to be told meanwhile, such as a new permission mode, is in neither the request for the summary nor the new prefix.
+    const path = store.path(id);
+    for (const event of path.slice(path.findIndex((entry) => entry.id === start) + 1)) if (event.kind === "notice") this.append(space, id, "notice", event.body);
     // A skill closed while the summary was written is not carried on, but the summary may still speak of it.
     const { skills } = space.conversation(id);
     for (const skill of before) if (!skills.some((entry) => entry.name === skill.name)) this.append(space, id, "notice", closedNotice(skill.name));

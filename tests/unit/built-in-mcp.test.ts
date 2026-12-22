@@ -237,6 +237,27 @@ describe("passwords and secrets", () => {
     expect(everywhere).not.toContain(key);
     expect(everywhere).not.toContain(ada.password);
   });
+  it("shows how many requests at once a connection gets, and changes nothing else about it", async () => {
+    const { ada, play } = await start();
+    const [before] = await ada.call("models.connections", {});
+    const { id: connection, name, kind, address, scope } = before as NonNullable<typeof before>;
+    const custom = { apiPath: "", modelNames: ["by-hand"], contextSize: 20_000, extraBody: { seed: 7 } };
+    await ada.confirmed("models.saveConnection", { id: connection, name, kind, address, scope, enabled: true, custom });
+    play({ tool: "save_model_connection", args: { connection: name, requests_at_once: 3 } }, { tool: "list_models" });
+    const id = await chat(ada);
+    await ada.call("conversations.send", { id, text: "go" });
+    const request = await card(ada, id);
+    expect(request.lines).toEqual([{ label: "Requests at once", from: "1", to: "3" }]);
+    await ada.confirmed("conversations.answer", { id, requestId: request.id, answer: { kind: "change", allow: true } });
+    const view = await ada.settled(id);
+    expect(results(view)[1]?.text).toContain("3 at once");
+    expect((await ada.call("models.connections", {}))[0]?.custom).toEqual({ ...custom, requestsAtOnce: 3 });
+    // A number that is not possible never reaches the person.
+    play({ tool: "save_model_connection", args: { connection: name, requests_at_once: 40 } });
+    const refused = results(await ada.say(await chat(ada), "go"));
+    expect(refused).toMatchObject([{ ok: false }]);
+    expect(refused[0]?.text).toContain("16");
+  });
   it("an empty needed key changes nothing", async () => {
     const { ada, server, play } = await start();
     play({ tool: "save_model_connection", args: { address: `http://127.0.0.1:${server.modelPort}`, needs_key: "yes" } });

@@ -26,10 +26,10 @@ export async function writeTitle(engine: Engine, connections: Connections, space
   let title = fallbackTitle(first.body.text);
   const model = await utilityModel(connections, space.id, main);
   if (model) {
-    const lease = await engine.queue(model.queueKey).acquire(space.id, priority.utility, AbortSignal.timeout(120_000)).catch(() => undefined);
+    const lease = await engine.acquire(model, space.id, priority.utility, AbortSignal.timeout(120_000)).catch(() => undefined);
     if (lease) {
       try {
-        await engine.takeSlot(model, lease.changedUser);
+        await engine.takeSlot(model, lease);
         const reply = await completeChat(model.endpoint, {
           messages: [
             { role: "system", content: "[utility] You name conversations. Reply with a title of two to six words in the language of the conversation. No quotes, no full stop, nothing else." },

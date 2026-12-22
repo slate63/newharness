@@ -1,4 +1,4 @@
-import type { ToolCall } from "@newharness/protocol";
+import { HelperTrace, type ToolCall } from "@newharness/protocol";
 
 const telling = ["command", "path", "query", "handle", "question", "pattern", "title", "name", "task", "text"];
 
@@ -41,11 +41,29 @@ export function handedOn(call: ToolCall): HandedOn[] {
   return list.map((task) => ({ id: text(task["id"]), helper: text(task["helper"]), task: text(task["task"]), needs: texts(task["needs"]), files: texts(task["files"]), check: text(task["check"]) }));
 }
 
+/** The same, with the short form as a list of one. It has no name of its own, so its id is what the core calls it. */
+export function tasksOf(call: ToolCall): HandedOn[] {
+  const list = handedOn(call);
+  const task = argument(call, "task");
+  return list.length > 0 || !task.trim() ? list : [{ id: loneTask, helper: "builder", task, needs: [], files: [], check: "" }];
+}
+export const loneTask = "task";
+
 /** How each helper ended and what it reported. */
 export type HelperReport = { id: string; state: string; text: string; turns: number; cut: boolean };
 export function helperReports(detail: unknown): HelperReport[] {
   const list = isRecord(detail) && Array.isArray(detail["reports"]) ? detail["reports"].filter(isRecord) : [];
   return list.flatMap(({ id, state, text, turns, cut }) => (typeof id === "string" && typeof state === "string" && typeof text === "string" ? [{ id, state, text, turns: typeof turns === "number" ? turns : 0, cut: cut === true }] : []));
+}
+
+/** What else is kept of each helper: when it ran, one line of its report and its steps. Results from before this was kept have none of it. */
+export function helperTraces(detail: unknown): HelperTrace[] {
+  const list = isRecord(detail) && Array.isArray(detail["reports"]) ? detail["reports"] : [];
+  return list.flatMap((entry) => { const read = HelperTrace.safeParse(entry); return read.success ? [read.data] : []; });
+}
+/** The detail of the short form, turned into that of a list. */
+export function withLone(detail: unknown, text: string): unknown {
+  return isRecord(detail) && typeof detail["task"] === "string" && typeof detail["state"] === "string" ? { reports: [{ ...detail, id: loneTask, text }] } : detail;
 }
 
 /** Which connector and tool a `call_tool` went to. The core says so in the detail; the call itself names them together. */

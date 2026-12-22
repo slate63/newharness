@@ -6,7 +6,7 @@ import { runSandboxed, type SandboxPolicy, type SandboxStatus, spawnSandboxed } 
 import { UserError } from "../../errors.ts";
 import { limitOf, mayWrite, mayWriteAll, mayWriteBelow } from "../../helpers/scope.ts";
 import { now } from "../../storage/ids.ts";
-import { isProtected, namesInside, protectedNames } from "../files.ts";
+import { isProtected, namesInside, protectedNames, quiet } from "../files.ts";
 import type { CommandResult } from "../workspace.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type CommandsOf, type EnginePlace } from "./engine.ts";
 
@@ -75,16 +75,23 @@ class SandboxEngine implements CommandEngine {
 
   #refuseWithoutSandbox(): void { const status = this.status(); if (status.engine === "none") throw cannotRun(status); }
   /**
-   * Until what it gives is called, the workspace counts as one in which a command runs, and the files the command has mounted by name are
-   * written in place: a new file in their place would not be the one it sees.
+   * Until `release` is called, the workspace counts as one in which a command runs, and the files the command has mounted by name are written
+   * in place: a new file in their place would not be the one it sees. `before` are the protected files that were there already.
    */
-  #hold(policy: SandboxPolicy): () => void {
+  async #prepare(environment?: Record<string, string>): Promise<{ policy: SandboxPolicy; before: Set<string>; release: () => void }> {
     const root = workspaceRoot(this.#place);
-    const held = root ? (policy.writablePaths ?? []).map((path) => join(root.host, posix.relative(this.#place.folder, path))) : [];
-    const workspaces = this.#place.workspaceId === null ? [] : [this.#place.workspaceId];
-    for (const path of held) mounted.add(path);
-    for (const id of workspaces) busy.add(id);
-    return () => { for (const path of held.splice(0)) mounted.drop(path); for (const id of workspaces.splice(0)) busy.drop(id); };
+    const held: (() => void)[] = [];
+    const hold = (what: Held, name: string) => { what.add(name); held.push(() => what.drop(name)); };
+    const release = () => { for (const drop of held.splice(0)) drop(); };
+    try {
+      if (this.#place.workspaceId !== null) hold(busy, this.#place.workspaceId);
+      // What a person was still allowed to save is on the disk first. Otherwise it could take the place of a mounted file, or count as made by the command.
+      if (root) await quiet(root.host);
+      const before = this.#protectedNow();
+      const policy = await policyFor(this.#place, environment);
+      if (root) for (const path of policy.writablePaths ?? []) hold(mounted, join(root.host, posix.relative(this.#place.folder, path)));
+      return { policy, before, release };
+    } catch (error) { release(); throw error; }
   }
   /** Protected files that do not exist cannot be mounted over, so any a command makes are removed. */
   #protectedNow(): Set<string> {
@@ -103,9 +110,7 @@ class SandboxEngine implements CommandEngine {
   async run(command: string, options: CommandOptions): Promise<CommandResult> {
     this.#refuseWithoutSandbox();
     const { files } = this.#place;
-    const before = this.#protectedNow();
-    const policy = await policyFor(this.#place, options.environment);
-    const release = this.#hold(policy);
+    const { policy, before, release } = await this.#prepare(options.environment);
     try {
       const result = await runSandboxed(policy, ["/bin/bash", "-c", command], { timeoutMs: options.timeoutMs ?? this.longestMs, signal: options.signal, ...(options.onOutput ? { onOutput: options.onOutput } : {}) });
       // A limited helper cannot have made any, and must not remove what someone else just did.
@@ -123,8 +128,7 @@ class SandboxEngine implements CommandEngine {
     mkdirSync(this.#place.spillFolder, { recursive: true });
     const outputPath = `/spill/${handle}.txt`;
     const file = createWriteStream(join(this.#place.spillFolder, `${handle}.txt`));
-    const policy = await policyFor(this.#place);
-    const release = this.#hold(policy);
+    const { policy, release } = await this.#prepare();
     let child: ChildProcess;
     try { child = spawnSandboxed(policy, ["/bin/bash", "-c", command]); } catch (error) { release(); throw error; }
     const entry: Background = { command, child, outputPath, exitCode: null, running: true, startedAt: now(), endedAt: null };

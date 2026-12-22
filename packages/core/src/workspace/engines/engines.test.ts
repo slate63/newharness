@@ -107,6 +107,16 @@ describe("the commands of one conversation", () => {
     await expect(commands.runInBackground("b")).rejects.toThrow("Commands cannot run on this server: it was switched off");
     expect(did).toEqual(["place1 opened for c", "place1 ran a", "place1 closed"]);
   });
+  it("wait for the old place to end, also when there was none in between", async () => {
+    const { now, did, workspace: commands } = workspace();
+    await commands.run("a", { signal });
+    now.status = status("none");
+    const refused = expect(commands.run("b", { signal })).rejects.toThrow("Commands cannot run on this server");
+    now.status = status("sandbox");
+    await commands.run("c", { signal });
+    await refused;
+    expect(did.slice(-2)).toEqual(["place1 closed", "place2 ran c"]);
+  });
   it("say so where nothing runs in the background", async () => {
     const { workspace: commands } = workspace();
     await expect(commands.runInBackground("a")).rejects.toThrow("Background commands do not run here.");

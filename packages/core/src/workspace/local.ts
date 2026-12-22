@@ -22,8 +22,10 @@ export class LocalWorkspace implements Workspace {
   readonly folder = "/workspace";
   readonly #commands: Commands;
   readonly #place: EnginePlace;
-  /** The place its last command went to. `ready` once the one before has ended. */
-  #open: { key: string; engine: CommandEngine; ready: Promise<void> } | undefined;
+  /** The place its last command went to. */
+  #open: { key: string; engine: CommandEngine } | undefined;
+  /** Resolves once the places before that one have ended. */
+  #ended: Promise<void> = Promise.resolve();
 
   /** `roots` is a function because an activated skill adds one. */
   constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts">> & { commands: Commands; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
@@ -146,15 +148,15 @@ export class LocalWorkspace implements Workspace {
   async #engine(): Promise<CommandEngine> {
     const status = this.commands;
     const key = `${status.engine}:${status.device?.id ?? ""}`;
-    let open = this.#open;
-    if (open?.key !== key) {
+    if (this.#open?.key !== key) {
+      const old = this.#open?.engine;
       // One that is out of reach cannot be told, and the new one is used all the same.
-      const ready = open?.engine.close().catch(() => undefined) ?? Promise.resolve();
-      this.#open = undefined;
-      if (status.engine === "none") { await ready; throw cannotRun(status); }
-      this.#open = open = { key, engine: this.#commands.open(this.#place), ready };
+      if (old) this.#ended = Promise.all([this.#ended, old.close().catch(() => undefined)]).then(() => undefined);
+      this.#open = status.engine === "none" ? undefined : { key, engine: this.#commands.open(this.#place) };
     }
-    await open.ready;
+    const open = this.#open;
+    await this.#ended;
+    if (!open) throw cannotRun(status);
     return open.engine;
   }
   async run(command: string, options: CommandOptions): Promise<CommandResult> { return (await this.#engine()).run(command, options); }
@@ -172,7 +174,7 @@ export class LocalWorkspace implements Workspace {
     writeFileSync(join(this.#place.spillFolder, file), text);
     return `/spill/${file}`;
   }
-  async close(): Promise<void> { await this.#open?.engine.close(); }
+  async close(): Promise<void> { await Promise.all([this.#ended, this.#open?.engine.close()]); }
 }
 
 export function readIfPresent(path: string): string | undefined { return existsSync(path) ? readFileSync(path, "utf8") : undefined; }

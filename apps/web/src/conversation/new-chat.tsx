@@ -4,12 +4,14 @@ import { SetupOffer } from "../setup/setup-offer.tsx";
 import { newChat, startChat } from "../state/drafts.ts";
 import { models } from "../state/models.ts";
 import { useProject } from "../state/projects.ts";
+import { go } from "../state/route.ts";
 import { serverInfo } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { TextArea, Switch } from "../ui/field.tsx";
 import { Loading } from "../ui/parts.tsx";
 import { AddModel, NoModelForMember } from "./add-model.tsx";
+import { LocationPicker, ProjectPicker } from "../workspaces/place.tsx";
 import { Composer } from "./composer.tsx";
 import { EffortPicker, ModelPicker } from "./controls.tsx";
 import { DropArea, ModelTrouble, ScreenHead } from "./conversation-screen.tsx";
@@ -54,6 +56,10 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
             draftId={newChat} projectId={projectId} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
             controls={<><ModelPicker selected={model} onSelect={setChosen} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}
           />
+          <div className="place" role="group" aria-label={strings.place.label}>
+            <ProjectPicker value={project?.id ?? null} onChange={(id) => go({ screen: "new", ...(id && { projectId: id }) })} />
+            <LocationPicker />
+          </div>
           {projectId === null && <SetupOffer place="start" options={options} />}
           <div className="new-chat-options" role="group" aria-label={words.options}>
             <Switch label={words.incognito} help={words.incognitoHelp} checked={incognito} onChange={setIncognito} />

@@ -13,10 +13,26 @@ export function checkpointsOf(s: Services, space: UserSpace, conversationId: str
   if (conversation.kind !== "agent" || !conversation.workspaceId || !s.sandbox().available) return undefined;
   return new Checkpoints(s.workspaceManager.folder(space, conversation.workspaceId), join(space.conversationFolder(conversationId), "checkpoints"));
 }
-/** The first snapshot on the current branch: what "changed in this session" is measured from. */
+/** The git branch a conversation's workspace was moved to by someone else since it last worked there, or undefined. */
+export function movedTo(s: Services, space: UserSpace, conversationId: string): string | undefined {
+  const { kind, workspaceId, branch } = space.conversation(conversationId);
+  // While it works, it may change the branch itself.
+  if (kind !== "agent" || !workspaceId || branch === null || s.engine.isRunning(conversationId) || !s.workspaceExists(space, workspaceId)) return undefined;
+  const now = s.workspaceManager.branch(space, workspaceId);
+  return now === null || now === branch ? undefined : now;
+}
+/** Files of one branch must not be put back over those of another. */
+function mustNotHaveMoved(s: Services, space: UserSpace, conversationId: string): void {
+  const now = movedTo(s, space, conversationId);
+  if (now) throw new UserError("conflict", `This conversation worked on the branch ${space.conversation(conversationId).branch}, and the workspace is on ${now} now. Switch back first.`);
+}
+export const branchNotice = "branch";
+const isMove = (event: { kind: string; body: unknown }) => event.kind === "notice" && (event.body as { label?: string }).label === branchNotice;
+/** The first snapshot on the current path, since the workspace last changed branch between two messages: what "changed in this session" is measured from. */
 function baseline(space: UserSpace, conversationId: string): string | undefined {
   const store = space.storeFor(conversationId);
-  for (const event of store.path(conversationId)) {
+  const path = store.path(conversationId);
+  for (const event of path.slice(path.findLastIndex(isMove) + 1)) {
     const row = event.kind === "user" ? store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", event.id) : undefined;
     if (row) return String(row.snapshot);
   }
@@ -37,6 +53,15 @@ export const workspaceHandlers: Handlers = {
   "workspaces.update": { sensitive: ({ hosts }, _c) => hosts !== undefined && hosts.length > 0, run: ({ id, ...change }, { space }, s) => s.workspaceManager.update(space, id, change) },
   "workspaces.hostChoices": { run: (_p, _c, s) => s.workspaceManager.hostChoices() },
   "workspaces.git": { run: ({ id, action, credential }, { space }, s) => s.workspaceManager.gitAction(space, id, action, credential) },
+  "workspaces.branches": { run: ({ id }, { space }, s) => s.workspaceManager.branches(space, id) },
+  "workspaces.switchBranch": {
+    run: ({ id, branch, create }, { space }, s) => {
+      s.workspaceManager.folder(space, id);
+      const using = [...space.conversations.all(), ...space.incognitoConversations()].filter((conversation) => conversation.workspaceId === id);
+      if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Wait until it is done, or stop it first.");
+      return s.workspaceManager.switchBranch(space, id, branch, create ?? false);
+    },
+  },
   "workspaces.files": { run: ({ id, path }, { space }, s) => s.workspaceManager.browse(space, id, path) },
   "workspaces.file": { run: ({ id, path }, { space }, s) => s.workspaceManager.file(space, id, path) },
   "workspaces.findFiles": { run: async ({ id, query }, { space }, s) => (await s.workspaceManager.files(space, id).search("names", query || "*", undefined, 50, AbortSignal.timeout(15_000))).hits },
@@ -54,19 +79,21 @@ export const workspaceHandlers: Handlers = {
       if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Stop it first.");
       for (const conversation of using) await s.workspaces.close(conversation.id);
       await s.workspaceManager.delete(space, id);
+      if (s.projects.leaveWorkspace(space, id)) s.bus.toUser(space.id, { type: "projects.changed" });
       return {};
     },
   },
 
   "changes.list": {
     run: async ({ conversationId }, { space }, s) => {
-      const from = baseline(space, conversationId);
+      const from = movedTo(s, space, conversationId) ? undefined : baseline(space, conversationId);
       return from ? ((await checkpointsOf(s, space, conversationId)?.changes(from)) ?? []) : [];
     },
   },
   "changes.revert": {
     run: async ({ conversationId, path }, { space }, s) => {
       if (s.engine.isRunning(conversationId)) throw new UserError("conflict", "Stop the agent before reverting its changes.");
+      mustNotHaveMoved(s, space, conversationId);
       const from = baseline(space, conversationId);
       const checkpoints = checkpointsOf(s, space, conversationId);
       if (!from || !checkpoints) throw new UserError("not-found", "There is no snapshot to go back to.");
@@ -86,6 +113,9 @@ export const workspaceHandlers: Handlers = {
       if (event.kind !== "user") throw new UserError("invalid", "Rewind to one of your own messages.");
       const notes: string[] = [];
       if (what !== "conversation") {
+        mustNotHaveMoved(s, space, conversationId);
+        const path = store.path(conversationId);
+        if (path.slice(path.findIndex((each) => each.id === eventId) + 1).some(isMove)) throw new UserError("conflict", "The workspace changed to another branch after that message, so its files cannot be put back as they were then.");
         const row = store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", eventId);
         const checkpoints = checkpointsOf(s, space, conversationId);
         if (!row || !checkpoints) throw new UserError("not-found", "There is no snapshot from then: the workspace was over the 2 GB cap, or the snapshot was older than 30 days.");

@@ -54,7 +54,7 @@ export class Projects {
   }
   #project(space: UserSpace, row: Row): Project {
     return {
-      id: String(row.id), version: Number(row.version), name: String(row.name), instructions: String(row.instructions), notes: String(row.notes), memory: row.memory === 1, createdAt: String(row.created_at), updatedAt: String(row.updated_at),
+      id: String(row.id), version: Number(row.version), name: String(row.name), instructions: String(row.instructions), notes: String(row.notes), memory: row.memory === 1, workspaceId: row.workspace_id === null ? null : String(row.workspace_id), createdAt: String(row.created_at), updatedAt: String(row.updated_at),
       files: space.db.all("SELECT * FROM project_files WHERE project_id = ? ORDER BY name", String(row.id)).map((file) => this.#file(file)),
     };
   }
@@ -69,11 +69,17 @@ export class Projects {
     space.db.run("INSERT INTO projects VALUES (?, 1, ?, ?, ?, ?, ?, '', 1)", id, sha256(name + instructions), now(), now(), name, instructions);
     return this.get(space, id);
   }
-  update(space: UserSpace, id: string, change: { name?: string | undefined; instructions?: string | undefined; notes?: string | undefined; memory?: boolean | undefined }): Project {
+  update(space: UserSpace, id: string, change: { name?: string | undefined; instructions?: string | undefined; notes?: string | undefined; memory?: boolean | undefined; workspaceId?: string | null | undefined }): Project {
     const project = this.get(space, id);
-    const next = { name: change.name ?? project.name, instructions: change.instructions ?? project.instructions, notes: change.notes ?? project.notes, memory: change.memory ?? project.memory };
-    space.db.run("UPDATE projects SET version = version + 1, hash = ?, updated_at = ?, name = ?, instructions = ?, notes = ?, memory = ? WHERE id = ?", sha256(JSON.stringify(next)), now(), next.name, next.instructions, next.notes, next.memory ? 1 : 0, id);
+    const next = { name: change.name ?? project.name, instructions: change.instructions ?? project.instructions, notes: change.notes ?? project.notes, memory: change.memory ?? project.memory, workspaceId: change.workspaceId === undefined ? project.workspaceId : change.workspaceId };
+    space.db.run("UPDATE projects SET version = version + 1, hash = ?, updated_at = ?, name = ?, instructions = ?, notes = ?, memory = ?, workspace_id = ? WHERE id = ?", sha256(JSON.stringify(next)), now(), next.name, next.instructions, next.notes, next.memory ? 1 : 0, next.workspaceId, id);
     return this.get(space, id);
+  }
+  /** For a workspace that is being deleted. Says whether a project worked in it. */
+  leaveWorkspace(space: UserSpace, workspaceId: string): boolean {
+    const using = this.list(space).filter((project) => project.workspaceId === workspaceId);
+    for (const { id } of using) this.update(space, id, { workspaceId: null });
+    return using.length > 0;
   }
   delete(space: UserSpace, id: string): void {
     this.get(space, id);

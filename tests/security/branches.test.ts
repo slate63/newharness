@@ -1,0 +1,68 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import type { TestClient } from "../fixtures/client.ts";
+import { startTestServer, type TestServer } from "../fixtures/server.ts";
+
+let server: TestServer;
+let ada: TestClient;
+let id: string;
+let folder: string;
+const git = (command: string) => execFileSync("bash", ["-c", `git -c user.name=a -c user.email=a@b ${command}`], { cwd: folder, encoding: "utf8" });
+const text = (name: string) => readFileSync(join(folder, name), "utf8");
+const switchTo = (branch: string, create = false) => ada.call("workspaces.switchBranch", { id, branch, create });
+
+beforeAll(async () => { server = await startTestServer(); ada = await server.administrator(); }, 60_000);
+afterAll(() => server.stop());
+beforeEach(async () => {
+  ({ id } = await ada.call("workspaces.create", { name: "w", kind: "scratch" }));
+  const { spaces, accounts, workspaceManager } = server.core.services;
+  folder = workspaceManager.folder(spaces.get(accounts.users()[0]?.id as string), id);
+  git("init -q -b main");
+  writeFileSync(join(folder, "a.txt"), "main\n");
+  git("add -A"); git("commit -qm one");
+  git("switch -qc fix"); writeFileSync(join(folder, "a.txt"), "fix\n"); git("commit -qam two"); git("switch -q main");
+  // As a fetch leaves a branch nobody has here yet.
+  git("remote add origin https://example.com/x.git"); git("update-ref refs/remotes/origin/far fix"); git("update-ref refs/remotes/origin/main main");
+  git("symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main");
+});
+
+it("lists branches here and on the host, each once", async () => {
+  const { current, branches } = await ada.call("workspaces.branches", { id });
+  expect(current).toBe("main");
+  expect(branches.toSorted((a, b) => a.name.localeCompare(b.name))).toEqual([{ name: "far", local: false }, { name: "fix", local: true }, { name: "main", local: true }]);
+});
+
+it("switches to one here, one on the host, and a new one", async () => {
+  expect((await switchTo("fix")).git?.branch).toBe("fix");
+  expect(text("a.txt")).toBe("fix\n");
+  await switchTo("main");
+  expect(text("a.txt")).toBe("main\n");
+  expect((await switchTo("far")).git).toMatchObject({ branch: "far", ahead: 0, behind: 0 });
+  expect((await switchTo("feature/new#1", true)).git?.branch).toBe("feature/new#1");
+  await expect(switchTo("fix", true)).rejects.toMatchObject({ code: "conflict" });
+  await expect(switchTo("nowhere")).rejects.toMatchObject({ code: "not-found" });
+  expect((await ada.call("workspaces.list", {})).find((each) => each.id === id)?.busy).toBe("");
+});
+
+it("never loses work that is not committed", async () => {
+  writeFileSync(join(folder, "a.txt"), "mine\n");
+  await expect(switchTo("fix")).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("1 file has changes") });
+  expect([text("a.txt"), git("branch --show-current")]).toEqual(["mine\n", "main\n"]);
+  expect((await switchTo("kept", true)).git).toMatchObject({ branch: "kept", changed: 1 });
+  expect(text("a.txt")).toBe("mine\n");
+  // A file git does not know yet, in the way of one it would write.
+  git("commit -qam three"); git("switch -qc empty"); git("rm -q a.txt"); git("commit -qm four");
+  writeFileSync(join(folder, "a.txt"), "untracked\n");
+  await expect(switchTo("fix")).rejects.toMatchObject({ code: "unavailable" });
+  expect(text("a.txt")).toBe("untracked\n");
+});
+
+it("runs no hook, and takes no name for an option or a command", async () => {
+  writeFileSync(join(folder, ".git/hooks/post-checkout"), "#!/bin/sh\ntouch /workspace/hooked\n", { mode: 0o755 });
+  await switchTo("fix");
+  expect(existsSync(join(folder, "hooked"))).toBe(false);
+  for (const name of ["-f", "--orphan", "a b", "$(touch x)", "'; touch x; '", "a..b", "HEAD", "@{-1}", "x.lock", "a\nb"]) await expect(switchTo(name, true), name).rejects.toMatchObject({ code: "invalid" });
+  expect(existsSync(join(folder, "x"))).toBe(false);
+});

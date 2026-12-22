@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { basename, join } from "node:path";
-import type { FileEntry, Workspace as WorkspaceInfo } from "@newharness/protocol";
+import type { Branches, FileEntry, Workspace as WorkspaceInfo } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -18,6 +18,10 @@ type Credential = { username: string; password: string };
 const gitLimit = 600_000;
 /** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
 const gitOptions = "-c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c protocol.http.allow=always -c credential.helper= -c submodule.recurse=false -c core.askPass=/ask/ask.sh";
+/** Newest first; more than this nobody looks through. */
+const mostBranches = 500;
+/** What git takes as a branch name, less what could be read as an option or as anything but a name. */
+const isBranchName = (name: string) => name.length <= 200 && /^(?![-/.])[^\s\p{C}~^:?*[\\"'`$<>|;&(){}]+(?<![/.])$/u.test(name) && !/\.\.|\/\/|\/\.|@\{|\.lock(\/|$)/.test(name) && name !== "@" && name !== "HEAD";
 const quote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
 
 export type WorkspaceServices = {
@@ -147,7 +151,63 @@ export class WorkspaceManager {
     if (stored.configHash !== this.#configHash(space, id)) throw new UserError("refused", "This repository's git config has changed since it was cloned, so your credentials are not sent. Clone it again.");
     if (credential) this.#s.secrets.set(space.id, `workspace:${id}:git`, JSON.stringify(credential));
     await this.#git(space, id, `${action}ing`, this.#gitAddress(space, stored.origin), { fetch: "fetch --prune --no-recurse-submodules origin", pull: "pull --ff-only --no-recurse-submodules", push: "push --no-recurse-submodules --set-upstream origin HEAD" }[action]);
+    // Pushing a new branch notes in the config that it follows the one on the host.
+    this.#write(space, id, { configHash: this.#configHash(space, id) });
     if (action !== "push") await this.measure(space, id);
+    return this.describe(space, id);
+  }
+  /** The branch a workspace is on, read from its files, so that it costs nothing to ask. Null without git, and between branches. */
+  branch(space: UserSpace, id: string): string | null {
+    const head = join(this.folder(space, id), ".git/HEAD");
+    // What is in the folder may have been written by a model: only a plain, short file is read.
+    const found = lstatSync(join(this.folder(space, id), ".git"), { throwIfNoEntry: false })?.isDirectory() ? lstatSync(head, { throwIfNoEntry: false }) : undefined;
+    if (!found?.isFile() || found.size > 1000) return null;
+    const name = /^ref: refs\/heads\/(.+)\n?$/.exec(readFileSync(head, "utf8"))?.[1];
+    return name && isBranchName(name) ? name : null;
+  }
+  /** The server's own git on the files alone, without any network. */
+  async #gitHere(space: UserSpace, id: string, command: string, writable: boolean): Promise<string> {
+    const result = await runConfined([{ host: this.folder(space, id), inside: "/workspace", writable }], ["/bin/bash", "-c", `g() { git ${gitOptions} -c safe.directory=/workspace "$@"; }; ${command} 2>&1`], { timeoutMs: 120_000 });
+    if (result.exitCode !== 0) throw new UserError("unavailable", `Git said: ${result.output.trim().slice(-400) || "nothing"}`);
+    return result.output;
+  }
+  #needGit(space: UserSpace, id: string): void {
+    this.folder(space, id);
+    this.#needSandbox();
+    if (!existsSync(join(this.folder(space, id), ".git"))) throw new UserError("unavailable", "This workspace has no git repository, so it has no branches.");
+  }
+  async branches(space: UserSpace, id: string): Promise<Branches> {
+    this.#needGit(space, id);
+    const lines = (await this.#gitHere(space, id, "g for-each-ref --sort=-committerdate --format='%(refname)' refs/heads refs/remotes/origin", false)).split("\n");
+    const found = new Map<string, boolean>();
+    for (const line of lines) {
+      const [, where, name = ""] = /^refs\/(heads|remotes\/origin)\/(.+)$/.exec(line) ?? [];
+      if (!isBranchName(name)) continue;
+      if (where === "heads") found.set(name, true);
+      else if (!found.has(name)) found.set(name, false);
+    }
+    return { current: this.branch(space, id) ?? "", branches: [...found].slice(0, mostBranches).map(([name, local]) => ({ name, local })) };
+  }
+  /** Moves the workspace to another branch, or to a new one made where it is now. */
+  async switchBranch(space: UserSpace, id: string, branch: string, create: boolean): Promise<WorkspaceInfo> {
+    this.#needGit(space, id);
+    if (!isBranchName(branch)) throw new UserError("invalid", "That is not a name a branch can have.");
+    if (this.#busy.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id)}.`);
+    this.#busy.set(id, "switching branch");
+    try {
+      const known = (await this.branches(space, id)).branches.find((each) => each.name === branch);
+      if (create && known) throw new UserError("conflict", `There is a branch named ${branch} already.`);
+      if (!create && !known) throw new UserError("not-found", `There is no branch named ${branch} here. Fetch first if it is new on the git host.`);
+      if (!create) {
+        const changed = (await this.#gitHere(space, id, "g status --porcelain --untracked-files=no --ignore-submodules=all", false)).split("\n").filter(Boolean).length;
+        if (changed) throw new UserError("conflict", `${changed === 1 ? "1 file has changes that are" : `${changed} files have changes that are`} not committed. Commit them first, or make a new branch, which takes them along.`);
+      }
+      // Git notes in the repository's config which branch follows which. That is no reason to stop trusting a config that was the server's own until now.
+      const ours = this.#stored(space, id).configHash === this.#configHash(space, id);
+      await this.#gitHere(space, id, create ? `g switch --no-track -c ${quote(branch)}` : known?.local ? `g switch --no-guess ${quote(branch)}` : `g switch -c ${quote(branch)} --track ${quote(`refs/remotes/origin/${branch}`)}`, true);
+      if (ours) this.#write(space, id, { configHash: this.#configHash(space, id) });
+    } finally { this.#busy.delete(id); this.#s.changed(space.id); }
+    await this.measure(space, id);
     return this.describe(space, id);
   }
   async #gitState(space: UserSpace, id: string): Promise<WorkspaceInfo["git"]> {

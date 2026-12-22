@@ -13,7 +13,7 @@ const projectsChanged = (s: Services, space: UserSpace) => s.bus.toUser(space.id
 export const knowledgeHandlers: Handlers = {
   "projects.list": { run: (_p, { space }, s) => s.projects.list(space) },
   "projects.create": { run: ({ name, instructions }, { space }, s) => { const project = s.projects.create(space, name, instructions ?? ""); projectsChanged(s, space); return project; } },
-  "projects.update": { run: ({ id, ...change }, { space }, s) => { const project = s.projects.update(space, id, change); projectsChanged(s, space); return project; } },
+  "projects.update": { run: ({ id, ...change }, { space }, s) => { s.projects.get(space, id); if (change.workspaceId) s.workspaceManager.folder(space, change.workspaceId); const project = s.projects.update(space, id, change); projectsChanged(s, space); return project; } },
   "projects.delete": {
     run: async ({ id, conversations }, { user, space }, s) => {
       s.projects.get(space, id);

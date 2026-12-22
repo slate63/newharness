@@ -21,7 +21,7 @@ const declared = {
   "panel.list": "read", "panel.content": "read", "panel.frame": "read", "panel.restore": "change", "panel.download": "read",
   "connectors.list": "read", "connectors.readConfig": "read", "connectors.save": "change", "connectors.delete": "change", "connectors.setValues": "change", "connectors.enable": "change", "connectors.consent": "change", "connectors.allowHost": "change",
   "connectors.restart": "change", "connectors.setTool": "change", "connectors.setAlwaysLoad": "change", "connectors.signIn": "change", "connectors.signOut": "change", "connectors.resources": "change", "connectors.attachResource": "change",
-  "workspaces.list": "read", "workspaces.create": "change", "workspaces.update": "change", "workspaces.hostChoices": "read", "workspaces.git": "change", "workspaces.files": "read", "workspaces.file": "read", "workspaces.download": "read", "workspaces.delete": "change", "workspaces.findFiles": "read",
+  "workspaces.list": "read", "workspaces.create": "change", "workspaces.update": "change", "workspaces.hostChoices": "read", "workspaces.git": "change", "workspaces.branches": "read", "workspaces.switchBranch": "change", "workspaces.files": "read", "workspaces.file": "read", "workspaces.download": "read", "workspaces.delete": "change", "workspaces.findFiles": "read",
   "changes.list": "read", "changes.revert": "change", "changes.rewind": "change",
   "jobs.list": "read", "jobs.create": "change", "jobs.pause": "change", "jobs.resume": "change", "jobs.cancel": "change", "jobs.setMode": "change", "jobs.move": "change", "jobs.delete": "change", "jobs.follow": "read",
   "schedules.list": "read", "schedules.save": "change", "schedules.delete": "change", "schedules.runNow": "change",

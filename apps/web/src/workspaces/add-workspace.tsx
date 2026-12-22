@@ -20,12 +20,14 @@ type Way = keyof typeof words.ways;
 const ways = Object.keys(words.ways) as Way[];
 type FormProps = { onClose: () => void; onMade: (workspace: Workspace) => void };
 
-export function AddWorkspaceDialog({ onClose }: { onClose: () => void }) {
+/** The new workspace is opened, unless `onMade` takes it. */
+export function AddWorkspaceDialog({ onClose, onMade }: { onClose: () => void; onMade?: (workspace: Workspace) => void }) {
   const [way, setWay] = useState<Way>("clone");
   const made = (workspace: Workspace): void => {
     putWorkspace(workspace);
     onClose();
-    go({ screen: "workspaces", id: workspace.id });
+    if (onMade) onMade(workspace);
+    else go({ screen: "workspaces", id: workspace.id });
   };
   const Form = { clone: CloneForm, upload: UploadForm, scratch: ScratchForm }[way];
   return (

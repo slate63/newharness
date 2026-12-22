@@ -238,6 +238,8 @@ export const Project = z.object({
   /** The project's memory: Markdown the user edits freely and `note` proposes additions to. */
   notes: z.string(),
   memory: z.boolean(), createdAt: time, updatedAt: time, files: z.array(ProjectFile),
+  /** The workspace its agent work happens in, unless another is chosen. */
+  workspaceId: id.nullable(),
 });
 export type Project = z.infer<typeof Project>;
 export const Memory = z.object({ id, version: z.number(), text: z.string(), createdAt: time, conversationId: id.nullable(), conversationTitle: z.string() });
@@ -298,6 +300,9 @@ export const Workspace = z.object({
   git: z.object({ branch: z.string(), changed: z.number(), ahead: z.number(), behind: z.number() }).nullable(), instructionFiles: z.array(z.string()),
 });
 export type Workspace = z.infer<typeof Workspace>;
+/** Newest work first. `local` is false for a branch that so far is only on the git host, as of the last fetch. */
+export const Branches = z.object({ current: z.string(), branches: z.array(z.object({ name: z.string(), local: z.boolean() })) });
+export type Branches = z.infer<typeof Branches>;
 export const FileEntry = z.object({ name: z.string(), path: z.string(), kind: z.enum(["file", "folder", "link"]), bytes: z.number() });
 export type FileEntry = z.infer<typeof FileEntry>;
 /** What an agent conversation changed since it began. `diff` is a unified diff, empty for binary files. */

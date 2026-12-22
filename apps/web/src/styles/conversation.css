@@ -188,6 +188,10 @@
 .new-chat-inner { width: 100%; max-width: 42rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .new-chat-lead { font-size: 1.375rem; font-weight: 650; letter-spacing: -0.01em; }
 .new-chat .composer textarea { min-height: 5rem; }
+/* Where a session belongs and works. */
+.place { display: flex; flex-wrap: wrap; gap: 0.15rem; margin-top: -0.5rem; }
+.branches { display: grid; gap: 0.5rem; width: min(20rem, calc(100vw - 3rem)); }
+.branch-list { display: grid; max-height: min(18rem, 40dvh); margin: 0; padding: 0; list-style: none; overflow-y: auto; }
 .new-chat-options { display: grid; gap: 0.9rem; padding-inline: 0.25rem; }
 .new-chat-options summary { width: fit-content; font-weight: 550; }
 .new-chat-options details > .field { margin-top: 0.6rem; }

@@ -72,7 +72,7 @@ function ProjectLink({ id }: { id: string | null }) {
 
 function WorkspaceLink({ id }: { id: string | null }) {
   const workspace = useWorkspace(id);
-  return workspace && <a className="project-link" href={routeAddress({ screen: "workspaces", id: workspace.id })} title={strings.workspaces.in(workspace.name)}><Icon name="box" size={16} /><span>{workspace.name}</span></a>;
+  return workspace && <a className="project-link" href={routeAddress({ screen: "workspaces", id: workspace.id })} title={strings.workspaces.in(workspace.name)}><Icon name="box" size={16} /><span>{workspace.name}{workspace.git && ` (${workspace.git.branch})`}</span></a>;
 }
 
 function Problem({ text, retry }: { text: string; retry?: () => void }) {

@@ -122,7 +122,7 @@ export const methods = {
   /** Files are added with `POST /api/project-file?project=<id>&name=<file name>`, which returns a `ProjectFile`. */
   "projects.list": method(none, z.array(e.Project)),
   "projects.create": method(z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional() }), e.Project),
-  "projects.update": method(z.object({ id, name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), notes: z.string().max(100_000).optional(), memory: z.boolean().optional() }), e.Project),
+  "projects.update": method(z.object({ id, name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), notes: z.string().max(100_000).optional(), memory: z.boolean().optional(), workspaceId: id.nullable().optional() }), e.Project),
   /** Its conversations stay, outside any project, unless they are to go too. */
   "projects.delete": method(z.object({ id, conversations: z.boolean() }), done),
   "projects.removeFile": method(z.object({ id, fileId: id }), done),
@@ -179,6 +179,9 @@ export const methods = {
   /** Hosts a person may choose from. */
   "workspaces.hostChoices": method(none, z.array(z.string())),
   "workspaces.git": method(z.object({ id, action: z.enum(["fetch", "pull", "push"]), credential: z.object({ username: z.string().max(200), password: z.string().max(2000) }).optional() }), e.Workspace),
+  "workspaces.branches": method(z.object({ id }), e.Branches),
+  /** With `create`, a new branch from where the workspace is now, which takes changes that are not committed along. */
+  "workspaces.switchBranch": method(z.object({ id, branch: z.string().min(1).max(200), create: z.boolean().optional() }), e.Workspace),
   "workspaces.files": method(z.object({ id, path: z.string().max(4000) }), z.array(e.FileEntry)),
   "workspaces.file": method(z.object({ id, path: z.string().max(4000) }), z.object({ text: z.string().nullable(), bytes: z.number() })),
   /** One file, or without a path the whole workspace as a zip. */

@@ -13,8 +13,8 @@ import { ActionButton } from "../ui/parts.tsx";
 
 const words = strings.projects;
 
-/** Names a new project, or renames the one given. */
-export function ProjectNameDialog({ project, onClose }: { project?: Project; onClose: () => void }) {
+/** Names a new project, or renames the one given. A new one is opened, unless `onMade` takes it. */
+export function ProjectNameDialog({ project, onClose, onMade }: { project?: Project; onClose: () => void; onMade?: (project: Project) => void }) {
   const [name, setName] = useState(project?.name ?? "");
   const [busy, setBusy] = useState(false);
   const save = async (): Promise<void> => {
@@ -24,7 +24,8 @@ export function ProjectNameDialog({ project, onClose }: { project?: Project; onC
       else {
         const made = await call("projects.create", { name: name.trim() });
         putProject(made);
-        go({ screen: "project", id: made.id });
+        if (onMade) onMade(made);
+        else go({ screen: "project", id: made.id });
       }
       return true;
     });

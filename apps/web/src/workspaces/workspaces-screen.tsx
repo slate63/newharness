@@ -15,6 +15,7 @@ import { formatBytes, formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading } from "../ui/parts.tsx";
 import { AddWorkspaceDialog, CredentialFields, type Credential } from "./add-workspace.tsx";
+import { BranchPicker } from "./place.tsx";
 import { FileBrowser } from "./file-browser.tsx";
 import { HostChoices } from "./host-choices.tsx";
 
@@ -121,6 +122,7 @@ function GitPart({ workspace }: { workspace: Workspace }) {
   return (
     <Part title={words.git}>
       <p className="facts"><span>{words.branchState(git.branch, git.changed)}</span><span>{words.aheadBehind(git.ahead, git.behind)}</span></p>
+      <div className="place"><BranchPicker workspace={workspace} /></div>
       {kind === "clone" && (
         <>
           <div className="row-actions">

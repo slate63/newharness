@@ -17,6 +17,8 @@ export type StoredConversation = Omit<Conversation, "activity"> & {
   parentId: string | null;
   /** Which kind of helper it is and what it may change. Absent on older ones. */
   helper: Helper | null;
+  /** The git branch its workspace was on when it last worked there. Null for a chat, and for a folder without git. */
+  branch: string | null;
   /** The summary of the chat this agent conversation continues. */
   seed: string;
 };
@@ -45,8 +47,8 @@ export type PrefixBody = {
   instructionsHash: string;
 };
 
-type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed">;
-type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed"> & { parentId?: string; helper?: Helper | null; seed?: string };
+type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills"> & Pick<StoredConversation, "branch" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed">;
+type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "branch"> & { branch?: string | null; parentId?: string; helper?: Helper | null; seed?: string };
 
 /** One person's conversations. Every method is scoped to the database it was given, which holds nobody else's data. */
 export class ConversationStore {
@@ -57,7 +59,7 @@ export class ConversationStore {
 
   #conversation(row: Row): StoredConversation {
     return {
-      skills: [], consents: [], retiredSkills: [], parentId: null, helper: null, seed: "", ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
+      skills: [], consents: [], retiredSkills: [], parentId: null, helper: null, seed: "", branch: null, ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
       projectId: row.project_id === null ? null : String(row.project_id), createdAt: String(row.created_at), updatedAt: String(row.updated_at),
     };
   }

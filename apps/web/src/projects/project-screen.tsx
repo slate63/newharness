@@ -12,9 +12,10 @@ import { routeAddress } from "../state/route.ts";
 import { useFeature } from "../state/server-info.ts";
 import { useSkillList } from "../state/skills.ts";
 import { useStore } from "../state/store.ts";
+import { workspaces } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
-import { Switch } from "../ui/field.tsx";
+import { SelectField, Switch } from "../ui/field.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Loading } from "../ui/parts.tsx";
 import { DeleteProjectDialog, ProjectNameDialog } from "./dialogs.tsx";
@@ -47,6 +48,7 @@ function ProjectPage({ project }: { project: Project }) {
         <ProjectConversations id={id} />
         <Part plain title={words.instructions}><EditableText label={words.instructions} help={words.instructionsHelp} saved={project.instructions} limit={20_000} rows={4} onSave={(instructions) => updateProject({ id, instructions })} /></Part>
         <Part plain title={words.notes}><EditableText preview label={words.notes} help={words.notesHelp} saved={project.notes} limit={100_000} rows={8} onSave={(notes) => updateProject({ id, notes })} /></Part>
+        {hasAgent && <ProjectWorkspace project={project} />}
         <ProjectFiles project={project} />
         {hasSkills && <ProjectSkills id={id} />}
         {hasMemory && <ProjectMemory project={project} />}
@@ -74,6 +76,19 @@ function ProjectSkills({ id }: { id: string }) {
     <Part title={words.skills} help={words.skillsHelp}>
       <div className="skill-actions"><AddSkill projectId={id} /></div>
       {!own ? <Loading /> : own.length === 0 ? <p className="empty">{words.noSkills}</p> : <ul className="rows">{own.map((skill) => <SkillRow key={skill.id} skill={skill} />)}</ul>}
+    </Part>
+  );
+}
+
+/** Chosen by itself when agent work is started in the project. */
+function ProjectWorkspace({ project }: { project: Project }) {
+  const list = useStore(workspaces, (state) => state.list) ?? [];
+  return (
+    <Part plain title={strings.place.projectWorkspace}>
+      <SelectField label={strings.place.projectWorkspace} help={strings.place.projectWorkspaceHelp} value={project.workspaceId ?? ""} onChange={(id) => void attempt(() => updateProject({ id: project.id, workspaceId: id || null }))}>
+        <option value="">{strings.place.none}</option>
+        {list.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
+      </SelectField>
     </Part>
   );
 }

@@ -141,7 +141,7 @@ export const strings = {
     keep: "Keep", editFirst: "Edit", keepEdited: "Keep this", discard: "Discard", announce: (text: string) => `The assistant proposes to remember: ${text}`, used: "Used your memory", usedHint: "Open what is remembered about you",
   },
   agent: {
-    kind: "Agent work", newTitle: "New agent work", newShort: "Agent", newLead: "What should be done?", options: "Options for this work", cloneHint: "To work on a repository or files of yours, add them first in", mode: "Permissions",
+    kind: "Agent work", newTitle: "New agent work", newShort: "Agent", newLead: "What should be done?", options: "Options for this work", mode: "Permissions",
     modes: { ask: "Ask", "accept-edits": "Accept edits", "auto-run": "Auto-run", plan: "Plan" },
     modeHelp: { ask: "You approve every change and command.", "accept-edits": "Files change freely; you approve commands.", "auto-run": "Runs without asking, except for commands that can destroy data. Needs your password.", plan: "Only reads and writes a plan. You approve it before anything changes." },
     incognitoHelp: "The conversation is wiped when you close it. Files it changed in the workspace stay.",
@@ -155,6 +155,12 @@ export const strings = {
     rewindLimits: "Not covered: files your ignore rules leave out, anything over the 2 GB limit, and effects outside the workspace, such as something that was pushed or sent.",
     notices: { mode: "The permissions changed", reverted: "You undid the changes to a file", rewound: "You put the files back as they were earlier" } as Record<string, string>,
     planTitle: "Carry out this plan?", planHelp: "Choose how much to approve along the way. To change the plan, write a message instead.", approvePlan: "Approve plan",
+  },
+  place: {
+    label: "Where this session belongs and works", project: "Project", location: "Location", server: "Server", serverHelp: "Runs on your server, and goes on when you close this page.", computer: "This computer",
+    addWorkspace: "Add a repository or files", branch: "Branch", noBranch: "No branches", noGit: "This workspace has no git repository.", findBranch: "Find or name a branch", onHost: "On the git host",
+    newBranch: (name: string) => `Make the branch ${name}`, newBranchHelp: (from: string) => (from ? `From ${from}. Changes that are not committed come along.` : "Changes that are not committed come along."), switching: "Switching",
+    branchHelp: "Everything that works in this workspace is on the same branch.", projectWorkspace: "Workspace for agent work", projectWorkspaceHelp: "Chosen for you when you start agent work in this project.", none: "None",
   },
   workspaces: {
     title: "Workspaces", lead: "A workspace is a folder on the server where agent work happens. Only you can see it.", one: "Workspace", in: (name: string) => `In the workspace ${name}`, newOne: "A new empty workspace", newHelp: "It is made when the work starts.", newName: (day: string) => `Work, ${day}`, none: "You have no workspaces yet.", gone: "This workspace no longer exists.", back: "All workspaces", startHere: "New agent work here",

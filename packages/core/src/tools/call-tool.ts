@@ -4,6 +4,7 @@ import { z } from "zod";
 import { outcomeOf } from "../built-in/server.ts";
 import type { Connectors, FoundTool } from "../connectors/manager.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
+import { asSource, quoteOutside } from "../conversation/source.ts";
 import type { EventOf } from "../conversation/store.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { lexicalScores, lowestScore } from "../search/rank.ts";
@@ -69,6 +70,9 @@ export function toolHint(connectors: Connectors, userId: string, text: string): 
   return near.length ? [{ label: "hint", text: `Connected tools that may fit this message: ${near.map((entry) => entry.name).join(", ")}. Get their arguments with find, kind tools. If none fits, ignore this.` }] : [];
 }
 
+/** The line that stays in the conversation once the result itself is collapsed. */
+const summaryOf = (found: FoundTool, text: string) => `${found.full}: ${quoteOutside(text.replace(/\s+/g, " ").slice(0, 100))}`;
+
 function resultText(result: CallToolResult): string {
   const parts = (result.content ?? []).map((part) => {
     if (part.type === "text") return part.text;
@@ -94,7 +98,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors) => defineTo
       // Looking is free, and each change puts its own card to the user, so there is nothing to allow here.
       const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
       const text = resultText(result);
-      return { ok: result.isError !== true, text: `<source name="${found.full}">\n${text}\n</source>`, summary: `${found.full}: ${text.replace(/\s+/g, " ").slice(0, 100)}`, detail: { connector: found.connector, tool: found.tool.name, builtIn: true, ...outcomeOf(result) } };
+      return { ok: result.isError !== true, text: asSource(found.full, text), summary: summaryOf(found, text), detail: { connector: found.connector, tool: found.tool.name, builtIn: true, ...outcomeOf(result) } };
     }
     const problem = validate(found.tool.inputSchema, args);
     if (problem) return { ok: false, text: `Invalid arguments for ${found.full}. ${problem}\nIts schema: ${JSON.stringify(compact(found.tool.inputSchema))}`, summary: "invalid arguments", detail: { invalid: true, connector: found.connector, tool: found.tool.name } };
@@ -109,6 +113,6 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors) => defineTo
     }
     const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
     const text = resultText(result);
-    return { ok: result.isError !== true, text: `<source name="${found.full}">\n${text || "(No content.)"}\n</source>`, summary: `${found.full}: ${text.replace(/\s+/g, " ").slice(0, 100)}`, detail };
+    return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail };
   },
 });

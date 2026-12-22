@@ -2,6 +2,7 @@ import { Attachment, type PermissionMode } from "@newharness/protocol";
 import { contextLists } from "../conversation/context-lists.ts";
 import type { SkillBefore } from "../conversation/engine.ts";
 import { forkConversation } from "../conversation/fork.ts";
+import { asSource } from "../conversation/source.ts";
 import { UserError } from "../errors.ts";
 import { todoOn } from "../tools/todo.ts";
 import { toolHint } from "../tools/call-tool.ts";
@@ -94,7 +95,7 @@ export const conversationHandlers: Handlers = {
       const planning = conversation.mode === "plan" && !store.path(id).some((event) => event.kind === "user") ? [modeNotice("plan")] : [];
       const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? ""));
-      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n<source name="${prompt[1]}">\n${prompted}\n</source>` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
+      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
       const body = { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}) };
       const all = [...planning, ...notices];
       const skill = started && {

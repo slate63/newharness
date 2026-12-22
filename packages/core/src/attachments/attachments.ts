@@ -3,6 +3,7 @@ import { basename, extname, join } from "node:path";
 import { Attachment, type ModelRef } from "@newharness/protocol";
 import { completeChat, type ContentPart } from "@newharness/runtime";
 import type { Engine } from "../conversation/engine.ts";
+import { asSource } from "../conversation/source.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { utilityModel } from "../conversation/titles.ts";
@@ -155,9 +156,9 @@ export class Attachments {
     const pictures: ContentPart[] = [];
     for (const { id } of attachments) {
       const stored = store.attachment(event.conversationId, id) as Stored;
-      const tag = `<source name="${stored.name}" path="/attachments/${stored.textFile ?? stored.file}">`;
-      if (stored.delivery === "text") parts.push(`${tag}\n${readFileSync(join(folder, stored.textFile ?? stored.file), "utf8")}\n</source>`);
-      else if (stored.delivery === "stored") parts.push(`${tag}\nThis file is too long to include. Read the sections you need with the read tool. Summary:\n${stored.summary}\n</source>`);
+      const source = (text: string) => asSource(stored.name, text, { path: `/attachments/${stored.textFile ?? stored.file}` });
+      if (stored.delivery === "text") parts.push(source(readFileSync(join(folder, stored.textFile ?? stored.file), "utf8")));
+      else if (stored.delivery === "stored") parts.push(source(`This file is too long to include. Read the sections you need with the read tool. Summary:\n${stored.summary}`));
       else if (stored.delivery === "image") {
         parts.push(`[Picture attached: ${stored.name}]`);
         for (const file of stored.pages ?? [stored.file]) pictures.push({ type: "image_url", image_url: { url: `data:${stored.pages ? "image/jpeg" : stored.mediaType};base64,${readFileSync(join(folder, file)).toString("base64")}` } });

@@ -1,4 +1,5 @@
 import type { ConversationEvent } from "@newharness/protocol";
+import { asSource, plainName } from "../conversation/source.ts";
 import type { Memories } from "../memory/memories.ts";
 import { reliedOnMemory } from "../memory/memories.ts";
 import type { Projects } from "../projects/projects.ts";
@@ -11,11 +12,12 @@ export const knowledgeSource = (spaces: UserSpaces, projects: Projects): FindSou
     if (!conversation.projectId) return { ok: false, text: "This conversation is not in a project, so there are no reference files.", summary: "no project" };
     const passages = await projects.search(spaces.get(userId), conversation.projectId, query);
     let room = outputCap / 0.29 - 200;
-    const shown = passages.filter((passage) => { room -= passage.text.length + passage.file.length * 2 + 60; return room > 0; });
+    const shown = passages.map(({ file, heading, text }) => ({ file, text: asSource(file, `${heading ? `${heading}\n` : ""}${text}`) }))
+      .filter((passage) => { room -= passage.text.length + passage.file.length + 2; return room > 0; });
     if (!shown.length) return { text: "Nothing in the reference files matches that. Try other words.", summary: `found nothing for "${query.slice(0, 60)}"` };
     return {
-      text: shown.map((passage) => `<source name="${passage.file}">\n${passage.heading ? `${passage.heading}\n` : ""}${passage.text}\n</source>`).join("\n\n"),
-      summary: `found ${shown.length} passages for "${query.slice(0, 60)}" in ${[...new Set(shown.map((passage) => passage.file))].join(", ")}`, detail: { sources: [...new Set(shown.map((passage) => passage.file))] },
+      text: shown.map((passage) => passage.text).join("\n\n"),
+      summary: `found ${shown.length} passages for "${query.slice(0, 60)}" in ${[...new Set(shown.map((passage) => plainName(passage.file)))].join(", ")}`, detail: { sources: [...new Set(shown.map((passage) => passage.file))] },
     };
   },
 });
@@ -36,7 +38,7 @@ export function describeReply(fileNames: readonly string[], reply: { text: strin
   const results = reply.path.slice(since).flatMap((event) => (event.kind === "tool" ? [event.body.detail as { sources?: string[]; memory?: boolean } | undefined] : []));
   const found = [...new Set(results.flatMap((detail) => detail?.sources ?? []))];
   const text = reply.text.toLowerCase();
-  const named = fileNames.filter((name) => text.includes(name.toLowerCase()));
+  const named = fileNames.filter((name) => text.includes(plainName(name).toLowerCase()));
   const sources = named.length ? named : found.slice(0, 3);
   const usedMemory = results.some((detail) => detail?.memory) || reliedOnMemory(reply.background, asked?.kind === "user" ? asked.body.text : "", reply.text);
   return { ...(sources.length ? { sources } : {}), ...(usedMemory ? { usedMemory } : {}) };

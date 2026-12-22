@@ -646,7 +646,7 @@ export class Engine {
           await this.#runTool(space, run, call);
         }
         if (signal.aborted) return;
-        own = next.calls.some((call) => ["run", "delegate"].includes(call.name));
+        own = next.calls.some((call) => ["run", "delegate", "activate_skill"].includes(call.name));
         for (const notice of await this.#hooks.afterTools(space, store.get(id), next.calls)) this.append(space, id, "notice", notice);
         if (next.calls.some((call) => call.name === "activate_skill")) this.sendContext(space, id);
         if (this.#recentFailures(space, id) >= failuresAllowed && !(await this.#fallBack(space, id))) {

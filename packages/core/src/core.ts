@@ -233,7 +233,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
         engine.announce(space, conversation.id);
         if (conversation.kind === "agent") {
           if (calls.some((call) => ["todo", "run"].includes(call.name))) sendWork(space, conversation.id);
-          if (calls.some((call) => ["edit", "write", "run", "delegate"].includes(call.name))) {
+          if (calls.some((call) => ["edit", "write", "run", "delegate", "activate_skill"].includes(call.name))) {
             // What a helper changes shows where its work was asked for.
             const conversationId = conversation.parentId ?? conversation.id;
             bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });

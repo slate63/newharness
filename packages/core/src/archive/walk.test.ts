@@ -119,6 +119,16 @@ it("opens nothing in a folder that is skipped", async () => {
   expect(asked.sort()).toEqual(["file sub/x.ts", "folder node_modules", "folder sub", "folder sub/node_modules"]);
 });
 
+it("asks again when a folder to be skipped took the place of a file", async () => {
+  put("a");
+  expect(await seen({ skip: (_, kind) => {
+    if (kind === "folder") return true;
+    unlinkSync(at("a"));
+    put("a/b");
+    return false;
+  } })).toEqual({});
+});
+
 it("does not open folders without end that a command nested in each other", async () => {
   const child = spawn("python3", ["-c", 'import os\nfor _ in range(100):\n  os.mkdir("n" * 50); os.chdir("n" * 50)'], { cwd: root, stdio: "ignore" });
   expect(await new Promise((done) => { child.on("exit", done); })).toBe(0);

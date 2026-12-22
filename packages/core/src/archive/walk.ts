@@ -5,7 +5,7 @@ export type Entry = {
   /** Below the root, in bytes as the disk has it, parts joined by "/". Names are bytes on Linux, and not always readable as text. */
   path: Buffer;
   kind: "file" | "folder" | "link" | "other";
-  /** Of a file, when it was opened. 0 for anything else. */
+  /** Of a file, when it was opened, or when it was last seen if it could not be. 0 for anything else. */
   bytes: number;
   modified: Date;
   /** Of a file: open until the next entry is asked for. */
@@ -16,7 +16,7 @@ export type Entry = {
   problem?: string;
 };
 export type WalkOptions = {
-  /** Asked before anything is opened. `skip` of a folder leaves out all of it. */
+  /** Asked before anything is opened, and again if something else was opened than was seen. `skip` of a folder leaves out all of it. */
   skip?: (path: string, kind: Entry["kind"]) => boolean;
   /** Called off, the walk fails, so that half of a folder never passes for all of it. */
   signal?: AbortSignal;

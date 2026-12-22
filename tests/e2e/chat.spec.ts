@@ -18,7 +18,8 @@ test("model output never runs, loads or posts anything", async ({ admin: page, s
 });
 
 test("edit makes a branch that can be switched", async ({ admin: page, script }) => {
-  script((request) => ({ text: `You said: ${String(request.messages.at(-1)?.content)}` }));
+  // The first message of a conversation begins with what the assistant is told beforehand, such as the date.
+  script((request) => ({ text: `You said: ${String(request.messages.at(-1)?.content).split("\n\n").at(-1)}` }));
   await send(page, "first");
   await expect(page.getByRole("article").getByText("You said: first")).toBeVisible();
   await page.getByRole("button", { name: "Edit message" }).click();

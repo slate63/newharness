@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FoundTool } from "../../packages/core/src/connectors/manager.ts";
 import { holdsWebText, markWebText } from "../../packages/core/src/conversation/web-text.ts";
 import type { OpenAnswer, OpenTarget } from "../../packages/core/src/online/guard.ts";
 import { type Web, webOf } from "../../packages/core/src/online/web.ts";
-import { askToLeave, type LeaveAnswer, type PermissionAsk } from "../../packages/core/src/permissions/leaving.ts";
+import { askToLeave, type LeaveAnswer, mayLeave, type PermissionAsk } from "../../packages/core/src/permissions/leaving.ts";
 import { isOutsideText, isWebText, rememberOutsideText, rememberWebText } from "../../packages/core/src/storage/settings.ts";
 import type { PendingRequest } from "../../packages/protocol/src/index.ts";
 import { allow, callsTool, card as changeCard, results, start } from "../fixtures/assistant.ts";
@@ -110,7 +111,7 @@ describe("an address that is opened", () => {
     expect(may(id, "https://secret.attacker.example/", "https://example.org/a")).toEqual({ ok: false, refuse: unknown });
     expect(may(id, "http://ports.example:8080/x")).toEqual({ ok: false, refuse: "Web pages are opened only on the ports 80 and 443." });
     for (const link of [1, 2, 3, 0, -1, 1.5]) expect(may(id, { page, link }), String(link)).toMatchObject({ ok: false, refuse: expect.any(String) });
-    for (const target of [{ page: 9, link: 1 }, { number: 9 }]) expect(may(id, target)).toMatchObject({ ok: false, refuse: expect.stringContaining("web page 9") });
+    for (const target of [{ page: 9, link: 1 }, { number: 9 }, { page: 9.5, link: 1 }, { page: 99_999_999_999, link: 1 }]) expect(may(id, target)).toMatchObject({ ok: false, refuse: expect.stringMatching(/web page 9/) });
     await open(id, "https://secret.attacker.example/");
 
     const file = await attach(id, "Read https://attached.example/");
@@ -258,7 +259,7 @@ describe("a link that is no address the person named", () => {
   });
 
   it("asks again to be tried again when it could not be read", async () => {
-    const { net, chat, says, reads, may, web, space } = await online();
+    const { net, chat, says, reads, may, web, space, found } = await online();
     const id = await chat();
     says(id, "http://example.org/list");
     const page = await reads(id, "http://example.org/list", "Price list", ["http://files.example/a"]);
@@ -266,6 +267,9 @@ describe("a link that is no address the person named", () => {
     const failed = await web.pages.open(space, id, { address: "http://files.example/a", from: "link" }, { ms: 10_000, signal: never, typed: true, redirects: "all" }) as { number: number; state: string };
     expect(failed.state).toBe("failed");
     expect(asks(may(id, { number: failed.number })).title).toBe(`Open a link from web page ${page}?`);
+    // Unless a search finds it as well, which keeps its number.
+    expect(found(id, "https://files.example/a")).toBe(failed.number);
+    for (const target of [{ number: failed.number }, "http://files.example/a"]) expect(may(id, target)).toMatchObject({ ok: true, redirects: "all" });
   });
 
   it("costs nothing and asks nothing while its page is saved", async () => {
@@ -467,9 +471,15 @@ describe("a tool of an MCP server", () => {
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({ rule: null, reason: `${sentence} Can look at the board.`, remember: null });
     expect([await setting("look"), space.conversation(id).consents]).toEqual(["ask", []]);
+    // A tick from while it was allowed settles nothing here.
+    set("look", "allow");
+    await go(id, "look", { allow: true, remember: true });
+    expect(space.conversation(id).consents).toEqual(["web:tool:board.look"]);
+    set("look", "ask");
+    expect(await go(id, "look")).toMatchObject([{ rule: null, reason: `${sentence} Can look at the board.`, remember: null }]);
     set("look", "block");
     expect(await go(id, "look")).toEqual([]);
-    expect(mcp.calls).toHaveLength(2);
+    expect(mcp.calls).toHaveLength(4);
   });
 
   it("asks after a helper read a page, also when that helper is gone, and in the other helpers", async () => {
@@ -483,8 +493,9 @@ describe("a tool of an MCP server", () => {
     expect([holdsWebText(space, id), holdsWebText(space, second)]).toEqual([true, true]);
     expect((await ada.call("conversations.open", { id })).conversation.webText).toBe(true);
     expect(ada.events.some((event) => event.type === "conversation.changed" && event.conversation.id === id && event.conversation.webText === true)).toBe(true);
-    const tool = (services.connectors.readyNow(space.id)).find((each) => each.full === "board.post");
-    expect(tool?.setting).toBe("allow");
+    const tool = services.connectors.readyNow(space.id).find((each) => each.full === "board.post") as FoundTool;
+    expect(tool.setting).toBe("allow");
+    expect(asks(mayLeave(services, space, second, { kind: "tool", connectorId: tool.connectorId, connector: tool.connector, tool: tool.tool.name, full: tool.full, readOnly: false, arguments: {} })).title).toBe("Let the assistant use post from Board?");
     expect(await go(id, "post")).toHaveLength(1);
   });
 

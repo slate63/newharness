@@ -110,7 +110,9 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     const detail = { connector: found.connector, tool: found.tool.name };
     if (verdict === "block") return { ok: false, text: mode === "plan" ? "Plan mode is on: MCP servers are not used." : "The user has blocked this tool.", summary: "blocked", detail: { ...detail, notAllowed: true } };
     const space = spaces.get(userId), destructive = found.tool.annotations?.destructiveHint === true;
-    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly: found.tool.annotations?.readOnlyHint === true, arguments: args });
+    // A tick is only for a tool that is allowed. One from before the tool was set to ask does not take the warning off its card.
+    const readOnly = verdict === "allow" && found.tool.annotations?.readOnlyHint === true;
+    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args });
     if (!leaving.ok) {
       // Where the tool asks anyway, this one card stands for both, and a tick would settle nothing.
       const shown = "refuse" in leaving ? leaving

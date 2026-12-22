@@ -100,11 +100,12 @@ export function createGuard(services: Services, web: Web): Guard {
         origin = linked ? web.pages.linkedFrom(space, id, address) : undefined;
       } else if ("address" in target) address = target.address;
       else {
-        const link = web.pages.link(space, id, target.page, target.link);
+        // Looked for among the pages first, because a number of the model's can be one that the database does not take.
+        origin = pages.find(({ number }) => number === target.page);
+        const link = origin && web.pages.link(space, id, origin.number, target.link);
         if (link === undefined) return { ok: false, refuse: `There is no link ${target.link} on web page ${target.page}.` };
         address = link;
         linked = true;
-        origin = pages.find(({ number }) => number === target.page);
       }
 
       const typed = addressesFromPerson(space, id);

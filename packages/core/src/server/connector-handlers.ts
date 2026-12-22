@@ -61,7 +61,7 @@ export const connectorRoutes = (s: Services): Route => async (request, response,
       const draft = readBundle(bytes, folder, id);
       // It is larger unpacked than it was on the way here.
       // The room held for the upload itself is given back first, because its files are now counted.
-      (await s.disk.ensureRoom(caller.user.id, s.promptStates.bytes(caller.user.id), -bytes.length, 0))();
+      (await s.disk.ensureRoom(caller.user.id, -bytes.length, 0))();
       return answer(200, draft);
     } catch (error) { rmSync(folder, { recursive: true, force: true }); throw error; }
   }

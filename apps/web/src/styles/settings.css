@@ -4,15 +4,13 @@
 .settings-body > * { max-width: 50rem; }
 .settings-title { font-size: 1.375rem; margin-bottom: 1.25rem; }
 .part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; justify-items: start; padding: 1.25rem 0; border-top: 1px solid var(--line); }
-.part > .field, .part > .notice, .part > .rows, .part > article, .part > .grid-two, .part > .grid-three, .part > .table-box, .part > .second-factor, .part > .downloads { width: 100%; }
+.part > .field, .part > .notice, .part > .rows, .part > article, .part > .grid-two, .part > .grid-three, .part > .table-box, .part > .second-factor { width: 100%; }
 .part > .field { max-width: 36rem; }
 .part-head { width: 100%; display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
 .part-head h2, .part-head h3 { font-size: 1rem; }
 .part-head .help { max-width: 40rem; margin-top: 0.2rem; }
 .part-head .button { flex: none; white-space: nowrap; }
 .part-plain > .field > label, .part-plain .switch-row label { font-size: 0.9375rem; font-weight: 650; }
-.downloads { margin: 0.75rem 0; padding: 0.75rem 1rem 0.25rem; border: 1px solid var(--line); border-radius: 8px; }
-.downloads h3 { font-size: 0.9375rem; }
 .part-actions, .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
 .grid-two, .grid-three { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
 .connection { padding: 0.95rem 1rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; }
@@ -26,7 +24,7 @@
 .rows { width: 100%; }
 .row-card { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
 .connection .rows { margin-top: 0.6rem; }
-.part > .rows > .row-card:first-child, .choose .row-card:first-child, .downloads .row-card:first-child { border-top: 0; }
+.part > .rows > .row-card:first-child, .choose .row-card:first-child { border-top: 0; }
 .row-main { min-width: 0; flex: 1 1 14rem; }
 .row-main h2, .row-main h3 { font-size: 0.9375rem; }
 .download-name { font-weight: 600; overflow-wrap: anywhere; }
@@ -42,11 +40,7 @@ progress { width: 100%; height: 6px; margin: 0.35rem 0; accent-color: var(--acce
 .log td { min-width: 5rem; }
 .log td:first-child { white-space: nowrap; }
 .lead { font-size: 1rem; }
-.ways { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
-.way { display: grid; gap: 0.5rem; align-content: start; justify-items: start; grid-template-rows: auto 1fr auto; padding: 1.1rem; border: 1px solid var(--line); border-radius: 8px; }
-.way-open { border-color: var(--accent); }
-.way h2, .choose h2 { font-size: 1rem; }
-.way p { color: var(--muted); font-size: var(--small); }
+.choose h2 { font-size: 1rem; }
 .choose { padding: 1rem 1.1rem 0.4rem; border: 1px solid var(--accent); border-radius: 8px; }
 .choose h2 small { display: block; color: var(--muted); font-weight: 400; }
 

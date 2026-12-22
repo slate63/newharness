@@ -163,7 +163,6 @@ describe("the network", () => {
     await client.confirmed("server.updateSettings", { offline: true });
     const { id } = await client.call("conversations.create", { kind: "chat" });
     expect((await client.say(id, "hi")).events.at(-1)).toMatchObject({ body: { text: "still here" } });
-    await expect(client.call("models.download", { catalogueId: "gemma-4-e4b" })).rejects.toThrow(/offline/);
   });
 });
 

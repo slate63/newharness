@@ -4,8 +4,8 @@ import { showToast } from "../state/toasts.ts";
 import { Button, IconButton, type ButtonProps } from "./button.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 
-export function Badge({ tone = "plain", children, hint }: { tone?: "plain" | "accent" | "ok" | "warn" | "danger"; children: ReactNode; hint?: string }) {
-  return <span className={`badge badge-${tone}`} title={hint}>{children}</span>;
+export function Badge({ tone = "plain", children }: { tone?: "plain" | "accent" | "ok" | "warn" | "danger"; children: ReactNode }) {
+  return <span className={`badge badge-${tone}`}>{children}</span>;
 }
 
 export function Notice({ tone = "info", icon, children, action }: { tone?: "info" | "warn" | "error"; icon?: IconName; children: ReactNode; action?: ReactNode }) {

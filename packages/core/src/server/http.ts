@@ -105,7 +105,7 @@ export function createCoreServer(services: Services, handlers: Handlers, routes:
       if (caller && request.method === "POST") {
         const size = Number(request.headers["content-length"] ?? Number.NaN);
         if (!Number.isSafeInteger(size)) return void json(response, 411, { problem: "The upload did not say how large it is." });
-        const release = await services.disk.ensureRoom(caller.user.id, services.promptStates.bytes(caller.user.id), size);
+        const release = await services.disk.ensureRoom(caller.user.id, size);
         response.once("close", release);
         if (response.destroyed) release();
       }

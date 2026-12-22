@@ -1,7 +1,7 @@
 import { isPrivateAddress } from "./addresses.ts";
 
 /** One value per row of the egress table in the spec. */
-export type Purpose = "model" | "download" | "package" | "connector" | "sandbox" | "git" | "update";
+export type Purpose = "model" | "package" | "connector" | "sandbox" | "git" | "update";
 
 export type EgressPolicy = {
   /** Stops every route to the internet; listed private model connections keep working. */

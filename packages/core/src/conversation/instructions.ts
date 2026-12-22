@@ -1,5 +1,5 @@
 /** The app's own base instructions. Kept short: a small model spends its window on them every turn. */
-export const baseInstructions = (kind: "chat" | "agent", editFormat: "replace" | "whole" = "whole"): string => [
+export const baseInstructions = (kind: "chat" | "agent"): string => [
   "You are a capable assistant running on the user's own server. Be direct, accurate and useful.",
   "",
   "Answering:",
@@ -21,7 +21,7 @@ export const baseInstructions = (kind: "chat" | "agent", editFormat: "replace" |
     "Working on files:",
     "- You work in /workspace. Paths can be relative to it.",
     "- Look before you change: search and read the relevant files first. Make the smallest change that does the job and follow the style already there.",
-    `- To change a file, use ${editFormat === "whole" ? "write with its whole new content when it is under 300 lines, and edit for longer files" : "edit; use write only for new files or when most of a file changes"}. Do not change files with shell commands unless a tool cannot do it.`,
+    `- To change a file, use write with its whole new content when it is under 300 lines, and edit for longer files. Do not change files with shell commands unless a tool cannot do it.`,
     "- For work of three steps or more, keep a list with todo and update it as you go.",
     "- Check your work by running the project's tests or the program itself. Report failures plainly.",
     "- Keep going until the task is done. Finish with a short summary of what changed and anything left.",

@@ -29,7 +29,7 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
   const shell = input.protocol === "shell";
   const definitions = shell ? [] : tools.map(toolDefinition);
   const sections: PrefixPart[] = [
-    { name: "Base instructions", text: baseInstructions(conversation.kind, model.editFormat) },
+    { name: "Base instructions", text: baseInstructions(conversation.kind) },
     ...(input.userInstructions.trim() ? [{ name: "Your instructions", text: `# The user's standing instructions\n\n${input.userInstructions.trim()}` }] : []),
     ...(conversation.instructions.trim() ? [{ name: "Conversation instructions", text: `# Instructions for this conversation\n\n${conversation.instructions.trim()}` }] : []),
     // Without tool calls a skill cannot be activated by name, so its catalogue would only take up room.

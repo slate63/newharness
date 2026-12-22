@@ -13,7 +13,6 @@ import { formatWindow } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
 import { ConnectionDialog } from "./connection-dialog.tsx";
-import { Catalogue, FitBadge } from "./downloads.tsx";
 import { Part } from "./part.tsx";
 
 const words = strings.models;
@@ -31,7 +30,6 @@ export function ModelSettings() {
         {connections.map((connection) => <ConnectionCard key={connection.id} connection={connection} editable={administrator || connection.scope === "personal"} />)}
       </Part>
       {administrator && <Part title={words.roles} help={words.rolesHelp}><Roles connections={connections} roles={roles} /></Part>}
-      {administrator && <Part title={words.catalogue} help={words.catalogueHelp}><Catalogue /></Part>}
       {adding && <ConnectionDialog connection={null} onClose={() => setAdding(false)} />}
     </>
   );
@@ -56,15 +54,15 @@ function ConnectionCard({ connection, editable }: { connection: Connection; edit
       <header>
         <div>
           <h4>{name} {!enabled && <Badge tone="warn">{words.disabled}</Badge>}</h4>
-          <p className="facts"><span>{words.kinds[kind]}</span>{address && <span className="mono">{address}</span>}<span>{scope === "shared" ? words.shared : words.personal}</span>{hasKey && <span>{words.hasKey}</span>}</p>
+          <p className="facts"><span>{words.kinds[kind]}</span><span className="mono">{address}</span><span>{scope === "shared" ? words.shared : words.personal}</span>{hasKey && <span>{words.hasKey}</span>}</p>
         </div>
         <div className="row-actions">
           <ActionButton small busyLabel={words.testing} action={test}>{words.test}</ActionButton>
           {editable && <Button small needsServer onClick={() => setDialog("edit")}>{strings.edit}</Button>}
-          {editable && kind !== "bundled" && <Button small needsServer onClick={() => setDialog("delete")}>{words.delete}</Button>}
+          {editable && <Button small needsServer onClick={() => setDialog("delete")}>{words.delete}</Button>}
         </div>
       </header>
-      <p className="receives"><Icon name="network" size={16} />{kind === "bundled" ? words.receivesBundled : words.receives(machine)}</p>
+      <p className="receives"><Icon name="network" size={16} />{words.receives(machine)}</p>
       {problem && <Notice tone="error">{problem}</Notice>}
       {connection.models.length === 0 ? <p className="empty">{words.noModels}</p> : (
         <ul className="rows" aria-label={words.list(name)}>{connection.models.map((model) => <ModelRow key={model.id} connectionId={id} model={model} editable={editable} />)}</ul>
@@ -85,7 +83,7 @@ function ModelRow({ connectionId, model, editable }: { connectionId: string; mod
   return (
     <li className="row-card">
       <div className="row-main">
-        <p className="download-name" title={model.id}>{name} {model.fit ? <FitBadge fit={model.fit} /> : !model.measured && <Badge>{words.fit["not measured"]}</Badge>}</p>
+        <p className="download-name" title={model.id}>{name}</p>
         <p className="facts">
           {model.purpose === "embedding" ? <span>{words.embedding}</span> : (
             <>

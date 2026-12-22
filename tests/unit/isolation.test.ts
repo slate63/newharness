@@ -61,12 +61,12 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
       "jobs.create": { prompt: "x", workspaceId: workspace.id, mode: "ask" }, "jobs.pause": { id: job.id }, "jobs.resume": { id: job.id }, "jobs.cancel": { id: job.id }, "jobs.setMode": { id: job.id, mode: "plan" }, "jobs.move": { id: job.id, position: 1 }, "jobs.delete": { id: job.id }, "jobs.follow": { id: job.id, afterSeq: -1 },
       "schedules.save": { name: "x", prompt: "x", workspaceId: workspace.id, mode: "ask", enabled: false, cron: "0 0 * * *", timeZone: "UTC" }, "schedules.delete": { id: schedule.id }, "schedules.runNow": { id: schedule.id },
       // Administration, refused to a member whatever the parameters.
-      "server.update": { checkNow: true }, "server.diagnostics": {}, "server.settings": {}, "server.updateSettings": { offline: true }, "server.audit": {}, "models.setRoles": { main: null }, "models.download": { catalogueId: "gemma-4-e4b" }, "models.downloads": {}, "models.cancelDownload": { id: "x", remove: true },
+      "server.update": { checkNow: true }, "server.diagnostics": {}, "server.settings": {}, "server.updateSettings": { offline: true }, "server.audit": {}, "models.setRoles": { main: null },
       "users.list": {}, "users.create": { username: "eve", password: "long enough password", role: "administrator" }, "users.invite": { role: "administrator" }, "users.invitations": {}, "users.withdrawInvitation": { id: "x" }, "users.update": { id: adaId, disabled: true }, "users.resetCode": { id: adaId }, "users.removeSecondFactor": { id: adaId }, "users.endSessions": { id: adaId }, "users.delete": { id: adaId, username: "ada" },
     };
-    /** Methods that name nothing of anyone's: they answer only about the caller, or about the shared catalogue. */
+    /** Methods that name nothing of anyone's: they answer only about the caller, or about what everyone shares. */
     const ownOnly: MethodName[] = [
-      "server.info", "account.sessions", "account.changePassword", "account.startSecondFactor", "account.finishSecondFactor", "account.removeSecondFactor", "account.export", "account.deleteEverything", "account.storage", "account.clearCaches", "settings.get", "settings.update", "privacy.log", "models.connections", "models.roles", "models.catalogue",
+      "server.info", "account.sessions", "account.changePassword", "account.startSecondFactor", "account.finishSecondFactor", "account.removeSecondFactor", "account.export", "account.deleteEverything", "account.storage", "settings.get", "settings.update", "privacy.log", "models.connections", "models.roles",
       "conversations.list", "conversations.close", "search", "skills.list", "skills.create", "skills.discard", "permissions.rules", "projects.list", "projects.create", "memory.list", "memory.add", "memory.forgetEverything", "memory.proposals", "connectors.list", "connectors.readConfig",
       "workspaces.list", "workspaces.create", "workspaces.hostChoices", "jobs.list", "schedules.list",
     ];

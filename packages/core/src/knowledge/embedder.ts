@@ -32,7 +32,7 @@ export class Embedder {
     const keys = prepared.map((text) => sha256(`${ref.model}\0${text}`));
     const missing = keys.flatMap((key, index) => (this.#cache.has(key) || keys.indexOf(key) !== index ? [] : [index]));
     if (missing.length) {
-      const model = await this.#connections.resolve(userId, ref, "embedding").catch(() => undefined);
+      const model = await this.#connections.resolve(userId, ref).catch(() => undefined);
       if (!model) return undefined;
       for (let start = 0; start < missing.length; start += batch) {
         const part = missing.slice(start, start + batch);

@@ -1,14 +1,10 @@
-import type { PromptStates } from "../models/prompt-states.ts";
 import type { DiskUse, UpdateCheck } from "./upkeep.ts";
 import type { HostFunction, MethodName, ParsedParams, Result, ServerSettings, User } from "@newharness/protocol";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import type { Accounts } from "../accounts/accounts.ts";
 import type { CoreConfig } from "../config.ts";
 import type { Engine } from "../conversation/engine.ts";
-import type { BundledRuntime } from "../models/bundled.ts";
 import type { Connections } from "../models/connections.ts";
-import type { Downloads } from "../models/downloads.ts";
-import type { CatalogueEntry } from "@newharness/runtime";
 import type { Database } from "../storage/database.ts";
 import type { SecretStore } from "../storage/secrets.ts";
 import type { Bus } from "../users/bus.ts";
@@ -28,15 +24,15 @@ import type { Tickets } from "./tickets.ts";
 
 /** Everything a request handler may use. */
 export type Services = {
-  config: CoreConfig; db: Database; secrets: SecretStore; accounts: Accounts; spaces: UserSpaces; bus: Bus; engine: Engine; connections: Connections; bundled: BundledRuntime;
-  downloads: Downloads; catalogue: CatalogueEntry[]; network: NetworkPolicy; tickets: Tickets; sandbox: () => SandboxStatus; workspaces: Workspaces; skills: Skills; projects: Projects; memories: Memories; attachments: Attachments; panel: Panel; connectors: Connectors; workspaceManager: WorkspaceManager; jobs: Jobs;
+  config: CoreConfig; db: Database; secrets: SecretStore; accounts: Accounts; spaces: UserSpaces; bus: Bus; engine: Engine; connections: Connections;
+  network: NetworkPolicy; tickets: Tickets; sandbox: () => SandboxStatus; workspaces: Workspaces; skills: Skills; projects: Projects; memories: Memories; attachments: Attachments; panel: Panel; connectors: Connectors; workspaceManager: WorkspaceManager; jobs: Jobs;
   /** Tells open browsers about the task list and background commands. */
   sendWork: (space: UserSpace, conversationId: string) => void;
   workspaceExists: (space: UserSpace, id: string) => boolean;
   workspaceName: (space: UserSpace, id: string | null) => string; features: Set<string>;
   /** Writes what the connection log still has waiting. */
   writeLog: () => void;
-  settings: () => ServerSettings; promptStates: PromptStates; disk: DiskUse; updates: UpdateCheck; logLines: string[];
+  settings: () => ServerSettings; disk: DiskUse; updates: UpdateCheck; logLines: string[];
   /** Each removes one feature's data for a person who deletes everything. */
   removers: ((userId: string) => void | Promise<void>)[];
 };

@@ -14,12 +14,15 @@ export class FakeModel {
   readonly utilityRequests: FakeRequest[] = [];
   script: Script;
   contextSize = 65_536;
+  /** How long it takes to say which models it has. */
+  listingMs = 0;
   #cached = "";
   #calls = 0;
   constructor(script: Script = () => ({ text: "Hello." })) { this.script = script; }
 
   readonly fetch: Fetch = async (url, init) => {
     const { pathname } = new URL(url);
+    if (pathname === "/v1/models" && this.listingMs) await new Promise((resolve) => setTimeout(resolve, this.listingMs));
     if (pathname === "/v1/models") return Response.json({ data: [{ id: "fake-model" }, { id: "fake-embed" }] });
     if (pathname === "/props") return Response.json({ default_generation_settings: { n_ctx: this.contextSize } });
     if (pathname.startsWith("/slots/")) { this.#cached = ""; return Response.json({}); }

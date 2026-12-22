@@ -9,9 +9,8 @@ Your conversations, projects, files, memories, skills, workspaces and settings a
 **Whoever runs the server can read what is stored on it,** because they control the machine. The sign-in page says so too. If that matters to you, run your own.
 
 - **Passwords** are stored only as Argon2id hashes. Saved keys, tokens and header values are encrypted, with a key kept on the same server.
-- **Saved prompt states** are what the built-in runtime has read of your conversations, kept so that it can go on faster. They hold conversation text. **Clear caches**, under **Storage**, removes them.
 - **Incognito conversations** are kept in memory, and their attachments in a temporary folder on the server. They never go into the database. They are wiped when you close them or the server restarts. The model still receives their text.
-- **Model programs you share.** A model program that several people use through a connection keeps text it has read to answer faster, for everyone who uses it. This server empties the model's slot between people where the program allows it, and stops showing how much was read from the cache. Someone patient could still learn from the speed of an answer that a text had been read before. The built-in runtime does not have this problem, because it is emptied every time. For your own llama.cpp server, `--cache-ram 0` keeps it from holding older prompts.
+- **Model programs you share.** A model program that several people use through a connection keeps text it has read to answer faster, for everyone who uses it. This server empties the model's slot between people where the program allows it, and stops showing how much was read from the cache. Someone patient could still learn from the speed of an answer that a text had been read before. For your own llama.cpp server, `--cache-ram 0` keeps it from holding older prompts.
 - **Logs.** The audit log records sign-ins and administrator actions, with the username and, for sign-ins, the network address. The connection log records each connection the server made for you: time, purpose, host, port and amount of data, but not the content. Administrators can read both. They stay after an account is deleted.
 
 You can export your data and delete it under **Account and sessions**. What you delete is gone from the server at once. As in most databases, traces can stay in the database's own files and logs until that space is used again. Deleting does not reach backups the administrator made, or copies kept by a model program or another service you connected.
@@ -23,8 +22,6 @@ These are all the routes. Each is off until the person named turns it on. All of
 | Route | Turned on by | Who sees what |
 |---|---|---|
 | A model on another machine, including the machine that runs Docker | The administrator, or a member within the allowed addresses, by saving a connection and switching it on | That machine receives the conversation text and attached files |
-| Downloading a model | The administrator, by choosing to download it | Hugging Face sees the server's internet address and what was fetched |
-| Downloading a model that needs permission | The administrator, by pasting an access token | Hugging Face also sees whose token it is |
 | Installing a connector's package | Someone adding a connector that needs one and agreeing to run it | The npm registry or the Python Package Index sees the server's address and the package name |
 | A connector program that uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
 | A remote connector, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools |

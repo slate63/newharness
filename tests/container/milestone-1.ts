@@ -1,4 +1,4 @@
-/** Milestone 1 acceptance, against the sample Compose file. Usage: node tests/container/milestone-1.ts <model address as the container sees it> [--bundled] */
+/** Milestone 1 acceptance, against the sample Compose file. Usage: node tests/container/milestone-1.ts <model address as the container sees it> */
 import { spawn, spawnSync } from "node:child_process";
 import { Stack } from "./stack.ts";
 import { TestClient } from "../fixtures/client.ts";
@@ -51,21 +51,6 @@ const back = new TestClient(stack.port);
 await back.signIn("signin", { username: "ada", password: back.password });
 await back.connect();
 check("the conversation is still there after a restart", (await back.call("conversations.open", { id })).events.length === view.events.length);
-
-if (process.argv.includes("--bundled")) {
-  const entry = (await back.call("models.catalogue", {})).find((model) => model.id === "gemma-4-e4b");
-  check("the catalogue shows licence, size and fit before the download", Boolean(entry?.licence.id && entry.bytes && entry.fit.label), `${entry?.licence.id}, ${entry?.fit.label}, needs ${((entry?.fit.needBytes ?? 0) / 1e9).toFixed(1)} of ${((entry?.fit.budgetBytes ?? 0) / 1e9).toFixed(1)} GB`);
-  await back.call("models.download", { catalogueId: "gemma-4-e4b" });
-  let download = (await back.call("models.downloads", {}))[0];
-  while (download?.state === "running" || download?.state === "checking") { await new Promise((r) => setTimeout(r, 2000)); download = (await back.call("models.downloads", {}))[0]; }
-  check("a catalogue model downloads and matches its checksum", download?.state === "done", download?.problem ?? "");
-  const bundled = (await back.call("models.refresh", { id: "bundled" })).models.find((model) => model.id === entry?.file);
-  const second = await back.call("conversations.create", { kind: "chat", effort: "off", model: { connectionId: "bundled", model: bundled?.id ?? "" } });
-  const started = Date.now();
-  const answer = (await back.say(second.id, "Reply with one short sentence about the moon.")).events.at(-1);
-  check("it completes a chat in the bundled runtime", answer?.kind === "assistant" && answer.body.finish === "stop" && answer.body.text.length > 5, answer?.kind === "assistant" ? `${answer.body.text.slice(0, 60)} ${answer.body.problem ?? ""} ${((Date.now() - started) / 1000).toFixed(0)}s, ${answer.body.usage?.tokensPerSecond?.toFixed(1)} tokens/s` : "");
-  console.log(stack.docker("stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}", stack.container("server")).trim());
-}
 back.close();
 if (!process.argv.includes("--keep")) stack.remove();
 process.exit(failures ? 1 : 0);

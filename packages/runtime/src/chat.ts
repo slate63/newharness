@@ -10,7 +10,7 @@ function reasoningFields(endpoint: ModelEndpoint, request: ChatRequest): Record<
   if (!request.reasoning) return {};
   const off = request.reasoning === "off";
   switch (endpoint.kind) {
-    case "bundled": case "llamacpp": case "vllm":
+    case "llamacpp": case "vllm":
       return { chat_template_kwargs: { enable_thinking: !off }, ...(off ? {} : { reasoning_effort: request.reasoning }) };
     default:
       return { reasoning_effort: off ? "none" : request.reasoning };
@@ -18,7 +18,7 @@ function reasoningFields(endpoint: ModelEndpoint, request: ChatRequest): Record<
 }
 
 export function requestBody(endpoint: ModelEndpoint, request: ChatRequest): Record<string, unknown> {
-  const local = endpoint.kind === "bundled" || endpoint.kind === "llamacpp";
+  const local = endpoint.kind === "llamacpp";
   const { temperature, top_p, presence_penalty, ...rest } = request.sampling ?? {};
   return {
     model: endpoint.model,

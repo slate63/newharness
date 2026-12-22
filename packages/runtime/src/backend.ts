@@ -31,7 +31,7 @@ export async function listModels(endpoint: ModelEndpoint): Promise<DiscoveredMod
 export async function contextSize(endpoint: ModelEndpoint): Promise<number | undefined> {
   try {
     switch (endpoint.kind) {
-      case "bundled": case "llamacpp": {
+      case "llamacpp": {
         const props = await getJson<{ default_generation_settings?: { n_ctx?: number } }>(endpoint, "/props");
         return props.default_generation_settings?.n_ctx;
       }
@@ -50,7 +50,7 @@ export async function contextSize(endpoint: ModelEndpoint): Promise<number | und
 
 /** Backends whose prompt cache was shown to hold and to report itself; see decision record 0001. */
 export function cacheIsConfirmed(kind: ModelEndpoint["kind"]): boolean {
-  return kind === "bundled" || kind === "llamacpp";
+  return kind === "llamacpp";
 }
 
 /** Empties the model's slot so the next user's prompt is never matched against this one's. */

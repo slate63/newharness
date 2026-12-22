@@ -1,8 +1,8 @@
-# Files, workspaces and models on a NAS, over NFS. The database stays on this machine, or on your own PostgreSQL server.
+# Files and workspaces on a NAS, over NFS. The database stays on this machine, or on your own PostgreSQL server.
 #
 #   NH_NFS_SERVER=192.168.1.20 NH_NFS_PATH=/volume1/newharness docker compose -f compose.yaml -f compose.nfs.yaml up -d
 #
-# Make the folders data, workspaces and models on the share first, and let NH_USER (10001:10001 unless you set it) write to them.
+# Make the folders data and workspaces on the share first, and let NH_USER (10001:10001 unless you set it) write to them.
 # Docker mounts the share itself, so nothing has to be mounted on the host. More in docs/administration.md.
 x-nfs: &nfs
   type: nfs
@@ -14,7 +14,6 @@ services:
       # nocopy: Docker would otherwise try to change the owner of the folders, which a NAS usually refuses.
       - { type: volume, source: data, target: /data, volume: { nocopy: true } }
       - { type: volume, source: workspaces, target: /workspaces, volume: { nocopy: true } }
-      - { type: volume, source: models, target: /models, volume: { nocopy: true } }
 volumes:
   data:
     driver: local
@@ -22,6 +21,3 @@ volumes:
   workspaces:
     driver: local
     driver_opts: { <<: *nfs, device: ":${NH_NFS_PATH}/workspaces" }
-  models:
-    driver: local
-    driver_opts: { <<: *nfs, device: ":${NH_NFS_PATH}/models" }

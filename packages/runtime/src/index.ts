@@ -1,6 +1,5 @@
 export * from "./anthropic.ts";
 export * from "./backend.ts";
-export * from "./catalogue.ts";
 export * from "./chat.ts";
 export * from "./conformance.ts";
 export * from "./events.ts";

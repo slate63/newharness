@@ -48,23 +48,7 @@ type Taken = Result<"account.storage">;
 function Used() {
   const [taken, setTaken] = useState<Taken | null>(null);
   useEffect(() => void attempt(async () => setTaken(await call("account.storage", {}))), []);
-  const clear = (): Promise<unknown> => attempt(async () => {
-    await call("account.clearCaches", {});
-    showToast("info", storage.cachesCleared);
-    // The server counts files only now and then, so asking again at once could still count what is gone.
-    setTaken((before) => before && { ...before, bytes: before.bytes - before.cacheBytes, cacheBytes: 0 });
-  });
-  return (
-    <>
-      <Part title={storage.yours} help={storage.yoursHelp}>{taken && <p>{storage.used(formatBytes(Math.max(0, taken.bytes - taken.cacheBytes)), formatBytes(taken.mostBytes))}</p>}</Part>
-      {taken && (
-        <Part title={storage.caches} help={storage.cachesHelp}>
-          <p>{taken.cacheBytes > 0 ? storage.cachesUsed(formatBytes(taken.cacheBytes)) : storage.cachesNone}</p>
-          {taken.cacheBytes > 0 && <ActionButton action={clear}>{storage.cachesClear}</ActionButton>}
-        </Part>
-      )}
-    </>
-  );
+  return <Part title={storage.yours} help={storage.yoursHelp}>{taken && <p>{storage.used(formatBytes(taken.bytes), formatBytes(taken.mostBytes))}</p>}</Part>;
 }
 
 function DataPart({ username }: { username: string }) {

@@ -12,4 +12,6 @@ Some hosts, such as NAS systems with an older kernel, give a container no user n
 
 ## CPU-image memory rule
 
+*No longer used: the server does not run models; see [0008](0008-no-built-in-engine.md).*
+
 The spec's rule kept 4 GB for the server and 4 GB for saved prompt states. Measured, the server idles at about 200 MB, so a 10 GB container would have been told that no model fits. The rule is now: 2 GB for the server, a tenth of memory (at most 4 GB) for saved prompt states, the rest for the main model. Gemma 4 E4B with a 64k window then uses 6.7 GB of a 9.7 GB container and is labelled "tight", which is right.

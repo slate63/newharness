@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RunningCore, startCore } from "../../packages/core/src/index.ts";
@@ -14,13 +14,12 @@ export async function startTestServer(options: { script?: Script; env?: Record<s
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "nh-srv-"));
   const port = nextPort++;
   const run = mkdtempSync("/tmp/nh-t-");
-  mkdirSync(join(dir, "models"), { recursive: true });
   const model = options.model ?? new FakeModel(options.script);
   const backend = await model.listen(options.modelPort ?? 0);
   const modelPort = (backend.address() as { port: number }).port;
   const read = readConfig({
-    NH_PORT: String(port), NH_BIND: "127.0.0.1", NH_DATA_DIR: join(dir, "data"), NH_MODELS_DIR: join(dir, "models"), NH_WORKSPACES_DIR: join(dir, "workspaces"), NH_RUN_DIR: run,
-    NH_LLAMA_SERVER: "/none", NH_DATABASE: "embedded", NH_MODEL_ADDRESS: `http://127.0.0.1:${modelPort}`, ...options.env,
+    NH_PORT: String(port), NH_BIND: "127.0.0.1", NH_DATA_DIR: join(dir, "data"), NH_WORKSPACES_DIR: join(dir, "workspaces"), NH_RUN_DIR: run,
+    NH_DATABASE: "embedded", NH_MODEL_ADDRESS: `http://127.0.0.1:${modelPort}`, ...options.env,
   });
   if (!read.ok) throw new Error(read.reason);
   const helper: ChildProcess = spawn(process.execPath, [join(import.meta.dirname, "../../packages/nethelper/src/main.ts")], { stdio: "ignore", env: { PATH: process.env.PATH ?? "", NH_HELPER_CONFIG: JSON.stringify(read.config.helper) } });

@@ -28,7 +28,7 @@ export const workspaceHandlers: Handlers = {
   "workspaces.list": { run: (_p, { space }, s) => s.workspaceManager.list(space) },
   "workspaces.create": {
     run: async ({ name, kind, url, branch, credential }, { space }, s) => {
-      await s.disk.ensureRoom(space.id, s.promptStates.bytes(space.id));
+      await s.disk.ensureRoom(space.id);
       if (kind === "scratch") return s.workspaceManager.createScratch(space, name);
       if (!url) throw new UserError("invalid", "Give the repository's address.");
       return s.workspaceManager.clone(space, { name, url, branch, credential });

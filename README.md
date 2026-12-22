@@ -15,7 +15,7 @@ Records are kept in PostgreSQL. It runs inside the container unless you point th
 You need:
 
 - Docker with Compose (tested with Docker 29 and Compose 5.8).
-- A model: either a model program such as Ollama, LM Studio, llama.cpp or vLLM, or a small model that the server downloads and runs on its own processor.
+- A model program, such as Ollama, LM Studio, llama.cpp or vLLM, on the same machine or another one. The server connects to it and does not run models itself.
 
 x86-64 is the platform for published images. On an Apple Silicon Mac, build the image locally as shown here.
 
@@ -56,7 +56,6 @@ docker run -d \
   -p 8080:8080 \
   -v newharness_data:/data \
   -v newharness_database:/database \
-  -v newharness_models:/models \
   -v newharness_workspaces:/workspaces \
   -e NH_DATABASE=internal \
   ghcr.io/slate63/newharness-server:edge
@@ -70,7 +69,6 @@ docker run -d \
   --restart unless-stopped \
   -p 8080:8080 \
   -v newharness_data:/data \
-  -v newharness_models:/models \
   -v newharness_workspaces:/workspaces \
   -e NH_DATABASE=external \
   -e NH_DATABASE_HOST=postgres.lan \
@@ -96,7 +94,6 @@ docker run -d \
   -p 8080:8080 \
   -v /volume1/docker/newharness/data:/data \
   -v /volume1/docker/newharness/database:/database \
-  -v /volume1/docker/newharness/models:/models \
   -v /volume1/docker/newharness/workspaces:/workspaces \
   -e NH_DATABASE=internal \
   ghcr.io/slate63/newharness-server:edge
@@ -148,7 +145,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 
 **On a Linux host** the model program must listen on more than `127.0.0.1`, because the container reaches it over Docker's network. For example, start Ollama with `OLLAMA_HOST=0.0.0.0`, llama.cpp with `--host 0.0.0.0`, or turn on LM Studio's option to serve on the local network. That can also open the program to the rest of your network, usually without a password, so use your firewall to limit who reaches it.
 
-**Custom settings.** For an endpoint that differs from the usual, open **Custom settings** in the same form. Every kind except the built-in runtime has them:
+**Custom settings.** For an endpoint that differs from the usual, open **Custom settings** in the same form. Every kind has them:
 
 - **API path**, when the API does not start at `/v1`.
 - **Model names**, when the endpoint does not list its models.
@@ -156,7 +153,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - **Extra request fields**, a JSON object added to every chat request.
 - **Extra headers**, whose values are kept encrypted and never shown again.
 
-**No model program?** Choose **See the models** on the first screen. The server downloads a model from Hugging Face and runs it on the processor. This suits small models only.
+**No model program yet?** Install one from the table, on this machine or another one on your network, and get a model in it. Ollama and LM Studio are the easiest to begin with. Then come back and enter its address.
 
 ## What it does
 
@@ -173,12 +170,12 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 ## Limits to know about
 
 - Open models are weaker than the best hosted ones. How good the answers are depends on the model you choose.
-- Agent work is experimental. No model in the catalogue has been through the full agent test yet; the download screen shows which tests a model has passed.
+- Agent work is experimental. No model has been through the full agent test yet.
 - Whoever runs the server can read what is stored on it. Accounts are separated from each other, not from the operator.
 - The command sandbox is a strong guard rail, not a guarantee against a determined attack.
 - There has been no outside security review. A private network is a better choice than the open internet.
 - One model serves one person at a time, so others wait their turn.
-- The built-in runtime uses the processor only. For a graphics card, run the model in a model program and connect to it.
+- Nothing answers without a model program that is running and that the server can reach.
 - Scripts in pages the model writes run only in Chromium-based browsers, version 161 or later. Elsewhere such pages are shown without scripts. The reason is in [decision record 0003](docs/decisions/0003-page-scripts.md).
 - There is no web search, voice, desktop app or offline copy.
 
@@ -192,4 +189,4 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 
 ## Licence
 
-Apache-2.0, see [LICENSE](LICENSE). Other people's work used here is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models have their own licences; the download screen shows them.
+Apache-2.0, see [LICENSE](LICENSE). Other people's work used here is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models have licences of their own.

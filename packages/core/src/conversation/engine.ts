@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ContextUse, Conversation, ConversationEvent, ConversationView, ModelRef, PendingRequest } from "@newharness/protocol";
+import { builtInEngine, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest } from "@newharness/protocol";
 import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
 import { type Connections, type ResolvedModel, windowSizes } from "../models/connections.ts";
@@ -9,7 +9,7 @@ import { DatabaseError } from "../storage/database.ts";
 import { newId } from "../storage/ids.ts";
 import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput } from "../tools/tool.ts";
 import type { Bus } from "../users/bus.ts";
-import type { PromptStates } from "../models/prompt-states.ts";
+import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
 import { continueAfterSummary, summaryRequestFor } from "./instructions.ts";
 import { buildPrefix, instructionsHash, type PrefixPart } from "./prefix.ts";
@@ -67,7 +67,7 @@ export type EngineHooks = {
   /** Why an agent may not go on now, such as a full disk; nothing when it may. */
   heldBack: (space: UserSpace, conversation: StoredConversation) => Promise<string | undefined>;
   chatLimit: () => number;
-  promptStates?: PromptStates;
+  sharedSlots?: SharedSlots;
   /** After a user message is recorded and before the model answers: agent work is snapshotted here. */
   beforeTurn: (space: UserSpace, conversation: StoredConversation, event: EventOf<"user">) => Promise<void>;
   /** After the conversation comes to rest. */
@@ -257,7 +257,8 @@ export class Engine {
     this.#refuseIfBusy(space, id, priority.interactive);
     if (!this.#prefixOnPath(space, id)) throw new UserError("invalid", "There is nothing to summarise yet.");
     const run = this.#claim(space, id, priority.interactive);
-    run.finished = this.#compact(space, run, keep).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
+    // A model that took over is recorded first, so that the page can say who wrote the summary.
+    run.finished = this.#ensurePrefix(space, id, "").then(() => this.#compact(space, run, keep)).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
     await run.finished;
   }
 
@@ -368,35 +369,14 @@ export class Engine {
     return `The model backend refused the request: ${error.message}`;
   }
 
-  /** Makes the model's slot this conversation's (or, with none, a passing request's) before anything is sent. Needs its place in the queue. */
-  async takeSlot(model: ResolvedModel, space: UserSpace, conversationId: string | null, changedUser: boolean): Promise<void> {
-    await model.load?.();
-    await this.#hooks.promptStates?.enter(model.queueKey, model.endpoint, {
-      user: space.id, conversation: conversationId,
-      ...(conversationId === null || space.conversation(conversationId).incognito ? {} : { folder: () => (space.conversations.has(conversationId) ? space.conversationFolder(conversationId) : undefined) }),
-    }, changedUser);
-  }
+  /** Makes the model's slot this person's before anything is sent. Needs its place in the queue. */
+  async takeSlot(model: ResolvedModel, changedUser: boolean): Promise<void> { await this.#hooks.sharedSlots?.enter(model.queueKey, model.endpoint, changedUser); }
 
   /** Runs one passing request with the model's place in the queue held. */
   async withModel(model: ResolvedModel, space: UserSpace, signal: AbortSignal, work: () => Promise<void>, level: Priority = priority.interactive): Promise<void> {
     const lease = await this.queue(model.queueKey).acquire(space.id, level, signal);
-    try { await this.takeSlot(model, space, null, lease.changedUser); await work(); } finally { lease.release(); }
+    try { await this.takeSlot(model, lease.changedUser); await work(); } finally { lease.release(); }
   }
-  /** How much the model takes. The bundled runtime says so only once the model is loaded, which waits its turn. */
-  async #windowOf(space: UserSpace, id: string, model: ResolvedModel): Promise<number | undefined> {
-    if (!model.load) return this.#connections.learnContextSize(space.id, model);
-    if (model.loadedSize?.() === undefined) {
-      const run = this.#runs.get(id);
-      const lease = await this.queue(model.queueKey).acquire(space.id, run?.level ?? priority.interactive, run?.abort.signal).catch((error: unknown) => {
-        throw run?.abort.signal.aborted ? new UserError("conflict", "Stopped before the model was ready. Your message was not sent.") : error;
-      });
-      try { await model.load(); } finally { lease.release(); }
-    }
-    const size = model.loadedSize?.();
-    if (size) this.#connections.noteSize(space.id, model.ref, size);
-    return size;
-  }
-
   async #modelOf(space: UserSpace, id: string): Promise<ResolvedModel | undefined> {
     const ref = this.#prefixOnPath(space, id)?.prefix.body.model;
     return ref && this.#connections.resolve(space.id, ref);
@@ -409,7 +389,7 @@ export class Engine {
     const lease = await this.queue(model.queueKey).acquire(space.id, run.level, run.abort.signal);
     try {
       this.#setActivity(space, run, "running");
-      await this.takeSlot(model, space, id, lease.changedUser);
+      await this.takeSlot(model, lease.changedUser);
       const rendered = this.#render(space, id) as Rendered;
       const { body, messages } = rendered;
       const partial = { text: "", reasoning: "", tool: "" };
@@ -425,7 +405,7 @@ export class Engine {
         else {
           const { message, finish } = delta;
           const { cachedTokens, ...counts } = delta.usage ?? { promptTokens: 0, completionTokens: 0 };
-          const shown = cachedTokens !== undefined && this.#hooks.promptStates?.showsCache(model.queueKey) !== false;
+          const shown = cachedTokens !== undefined && this.#hooks.sharedSlots?.showsCache(model.queueKey) !== false;
           const usage = delta.usage && { ...counts, ...(shown ? { cachedTokens } : {}) };
           run.partial = null;
           if (usage) learnRatio(model.ref.model, characters(messages, body.tools), usage.promptTokens);
@@ -551,6 +531,8 @@ export class Engine {
   async #ensurePrefix(space: UserSpace, id: string, firstMessage: string): Promise<void> {
     const current = this.#prefixOnPath(space, id);
     if (!current) return this.#newPrefix(space, id, "start", { firstMessage });
+    const model = this.#connections.inUse(space.id, current.prefix.body.model);
+    if (model !== current.prefix.body.model) return this.#newPrefix(space, id, "model", { firstMessage, model });
     if (!firstMessage) return;
     // Instructions are only compared when the user speaks: that is when a re-prefix is allowed to happen.
     const conversation = space.conversation(id);
@@ -563,9 +545,11 @@ export class Engine {
     const store = space.storeFor(id);
     const conversation = store.get(id);
     const current = this.#prefixOnPath(space, id);
-    const ref = options.model ?? current?.prefix.body.model ?? conversation.model;
-    const model = await this.#connections.resolve(space.id, ref);
-    const available = await this.#windowOf(space, id, model);
+    const model = await this.#connections.resolve(space.id, options.model ?? current?.prefix.body.model ?? conversation.model);
+    const { ref } = model;
+    // The old choice led nowhere, so what reads it later finds the model that took over.
+    if (conversation.model.connectionId === builtInEngine) store.update(id, { model: ref });
+    const available = await this.#connections.learnContextSize(space.id, model);
     const window = Math.min(windowSizes[conversation.window], available ?? Number.POSITIVE_INFINITY);
     if (window < 4096) throw new UserError("unavailable", `${ref.model} is loaded with a window of only ${window} tokens. Load it with at least 8,192.`);
     const topic = options.firstMessage || store.path(id).filter((event) => event.kind === "user").map((event) => event.body.text).at(-1) || "";
@@ -631,7 +615,7 @@ export class Engine {
     const request = summaryRequestFor(keep);
     let summary: string;
     try {
-      await this.takeSlot(model, space, id, lease.changedUser);
+      await this.takeSlot(model, lease.changedUser);
       const messages = [...rendered.messages];
       const last = messages.at(-1);
       const ending = last?.role === "user" && typeof last.content === "string" ? { ...last, content: `${last.content}\n\n${request}` } : undefined;

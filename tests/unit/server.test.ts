@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -118,6 +118,21 @@ describe("requests", () => {
     const archive = await client.confirmed("account.export", {});
     expect((await client.http("GET", `/api/download/${archive.ticket}`)).body.startsWith("PK")).toBe(true);
     await expect(client.confirmed("account.deleteEverything", { username: "ada" })).rejects.toThrow(/only administrator/);
+  });
+  it("exports the person's files, but nothing a link leads to", async () => {
+    const server = await start();
+    const client = await server.administrator();
+    const { user } = await client.call("server.info", {});
+    const folder = join(server.dir, "data", "users", user.id);
+    const outside = mkdtempSync(join(tmpdir(), "nh-out-"));
+    writeFileSync(join(outside, "secret.txt"), "not theirs");
+    writeFileSync(join(folder, "own.txt"), "theirs");
+    symlinkSync(join(outside, "secret.txt"), join(folder, "linked.txt"));
+    symlinkSync(outside, join(folder, "linked-folder"));
+    const { ticket } = await client.confirmed("account.export", {});
+    const { body } = await client.http("GET", `/api/download/${ticket}`);
+    expect(body).toContain("files/own.txt");
+    expect(body).not.toContain("files/linked");
   });
 });
 

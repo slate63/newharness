@@ -123,7 +123,29 @@ The database can be in a folder of yours too: put `-v /mnt/nas/newharness/databa
 
 ### On a NAS
 
-The kernels of many NAS systems lack what a single container needs to keep your data off the network. Then run two containers, which is also what Compose does: one holds your data and has no network, the other passes on what you do in the browser. This needs no file from this repository. Put your own folders and the user and group number that owns them in both commands:
+The kernels of many NAS systems lack what one container needs to keep the part that holds your data off the network. `NH_NETWORK_ISOLATION=optional` lets it run all the same. Put in your own folders, and the user and group number that owns them. No file from this repository is needed:
+
+```bash
+docker run -d \
+  --name newharness \
+  --restart unless-stopped \
+  --stop-timeout 30 \
+  -p 127.0.0.1:8080:8080 \
+  --add-host host.docker.internal:host-gateway \
+  --user 1026:100 \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  -v /volume1/docker/newharness/data:/data \
+  -v /volume1/docker/newharness/database:/database \
+  -v /volume1/docker/newharness/models:/models \
+  -v /volume1/docker/newharness/workspaces:/workspaces \
+  -e NH_NETWORK_ISOLATION=optional \
+  ghcr.io/slate63/newharness-server:edge
+```
+
+The server still sends everything through its one logged way out, but the kernel no longer enforces that, so a flaw in the server could get round it. On such a NAS the assistant cannot run commands, skill scripts or connector programs, and the log says `Command sandbox: not available`. Everything else works.
+
+**Safer, with two containers.** One holds your data and has no network, the other passes on what you do in the browser. This is also what Compose does:
 
 ```bash
 docker run -d \
@@ -157,7 +179,7 @@ docker run -d \
   ghcr.io/slate63/newharness-server:edge
 ```
 
-The log and the setup code are in `docker logs newharness-server`. If you add settings with `-e`, give them to both containers. On such a NAS the assistant cannot run commands, skill scripts or connector programs, and the log says `Command sandbox: not available`. Everything else works.
+The log and the setup code are in `docker logs newharness-server`. If you add settings with `-e`, give them to both containers.
 
 ### Afterwards
 

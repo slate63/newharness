@@ -114,6 +114,7 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_DATABASE_CA_FILE` | A certificate authority to trust for it, such as `/database-files/ca.pem` | the usual public ones |
 | `NH_DATABASE_FILES` | The folder on this machine that the container sees as `/database-files` | `./database-files` |
 | `NH_DATA_FOLDER`, `NH_DATABASE_FOLDER`, `NH_MODELS_FOLDER`, `NH_WORKSPACES_FOLDER` | Folders on this machine to use in place of Docker volumes. See [Folders and network storage](#folders-and-network-storage) | Docker volumes |
+| `NH_NETWORK_ISOLATION` | For one container without Compose. `required`: it does not start where the kernel cannot keep the core off the network. `optional`: it starts there all the same. See [On a NAS](../README.md#on-a-nas) | `required` |
 | `NH_USER` | The user and group number everything runs as | `10001:10001` |
 | `NH_SEED` | A number that makes a model's replies repeatable. For tests | none |
 

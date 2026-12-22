@@ -105,6 +105,9 @@ export const conversationHandlers: Handlers = {
   },
   "conversations.selectBranch": { run: ({ id, eventId }, { space }, s) => ({ head: s.engine.selectBranch(space, id, eventId) }) },
   "conversations.stop": { run: async ({ id }, { space }, s) => { space.conversation(id); await s.engine.stop(id); return {}; } },
+  "conversations.openHelper": { run: (helper, { space, open }, s) => { space.conversation(helper.id); return s.helperBoards.open(space.id, helper, open); } },
+  "conversations.closeHelper": { run: (helper, { open }, s) => { s.helperBoards.close(helper, open); return {}; } },
+  "conversations.stopHelper": { run: async (helper, { space }, s) => { space.conversation(helper.id); await s.helperBoards.stop(space.id, helper); return {}; } },
   "conversations.compact": { run: async ({ id, keep }, { space }, s) => { await s.engine.compactNow(space, id, keep); return {}; } },
   "conversations.answer": {
     sensitive: ({ id, requestId, answer }, _caller, s) => {

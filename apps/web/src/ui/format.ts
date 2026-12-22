@@ -35,4 +35,13 @@ export function formatFull(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : full.format(date);
 }
 
+/** How long something took, in at most two parts. */
+export function formatSpan(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  if (seconds < 1) return strings.time.moment;
+  if (minutes < 1) return strings.time.span([[seconds, "s"]]);
+  return strings.time.span(minutes < 60 ? [[minutes, "min"], [seconds % 60, "s"]] : [[Math.floor(minutes / 60), "h"], [minutes % 60, "min"]]);
+}
+
 export const formatWait = (seconds: number): string => (seconds < 90 ? strings.time.seconds(Math.ceil(seconds)) : strings.time.minutes(Math.ceil(seconds / 60)));

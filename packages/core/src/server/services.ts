@@ -7,6 +7,7 @@ import type { Engine } from "../conversation/engine.ts";
 import type { Connections } from "../models/connections.ts";
 import type { Database } from "../storage/database.ts";
 import type { SecretStore } from "../storage/secrets.ts";
+import type { HelperBoards } from "../helpers/board.ts";
 import type { Bus } from "../users/bus.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import type { Skills } from "../skills/service.ts";
@@ -26,6 +27,7 @@ import type { Tickets } from "./tickets.ts";
 export type Services = {
   config: CoreConfig; db: Database; secrets: SecretStore; accounts: Accounts; spaces: UserSpaces; bus: Bus; engine: Engine; connections: Connections;
   network: NetworkPolicy; tickets: Tickets; sandbox: () => SandboxStatus; workspaces: Workspaces; skills: Skills; projects: Projects; memories: Memories; attachments: Attachments; panel: Panel; connectors: Connectors; workspaceManager: WorkspaceManager; jobs: Jobs;
+  helperBoards: HelperBoards;
   /** Tells open browsers about the task list and background commands. */
   sendWork: (space: UserSpace, conversationId: string) => void;
   workspaceExists: (space: UserSpace, id: string) => boolean;

@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { contextLength, contextLengths, type ContextLength, listedLength, statedLimit } from "./context.ts";
+import { contextLength, contextLengths, type ContextLength, listedLength, slotsOffered, statedLimit } from "./context.ts";
 import { readFailure } from "./http.ts";
 import type { ConnectionKind, ModelEndpoint } from "./types.ts";
 
@@ -200,5 +200,27 @@ describe("the limit in a refusal", () => {
   it("is taken from llama.cpp's own field first, and only from an overflow", async () => {
     expect(await readFailure(Response.json({ error: { message: "exceeds the available context size", n_ctx: 8192 } }, { status: 400 }))).toMatchObject({ code: "overflow", limit: 8192 });
     expect(await readFailure(Response.json({ error: { message: "No such thing.", n_ctx: 8192 } }, { status: 400 }))).toMatchObject({ code: "refused", limit: undefined });
+  });
+});
+
+describe("how many requests at once a program offers", () => {
+  const props = (total_slots?: unknown) => ({ "/props": { default_generation_settings: { n_ctx: 4096 }, ...(total_slots === undefined ? {} : { total_slots }) } });
+  it.each<[string, ConnectionKind, Record<string, Answer>, number | null | undefined]>([
+    ["llama.cpp", "llamacpp", props(4), 4],
+    ["llama.cpp, saved as something else", "openai", props(2), 2],
+    ["llama.cpp with several models", "llamacpp", { "/props": { role: "router", default_generation_settings: { n_ctx: 0 } } }, null],
+    ["a program without that address", "vllm", {}, null],
+    ["one that is still loading", "llamacpp", { "/props": busy }, undefined],
+    ["Ollama, which has no such number", "ollama", props(4), null],
+  ])("%s", async (_name, kind, answers, expected) => {
+    const { endpoint } = await program(answers);
+    expect(await slotsOffered(endpoint(kind, "m"))).toBe(expected);
+  });
+  it("ignores a number that makes no sense", async () => {
+    for (const bad of [0, -1, 1.5, "4", null, 1e9]) expect(await slotsOffered((await program(props(bad))).endpoint("llamacpp", "m")), String(bad)).toBeNull();
+  });
+  it("leaves the length as it is, because it is stated per slot", async () => {
+    const { endpoint } = await program(props(4));
+    expect(await contextLength(endpoint("llamacpp", "m"))).toEqual({ size: 4096 });
   });
 });

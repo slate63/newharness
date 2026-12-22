@@ -1,4 +1,4 @@
-import { compactionLevels, type Connection, ConnectionKind, type ConnectorTransport, type ModelRef, ServerSettings, UserSettings } from "@newharness/protocol";
+import { compactionLevels, type Connection, ConnectionKind, type ConnectorTransport, type ModelRef, mostRequestsAtOnce, ServerSettings, UserSettings } from "@newharness/protocol";
 import { z } from "zod";
 import { UserError } from "../errors.ts";
 import { nextRun, parseCron } from "../jobs/cron.ts";
@@ -45,6 +45,7 @@ const saveConnection = changeTool({
   parameters: z.object({
     connection: z.string().optional().describe("Name or id of the one to change. Leave out for a new one"), name: z.string().max(80).optional(), address: z.string().max(500).optional().describe("Like http://192.168.1.20:11434"),
     kind: z.enum(kinds).optional().describe("What runs there"), on: flag("Whether it is used"), for_everyone: flag("Shared with all people here, administrators only"), needs_key: flag("It does not work without a key"),
+    requests_at_once: z.number().int().min(1).max(mostRequestsAtOnce).optional().describe("How many helpers it may answer together, usually 1"),
   }),
   plan: async (args, desk): Promise<Plan | string> => {
     const { caller, services, read } = desk;
@@ -60,9 +61,12 @@ const saveConnection = changeTool({
     const allowed = services.settings().allowedPrivate;
     const opens = administrator && looksPrivate(url.hostname) && !allowed.includes(url.hostname) && !allowed.includes(hostPort(url));
     if (!shared && !memberMayUse(services.settings(), url) && !opens) throw new UserError("refused", `${url.host} is not an address the administrator allows. The user can ask them to add it.`);
+    const [atOnceNow, atOnce] = [old?.custom.requestsAtOnce ?? 1, args.requests_at_once ?? old?.custom.requestsAtOnce ?? 1];
+    const custom = { ...(old?.custom ?? { apiPath: "", modelNames: [], contextSize: null, extraBody: {} }), requestsAtOnce: atOnce };
     const keyGoes = old !== undefined && old.address !== address && (old.hasKey || old.headerNames.length > 0);
     const lines = changed([
       { label: "Name", from: old?.name ?? null, to: next.name }, { label: "Address", from: old?.address ?? null, to: address }, { label: "Kind", from: old ? (kindWords[old.kind] ?? old.kind) : null, to: kindWords[next.kind] ?? next.kind }, { label: "In use", from: old ? onOff(old.enabled) : null, to: onOff(next.enabled) },
+      { label: "Requests at once", from: String(atOnceNow), to: String(atOnce) },
       ...(old ? [] : [added("Who can use it", who(shared))]),
       ...(opens ? [added("Private address the server may reach from now on", hostPort(url))] : []),
       ...(keyGoes ? [{ label: "Saved key and headers", from: "Kept for the old address", to: null }] : []),
@@ -72,7 +76,7 @@ const saveConnection = changeTool({
       title: old ? `Change the model connection “${old.name}”?` : `Add the model connection “${next.name}”?`, lines, everyone: shared,
       secrets: [{ name: "key", label: "Key", help: `${old?.hasKey && !keyGoes ? "One is saved. Leave this empty to keep it." : args.needs_key ? "" : "Only if this address asks for one."} ${sentTo(url.host)}`.trim(), required: args.needs_key === true && !(old?.hasKey && !keyGoes) }],
       note: `Whoever runs the model at this address can read the conversations that use it.${shared && !(await read("models.roles")).main ? " Its first model becomes the main model for everyone." : ""}`,
-      calls: [{ method: "models.saveConnection", params: { ...(old ? { id: old.id } : {}), ...next, scope: shared ? "shared" : "personal", ...(opens ? { allowPrivate: true } : {}) }, withSecrets: ({ key }) => (key ? { key } : {}) }],
+      calls: [{ method: "models.saveConnection", params: { ...(old ? { id: old.id } : {}), ...next, scope: shared ? "shared" : "personal", ...(atOnce === atOnceNow ? {} : { custom }), ...(opens ? { allowPrivate: true } : {}) }, withSecrets: ({ key }) => (key ? { key } : {}) }],
       done: ([result]) => {
         const saved = result as Connection;
         return `Saved. ${saved.problem ? `It does not work yet. What it reported: ${quoted(saved.problem, 300)}` : `It offers: ${saved.models.slice(0, 20).map((model) => quoted(model.id)).join(", ") || "no models"}. Test one with test_model.`}`;

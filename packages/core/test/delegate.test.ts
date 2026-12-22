@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FakeReply, FakeRequest } from "../../../tests/fixtures/fake-model.ts";
 import type { EngineHooks } from "../src/conversation/engine.ts";
 import type { StoredConversation } from "../src/conversation/store.ts";
+import { HelperBoards } from "../src/helpers/board.ts";
 import { clearLeftHelpers } from "../src/helpers/leftovers.ts";
 import { helperNames, mayUse } from "../src/helpers/kinds.ts";
 import { delegateTool, shareRoom } from "../src/tools/delegate.ts";
@@ -31,6 +32,7 @@ async function setup(options: { tasks: object; turns?: Turns; atOnce?: number; h
   const { turns = {}, atOnce = 1, hooks = {}, sharesTurns = false } = options;
   const workspaces = new Workspaces(() => ({ available: false, reason: "not in this test" }));
   const shown: string[] = [];
+  let boards: HelperBoards | undefined;
   let tools: Tool[] = [];
   const h = await createHarness((request) => {
     const first = opening(request);
@@ -49,7 +51,7 @@ async function setup(options: { tasks: object; turns?: Turns; atOnce?: number; h
   tools = [
     readTool(h.spaces, workspaces), writeTool(h.spaces, workspaces),
     delegateTool(h.spaces, workspaces, () => h.engine, {
-      sharesTurns: () => sharesTurns, progress: (_space, _id, progress: HelperProgress | undefined) => shown.push(progress ? progress.tasks.map((task) => `${task.id}:${task.state}`).join(" ") : "over"),
+      boards: (boards = new HelperBoards(h.bus)), sharesTurns: () => sharesTurns, progress: (_space, _id, progress: HelperProgress | undefined) => shown.push(progress ? progress.tasks.map((task) => `${task.id}:${task.state}`).join(" ") : "over"),
     }),
   ];
   const agent = (space: UserSpace = h.ada, over: Partial<StoredConversation> = {}) => { const { parentId: _p, ...rest } = over; return h.create({ kind: "agent", workspaceId: "w", window: "agent", mode: "accept-edits", ...rest }, space).id; };
@@ -62,7 +64,7 @@ async function setup(options: { tasks: object; turns?: Turns; atOnce?: number; h
     for (const id of closed) { expect(h.engine.isRunning(id)).toBe(false); expect(workspaces.opened(id)).toBeUndefined(); expect(existsSync(space.conversationFolder(id))).toBe(false); }
   };
   const helpers = () => h.model.requests.filter((request) => /\[[a-z]/.test(opening(request)));
-  return { ...h, workspaces, shown, closed, agent, result, states, clean, helpers, folder: folderOf(h.ada), folderOf };
+  return { ...h, workspaces, boards, shown, closed, agent, result, states, clean, helpers, folder: folderOf(h.ada), folderOf };
 }
 /** Fails instead of hanging. */
 const soon = <T>(work: Promise<T>): Promise<T> => Promise.race([work, new Promise<never>((_r, reject) => setTimeout(() => reject(new Error("It hangs.")), 60_000))]);
@@ -201,6 +203,49 @@ describe("stopping", () => {
     expect(seen).toBe(5);
     expect(h.ada.conversations.all()).toEqual([]);
     h.clean();
+  });
+});
+
+describe("stopping one helper", () => {
+  const slow: FakeReply[] = [{ text: "word ".repeat(20_000), delayMs: 20 }];
+  const callId = (h: { ada: UserSpace }, id: string) => { const event = h.ada.storeFor(id).path(id).findLast((entry) => entry.kind === "assistant"); return event?.kind === "assistant" ? (event.body.toolCalls[0]?.id as string) : ""; };
+  it.each([1, 2, 4])("lets the others finish, with %i at once", async (atOnce) => {
+    const h = await setup({ tasks: { tasks: [t("a", { helper: "scout" }), t("b", { helper: "scout" }), t("c", { needs: ["a"] }), t("d", { needs: ["b"] })] }, turns: { a: slow }, atOnce });
+    const id = h.agent();
+    const { finished } = await h.engine.send(h.ada, id, { text: "go", attachments: [] });
+    await poll(() => h.boards.progress(id)?.tasks[0]?.now?.what).toBe("writing");
+    await soon(h.boards.stop("ada", { id, callId: callId(h, id), taskId: "a" }));
+    await soon(finished);
+    expect(h.states(id)).toBe("a stopped, b done, c skipped, d done");
+    expect(h.result(id)).toMatchObject({ ok: false, summary: "2 of 4 helpers done: a stopped, c skipped" });
+    // The assistant goes on from there; only the one helper was stopped.
+    expect(h.reply(id)?.body).toMatchObject({ text: "All handed on.", finish: "stop" });
+    h.clean();
+  });
+  it("takes back its question and leaves those of the others", async () => {
+    const h = await setup({ tasks: { tasks: [t("a", { files: ["a.txt"] }), t("b", { files: ["b.txt"] })] }, turns: { a: [write("a.txt")], b: [write("b.txt")] }, atOnce: 1 });
+    const id = h.agent(h.ada, { mode: "ask" });
+    const { finished } = await h.engine.send(h.ada, id, { text: "go", attachments: [] });
+    const asking = () => h.engine.view(h.ada, id).pending.map((request) => request.helper?.id).join();
+    await poll(asking).toBe("a,b");
+    await soon(h.boards.stop("ada", { id, callId: callId(h, id), taskId: "a" }));
+    expect(asking()).toBe("b");
+    h.engine.answer(h.ada, id, h.engine.view(h.ada, id).pending[0]?.id as string, { kind: "permission", allow: true });
+    await soon(finished);
+    expect(h.states(id)).toBe("a stopped, b done");
+    expect([existsSync(join(h.folder, "a.txt")), existsSync(join(h.folder, "b.txt"))]).toEqual([false, true]);
+    h.clean();
+  });
+  it("keeps with the result what each did and how long it took", async () => {
+    const h = await setup({ tasks: site, turns: siteTurns, atOnce: 2 });
+    const id = h.agent();
+    await soon(h.say(id, "go"));
+    const reports = (h.result(id)?.detail as { reports: { startedMs: number; ms: number }[] } | undefined)?.reports ?? [];
+    expect(reports).toHaveLength(5);
+    expect(reports[1]).toMatchObject({ said: "top report", earlier: 0, steps: [{ n: 1, tool: "write", about: "top.txt", state: "done", summary: "created /workspace/top.txt" }] });
+    expect(reports.every((report) => report.ms > 0 && report.startedMs >= 0)).toBe(true);
+    // Nothing of this is for the model.
+    expect(JSON.stringify(h.model.requests)).not.toMatch(/startedMs|created \/workspace/);
   });
 });
 

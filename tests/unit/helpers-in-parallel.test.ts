@@ -93,6 +93,46 @@ describe("helpers on the whole server", () => {
     expect((await ada.call("jobs.list", {}))[0]?.problem).toContain("Paused after 3 turns");
   });
 
+  it("a browser that opens the conversation in the middle sees the same at once, and the work of a helper only while it looks", async () => {
+    const server = await start({ script: play([t("a"), t("b", { needs: ["a"] }), t("c", { needs: ["b"] })], { a: (turn) => (turn ? { text: "a report" } : write("a.txt")), b: slowly }) });
+    const ada = await server.administrator();
+    const { id } = await agentOf(ada);
+    await ada.call("conversations.send", { id, text: "go" });
+    await expect.poll(async () => (await ada.call("conversations.open", { id })).helpers?.tasks[1]?.now?.what, { timeout: 30_000 }).toBe("writing");
+
+    const second = new TestClient(server.port);
+    await second.signIn("signin", { username: "ada", password: second.password });
+    await second.connect();
+    const { helpers, events } = await second.call("conversations.open", { id });
+    expect(helpers?.tasks.map((task) => [task.id, task.state])).toEqual([["a", "done"], ["b", "running"], ["c", "waiting"]]);
+    expect(helpers?.tasks[0]).toMatchObject({ said: "a report" });
+    expect(helpers?.tasks[1]?.ms).toBeGreaterThan(0);
+    expect(helpers?.tasks[1]?.startedMs).toBeGreaterThanOrEqual(helpers?.tasks[0]?.ms as number);
+    const callId = helpers?.callId as string;
+    expect(events.some((event) => event.kind === "assistant" && event.body.toolCalls[0]?.id === callId)).toBe(true);
+
+    const works = (client: TestClient) => client.events.filter((event) => event.type === "conversation.helper-work").length;
+    // One that has ended can be looked at too, while the others go on.
+    expect(await second.call("conversations.openHelper", { id, callId, taskId: "a" })).toMatchObject({ steps: [{ tool: "write", about: "a.txt", state: "done" }], report: { text: "a report", cut: false } });
+    expect((await second.call("conversations.openHelper", { id, callId, taskId: "b" })).text).toMatch(/^word /);
+    await expect.poll(() => works(second), { timeout: 10_000 }).toBeGreaterThan(2);
+    expect(works(ada)).toBe(0);
+    await second.call("conversations.closeHelper", { id, callId, taskId: "b" });
+    const seen = works(second);
+    await new Promise((resolve) => { setTimeout(resolve, 1000); });
+    expect(works(second)).toBe(seen);
+
+    // The second browser stops the one helper; the conversation goes on without it.
+    await second.call("conversations.stopHelper", { id, callId, taskId: "b" });
+    const view = await ada.settled(id);
+    expect(view.helpers).toBeUndefined();
+    expect(view.events.find((event) => event.kind === "tool")?.body).toMatchObject({ ok: false, summary: "1 of 3 helpers done: b stopped, c skipped" });
+    expect(view.events.at(-1)).toMatchObject({ kind: "assistant", body: { text: "All handed on.", finish: "stop" } });
+    await expect(ada.call("conversations.openHelper", { id, callId, taskId: "b" })).rejects.toMatchObject({ code: "not-found" });
+    await expect(ada.call("conversations.stopHelper", { id, callId, taskId: "b" })).rejects.toMatchObject({ code: "not-found" });
+    expect(children(server)).toEqual([]);
+  });
+
   it("a restart in the middle leaves an honest result and no helper behind", async () => {
     const server = await start({ script: play([t("a"), t("b", { needs: ["a"] })], { b: slowly }) });
     const ada = await server.administrator();
@@ -114,7 +154,7 @@ describe("helpers on the whole server", () => {
     await client.signIn("signin", { username: "ada", password: client.password });
     await client.connect();
     expect(children(again)).toEqual([]);
-    const resultOf = async (conversation: string) => { const view = await client.call("conversations.open", { id: conversation }); expect(view.conversation.activity).toBe("idle"); return view.events.find((event) => event.kind === "tool")?.body; };
+    const resultOf = async (conversation: string) => { const view = await client.call("conversations.open", { id: conversation }); expect(view.conversation.activity).toBe("idle"); expect(view.helpers).toBeUndefined(); return view.events.find((event) => event.kind === "tool")?.body; };
     expect(await resultOf(id)).toMatchObject({ ok: false, summary: "1 of 2 helpers done: b stopped" });
     expect(await resultOf(other.id)).toMatchObject({ callId: "c1", ok: false, text: expect.stringContaining("may have been done in part") });
   });

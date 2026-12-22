@@ -84,7 +84,7 @@ export function ConnectionDialog({ connection, onClose, onSaved }: { connection:
           </SelectField>
         )}
         {administrator && <Switch label={words.allowPrivate} help={words.allowPrivateHelp} checked={allowPrivate} onChange={setAllowPrivate} />}
-        <CustomSettings text={custom} problems={problems} savedHeaders={moved ? [] : (connection?.headerNames ?? [])} startOpen={hasCustom(connection)} onChange={(change) => setCustom((all) => ({ ...all, ...change }))} />
+        <CustomSettings text={custom} problems={problems} savedHeaders={moved ? [] : (connection?.headerNames ?? [])} offered={moved ? null : (connection?.offeredAtOnce ?? null)} startOpen={hasCustom(connection)} onChange={(change) => setCustom((all) => ({ ...all, ...change }))} />
         {connection && <Switch label={words.enabled} checked={enabled} onChange={setEnabled} />}
         <div className="dialog-actions">
           <Button onClick={onClose}>{strings.cancel}</Button>

@@ -1,4 +1,4 @@
-import type { ModelEndpoint } from "@newharness/runtime";
+import { clearSlots, type ModelEndpoint } from "@newharness/runtime";
 import { expect, it } from "vitest";
 import { SharedSlots } from "./shared-slots.ts";
 
@@ -25,4 +25,41 @@ it("empties a shared llama.cpp server whatever kind it was saved as, and then st
   const same = (kind: string, connection: string, status: number) => slots.enter("same", { ...endpoint(kind, status), baseUrl: "http://same", connection } as ModelEndpoint, true);
   await same("vllm", "bobs", 404); await same("openai", "shared", 200); await same("llamacpp", "other", 501); await same("llamacpp", "other", 200);
   expect(asked).toHaveLength(4);
+});
+
+/** A llama.cpp server with this many slots, each with somebody's text. */
+function program(slots: number, answer: (slot: number) => number | "silent" = () => 200) {
+  const full = new Set(Array.from({ length: slots }, (_, slot) => slot));
+  const asked: number[] = [];
+  const fetch = async (url: string) => {
+    const slot = Number(/slots\/(\d+)\?action=erase$/.exec(url)?.[1]);
+    asked.push(slot);
+    const status = answer(slot);
+    if (status === "silent") throw new Error("no answer");
+    if (status !== 200) return new Response("{}", { status });
+    if (slot >= slots) return Response.json({ error: { message: "Invalid slot ID" } }, { status: 400 });
+    full.delete(slot);
+    return Response.json({ id_slot: slot, n_erased: 12 });
+  };
+  return { full, asked, endpoint: { kind: "llamacpp", connection: "c", baseUrl: "http://many", model: "m", fetch } as unknown as ModelEndpoint };
+}
+it.each([1, 2, 4, 16])("empties all %i slots of a llama.cpp server, however many are used now", async (count) => {
+  const { full, asked, endpoint } = program(count);
+  await new SharedSlots().enter("many", endpoint, true);
+  expect([...full]).toEqual([]);
+  // One more is asked for, to learn that there is none.
+  expect(asked).toHaveLength(count + 1);
+});
+it("goes on past a slot that could not be emptied, and stops when the program is gone", async () => {
+  const one = program(4, (slot) => (slot === 1 ? 500 : 200));
+  expect(await clearSlots(one.endpoint)).toBe("failed");
+  expect([...one.full]).toEqual([1]);
+  const dead = program(8, (slot) => (slot > 1 ? "silent" : 200));
+  expect(await clearSlots(dead.endpoint)).toBe("failed");
+  expect(dead.asked.length).toBeLessThan(6);
+});
+it("does not ask for ever where every number is answered", async () => {
+  const { asked, endpoint } = program(5000);
+  await clearSlots(endpoint);
+  expect(asked.length).toBeLessThanOrEqual(256);
 });

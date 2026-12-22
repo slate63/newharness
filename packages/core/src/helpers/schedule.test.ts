@@ -13,8 +13,9 @@ function byHand(tasks: HelperTask[], atOnce = 1) {
   const states: string[] = [];
   const abort = new AbortController();
   const limit = { atOnce };
+  let stopOne: (id: string) => Promise<void> | undefined = () => undefined;
   const result = schedule(tasks, {
-    atOnce: () => limit.atOnce, signal: abort.signal, changed: (id, state) => states.push(`${id} ${state}`),
+    atOnce: () => limit.atOnce, signal: abort.signal, changed: (id, state) => states.push(`${id} ${state}`), stopper: (stop) => { stopOne = stop; },
     run: (entry, needed, place) => new Promise((resolve, reject) => {
       started.push(entry.id);
       const close = () => open.delete(entry.id);
@@ -26,7 +27,7 @@ function byHand(tasks: HelperTask[], atOnce = 1) {
   const now = () => [...open.keys()].join(" ");
   const end = async (id: string, outcome?: Outcome) => { open.get(id)?.end(outcome); await new Promise((r) => setTimeout(r)); };
   const settled = async () => (await result).map((report) => `${report.id} ${report.state}`).join(", ");
-  return { open, started, states, abort, limit, result, now, end, settled };
+  return { open, started, states, abort, limit, result, now, end, settled, stopOne: (id: string) => stopOne(id) };
 }
 const files = (...list: string[]) => ({ helper: "builder" as const, files: list });
 
@@ -169,5 +170,57 @@ describe("a helper that waits for a person", () => {
     expect(h.now()).toBe("a b c");
     h.abort.abort();
     expect(await h.settled()).toBe("a stopped, b stopped, c stopped");
+  });
+});
+
+describe("stopping one helper", () => {
+  it.each([1, 2, 4])("skips what needs it and lets the others go on, %i at once", async (atOnce) => {
+    const h = byHand([task("a"), task("b"), task("after-a", { needs: ["a"] }), task("last", { needs: ["after-a", "b"] }), task("after-b", { needs: ["b"] })], atOnce);
+    await h.stopOne("a");
+    expect(h.states).toContain("a stopped");
+    expect(h.now()).toBe("b");
+    await h.end("b");
+    expect(h.now()).toBe("after-b");
+    await h.end("after-b");
+    expect(await h.settled()).toBe("a stopped, b done, after-a skipped, last skipped, after-b done");
+    expect((await h.result)[2]?.text).toBe("Not started, because it needs a, which was stopped.");
+  });
+  it("works before it has started, and only while it has not ended", async () => {
+    const h = byHand([task("a"), task("b"), task("c", { needs: ["b"] })], 1);
+    await h.stopOne("b");
+    expect(h.started).toEqual(["a"]);
+    expect(h.stopOne("b")).toBeUndefined();
+    expect(h.stopOne("nobody")).toBeUndefined();
+    await h.end("a");
+    expect(h.stopOne("a")).toBeUndefined();
+    expect(await h.settled()).toBe("a done, b stopped, c skipped");
+  });
+  it("frees the files and the place it had", async () => {
+    const h = byHand([task("a", files("x.ts")), task("b", files("x.ts")), task("c")], 1);
+    await h.stopOne("a");
+    expect(h.now()).toBe("b");
+    await h.end("b");
+    await h.end("c");
+    expect(await h.settled()).toBe("a stopped, b done, c done");
+  });
+  it("does not wait for a place when it has its answer but others are at work", async () => {
+    const h = byHand([task("asks"), task("b"), task("c")], 1);
+    let answer = () => {};
+    let back = false;
+    void h.open.get("asks")?.place.away(() => new Promise<void>((resolve) => { answer = resolve; })).then(() => { back = true; });
+    expect(h.now()).toBe("asks b");
+    answer();
+    await new Promise((r) => setTimeout(r));
+    expect(back).toBe(false);
+    await h.stopOne("asks");
+    await new Promise((r) => setTimeout(r));
+    expect(back).toBe(true);
+    // Its place was given away long ago, so there is still only one.
+    expect(h.now()).toBe("b");
+    await h.end("b");
+    expect(h.now()).toBe("c");
+    await h.end("c");
+    expect(await h.settled()).toBe("asks stopped, b done, c done");
+    expect(h.states.filter((state) => state.startsWith("asks"))).toEqual(["asks waiting", "asks running", "asks asking", "asks stopped"]);
   });
 });

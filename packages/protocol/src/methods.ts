@@ -4,6 +4,8 @@ import * as e from "./entities.ts";
 const id = z.string().min(1).max(64);
 const none = z.object({});
 const done = z.object({});
+/** One task of the `delegate` call that is running now in a conversation. */
+const helper = z.object({ id, callId: z.string().min(1).max(500), taskId: id });
 const username = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,39}$/u, "Use up to 40 letters, digits, dots, dashes or underscores.");
 const password = z.string().min(10, "Use at least 10 characters.").max(200);
 
@@ -92,6 +94,11 @@ export const methods = {
   "conversations.regenerate": method(z.object({ id, eventId: id, model: e.ModelRef.optional() }), done),
   "conversations.selectBranch": method(z.object({ id, eventId: id }), z.object({ head: id })),
   "conversations.stop": method(z.object({ id }), done),
+  /** What one helper has done so far. Also subscribes this connection to its work until `conversations.closeHelper` or the end of the call. */
+  "conversations.openHelper": method(helper, e.HelperWork),
+  "conversations.closeHelper": method(helper, done),
+  /** Stops one helper; what needs its report is skipped, and the others go on. Answers once it has stopped. */
+  "conversations.stopHelper": method(helper, done),
   /** Summarises earlier messages now. `keep` says what the summary must not lose. */
   "conversations.compact": method(z.object({ id, keep: z.string().max(2000).optional() }), done),
   "conversations.answer": method(z.object({
@@ -274,6 +281,10 @@ export const PushedEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("users.changed") }),
   /** To connections that opened the conversation. */
   z.object({ type: z.literal("conversation.work"), id, todo: z.array(e.TodoItem), background: z.array(e.BackgroundCommand), helpers: e.HelperProgress.optional() }),
+  /** To the same connections, at a limited rate: what the helpers named here are doing now. Everything else about them comes with `conversation.work`. */
+  z.object({ type: z.literal("conversation.helper-activity"), id, callId: z.string(), tasks: z.array(z.object({ id: z.string(), now: e.HelperActivity })) }),
+  /** Only to connections that opened this helper, at a limited rate. Without `steps` those are as they were. */
+  z.object({ type: z.literal("conversation.helper-work"), id, work: e.HelperWork.partial({ steps: true }) }),
   z.object({ type: z.literal("changes.changed"), conversationId: id }),
   z.object({ type: z.literal("panel.changed"), item: e.PanelItem }),
   z.object({ type: z.literal("memory.changed"), proposals: z.array(e.MemoryProposal) }),

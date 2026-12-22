@@ -42,15 +42,43 @@
 .tool-label { display: flex; align-items: center; justify-content: space-between; margin-top: 0.3rem; color: var(--muted); font-weight: 600; }
 .tool-body pre { max-height: 20rem; overflow: auto; padding: 0.6rem 0.7rem; border-radius: var(--radius); background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
 .tool-body pre code { font-size: inherit; }
+/* The line on top has up to four parts, which a phone shows on two lines. */
+.helpers-card > summary .badge { flex: 0 1 auto; min-width: 0; white-space: normal; }
 .helpers { margin: 0; padding: 0; list-style: none; }
-.helpers > li { padding: 0.6rem 0; }
-.helpers > li:last-child { padding-bottom: 0; }
-.helpers > li + li { border-top: 1px solid var(--line); }
-.helpers > li > * + * { margin-top: 0.35rem; }
-.helpers .help, .helpers strong { overflow-wrap: anywhere; }
-.helper-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.55rem; }
-.helpers details > summary { width: fit-content; color: var(--muted); }
-.helpers details > p { margin-top: 0.35rem; padding-inline-start: 0.9rem; border-inline-start: 2px solid var(--line); color: var(--muted); overflow-wrap: anywhere; }
+.helper { padding: 0.55rem 0; }
+.helper:last-child { padding-bottom: 0; }
+.helper + .helper { border-top: 1px solid var(--line); }
+.helper > * + * { margin-top: 0.15rem; }
+.helper .help, .helper strong { overflow-wrap: anywhere; }
+.helper-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.55rem; min-height: 1.75rem; }
+.helper-toggle { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; min-height: 1.75rem; margin-inline-start: -0.2rem; padding: 0 0.3rem 0 0.1rem; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.helper-toggle:hover { background: var(--hover); }
+.helper-toggle .icon { color: var(--muted); }
+.helper-time { font-variant-numeric: tabular-nums; }
+.helper-stop { margin-inline-start: auto; }
+.helper-title, .helper-now, .helper > .help, .helper-track, .helper-body { margin-inline-start: 1.1rem; }
+.helper-title { overflow-wrap: anywhere; }
+.helper-now { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); }
+.helper-now > span:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
+/* When each task ran, all on one scale: bars above each other were at work together. */
+.helper > .helper-track { position: relative; height: 4px; margin-top: 0.45rem; border-radius: 2px; background: var(--sunken); }
+.helper-track > span { position: absolute; inset-block: 0; min-width: 4px; border-radius: 2px; background: var(--edge); }
+.helper-running .helper-track > span, .helper-asking .helper-track > span { background: var(--accent); }
+.helper > .helper-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; margin-top: 0.6rem; padding-inline-start: 0.9rem; border-inline-start: 2px solid var(--line); }
+.helper-body h4 { margin-top: 0.4rem; font-size: var(--small); font-weight: 650; }
+.helper-body h4:first-child { margin-top: 0; }
+.helper-body > p { overflow-wrap: anywhere; }
+.helper-body .loading { padding: 0.2rem 0; }
+.helper-steps { display: grid; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
+.helper-step { position: relative; display: flex; align-items: flex-start; gap: 0.45rem; }
+.helper-step > .icon, .helper-step > .spinner { flex: none; margin-top: 0.2rem; }
+.helper-step > .spinner { width: 14px; height: 14px; }
+.helper-step-done > .icon { color: var(--ok); }
+.helper-step-failed > .icon { color: var(--danger); }
+.helper-step-name { flex: none; font-weight: 550; }
+.helper-step-line { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+/* Reversed so that the box stays at its newest line by itself. */
+.helper-text { position: relative; display: flex; flex-direction: column-reverse; max-height: 16rem; overflow: auto; padding: 0.6rem 0.7rem; border-radius: var(--radius); background: var(--sunken); }
 
 .marker { display: grid; justify-items: center; gap: 0.5rem; color: var(--muted); font-size: var(--small); text-align: center; }
 .marker > span { display: flex; align-items: center; gap: 0.8rem; width: 100%; }

@@ -1,5 +1,5 @@
 import { builtInEngine, type Connection, type ConnectionCustom, type ConnectionKind, type ConnectionModel, ConnectionModel as ConnectionModelSchema, type ModelRef, type ModelRoles, usualWindow } from "@newharness/protocol";
-import { cacheIsConfirmed, contextLength, type ContextLength, contextLengths, type DiscoveredModel, type Fetch, listModels, type ModelEndpoint, ModelError, probeModel, type ProbeResult, purposeOf } from "@newharness/runtime";
+import { cacheIsConfirmed, contextLength, type ContextLength, contextLengths, type DiscoveredModel, type Fetch, listModels, type ModelEndpoint, ModelError, probeModel, type ProbeResult, purposeOf, slotsOffered } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
 import type { Database } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -23,20 +23,20 @@ type Heard = {
   refused?: { limit: number; said: number | undefined };
 };
 
-type Stored = { name: string; kind: ConnectionKind; address: string; enabled: boolean; models: ConnectionModel[]; problem: string | null; custom: ConnectionCustom };
+type Stored = { name: string; kind: ConnectionKind; address: string; enabled: boolean; models: ConnectionModel[]; problem: string | null; offeredAtOnce: number | null; custom: ConnectionCustom };
 export type SaveConnection = { id?: string | undefined; name: string; kind: ConnectionKind; address: string; key?: string | undefined; enabled: boolean; custom?: ConnectionCustom | undefined; headers?: Record<string, string> | undefined };
 const usual: ConnectionCustom = { apiPath: "", modelNames: [], contextSize: null, extraBody: {} };
 /** What the core itself decides about a request; an endpoint's extra fields may not replace it. */
 const ownFields = ["model", "messages", "system", "stream", "stream_options", "tools", "tool_choice"];
-/** Headers that belong to the connection itself or to the browser's session. */
 /** What can stand in a header: printable ASCII. */
 const printable = /^[\x20-\x7e]*$/;
+/** Headers that belong to the connection itself or to the browser's session. */
 const ownHeaders = /^(host|content-length|content-type|connection|transfer-encoding|upgrade|te|trailer|expect|keep-alive|cookie|proxy-.*|x-nh-.*)$/i;
 
 /** What the core needs to talk to one model, resolved from a saved connection. */
 export type ResolvedModel = {
   ref: ModelRef; endpoint: ModelEndpoint; info: ConnectionModel; resendReasoning: boolean;
-  /** Connections that share a queue share a machine's one slot. */
+  /** Connections that share a queue share a machine, which serves one person at a time. */
   queueKey: string;
 };
 
@@ -47,6 +47,9 @@ function lengthAfter(known: Partial<ConnectionModel> | undefined, { size, maximu
   // A model that is not loaded keeps the length it had: the program most likely loads it the same way again.
   return { contextSize: size ?? (keep || maximum ? smaller(known?.contextSize, contextMaximum) : null), contextMaximum };
 }
+
+/** What the person set, but never more than the program says it takes. */
+const together = ({ custom, offeredAtOnce }: Pick<Stored, "custom" | "offeredAtOnce">): number => Math.min(custom.requestsAtOnce ?? 1, offeredAtOnce ?? Number.POSITIVE_INFINITY);
 
 /** `http://host:port`, without a path the user may have copied along. */
 export function normaliseAddress(address: string): URL {
@@ -67,27 +70,32 @@ export class Connections {
   readonly #secrets: SecretStore;
   readonly #networkFetch: (userId: string) => Fetch;
   readonly #lengthChanged: (userId: string, shared: boolean) => void;
+  readonly #atOnceChanged: (connectionId: string, queueKey: string, atOnce: number) => void;
   readonly #heard = new Map<string, Heard>();
   readonly #asking = new Map<string, Promise<void>>();
 
   constructor(options: {
     server: Database; userDb: (userId: string) => Database; secrets: SecretStore; networkFetch: (userId: string) => Fetch; lengthChanged?: (userId: string, shared: boolean) => void;
+    /** Told after every change of a connection, so that waiting requests can start. */
+    atOnceChanged?: (connectionId: string, queueKey: string, atOnce: number) => void;
   }) {
     this.#server = options.server;
     this.#userDb = options.userDb;
     this.#secrets = options.secrets;
     this.#networkFetch = options.networkFetch;
     this.#lengthChanged = options.lengthChanged ?? (() => undefined);
+    this.#atOnceChanged = options.atOnceChanged ?? (() => undefined);
   }
 
   #db(scope: "shared" | "personal", userId: string): Database { return scope === "shared" ? this.#server : this.#userDb(userId); }
   #owner(scope: "shared" | "personal", userId: string): string { return scope === "shared" ? SERVER_OWNER : userId; }
 
   #describe(row: { id: unknown; version: unknown; body: unknown }, scope: "shared" | "personal", userId: string): Connection {
-    const { custom = usual, name, kind, address, enabled, models, problem } = JSON.parse(String(row.body)) as Omit<Stored, "custom"> & { custom?: ConnectionCustom };
+    // The defaults are for connections saved by an earlier version.
+    const { custom = usual, offeredAtOnce = null, name, kind, address, enabled, models, problem } = JSON.parse(String(row.body)) as Omit<Stored, "custom" | "offeredAtOnce"> & Partial<Stored>;
     const id = String(row.id);
     return {
-      id, version: Number(row.version), scope, name, kind, address, enabled, models, problem, custom, hasKey: this.#secrets.get(this.#owner(scope, userId), `connection:${id}`) !== undefined,
+      id, version: Number(row.version), scope, name, kind, address, enabled, models, problem, offeredAtOnce, custom, hasKey: this.#secrets.get(this.#owner(scope, userId), `connection:${id}`) !== undefined,
       headerNames: Object.keys(this.#headers(this.#owner(scope, userId), id)),
       machine: normaliseAddress(address).hostname,
     };
@@ -108,10 +116,11 @@ export class Connections {
   #write(scope: "shared" | "personal", userId: string, id: string, stored: Stored): void {
     const body = JSON.stringify(stored);
     this.#db(scope, userId).run("INSERT INTO connections VALUES (?, 1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET version = connections.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body", id, sha256(body), now(), body);
+    this.#atOnceChanged(id, normaliseAddress(stored.address).host, together(stored));
   }
   #stored(connection: Connection): Stored {
-    const { name, kind, address, enabled, models, problem, custom } = connection;
-    return { name, kind, address, enabled, models, problem, custom };
+    const { name, kind, address, enabled, models, problem, offeredAtOnce, custom } = connection;
+    return { name, kind, address, enabled, models, problem, offeredAtOnce, custom };
   }
 
   save(userId: string, scope: "shared" | "personal", input: SaveConnection): Connection {
@@ -136,6 +145,7 @@ export class Connections {
       custom, name: input.name, kind: input.kind, address, enabled: input.enabled,
       // A window set by hand is on every model; without one they are asked again.
       models: existing && existing.address === address ? existing.models.map((model) => (custom.contextSize === existing.custom.contextSize ? model : { ...model, contextSize: custom.contextSize })) : [], problem: null,
+      offeredAtOnce: existing?.address === address ? existing.offeredAtOnce : null,
     });
     return this.get(userId, id);
   }
@@ -146,7 +156,9 @@ export class Connections {
     const taken = Object.keys(custom.extraBody).find((name) => ownFields.includes(name));
     if (taken) throw new UserError("invalid", `The server sets "${taken}" itself, so it cannot be an extra field.`);
     if (JSON.stringify(custom.extraBody).length > 20_000) throw new UserError("invalid", "The extra fields are too long.");
-    return { ...custom, apiPath, modelNames: [...new Set(custom.modelNames.map((name) => name.trim()).filter(Boolean))] };
+    // One is the usual, so it is not kept as something set.
+    const { requestsAtOnce = 1, ...others } = custom;
+    return { ...others, ...(requestsAtOnce > 1 ? { requestsAtOnce } : {}), apiPath, modelNames: [...new Set(custom.modelNames.map((name) => name.trim()).filter(Boolean))] };
   }
   delete(userId: string, id: string): void {
     const connection = this.get(userId, id);
@@ -195,7 +207,7 @@ export class Connections {
     return secrets.reduce<string>((clean, secret) => (secret && secret.length > 3 ? clean.replaceAll(secret, "[hidden]") : clean), text);
   }
   /** What a request to this connection depends on, secrets included. */
-  #target(userId: string, { id, scope, kind, address, custom }: Connection): string {
+  #target(userId: string, { id, scope, kind, address, custom: { requestsAtOnce: _, ...custom } }: Connection): string {
     const owner = this.#owner(scope, userId);
     return sha256(JSON.stringify([kind, address, custom, this.#secrets.get(owner, `connection:${id}`), this.#headers(owner, id)]));
   }
@@ -206,17 +218,20 @@ export class Connections {
     let problem: string | null = null;
     let models = connection.models;
     let said: Map<string, ContextLength> | undefined;
+    let offered: number | null | undefined;
     try {
       const named: DiscoveredModel[] = connection.custom.modelNames.map((name) => ({ id: name, purpose: purposeOf(name) }));
       // An endpoint that cannot list its models still works when they were named by hand.
       let listed = true;
       const endpoint = this.#endpoint(userId, connection, "");
       const found: DiscoveredModel[] = await listModels(endpoint).catch((error: unknown) => { if (named.length && error instanceof ModelError && error.code !== "unreachable") { listed = false; return []; } throw error; });
-      const offered = [...found, ...named.filter((entry) => !found.some((model) => model.id === entry.id))];
-      said = new Map(offered.map((model) => [model.id, model.length ?? (listed ? {} : { unsure: true as const })]));
+      const asking = slotsOffered(endpoint, true);
+      const all = [...found, ...named.filter((entry) => !found.some((model) => model.id === entry.id))];
+      said = new Map(all.map((model) => [model.id, model.length ?? (listed ? {} : { unsure: true as const })]));
       // With a length set by hand there is nothing more to ask.
-      if (connection.custom.contextSize === null) said = new Map([...said, ...(await contextLengths(endpoint, offered.filter((model) => model.purpose === "chat").map((model) => model.id), said, true))]);
-      models = offered.map((model) => this.#describeModel(connection, model.id, said?.get(model.id)));
+      if (connection.custom.contextSize === null) said = new Map([...said, ...(await contextLengths(endpoint, all.filter((model) => model.purpose === "chat").map((model) => model.id), said, true))]);
+      offered = await asking;
+      models = all.map((model) => this.#describeModel(connection, model.id, said?.get(model.id)));
       if (!models.length) problem = "The backend answered but offers no models. Load one there first.";
     } catch (error) {
       const said = this.#withoutSecrets(userId, connection, error instanceof Error ? error.message : String(error));
@@ -233,7 +248,7 @@ export class Connections {
     }
     // What was learned or chosen about a model meanwhile is kept.
     const chosen = models.map((model) => { const now = latest.models.find((entry) => entry.id === model.id); const before = connection.models.find((entry) => entry.id === model.id); return now && JSON.stringify(now) !== JSON.stringify(before) ? now : model; });
-    this.#write(latest.scope, userId, id, { ...this.#stored(latest), models: chosen, problem });
+    this.#write(latest.scope, userId, id, { ...this.#stored(latest), models: chosen, problem, offeredAtOnce: offered === undefined ? latest.offeredAtOnce : offered });
     return this.get(userId, id);
   }
 
@@ -253,6 +268,8 @@ export class Connections {
       ref, endpoint: this.#endpoint(userId, connection, ref.model), info, resendReasoning: info.reasoning ?? false, queueKey: normaliseAddress(connection.address).host,
     };
   }
+  /** How many requests of one person this model may work on together. */
+  atOnce(userId: string, ref: ModelRef): number { return together(this.get(userId, this.inUse(userId, ref).connectionId)); }
 
   updateModel(userId: string, ref: ModelRef, change: Partial<ConnectionModel>): ConnectionModel {
     const connection = this.get(userId, ref.connectionId);

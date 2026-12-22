@@ -86,6 +86,9 @@
 @media (max-width: 1100px) {
   .shell:has(.settings) { grid-template-columns: 14.5rem minmax(0, 1fr); }
   .shell:has(.settings) .start-buttons > .button { flex-basis: auto; white-space: nowrap; }
+  /* The buttons beside a title use their short words, so the title can be read. */
+  .settings-pane .screen-head .only-wide { display: none !important; }
+  .settings-pane .screen-head .button .only-narrow { display: inline !important; }
 }
 @media (max-width: 1100px) { .shell-panel { grid-template-columns: 13rem minmax(0, 1fr) clamp(17.5rem, var(--panel-width, 44vw), calc(100vw - 13rem - 18rem)); } }
 @media (max-width: 800px) {

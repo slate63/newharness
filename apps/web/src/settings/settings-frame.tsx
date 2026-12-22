@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { attempt } from "../state/calls.ts";
-import { routeAddress } from "../state/route.ts";
+import { goInstead, type Route, routeAddress } from "../state/route.ts";
 import { serverInfo, useIsAdministrator } from "../state/server-info.ts";
 import { signOut } from "../state/session.ts";
 import { useStore } from "../state/store.ts";
@@ -16,24 +16,34 @@ import { type EntryKey, type MenuGroup, menuGroups } from "./menu.ts";
 
 const words = strings.settings;
 const noFeatures: string[] = [];
+const firstSection: Route = { screen: "settings", section: "general" };
 const linkId = (key: EntryKey): string => `settings-${key}`;
 
 /** The settings menu beside a screen. A narrow screen has room for one of the two: `entry` is null while it shows the menu. */
-export function SettingsFrame({ entry, children }: { entry: EntryKey | null; children: ReactNode }) {
+export function SettingsFrame({ entry, address, children }: { entry: EntryKey | null; address: string; children: ReactNode }) {
   const isNarrow = useNarrow();
   const pane = useRef<HTMLDivElement>(null);
-  const before = useRef(entry);
   const shown = entry ?? "general";
+  const isFirst = entry === null && !isNarrow;
+  const place = isFirst ? routeAddress(firstSection) : address;
+  const before = useRef({ entry, place });
+  // The menu's own address would show the list, and drop what was typed, as soon as the window became narrow.
+  useEffect(() => {
+    if (isFirst) goInstead(firstSection);
+  }, [isFirst]);
   useEffect(() => {
     const from = before.current;
-    before.current = entry;
-    if (!isNarrow) return void document.getElementById(linkId(shown))?.scrollIntoView({ block: "nearest" });
-    // The link that was followed is gone, so the focus goes to the title of what opened, or back to the entry that was open.
-    if (from === entry || (from !== null && entry !== null)) return;
-    const target = entry === null ? document.getElementById(linkId(from as EntryKey)) : pane.current?.querySelector("h1");
-    if (entry !== null) target?.setAttribute("tabindex", "-1");
-    target?.focus();
-  }, [entry, shown, isNarrow]);
+    before.current = { entry, place };
+    if (!isNarrow) document.getElementById(linkId(shown))?.scrollIntoView({ block: "nearest" });
+    if (from.place === place) return;
+    // Back in the list, the focus goes to the entry that was open.
+    if (isNarrow && entry === null) return void (from.entry && document.getElementById(linkId(from.entry))?.focus());
+    // A link that is still there, as in the menu beside the screen, keeps it. Otherwise it goes to the title of what opened.
+    if (document.activeElement !== document.body) return;
+    const title = pane.current?.querySelector("h1");
+    title?.setAttribute("tabindex", "-1");
+    title?.focus();
+  }, [entry, place, shown, isNarrow]);
 
   const back = <a className="button button-quiet button-small" href={routeAddress({ screen: "new" })}>{words.backToChat}</a>;
   if (isNarrow && entry === null) {

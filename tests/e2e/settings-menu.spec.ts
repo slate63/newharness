@@ -102,3 +102,57 @@ test("a narrow screen shows the menu as a list first, then one screen with a way
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
   }
 });
+
+test("the title of a workspace stays readable beside both menus", async ({ admin: page, server }) => {
+  const { core } = server;
+  const workspace = await core.services.workspaceManager.createScratch(core.services.spaces.get(core.services.accounts.users()[0]?.id as string), "Garden shed plans");
+  await page.goto(`http://localhost:${server.port}/#/workspaces/${workspace.id}`);
+  for (const width of [801, 850, 960, 1100, 1101, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(title(page, "Garden shed plans")).toBeVisible();
+    expect(await title(page, "Garden shed plans").evaluate((each) => each.scrollWidth <= each.clientWidth), `at ${width} px`).toBe(true);
+  }
+});
+
+test("text that is not saved survives a window that becomes narrow", async ({ admin: page }) => {
+  await page.getByRole("link", { name: /^Settings, signed in as ada/ }).click();
+  const field = page.getByRole("textbox", { name: "Instructions for every conversation" });
+  await field.fill("my draft");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("link", { name: "Settings, back to the menu" })).toBeVisible();
+  await expect(field).toHaveValue("my draft");
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(field).toHaveValue("my draft");
+  // The address was replaced, not added, so one step back leaves the settings.
+  await page.goBack();
+  await expect(box(page)).toBeVisible();
+});
+
+test("the side menu closes when its link leads to the screen that is already open", async ({ admin: page, server }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`http://localhost:${server.port}/#/settings`);
+  await expect(title(page, "Settings")).toBeVisible();
+  await page.getByRole("button", { name: "Open the menu" }).click();
+  await page.getByRole("link", { name: /^Settings, signed in as ada/ }).click();
+  await expect(page.locator(".sidebar-open")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open the menu" })).toBeFocused();
+});
+
+test("the focus goes to the title between a list and what it leads to", async ({ admin: page, server }) => {
+  const { core } = server;
+  await core.services.workspaceManager.createScratch(core.services.spaces.get(core.services.accounts.users()[0]?.id as string), "Shed");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`http://localhost:${server.port}/#/workspaces`);
+    await page.getByRole("link", { name: "Shed", exact: true }).press("Enter");
+    await expect(title(page, "Shed")).toBeFocused();
+    await page.getByRole("link", { name: "All workspaces" }).press("Enter");
+    await expect(title(page, "Workspaces")).toBeFocused();
+  }
+  // The menu beside a wide screen keeps the focus when its own entry leads back to the list.
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.getByRole("link", { name: "Shed", exact: true }).press("Enter");
+  await menu(page).getByRole("link", { name: "Workspaces" }).press("Enter");
+  await expect(title(page, "Workspaces")).toBeVisible();
+  await expect(menu(page).getByRole("link", { name: "Workspaces" })).toBeFocused();
+});

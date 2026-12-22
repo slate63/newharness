@@ -53,3 +53,6 @@ export function go(next: Route): void {
   if (routeAddress(next) === location.hash) route.set(next);
   else location.hash = routeAddress(next);
 }
+
+/** Like `go`, but the address left behind is not one to step back to. */
+export const goInstead = (next: Route): void => location.replace(routeAddress(next));

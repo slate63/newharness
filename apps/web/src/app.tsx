@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, type ReactNode } from "react";
+import { Component, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { NewAgent } from "./agent/new-agent.tsx";
 import { JobsScreen } from "./jobs/jobs-screen.tsx";
 import { WorkspacesScreen } from "./workspaces/workspaces-screen.tsx";
@@ -21,7 +21,7 @@ import { ScanDialog } from "./skills/scan-dialog.tsx";
 import { SkillsScreen } from "./skills/skills-screen.tsx";
 import { conversations } from "./state/conversations.ts";
 import { useProject } from "./state/projects.ts";
-import { route, type Route } from "./state/route.ts";
+import { route, routeAddress, type Route } from "./state/route.ts";
 import { serverInfo } from "./state/server-info.ts";
 import { link, session, start } from "./state/session.ts";
 import { useStore } from "./state/store.ts";
@@ -88,6 +88,10 @@ function Shell() {
   const side = panel && current.screen === "conversation" ? { kind: panel, id: current.id } : null;
   const menu = useRef<HTMLElement>(null);
   const drawer = isNarrow && menuOpen;
+  // A link to the screen that is already open changes no address, so it has to close the menu itself.
+  const closeIfHere = ({ target }: MouseEvent): void => {
+    if (target instanceof Element && target.closest("a")?.hash === location.hash) setMenuOpen(false);
+  };
   usePageTitle();
   useEffect(() => setMenuOpen(false), [current]);
   useEffect(() => {
@@ -100,7 +104,7 @@ function Shell() {
   return (
     <div className={side ? "shell shell-panel" : "shell"} style={side && panelWidth !== null ? { "--panel-width": `${panelWidth}px` } : undefined}>
       <a className="skip" href="#main" onClick={(event) => { event.preventDefault(); document.getElementById("main")?.focus(); }}>{strings.skipToContent}</a>
-      <aside ref={menu} className={menuOpen ? "sidebar sidebar-open" : "sidebar"} aria-label={strings.menu.label} onKeyDown={(event) => drawer && event.key === "Escape" && setMenuOpen(false)}><Sidebar /></aside>
+      <aside ref={menu} className={menuOpen ? "sidebar sidebar-open" : "sidebar"} aria-label={strings.menu.label} onClick={closeIfHere} onKeyDown={(event) => drawer && event.key === "Escape" && setMenuOpen(false)}><Sidebar /></aside>
       {drawer && <div className="veil" onClick={() => setMenuOpen(false)} />}
       <main id="main" className="main" tabIndex={-1} inert={drawer || (isNarrow && side !== null)}>
         <ConnectionBanner />
@@ -118,7 +122,7 @@ function Shell() {
 function FramedScreen({ route: current }: { route: Route }) {
   const entry = entryOf(current);
   const screen = <RouteScreen route={current} />;
-  return entry === undefined ? screen : <SettingsFrame entry={entry}>{screen}</SettingsFrame>;
+  return entry === undefined ? screen : <SettingsFrame entry={entry} address={routeAddress(current)}>{screen}</SettingsFrame>;
 }
 
 function RouteScreen({ route: current }: { route: Route }) {

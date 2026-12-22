@@ -90,7 +90,7 @@ describe("helpers on the whole server", () => {
     for (const request of pending) await ada.call("conversations.answer", { id: job.conversationId, requestId: request.id, answer: { kind: "permission", allow: true } });
     await expect.poll(async () => (await ada.call("jobs.list", {}))[0]?.state, { timeout: 30_000 }).toBe("paused");
     expect(server.model.requests).toHaveLength(3);
-    expect((await ada.call("jobs.list", {}))[0]?.problem).toContain("Paused after 3 turns");
+    expect((await ada.call("jobs.list", {}))[0]?.problem).toContain("Paused after 3 steps");
   });
 
   it("a browser that opens the conversation in the middle sees the same at once, and the work of a helper only while it looks", async () => {

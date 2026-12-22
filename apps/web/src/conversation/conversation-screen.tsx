@@ -125,6 +125,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
   const queued = (opened.queued ?? []).filter((message) => !events.some((event) => event.id === message.id));
   const own = useStore(sentDrafts, (all) => all);
   const last = history.at(-1);
+  const lastSaid = history.findLast((item) => item.type !== "marker");
   const lastUser = history.findLast((item) => item.type === "user")?.event ?? null;
   const working = activity === "running" || activity === "queued" || partial !== null;
   const job = useJob(opened.jobId);
@@ -146,7 +147,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
       {conversation.incognito && <div className="incognito-bar"><Icon name="incognito" />{words.incognitoOn}</div>}
       <div className="transcript" ref={scroller} tabIndex={-1} id="conversation">
         <div className="transcript-inner" ref={content}>
-          {history.map((item) => <ItemView key={item.key} id={id} item={item} busy={busy} live={busy && item === last} conversation={conversation} onRewind={isAgent ? setRewinding : null} />)}
+          {history.map((item) => <ItemView key={item.key} id={id} item={item} busy={busy} live={busy && item === last} newest={item === lastSaid} conversation={conversation} onRewind={isAgent ? setRewinding : null} />)}
           {working && (partial !== null || pending.length === 0) && !(last?.type === "reply" && activity === "running" && partial === null && hasRunningTool(last)) && (
             <LiveReply partial={partial} model={model} showHead={last?.type !== "reply"} waiting={activity === "queued" ? words.queued : context?.compacting ? strings.context.compactingNow : words.reading} />
           )}
@@ -199,10 +200,10 @@ const hasRunningTool = (item: Extract<Item, { type: "reply" }>): boolean => {
   return step?.type === "assistant" && step.tools.some((use) => !use.result);
 };
 
-function ItemView({ id, item, busy, live, conversation, onRewind }: { id: string; item: Item; busy: boolean; live: boolean; conversation: Conversation; onRewind: ((event: EventOf<"user">) => void) | null }) {
+function ItemView({ id, item, busy, live, newest, conversation, onRewind }: { id: string; item: Item; busy: boolean; live: boolean; newest: boolean; conversation: Conversation; onRewind: ((event: EventOf<"user">) => void) | null }) {
   if (item.type === "user") return <UserMessage id={id} item={item} busy={busy} onRewind={onRewind} />;
   if (item.type === "marker") return <MarkerView event={item.event} />;
-  return <Reply id={id} item={item} busy={busy} live={live} waiting={conversation.activity === "waiting"} lastModel={conversation.model} />;
+  return <Reply id={id} item={item} busy={busy} live={live} newest={newest} waiting={conversation.activity === "waiting"} lastModel={conversation.model} />;
 }
 
 /** The connection of the model that answers next is switched off, so the server would refuse. */

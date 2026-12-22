@@ -45,6 +45,8 @@ export class Jobs {
   readonly #unsettled = new Map<string, { space: UserSpace; end?: { state: JobState; change: Partial<Stored> } }>();
   /** The requests of each job that its log already names. Several helpers can ask at once. */
   readonly #asked = new Map<string, string[]>();
+  /** Jobs that a person resumed while their history could not take the note of it. */
+  readonly #toNote = new Set<string>();
   #turn = 0;
   #interval: NodeJS.Timeout | undefined;
   #closed = false;
@@ -229,6 +231,11 @@ export class Jobs {
   resume(space: UserSpace, id: string): Job {
     const job = this.get(space, id);
     if (!["paused", "failed"].includes(job.state)) throw new UserError("conflict", "Only a paused or failed job can be resumed.");
+    if (space.conversations.path(job.conversationId).some((event) => event.kind === "user")) {
+      // While it is being summarised its history must not move, so the note waits until the job runs.
+      if (this.#s.engine.isRunning(job.conversationId)) this.#toNote.add(id);
+      else { this.#toNote.delete(id); this.#s.engine.noteGoOn(space, job.conversationId); }
+    }
     const resumed = this.#change(space, id, "queued", { problem: "", endedAt: null, spentMs: 0 });
     this.#next();
     return resumed;
@@ -311,8 +318,8 @@ export class Jobs {
       if (store.path(job.conversationId).some((event) => event.kind === "user")) {
         // The person may be having it summarised, and that must not find its history moved.
         if (this.#s.engine.isRunning(job.conversationId)) throw new UserError("conflict", "This conversation is still working. Resume the job when it has finished.");
-        // A stop or a failure left a marker that says "done"; the work goes on from before it.
-        this.#beforeMarker(space, job.conversationId);
+        if (this.#toNote.delete(id)) this.#s.engine.noteGoOn(space, job.conversationId);
+        else this.#s.engine.beforeMarker(space, job.conversationId);
         await this.#s.engine.resume(space, job.conversationId, priority.job);
       } else await (await this.#s.engine.send(space, job.conversationId, { text: job.prompt, attachments: [] }, { level: priority.job })).finished;
       if (this.#s.engine.wasCut(job.conversationId)) throw new DatabaseError("The connection to the database was lost.", "unreachable");
@@ -327,21 +334,6 @@ export class Jobs {
         if (underWay.includes(this.get(space, id).state)) this.#end(space, id, "failed", { problem: error instanceof UserError ? error.message : "Something went wrong inside the server." });
       });
     });
-  }
-  #beforeMarker(space: UserSpace, conversationId: string): void {
-    const store = space.conversations;
-    const path = store.path(conversationId);
-    const at = path.findLastIndex((event) => event.kind === "assistant" || event.kind === "user" || event.kind === "tool");
-    const marker = path[at];
-    if (marker?.kind !== "assistant" || (marker.body.finish !== "stopped" && marker.body.finish !== "failed")) return;
-    store.setHead(conversationId, marker.parentId);
-    // What came after it still counts, such as a new permission mode or a summary the person asked for.
-    const again = new Map<string, string>();
-    for (const event of path.slice(at + 1)) {
-      const prefix = event.kind === "prefix" ? store.prefix(event.id) : undefined;
-      if (prefix?.since) prefix.since = again.get(prefix.since) ?? prefix.since;
-      again.set(event.id, this.#s.engine.append(space, conversationId, event.kind, event.body, prefix).id);
-    }
   }
   #settle(space: UserSpace, id: string): void {
     if (this.#stopping.has(id) || this.#closed) return;
@@ -388,6 +380,10 @@ export class Jobs {
     });
   }
   deleteSchedule(space: UserSpace, id: string): void { if (!space.db.run("DELETE FROM schedules WHERE id = ?", id)) throw notFound("schedule"); this.#s.push(space.id, { type: "schedules.changed" }); }
+  /** Gives every schedule that has the one limit of steps the other. */
+  raiseSteps(space: UserSpace, from: number, to: number): void {
+    for (const { id, version: _version, ...body } of this.schedules(space)) if (body.limits.turns === from) this.#saveSchedule(space, id, { ...body, limits: { ...body.limits, turns: to } });
+  }
   runSchedule(space: UserSpace, id: string): Job {
     const schedule = this.schedules(space).find((entry) => entry.id === id);
     if (!schedule) throw notFound("schedule");
@@ -416,7 +412,7 @@ export class Jobs {
   #requeue(space: UserSpace, id: string, what: string): void {
     const job = this.get(space, id);
     if (!underWay.includes(job.state)) return;
-    this.#beforeMarker(space, job.conversationId);
+    this.#s.engine.beforeMarker(space, job.conversationId);
     this.#s.engine.closeOpenCalls(space, job.conversationId, `${what} while this was running, so it may have been done in part. Check before doing it again.`);
     space.db.run("UPDATE jobs SET place = (SELECT min(place) FROM jobs) - 1 WHERE id = ?", job.id);
     this.#change(space, job.id, "queued");

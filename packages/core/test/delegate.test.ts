@@ -125,7 +125,7 @@ describe("handing on a list of tasks", () => {
     const h = await setup({ tasks: { task: "[one] do it" }, turns: { one: [{ text: "I did it." }] } });
     const id = h.agent();
     await soon(h.say(id, "go"));
-    expect(h.result(id)).toMatchObject({ ok: true, text: "I did it.", summary: "helper finished after 1 turns", detail: { task: "[one] do it", turns: 1 } });
+    expect(h.result(id)).toMatchObject({ ok: true, text: "I did it.", summary: "helper finished after 1 step", detail: { task: "[one] do it", turns: 1 } });
   });
   it("refuses a list that cannot work before anything starts", async () => {
     const h = await setup({ tasks: { tasks: [t("a", { needs: ["b"] }), t("b", { needs: ["a"] })] } });
@@ -157,7 +157,7 @@ describe("a helper that fails", () => {
     // One turn of its own and six of its helpers.
     expect(job.model.requests).toHaveLength(7);
     expect(job.states(id)).toBe("a failed, b failed");
-    expect(job.reply(id)?.body).toMatchObject({ finish: "stopped", problem: expect.stringContaining("Paused after 7 turns") });
+    expect(job.reply(id)?.body).toMatchObject({ finish: "stopped", problem: expect.stringContaining("Paused after 7 steps") });
     const chat = await setup({ tasks, turns: busy, atOnce: 2, hooks: { turnLimit: () => 7 } });
     await soon(chat.say(chat.agent(), "go"));
     expect(chat.model.requests).toHaveLength(1 + 7 + 7 + 1);

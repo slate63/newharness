@@ -84,8 +84,8 @@ function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<
   );
 }
 
-/** A finished reply, or one still growing when `live` is set. */
-export const Reply = memo(function Reply({ id, item, live, waiting, busy, lastModel }: { id: string; item: Of<"reply">; live: boolean; waiting: boolean; busy: boolean; lastModel: ModelRef | null }) {
+/** A finished reply, or one still growing when `live` is set. `newest`: no message or reply comes after it. */
+export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest, lastModel }: { id: string; item: Of<"reply">; live: boolean; waiting: boolean; busy: boolean; newest: boolean; lastModel: ModelRef | null }) {
   const { steps, last, versions, userEventId } = item;
   const text = steps.flatMap((step) => (step.type === "assistant" && step.event.body.text ? [step.event.body.text] : [])).join("\n\n");
   const blocked = busy ? words.busy : null;
@@ -97,7 +97,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, lastMo
       <Steps id={id} steps={steps} live={live} waiting={waiting} />
       {!live && last && (
         <>
-          <Ending last={last} retry={userEventId ? () => regenerate(id, userEventId) : null} busy={busy} />
+          <Ending last={last} retry={userEventId ? () => regenerate(id, userEventId) : null} goOn={newest ? () => attempt(() => call("conversations.goOn", { id })) : null} busy={busy} />
           <footer className="message-foot">
             {text && <CopyButton iconOnly small text={text} label={words.copyReply} />}
             {userEventId && (
@@ -137,9 +137,13 @@ function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps
   });
 }
 
-function Ending({ last, retry, busy }: { last: EventOf<"assistant">; retry: (() => Promise<unknown>) | null; busy: boolean }) {
+function Ending({ last, retry, goOn, busy }: { last: EventOf<"assistant">; retry: (() => Promise<unknown>) | null; goOn: (() => Promise<unknown>) | null; busy: boolean }) {
   const { finish, problem } = last.body;
   if (finish === "stop" || finish === "tools") return null;
+  // The server paused the work after a number of steps, and nobody stopped it.
+  if (finish === "stopped" && problem?.startsWith("Paused after")) {
+    return <Notice tone="warn" action={goOn && <ActionButton small look="primary" blocked={busy ? words.busy : null} action={goOn}>{strings.starts.goOn}</ActionButton>}>{problem}</Notice>;
+  }
   const said = finish === "stopped" ? words.stopped : finish === "length" ? words.length : words.failedReply;
   return (
     <Notice tone={finish === "failed" ? "error" : "warn"} action={retry && <ActionButton small icon="retry" blocked={busy ? words.busy : null} action={retry}>{strings.retry}</ActionButton>}>
@@ -179,8 +183,8 @@ function NoticeView({ label, text }: { label: string; text: string }) {
   const words = strings.skills;
   const [kind = "", name = ""] = label.split(/:(.*)/s);
   if (kind === "skill") return <details className="quiet-note"><summary>{words.loaded(name)}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
-  const agent = strings.agent.notices[label];
-  if (agent) return <p className="quiet-note" title={text}>{agent}</p>;
+  const known = strings.agent.notices[label] ?? strings.starts.notices[label];
+  if (known) return <p className="quiet-note" title={text}>{known}</p>;
   const said = kind === "offer" ? words.offered(name) : kind === "dismissed" ? words.dismissed(name) : label === "correction" ? words.correction : label;
   return <p className="quiet-note" title={text}>{said}</p>;
 }

@@ -100,7 +100,7 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
 
       const ok = reports.every((report) => report.state === "done");
       const [only] = reports;
-      if (!args.tasks?.length && only) return { ok, text: quoteOutside(only.text), summary: `helper finished after ${only.turns} turns`, detail: { task: (args.task ?? "").slice(0, 2000), turns: only.turns, state: only.state, ...board.kept(only.id) } };
+      if (!args.tasks?.length && only) return { ok, text: quoteOutside(only.text), summary: `helper finished after ${only.turns} ${only.turns === 1 ? "step" : "steps"}`, detail: { task: (args.task ?? "").slice(0, 2000), turns: only.turns, state: only.state, ...board.kept(only.id) } };
       const frame = ({ id, helper, state }: Report, text: string) => `<report id="${id}" helper="${helper}" state="${state}">\n${quoteTag(quoteOutside(text), "report")}\n</report>`;
       const room = context.outputCap - reports.reduce((sum, report) => sum + estimateTokens(frame(report, "")) + 2, 0);
       const texts = await shareRoom(reports.map((report) => report.text), room, (index, text) => workspaces.for(space, parent).spill(`${context.callId}-${reports[index]?.id}`, text));

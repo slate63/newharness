@@ -15,6 +15,7 @@ import type { Bus } from "../users/bus.ts";
 import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
+import { atLimit, goOnNotice, isPaused, look, lookDue, looking, progressNotice, standsStill } from "./progress.ts";
 import { buildPrefix, instructionsHash, type PrefixPart } from "./prefix.ts";
 import { blockCall, type ContentOf, nextStep, render, type Rendered, sameModel } from "./render.ts";
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
@@ -130,7 +131,7 @@ export const defaultHooks: EngineHooks = {
     writeFileSync(join(folder, `${name}.txt`), text);
     return join(folder, `${name}.txt`);
   },
-  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 40, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, atTurn: async () => {}, beforeAgain: async () => {}, still: async () => {}, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
+  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 200, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, atTurn: async () => {}, beforeAgain: async () => {}, still: async () => {}, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
 };
 
 /** Runs conversations: one loop per conversation, driven only by what its history says comes next. */
@@ -473,6 +474,47 @@ export class Engine {
     this.#start(space, run);
     return run.finished;
   }
+  /** Lets work go on that was paused after a number of steps. */
+  goOn(space: UserSpace, id: string): void {
+    this.refuseUnlessPaused(space, id);
+    this.#refuseIfBusy(space, id, priority.interactive);
+    const run = this.#claim(space, id, priority.interactive);
+    try { this.noteGoOn(space, id); } catch (error) {
+      // First of all, or the conversation would stay busy if the database is what failed.
+      this.#runs.delete(id);
+      try { this.#keepUnread(space, run); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
+      run.settle();
+      throw error;
+    }
+    run.again = true;
+    this.#start(space, run);
+  }
+  refuseUnlessPaused(space: UserSpace, id: string): void {
+    const store = space.storeFor(id);
+    if (this.#runs.has(id)) throw new UserError("conflict", "It is still working.");
+    if (!isPaused(store.path(id))) throw new UserError("conflict", "There is nothing to go on with. Send a message instead.");
+  }
+  /** Writes down that the person let the work go on, in place of the note that it was paused. The model has a step after it. */
+  noteGoOn(space: UserSpace, id: string): void {
+    this.beforeMarker(space, id);
+    this.append(space, id, "notice", goOnNotice);
+  }
+  /** A stop, a pause or a failure left a note that says "done". Work goes on from before it. */
+  beforeMarker(space: UserSpace, id: string): void {
+    const store = space.storeFor(id);
+    const path = store.path(id);
+    const at = path.findLastIndex((event) => event.kind === "assistant" || event.kind === "user" || event.kind === "tool");
+    const marker = path[at];
+    if (marker?.kind !== "assistant" || (marker.body.finish !== "stopped" && marker.body.finish !== "failed")) return;
+    store.setHead(id, marker.parentId);
+    // What came after it still counts, such as a new permission mode or a summary the person asked for.
+    const again = new Map<string, string>();
+    for (const event of path.slice(at + 1)) {
+      const prefix = event.kind === "prefix" ? store.prefix(event.id) : undefined;
+      if (prefix?.since) prefix.since = again.get(prefix.since) ?? prefix.since;
+      again.set(event.id, this.append(space, id, event.kind, event.body, prefix).id);
+    }
+  }
   needsWork(space: UserSpace, id: string): boolean { return nextStep(space.storeFor(id).path(id)).step !== "done"; }
 
   selectBranch(space: UserSpace, id: string, eventId: string): string {
@@ -587,7 +629,8 @@ export class Engine {
     }
     for (;;) {
       if (signal.aborted) return;
-      const next = nextStep(store.path(id));
+      const path = store.path(id);
+      const next = nextStep(path);
       // Nothing may come between a call and its result, so a message waits for the end of the round.
       if (next.step !== "tools" && run.inbox?.length) {
         // First what the round did to the workspace, or it would look like somebody else's doing.
@@ -612,7 +655,13 @@ export class Engine {
         continue;
       }
       const limit = this.#hooks.turnLimit(space, store.get(id));
-      if (run.turns.count >= limit) return this.#fail(space, run, `Paused after ${limit} turns. Send a message to let it continue.`, "stopped");
+      if (run.turns.count >= limit) return this.#fail(space, run, atLimit(limit), "stopped");
+      const due = next.step === "model" ? lookDue(path) : undefined;
+      if (due !== undefined) {
+        const { steps, still } = look(path, due);
+        if (still && due === looking.again) return this.#fail(space, run, standsStill(steps), "stopped");
+        if (still) this.append(space, id, "notice", progressNotice);
+      }
       // Counted before anything is awaited, because the helpers of a job count together. A call that the person started is no step of the model.
       if (next.step === "model") run.turns.count++;
       const held = await this.#hooks.heldBack(space, store.get(id));

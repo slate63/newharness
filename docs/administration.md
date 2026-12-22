@@ -97,7 +97,7 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_PANEL_URL` | A second address for side-panel items, as an extra barrier. It must lead to the same port, and the certificate or proxy must cover it. The sample proxy does not | the public address |
 | `NH_MODEL_ADDRESS` | A model program to connect to. Used once, the first time the server starts with it. Its address is listed as allowed | none |
 | `NH_MODEL_KIND` | Its kind: `llamacpp`, `ollama`, `lmstudio`, `vllm`, `openai` or `anthropic` | `llamacpp` |
-| `NH_JOB_TURNS` | Steps in one task, 1 to 500 | `40` |
+| `NH_JOB_TURNS` | Steps in one task, 1 to 500 | `200` |
 | `NH_JOB_MINUTES` | Minutes in one task, 1 to 10000 | `240` |
 | `NH_RUNNING_JOBS` | Jobs one person can have running, 1 to 50 | `2` |
 | `NH_UPDATE_URL` | The file that names the newest version. See [Update check](#update-check) | none |
@@ -390,10 +390,12 @@ Under **Limits for each person** in Server settings:
 |---|---|
 | Conversations working at the same time | 3 |
 | Jobs running at the same time | 2 |
-| Steps in one task | 40 |
+| Steps in one task | 200 |
 | Minutes in one task | 240 |
 | Size of one workspace | 5 GB |
 | Storage for one person | 50 GB |
+
+One step is one answer of the model. After every 40 steps the server also looks at whether the work moves: whether most calls fail, whether the same call keeps giving the same result, or whether nothing new comes at all. If so, the model is told once, and if the next 10 steps are no better, the work is paused. **Go on** in the conversation, or **Resume** for a job, lets it continue and starts the count again. A server that still had the earlier limit of 40 steps gets 200 once, when it first starts with this version, and so do schedules with 40. A 40 that you choose afterwards stays, and so does one from `NH_JOB_TURNS`.
 
 At the storage limit, new files and workspaces are refused until the person deletes something. Only snapshots of a workspace are cleared without being asked, 30 days after they were made.
 

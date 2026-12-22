@@ -265,7 +265,10 @@ export class Jobs {
     if (!underWay.includes(job.state)) return;
     const last = space.conversations.path(job.conversationId).findLast((event) => event.kind === "assistant");
     const body = last?.kind === "assistant" ? last.body : undefined;
-    if (body?.finish === "stop" || body?.finish === "length") this.#end(space, id, "finished", { summary: body.text });
+    const answered = body?.finish === "stop" || body?.finish === "length";
+    // Stopped with a message unread that was sent after the last reply. Resuming the job answers it.
+    if (answered && this.#s.engine.needsWork(space, job.conversationId)) this.#end(space, id, "paused", { problem: "Stopped." });
+    else if (answered) this.#end(space, id, "finished", { summary: body.text });
     else if (body?.finish === "stopped") this.#end(space, id, "paused", { problem: body.problem ?? "Stopped." });
     else this.#end(space, id, "failed", { problem: body?.problem ?? "The model gave no answer." });
   }

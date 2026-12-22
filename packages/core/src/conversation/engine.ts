@@ -44,14 +44,18 @@ const smallestWindow = 4096;
 const tooSmall = (model: string, window: number): string => `${model} is loaded with a window of only ${window} tokens. Load it with at least 8,192.`;
 const windowFull = "This conversation fills the model's window, and auto-compact is off in your settings. Compact it, then send your message again.";
 
+/** The share of the window that messages may take which stay word for word across a compaction. */
+const mostCarried = 0.4;
 /** Messages that may wait at once. */
 const mostQueued = 20;
 const shownQueue = (inbox: Queued[]): QueuedMessage[] => inbox.map(({ id, body: { text, attachments } }) => ({ id, text, attachments }));
 
 const cutShort = "This was cut short, so it may have been done in part. Check before doing it again.";
 
-/** `id` is the one its event will have. */
-type Queued = { id: string; body: EventOf<"user">["body"]; notices: EventOf<"notice">["body"][] };
+/** What a conversation did with a skill before a message started it. */
+export type SkillBefore = "none" | "retired" | "active";
+/** `id` is the one its event will have. `event`: it is written down, but not yet all that goes with it. */
+type Queued = { id: string; body: EventOf<"user">["body"]; notices: EventOf<"notice">["body"][]; event?: EventOf<"user">; skill?: { name: string; before: SkillBefore; restore: (before: SkillBefore) => void } | undefined };
 type Run = {
   userId: string; conversationId: string; abort: AbortController; activity: "queued" | "running" | "waiting"; level: Priority;
   partial: { text: string; reasoning: string; tool: string } | null;
@@ -62,6 +66,8 @@ type Run = {
   /** Replies so far. A helper of a job counts on the job's own. */
   turns: { count: number };
   compacting?: boolean;
+  /** It answers a message that is in the history already. */
+  again?: boolean;
   /** Nothing more is done, and it is about to be gone. */
   ending?: boolean;
   /** The connection to the database was lost on the way, so the work is unfinished rather than failed. */
@@ -102,6 +108,8 @@ export type EngineHooks = {
   sharedSlots?: SharedSlots;
   /** After a user message is recorded and before the model answers: agent work is snapshotted here. */
   beforeTurn: (space: UserSpace, conversation: StoredConversation, event: EventOf<"user">, append: (notice: EventOf<"notice">["body"]) => ConversationEvent) => Promise<void>;
+  /** The same when a message is answered that is in the history already, which may not have been read before. */
+  beforeAgain: (space: UserSpace, conversation: StoredConversation, event: EventOf<"user">, append: (notice: EventOf<"notice">["body"]) => ConversationEvent) => Promise<void>;
   /** Before each turn of a model. `own`: whether the conversation itself ran commands or helpers just before. */
   atTurn: (space: UserSpace, conversation: StoredConversation, own: boolean, append: (notice: EventOf<"notice">["body"]) => ConversationEvent) => Promise<void>;
   /** Waits until the files it works on stand still, or until it is stopped. */
@@ -118,7 +126,7 @@ export const defaultHooks: EngineHooks = {
     writeFileSync(join(folder, `${name}.txt`), text);
     return join(folder, `${name}.txt`);
   },
-  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 40, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, atTurn: async () => {}, still: async () => {}, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
+  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 40, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, atTurn: async () => {}, beforeAgain: async () => {}, still: async () => {}, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
 };
 
 /** Runs conversations: one loop per conversation, driven only by what its history says comes next. */
@@ -132,6 +140,8 @@ export class Engine {
   /** People whose account is being deleted. */
   readonly #barred = new Set<string>();
   readonly #cut = new Set<string>();
+  /** Messages that no run is there to read and that could not be written down, by conversation. */
+  readonly #unread = new Map<string, Queued[]>();
   readonly #queues = new Map<string, ModelQueue>();
 
   constructor(options: { bus: Bus; connections: Connections; hooks: Partial<EngineHooks>; log: (line: string) => void; seed?: number | undefined }) {
@@ -189,7 +199,7 @@ export class Engine {
     return {
       conversation: this.withActivity(store.get(id)), events: store.events(id, afterSeq), head: store.head(id),
       pending: run ? [...run.pending.values()].map((entry) => entry.request) : [], partial: run?.partial ?? null, context: this.contextUse(space, id),
-      suggestedSkills: this.#hooks.suggestedSkills(space, store.get(id)), ...this.#hooks.work(space, store.get(id)), ...(run?.inbox?.length ? { queued: shownQueue(run.inbox) } : {}),
+      suggestedSkills: this.#hooks.suggestedSkills(space, store.get(id)), ...this.#hooks.work(space, store.get(id)), ...(this.#waiting(id).length ? { queued: shownQueue(this.#waiting(id)) } : {}),
     };
   }
 
@@ -203,40 +213,58 @@ export class Engine {
   /** Whether a message sent now would wait for the step under way. */
   takesMessages(id: string): boolean { const run = this.#runs.get(id); return run?.inbox !== undefined && !run.ending && !run.ask && !run.abort.signal.aborted; }
   /**
-   * Gives a message to work that is under way: it is read before the next step, or after the last one, which then is not the last.
-   * Returns the id its event will have, or nothing when there is no such work.
+   * Sends a message. To work that is under way it is added: it is read before the next step, or after the last one, which then is not the last.
+   * Returns the id its event has or will have.
    */
-  async addToRun(space: UserSpace, id: string, body: EventOf<"user">["body"], notices: EventOf<"notice">["body"][]): Promise<string | undefined> {
-    space.conversation(id);
-    const run = this.#runs.get(id);
-    if (!run || run.ask) return undefined;
-    if (!run.inbox || !this.takesMessages(id)) {
-      // It is just ending, and then the message starts something new. Anything else under way, such as a summary, is refused there.
-      if (run.ending || run.abort.signal.aborted) await run.finished;
-      return undefined;
+  async deliver(space: UserSpace, id: string, body: EventOf<"user">["body"], { parentId, notices = [], skill }: { parentId?: string | undefined | null; notices?: EventOf<"notice">["body"][]; skill?: Queued["skill"] } = {}): Promise<string> {
+    while (parentId === undefined) {
+      space.conversation(id);
+      const run = this.#runs.get(id);
+      if (run && this.takesMessages(id)) {
+        try {
+          this.#refuseIfTooLong(space, id, body.text);
+          if ((run.inbox?.length ?? 0) >= mostQueued) throw new UserError("unavailable", `${mostQueued} messages are waiting already. Wait until they are read.`);
+        } catch (error) { skill?.restore(skill.before); throw error; }
+        const message: Queued = { id: newId(), body, notices: [...notices], skill };
+        run.inbox?.push(message);
+        this.#sendQueue(space, id);
+        return message.id;
+      }
+      // It is just ending, and then the message starts something new. Anything else under way, such as a summary, is refused below.
+      if (!run || run.ask || !(run.ending || run.abort.signal.aborted)) break;
+      // Its job would be paused or cancelled, and at work all the same.
+      if (run.abort.signal.aborted && run.level === priority.job) throw new UserError("conflict", "This job is being stopped. Send the message again once it has stopped.");
+      await run.finished;
+      if (this.#runs.get(id) === run) break;
     }
-    this.#refuseIfTooLong(space, id, body.text);
-    if (run.inbox.length >= mostQueued) throw new UserError("unavailable", `${mostQueued} messages are waiting already. Wait until they are read.`);
-    const message = { id: newId(), body, notices };
-    run.inbox.push(message);
-    this.#sendQueue(space, run);
-    return message.id;
+    return (await this.send(space, id, body, { ...(parentId === undefined ? {} : { parentId }), notices })).event.id;
   }
   takeBack(space: UserSpace, id: string, eventId: string): void {
     space.conversation(id);
-    const run = this.#runs.get(id);
-    const at = run?.inbox?.findIndex((message) => message.id === eventId) ?? -1;
-    if (!run?.inbox || at < 0) throw new UserError("conflict", "The model has that message already.");
-    run.inbox.splice(at, 1);
-    this.#sendQueue(space, run);
+    const waiting = this.#waiting(id);
+    const message = waiting.find((each) => each.id === eventId);
+    if (!message || message.event) throw new UserError("conflict", "The model has that message already.");
+    waiting.splice(waiting.indexOf(message), 1);
+    // The skill it started goes with it, unless another message that waits starts it too.
+    const { skill } = message;
+    const other = skill && waiting.find((each) => each.skill?.name === skill.name)?.skill;
+    if (other) other.before = skill.before; else skill?.restore(skill.before);
+    this.#sendQueue(space, id);
   }
+  #waiting(id: string): Queued[] { return this.#runs.get(id)?.inbox ?? this.#unread.get(id) ?? []; }
   /** The files of messages that wait. They belong to a message as much as those in the history. */
-  queuedFiles(id: string): string[] { return this.#runs.get(id)?.inbox?.flatMap((message) => message.body.attachments.map((file) => file.id)) ?? []; }
-  #sendQueue(space: UserSpace, run: Run): void { this.#bus.toOpen(space.id, run.conversationId, { type: "conversation.queued", id: run.conversationId, queued: shownQueue(run.inbox ?? []) }); }
-  #record(space: UserSpace, id: string, message: Queued): EventOf<"user"> {
-    const event = this.append(space, id, "user", message.body, undefined, message.id);
-    for (const notice of message.notices) this.append(space, id, "notice", notice);
-    return event;
+  queuedFiles(id: string): string[] { return this.#waiting(id).flatMap((message) => message.body.attachments.map((file) => file.id)); }
+  /** The conversation is deleted, and with it what waits. */
+  forget(id: string): void { this.#unread.delete(id); }
+  #sendQueue(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.queued", id, queued: shownQueue(this.#waiting(id)) }); }
+  /** Writes the first waiting message into the history. Only then does it wait no more, so a database that fails on the way loses nothing. */
+  #recordFirst(space: UserSpace, id: string, waiting: Queued[]): EventOf<"user"> {
+    const message = waiting[0] as Queued;
+    const written = space.storeFor(id).path(id).find((event) => event.id === message.id);
+    message.event ??= written?.kind === "user" ? written : this.append(space, id, "user", message.body, undefined, message.id);
+    for (let notice = message.notices[0]; notice; notice = message.notices[0]) { this.append(space, id, "notice", notice); message.notices.shift(); }
+    waiting.shift();
+    return message.event;
   }
   /** Between two steps: what the person sent meanwhile becomes part of the history. */
   async #takeIn(space: UserSpace, run: Run): Promise<void> {
@@ -245,10 +273,9 @@ export class Engine {
       await this.#ensurePrefix(space, id, message.body.text);
       if (run.abort.signal.aborted) return;
       // It may have been taken back meanwhile.
-      if (run.inbox?.[0] !== message) continue;
-      run.inbox.shift();
-      const event = this.#record(space, id, message);
-      this.#sendQueue(space, run);
+      if (!run.inbox || run.inbox[0] !== message) continue;
+      const event = this.#recordFirst(space, id, run.inbox);
+      this.#sendQueue(space, id);
       this.sendContext(space, id);
       // As after any message, it may take as many steps again. A job keeps to the limit it was given.
       if (run.level !== priority.job) run.turns.count = 0;
@@ -257,11 +284,18 @@ export class Engine {
   }
   /** The run is over, by a stop or a failure, with messages unread. They stand in the history, where they can be answered. */
   #keepUnread(space: UserSpace, run: Run): void {
+    const id = run.conversationId;
     const unread = run.inbox ?? [];
     run.inbox = undefined;
     if (!unread.length) return;
-    for (const message of unread) this.#record(space, run.conversationId, message);
-    this.#sendQueue(space, run);
+    // Until each is written down they wait here for whatever runs next, also when the database is what failed.
+    this.#unread.set(id, unread);
+    // Before the instructions the model would not see them, and between a call and its result they must not stand.
+    if (this.#prefixOnPath(space, id) && nextStep(space.storeFor(id).path(id)).step !== "tools") {
+      while (unread.length) this.#recordFirst(space, id, unread);
+      this.#unread.delete(id);
+    }
+    this.#sendQueue(space, id);
   }
   #refuseIfTooLong(space: UserSpace, id: string, text: string): void {
     const { window } = this.contextUse(space, id);
@@ -279,6 +313,8 @@ export class Engine {
     run.ask = options.ask;
     run.watch = options.watch;
     if (options.turns) run.turns = options.turns;
+    // Left over from a run that failed. They were written before this one.
+    const earlier = [...(run.inbox ?? [])];
     let recorded = false;
     try {
       if (options.parentId !== undefined) store.setHead(id, options.parentId);
@@ -287,6 +323,8 @@ export class Engine {
       if (run.abort.signal.aborted) throw new UserError("conflict", "Stopped before the message was sent.");
       await this.#ensurePrefix(space, id, body.text);
       this.#refuseIfTooLong(space, id, body.text);
+      if (options.parentId === undefined && run.inbox) while (run.inbox[0] && earlier.includes(run.inbox[0])) this.#recordFirst(space, id, run.inbox);
+      if (earlier.length) this.#sendQueue(space, id);
       const event = this.append(space, id, "user", body);
       recorded = true;
       for (const notice of options.notices ?? []) this.append(space, id, "notice", notice);
@@ -329,6 +367,7 @@ export class Engine {
       store.setHead(id, eventId);
       if (model) await this.#newPrefix(space, id, "model", { model });
       this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: store.head(id) });
+      run.again = true;
       this.#start(space, run);
     } catch (error) {
       // First of all, or the conversation would stay busy if the database is what failed.
@@ -360,6 +399,7 @@ export class Engine {
   /** Work other than a reply. Only the one who asked learns that it failed: whoever stops it just waits for its end. */
   #asked<T>(space: UserSpace, run: Run, work: () => Promise<T>): Promise<T> {
     const id = run.conversationId;
+    if (run.inbox?.length) this.#unread.set(id, run.inbox);
     run.inbox = undefined;
     const result = work().catch((error: unknown) => {
       if (run.abort.signal.aborted && !(error instanceof DatabaseError)) throw new UserError("conflict", "Stopped before the summary was written.");
@@ -373,6 +413,7 @@ export class Engine {
   resume(space: UserSpace, id: string, level: Priority): Promise<void> {
     this.#refuseIfBusy(space, id, level);
     const run = this.#claim(space, id, level);
+    run.again = true;
     this.#start(space, run);
     return run.finished;
   }
@@ -429,6 +470,8 @@ export class Engine {
     const run: Run = { userId: space.id, conversationId: id, abort: new AbortController(), activity: "running", level, partial: null, pending: new Map(), finished: Promise.resolve(), turns: { count: 0 }, inbox: [] };
     this.#runs.set(id, run);
     try { this.announce(space, id); } catch (error) { this.#runs.delete(id); throw error; }
+    run.inbox = this.#unread.get(id) ?? [];
+    this.#unread.delete(id);
     return run;
   }
   #start(space: UserSpace, run: Run): void {
@@ -479,11 +522,22 @@ export class Engine {
     let overflowed = false;
     let own = false;
     await this.#hooks.still(store.get(id), signal);
+    if (run.again && !signal.aborted) {
+      run.again = false;
+      const last = store.path(id).findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
+      if (last?.kind === "user") await this.#hooks.beforeAgain(space, store.get(id), last, (notice) => this.append(space, id, "notice", notice));
+    }
     for (;;) {
       if (signal.aborted) return;
       const next = nextStep(store.path(id));
       // Nothing may come between a call and its result, so a message waits for the end of the round.
-      if (next.step !== "tools" && run.inbox?.length) { await this.#takeIn(space, run); continue; }
+      if (next.step !== "tools" && run.inbox?.length) {
+        // First what the round did to the workspace, or it would look like somebody else's doing.
+        if (own) await this.#hooks.atTurn(space, store.get(id), own, (notice) => this.append(space, id, "notice", notice));
+        own = false;
+        await this.#takeIn(space, run);
+        continue;
+      }
       if (next.step === "done") return;
       if (next.step === "tools") {
         for (const call of next.calls) {
@@ -782,7 +836,7 @@ export class Engine {
     if (windowSizes[conversation.window] !== current.body.askedWindow) return this.#newPrefix(space, id, "window", { firstMessage });
   }
 
-  async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string | undefined; protocol?: "tools" | "shell" }): Promise<void> {
+  async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string[]; protocol?: "tools" | "shell" }): Promise<void> {
     const store = space.storeFor(id);
     const conversation = store.get(id);
     const current = this.#prefixOnPath(space, id);
@@ -806,7 +860,7 @@ export class Engine {
     const keepsHistory = current && reason !== "compaction";
     if (keepsHistory) body.since = current.body.since ?? current.prefix.id;
     const carries = keepsHistory ? current.body.carries : options.carries;
-    if (carries) body.carries = carries;
+    if (carries?.length) body.carries = carries;
     const event: EventOf<"prefix">["body"] = {
       reason, model: ref, protocol, tokens: body.parts.reduce((sum, part) => sum + part.tokens, 0),
       summary: options.summary ?? (keepsHistory ? current.prefix.body.summary : ""),
@@ -842,8 +896,8 @@ export class Engine {
     const conversation = Math.max(0, used - fixed);
     const common = rest(this.#windowNow(space, rendered));
     // Another compaction would leave the last summary and the message being answered about as long as they are.
-    const latest = this.#underWay(space, id);
-    const stays = prefix.body.summary.length + (latest ? characters([{ role: "user", content: this.#hooks.userContent(space, latest) }]) : 0);
+    const { carried: answering } = this.#underWay(space, id, common.window, prefix.body.model.model);
+    const stays = prefix.body.summary.length + answering.reduce((sum, event) => sum + characters([{ role: "user", content: this.#hooks.userContent(space, event) }]), 0);
     const won = conversation - tokensFor(stays, prefix.body.model.model);
     const due = common.automatic && used > common.compactAt && won > common.window * (used > common.window * noRoom ? worthAtTheEnd : worthSummarising);
     const texts = skillTexts(space.storeFor(id).path(id), prefix.id, body, prefix.body.model.model);
@@ -854,10 +908,24 @@ export class Engine {
     const parts = [...body.parts.filter((part) => !part.name.startsWith(skillPart)), ...(carried ? [{ name: "Skills", tokens: carried }] : [])];
     return { ...common, used, skills, parts: [...parts, { name: "Conversation", tokens: conversation }], due, assumed: this.#connections.lengthOf(space.id, prefix.body.model)?.size === undefined };
   }
-  /** The user message that is being answered, until the answer is complete. */
-  #underWay(space: UserSpace, id: string): EventOf<"user"> | undefined {
+  /**
+   * The user messages that are being answered, until the answer is complete: more than one when some were sent meanwhile.
+   * `carried` are those that stay word for word across a compaction: the newest always, earlier ones while they leave room to work.
+   */
+  #underWay(space: UserSpace, id: string, window: number, model: string): { carried: EventOf<"user">[]; begun: boolean } {
     const path = space.storeFor(id).path(id);
-    return nextStep(path).step === "done" ? undefined : path.findLast((event) => event.kind === "user");
+    if (nextStep(path).step === "done") return { carried: [], begun: false };
+    const since = path.slice(path.findLastIndex((event) => event.kind === "assistant" && event.body.finish !== "tools") + 1);
+    const messages = since.filter((event) => event.kind === "user");
+    // A failed reply that is picked up again: the message stands before its marker.
+    const latest = messages.at(-1) ?? path.findLast((event) => event.kind === "user");
+    if (!latest) return { carried: [], begun: false };
+    const size = (event: EventOf<"user">) => tokensFor(characters([{ role: "user", content: this.#hooks.userContent(space, event) }]), model);
+    const carried = [latest];
+    let left = window * mostCarried - size(latest);
+    for (const event of messages.slice(0, -1).reverse()) { left -= size(event); if (left < 0) break; carried.unshift(event); }
+    const first = path.indexOf(messages[0] ?? latest);
+    return { carried, begun: path.slice(first + 1).some((event) => event.kind === "assistant" || event.kind === "tool") };
   }
   sendContext(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.context", id, context: this.contextUse(space, id) }); }
   /** After a change of the person's settings, so that what they have open shows it at once. */
@@ -936,10 +1004,9 @@ export class Engine {
     const before = space.conversation(id).skills;
     const start = store.head(id);
     const summary = await this.#writeSummary(space, run, keep, limit);
-    const latest = this.#underWay(space, id);
     // Straight after the user's message there is no work to go on with yet: the message alone says what comes next.
-    const answering = store.path(id).findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
-    await this.#newPrefix(space, id, "compaction", { summary: afterSummary(summary, latest !== undefined && answering?.id !== latest.id), carries: latest?.id });
+    const { carried, begun } = this.#underWay(space, id, this.contextUse(space, id).window, this.modelInUse(space, id)?.model ?? "");
+    await this.#newPrefix(space, id, "compaction", { summary: afterSummary(summary, begun ? carried.length : 0), carries: carried.map((event) => event.id) });
     // What the model was to be told meanwhile, such as a new permission mode, is in neither the request for the summary nor the new prefix.
     const path = store.path(id);
     for (const event of path.slice(path.findIndex((entry) => entry.id === start) + 1)) if (event.kind === "notice") this.append(space, id, "notice", event.body);

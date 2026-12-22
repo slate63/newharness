@@ -1,6 +1,7 @@
 import { matchesGlob } from "node:path";
 import { nearestNames } from "@newharness/runtime";
 import { z } from "zod";
+import type { SkillBefore } from "../conversation/engine.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { skillPart } from "../conversation/skill-texts.ts";
@@ -146,6 +147,15 @@ export class Skills {
     const scores = lexicalScores(text, usable.map(describe));
     const near = (await this.ranker(space.id, text, usable.map(describe))).filter((index) => (scores[index] ?? 0) > lowestScore(1, usable.length)).slice(0, 3).map((index) => usable[index]?.name as string);
     return near.length ? [{ label: "hint", text: `Skills that may fit this message: ${near.join(", ")}. If one does, activate it before anything else. If none does, ignore this.` }] : [];
+  }
+
+  /** A message that started a skill was taken back before it was read: the skill is as it was. */
+  restore(space: UserSpace, conversationId: string, name: string, before: SkillBefore): void {
+    const store = space.storeFor(conversationId);
+    const { skills, retiredSkills } = store.get(conversationId);
+    // The model may have started it as well meanwhile.
+    if (before === "active" || !skills.some((entry) => entry.name === name && entry.by === "user")) return;
+    store.update(conversationId, before === "none" ? { skills: skills.filter((entry) => entry.name !== name) } : { retiredSkills: [...retiredSkills.filter((entry) => entry !== name), name] });
   }
 
   /** Offers a skill whose file patterns match what was just touched, once per conversation. */

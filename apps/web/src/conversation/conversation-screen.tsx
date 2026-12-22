@@ -11,7 +11,7 @@ import { attempt, call } from "../state/calls.ts";
 import { changes, loadChanges } from "../state/changes.ts";
 import { conversations, updateConversation } from "../state/conversations.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
-import { addFiles, canTakeBack, sendDraft, sendToFork, takeBack } from "../state/drafts.ts";
+import { addFiles, canTakeBack, sendDraft, sentDrafts, sendToFork, takeBack } from "../state/drafts.ts";
 import { findModel, modelLabel, models } from "../state/models.ts";
 import { open, openConversation, type OpenConversation } from "../state/open-conversation.ts";
 import { loadPanel, openItem, panel } from "../state/panel.ts";
@@ -121,6 +121,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
 
   // The event and the shorter list arrive one after the other.
   const queued = (opened.queued ?? []).filter((message) => !events.some((event) => event.id === message.id));
+  const own = useStore(sentDrafts, (all) => all);
   const last = history.at(-1);
   const lastUser = history.findLast((item) => item.type === "user")?.event ?? null;
   const working = activity === "running" || activity === "queued" || partial !== null;
@@ -153,7 +154,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
                 <li key={message.id} className="message message-user message-queued">
                   <p className="user-text">{message.text}</p>
                   {message.attachments.length > 0 && <p className="help">{message.attachments.map((file) => file.name).join(", ")}</p>}
-                  <footer className="message-foot"><span role="status">{pending.length > 0 ? words.queuedForAnswer : words.queuedMessage}</span>{canTakeBack(message) && <Button look="quiet" small needsServer onClick={() => void takeBack(id, message)}>{words.takeBack}</Button>}</footer>
+                  <footer className="message-foot"><span role="status">{pending.length > 0 ? words.queuedForAnswer : busy ? words.queuedMessage : words.queuedForNext}</span>{canTakeBack(message, own) && <Button look="quiet" small needsServer onClick={() => void takeBack(id, message)}>{words.takeBack}</Button>}</footer>
                 </li>
               ))}
             </ul>

@@ -72,15 +72,15 @@ async function upload(id: string, entry: DraftFile): Promise<Attachment | null> 
   }
 }
 
-/** The last message from this page, with its files, in case it is taken back. */
-let sent: { eventId: string; draft: Draft } | null = null;
-onLeft(() => { sent = null; });
+/** The last messages with files that were sent from this page, in case one is taken back while it waits. */
+export const sentDrafts = createStore<Record<string, Draft>>({});
+onLeft(() => sentDrafts.set({}));
 /** A message with files can only be taken back where they were chosen. */
-export const canTakeBack = ({ id, attachments }: QueuedMessage): boolean => attachments.length === 0 || sent?.eventId === id;
+export const canTakeBack = ({ id, attachments }: QueuedMessage, own: Record<string, Draft>): boolean => attachments.length === 0 || own[id] !== undefined;
 /** Takes back a message that the model has not read, and puts it in the message box. */
 export const takeBack = (id: string, message: QueuedMessage): Promise<void | undefined> => attempt(async () => {
   await call("conversations.unsend", { id, eventId: message.id });
-  putBack(id, sent?.eventId === message.id ? sent.draft : { text: message.text, files: [] });
+  putBack(id, sentDrafts.get()[message.id] ?? { text: message.text, files: [] });
 });
 const putBack = (id: string, draft: Draft): void => changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files] }));
 
@@ -91,7 +91,7 @@ export async function sendDraft(id: string): Promise<void> {
   try {
     const attachments = draft.files.flatMap(({ uploaded }) => (uploaded ? [uploaded.id] : []));
     const { eventId } = await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }) });
-    sent = { eventId, draft };
+    if (draft.files.length) sentDrafts.set((all) => Object.fromEntries([...Object.entries(all), [eventId, draft]].slice(-maxFiles)));
   } catch (error) {
     putBack(id, draft);
     showToast("error", explain(error));

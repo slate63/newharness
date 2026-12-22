@@ -39,7 +39,7 @@ import { clearLeftHelpers } from "./helpers/leftovers.ts";
 import { delegateTool } from "./tools/delegate.ts";
 import { editTool, searchTool, writeTool } from "./tools/files.ts";
 import { todoOn, todoTool } from "./tools/todo.ts";
-import { atMessage, atTurn } from "./server/session-place.ts";
+import { atMessage, atTurn, isMarked } from "./server/session-place.ts";
 import { workspaceHandlers, workspaceUpload } from "./server/workspace-handlers.ts";
 import { readInstructionFiles } from "./workspace/instruction-files.ts";
 import { WorkspaceManager } from "./workspace/manager.ts";
@@ -207,6 +207,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
       work: (space, conversation) => ({ ...work(space, conversation), jobId: conversation.incognito ? null : (jobs.forConversation(space, conversation.id)?.id ?? null) }),
       still: async ({ workspaceId }, signal) => { if (workspaceId) await workspaceManager.still(workspaceId, signal); },
       beforeTurn: (space, conversation, event, append) => atMessage(services, space, conversation, event, append),
+      beforeAgain: async (space, conversation, event, append) => { if (!isMarked(space, conversation.id, event.id)) await atMessage(services, space, conversation, event, append); },
       atTurn: (space, conversation, own, append) => atTurn(services, space, conversation, own, append),
       prefixParts: async (space, conversation, first) => [
         ...(conversation.helper ? [{ name: "Helper", text: helperBrief(conversation.helper, sandbox.available) }] : []),

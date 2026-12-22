@@ -1,5 +1,6 @@
 import { Attachment, type PermissionMode } from "@newharness/protocol";
 import { contextLists } from "../conversation/context-lists.ts";
+import type { SkillBefore } from "../conversation/engine.ts";
 import { forkConversation } from "../conversation/fork.ts";
 import { UserError } from "../errors.ts";
 import { todoOn } from "../tools/todo.ts";
@@ -76,6 +77,7 @@ export const conversationHandlers: Handlers = {
       space.conversation(id);
       await s.engine.stop(id);
       await s.workspaces.close(id);
+      s.engine.forget(id);
       space.deleteConversation(id);
       s.bus.toUser(user.id, { type: "conversation.deleted", id });
       return {};
@@ -94,8 +96,11 @@ export const conversationHandlers: Handlers = {
       const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n<source name="${prompt[1]}">\n${prompted}\n</source>` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
       const body = { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}) };
       const all = [...planning, ...notices];
-      const eventId = (parentId === undefined ? await s.engine.addToRun(space, id, body, all) : undefined)
-        ?? (await s.engine.send(space, id, body, { ...(parentId === undefined ? {} : { parentId }), notices: all })).event.id;
+      const skill = started && {
+        name: started.skill, before: conversation.retiredSkills.includes(started.skill) ? "retired" as const : conversation.skills.some((entry) => entry.name === started.skill) ? "active" as const : "none" as const,
+        restore: (before: SkillBefore) => { s.skills.restore(space, id, started.skill, before); s.engine.announce(space, id); s.engine.sendContext(space, id); },
+      };
+      const eventId = await s.engine.deliver(space, id, body, { parentId, notices: all, skill });
       if (started) s.engine.announce(space, id);
       return { eventId };
     },

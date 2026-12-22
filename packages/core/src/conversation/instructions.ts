@@ -46,10 +46,10 @@ export const summaryRequest = [
 export const summaryRequestFor = (keep: string | undefined): string =>
   keep?.trim() ? summaryRequest.replace("Be complete but brief.", () => `The user asked that the summary keep this in particular: ${keep.trim()}\nBe complete but brief.`) : summaryRequest;
 
-/** What stands in for the earlier messages. With work under way, the user's message comes right after it, as it was written. */
-export const afterSummary = (summary: string, underWay: boolean): string =>
+/** What stands in for the earlier messages. With work under way, the `messages` it answers come right after it, as they were written. */
+export const afterSummary = (summary: string, messages: number): string =>
   `<notice>Earlier messages were summarised to make room. This is the summary.\n\n${summary.trim()}</notice>` +
-  (underWay ? "\n\n<notice>The user's latest message follows, word for word. Work on it has already begun: continue from where the summary leaves off, and do not start again.</notice>" : "");
+  (messages ? `\n\n<notice>${messages > 1 ? `The user's latest ${messages} messages follow` : "The user's latest message follows"}, word for word. Work on it has already begun: continue from where the summary leaves off, and do not start again.</notice>` : "");
 
 /** `writing` says how files are made: by commands, by a block of their own because commands cannot make every file, or not at all. */
 export const shellProtocol = (writing: "commands" | "block" | "none" = "commands"): string => [

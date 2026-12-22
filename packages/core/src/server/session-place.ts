@@ -46,6 +46,9 @@ async function mark(s: Services, space: UserSpace, conversationId: string, event
 type Event = { id: string; at: string };
 type Append = (notice: { label: string; text: string }) => Event;
 
+/** Whether what a rewind to a message goes back to was written down when it was answered. */
+export const isMarked = (space: UserSpace, conversationId: string, eventId: string): boolean =>
+  standsOf(space, conversationId).has(eventId) || space.storeFor(conversationId).db.get("SELECT 1 AS one FROM checkpoints WHERE event_id = ?", eventId) !== undefined;
 /** With a message, before the model answers: what a rewind to it goes back to. */
 export async function atMessage(s: Services, space: UserSpace, conversation: StoredConversation, event: Event, append: Append): Promise<void> {
   // A helper works where its conversation does, which keeps the account for both.

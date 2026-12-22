@@ -30,8 +30,7 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
   };
   if (body.background) addUser(body.background);
   if (prefix.body.summary) addUser(prefix.body.summary);
-  const carried = body.carries && path.find((event) => event.id === body.carries);
-  if (carried && carried.kind === "user") addUser(contentOf(carried));
+  for (const event of path) if (event.kind === "user" && [body.carries ?? []].flat().includes(event.id)) addUser(contentOf(event));
 
   /** Some backends refuse anything between a call and its result, so what the app adds meanwhile waits for the last result. */
   const open = new Set<string>();

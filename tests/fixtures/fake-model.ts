@@ -94,7 +94,8 @@ export class FakeModel {
     const server = createServer((request, response) => {
       void (async () => {
         let body = "";
-        for await (const chunk of request) body += chunk;
+        // Whoever asked may give up before the question has arrived in full.
+        try { for await (const chunk of request) body += chunk; } catch { return; }
         const abort = new AbortController();
         response.on("close", () => abort.abort());
         const answer = await this.fetch(`http://fake${request.url}`, { method: request.method ?? "GET", body, signal: abort.signal });

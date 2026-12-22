@@ -37,9 +37,9 @@ export function ContextMeter({ id, context, busy, skills }: { id: string; contex
   const share = window > 0 ? Math.min(1, used / window) : 0;
   const percent = Math.round(share * 100);
   const level = used >= compactAt ? "full" : used >= trimAt ? "high" : "low";
-  const label = meterLabel(words.label(percent), skills.active);
+  const label = meterLabel(words.label(percent), skills.active, context.skills);
   return (
-    <Popover label={words.title} button={{ id: meterId(id), look: "quiet", small: true, className: `meter meter-${level}`, "aria-label": label, hint: label, children: <><Ring share={share} />{percent}%<SkillCount active={skills.active} /></> }}>
+    <Popover label={words.title} button={{ id: meterId(id), look: "quiet", small: true, className: `meter meter-${level}`, "aria-label": label, hint: label, children: <><Ring share={share} />{percent}%<SkillCount active={skills.active} texts={context.skills} /></> }}>
       {(close) => (
         <div className="context">
           <h2>{words.title}</h2>

@@ -33,7 +33,12 @@ export function Popover({ button, label, menu = false, children }: { button: But
         role={menu ? "menu" : "dialog"}
         aria-label={label}
         tabIndex={-1}
-        onBeforeToggle={(event) => event.target === event.currentTarget && setOpen(event.newState === "open")}
+        onBeforeToggle={(event) => {
+          if (event.target !== event.currentTarget) return;
+          // The browser gives focus back only from the outermost box, and only while the focused item still exists.
+          if (event.newState === "closed" && event.currentTarget.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+          setOpen(event.newState === "open");
+        }}
         onKeyDown={menu ? moveInMenu : undefined}
       >
         {open && children(close)}
@@ -50,7 +55,8 @@ function place(trigger: HTMLElement | null, element: HTMLElement | null, menu: b
   const left = anchor.left + width <= innerWidth - gap ? anchor.left : anchor.right - width;
   element.style.left = `${Math.max(gap, Math.min(left, innerWidth - width - gap))}px`;
   // Above its button a box is held by its lower edge, so that it stays there when its content changes.
-  element.style.top = below ? `${anchor.bottom + gap}px` : "auto";
+  // Below it, a box that does not fit moves up over the button rather than off the screen.
+  element.style.top = below ? `${Math.max(gap, Math.min(anchor.bottom + gap, innerHeight - gap - height))}px` : "auto";
   element.style.bottom = below ? "auto" : `${Math.max(gap, Math.min(innerHeight - anchor.top + gap, innerHeight - gap - height))}px`;
   const first = menu ? (element.querySelector<HTMLElement>('[aria-checked="true"]') ?? items(element)[0]) : element;
   first?.focus({ preventScroll: true });

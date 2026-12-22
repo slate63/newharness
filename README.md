@@ -161,7 +161,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 ## What it does
 
 - Chat with history, search, branches, attachments and incognito conversations.
-- A meter for the model's window, with a warning before it fills. Earlier messages are summarised by themselves, at a share you choose, or when you type `/compact`.
+- A meter for the model's window, with a warning before it fills. Auto-compact replaces earlier messages with a summary for the model at a level you choose in the meter, and `/compact` does it at once.
 - Projects with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame.
 - Skills in the open Agent Skills format (`SKILL.md`), and connectors that speak MCP.

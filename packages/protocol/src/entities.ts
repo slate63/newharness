@@ -131,6 +131,8 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
   z.object({ ...base, kind: z.literal("prefix"), body: z.object({
     reason: z.enum(["start", "compaction", "instructions", "model", "fallback", "window"]), model: ModelRef, protocol: z.enum(["tools", "shell"]),
     tokens: z.number(), summary: z.string(),
+    /** What the model was sent before and after a compaction, in tokens. */
+    room: z.object({ before: z.number(), after: z.number() }).optional(),
   }) }),
   z.object({ ...base, kind: z.literal("user"), body: z.object({ text: z.string(), attachments: z.array(Attachment), skill: z.string().optional() }) }),
   z.object({ ...base, kind: z.literal("assistant"), body: z.object({
@@ -172,6 +174,10 @@ export const ContextUse = z.object({
   parts: z.array(z.object({ name: z.string(), tokens: z.number() })),
   /** Whether earlier messages are summarised without being asked, and whether that is happening now. */
   automatic: z.boolean(), compacting: z.boolean(),
+  /** The chosen level is passed and enough can be won, so the next request compacts first. */
+  due: z.boolean(),
+  /** The model program did not say how much the model takes, so the window is this app's own assumption. */
+  assumed: z.boolean(),
 });
 export type ContextUse = z.infer<typeof ContextUse>;
 
@@ -312,12 +318,18 @@ export const HostFunctionName = z.enum(["pick-folder", "pick-file", "save-file",
 export const HostFunction = z.object({ name: HostFunctionName, available: z.boolean(), via: z.enum(["browser", "host", "none"]), reason: z.string() });
 export type HostFunction = z.infer<typeof HostFunction>;
 
+/**
+ * The shares of the window at which a person can have conversations compacted. Below the lowest, instructions, tools and the
+ * summary itself would pass the level on their own. Above the highest, no room is left for a reply.
+ */
+export const compactionLevels = { lowest: 0.3, highest: 0.9, step: 0.05 } as const;
+
 export const UserSettings = z.object({
   instructions: z.string().max(20_000), theme: z.enum(["system", "light", "dark"]),
   memory: z.object({ enabled: z.boolean(), approval: z.boolean() }),
   notifications: z.boolean(),
   /** When a conversation fills the window: summarise by itself, and at which share of it. */
-  compaction: z.object({ automatic: z.boolean(), at: z.number().min(0.5).max(0.9) }),
+  compaction: z.object({ automatic: z.boolean(), at: z.number().min(compactionLevels.lowest).max(compactionLevels.highest) }),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

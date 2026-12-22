@@ -212,7 +212,7 @@ describe("the window", () => {
     h.ada.updateSettings({ compaction: { automatic: false, at: 0.8 } });
     const { id } = h.create();
     for (let i = 0; i < 14 && h.reply(id)?.body.finish !== "failed"; i++) await h.say(id, `message ${i}`);
-    expect(h.reply(id)?.body).toMatchObject({ finish: "failed", problem: expect.stringMatching(/automatic summaries are off/) });
+    expect(h.reply(id)?.body).toMatchObject({ finish: "failed", problem: expect.stringMatching(/auto-compact is off/) });
     expect(compacted(h, id)).toBe(0);
     expect(seen).toEqual([]);
     await h.engine.compactNow(h.ada, id, "the port $& 8443");
@@ -228,6 +228,92 @@ describe("the window", () => {
     for (let i = 0; i < 3; i++) await h.say(id, `message ${i}`);
     expect(h.engine.contextUse(h.ada, id).used).toBeGreaterThan(h.engine.contextUse(h.ada, id).compactAt);
     expect(compacted(h, id)).toBe(0);
+  });
+  /** A small window fills quickly, which keeps these tests short. */
+  const small = (h: Awaited<ReturnType<typeof createHarness>>, at: number) => { h.connections.updateModel("ada", h.ref, { contextSize: 8192 }); h.ada.updateSettings({ compaction: { automatic: true, at } }); };
+  const isSummary = (r: { messages: { content: unknown }[] }) => JSON.stringify(r.messages.at(-1)).includes("about to be shortened");
+  it("compacts in the middle of a long turn, keeps the task word for word, and goes on with it", async () => {
+    const task = 'Look up all 20 records & write "a|b" to <out.txt>.';
+    let lookups = 0;
+    const h = await createHarness((r) => (isSummary(r) ? { text: "Goal: records." } : lookups < 20 ? { text: "note ".repeat(300), calls: [{ name: "lookup", args: { n: lookups++, size: 800 } }] } : { text: "All done." }), { ...withLookup, turnLimit: () => 60 });
+    small(h, 0.5);
+    const { id } = h.create();
+    await h.say(id, task);
+    expect(h.reply(id)?.body).toMatchObject({ text: "All done.", finish: "stop" });
+    expect(lookups).toBe(20);
+    const times = compacted(h, id);
+    // Twice or more: the task must survive the second time too, when it is no longer among the messages.
+    expect(times).toBeGreaterThan(1);
+    expect(h.model.requests.filter(isSummary)).toHaveLength(times);
+    for (const request of h.model.requests) expect(request.messages.filter((m) => m.role === "user").map((m) => String(m.content).split(task).length - 1)).toEqual([1, ...request.messages.filter((m) => m.role === "user").slice(1).map(() => 0)]);
+    const last = h.model.requests.at(-1)?.messages[1];
+    expect(String(last?.content)).toMatch(/Goal: records\.[\s\S]*has already begun/);
+    expect(h.ada.conversations.path(id).filter((e) => e.kind === "user")).toHaveLength(1);
+  });
+  it("sends the files of the message being answered again, and says how much room was won", async () => {
+    const picture = [{ type: "text" as const, text: "What is this?" }, { type: "image_url" as const, image_url: { url: "data:image/png;base64,AAAA" } }];
+    const h = await createHarness((r) => ({ text: isSummary(r) ? "Goal: go on." : "word ".repeat(700) }), { userContent: (_s, event) => (event.body.text === "picture" ? picture : event.body.text) });
+    small(h, 0.9);
+    const { id } = h.create();
+    for (let i = 0; i < 5; i++) await h.say(id, `message ${i}`);
+    small(h, 0.5);
+    expect(h.engine.contextUse(h.ada, id).due).toBe(true);
+    await h.say(id, "picture");
+    expect(compacted(h, id)).toBe(1);
+    expect(JSON.stringify(h.model.requests.at(-1)?.messages)).toContain("data:image/png;base64,AAAA");
+    const event = h.ada.conversations.path(id).findLast((e) => e.kind === "prefix");
+    const room = event?.kind === "prefix" ? event.body.room : undefined;
+    expect(room?.before).toBeGreaterThan(4096);
+    expect(room?.after).toBeLessThan(2500);
+  });
+  it("does not compact again and again at the lowest level when the message itself is long", async () => {
+    let lookups = 0;
+    const h = await createHarness((r) => (isSummary(r) ? { text: "Goal: go on. ".repeat(75) } : lookups++ < 8 ? { calls: [{ name: "lookup", args: { n: lookups } }] } : { text: "done" }), withLookup);
+    small(h, 0.3);
+    const { id } = h.create();
+    for (let i = 0; i < 3; i++) await h.say(id, `${i} ${"long ".repeat(2500)}`);
+    expect(h.reply(id)?.body.text).toBe("done");
+    // At most once for each message, never once for each step.
+    expect(compacted(h, id)).toBeLessThanOrEqual(2);
+    expect(compacted(h, id)).toBeGreaterThan(0);
+  });
+  it("summarises what is left of a long turn when it is too long even for that", async () => {
+    let lookups = 0;
+    let refused = false;
+    const h = await createHarness((r) => {
+      if (!isSummary(r)) return lookups < 14 ? { text: "note ".repeat(500), calls: [{ name: "lookup", args: { n: lookups++ } }] } : { text: "done" };
+      if (!refused) { refused = true; return { error: { status: 400, message: "request exceeds the available context size" } }; }
+      return { text: "Goal: go on." };
+    }, withLookup);
+    small(h, 0.5);
+    const { id } = h.create();
+    await h.say(id, "go");
+    expect(h.reply(id)?.body.text).toBe("done");
+    const second = h.model.requests.filter(isSummary)[1]?.messages ?? [];
+    expect(second.map((m) => m.role).slice(0, 3)).toEqual(["system", "user", "assistant"]);
+    expect(second.length).toBeGreaterThan(4);
+  });
+  it("asks for no longer a reply than still fits", async () => {
+    const h = await createHarness(() => ({ text: "word ".repeat(700) }));
+    small(h, 0.9);
+    const { id } = h.create();
+    for (let i = 0; i < 9; i++) await h.say(id, `message ${i}`);
+    const { window } = h.engine.contextUse(h.ada, id);
+    const asked = h.model.requests.filter((r) => !isSummary(r)).map((r) => r.max_tokens ?? 0);
+    expect(asked[0]).toBe(window * 0.25);
+    expect(Math.min(...asked)).toBeLessThan(window * 0.2);
+  });
+  it("tells an open conversation at once when the level changes", async () => {
+    const h = await createHarness(() => ({ text: "word ".repeat(700) }));
+    small(h, 0.8);
+    const { id } = h.create();
+    for (let i = 0; i < 4; i++) await h.say(id, `message ${i}`);
+    h.pushed.length = 0;
+    small(h, 0.3);
+    h.engine.sendOpenContexts(h.ada);
+    const [event] = h.pushed;
+    expect(event).toMatchObject({ type: "conversation.context", id, context: { automatic: true, due: true, assumed: false } });
+    if (event?.type === "conversation.context") expect(event.context.compactAt).toBeCloseTo(event.context.window * 0.3);
   });
   it("summarises and retries once when the backend says the prompt is too long", async () => {
     let refused = false;

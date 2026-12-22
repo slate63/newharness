@@ -42,9 +42,10 @@ export const summaryRequest = [
 export const summaryRequestFor = (keep: string | undefined): string =>
   keep?.trim() ? summaryRequest.replace("Be complete but brief.", () => `The user asked that the summary keep this in particular: ${keep.trim()}\nBe complete but brief.`) : summaryRequest;
 
-export const continueAfterSummary = (summary: string, latest: string | undefined): string =>
-  `<notice>Earlier messages were summarised to make room. This is the summary.\n\n${summary.trim()}</notice>\n\n` +
-  (latest === undefined ? "<notice>Continue the work from where the summary leaves off.</notice>" : latest);
+/** What stands in for the earlier messages. With work under way, the user's message comes right after it, as it was written. */
+export const afterSummary = (summary: string, underWay: boolean): string =>
+  `<notice>Earlier messages were summarised to make room. This is the summary.\n\n${summary.trim()}</notice>` +
+  (underWay ? "\n\n<notice>The user's latest message follows, word for word. Work on it has already begun: continue from where the summary leaves off, and do not start again.</notice>" : "");
 
 export const shellProtocol = [
   "# Running commands",

@@ -8,10 +8,10 @@ import { showToast } from "../state/toasts.ts";
 import { strings } from "../strings.ts";
 import { SelectField, Switch, TextArea } from "../ui/field.tsx";
 import { ActionButton, Loading } from "../ui/parts.tsx";
+import { AutoCompact } from "./auto-compact.tsx";
 import { Part } from "./part.tsx";
 
 const words = strings.general;
-const shares = [50, 60, 70, 80, 90];
 const themes: UserSettings["theme"][] = ["system", "light", "dark"];
 
 export function GeneralSettings() {
@@ -44,12 +44,7 @@ function GeneralForm({ settings }: { settings: UserSettings }) {
         </SelectField>
       </Part>
       <Part plain title={words.compaction}>
-        <Switch label={words.automatic} help={words.automaticHelp} checked={settings.compaction.automatic} onChange={(automatic) => attempt(() => updatePreferences({ compaction: { ...settings.compaction, automatic } }))} />
-        {settings.compaction.automatic && (
-          <SelectField label={words.at} help={words.atHelp} value={String(Math.round(settings.compaction.at * 100))} onChange={(value) => void attempt(() => updatePreferences({ compaction: { ...settings.compaction, at: Number(value) / 100 } }))}>
-            {shares.map((share) => <option key={share} value={share}>{words.percent(share)}</option>)}
-          </SelectField>
-        )}
+        <AutoCompact />
       </Part>
       <Part plain title={words.notifications}>
         <Switch label={words.notifications} help={noNotifications ?? words.notificationsHelp} blocked={noNotifications} checked={settings.notifications} onChange={setNotifications} />

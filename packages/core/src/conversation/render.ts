@@ -30,6 +30,8 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
   };
   if (body.background) addUser(body.background);
   if (prefix.body.summary) addUser(prefix.body.summary);
+  const carried = body.carries && path.find((event) => event.id === body.carries);
+  if (carried && carried.kind === "user") addUser(contentOf(carried));
 
   for (const event of path.slice(start + 1)) {
     switch (event.kind) {

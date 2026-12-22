@@ -11,25 +11,27 @@ import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, typ
 import type { Bus } from "../users/bus.ts";
 import type { PromptStates } from "../models/prompt-states.ts";
 import type { UserSpace } from "../users/space.ts";
-import { continueAfterSummary, summaryRequestFor } from "./instructions.ts";
+import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { buildPrefix, instructionsHash, type PrefixPart } from "./prefix.ts";
 import { nextStep, render, type Rendered, shellCommand } from "./render.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
 import { capText, characters, estimateTokens, learnRatio, tokensFor } from "./tokens.ts";
 
 /** Old tool results are shortened well before anything is summarised. */
-const trimAt = (compactAt: number): number => Math.min(0.6, compactAt - 0.2);
-/** Below this much conversation, a summary would free next to nothing, and the next reply would ask for another. */
+const trimAt = (compactAt: number): number => Math.min(0.6, Math.max(compactAt - 0.2, compactAt * 0.6));
+/** Below this much to win, a summary would free next to nothing, and the next reply would ask for another. */
 const worthSummarising = 0.15;
 /** Without automatic summaries, a reply is refused here rather than cut off by the backend. */
 const noRoom = 0.95;
+/** With the window that full, even a little is worth winning. */
+const worthAtTheEnd = 0.02;
 const keepRecentResults = 5;
 const identicalCalls = 3;
 /** This many failed tool calls within this many turns switch the conversation to the plain-text protocol. */
 const failuresAllowed = 3;
 const failureSpan = 10;
 
-const windowFull = "This conversation fills the model's window, and automatic summaries are off in your settings. Summarise it, then send your message again.";
+const windowFull = "This conversation fills the model's window, and auto-compact is off in your settings. Compact it, then send your message again.";
 
 type Run = {
   userId: string; conversationId: string; abort: AbortController; activity: "queued" | "running" | "waiting"; level: Priority;
@@ -255,7 +257,7 @@ export class Engine {
 
   async compactNow(space: UserSpace, id: string, keep?: string): Promise<void> {
     this.#refuseIfBusy(space, id, priority.interactive);
-    if (!this.#prefixOnPath(space, id)) throw new UserError("invalid", "There is nothing to summarise yet.");
+    if (!this.#prefixOnPath(space, id)) throw new UserError("invalid", "There is nothing to compact yet.");
     const run = this.#claim(space, id, priority.interactive);
     run.finished = this.#compact(space, run, keep).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
     await run.finished;
@@ -327,6 +329,7 @@ export class Engine {
         await this.#ensurePrefix(space, id, "");
         await this.#makeRoom(space, run);
         const reply = await this.#reply(space, run);
+        overflowed = false;
         if (reply.toolCalls.length === 0 && looksLikeUnparsedCall(reply.text)) {
           this.append(space, id, "notice", { label: "correction", text: "Your last reply contained a tool call written as text, so nothing ran. Make the call with the tool interface, or answer without tools." });
           if (this.#recentFailures(space, id) >= failuresAllowed && !(await this.#fallBack(space, id))) {
@@ -364,7 +367,7 @@ export class Engine {
     if (!(error instanceof ModelError)) return error.message;
     if (error.code === "unreachable") return `${error.message} Check that the model program is running, then retry.`;
     if (error.code === "overflow" && !automatic) return windowFull;
-    if (error.code === "overflow") return "The conversation no longer fits the model's window, even after summarising. Start a new conversation or attach long text as a file.";
+    if (error.code === "overflow") return "The conversation no longer fits the model's window, even after compacting. Start a new conversation or attach long text as a file.";
     return `The model backend refused the request: ${error.message}`;
   }
 
@@ -416,7 +419,7 @@ export class Engine {
       run.partial = partial;
       const conversation = space.conversation(id);
       for await (const delta of streamChat(model.endpoint, {
-        messages, tools: body.tools, sampling: body.sampling, signal: run.abort.signal, ...(this.#seed === undefined ? {} : { seed: this.#seed }), maxTokens: Math.max(1024, Math.floor(body.window * 0.25)),
+        messages, tools: body.tools, sampling: body.sampling, signal: run.abort.signal, ...(this.#seed === undefined ? {} : { seed: this.#seed }), maxTokens: this.#replyRoom(rendered),
         ...(model.info.reasoning === false ? {} : { reasoning: conversation.effort }),
       })) {
         if (delta.type === "text") partial.text += delta.text;
@@ -445,6 +448,12 @@ export class Engine {
       }
       throw new ModelError("unreachable", "The model backend sent no reply.");
     } finally { lease.release(); }
+  }
+
+  /** A quarter of the window, or what is left of it: some backends refuse a request that asks for more than fits. */
+  #replyRoom({ body, messages, prefix }: Rendered): number {
+    const left = Math.floor(body.window * 0.98) - tokensFor(characters(messages, body.tools), prefix.body.model.model);
+    return Math.max(256, Math.min(Math.max(1024, Math.floor(body.window * 0.25)), left));
   }
 
   async #runTool(space: UserSpace, run: Run, call: { id: string; name: string; arguments: string }): Promise<void> {
@@ -559,7 +568,7 @@ export class Engine {
     if (windowSizes[conversation.window] !== current.body.askedWindow) return this.#newPrefix(space, id, "window", { firstMessage });
   }
 
-  async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: { firstMessage?: string; model?: ModelRef; summary?: string; protocol?: "tools" | "shell" }): Promise<void> {
+  async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string | undefined; protocol?: "tools" | "shell" }): Promise<void> {
     const store = space.storeFor(id);
     const conversation = store.get(id);
     const current = this.#prefixOnPath(space, id);
@@ -579,10 +588,21 @@ export class Engine {
     });
     const keepsHistory = current && reason !== "compaction";
     if (keepsHistory) body.since = current.body.since ?? current.prefix.id;
-    this.append(space, id, "prefix", {
+    const carries = keepsHistory ? current.body.carries : options.carries;
+    if (carries) body.carries = carries;
+    const event: EventOf<"prefix">["body"] = {
       reason, model: ref, protocol, tokens: body.parts.reduce((sum, part) => sum + part.tokens, 0),
       summary: options.summary ?? (keepsHistory ? current.prefix.body.summary : ""),
-    }, body);
+    };
+    if (reason === "compaction") event.room = { before: this.contextUse(space, id).used, after: this.#usedWith(space, id, event, body) };
+    this.append(space, id, "prefix", event, body);
+  }
+
+  /** What the model would be sent if this prefix came next. */
+  #usedWith(space: UserSpace, id: string, event: EventOf<"prefix">["body"], body: PrefixBody): number {
+    const next: EventOf<"prefix"> = { id: "", conversationId: id, seq: 0, parentId: null, at: "", kind: "prefix", body: event };
+    const { messages } = render([...space.storeFor(id).path(id), next], () => body, (message) => this.#hooks.userContent(space, message)) as Rendered;
+    return tokensFor(characters(messages, body.tools), event.model.model);
   }
 
   contextUse(space: UserSpace, id: string): ContextUse {
@@ -591,13 +611,34 @@ export class Engine {
     const { automatic, at } = space.settings().compaction;
     // Nobody watches a job or a helper, so they always make room for themselves.
     const rest = (window: number) => ({ window, trimAt: window * trimAt(at), compactAt: window * at, automatic: automatic || run?.level === priority.job || run?.ask !== undefined, compacting: run?.compacting === true });
-    if (!rendered) return { ...rest(windowSizes[space.conversation(id).window]), used: 0, parts: [] };
+    if (!rendered) return { ...rest(windowSizes[space.conversation(id).window]), used: 0, parts: [], due: false, assumed: this.#windowAssumed(space, space.conversation(id).model) };
     const { body, messages, prefix } = rendered;
     const used = tokensFor(characters(messages, body.tools), prefix.body.model.model);
     const fixed = body.parts.reduce((sum, part) => sum + part.tokens, 0);
-    return { ...rest(body.window), used, parts: [...body.parts, { name: "Conversation", tokens: Math.max(0, used - fixed) }] };
+    const conversation = Math.max(0, used - fixed);
+    const common = rest(body.window);
+    // Another compaction would leave the last summary and the message being answered about as long as they are.
+    const latest = this.#underWay(space, id);
+    const stays = prefix.body.summary.length + (latest ? characters([{ role: "user", content: this.#hooks.userContent(space, latest) }]) : 0);
+    const won = conversation - tokensFor(stays, prefix.body.model.model);
+    const due = common.automatic && used > common.compactAt && won > body.window * (used > body.window * noRoom ? worthAtTheEnd : worthSummarising);
+    return { ...common, used, parts: [...body.parts, { name: "Conversation", tokens: conversation }], due, assumed: this.#windowAssumed(space, prefix.body.model) };
+  }
+  #windowAssumed(space: UserSpace, { connectionId, model }: ModelRef): boolean {
+    try { return (this.#connections.get(space.id, connectionId).models.find((entry) => entry.id === model)?.contextSize ?? null) === null; } catch { return true; }
+  }
+  /** The user message that is being answered, until the answer is complete. */
+  #underWay(space: UserSpace, id: string): EventOf<"user"> | undefined {
+    const path = space.storeFor(id).path(id);
+    return nextStep(path).step === "done" ? undefined : path.findLast((event) => event.kind === "user");
   }
   #sendContext(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.context", id, context: this.contextUse(space, id) }); }
+  /** After a change of the person's settings, so that what they have open shows it at once. */
+  sendOpenContexts(space: UserSpace): void {
+    for (const id of this.#bus.openFor(space.id)) {
+      try { this.#sendContext(space, id); } catch (error) { if (!(error instanceof UserError)) throw error; /* deleted while a browser still had it open */ }
+    }
+  }
 
   async #makeRoom(space: UserSpace, run: Run): Promise<void> {
     const id = run.conversationId;
@@ -618,8 +659,7 @@ export class Engine {
       if (use.used > use.window * noRoom) throw new UserError("unavailable", windowFull);
       return;
     }
-    const conversation = use.parts.at(-1)?.tokens ?? 0;
-    if (use.used > use.compactAt && (conversation > use.window * worthSummarising || use.used > use.window * noRoom)) await this.#compact(space, run);
+    if (use.due) await this.#compact(space, run);
   }
 
   /** The main model writes the summary, because the history is already in its cache. */
@@ -637,7 +677,7 @@ export class Engine {
       const ending = last?.role === "user" && typeof last.content === "string" ? { ...last, content: `${last.content}\n\n${request}` } : undefined;
       if (ending) messages[messages.length - 1] = ending; else messages.push({ role: "user", content: request });
       const ask = (list: typeof messages) => completeChat(model.endpoint, {
-        messages: list, tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: 3000, signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
+        messages: list, tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: Math.min(3000, Math.floor(rendered.body.window * 0.25)), signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
       });
       try {
         summary = (await ask(messages)).message.content;
@@ -645,7 +685,9 @@ export class Engine {
         if (!(error instanceof ModelError) || error.code !== "overflow") throw error;
         // Too long even to summarise: drop the oldest half and say so.
         const kept = messages.slice(Math.floor(messages.length / 2));
-        while (kept.length && kept[0]?.role !== "user") kept.shift();
+        // A long turn of tool calls has no user message to start at, and must not be dropped as a whole.
+        while (kept[0]?.role === "tool") kept.shift();
+        if (kept[0]?.role !== "user") kept.unshift({ role: "user", content: "<notice>Older messages are left out here.</notice>" });
         summary = `(The oldest messages could not be read.)\n${(await ask([messages[0] as (typeof messages)[0], ...kept])).message.content}`;
       }
     } finally { lease.release(); }
@@ -663,10 +705,9 @@ export class Engine {
   async #replaceWithSummary(space: UserSpace, run: Run, keep: string | undefined): Promise<void> {
     const id = run.conversationId;
     const summary = await this.#writeSummary(space, run, keep);
-    const path = space.storeFor(id).path(id);
-    const last = path.findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
-    const open = nextStep(path).step !== "done";
-    const latest = open && last?.kind === "user" ? last.body.text : undefined;
-    await this.#newPrefix(space, id, "compaction", { summary: open ? continueAfterSummary(summary, latest) : continueAfterSummary(summary, "") });
+    const latest = this.#underWay(space, id);
+    // Straight after the user's message there is no work to go on with yet: the message alone says what comes next.
+    const answering = space.storeFor(id).path(id).findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
+    await this.#newPrefix(space, id, "compaction", { summary: afterSummary(summary, latest !== undefined && answering?.id !== latest.id), carries: latest?.id });
   }
 }

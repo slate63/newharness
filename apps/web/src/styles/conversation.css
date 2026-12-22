@@ -75,7 +75,18 @@
 .ring-back, .ring-front { fill: none; stroke-width: 2.5; stroke: var(--line); }
 .ring-front { stroke: var(--accent); }
 .meter-high .ring-front, .meter-full .ring-front { stroke: var(--warn); }
-.context { display: grid; gap: 0.7rem; width: min(19rem, calc(100vw - 3rem)); justify-items: start; }
+.popover:has(> .context) { max-height: min(42rem, 80dvh); }
+.context { display: grid; gap: 0.9rem; width: min(21rem, calc(100vw - 3rem)); justify-items: start; }
+.context > * { width: 100%; }
+.usage { display: grid; gap: 0.45rem; font-variant-numeric: tabular-nums; }
+.usage-bar { position: relative; height: 8px; margin-block: 3px; border: 1px solid var(--edge); border-radius: 4px; background: var(--sunken); }
+.usage-fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.usage-due { background: var(--warn); }
+.usage-mark { position: absolute; inset-block: -5px; width: 3px; margin-inline-start: -1.5px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--page); }
+.context-note { padding: 0.5rem 0.65rem; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); font-size: var(--small); line-height: 1.45; }
+.compact-now { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0.5rem; padding-block: 0.9rem; border-block: 1px solid var(--line); }
+.compact-now .button { min-height: 2.375rem; }
+.compact-now .help { grid-column: 1 / -1; }
 .context-warning { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.35rem 0.75rem; margin-bottom: 0.4rem !important; color: var(--muted); font-size: var(--small); }
 .context h2 { font-size: 0.9375rem; }
 .context-parts { width: 100%; display: grid; gap: 0.5rem; }

@@ -33,6 +33,8 @@ export type PrefixBody = {
   parts: { name: string; tokens: number }[];
   /** The prefix event whose following history this one keeps. Absent: history starts at this event. */
   since?: string;
+  /** The user message still being answered when everything before was compacted. It is sent again as written, files included. */
+  carries?: string;
   /** Changes when the user edits instructions, so the next message starts a new prefix. */
   instructionsHash: string;
 };

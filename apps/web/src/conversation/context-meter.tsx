@@ -1,9 +1,13 @@
 import type { ContextUse } from "@newharness/protocol";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { AutoCompact } from "../settings/auto-compact.tsx";
 import { attempt, call } from "../state/calls.ts";
 import { strings } from "../strings.ts";
 import { formatTokens } from "../ui/format.ts";
 import { warning } from "./context-warning.ts";
 import type { ChatCommand } from "./chat-command.ts";
+import { Button } from "../ui/button.tsx";
+import { TextField } from "../ui/field.tsx";
 import { ActionButton } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
 
@@ -30,18 +34,29 @@ export function ContextWarning({ id, context, busy }: { id: string; context: Con
   );
 }
 
-/** How full the window is, and what fills it. */
+/** How full the window is, what fills it, and when it is compacted. */
 export function ContextMeter({ id, context, busy }: { id: string; context: ContextUse; busy: boolean }) {
-  const { window, used, parts, trimAt, compactAt, automatic } = context;
+  const { window, used, parts, trimAt, compactAt, automatic, due, assumed } = context;
+  const [preview, setPreview] = useState<number | null>(null);
   const share = window > 0 ? Math.min(1, used / window) : 0;
   const percent = Math.round(share * 100);
-  const level = used >= compactAt ? "full" : used >= trimAt ? "high" : "low";
+  const fullness = due ? "full" : used >= trimAt ? "high" : "low";
+  const level = automatic && window > 0 ? (preview ?? compactAt / window) : null;
   return (
-    <Popover label={words.title} button={{ id: meterId(id), look: "quiet", small: true, className: `meter meter-${level}`, "aria-label": words.label(percent), hint: words.label(percent), children: <><Ring share={share} />{percent}%</> }}>
+    <Popover label={words.title} button={{ id: meterId(id), look: "quiet", small: true, className: `meter meter-${fullness}`, "aria-label": words.label(percent), hint: words.label(percent), children: <><Ring share={share} />{percent}%</> }}>
       {(close) => (
         <div className="context">
           <h2>{words.title}</h2>
-          <p>{words.used(formatTokens(used), formatTokens(window))}</p>
+          <div className="usage">
+            <p>{words.used(formatTokens(used), formatTokens(window))}</p>
+            <div className="usage-bar" role="img" aria-label={words.bar(percent, level === null ? null : Math.round(level * 100))}>
+              <span className={due ? "usage-fill usage-due" : "usage-fill"} style={{ inlineSize: `${share * 100}%` }} />
+              {level !== null && <span className="usage-mark" style={{ insetInlineStart: `${level * 100}%` }} />}
+            </div>
+          </div>
+          <AutoCompact window={assumed ? null : window} onPreview={setPreview} />
+          {automatic && preview === null && used > compactAt && <p className="context-note" role="status">{!due ? words.littleToWin : busy ? words.dueNow : words.due}</p>}
+          <CompactNow busy={busy} start={(keep) => { close(); void compact(id, keep); }} />
           <dl className="context-parts">
             {[...parts, { name: words.free, tokens: Math.max(0, window - used) }].map((part) => (
               <div key={part.name}>
@@ -51,12 +66,29 @@ export function ContextMeter({ id, context, busy }: { id: string; context: Conte
               </div>
             ))}
           </dl>
-          <p className="help">{words.trimAt(formatTokens(trimAt))} {automatic ? words.compactAt(formatTokens(compactAt)) : words.manual}</p>
-          <ActionButton small blocked={busy ? strings.chat.busy : null} busyLabel={words.compacting} action={() => compact(id).then(close)}>{words.compact}</ActionButton>
-          <p className="help">{words.compactHelp}</p>
+          {!assumed && <p className="help">{words.trimAt(formatTokens(Math.round(trimAt)))}</p>}
         </div>
       )}
     </Popover>
+  );
+}
+
+/** The box closes at once: the conversation itself shows the work and its result. */
+function CompactNow({ busy, start }: { busy: boolean; start: (keep: string) => void }) {
+  const [keep, setKeep] = useState("");
+  const button = useRef<HTMLButtonElement>(null);
+  // Not a form of its own: it already sits inside the message form, which Enter would send.
+  const enter = (event: KeyboardEvent): void => {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    button.current?.click();
+  };
+  return (
+    <div className="compact-now">
+      <TextField label={words.keep} placeholder={words.keepExample} maxLength={2000} value={keep} onChange={setKeep} onKeyDown={enter} />
+      <Button ref={button} needsServer blocked={busy ? strings.chat.busy : null} onClick={() => start(keep.trim())}>{words.compact}</Button>
+      <p className="help">{words.compactHelp}</p>
+    </div>
   );
 }
 

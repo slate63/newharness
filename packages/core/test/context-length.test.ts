@@ -17,13 +17,13 @@ const tokens = (request: FakeRequest) => tokensFor(characters(request.messages, 
 const listed = (h: Harness) => h.connections.get("ada", h.connection.id).models.find((model) => model.id === "fake-model");
 const compactions = (h: Harness, id: string) => h.ada.conversations.path(id).filter((event) => event.kind === "prefix" && event.body.reason === "compaction").length;
 /** Answers some addresses in place of the fake model's own, and counts what is asked. */
-function answers(h: Harness, replace: (path: string, body: string) => unknown) {
+function answers(h: Harness, replace: (path: string, body: string, port: string) => unknown) {
   const own = h.model.fetch;
   const asked: string[] = [];
   const fetch: Fetch = async (url, init) => {
-    const { pathname } = new URL(url);
+    const { pathname, port } = new URL(url);
     asked.push(pathname);
-    const answer = await replace(pathname, init?.body ?? "");
+    const answer = await replace(pathname, init?.body ?? "", port);
     return answer === undefined ? own(url, init) : answer instanceof Response ? answer : Response.json(answer);
   };
   Object.assign(h.model, { fetch });
@@ -263,11 +263,18 @@ describe("a program like LM Studio, which answers to names it does not list", ()
   /** Its three addresses, and replies that name the model that really answers. */
   async function lmStudio(kind: "ollama" | "openai" | "lmstudio", names: string[], inUse: Record<string, number>) {
     const h = await createHarness();
-    const state = { inUse, answers: gemma };
+    /** `busy`: its own address gives no answer. `hold`: the next question there waits. `identifier`: what a loaded model is called in replies. */
+    const state: { inUse: Record<string, number>; answers: string; busy?: boolean; hold?: Promise<void> | undefined; identifier?: string } = { inUse, answers: gemma };
     const plain = h.model.fetch;
-    const asked = answers(h, (path, body) => {
+    const asked = answers(h, async (path, body, port) => {
       if (path === "/v1/models") return { data: [gemma, glm].map((id) => ({ id, object: "model" })) };
-      if (path === "/api/v1/models") return { models: [gemma, glm].map((key) => ({ type: "llm", key, loaded_instances: state.inUse[key] ? [{ id: key, config: { context_length: state.inUse[key] } }] : [], max_context_length: 262_144 })) };
+      if (path === "/api/v1/models") {
+        const [loaded, busy, hold] = [port === "9" ? { [gemma]: 8192 } : state.inUse, state.busy, state.hold];
+        state.hold = undefined;
+        await hold;
+        if (busy) return new Response("busy", { status: 503 });
+        return { models: [gemma, glm].map((key) => ({ type: "llm", key, loaded_instances: loaded[key] ? [{ id: state.identifier ?? key, config: { context_length: loaded[key] } }] : [], max_context_length: 262_144 })) };
+      }
       if (path !== "/v1/chat/completions") return { error: "Unexpected endpoint or method." };
       return plain(`http://fake${path}`, { body }).then(async (reply) => new Response((await reply.text()).replaceAll("data: {", `data: {"model":"${state.answers}",`), { headers: { "content-type": "text/event-stream" } }));
     });
@@ -325,6 +332,124 @@ describe("a program like LM Studio, which answers to names it does not list", ()
     await h.say(id, "two");
     expect(asked.filter((path) => path !== "/v1/chat/completions")).toEqual([]);
     expect(model("house-model")).toMatchObject({ contextSize: null, listedAs: null });
+  });
+  describe("whose models take turns", () => {
+    const switched = async (kind: "ollama" | "openai" | "lmstudio") => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const studio = await lmStudio(kind, ["house-model"], { [gemma]: 100_000, [glm]: 8192 });
+      const id = studio.chat("house-model");
+      const reply = async (by: string, length: number) => { studio.state.answers = by; await studio.h.say(id, "go on"); await expect.poll(() => studio.model("house-model")).toMatchObject({ contextSize: length, listedAs: by }); };
+      return { ...studio, id, reply };
+    };
+    // After some minutes the program is asked before a turn too, and not only after a reply.
+    it.each((["ollama", "openai", "lmstudio"] as const).flatMap((kind) => [[kind, 0], [kind, 4]] as const))("has the right length each time, also when one was unloaded meanwhile (%s, %i minutes between)", async (kind, between) => {
+      const { h, state, reply } = await switched(kind);
+      await reply(glm, 8192);
+      state.inUse = { [gemma]: 100_000 };
+      minutes(between);
+      await reply(gemma, 100_000);
+      state.inUse = { [gemma]: 100_000, [glm]: 8192 };
+      minutes(between);
+      await reply(glm, 8192);
+      minutes(between);
+      await reply(gemma, 100_000);
+      await reply(glm, 8192);
+      expect(h.connections.lengthOf("ada", { connectionId: h.connection.id, model: "house-model" })?.size).toBe(8192);
+    });
+    it("is corrected by a later reply when the program was busy just after the switch", async () => {
+      const { h, state, asked, id, model, reply } = await switched("lmstudio");
+      await reply(gemma, 100_000);
+      state.busy = true;
+      state.answers = glm;
+      await h.say(id, "one");
+      await expect.poll(() => asked.at(-1)).toBe("/v1/models");
+      // It is left in peace for a moment, not asked after every step.
+      asked.length = 0;
+      await h.say(id, "two");
+      expect(asked).toEqual(["/v1/chat/completions"]);
+      state.busy = false;
+      minutes(2);
+      await h.say(id, "three");
+      await expect.poll(() => model("house-model")).toMatchObject({ contextSize: 8192, listedAs: glm });
+    });
+    it("is corrected when a page's slow question ends after that of a reply", async () => {
+      const { h, state, reply } = await switched("lmstudio");
+      await reply(gemma, 100_000);
+      minutes(1);
+      let answer = (): void => undefined;
+      state.hold = new Promise((resolve) => { answer = resolve; });
+      const page = h.connections.checkLengths("ada", h.connection.id);
+      await expect.poll(() => state.hold === undefined).toBe(true);
+      await reply(glm, 8192);
+      answer();
+      await page;
+      await reply(glm, 8192);
+    });
+    it("is asked about once when several replies name the new one at the same time", async () => {
+      const { h, asked, model, reply } = await switched("lmstudio");
+      await reply(gemma, 100_000);
+      asked.length = 0;
+      const house = await h.connections.resolve("ada", { connectionId: h.connection.id, model: "house-model" });
+      await Promise.all(Array.from({ length: 8 }, () => h.connections.learnAfterReply("ada", house, glm)));
+      expect(asked.filter((path) => path === "/api/v1/models")).toHaveLength(1);
+      expect(model("house-model")).toMatchObject({ contextSize: 8192, listedAs: glm });
+    });
+    it("does not have a question that waited put the old program's length on a changed connection", async () => {
+      const { h, state, model, reply } = await switched("lmstudio");
+      await reply(gemma, 100_000);
+      const house = await h.connections.resolve("ada", { connectionId: h.connection.id, model: "house-model" });
+      let answer = (): void => undefined;
+      state.hold = new Promise((resolve) => { answer = resolve; });
+      minutes(4);
+      const turn = h.connections.learnContextSize("ada", house);
+      await expect.poll(() => state.hold === undefined).toBe(true);
+      const waiting = h.connections.learnAfterReply("ada", house, glm);
+      h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "lmstudio", address: "http://fake:9", enabled: true, custom: custom("house-model") });
+      await h.connections.refresh("ada", h.connection.id);
+      expect(model("house-model")).toMatchObject({ contextSize: 8192, listedAs: gemma });
+      answer();
+      await Promise.all([turn, waiting]);
+      expect(model("house-model")).toMatchObject({ contextSize: 8192, listedAs: gemma });
+    });
+  });
+  it("is not asked after every reply when each names something else and no length is known", async () => {
+    const h = await createHarness();
+    const names = ["azure/one", "azure/two"];
+    let turn = 0;
+    const plain = h.model.fetch;
+    const asked = answers(h, (path, body) => {
+      if (path === "/v1/models") return { data: [{ id: "house" }] };
+      if (path !== "/v1/chat/completions") return new Response("no", { status: 404 });
+      const name = names[turn++ % names.length];
+      return plain(`http://fake${path}`, { body }).then(async (reply) => new Response((await reply.text()).replaceAll("data: {", `data: {"model":"${name}",`), { headers: { "content-type": "text/event-stream" } }));
+    });
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "openai", address: "http://fake:7", enabled: true, custom: custom() });
+    await h.connections.refresh("ada", h.connection.id);
+    const { id } = h.create({ model: { connectionId: h.connection.id, model: "house" } });
+    for (const text of ["one", "two", "three"]) { await h.say(id, text); await new Promise((resolve) => setTimeout(resolve, 20)); }
+    asked.length = 0;
+    for (const text of ["four", "five", "six", "seven"]) { await h.say(id, text); await new Promise((resolve) => setTimeout(resolve, 20)); }
+    expect(asked.filter((path) => path !== "/v1/chat/completions")).toEqual([]);
+  });
+  it("keeps its name and maximum through a refusal, and its length after a test", async () => {
+    const { h, model, chat } = await lmStudio("openai", ["house-model"], { [gemma]: 100_000, [glm]: 8192 });
+    await h.say(chat("house-model"), "one");
+    await expect.poll(() => model("house-model")).toMatchObject({ contextSize: 100_000, contextMaximum: 262_144, listedAs: gemma });
+    h.connections.learnFromRefusal("ada", await h.connections.resolve("ada", { connectionId: h.connection.id, model: "house-model" }), 10_000);
+    expect(model("house-model")).toMatchObject({ contextSize: 10_000, contextMaximum: 262_144, listedAs: gemma });
+    await h.connections.refresh("ada", h.connection.id);
+    expect(model("house-model")).toMatchObject({ contextSize: 100_000, contextMaximum: 262_144, listedAs: gemma });
+  });
+  it("keeps the length of a model that was loaded under a name of its own when it is unloaded", async () => {
+    const { h, state, model, chat } = await lmStudio("lmstudio", ["gemma-4-12b"], { [gemma]: 100_000 });
+    state.identifier = "fast";
+    state.answers = "fast";
+    await h.connections.refresh("ada", h.connection.id);
+    await h.say(chat("gemma-4-12b"), "one");
+    await expect.poll(() => model("gemma-4-12b")).toMatchObject({ contextSize: 100_000, listedAs: gemma });
+    state.inUse = {};
+    await h.connections.refresh("ada", h.connection.id);
+    expect(model("gemma-4-12b")).toMatchObject({ contextSize: 100_000, contextMaximum: 262_144, listedAs: gemma });
   });
   it("tells a test the length at once", async () => {
     const { h, model } = await lmStudio("ollama", ["house-model"], { [gemma]: 100_000, [glm]: 8192 });

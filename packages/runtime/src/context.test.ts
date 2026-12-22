@@ -127,7 +127,17 @@ describe("a connection of the wrong type", () => {
   it("does not have the others asked while its own program is there", async () => {
     const { endpoint, paths } = await program({ ...list({ id: "gemma4" }), ...ollamaWith([], { model_info: gemma }) });
     expect(await contextLength(endpoint("ollama", "gemma4"))).toEqual({ maximum: 131_072 });
-    expect(paths()).toEqual(["/api/ps", "/api/show", "/v1/models"]);
+    expect(paths()).toEqual(["/api/ps", "/api/show"]);
+  });
+  it("does not have its own program wait for a list that is slow", async () => {
+    const slow = { "/v1/models": hang };
+    const ollama = await program({ ...slow, ...ollamaWith([{ name: "m:latest", context_length: 4096 }], { model_info: gemma }) });
+    expect(await contextLength(ollama.endpoint("ollama", "m"))).toEqual({ size: 4096, maximum: 131_072 });
+    const studio = await program({ ...lmStudio({ "google/gemma-4-12b": 100_000 }), ...slow });
+    expect(await contextLength(studio.endpoint("lmstudio", "google/gemma-4-12b"))).toEqual({ size: 100_000, maximum: 262_144 });
+    expect([...ollama.paths(), ...studio.paths()]).toEqual(["/api/ps", "/api/show", "/api/v1/models"]);
+    // Under another name the list has to be waited for, but its silence does not take away what the program says.
+    expect(await contextLength(studio.endpoint("lmstudio", "gemma-4-12b"))).toEqual({ size: 100_000, maximum: 262_144, as: "google/gemma-4-12b", unsure: true });
   });
 });
 
@@ -165,6 +175,27 @@ describe("a name the program does not list, but answers to", () => {
     // A name it does list, or nearly, means that model, loaded or not.
     expect(await at("gemma-4-12b-qat", { [as]: 100_000 })).toEqual({ maximum: 262_144, as: "google/gemma-4-12b-qat" });
     expect(await at("google/gemma-4-12b-qat", { [as]: 100_000 }, as)).toEqual({ maximum: 262_144 });
+  });
+  it("is not taken for the only loaded model when the list has it", async () => {
+    // A gateway: the list is another program's, and everything else leads to LM Studio.
+    for (const kind of kinds) for (const model of ["small-8k", "house/Gemma-4-12B"]) {
+      const { endpoint } = await program({ ...lmStudio({ [as]: 100_000 }), ...list({ id: as }, { id: "small-8k" }, { id: "house/Gemma-4-12B" }) });
+      expect(await contextLength(endpoint(kind, model)), `${kind} ${model}`).toEqual({ as: null });
+      // Not even when it was taken for that one before, but when a reply says so.
+      expect(await contextLength(endpoint(kind, model), undefined, as), `${kind} ${model}, known`).toEqual({ as: null });
+      expect(await contextLength(endpoint(kind, model), as), `${kind} ${model}, answered`).toEqual({ size: 100_000, maximum: 262_144, as });
+    }
+  });
+  it("is known by the model's name, whichever of its copies answers", async () => {
+    const { endpoint } = await program(lmStudioNow([{ id: as, length: 100_000 }, { id: `${as}:2`, length: 8192 }, { id: "fast", length: 50_000 }]));
+    const at = async (name: string, answered?: string, known?: string) => contextLength(endpoint("lmstudio", name), answered, known);
+    // Nothing says which copy it will be, so the smallest counts. That it was this model before does not say so either.
+    expect(await at("gemma-4-12b")).toEqual({ size: 8192, maximum: 262_144, as });
+    expect(await at("whatever", undefined, as)).toEqual({ size: 8192, maximum: 262_144, as });
+    // A reply does.
+    for (const [answered, size] of [[as, 100_000], [`${as}:2`, 8192], ["fast", 50_000]] as const) expect(await at("whatever", answered), answered).toEqual({ size, maximum: 262_144, as });
+    // So does the name itself.
+    for (const [name, size] of [[as, 100_000], [`${as}:2`, 8192], ["fast", 50_000]] as const) expect(await at(name), name).toEqual({ size, maximum: 262_144 });
   });
   it("is found for a whole list at once", async () => {
     const { endpoint } = await program(lmStudio({ [as]: 100_000 }));

@@ -15,6 +15,10 @@ export const windowOf = (usual: number, known: { size?: number | undefined; maxi
 const askAgainAfter = 180_000;
 /** A page that is being looked at may ask again after this long. */
 const lookAgainAfter = 10_000;
+/** A name in a reply that led nowhere is looked up again after an hour, or after a minute if the program gave no answer. */
+const nameAgainAfter = { known: 3_600_000, silent: 60_000 };
+/** With more names than this that led nowhere, the names in its replies are of no use here. */
+const mostNames = 8;
 /** How long a turn waits for an answer: briefly when there is an earlier one to go by. */
 const waitFor = { first: 3000, again: 700 };
 /** What was last heard about a model's length. */
@@ -24,8 +28,12 @@ type Heard = {
   said: ContextLength;
   /** It was asked after a reply, when the model had to be loaded. */
   afterReply: boolean;
-  /** The name in the last reply that was looked up. */
-  answered?: string | undefined;
+  /** The name in the last reply. The next question is asked with it. */
+  replied?: string | undefined;
+  /** The name that `said` was found with. Another one in a reply means that another model may have answered. */
+  under?: string | undefined;
+  /** Names in replies that led nowhere, and until when they are not looked up again. */
+  passed?: ReadonlyMap<string, number>;
   /** What a refusal gave as the limit, and what the program last stated before it. */
   refused?: { limit: number; said: number | undefined };
 };
@@ -50,13 +58,16 @@ export type ResolvedModel = {
 const smaller = (size: number | null | undefined, maximum: number | null): number | null => (size ? Math.min(size, maximum ?? size) : null);
 /** What is known after an answer. With `keep`, what the answer leaves out stays as it was. */
 function lengthAfter(before: Partial<ConnectionModel> | undefined, { size, maximum, as }: ContextLength, keep: boolean): Pick<ConnectionModel, "contextSize" | "contextMaximum" | "listedAs"> {
-  const listedAs = (size || maximum || !keep ? as : before?.listedAs) ?? null;
+  const listedAs = (size || maximum || !keep || as === null ? as : before?.listedAs) ?? null;
   // Once another model answers to the name, what was known about the first one no longer holds.
   const known = before?.listedAs && before.listedAs !== listedAs ? undefined : before;
   const contextMaximum = maximum ?? (keep ? known?.contextMaximum : null) ?? null;
   // A model that is not loaded keeps the length it had: the program most likely loads it the same way again.
   return { contextSize: size ?? (keep || maximum ? smaller(known?.contextSize, contextMaximum) : null), contextMaximum, listedAs };
 }
+
+/** The name counts as looked up only if there was an answer. */
+const foundWith = (said: ContextLength, name: string | undefined): string | undefined => (said.unsure && !said.size && !said.maximum ? undefined : name);
 
 /** What the person set, but never more than the program says it takes. */
 const together = ({ custom, offeredAtOnce }: Pick<Stored, "custom" | "offeredAtOnce">): number => Math.min(custom.requestsAtOnce ?? 1, offeredAtOnce ?? Number.POSITIVE_INFINITY);
@@ -227,9 +238,13 @@ export class Connections {
   async #listed(endpoint: ModelEndpoint, connection: Connection): Promise<DiscoveredModel[] | undefined> {
     return listModels(endpoint).catch((error: unknown) => { if (connection.custom.modelNames.length && error instanceof ModelError && error.code !== "unreachable") return undefined; throw error; });
   }
-  #lengths(userId: string, connection: Connection, models: string[], list: DiscoveredModel[] | undefined, again = false): Promise<Map<string, ContextLength>> {
-    const answered = new Map(connection.models.flatMap((model): [string, string][] => (model.listedAs ? [[model.id, model.listedAs]] : [])));
-    return contextLengths(this.#endpoint(userId, connection, ""), models, list && new Map(list.map((model) => [model.id, model.length ?? {}])), { again, answered });
+  /** `answered` are the names in the last replies, by model. */
+  #lengths(userId: string, connection: Connection, models: string[], list: DiscoveredModel[] | undefined, answered: ReadonlyMap<string, string>, again = false): Promise<Map<string, ContextLength>> {
+    const known = new Map(connection.models.flatMap((model): [string, string][] => (model.listedAs ? [[model.id, model.listedAs]] : [])));
+    return contextLengths(this.#endpoint(userId, connection, ""), models, list && new Map(list.map((model) => [model.id, model.length ?? {}])), { again, answered, known });
+  }
+  #replied(target: string, models: readonly { id: string }[]): ReadonlyMap<string, string> {
+    return new Map(models.flatMap(({ id }): [string, string][] => { const name = this.#heard.get(`${target} ${id}`)?.replied; return name === undefined ? [] : [[id, name]]; }));
   }
   /** Asks the backend what it has. A failure is recorded on the connection, not thrown. */
   async refresh(userId: string, id: string): Promise<Connection> {
@@ -239,6 +254,7 @@ export class Connections {
     let models = connection.models;
     let said: Map<string, ContextLength> | undefined;
     let offered: number | null | undefined;
+    const replied = this.#replied(asked, connection.models);
     try {
       const named: DiscoveredModel[] = connection.custom.modelNames.map((name) => ({ id: name, purpose: purposeOf(name) }));
       const endpoint = this.#endpoint(userId, connection, "");
@@ -247,7 +263,7 @@ export class Connections {
       const all = [...(list ?? []), ...named.filter((entry) => !list?.some((model) => model.id === entry.id))];
       said = new Map(all.map((model) => [model.id, model.length ?? (list ? {} : { unsure: true as const })]));
       // With a length set by hand there is nothing more to ask.
-      if (connection.custom.contextSize === null) said = new Map([...said, ...(await this.#lengths(userId, connection, all.filter((model) => model.purpose === "chat").map((model) => model.id), list, true))]);
+      if (connection.custom.contextSize === null) said = new Map([...said, ...(await this.#lengths(userId, connection, all.filter((model) => model.purpose === "chat").map((model) => model.id), list, replied, true))]);
       offered = await asking;
       models = all.map((model) => this.#describeModel(connection, model.id, said?.get(model.id)));
       if (!models.length) problem = "The backend answered but offers no models. Load one there first.";
@@ -261,8 +277,9 @@ export class Connections {
     for (const [model, length] of said ?? []) {
       const key = `${asked} ${model}`;
       // Forgets what a refusal gave, because the program may have been started anew since. Without an answer it still counts.
-      const refused = length.unsure && !length.size ? this.#heard.get(key)?.refused : undefined;
-      this.#heard.set(key, { at: Date.now(), said: length, afterReply: false, ...(refused ? { refused } : {}) });
+      const before = this.#heard.get(key);
+      const refused = length.unsure && !length.size ? before?.refused : undefined;
+      this.#heard.set(key, { at: Date.now(), said: length, afterReply: false, replied: before?.replied, under: foundWith(length, replied.get(model)), ...(refused ? { refused } : {}) });
     }
     // What was learned or chosen about a model meanwhile is kept.
     const chosen = models.map((model) => { const now = latest.models.find((entry) => entry.id === model.id); const before = connection.models.find((entry) => entry.id === model.id); return now && JSON.stringify(now) !== JSON.stringify(before) ? now : model; });
@@ -356,9 +373,10 @@ export class Connections {
         await this.#askLength(userId, await this.resolve(userId, { connectionId: id, model: only }), false);
         return statesNothing();
       }
-      const said = await this.#lengths(userId, connection, models, await this.#listed(this.#endpoint(userId, connection, ""), connection));
+      const replied = this.#replied(target, connection.models);
+      const said = await this.#lengths(userId, connection, models, await this.#listed(this.#endpoint(userId, connection, ""), connection), replied);
       if (this.#target(userId, this.get(userId, id)) !== target) return false;
-      for (const [model, length] of said) this.#hear(userId, { connectionId: id, model }, length, false);
+      for (const [model, length] of said) this.#hear(userId, { connectionId: id, model }, length, false, replied.get(model));
       return statesNothing();
     } catch { return false; /* it does not answer, or the connection was removed */ }
   }
@@ -368,11 +386,18 @@ export class Connections {
    */
   async learnAfterReply(userId: string, model: ResolvedModel, answered?: string): Promise<void> {
     if (this.get(userId, model.ref.connectionId).custom.contextSize !== null) return;
-    const last = this.#heard.get(this.#lengthKey(userId, model.ref));
+    const key = this.#lengthKey(userId, model.ref);
+    // Several replies can come at the same time, and one question answers them all.
+    for (let under = this.#asking.get(key); under; under = this.#asking.get(key)) await under;
+    if (this.#lengthKey(userId, model.ref) !== key) return;
+    const last = this.#heard.get(key);
     const { size, as } = last?.said ?? {};
-    const other = answered !== undefined && ![model.ref.model, as, last?.answered].includes(answered) && (!size || as !== undefined);
+    if (last && answered !== undefined) this.#heard.set(key, { ...last, replied: answered });
+    const passed = this.#passed(last);
+    const other = answered !== undefined && ![model.ref.model, as, last?.under].includes(answered) && (!size || as !== undefined) && !passed.has(answered) && passed.size < mostNames;
     if (other || (last && !size && !last.afterReply)) await this.#askLength(userId, model, true, answered);
   }
+  #passed(heard: Heard | undefined): Map<string, number> { return new Map([...(heard?.passed ?? [])].filter(([, until]) => until > Date.now())); }
   /** Takes the limit from a refusal. The program knows best, except where the person has set a length. */
   learnFromRefusal(userId: string, model: ResolvedModel, limit: number): void {
     if (this.get(userId, model.ref.connectionId).custom.contextSize !== null) return;
@@ -380,8 +405,8 @@ export class Connections {
     const last = this.#heard.get(key);
     // After an earlier refusal the known length is that one's limit, not what the program states.
     const said = last?.said.size ?? (last?.refused ? last.refused.said : this.lengthOf(userId, model.ref)?.size);
-    this.#heard.set(key, { at: Date.now(), said: last?.said ?? {}, afterReply: true, answered: last?.answered, refused: { limit, said } });
-    this.#noteLength(userId, model.ref, { size: limit });
+    this.#heard.set(key, { ...last, at: Date.now(), said: last?.said ?? {}, afterReply: true, refused: { limit, said } });
+    this.#noteLength(userId, model.ref, {}, limit);
   }
   /** What is known without asking. Nothing for a model whose connection is gone or has no address to ask. */
   lengthOf(userId: string, ref: ModelRef): { size: number | undefined; maximum: number | undefined } | undefined {
@@ -394,31 +419,39 @@ export class Connections {
   #askLength(userId: string, model: ResolvedModel, afterReply: boolean, answered?: string): Promise<void> {
     const key = this.#lengthKey(userId, model.ref);
     const under = this.#asking.get(key);
-    // The question that is under way does not have this name yet.
-    if (under) return answered === undefined ? under : under.then(() => this.#askLength(userId, model, afterReply, answered));
-    const asking = contextLength(model.endpoint, answered ?? model.info.listedAs ?? undefined).then((said) => {
+    // The question that is under way does not have this name yet. After it the connection may be another one, with another address.
+    if (under) return answered === undefined ? under : under.then(() => (this.#lengthKey(userId, model.ref) === key ? this.#askLength(userId, model, afterReply, answered) : undefined));
+    const name = answered ?? this.#heard.get(key)?.replied;
+    const known = this.get(userId, model.ref.connectionId).models.find((entry) => entry.id === model.ref.model)?.listedAs;
+    const asking = contextLength(model.endpoint, name, known ?? undefined).then((said) => {
       // About a connection that has changed meanwhile it says nothing.
       if (this.#lengthKey(userId, model.ref) !== key) return;
-      this.#hear(userId, model.ref, said, afterReply, answered);
+      this.#hear(userId, model.ref, said, afterReply, name);
     }).catch(() => undefined /* the connection was removed, or the server is closing */).finally(() => this.#asking.delete(key));
     this.#asking.set(key, asking);
     return asking;
   }
-  #hear(userId: string, ref: ModelRef, said: ContextLength, afterReply: boolean, answered?: string): void {
+  /** `name`: the one in a reply that the question was asked with. */
+  #hear(userId: string, ref: ModelRef, said: ContextLength, afterReply: boolean, name?: string): void {
     const key = this.#lengthKey(userId, ref);
     const before = this.#heard.get(key);
     const refused = before?.refused;
     // A program that still says what it said when it refused is still wrong, and one that says nothing has not changed its mind.
     const holds = refused && (said.size === undefined || said.size === refused.said) ? refused : undefined;
-    this.#heard.set(key, { at: Date.now(), said, afterReply, answered: answered ?? before?.answered, ...(holds ? { refused: holds } : {}) });
-    this.#noteLength(userId, ref, holds ? { ...said, size: holds.limit } : said);
+    const passed = this.#passed(before);
+    if (name !== undefined && (said.size ?? said.maximum)) passed.delete(name);
+    else if (name !== undefined) passed.set(name, Date.now() + (said.unsure ? nameAgainAfter.silent : nameAgainAfter.known));
+    this.#heard.set(key, { at: Date.now(), said, afterReply, replied: before?.replied ?? name, under: foundWith(said, name), passed, ...(holds ? { refused: holds } : {}) });
+    this.#noteLength(userId, ref, said, holds?.limit);
   }
-  #noteLength(userId: string, ref: ModelRef, said: ContextLength): void {
+  /** `limit` is what a refusal gave. The program has not said it, so the rest stays as it was. */
+  #noteLength(userId: string, ref: ModelRef, said: ContextLength, limit?: number): void {
     const connection = this.get(userId, ref.connectionId);
     const listed = connection.models.find((entry) => entry.id === ref.model);
     // A model that is no longer offered is not put back on the list, and a length set by hand stays.
     if (!listed || connection.custom.contextSize !== null) return;
-    const after = lengthAfter(listed, said, true);
+    const noted = lengthAfter(listed, said, true);
+    const after = { ...noted, contextSize: limit ?? noted.contextSize };
     if (after.contextSize === listed.contextSize && after.contextMaximum === (listed.contextMaximum ?? null) && after.listedAs === (listed.listedAs ?? null)) return;
     this.updateModel(userId, ref, after);
     this.#lengthChanged(userId, connection.scope === "shared");

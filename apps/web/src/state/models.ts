@@ -58,4 +58,8 @@ export function findModel(connections: Connection[] | null, ref: ModelRef | null
   return connection && model ? { connection, model } : null;
 }
 
-export const modelLabel = (ref: ModelRef | null | undefined): string => (ref ? shortModelName(ref.model) : strings.chat.modelGone);
+export const modelLabel = (ref: ModelRef | null | undefined): string =>
+  ref ? nameAmong(ref.model, models.get().connections?.find((each) => each.id === ref.connectionId)?.models ?? []) : strings.chat.modelGone;
+/** For a reply, which says only the name of its model. */
+export const answeredLabel = (model: string): string =>
+  nameAmong(model, models.get().connections?.find((each) => each.models.some(({ id }) => id === model))?.models ?? []);

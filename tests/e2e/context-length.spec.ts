@@ -64,9 +64,9 @@ test("the settings and the model menu say how much a model takes, and who says s
     const row = (connection: string, model: string) => page.getByRole("article", { name: connection }).getByRole("listitem").filter({ hasText: model });
     await expect(row("Garden", "garden:12b")).toContainText("Context length 16k, reported by the program");
     await expect(row("Garden", "garden:12b")).toContainText("Model maximum 128k");
-    await expect(row("Garden", "meadow:4b")).toContainText("Context length not known until the model is loaded, so chats assume 32k and agent work 64k");
+    await expect(row("Garden", "meadow:4b")).toContainText("Only the maximum is known, usually because the model is not loaded, so chats assume 32k and agent work 64k");
     await expect(row("Garden", "meadow:4b")).toContainText("Model maximum 256k");
-    await expect(row("Garden", "sprout:1b")).toContainText("Context length not known until the model is loaded, so 8k is assumed");
+    await expect(row("Garden", "sprout:1b")).toContainText("Only the maximum is known, usually because the model is not loaded, so 8k is assumed");
     await expect(row("By hand", "garden:12b")).toContainText("Context length 24k, set by hand");
     await looks(page, "settings", () => row("Garden", "meadow:4b").evaluate((element) => { element.scrollIntoView({ block: "center" }); }));
 
@@ -80,7 +80,7 @@ test("the settings and the model menu say how much a model takes, and who says s
     await page.goto(`http://localhost:${server.port}/#/`);
     const item = page.getByRole("menuitemradio", { name: /meadow:4b/ }).first();
     const open = (name: RegExp | string, text: string) => async () => { await page.getByRole("button", { name }).click(); await item.scrollIntoViewIfNeeded(); await expect(item).toContainText(text); };
-    await looks(page, "menu", open(/meadow:4b/, "Context length not known until the model is loaded, so chats assume 32k and agent work 64k, Model maximum 256k"));
+    await looks(page, "menu", open(/meadow:4b/, "Only the maximum is known, usually because the model is not loaded, so chats assume 32k and agent work 64k, Model maximum 256k"));
     await send(page, "hello there");
     await expect(page.getByRole("article").getByText("Hello from the garden.")).toBeVisible();
     await looks(page, "menu-after", open("Answer again with another model", "Context length 8k, reported by the program, Model maximum 256k"));
@@ -160,12 +160,15 @@ test("the length is found although the type was left as it was and the name is a
     // Both are there under their whole names, so they can be told apart.
     for (const name of ["google/gemma-4-12b", "gemma-4-12b"]) await expect(row(name)).toContainText("Context length 256k, reported by the program");
     await expect(row("gemma-4-12b")).toContainText("The program calls it google/gemma-4-12b");
-    await expect(row("zai-org/glm-4.7-flash")).toContainText("Context length not known until the model is loaded, so chats assume 32k and agent work 64k");
-    await expect(page.getByText("You can enter the length yourself")).toBeHidden();
+    await expect(row("zai-org/glm-4.7-flash")).toContainText("Only the maximum is known, usually because the model is not loaded, so chats assume 32k and agent work 64k");
+    await expect(page.getByText("You can enter one length for all models")).toBeHidden();
     await looks(page, "short-name", () => row("gemma-4-12b").evaluate((element) => { element.scrollIntoView({ block: "center" }); }));
 
     await page.goto(`http://localhost:${server.port}/#/`);
     await page.getByRole("button", { name: /fake-model/ }).first().click();
+    // The button says exactly which of the two was chosen.
+    await page.getByRole("menuitemradio", { name: /^google\/gemma-4-12b/ }).click();
+    await page.getByRole("button", { name: /google\/gemma-4-12b/ }).first().click();
     await page.getByRole("menuitemradio", { name: /^gemma-4-12b/ }).click();
     await send(page, "hello there");
     await expect(page.getByRole("article").getByText("Hello from the studio.")).toBeVisible();

@@ -2,7 +2,8 @@ import type { ModelRef } from "@newharness/protocol";
 import { memo, useState } from "react";
 import { Markdown } from "../markdown/markdown.tsx";
 import { attempt, call } from "../state/calls.ts";
-import { modelLabel, shortModelName } from "../state/models.ts";
+import { answeredLabel, modelLabel, models } from "../state/models.ts";
+import { useStore } from "../state/store.ts";
 import { routeAddress } from "../state/route.ts";
 import type { Partial } from "../state/open-conversation.ts";
 import { strings } from "../strings.ts";
@@ -89,9 +90,10 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, lastMo
   const text = steps.flatMap((step) => (step.type === "assistant" && step.event.body.text ? [step.event.body.text] : [])).join("\n\n");
   const blocked = busy ? words.busy : null;
   const usage = last?.body.usage;
+  const label = useStore(models, () => answeredLabel(last?.body.model ?? ""));
   return (
     <article className="message message-reply" aria-label={words.assistant}>
-      <header className="message-head"><strong>{shortModelName(last?.body.model ?? "")}</strong>{last && <time dateTime={last.at}>{formatWhen(last.at)}</time>}</header>
+      <header className="message-head"><strong>{label}</strong>{last && <time dateTime={last.at}>{formatWhen(last.at)}</time>}</header>
       <Steps id={id} steps={steps} live={live} waiting={waiting} />
       {!live && last && (
         <>
@@ -159,9 +161,10 @@ export function Reasoning({ text, live }: { text: string; live: boolean }) {
 export function LiveReply({ partial, waiting, showHead, model }: { partial: Partial | null; waiting: string; showHead: boolean; model: ModelRef }) {
   const { text = "", reasoning = "", tool = "", output = "" } = partial ?? {};
   const nothing = !text && !reasoning && !tool && !output;
+  const label = useStore(models, () => modelLabel(model));
   return (
     <article className={showHead ? "message message-reply live" : "message message-reply live live-continued"} aria-label={words.assistant} aria-busy="true">
-      {showHead && <header className="message-head"><strong>{modelLabel(model)}</strong></header>}
+      {showHead && <header className="message-head"><strong>{label}</strong></header>}
       {reasoning && <Reasoning text={reasoning} live={!text && !tool} />}
       {text && <Markdown text={text} streaming />}
       {tool && <p className="live-line"><span className="spinner" aria-hidden="true" />{words.preparingTool("")}</p>}

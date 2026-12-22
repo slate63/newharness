@@ -1,12 +1,12 @@
 import type { Connection, ConnectionModel, ModelRef, ModelRoles, Params } from "@newharness/protocol";
 import { useState } from "react";
 import { attempt, call } from "../state/calls.ts";
-import { dropConnection, findModel, models, nameAmong, putConnection, putModel, shortModelName } from "../state/models.ts";
+import { dropConnection, findModel, models, nameAmong, putConnection, putModel } from "../state/models.ts";
 import { useFeature, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
-import { contextFacts } from "../state/context-length.ts";
+import { contextFacts, mayEnterLength } from "../state/context-length.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
@@ -69,6 +69,7 @@ function ConnectionCard({ connection, editable }: { connection: Connection; edit
       {connection.models.length === 0 ? <p className="empty">{words.noModels}</p> : (
         <ul className="rows" aria-label={words.list(name)}>{connection.models.map((model) => <ModelRow key={model.id} connectionId={id} byHand={connection.custom.contextSize !== null} model={model} editable={editable} />)}</ul>
       )}
+      {editable && mayEnterLength(connection) && <p className="help">{words.length.enter}</p>}
       {dialog === "edit" && <ConnectionDialog connection={connection} onClose={() => setDialog(null)} />}
       {dialog === "delete" && <ConfirmDialog danger title={words.deleteTitle} text={words.deleteText(name)} action={words.delete} onClose={() => setDialog(null)} onConfirm={() => void remove().then(() => setDialog(null))} />}
     </article>
@@ -96,7 +97,6 @@ function ModelRow({ connectionId, byHand, model, editable }: { connectionId: str
           )}
         </p>
         {model.purpose === "chat" && <p className="facts">{[...contextFacts(model, byHand), ...(model.listedAs ? [words.length.listedAs(model.listedAs)] : [])].map((fact) => <span key={fact}>{fact}</span>)}</p>}
-        {model.purpose === "chat" && editable && !model.contextSize && !model.contextMaximum && <p className="help">{words.length.enter}</p>}
         {model.detail && <p className="help">{model.detail}</p>}
       </div>
       <div className="row-actions">
@@ -136,7 +136,7 @@ function AdjustDialog({ modelRef, model, onClose }: { modelRef: ModelRef; model:
       onClose();
     });
   return (
-    <Dialog title={shortModelName(model.id)} onClose={onClose}>
+    <Dialog title={model.id} onClose={onClose}>
       <Switch label={words.visionFlag} checked={vision} onChange={setVision} />
       <h3>{words.sampling}</h3>
       <p className="help">{words.samplingHelp}</p>
@@ -171,7 +171,7 @@ function Roles({ connections, roles }: { connections: Connection[]; roles: Model
   const options = (purpose: ConnectionModel["purpose"], chosen: ModelRef | null) => (
     <>
       <option value="">{words.unassigned}</option>
-      {chosen && !findModel(shared, chosen) && <option value={encode(chosen)}>{shortModelName(chosen.model)}</option>}
+      {chosen && !findModel(shared, chosen) && <option value={encode(chosen)}>{chosen.model}</option>}
       {shared.map((connection) => {
         const list = connection.models.filter((model) => model.purpose === purpose);
         return list.length > 0 && <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{nameAmong(model.id, connection.models)}</option>)}</optgroup>;

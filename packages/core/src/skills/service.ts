@@ -15,8 +15,8 @@ import { fillInstructions } from "./format.ts";
 import { type LoadedSkill, SkillLibrary } from "./library.ts";
 
 const descriptionLimit = 200;
-/** File patterns of one skill that are tried, because a skill from elsewhere can name any number. */
-const mostPatterns = 100;
+/** How long the file patterns of all skills may be tried after a step, because a skill from elsewhere can name any number. */
+const longestTryMs = 250;
 const catalogueBudget = { chat: 1000, agent: 1500 } as const;
 /** Ranks texts against a query; the embedding model joins in when one is assigned. */
 export type Ranker = (userId: string, query: string, texts: string[]) => Promise<number[]>;
@@ -166,9 +166,11 @@ export class Skills {
     if (!paths.length) return [];
     const said = new Set(space.storeFor(conversation.id).path(conversation.id).flatMap((event) => (event.kind === "notice" ? [event.body.label] : [])));
     const closed = this.#closed(space, conversation);
-    return this.library(space).usable(conversation.projectId)
+    const usable = this.library(space).usable(conversation.projectId);
+    const until = performance.now() + longestTryMs;
+    return usable
       .filter((skill) => !closed.has(skill.name) && skill.modelMayActivate && skill.pathTriggers.length && !said.has(`offer:${skill.name}`) && !conversation.skills.some((active) => active.name === skill.name))
-      .filter((skill) => paths.some((path) => skill.pathTriggers.slice(0, mostPatterns).some((pattern) => fitsPattern(path, pattern))))
+      .filter((skill) => paths.some((path) => skill.pathTriggers.some((pattern) => performance.now() < until && fitsPattern(path, pattern))))
       .slice(0, 2).map((skill) => ({ label: `offer:${skill.name}`, text: `The skill "${skill.name}" is meant for files like the ones you just used: ${short(skill.description)} Activate it if it helps.` }));
   }
 

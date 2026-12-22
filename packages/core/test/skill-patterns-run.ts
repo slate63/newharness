@@ -12,10 +12,15 @@ import { createHarness } from "./harness.ts";
 const skills = JSON.parse(process.argv[2] as string) as Record<string, string[]>;
 const path = process.argv[3] as string;
 
+let took = 0;
 const workspaces = new Workspaces(() => ({ available: false, reason: "not in this test" }));
 const h = await createHarness(
   (request) => (request.messages.some((message) => message.role === "tool") ? { text: "Written." } : { calls: [{ name: "write", args: { path, content: "x\n" } }] }),
-  { tools: () => [writeTool(h.spaces, workspaces)], afterTools: async (space, conversation, calls) => library.offerByPath(space, conversation, calls) },
+  { tools: () => [writeTool(h.spaces, workspaces)], afterTools: async (space, conversation, calls) => {
+    library.library(space).usable(null);
+    const started = performance.now();
+    try { return library.offerByPath(space, conversation, calls); } finally { took = performance.now() - started; }
+  } },
 );
 const library = new Skills(join(h.dir, "bundled"), h.spaces, workspaces);
 for (const [name, paths] of Object.entries(skills)) {
@@ -30,5 +35,6 @@ console.log(JSON.stringify({
   wrote: events.flatMap((event) => (event.kind === "tool" ? [event.body.ok] : [])),
   offers: events.flatMap((event) => (event.kind === "notice" ? [event.body.label] : [])),
   reply: h.reply(id)?.body.text,
+  took,
 }));
 process.exit(0);

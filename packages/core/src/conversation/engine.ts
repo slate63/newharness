@@ -19,7 +19,7 @@ import { blockCall, nextStep, render, type Rendered } from "./render.ts";
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
 import { summaryMessages } from "./summary-messages.ts";
-import { capText, characters, estimateTokens, learnRatio, tokensFor } from "./tokens.ts";
+import { capText, characters, estimateTokens, holdsPicture, learnRatio, tokensFor } from "./tokens.ts";
 
 /** Old tool results are shortened well before anything is summarised. */
 const trimAt = (compactAt: number): number => Math.min(0.6, Math.max(compactAt - 0.2, compactAt * 0.6));
@@ -720,7 +720,7 @@ export class Engine {
           const shown = cachedTokens !== undefined && this.#hooks.sharedSlots?.showsCache(model.queueKey) !== false;
           const usage = delta.usage && { ...counts, ...(shown ? { cachedTokens } : {}) };
           run.partial = null;
-          if (usage) learnRatio(model.ref.model, characters(messages, body.tools), usage.promptTokens);
+          if (usage && !holdsPicture(messages)) learnRatio(model.ref.model, characters(messages, body.tools), usage.promptTokens);
           const block = rendered.prefix.body.protocol === "shell" ? blockCall(message.content, writesBlocks(conversation)) : undefined;
           if (block) message.toolCalls = [{ id: `sh_${newId()}`, type: "function", function: { name: block.name, arguments: JSON.stringify(block.args) } }];
           const event = this.append(space, id, "assistant", {

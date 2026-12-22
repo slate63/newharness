@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { ChatMessage, Fetch, ToolDefinition } from "../../packages/runtime/src/index.ts";
 
 export type FakeRequest = { messages: ChatMessage[]; tools?: ToolDefinition[]; max_tokens?: number; response_format?: unknown; model: string };
-export type FakeReply = { text?: string; reasoning?: string; calls?: { name: string; args: unknown }[]; finish?: string; dieAfter?: number; error?: { status: number; message: string }; delayMs?: number };
+export type FakeReply = { text?: string; reasoning?: string; calls?: { name: string; args: unknown }[]; finish?: string; dieAfter?: number; error?: { status: number; message: string }; delayMs?: number; /** What it says the request took, instead of an estimate. */ promptTokens?: number };
 export type Script = (request: FakeRequest, index: number) => FakeReply;
 
 const perToken = 4;
@@ -59,7 +59,7 @@ export class FakeModel {
     let common = 0;
     while (common < text.length && text[common] === this.#cached[common]) common++;
     if (!utility) this.#cached = text;
-    const usage = { prompt_tokens: Math.ceil(text.length / perToken), completion_tokens: 10, prompt_tokens_details: { cached_tokens: Math.floor(common / perToken) } };
+    const usage = { prompt_tokens: reply.promptTokens ?? Math.ceil(text.length / perToken), completion_tokens: 10, prompt_tokens_details: { cached_tokens: Math.floor(common / perToken) } };
 
     const chunks: unknown[] = [];
     if (reply.reasoning) chunks.push({ choices: [{ delta: { reasoning_content: reply.reasoning } }] });

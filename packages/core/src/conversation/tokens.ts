@@ -14,6 +14,11 @@ export function characters(messages: readonly ChatMessage[], tools: readonly Too
   return total;
 }
 
+/** Whether any message holds a picture. What a picture costs differs from model to model, and its characters are only a guess. */
+export function holdsPicture(messages: readonly ChatMessage[]): boolean {
+  return messages.some(({ content }) => typeof content !== "string" && content.some((part) => part.type === "image_url"));
+}
+
 /** Learns each model's tokens per character from what its backend reports, so no tokenizer is needed. */
 export function learnRatio(model: string, chars: number, tokens: number): void {
   if (chars < 2000 || tokens <= 0) return;

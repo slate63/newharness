@@ -42,6 +42,7 @@
 .dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .dialog-wide { width: min(46rem, calc(100vw - 2rem)); }
 .dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin: -0.25rem -0.25rem 0.75rem 0; }
+.dialog-head .button { flex: none; }
 .dialog-head h2 { font-size: 1.125rem; padding-top: 0.35rem; }
 .dialog form, .dialog { overflow-wrap: anywhere; }
 .dialog form, .dialog[open] { display: grid; gap: 0.9rem; align-content: start; }

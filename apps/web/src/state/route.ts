@@ -1,8 +1,8 @@
 import { createStore } from "./store.ts";
 
-export type SettingsSection = "general" | "models" | "permissions" | "account" | "privacy" | "storage" | "users" | "server" | "audit";
-export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection };
-const sections: readonly string[] = ["general", "models", "permissions", "account", "privacy", "storage", "users", "server", "audit"];
+export type SettingsSection = "general" | "models" | "permissions" | "account" | "privacy" | "storage" | "users" | "server" | "audit" | "api";
+export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null };
+const sections: readonly string[] = ["general", "models", "permissions", "account", "privacy", "storage", "users", "server", "audit", "api"];
 
 /** Holds the place of a part that is left out. */
 const nothing = "-";
@@ -11,14 +11,16 @@ export function parseRoute(hash: string): Route {
   const [first, second, third] = hash.replace(/^#\/?/, "").split("/");
   if (first === "c" && second) return { screen: "conversation", id: decodeURIComponent(second) };
   if (first === "skills") return { screen: "skills", id: second ? decodeURIComponent(second) : null, ...(third && { projectId: decodeURIComponent(third) }) };
-  if (first === "connectors") return { screen: "connectors", id: second ? decodeURIComponent(second) : null };
+  // The second is the older address, which bookmarks and saved links may still hold.
+  if (first === "mcp" || first === "connectors") return { screen: "connectors", id: second ? decodeURIComponent(second) : null };
   if (first === "project" && second) return { screen: "project", id: decodeURIComponent(second) };
   if (first === "agent") return { screen: "agent", ...(second && second !== nothing && { workspaceId: decodeURIComponent(second) }), ...(third && { projectId: decodeURIComponent(third) }) };
   if (first === "jobs") return { screen: "jobs" };
   if (first === "workspaces") return { screen: "workspaces", id: second ? decodeURIComponent(second) : null };
   if (first === "memory") return { screen: "memory" };
   if (first === "new" && second) return { screen: "new", projectId: decodeURIComponent(second) };
-  if (first === "settings") return { screen: "settings", section: (second && sections.includes(second) ? second : "general") as SettingsSection };
+  // Without a section it is the menu itself, which a wide screen shows beside the first section.
+  if (first === "settings") return { screen: "settings", section: second ? ((sections.includes(second) ? second : "general") as SettingsSection) : null };
   return { screen: "new" };
 }
 
@@ -29,7 +31,7 @@ export function routeAddress(route: Route): string {
       case "conversation": return ["c", route.id];
       case "project": return ["project", route.id];
       case "skills": return ["skills", route.id, route.projectId];
-      case "connectors": return ["connectors", route.id];
+      case "connectors": return ["mcp", route.id];
       case "settings": return ["settings", route.section];
       case "memory": return ["memory"];
       case "agent": return ["agent", route.workspaceId ?? (route.projectId === undefined ? undefined : nothing), route.projectId];
@@ -52,3 +54,6 @@ export function go(next: Route): void {
   if (routeAddress(next) === location.hash) route.set(next);
   else location.hash = routeAddress(next);
 }
+
+/** Like `go`, but the address left behind is not one to step back to. */
+export const goInstead = (next: Route): void => location.replace(routeAddress(next));

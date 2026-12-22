@@ -98,10 +98,11 @@ function prepare(bridge: Bridge, schema: string, kind: "server" | "user"): Datab
     if (!database.get("SELECT 1 AS one FROM pg_namespace WHERE nspname = ?", schema)) database.run(`CREATE SCHEMA "${schema}"`);
     database.run("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");
   });
-  const current = Number(database.get("SELECT max(version) AS version FROM schema_version")?.version ?? 0);
+  const applied = new Set(database.all("SELECT version FROM schema_version").map((row) => Number(row.version)));
   const steps = globSync("*.sql", { cwd: join(migrationsRoot, kind) }).sort().map((file) => ({ file, version: Number.parseInt(basename(file), 10) }));
-  if (current > (steps.at(-1)?.version ?? 0)) throw new DatabaseError("The database was made by a newer version of NewHarness. Use that version, or restore a backup.", "newer");
-  for (const { file, version } of steps.filter((step) => step.version > current)) {
+  if (Math.max(0, ...applied) > (steps.at(-1)?.version ?? 0)) throw new DatabaseError("The database was made by a newer version of NewHarness. Use that version, or restore a backup.", "newer");
+  // Not only those after the newest: a step with a lower number can arrive later, when two changes were made side by side.
+  for (const { file, version } of steps.filter((step) => !applied.has(step.version))) {
     bridge.transaction(() => {
       // Sets the schema for the statements of the file.
       database.get("SELECT 1 AS one");

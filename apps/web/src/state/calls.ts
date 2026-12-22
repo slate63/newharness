@@ -60,11 +60,11 @@ export function explain(error: unknown): string {
 }
 
 /** Runs an action started by a click: a failure becomes a message, a cancelled password prompt is silent. */
-export async function attempt<T>(action: () => Promise<T>): Promise<T | undefined> {
+export async function attempt<T>(action: () => Promise<T>, tell = (problem: string): void => showToast("error", problem)): Promise<T | undefined> {
   try {
     return await action();
   } catch (error) {
-    if (!(error instanceof Cancelled)) showToast("error", explain(error));
+    if (!(error instanceof Cancelled)) tell(explain(error));
     return undefined;
   }
 }

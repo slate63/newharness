@@ -4,7 +4,7 @@ import { UserError } from "../errors.ts";
 import type { UserSpace } from "../users/space.ts";
 import { readBody, type Route } from "./http.ts";
 import type { Handlers, Services } from "./services.ts";
-import { sameOrigin } from "../web/origin.ts";
+import { fromOwnPageOrKey } from "../web/origin.ts";
 
 export const memoryChanged = (s: Services, space: UserSpace) => s.bus.toUser(space.id, { type: "memory.changed", proposals: s.memories.proposals(space) });
 const projectsChanged = (s: Services, space: UserSpace) => s.bus.toUser(space.id, { type: "projects.changed" });
@@ -55,7 +55,7 @@ export const knowledgeHandlers: Handlers = {
 export const fileUploads = (s: Services): Route => async (request, response, url, signedIn) => {
   if (request.method !== "POST" || (url.pathname !== "/api/upload" && url.pathname !== "/api/project-file")) return false;
   const answer = (status: number, body: unknown) => { response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body)); return true; };
-  const caller = request.headers["x-nh-request"] === "1" && sameOrigin(s.config, request) ? signedIn() : undefined;
+  const caller = fromOwnPageOrKey(s.config, request) ? signedIn() : undefined;
   if (!caller) return answer(401, { problem: "Sign in first." });
   const name = url.searchParams.get("name") ?? "file";
   if (Number(request.headers["content-length"] ?? 0) > largestAttachment) throw new UserError("invalid", "That file is larger than 100 MB.");

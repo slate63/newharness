@@ -28,12 +28,12 @@ Nothing has been released yet. Until there are releases, only the newest code on
 
 Reports are welcome about anything that breaks these promises:
 
-- Signing in: getting in without an account, getting around the waits after wrong passwords, or using an expired or ended session.
+- Signing in: getting in without an account, getting around the waits after wrong passwords, or using an expired or ended session or API key.
 - Separation: one account reading or changing what belongs to another.
 - Network: anything leaving the server by a route that is not in [docs/privacy.md](docs/privacy.md), or a request reaching a private address the administrator has not listed.
 - Sandbox: a command the model wrote reading or writing outside its folders, reaching the network without permission, or running when the sandbox is not available.
 - Browser: something the model wrote acting as the signed-in person, reading the session, or making the browser contact another host.
-- Permissions: text in a file, page or connector result that causes an action the person did not allow.
+- Permissions: text in a file, page or MCP server result that causes an action the person did not allow.
 - Secrets: saved keys, tokens or header values shown to someone, or written to a log.
 
 ## What does not

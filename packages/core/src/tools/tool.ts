@@ -29,8 +29,8 @@ export type ToolContext = {
   signal: AbortSignal;
   /** Tokens a result may take. */
   outputCap: number;
-  /** Puts a decision to the user and waits. */
-  ask: (request: Ask) => Promise<Answer>;
+  /** Puts a decision to the user and waits. With a signal, the question can be taken back. */
+  ask: (request: Ask, signal?: AbortSignal) => Promise<Answer>;
   /** Live output for the interface. */
   stream: (text: string) => void;
 };

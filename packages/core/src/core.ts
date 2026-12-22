@@ -1,7 +1,6 @@
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HelperProgress } from "@newharness/protocol";
 import { type ConnectionRecord, connectControl, createDialer, hostMatches } from "@newharness/nethelper";
 import { type Fetch, fetchThrough } from "@newharness/runtime";
 import { Accounts } from "./accounts/accounts.ts";
@@ -34,6 +33,7 @@ import { Connectors, packageHosts } from "./connectors/manager.ts";
 import { connectorHandlers, connectorRoutes } from "./server/connector-handlers.ts";
 import { alwaysLoaded, callTool, connectedServices, toolSource } from "./tools/call-tool.ts";
 import { SandboxEgress } from "./workspace/egress.ts";
+import { HelperBoards } from "./helpers/board.ts";
 import { clearLeftHelpers } from "./helpers/leftovers.ts";
 import { delegateTool } from "./tools/delegate.ts";
 import { editTool, searchTool, writeTool } from "./tools/files.ts";
@@ -177,11 +177,14 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   workspaces.refusedHosts = (id) => egress.takeRefused(egressKey(id));
   workspaces.closed = (id) => { egress.close(egressKey(id)); egress.takeRefused(egressKey(id)); };
   /** Conversations whose helpers are at work now, and how far those are. */
-  const helping = new Map<string, HelperProgress>();
-  const work = (space: UserSpace, conversation: { id: string }) => ({
-    todo: todoOn(space.storeFor(conversation.id).path(conversation.id)), background: (workspaces.opened(conversation.id)?.background() ?? []).map(({ handle, command, running, exitCode }) => ({ handle, command, running, exitCode })),
-    ...(helping.has(conversation.id) ? { helpers: helping.get(conversation.id) as HelperProgress } : {}),
-  });
+  const helperBoards = new HelperBoards(bus);
+  const work = (space: UserSpace, conversation: { id: string }) => {
+    const helpers = helperBoards.progress(conversation.id);
+    return {
+      todo: todoOn(space.storeFor(conversation.id).path(conversation.id)), background: (workspaces.opened(conversation.id)?.background() ?? []).map(({ handle, command, running, exitCode }) => ({ handle, command, running, exitCode })),
+      ...(helpers ? { helpers } : {}),
+    };
+  };
   const sendWork = (space: UserSpace, id: string) => bus.toOpen(space.id, id, { type: "conversation.work", id, ...work(space, { id }) });
   const allowHost = {
     listed: (_userId: string, host: string) => settings().hostList.some((entry) => hostMatches(entry, host, 443) || hostMatches(entry, host, 80)),
@@ -192,7 +195,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   const quiet = new Map<string, NodeJS.Timeout>();
   const toolset: Tool[] = [
     readTool(spaces, workspaces), runTool(spaces, workspaces, allowHost), searchTool(spaces, workspaces), editTool(spaces, workspaces), writeTool(spaces, workspaces), todoTool, delegateTool(spaces, workspaces, () => engine, {
-      progress: (space, id, progress) => { if (progress) helping.set(id, progress); else helping.delete(id); sendWork(space, id); }, sharesTurns: (space, id) => !space.conversation(id).incognito && jobs.forConversation(space, id) !== undefined,
+      progress: (space, id) => sendWork(space, id), boards: helperBoards, sharesTurns: (space, id) => !space.conversation(id).incognito && jobs.forConversation(space, id) !== undefined,
     }), panelTool(spaces, panel, (userId, item) => bus.toUser(userId, { type: "panel.changed", item })), callTool(spaces, connectors), findTool([skills.source(), toolSource(connectors, () => skills.ranker), knowledgeSource(spaces, projects), memorySource(spaces, memories)]), skills.tool(), askUser,
     noteTool(spaces, memories, tainted, (userId) => memoryChanged(services, spaces.get(userId))),
   ];
@@ -269,7 +272,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
     },
   });
   const services: Services = {
-    config, db, secrets, accounts, spaces, bus, engine, connections, network, tickets: new Tickets(), sandbox: () => sandbox, workspaces, skills, projects, memories, attachments, panel, connectors, workspaceManager, sendWork, jobs, settings, disk, updates, logLines, writeLog,
+    config, db, secrets, accounts, spaces, bus, engine, connections, network, tickets: new Tickets(), sandbox: () => sandbox, workspaces, skills, projects, memories, attachments, panel, connectors, workspaceManager, helperBoards, sendWork, jobs, settings, disk, updates, logLines, writeLog,
     workspaceExists, workspaceName: (space, id) => { if (id === null) return "Chats"; try { return workspaceManager.name(space, id); } catch { return "A deleted workspace"; } }, features: new Set(["chat", "models", "account", "privacy", "skills", "tools", "projects", "attachments", "memory", "panel", "connectors", "agent", "jobs", "users", "personal-connections", "personal-connectors", "storage", "api", ...(config.updateUrl ? ["update-check"] : [])]), removers: [(userId) => skills.forget(userId), (userId) => connectors.closeAll(userId), (userId) => workspaceManager.removeAll(userId), (userId) => connectors.dropStaged(userId), (userId) => disk.forget(userId)],
   };
 

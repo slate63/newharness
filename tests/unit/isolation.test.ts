@@ -47,7 +47,7 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     const attacks: Partial<Record<MethodName, object>> = {
       "account.revokeSession": { id: session?.id }, "apiKeys.remove": { id: adasKey.id }, "models.deleteConnection": { id: connection.id }, "models.refresh": { id: connection.id }, "models.probe": { connectionId: connection.id, model: "x" }, "models.updateModel": { ref: { connectionId: connection.id, model: "x" }, hidden: true },
       "models.saveConnection": { id: connection.id, name: "Z", kind: "openai", address: "http://127.0.0.1:9", scope: "personal", enabled: true },
-      "conversations.open": { id }, "conversations.update": { id, title: "x" }, "conversations.delete": { id }, "conversations.send": { id, text: "hi" }, "conversations.regenerate": { id, eventId }, "conversations.selectBranch": { id, eventId }, "conversations.stop": { id }, "conversations.compact": { id },
+      "conversations.open": { id }, "conversations.update": { id, title: "x" }, "conversations.delete": { id }, "conversations.send": { id, text: "hi" }, "conversations.regenerate": { id, eventId }, "conversations.selectBranch": { id, eventId }, "conversations.stop": { id }, "conversations.openHelper": { id, callId: "x", taskId: "x" }, "conversations.stopHelper": { id, callId: "x", taskId: "x" }, "conversations.compact": { id },
       "conversations.answer": { id, requestId: "x", answer: { kind: "question", text: "x" } }, "conversations.export": { id, format: "json" }, "conversations.performance": { id }, "conversations.dismissSkill": { id, skillId: skill.id }, "conversations.stopBackground": { id, handle: "bg1" }, "conversations.approvePlan": { id, mode: "ask" },
       "conversations.continueAsAgent": { id, workspaceId: workspace.id }, "conversations.create": { kind: "chat", projectId: project.id },
       "skills.contents": { id: skill.id }, "skills.stageDraft": { conversationId: id, path: "/workspace" }, "skills.install": { stagingId: staged.stagingId }, "skills.update": { id: skill.id, pinned: true }, "skills.uninstall": { id: skill.id }, "permissions.removeRule": { id: "x" },
@@ -68,7 +68,7 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     /** Methods that name nothing of anyone's: they answer only about the caller, or about what everyone shares. */
     const ownOnly: MethodName[] = [
       "server.info", "setup.status", "account.sessions", "account.changePassword", "account.startSecondFactor", "account.finishSecondFactor", "account.removeSecondFactor", "account.export", "account.deleteEverything", "apiKeys.list", "apiKeys.create", "account.storage", "settings.get", "settings.update", "privacy.log", "models.connections", "models.roles",
-      "conversations.list", "conversations.close", "search", "skills.list", "skills.create", "skills.discard", "permissions.rules", "projects.list", "projects.create", "memory.list", "memory.add", "memory.forgetEverything", "memory.proposals", "connectors.list", "connectors.readConfig",
+      "conversations.list", "conversations.close", "conversations.closeHelper", "search", "skills.list", "skills.create", "skills.discard", "permissions.rules", "projects.list", "projects.create", "memory.list", "memory.add", "memory.forgetEverything", "memory.proposals", "connectors.list", "connectors.readConfig",
       "workspaces.list", "workspaces.create", "workspaces.hostChoices", "jobs.list", "schedules.list",
     ];
     expect(new Set([...Object.keys(attacks), ...ownOnly])).toEqual(new Set(Object.keys(methods)));
@@ -95,6 +95,40 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     expect((await ada.call("workspaces.list", {}))[0]?.name).toBe("Zanzibar");
     expect(await ada.call("memory.list", {})).toHaveLength(1);
     expect(server.log.filter((line) => /Error/.test(line))).toEqual([]);
+  }, 60_000);
+});
+
+describe("helpers at work", () => {
+  it("can be looked at and stopped only by the person they work for", async () => {
+    const { ada, bob, server } = await twoPeople({
+      script: (r) => (r.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes("[zanzibar]")) ? { text: "zanzibar ".repeat(2000), delayMs: 20 } : r.messages.at(-1)?.role === "tool" ? { text: "Over." } : { calls: [{ name: "delegate", args: { tasks: [{ id: "part", helper: "scout", task: "[zanzibar]" }] } }] }),
+    });
+    const workspace = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
+    const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId: workspace.id });
+    await ada.call("conversations.send", { id, text: "go" });
+    const now = async () => (await ada.call("conversations.open", { id })).helpers;
+    await expect.poll(async () => (await now())?.tasks[0]?.now?.what, { timeout: 30_000 }).toBe("writing");
+    const helper = { id, callId: (await now())?.callId as string, taskId: "part" };
+    const his = await bob.call("conversations.create", { kind: "chat" });
+    const { key } = await bob.confirmed("apiKeys.create", { name: "k", access: "change" });
+    const seen = bob.events.length;
+    for (const method of ["conversations.openHelper", "conversations.stopHelper"] as const) {
+      for (const params of [helper, { ...helper, id: his.id }]) {
+        await expect(bob.call(method, params)).rejects.toMatchObject({ code: "not-found" });
+        expect((await fetch(`http://localhost:${server.port}/api/v1/${method}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ params }) })).status).toBe(404);
+      }
+    }
+    await ada.call("conversations.openHelper", helper);
+    await expect.poll(() => ada.events.filter((event) => event.type === "conversation.helper-work").length, { timeout: 10_000 }).toBeGreaterThan(1);
+    expect(bob.events.slice(seen).filter((event) => event.type.startsWith("conversation.helper"))).toEqual([]);
+    expect(JSON.stringify(bob.events)).not.toMatch(/zanzibar/i);
+    expect((await now())?.tasks[0]?.state).toBe("running");
+    // A key for reading only may look but not stop.
+    const reading = await ada.confirmed("apiKeys.create", { name: "r", access: "read" });
+    const ask = async (method: string) => (await fetch(`http://localhost:${server.port}/api/v1/${method}`, { method: "POST", headers: { authorization: `Bearer ${reading.key}` }, body: JSON.stringify({ params: helper }) })).status;
+    expect([await ask("conversations.openHelper"), await ask("conversations.stopHelper")]).toEqual([200, 403]);
+    await ada.call("conversations.stopHelper", helper);
+    expect((await ada.settled(id)).events.at(-1)).toMatchObject({ body: { text: "Over." } });
   }, 60_000);
 });
 

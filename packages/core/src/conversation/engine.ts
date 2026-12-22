@@ -53,7 +53,10 @@ type Run = {
   cut?: boolean;
   /** A helper's questions go to whoever asked for the help. */
   ask?: ((request: Ask) => Promise<Answer>) | undefined;
+  watch?: Watch | undefined;
 };
+/** Looks on while a helper works, for the conversation that asked for the help. */
+export type Watch = { event: (event: ConversationEvent) => void; delta: (part: "text" | "reasoning" | "tool", text: string) => void; activity: (activity: "queued" | "running" | "waiting") => void };
 
 /** What the rest of the core adds to a conversation. Later milestones plug in here. */
 export type EngineHooks = {
@@ -139,11 +142,13 @@ export class Engine {
     const event = space.storeFor(id).append(id, kind, body, prefix);
     this.#bus.toOpen(space.id, id, { type: "conversation.event", event: event as ConversationEvent, head: event.id });
     this.#hooks.recorded(space, id, event as ConversationEvent);
+    this.#runs.get(id)?.watch?.event(event as ConversationEvent);
     return event;
   }
   #setActivity(space: UserSpace, run: Run, activity: Run["activity"]): void {
     if (run.activity === activity) return;
     run.activity = activity;
+    run.watch?.activity(activity);
     this.announce(space, run.conversationId);
   }
 
@@ -166,13 +171,14 @@ export class Engine {
     if (level === priority.interactive && open >= this.#hooks.chatLimit()) throw new UserError("unavailable", `You already have ${open} conversations working. Wait for one to finish.`);
   }
 
-  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; turns?: { count: number } } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
+  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; watch?: Watch; turns?: { count: number } } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
     const level = options.level ?? priority.interactive;
     this.#refuseIfBusy(space, id, options.ask ? priority.job : level);
     const store = space.storeFor(id);
     // Claim the conversation before the first await, so two quick messages cannot both start.
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
+    run.watch = options.watch;
     if (options.turns) run.turns = options.turns;
     try {
       if (options.parentId !== undefined) store.setHead(id, options.parentId);
@@ -481,7 +487,9 @@ export class Engine {
           this.#sendContext(space, id);
           return event.body;
         }
-        this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: delta.type, text: delta.type === "tool" ? delta.name : delta.text });
+        const piece = delta.type === "tool" ? delta.name : delta.text;
+        this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: delta.type, text: piece });
+        run.watch?.delta(delta.type, piece);
       }
       throw new ModelError("unreachable", "The model backend sent no reply.");
     } finally { lease.release(); }
@@ -526,7 +534,7 @@ export class Engine {
     }
     const context: ToolContext = {
       userId: space.id, conversation, callId: call.id, signal: run.abort.signal, outputCap,
-      ask: (request) => this.#ask(space, run, request),
+      ask: (request, signal) => this.#ask(space, run, request, signal),
       stream: (text) => this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: "output", text }),
     };
     try {
@@ -552,7 +560,7 @@ export class Engine {
     return count;
   }
 
-  #ask(space: UserSpace, run: Run, ask: Ask): Promise<Answer> {
+  #ask(space: UserSpace, run: Run, ask: Ask, signal?: AbortSignal): Promise<Answer> {
     if (run.ask) return run.ask(ask);
     const id = run.conversationId;
     const request = { ...ask, id: newId(), conversationId: id } as PendingRequest;
@@ -562,7 +570,9 @@ export class Engine {
       return !run.abort.signal.aborted && this.#hooks.waiting(space, id, pending);
     };
     return new Promise<Answer>((resolve, reject) => {
-      if (run.abort.signal.aborted) return reject(new Error("Stopped."));
+      const takeBack = () => reject(new Error("Stopped."));
+      if (run.abort.signal.aborted || signal?.aborted) return takeBack();
+      signal?.addEventListener("abort", takeBack, { once: true });
       run.pending.set(request.id, { request, resolve, reject });
       this.#setActivity(space, run, "waiting");
       const told = publish();

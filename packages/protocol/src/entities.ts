@@ -292,11 +292,40 @@ export const TodoItem = z.object({ text: z.string(), state: z.enum(["open", "doi
 export type TodoItem = z.infer<typeof TodoItem>;
 export const BackgroundCommand = z.object({ handle: z.string(), command: z.string(), running: z.boolean(), exitCode: z.number().nullable() });
 export type BackgroundCommand = z.infer<typeof BackgroundCommand>;
-/** How far the helpers of the `delegate` call that is running now have come. */
+/** What a helper is doing at this moment. `queued`: it waits for the model. `about` is the file, command or search a tool is busy with. */
+export const HelperActivity = z.object({ what: z.enum(["queued", "thinking", "writing", "preparing", "tool"]), tool: z.string(), about: z.string() });
+export type HelperActivity = z.infer<typeof HelperActivity>;
+/** How far the helpers of the `delegate` call that is running now have come. Times are in milliseconds, so that no clock but the server's counts. */
 export const HelperProgress = z.object({
-  callId: z.string(), tasks: z.array(z.object({ id: z.string(), helper: z.string(), state: z.enum(["waiting", "running", "asking", "done", "failed", "skipped", "stopped"]) })),
+  callId: z.string(),
+  /** Since the call began. */
+  ms: z.number(),
+  tasks: z.array(z.object({
+    id: z.string(), helper: z.string(), state: z.enum(["waiting", "running", "asking", "done", "failed", "skipped", "stopped"]),
+    /** When it started, counted from the beginning of the call, and how long it has run or took. Null and 0 when it has not started. */
+    startedMs: z.number().nullable(), ms: z.number(),
+    now: HelperActivity.optional(),
+    /** One line of its report, once it has ended. */
+    said: z.string().optional(),
+  })),
 });
 export type HelperProgress = z.infer<typeof HelperProgress>;
+/** One tool call of a helper, in a few words. */
+export const HelperStep = z.object({ n: z.number().int(), tool: z.string(), about: z.string(), state: z.enum(["running", "done", "failed"]), summary: z.string() });
+export type HelperStep = z.infer<typeof HelperStep>;
+/** What one helper has done so far, for a person who looks at it. Everything in it is cut to a fixed size. */
+export const HelperWork = z.object({
+  callId: z.string(), taskId: z.string(),
+  /** The newest steps, and how many came before them. */
+  steps: z.array(HelperStep), earlier: z.number().int(),
+  /** The end of what it wrote last. */
+  text: z.string(), textCut: z.boolean(),
+  report: z.object({ text: z.string(), cut: z.boolean() }).nullable(),
+});
+export type HelperWork = z.infer<typeof HelperWork>;
+/** What stays of a helper in the detail of the call's result, for the interface only: when it ran, one line of its report and its newest steps. */
+export const HelperTrace = z.object({ id: z.string(), startedMs: z.number().nullable(), ms: z.number(), said: z.string(), steps: z.array(HelperStep), earlier: z.number().int() });
+export type HelperTrace = z.infer<typeof HelperTrace>;
 
 export const JobState = z.enum([
   "queued", "running", "waiting_approval", "waiting_answer",

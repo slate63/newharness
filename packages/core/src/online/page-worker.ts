@@ -1,4 +1,3 @@
-import { parentPort, workerData } from "node:worker_threads";
 import { firstOf, readable } from "./characters.ts";
 import { decode } from "./charset.ts";
 import type { Cleaned, PageInput } from "./clean-page.ts";
@@ -45,4 +44,4 @@ function read({ bytes, kind, charset, address, number }: PageInput): Cleaned {
   return { ok: true, title: title || new URL(address).hostname.replace(/^www\./, ""), date: page.date, text: finished(page.text), links: page.links };
 }
 
-parentPort?.postMessage(read(workerData as PageInput));
+process.on("message", (input) => { process.send?.(read(input as PageInput)); });

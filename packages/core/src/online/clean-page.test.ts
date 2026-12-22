@@ -63,6 +63,10 @@ describe("a page as the assistant reads it", () => {
     expect(text).toContain("| 39 some words to read, and more | value 39 |");
   });
 
+  it("keeps a word whole that may be broken at the end of a line", async () => {
+    expect((await read("<p>super<wbr>calender</p>")).text).toBe("supercalender");
+  });
+
   it("follows the base address a page names", async () => {
     expect((await read(`<base href="/other/"><p><a href="b.html">B</a></p>`)).links).toEqual(["https://www.example.org/other/b.html"]);
   });
@@ -97,6 +101,12 @@ describe("text nobody sees on the page", () => {
     const markdown = await read(`# A${tag}B\u200bC\n\none${tag}two\u200bthree`, { kind: "markdown" });
     expect(markdown).toMatchObject({ title: "ABC", text: "# ABC\n\nonetwothree" });
     expect((await read(`one${tag}two\u200bthree`, { kind: "text" })).text).toBe("onetwothree");
+  });
+
+  it("takes no hidden words into the title when the page names none", async () => {
+    const text = `<p>${"Enough words for a page. ".repeat(10)}</p>`;
+    expect((await read(`<div hidden><h1>SECRET</h1></div><h1>Tea <span style="display:none">SECRET</span>pots</h1>${text}`)).title).toBe("Tea pots");
+    expect((await read(`<div hidden><h1>SECRET</h1></div>${text}`)).title).toBe("example.org");
   });
 
   it("knows every character that shows nothing", () => {
@@ -157,6 +167,14 @@ more --> end.
   });
 });
 
+describe("links in Markdown written in other ways", () => {
+  it("shows no address of a link in HTML or of a link inside another one", async () => {
+    const page = await read(`<a href="https://a.example/"><b>one</b></a> <a href=https://b.example/x>two</a> [three [four](https://c.example/) five](https://d.example/)`, { kind: "markdown" });
+    expect(page.links).toEqual(["https://a.example/", "https://b.example/x", "https://d.example/"]);
+    expect(page.text).toBe("[<b>one</b>](/web/7/1) [two](/web/7/2) [three four five](/web/7/3)");
+  });
+});
+
 describe("limits", () => {
   it("keeps 400,000 characters and says that the page goes on", async () => {
     const { text } = await read("many words here\n".repeat(30_000), { kind: "text" });
@@ -177,7 +195,7 @@ describe("limits", () => {
     expect(await problem("<div>".repeat(1_000_000))).toBe("This page is too large to read.");
   });
 
-  it("gives up on a page that keeps the thread busy, while everything else goes on", async () => {
+  it("gives up on a page that keeps its process busy, while everything else goes on", async () => {
     const late: number[] = [];
     let due = performance.now() + 500;
     const timer = setInterval(() => { const now = performance.now(); late.push(now - due); due = now + 500; }, 500);
@@ -190,9 +208,20 @@ describe("limits", () => {
     expect(took).toBeGreaterThan(9_900);
     expect(took).toBeLessThan(12_000);
     expect(late.length).toBeGreaterThan(15);
-    // Another program may hold the computer up once. A thread that parses would hold up every one of them.
+    // Another program may hold the computer up once. Reading the page here would hold up every one of them.
     expect(late.filter((ms) => ms <= 50).length).toBeGreaterThanOrEqual(late.length - 3);
   }, 40_000);
+
+  // In a thread, each of these pages ended the whole server and not only the thread.
+  it.each([
+    ["rows of wide cells", `<table>${`<tr>${"<td colspan=20>x".repeat(20)}`.repeat(14_000)}</table>`],
+    ["line ends", "a<br>".repeat(390_000)],
+    ["entries of a list", `<ul>${"<li>a".repeat(390_000)}</ul>`],
+    ["pictures with long descriptions", `<img alt='${'"'.repeat(100)}'>`.repeat(45_000)],
+  ])("goes on after a page with too many %s", async (_name, page) => {
+    expect(["it was read", "This page could not be read."]).toContain(await problem(page));
+    expect((await read("<p>still here")).text).toBe("still here");
+  }, 20_000);
 
   it("survives pages made to fill the memory", async () => {
     const wide = `<table><tr>${`<td colspan="1000000000">x</td>`.repeat(20)}</tr><tr><td>y</td></tr></table>`;

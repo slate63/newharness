@@ -6,13 +6,13 @@ import { readable } from "./characters.ts";
 import { PageLinks, picture } from "./page-links.ts";
 
 type PageNode = { nodeType: number; localName: string; data: string; textContent: string; firstChild: PageNode | null; nextSibling: PageNode | null; previousElementSibling: PageNode | null; parentNode: PageNode | null; getAttributeNames(): string[]; getAttribute(name: string): string | null };
-type PageDocument = { body: PageNode; childNodes: PageNode[] };
+type PageDocument = { body: PageNode; childNodes: PageNode[]; querySelector(selector: string): PageNode | null };
 type Attributes = Record<string, string>;
 
 const mostTags = 400_000, deepest = 400, widestCell = 20;
 /** Taken out with all they hold. The second line is what a browser never shows as text. */
 const dropped = new Set(["script", "style", "noscript", "template", "iframe", "object", "embed", "svg", "canvas", "input", "select", "button", "textarea", "dialog",
-  "title", "meta", "link", "base", "noframes", "noembed", "datalist", "audio", "video", "rp", "param", "area", "col", "colgroup", "frame"]);
+  "title", "meta", "link", "base", "noframes", "noembed", "datalist", "audio", "video", "rp", "param", "area", "wbr", "col", "colgroup", "frame"]);
 const headings = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 const codeBlocks = new Set(["pre", "xmp", "listing", "plaintext"]);
 const tableParts = new Set(["table", "caption", "thead", "tbody", "tfoot", "tr", "th", "td"]);
@@ -65,10 +65,10 @@ function day(text: string | undefined): string | null {
   return found && new Date(`${found}T00:00:00Z`).toJSON()?.startsWith(found) ? found : null;
 }
 
-type Facts = { title: string; heading: string; published: string | null; time: string | null; data: string | null; base: string | undefined; hasScript: boolean; /** Tables that hold a part of the page and no figures. */ layout: Set<PageNode> };
+type Facts = { title: string; published: string | null; time: string | null; data: string | null; base: string | undefined; hasScript: boolean; /** Tables that hold a part of the page and no figures. */ layout: Set<PageNode> };
 /** What the page says about itself, and which of its tables only arrange it. */
 function factsOf(page: PageDocument): Facts {
-  const facts: Facts = { title: "", heading: "", published: null, time: null, data: null, base: undefined, hasScript: false, layout: new Set() };
+  const facts: Facts = { title: "", published: null, time: null, data: null, base: undefined, hasScript: false, layout: new Set() };
   const open: PageNode[] = [], wide = new Set<PageNode>();
   visit(page, (node) => {
     if (node.nodeType !== 1) return false;
@@ -77,7 +77,6 @@ function factsOf(page: PageDocument): Facts {
     if (table && (name === "td" || name === "th") && node.previousElementSibling) wide.add(table);
     if (name === "table") open.push(node);
     else if (name === "title") facts.title ||= oneLine(node.textContent);
-    else if (name === "h1") facts.heading ||= isHidden(attributesOf(node)) ? "" : oneLine(node.textContent);
     else if (name === "time") facts.time ??= day(attributesOf(node)["datetime"]);
     else if (name === "base") facts.base ??= attributesOf(node)["href"];
     else if (name === "meta") { const { property, name: key, content } = attributesOf(node); if ((property ?? key)?.toLowerCase() === "article:published_time") facts.published ??= day(content); }
@@ -140,22 +139,22 @@ function rewritten(html: string, address: string, number: number): { body: strin
   return { body: visibleBody(page, layout, links), facts, links };
 }
 
-/** The part of the page that holds the text, or the whole page when that part is small. */
+/** The part of the page that holds the text, or the whole page when that part is small. A page without a title has its first visible heading as one. */
 function mainPart(body: string, title: string): { html: string; title: string; length: number } {
   const page = parse(`<!doctype html><html><head><title>${escaped(title)}</title></head><body>${body}</body></html>`);
-  const length = oneLine(page.body.textContent).length;
+  const length = oneLine(page.body.textContent).length, heading = oneLine(page.querySelector("h1")?.textContent ?? "");
   const article = length < 500 ? null : new Readability(page as unknown as ConstructorParameters<typeof Readability>[0]).parse();
   const found = oneLine(article?.textContent ?? "").length;
   // When the text stands in a table, the library can turn the table itself into a plain block, and its cells would run together.
   const torn = /<div[^<>]*>\s*<(?:caption|thead|tbody|tfoot|tr|th|td)\b/i.test(article?.content ?? "");
-  return { html: article?.content && !torn && found >= 500 && found >= length / 4 ? article.content : body, title: article?.title || title, length };
+  return { html: article?.content && !torn && found >= 500 && found >= length / 4 ? article.content : body, title: article?.title || title || heading, length };
 }
 
-/** The main text of an HTML page as Markdown. Runs only in the thread for pages. */
+/** The main text of an HTML page as Markdown. Runs only in the process for pages. */
 export function readHtml(html: string, address: string, number: number): { ok: true; title: string; date: string | null; text: string; links: string[] } | { ok: false; problem: string } {
   let tags = 0;
   for (let at = html.indexOf("<"); at >= 0; at = html.indexOf("<", at + 1)) if (++tags > mostTags) return { ok: false, problem: "This page is too large to read." };
   const { body, facts, links } = rewritten(html, address, number), main = mainPart(body, facts.title);
   if (main.length < 200 && facts.hasScript) return { ok: false, problem: "This page shows its text only with scripts, which are not run here." };
-  return { ok: true, title: main.title || facts.heading, date: facts.published ?? facts.time ?? facts.data, text: toMarkdown(main.html, links), links: links.addresses };
+  return { ok: true, title: main.title, date: facts.published ?? facts.time ?? facts.data, text: toMarkdown(main.html, links), links: links.addresses };
 }

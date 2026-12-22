@@ -32,14 +32,16 @@ export function readMarkdown(text: string, address: string, number: number): { t
     .replace(/<img\b([^<>]{0,4000})>/gi, (_whole, attributes: string) => picture(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attributes)?.slice(1).find(Boolean) ?? ""))
     .replace(image, (_whole, description: string) => picture(description))
     // Links are numbered in the order of the text, whichever of the forms they have.
-    .replace(new RegExp(String.raw`<a\b([^<>]{0,4000})>([^<]{0,2000})</a\s*>|<(https?://[^\s<>]+)>|${link.source}`, "gi"), (whole: string, attributes?: string, inTag?: string, bare?: string, shown?: string, inBrackets?: string, plainTarget?: string, reference?: string) => {
-      if (attributes !== undefined) return links.write(inTag ?? "", /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attributes)?.slice(1).find(Boolean) ?? "#");
+    .replace(new RegExp(String.raw`<a\b([^<>]{0,4000})>((?:[^<]|<(?!/?a\b)){0,2000})</a\s*>|<(https?://[^\s<>]+)>|${link.source}`, "gi"), (whole: string, attributes?: string, inTag?: string, bare?: string, shown?: string, inBrackets?: string, plainTarget?: string, reference?: string) => {
+      if (attributes !== undefined) return links.write(inTag ?? "", /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(attributes)?.slice(1).find(Boolean) ?? "#");
       if (bare !== undefined) return links.write(bare, bare);
       if (shown === undefined) return whole;
       const place = inBrackets ?? plainTarget;
-      if (place !== undefined) return links.write(shown, place);
+      // A link inside the words of another one would keep its address.
+      const words = shown.replace(link, (inner: string, innerWords: string, inTags?: string, innerTarget?: string) => ((inTags ?? innerTarget) === undefined ? inner : innerWords));
+      if (place !== undefined) return links.write(words, place);
       const known = defined.get(key(reference || shown));
-      return known === undefined ? whole : links.write(shown, known);
+      return known === undefined ? whole : links.write(words, known);
     })));
   const title = written.filter((part) => !part.code).map((part) => /^ {0,3}# +(.+)$/m.exec(part.text)?.[1]).find(Boolean) ?? "";
   return { title: title.replace(/\]\(\/web\/\d+\/\d+\)/g, "]").replace(/[[\]]|\s#+\s*$/g, "").trim(), text: written.map((part) => part.text).join("\n"), links: links.addresses };

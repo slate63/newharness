@@ -177,7 +177,7 @@ function conversation({ item, history, ask, call }: PanelRequest, items: PanelSt
   return messages;
 }
 
-type Outcome = { right: boolean; readFirst: boolean; /** At which try the edit was applied; 0 when it was not. */ applied: number; /** Calls that did not do it, with why. */ failures: string[]; notes: string[] };
+type Outcome = { /** What the model program said instead of answering. */ refused?: string; right: boolean; readFirst: boolean; /** At which try the edit was applied; 0 when it was not. */ applied: number; /** Calls that did not do it, with why. */ failures: string[]; notes: string[] };
 
 const withoutGaps = (text: string) => text.split("\n").map((line) => line.trimEnd()).filter(Boolean).join("\n");
 const short = (text: string, most: number) => { const line = text.replaceAll("\n", "\\n"); return line.length > most ? `${line.slice(0, most)}… (${line.length} characters)` : line; };
@@ -198,7 +198,8 @@ async function measureOne(endpoint: ModelEndpoint, request: PanelRequest, seed: 
     } catch (error) {
       // Without an answer at all there is nothing to measure. A refusal concerns this one request.
       if (!(error instanceof ModelError) || error.code === "unreachable" || error.code === "interrupted") throw error;
-      outcome.failures.push(`refused by the model program: ${short(error.message, 300)}`);
+      outcome.refused = short(error.message, 300);
+      outcome.failures.push(`refused by the model program: ${outcome.refused}`);
       return outcome;
     }
     if (!message.toolCalls.length) {
@@ -243,6 +244,8 @@ export async function measurePanel(endpoint: ModelEndpoint, print: (line: string
     for (const failure of outcome.failures) print(`FAIL  ${name}: ${request.ask}\n        ${failure}`);
     for (const note of outcome.notes) print(`note  ${name}: ${request.ask}\n        ${note}`);
   }
+  // A wrong name or a missing key is refused every time, and that says nothing about the model.
+  if (outcomes.every(({ outcome }) => outcome.refused)) throw new Error(`The model program refused every request: ${outcomes[0]?.outcome.refused}`);
   const of = (action: Action) => outcomes.filter(({ request }) => request.action === action);
   const right = (list: typeof outcomes) => list.filter(({ outcome }) => outcome.right).length;
   const share = (test: string, passed: number, total: number, least: number, note = ""): ConformanceRow => { const floor = Math.ceil(least * total); return { test, passed, of: total, floor, ok: passed >= floor, ...(note ? { note } : {}) }; };

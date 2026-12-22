@@ -165,4 +165,7 @@ describe("measuring how a model uses the side panel", () => {
     expect(rows[0]?.passed).toBeGreaterThan(30);
     expect(printed.join("\n")).toContain("exceeds the context size");
   });
+  it("gives no shares when the model program refuses everything, as with a wrong name", async () => {
+    await expect(measured(() => ({ error: { status: 404, message: "no such model" } }))).rejects.toThrow("The model program refused every request: no such model");
+  });
 });

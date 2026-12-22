@@ -120,6 +120,20 @@ test("the offer goes when nothing is left, and when the built-in MCP server is s
   await expect(begin(page)).toHaveCount(0);
 });
 
+test("the offer comes with the first model and goes with the last, without a reload", async ({ admin: page, server }) => {
+  const { client } = await standIn(page, server, () => ({ steps: [step("project", "todo")], summary: "" }));
+  // In Settings, because the first screen says something else when there is no model.
+  await open(page, server, "settings/general");
+  await expect(begin(page)).toBeVisible();
+  const [first] = await client.call("models.connections", {});
+  await client.confirmed("models.deleteConnection", { id: first?.id as string });
+  await expect(begin(page)).toHaveCount(0);
+  await client.confirmed("models.saveConnection", { name: "Mine", kind: "openai", address: `http://127.0.0.1:${server.modelPort}`, scope: "shared", enabled: true });
+  await expect(begin(page)).toBeVisible();
+  await open(page, server, "new");
+  await expect(begin(page)).toBeVisible();
+});
+
 // Nothing is answered in the server's place here, so it also proves what the offer is decided by.
 test("the setup works with the real built-in MCP server", async ({ admin: page, server, script }) => {
   script((request) => {

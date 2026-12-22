@@ -25,11 +25,20 @@ function readRemembered(): string | null {
   }
 }
 
+/** Only these fixed words are ever stored, never a value taken from the server's answer. */
+function themeToRemember(theme: UserSettings["theme"]): UserSettings["theme"] {
+  switch (theme) {
+    case "light": return "light";
+    case "dark": return "dark";
+    default: return "system";
+  }
+}
+
 function accept(settings: UserSettings): void {
   preferences.set({ settings });
   applyTheme(settings.theme);
   try {
-    localStorage.setItem(themeKey, settings.theme);
+    localStorage.setItem(themeKey, themeToRemember(settings.theme));
   } catch {
     // Storage may be switched off; the theme then arrives with the settings.
   }

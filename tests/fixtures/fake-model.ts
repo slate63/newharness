@@ -13,6 +13,8 @@ export class FakeModel {
   /** Titles and other utility requests, kept apart so scripts see only the conversation. */
   readonly utilityRequests: FakeRequest[] = [];
   script: Script;
+  /** What utility requests are answered with, such as the title or the review of a conversation. */
+  utility: (request: FakeRequest) => string = () => "A short title";
   contextSize = 65_536;
   /** How long it takes to say which models it has. */
   listingMs = 0;
@@ -40,7 +42,7 @@ export class FakeModel {
     let reply: FakeReply;
     const last = request.messages.at(-1);
     if (JSON.stringify(last).includes("record the number 42")) reply = { calls: [{ name: "record_number", args: { value: 42 } }] };
-    else if (utility) { this.utilityRequests.push(request); reply = { text: "A short title" }; }
+    else if (utility) { this.utilityRequests.push(request); reply = { text: this.utility(request) }; }
     else { this.requests.push(structuredClone(request)); reply = this.script(request, this.requests.length - 1); }
     if (reply.error) return Response.json({ error: { message: reply.error.message } }, { status: reply.error.status });
 

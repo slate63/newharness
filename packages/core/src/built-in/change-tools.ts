@@ -4,8 +4,8 @@ import { UserError } from "../errors.ts";
 import { nextRun, parseCron } from "../jobs/cron.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
 import { looksPrivate, memberMayUse } from "../server/model-handlers.ts";
-import { type BuiltInTool, type ChangeLine, changeTool, type Desk, pick, type Plan } from "./tool.ts";
-import { holdsSecret, plainAddress, quoted, secretProblem, splitLine } from "./words.ts";
+import { type BuiltInTool, type ChangeLine, changeTool, type Desk, ForeignError, pick, type Plan } from "./tool.ts";
+import { holdsSecret, isForeignName, plainAddress, quoted, secretProblem, splitLine } from "./words.ts";
 
 const same = "Nothing to change: it is already like that.";
 const onOff = (on: boolean) => (on ? "On" : "Off");
@@ -34,8 +34,9 @@ function findModel(connections: Connection[], wanted: string): { connection: Con
   const exact = all.filter((each) => names(each).includes(text));
   const found = exact.length ? exact : all.filter((each) => text !== "" && each.ref.model.toLowerCase().includes(text));
   if (found.length === 1) return found[0] as (typeof all)[number];
-  const list = (found.length ? found : all).slice(0, 10).map(({ connection, ref }) => quoted(`${connection.name}/${ref.model}`)).join(", ");
-  throw new UserError(found.length ? "invalid" : "not-found", found.length ? `More than one model fits ${quoted(wanted)}: ${list}. Name one of these in full.` : all.length ? `There is no model ${quoted(wanted)} here. There is: ${list}.` : "There is no model yet. Add a connection with save_model_connection.");
+  const named = (found.length ? found : all).slice(0, 10);
+  const list = named.map(({ connection, ref }) => quoted(`${connection.name}/${ref.model}`)).join(", ");
+  throw new (named.some(({ ref }) => isForeignName(ref.model)) ? ForeignError : UserError)(found.length ? "invalid" : "not-found", found.length ? `More than one model fits ${quoted(wanted)}: ${list}. Name one of these in full.` : all.length ? `There is no model ${quoted(wanted)} here. There is: ${list}.` : "There is no model yet. Add a connection with save_model_connection.");
 }
 const modelName = (connections: Connection[], ref: ModelRef | null) => (ref ? `${ref.model} on ${connections.find((each) => each.id === ref.connectionId)?.name ?? "a removed connection"}` : "Not chosen");
 const ownConnection = ({ caller }: Desk, connection: Connection) => { if (connection.scope === "shared" && caller.user.role !== "administrator") throw new UserError("refused", "Only an administrator can change or test a shared connection."); };
@@ -75,7 +76,9 @@ const saveConnection = changeTool({
       calls: [{ method: "models.saveConnection", params: { ...(old ? { id: old.id } : {}), ...next, scope: shared ? "shared" : "personal", ...(opens ? { allowPrivate: true } : {}) }, withSecrets: ({ key }) => (key ? { key } : {}) }],
       done: ([result]) => {
         const saved = result as Connection;
-        return `Saved. ${saved.problem ? `It does not work yet. What it reported: ${quoted(saved.problem, 300)}` : `It offers: ${saved.models.slice(0, 20).map((model) => quoted(model.id)).join(", ") || "no models"}. Test one with test_model.`}`;
+        const offered = saved.models.slice(0, 20).map((model) => model.id);
+        const text = `Saved. ${saved.problem ? `It does not work yet. What it reported: ${quoted(saved.problem, 300)}` : `It offers: ${offered.map((id) => quoted(id)).join(", ") || "no models"}. Test one with test_model.`}`;
+        return { text, foreign: saved.problem !== null || offered.some(isForeignName) };
       },
     };
   },

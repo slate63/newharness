@@ -2,8 +2,8 @@ import { listFiles, type WritableFiles } from "./scope.ts";
 
 export const helperNames = ["scout", "builder", "checker", "reviewer", "joiner"] as const;
 export type HelperKind = (typeof helperNames)[number];
-/** What a helper's conversation carries. `files` is null when it was given none. */
-export type Helper = { kind: HelperKind; files: string[] | null; taskId: string };
+/** What a helper's conversation carries. `files` is null when it was given none. `reports` says that its brief holds what other helpers reported. */
+export type Helper = { kind: HelperKind; files: string[] | null; taskId: string; reports?: boolean };
 
 const looking = ["read", "search", "find"];
 const working = [...looking, "edit", "write", "run", "activate_skill", "call_tool"];

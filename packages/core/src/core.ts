@@ -8,6 +8,7 @@ import { Accounts } from "./accounts/accounts.ts";
 import type { CoreConfig } from "./config.ts";
 import { UserError } from "./errors.ts";
 import { Engine } from "./conversation/engine.ts";
+import { holdsOutsideText } from "./conversation/outside-text.ts";
 import { writeTitle } from "./conversation/titles.ts";
 import { helperBrief, mayUse } from "./helpers/kinds.ts";
 import { SharedSlots } from "./models/shared-slots.ts";
@@ -27,7 +28,7 @@ import { BuiltInServer } from "./built-in/server.ts";
 import { Tickets } from "./server/tickets.ts";
 import { DatabaseError, Store } from "./storage/database.ts";
 import { FileSecretStore, SERVER_OWNER } from "./storage/secrets.ts";
-import { isOutsideText, readServerSettings, writeServerSettings } from "./storage/settings.ts";
+import { readServerSettings, writeServerSettings } from "./storage/settings.ts";
 import { askUser } from "./tools/ask-user.ts";
 import { Attachments } from "./attachments/attachments.ts";
 import { Connectors, packageHosts } from "./connectors/manager.ts";
@@ -144,8 +145,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
     return mergeRankings([byWords, byMeaning], texts.length);
   };
   // Anything the person did not type themselves makes a proposal wait for them, even with approval off.
-  const tainted = ({ userId, conversation }: { userId: string; conversation: { id: string } }) => spaces.get(userId).storeFor(conversation.id).path(conversation.id)
-    .some((event) => (event.kind === "user" && (event.body.attachments.length > 0 || isOutsideText(spaces.get(userId).db, event.body.text))) || (event.kind === "tool" && !["ask_user", "note", "todo", "panel"].includes(event.body.name)) || (event.kind === "notice" && event.body.label.startsWith("skill:")));
+  const tainted = (space: UserSpace, conversationId: string) => holdsOutsideText(services, space, conversationId);
   const egress = new SandboxEgress(join(socketDir, "egress"), dial);
   /** Administrators may let things reach any host; members only what is on the administrator's list. */
   const mayReach = (userId: string, host: string) => accounts.user(userId)?.role === "administrator" || settings().hostList.some((entry) => hostMatches(entry, host, 443) || hostMatches(entry, host, 80));
@@ -251,7 +251,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
         clearTimeout(quiet.get(conversation.id));
         quiet.set(conversation.id, setTimeout(() => {
           quiet.delete(conversation.id);
-          void reviewConversation({ engine, connections, memories, space, conversationId: conversation.id }).then((count) => { if (count) memoryChanged(services, space); }).catch(() => undefined);
+          void reviewConversation({ engine, connections, memories, tainted, space, conversationId: conversation.id }).then((count) => { if (count) memoryChanged(services, space); }).catch(() => undefined);
         }, config.idleReviewMs ?? 180_000).unref());
         void skills.suggest(space, conversation).then((names) => { if (names.length) bus.toOpen(space.id, conversation.id, { type: "conversation.suggested-skills", id: conversation.id, skills: names }); }).catch(() => undefined);
       },

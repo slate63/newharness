@@ -58,7 +58,7 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
     if (decide({ kind: "delegate" }, parent.mode) === "block") return { state: "skipped", text: "Not started, because plan mode was switched on.", turns: 0 };
     const child = space.createConversation({
       kind: "agent", pinned: false, incognito: parent.incognito, projectId: parent.projectId, workspaceId: parent.workspaceId, model: engine().modelInUse(space, parent.id) ?? parent.model, window: parent.window, effort: parent.effort, mode: parent.mode, instructions: parent.instructions, title: "Subtask", parentId: parent.id,
-      helper: { kind: task.helper, files: helperKinds[task.helper].writes ? task.files : null, taskId: task.id },
+      helper: { kind: task.helper, files: helperKinds[task.helper].writes ? task.files : null, taskId: task.id, reports: needed.length > 0 },
     });
     const stop = () => void engine().stop(child.id);
     signal.addEventListener("abort", stop, { once: true });

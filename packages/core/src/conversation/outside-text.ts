@@ -1,0 +1,45 @@
+import type { Services } from "../server/services.ts";
+import { isOutsideText } from "../storage/settings.ts";
+import type { UserSpace } from "../users/space.ts";
+
+/** Tools whose results are the person's own answers or the assistant's own words. */
+const ownTools = ["ask_user", "note", "todo", "panel"];
+
+/**
+ * Whether a conversation holds text the person did not write, which could be what makes the assistant do something. The one check for
+ * this: it puts the warning on a change card, and makes a memory from the note tool or the memory review wait for the person even with
+ * approval off. It covers:
+ * - standing instructions, project instructions and messages, such as a job's task, that the assistant wrote after it had read such text;
+ * - the summary of the chat that this conversation continues, and the project's reference files;
+ * - a cloned or uploaded workspace the person trusts, and in any workspace the instruction files that were read into the prefix;
+ * - tool descriptions of MCP servers that are always loaded;
+ * - for a helper, reports of other helpers in its brief, and everything the conversation it works for holds;
+ * - attached files;
+ * - skills that did not come with the app, whether the person or the assistant started them or the app offered them, and prompts from MCP servers;
+ * - results of every tool, except the four above, bundled skills, and what the built-in MCP server or a search in its tools says in its own words.
+ * It does not cover what is there in every conversation: the names of MCP servers' tools, the short descriptions in the list of skills,
+ * memories and project notes, which the person agreed to.
+ */
+export function holdsOutsideText(s: Services, space: UserSpace, conversationId: string): boolean {
+  const { projectId, parentId, helper, seed, kind, workspaceId } = space.conversation(conversationId);
+  const project = projectId ? s.projects.get(space, projectId) : undefined;
+  if (seed || helper?.reports || (project && project.files.length > 0)) return true;
+  if ([space.settings().instructions, project?.instructions ?? ""].some((text) => isOutsideText(space.db, text))) return true;
+  if (kind === "agent" && workspaceId && s.workspaceManager.trusted(space, workspaceId) && s.workspaceManager.kind(space, workspaceId) !== "scratch") return true;
+  if (s.connectors.alwaysLoaded(space.id).some((id) => s.connectors.describe(space.id, id).transport.type !== "built-in")) return true;
+  if (parentId && holdsOutsideText(s, space, parentId)) return true;
+  const bundled = (name: string) => s.skills.library(space).find(projectId, name)?.source === "bundled";
+  const store = space.storeFor(conversationId);
+  return store.path(conversationId).some((event) => {
+    if (event.kind === "prefix") return store.prefix(event.id).parts.some((part) => part.name === "Instruction files");
+    if (event.kind === "user") return event.body.attachments.length > 0 || isOutsideText(space.db, event.body.text);
+    if (event.kind === "notice") {
+      const [, from, name = ""] = /^(prompt|skill|offer):(.*)$/s.exec(event.body.label) ?? [];
+      return from === "prompt" || (from !== undefined && !bundled(name));
+    }
+    if (event.kind !== "tool") return false;
+    const detail = (event.body.detail ?? {}) as { builtIn?: boolean; foreign?: boolean; skill?: string };
+    if (event.body.name === "activate_skill") return detail.skill !== undefined && !bundled(detail.skill);
+    return !ownTools.includes(event.body.name) && (detail.builtIn !== true || detail.foreign === true);
+  });
+}

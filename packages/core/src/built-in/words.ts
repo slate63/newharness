@@ -49,6 +49,9 @@ export const visible = (text: string): string => text.replace(/[\p{Cf}\p{Cc}\p{Z
 /** Text somebody else may have written, as data: in quotes, on one line, short, and unable to close the block it stands in. */
 export const quoted = (text: string, longest = 200): string => { const line = visible(hideSecrets(text)).replace(/\s+/g, " ").replace(/</g, "‹").replace(/>/g, "›").trim(); return JSON.stringify(line.length > longest ? `${line.slice(0, longest)}…` : line); };
 
+/** Whether a model program could have written a sentence where the name of a model belongs. Ordinary names have no spaces. */
+export const isForeignName = (name: string): boolean => !/^[\w.:/@+-]{1,200}$/.test(name);
+
 /** Without what may follow the path, where services put keys. */
 export function plainAddress(address: string): string {
   if (!URL.canParse(address)) return "";

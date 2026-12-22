@@ -1,48 +1,11 @@
 import { Client } from "@modelcontextprotocol/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { BuiltInServer } from "../../packages/core/src/built-in/server.ts";
 import { hideSecrets, holdsSecret, splitLine, visible } from "../../packages/core/src/built-in/words.ts";
 import { totpCode } from "../../packages/core/src/accounts/second-factor.ts";
 import type { PendingRequest } from "../../packages/protocol/src/index.ts";
+import { allow, type Call, callsTool, card, chat, makeProject, member, results, start } from "../fixtures/assistant.ts";
 import { TestClient } from "../fixtures/client.ts";
-import type { FakeReply, FakeRequest } from "../fixtures/fake-model.ts";
-import { startTestServer, type TestServer } from "../fixtures/server.ts";
-
-const running: TestServer[] = [];
-afterEach(async () => { await Promise.all(running.splice(0).map((server) => server.stop())); });
-
-type Call = { tool: string; args?: Record<string, unknown> };
-const callsTool = ({ tool, args = {} }: Call): FakeReply => ({ calls: [{ name: "call_tool", args: { name: `newharness.${tool}`, arguments: args } }] });
-/** The model makes the wanted calls one after another, then says "done". */
-const plays = (...calls: (Call | FakeReply)[]) => (request: FakeRequest): FakeReply => {
-  const from = request.messages.findLastIndex((message) => message.role === "user" && String(message.content).includes("go"));
-  const next = calls[request.messages.slice(from).filter((message) => message.role === "tool").length];
-  return next ? ("tool" in next ? callsTool(next) : next) : { text: "done" };
-};
-async function start(options?: Parameters<typeof startTestServer>[0]) {
-  const server = await startTestServer(options);
-  running.push(server);
-  const ada = await server.administrator();
-  const play = (...calls: (Call | FakeReply)[]) => { server.model.script = plays(...calls); };
-  return { server, ada, play };
-}
-async function member(server: TestServer, ada: TestClient, username = "bob") {
-  const { code } = await ada.confirmed("users.invite", { role: "member" });
-  const bob = new TestClient(server.port);
-  await bob.signIn("invitation", { code, username, password: bob.password });
-  await bob.connect();
-  return bob;
-}
-type Card = Extract<PendingRequest, { kind: "change" }>;
-async function card(client: TestClient, id: string): Promise<Card> {
-  let found: PendingRequest | undefined;
-  await expect.poll(async () => { found = (await client.call("conversations.open", { id })).pending[0]; return found?.kind; }, { timeout: 10_000 }).toBe("change");
-  return found as Card;
-}
-const results = (view: Awaited<ReturnType<TestClient["settled"]>>) => view.events.flatMap((event) => (event.kind === "tool" ? [event.body] : []));
-const allow = (client: TestClient, id: string, request: Card, values?: Record<string, string>) => client.confirmed("conversations.answer", { id, requestId: request.id, answer: { kind: "change", allow: true, ...(values ? { values } : {}) } });
-const chat = async (client: TestClient, extra: { incognito?: boolean } = {}) => (await client.call("conversations.create", { kind: "chat", ...extra })).id;
-const makeProject = { tool: "create_project", args: { name: "Garden" } };
 
 it("only a person answers a card: a program with an API key cannot", async () => {
   const { ada, play, server } = await start();

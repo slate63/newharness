@@ -1,16 +1,17 @@
 import { type CallToolResult, InMemoryTransport, Server, type Transport } from "@modelcontextprotocol/server";
 import { methods, type Params, type PendingRequest, type Result, type ToolSetting } from "@newharness/protocol";
 import { z } from "zod";
+import { holdsOutsideText } from "../conversation/outside-text.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
 import { createDispatch, type Dispatch } from "../server/dispatch.ts";
 import type { AskedBy, Caller, Handler, Handlers, Services } from "../server/services.ts";
 import { newId } from "../storage/ids.ts";
-import { isOutsideText, rememberOutsideText } from "../storage/settings.ts";
+import { rememberOutsideText } from "../storage/settings.ts";
 import type { Answer, Ask } from "../tools/tool.ts";
 import { changeTools } from "./change-tools.ts";
 import { readTools } from "./read-tools.ts";
-import { type BuiltInTool, type ChangeCall, changeMethods, type ChangeTool, type Desk, type Plan, readMethods } from "./tool.ts";
+import { type BuiltInTool, type ChangeCall, changeMethods, type ChangeTool, type Desk, ForeignError, type Plan, readMethods } from "./tool.ts";
 import { hideSecrets, holdsSecret, quoted, secretProblem, splitLine, visible } from "./words.ts";
 
 export const builtInId = "newharness";
@@ -138,7 +139,7 @@ export class BuiltInServer {
       return answer(`${text}${note}`, foreign ? { foreign } : {});
     } catch (error) {
       if (!(error instanceof UserError)) throw error;
-      return refuse(`${error.message}${note}`);
+      return refuse(`${error.message}${note}`, error instanceof ForeignError ? { foreign: true } : {});
     }
   }
   #on(userId: string): boolean { return this.allowed() && this.#services().connectors.describe(userId, builtInId).enabled; }
@@ -152,7 +153,7 @@ export class BuiltInServer {
     if (typeof plan === "string") return answer(`${plan}${note}`);
     const card = this.#card(userId, plan);
     // This is asked in every mode, and there is no setting or rule that answers it.
-    const tainted = this.#tainted(userId, conversation);
+    const tainted = holdsOutsideText(this.#services(), this.#services().spaces.get(userId), conversation.id);
     const said = await talk.ask({ ...card, tainted });
     if (said.kind !== "change" || !said.allow) return refuse(`The user did not allow this, so nothing was changed.${said.kind === "change" && said.feedback ? ` They said: ${said.feedback}` : ""}`, { notAllowed: true });
     if (signal.aborted) return refuse("Stopped before anything was changed.");
@@ -171,11 +172,14 @@ export class BuiltInServer {
     for (const call of plan.calls) {
       try { results.push(await this.#dispatch(caller, allowedChange(call), paramsOf(call, values, results[0]))); } catch (error) {
         if (!(error instanceof UserError)) throw error;
-        return refuse(clean(`${results.length ? "Only the first part was done. Then it failed" : "Nothing was changed"}: ${error.message}${note}`));
+        // What a model program answered can stand in its error.
+        return refuse(clean(`${results.length ? "Only the first part was done. Then it failed" : "Nothing was changed"}: ${error.message}${note}`), call.method.startsWith("models.") ? { foreign: true } : {});
       }
     }
     if (plan.everyone) this.#services().accounts.audit(caller.user.username, "agreed to a change by the assistant", tool.name);
-    return answer(clean(`The user agreed. ${plan.done(results)}${note}`));
+    const done = plan.done(results);
+    const { text, foreign } = typeof done === "string" ? { text: done } : done;
+    return answer(clean(`The user agreed. ${text}${note}`), foreign ? { foreign } : {});
   }
 
   #card(userId: string, plan: Plan): Omit<Extract<PendingRequest, { kind: "change" }>, "id" | "conversationId" | "tainted"> {
@@ -192,28 +196,6 @@ export class BuiltInServer {
       kind: "change", title: visible(plan.title), lines: plan.lines.map(({ label, from, to }) => ({ label: visible(label), from: show(from), to: show(to) })), secrets: (plan.secrets ?? []).map((secret) => ({ ...secret, help: visible(secret.help) })), note: visible(plan.note ?? ""),
       needsPassword, destructive: plan.destructive === true, everyone: plan.everyone === true,
     };
-  }
-
-  /** Whether the conversation holds text the person did not write, which could be what makes the assistant ask for this. */
-  #tainted(userId: string, conversation: StoredConversation): boolean {
-    const s = this.#services();
-    const space = s.spaces.get(userId);
-    const { projectId, parentId, seed, kind, workspaceId, id } = space.conversation(conversation.id);
-    const project = projectId ? s.projects.get(space, projectId) : undefined;
-    if (seed || (project && project.files.length > 0)) return true;
-    if ([space.settings().instructions, project?.instructions ?? ""].some((text) => isOutsideText(space.db, text))) return true;
-    // A trusted workspace's own instruction files are part of what the agent reads.
-    if (kind === "agent" && workspaceId && s.workspaceManager.trusted(space, workspaceId) && s.workspaceManager.kind(space, workspaceId) !== "scratch") return true;
-    if (parentId && this.#tainted(userId, space.conversation(parentId))) return true;
-    const bundled = (name: string) => s.skills.library(space).find(projectId, name)?.source === "bundled";
-    return space.storeFor(id).path(id).some((event) => {
-      if (event.kind === "user") return event.body.attachments.length > 0 || isOutsideText(space.db, event.body.text);
-      if (event.kind === "notice") return event.body.label.startsWith("prompt:") || (event.body.label.startsWith("skill:") && !bundled(event.body.label.slice(6)));
-      if (event.kind !== "tool") return false;
-      const detail = (event.body.detail ?? {}) as { builtIn?: boolean; foreign?: boolean; skill?: string };
-      if (event.body.name === "activate_skill") return detail.skill !== undefined && !bundled(detail.skill);
-      return !["ask_user", "note", "todo", "panel"].includes(event.body.name) && (detail.builtIn !== true || detail.foreign === true);
-    });
   }
 }
 

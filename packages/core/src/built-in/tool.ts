@@ -27,12 +27,15 @@ export type ChangeCall = {
 export type Plan = {
   title: string; lines: ChangeLine[]; calls: ChangeCall[]; secrets?: Card["secrets"]; note?: string; destructive?: boolean; everyone?: boolean;
   /** What the assistant is told afterwards. */
-  done: (results: unknown[]) => string;
+  done: (results: unknown[]) => string | Said;
 };
+/** What a tool answers. `foreign` marks text that somebody other than the person or this app wrote. */
+export type Said = { text: string; foreign?: boolean };
+/** A refusal that quotes such text. */
+export class ForeignError extends UserError {}
 
 type Shared = { name: string; description: string; administrator?: boolean; parameters: z.ZodObject };
-/** `foreign` marks text that somebody other than the person or this app wrote. */
-export type ReadTool = Shared & { kind: "read"; run: (args: never, desk: Desk) => Promise<{ text: string; foreign?: boolean }> };
+export type ReadTool = Shared & { kind: "read"; run: (args: never, desk: Desk) => Promise<Said> };
 /** Gives the plan, or a sentence when there is nothing to change. */
 export type ChangeTool = Shared & { kind: "change"; plan: (args: never, desk: Desk) => Promise<Plan | string> };
 export type BuiltInTool = ReadTool | ChangeTool;

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { readGuide } from "./guide.ts";
 import { type BuiltInTool, type Desk, readTool } from "./tool.ts";
-import { plainAddress, quoted } from "./words.ts";
+import { isForeignName, plainAddress, quoted } from "./words.ts";
 
 const none = z.object({});
 const onOff = (on: boolean) => (on ? "on" : "off");
@@ -60,7 +60,7 @@ export const readTools: BuiltInTool[] = [
       });
       return {
         text: `Main model: ${name(roles.main)}\nUtility model, for titles and small tasks: ${name(roles.utility)}\nEmbedding model, for searching by meaning: ${name(roles.embedding)}\n${connections.length ? `Connections:\n${describe.join("\n")}\n${problemNote}` : "There is no model connection yet."}`,
-        foreign: connections.some((each) => each.problem !== null),
+        foreign: connections.some((each) => each.problem !== null || each.models.some((model) => isForeignName(model.id))),
       };
     },
   }),

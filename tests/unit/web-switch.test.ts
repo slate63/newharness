@@ -189,6 +189,19 @@ describe("the switch for the web in a conversation", () => {
     expect([begun(id), told(id)]).toEqual([["start", "instructions", "tools"], [off, on]]);
   });
 
+  it("does not leave it believing the web is on when the switch goes back before the next message", async () => {
+    await search();
+    const { id } = await ada.call("conversations.create", { kind: "chat", web: true });
+    await ada.say(id, "one");
+    await turn(id, false);
+    await ada.call("settings.update", { instructions: "Be brief." });
+    await ada.say(id, "two");
+    await turn(id, true);
+    await turn(id, false);
+    await ada.say(id, "three");
+    expect([begun(id), told(id), seesPages(last())]).toEqual([["start", "instructions"], [off, on, off], false]);
+  });
+
   it("tells it on another branch too", async () => {
     await search();
     const { id } = await ada.call("conversations.create", { kind: "chat", web: true });

@@ -29,15 +29,16 @@ const notices = {
   on: { label: "web-on", text: "The user has switched the web on again." },
 };
 /**
- * What the model has to be told of the switch, if anything: that the web is off when its beginning says how to use it, and that it is on when the
- * last it heard is that it is off. It goes by the branch, so it can be asked at any time and says nothing twice.
+ * What the model has to be told of the switch, if anything: that the web is off when its beginning says how to use it or the last it heard is that it
+ * is on, and that it is on when the last it heard is that it is off. It goes by the branch, so it can be asked at any time and says nothing twice.
  */
 export function webNotice(space: UserSpace, conversationId: string): EventOf<"notice">["body"] | undefined {
   const store = space.storeFor(conversationId);
   const path = store.path(conversationId);
   const last = path.findLast((event) => event.kind === "notice" && Object.values(notices).some(({ label }) => label === event.body.label));
-  const toldOff = last?.kind === "notice" && last.body.label === notices.off.label;
-  if (webOn(space, conversationId)) return toldOff ? notices.on : undefined;
+  const told = last?.kind === "notice" ? last.body.label : undefined;
+  if (webOn(space, conversationId)) return told === notices.off.label ? notices.on : undefined;
+  if (told) return told === notices.on.label ? notices.off : undefined;
   const prefix = path.findLast((event) => event.kind === "prefix");
-  return !toldOff && prefix && offersWeb(store.prefix(prefix.id).tools) ? notices.off : undefined;
+  return prefix && offersWeb(store.prefix(prefix.id).tools) ? notices.off : undefined;
 }

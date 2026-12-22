@@ -4,7 +4,6 @@ import { UserError } from "../errors.ts";
 import { todoOn } from "../tools/todo.ts";
 import { toolHint } from "../tools/call-tool.ts";
 import type { Handlers } from "./services.ts";
-import { branchNotice, movedTo } from "./workspace-handlers.ts";
 
 const planNotice = "Plan mode is on. Look and think, but change nothing: no edits and no commands. When you know enough, reply with a plan: what you will change, file by file, and how you will check it. The user will then approve it or ask for changes.";
 export const modeNotice = (mode: PermissionMode) => ({ label: "mode", text: mode === "plan" ? planNotice : `The permission mode is now "${mode}".` });
@@ -87,16 +86,13 @@ export const conversationHandlers: Handlers = {
       const store = space.storeFor(id);
       const conversation = store.get(id);
       s.skills.retire(space, conversation, todoOn(store.path(id)).some((item) => item.state !== "done"));
-      const now = conversation.kind === "agent" && conversation.workspaceId && s.workspaceExists(space, conversation.workspaceId) ? s.workspaceManager.branch(space, conversation.workspaceId) : null;
-      const moved = movedTo(s, space, id) === undefined ? [] : [{ label: branchNotice, text: `The user switched the workspace from the git branch "${conversation.branch}" to "${now}". Its files are different now: read them again before you rely on them.` }];
       const started = await s.skills.fromMessage(space, conversation, text);
       const planning = conversation.mode === "plan" && !store.path(id).some((event) => event.kind === "user") ? [modeNotice("plan")] : [];
       const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? ""));
       const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n<source name="${prompt[1]}">\n${prompted}\n</source>` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
       const { event } = await s.engine.send(space, id, { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}) },
-        { ...(parentId === undefined ? {} : { parentId }), notices: [...moved, ...planning, ...notices] });
-      if (now !== conversation.branch) store.update(id, { branch: now });
+        { ...(parentId === undefined ? {} : { parentId }), notices: [...planning, ...notices] });
       if (started) s.engine.announce(space, id);
       return { eventId: event.id };
     },

@@ -39,6 +39,7 @@ import { clearLeftHelpers } from "./helpers/leftovers.ts";
 import { delegateTool } from "./tools/delegate.ts";
 import { editTool, searchTool, writeTool } from "./tools/files.ts";
 import { todoOn, todoTool } from "./tools/todo.ts";
+import { arrive, leave, noteMove } from "./server/session-place.ts";
 import { checkpointsOf, workspaceHandlers, workspaceUpload } from "./server/workspace-handlers.ts";
 import { readInstructionFiles } from "./workspace/instruction-files.ts";
 import { WorkspaceManager } from "./workspace/manager.ts";
@@ -165,12 +166,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
     root: config.workspacesDir, secrets, egress, sandbox: () => sandbox, applyNetwork: () => network.apply(), limitBytes: () => settings().limits.workspaceBytes, mayReach, hostList: () => settings().hostList,
     changed: (userId) => bus.toUser(userId, { type: "workspaces.changed" }),
   });
-  /** A branch the agent changed to itself is its own doing, so nobody has to be told of it. */
-  const noteBranch = (space: UserSpace, { id, parentId, workspaceId }: { id: string; parentId: string | null; workspaceId: string | null }) => {
-    if (!workspaceId || !workspaceExists(space, workspaceId)) return;
-    const branch = workspaceManager.branch(space, workspaceId);
-    for (const each of parentId ? [id, parentId] : [id]) if (space.conversation(each).branch !== branch) space.storeFor(each).update(each, { branch });
-  };
+  const standStill = async (_space: UserSpace, { workspaceId }: { workspaceId: string | null }, signal: AbortSignal) => { if (workspaceId) await workspaceManager.still(workspaceId, signal); };
   const workspaceExists = (space: UserSpace, id: string) => { try { workspaceManager.folder(space, id); return true; } catch { return false; } };
   network.addSource("git", () => workspaceManager.gitHosts());
   network.addSource("sandbox", () => activeUsers().flatMap((id) => workspaceManager.allHosts(spaces.get(id))));
@@ -210,8 +206,16 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
     hooks: {
       tools: (_space, conversation) => toolset.filter((tool) => tool.kinds.includes(conversation.kind) && (sandbox.available || tool.name !== "run") && mayUse(conversation, tool.name)),
       work: (space, conversation) => ({ ...work(space, conversation), jobId: conversation.incognito ? null : (jobs.forConversation(space, conversation.id)?.id ?? null) }),
-      beforeTurn: async (space, conversation, event) => {
+      arrive: async (space, conversation, signal) => {
+        await standStill(space, conversation, signal);
+        return arrive(services, space, conversation.id);
+      },
+      leave: (space, conversation) => leave(services, space, conversation),
+      beforeTurn: async (space, conversation, event, signal) => {
+        await standStill(space, conversation, signal);
         if (conversation.parentId) return;
+        // The snapshot below is the first of the branch it is on now.
+        noteMove(services, space, conversation.id, event.seq);
         const checkpoints = checkpointsOf(services, space, conversation.id);
         const snapshot = await checkpoints?.take().catch((error: unknown) => { config.log(`Checkpoint: ${error instanceof Error ? error.message : String(error)}`); return undefined; });
         if (snapshot) space.storeFor(conversation.id).db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", event.id, conversation.id, snapshot, event.at);
@@ -235,7 +239,6 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
         engine.announce(space, conversation.id);
         if (conversation.kind === "agent") {
           if (calls.some((call) => ["todo", "run"].includes(call.name))) sendWork(space, conversation.id);
-          if (calls.some((call) => ["run", "delegate"].includes(call.name))) noteBranch(space, conversation);
           if (calls.some((call) => ["edit", "write", "run", "delegate"].includes(call.name))) {
             // What a helper changes shows where its work was asked for.
             const conversationId = conversation.parentId ?? conversation.id;
@@ -255,7 +258,6 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
         try { await disk.ensureRoom(space.id, 0, 60_000); return undefined; } catch (error) { if (error instanceof UserError) return error.message; throw error; }
       }, chatLimit: () => settings().limits.openChats, sharedSlots: new SharedSlots(),
       settled: (space, conversation, model) => {
-        noteBranch(space, conversation);
         if (conversation.kind === "agent" && conversation.workspaceId && sandbox.available) {
           void workspaceManager.measure(space, conversation.workspaceId).catch(() => undefined);
           bus.toOpen(space.id, conversation.id, { type: "changes.changed", conversationId: conversation.id });

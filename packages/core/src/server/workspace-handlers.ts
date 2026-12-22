@@ -5,6 +5,7 @@ import type { UserSpace } from "../users/space.ts";
 import { Checkpoints } from "../workspace/checkpoints.ts";
 import type { Route } from "./http.ts";
 import type { Handlers, Services } from "./services.ts";
+import { inUse, movedTo, mustNotHaveMoved, rememberPlaces } from "./session-place.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 
 /** The snapshot store of one conversation. */
@@ -13,30 +14,21 @@ export function checkpointsOf(s: Services, space: UserSpace, conversationId: str
   if (conversation.kind !== "agent" || !conversation.workspaceId || !s.sandbox().available) return undefined;
   return new Checkpoints(s.workspaceManager.folder(space, conversation.workspaceId), join(space.conversationFolder(conversationId), "checkpoints"));
 }
-/** The git branch a conversation's workspace was moved to by someone else since it last worked there, or undefined. */
-export function movedTo(s: Services, space: UserSpace, conversationId: string): string | undefined {
-  const { kind, workspaceId, branch } = space.conversation(conversationId);
-  // While it works, it may change the branch itself.
-  if (kind !== "agent" || !workspaceId || branch === null || s.engine.isRunning(conversationId) || !s.workspaceExists(space, workspaceId)) return undefined;
-  const now = s.workspaceManager.branch(space, workspaceId);
-  return now === null || now === branch ? undefined : now;
-}
-/** Files of one branch must not be put back over those of another. */
-function mustNotHaveMoved(s: Services, space: UserSpace, conversationId: string): void {
-  const now = movedTo(s, space, conversationId);
-  if (now) throw new UserError("conflict", `This conversation worked on the branch ${space.conversation(conversationId).branch}, and the workspace is on ${now} now. Switch back first.`);
-}
-export const branchNotice = "branch";
-const isMove = (event: { kind: string; body: unknown }) => event.kind === "notice" && (event.body as { label?: string }).label === branchNotice;
-/** The first snapshot on the current path, since the workspace last changed branch between two messages: what "changed in this session" is measured from. */
+/** The first snapshot on the current path since the workspace last changed branch under it: what "changed in this session" is measured from. */
 function baseline(space: UserSpace, conversationId: string): string | undefined {
   const store = space.storeFor(conversationId);
-  const path = store.path(conversationId);
-  for (const event of path.slice(path.findLastIndex(isMove) + 1)) {
-    const row = event.kind === "user" ? store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", event.id) : undefined;
+  const { placeSince } = store.get(conversationId);
+  for (const event of store.path(conversationId)) {
+    const row = event.kind === "user" && event.seq >= placeSince ? store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", event.id) : undefined;
     if (row) return String(row.snapshot);
   }
   return undefined;
+}
+/** Puts files back while the workspace can neither change branch nor get an agent of this conversation. */
+function alone(s: Services, space: UserSpace, conversationId: string, work: () => Promise<void>): Promise<void> {
+  const { workspaceId } = space.conversation(conversationId);
+  if (!workspaceId) return work();
+  return s.workspaceManager.alone(workspaceId, "putting files back", () => { mustNotHaveMoved(s, space, conversationId); return s.engine.isRunning(conversationId) ? "Stop the agent first." : undefined; }, work);
 }
 const notCovered = ["Files the workspace ignores (such as installed packages) were left as they are.", "Anything commands did outside the workspace is not undone."];
 
@@ -57,9 +49,11 @@ export const workspaceHandlers: Handlers = {
   "workspaces.switchBranch": {
     run: ({ id, branch, create }, { space }, s) => {
       s.workspaceManager.folder(space, id);
-      const using = [...space.conversations.all(), ...space.incognitoConversations()].filter((conversation) => conversation.workspaceId === id);
-      if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Wait until it is done, or stop it first.");
-      return s.workspaceManager.switchBranch(space, id, branch, create ?? false);
+      return s.workspaceManager.switchBranch(space, id, branch, create ?? false, () => {
+        const reason = inUse(s, space, id);
+        if (!reason) rememberPlaces(s, space, id);
+        return reason;
+      });
     },
   },
   "workspaces.files": { run: ({ id, path }, { space }, s) => s.workspaceManager.browse(space, id, path) },
@@ -99,7 +93,7 @@ export const workspaceHandlers: Handlers = {
       if (!from || !checkpoints) throw new UserError("not-found", "There is no snapshot to go back to.");
       // Only what is listed as changed can be named, so the path cannot point elsewhere.
       if (!(await checkpoints.changes(from)).some((change) => change.path === path)) throw new UserError("not-found", "That file has not changed.");
-      await checkpoints.restoreFile(from, path);
+      await alone(s, space, conversationId, () => checkpoints.restoreFile(from, path));
       s.engine.append(space, conversationId, "notice", { label: "reverted", text: `The user put ${path} back as it was before this conversation. Read it again before you rely on it.` });
       s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
       return checkpoints.changes(from);
@@ -114,16 +108,17 @@ export const workspaceHandlers: Handlers = {
       const notes: string[] = [];
       if (what !== "conversation") {
         mustNotHaveMoved(s, space, conversationId);
-        const path = store.path(conversationId);
-        if (path.slice(path.findIndex((each) => each.id === eventId) + 1).some(isMove)) throw new UserError("conflict", "The workspace changed to another branch after that message, so its files cannot be put back as they were then.");
+        if (event.seq < store.get(conversationId).placeSince) throw new UserError("conflict", "The workspace changed to another branch after that message, so its files cannot be put back as they were then.");
         const row = store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", eventId);
         const checkpoints = checkpointsOf(s, space, conversationId);
         if (!row || !checkpoints) throw new UserError("not-found", "There is no snapshot from then: the workspace was over the 2 GB cap, or the snapshot was older than 30 days.");
         await s.workspaces.opened(conversationId)?.close();
         // How it was just before is kept too, and listed so that it goes after 30 days like the others.
-        const before = await checkpoints.take();
-        if (before) store.db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", `rewind-${newId()}`, conversationId, before, now());
-        await checkpoints.restore(String(row.snapshot));
+        await alone(s, space, conversationId, async () => {
+          const before = await checkpoints.take();
+          if (before) store.db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", `rewind-${newId()}`, conversationId, before, now());
+          await checkpoints.restore(String(row.snapshot));
+        });
         notes.push(...notCovered);
       }
       if (what !== "files") {

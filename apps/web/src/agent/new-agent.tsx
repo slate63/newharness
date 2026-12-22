@@ -8,7 +8,7 @@ import { useSandboxProblem } from "../skills/facts.tsx";
 import { attempt } from "../state/calls.ts";
 import { newAgent, startChat } from "../state/drafts.ts";
 import { models } from "../state/models.ts";
-import { projects } from "../state/projects.ts";
+import { projects, useProject } from "../state/projects.ts";
 import { serverInfo } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { useWorkspace, workspaces } from "../state/workspaces.ts";
@@ -34,10 +34,13 @@ export function NewAgent({ workspaceId, projectId }: { workspaceId: string | nul
 }
 
 function NewAgentForm({ main, first, firstProject }: { main: ModelRef; first: string; firstProject: string | null }) {
-  const [workspace, setWorkspace] = useState(first);
-  const [project, setProject] = useState(firstProject);
+  const [wanted, setWorkspace] = useState(first);
+  const [wantedProject, setProject] = useState(firstProject);
+  // What was chosen may be deleted meanwhile, here or in another window.
+  const chosen = useWorkspace(wanted);
+  const workspace = chosen?.id ?? newWorkspace;
+  const project = useProject(wantedProject)?.id ?? null;
   const [incognito, setIncognito] = useState(false);
-  const chosen = useWorkspace(workspace);
   const chooseProject = (id: string | null): void => {
     setProject(id);
     const own = projects.get().list?.find((each) => each.id === id)?.workspaceId;

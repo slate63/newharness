@@ -64,6 +64,13 @@ test("a session is started in a project, on the server, and its folder and branc
   await send(page, "hello");
   await expect(page.locator(".screen-head").getByRole("link", { name: "Shop code (new-till)" })).toBeVisible();
 
+  // One that is deleted elsewhere is no longer chosen.
+  const doomed = await manager.createScratch(space, "Doomed");
+  await page.goto(`http://localhost:${server.port}/#/agent/${doomed.id}`);
+  await expect(place(page).getByRole("button", { name: "Workspace: Doomed" })).toBeVisible();
+  await manager.delete(space, doomed.id);
+  await expect(place(page).getByRole("button", { name: "Workspace: A new empty workspace" })).toBeVisible();
+
   // A folder without git says so.
   await page.goto(`http://localhost:${server.port}/#/agent`);
   await place(page).getByRole("button", { name: /^Workspace:/ }).click();

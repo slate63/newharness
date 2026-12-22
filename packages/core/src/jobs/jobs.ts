@@ -8,9 +8,12 @@ import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { nextRun, parseCron } from "./cron.ts";
 
-type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode"> & { modelKey: string };
+type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode"> & { modelKey: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number };
+/** The time of a job that is at work. `since` is missing once the work has stopped and what it used is still to be written. */
+type Clock = { space: UserSpace; job: Job; spentMs: number; since: number | undefined; writtenAt: number; timer: NodeJS.Timeout | undefined };
 const active: JobState[] = ["queued", "running", "waiting_approval", "waiting_answer", "paused"];
 const underWay: JobState[] = ["running", "waiting_approval", "waiting_answer"];
+const minute = 60_000;
 
 export type JobServices = {
   spaces: UserSpaces; engine: Engine; settings: () => ServerSettings; userIds: () => string[]; push: (userId: string, event: PushedEvent) => void;
@@ -24,7 +27,8 @@ export class Jobs {
   readonly #s: JobServices;
   readonly #clock: () => number;
   readonly #lastServed = new Map<string, number>();
-  readonly #timers = new Map<string, NodeJS.Timeout>();
+  /** The jobs at work. One that waits for a person has no entry, so its time stands still. */
+  readonly #clocks = new Map<string, Clock>();
   readonly #stopping = new Map<string, JobState>();
   /** People whose account is being deleted: nothing of theirs is started any more. */
   readonly #leaving = new Set<string>();
@@ -33,7 +37,7 @@ export class Jobs {
   /** The requests of each job that its log already names. Several helpers can ask at once. */
   readonly #asked = new Map<string, string[]>();
   #turn = 0;
-  #tick: NodeJS.Timeout | undefined;
+  #interval: NodeJS.Timeout | undefined;
   #closed = false;
   #started = false;
 
@@ -64,7 +68,7 @@ export class Jobs {
   // Reading
 
   #job(space: UserSpace, row: Row, positions?: Map<string, number>): Job {
-    const { modelKey: _key, ...stored } = JSON.parse(String(row.body)) as Stored;
+    const { modelKey: _key, spentMs: _spent, ...stored } = JSON.parse(String(row.body)) as Stored;
     const id = String(row.id);
     const conversationId = String(row.conversation_id);
     return { ...stored, id, conversationId, state: row.state as JobState, createdAt: String(row.created_at), mode: space.conversations.get(conversationId).mode, position: row.state === "queued" ? ((positions ?? this.#positions(space)).get(id) ?? null) : null };
@@ -94,14 +98,62 @@ export class Jobs {
   #change(space: UserSpace, id: string, state: JobState | undefined, change: Partial<Stored> = {}): Job {
     const row = space.db.get("SELECT state, body FROM jobs WHERE id = ?", id);
     if (!row) throw notFound("job");
+    const stored = JSON.parse(String(row.body)) as Stored;
+    // A job from before its time was kept begins at nothing.
+    const body: Stored = { ...stored, spentMs: this.#spent(id) ?? stored.spentMs ?? 0, ...change };
     const event = space.db.transaction(() => {
-      space.db.run("UPDATE jobs SET state = ?, body = ? WHERE id = ?", state ?? String(row.state), JSON.stringify({ ...(JSON.parse(String(row.body)) as Stored), ...change }), id);
+      space.db.run("UPDATE jobs SET state = ?, body = ? WHERE id = ?", state ?? String(row.state), JSON.stringify(body), id);
       return state && state !== row.state ? this.#store(space, id, "state", { state, ...(change.problem ? { problem: change.problem } : {}) }) : undefined;
     });
+    this.#stopClock(id);
+    this.#clocks.delete(id);
     if (event) this.#s.push(space.id, { type: "job.event", event });
     const job = this.get(space, id);
+    if (job.state === "running") this.#startClock(space, job, body.spentMs);
     this.#s.push(space.id, { type: "job.changed", job });
     return job;
+  }
+
+  // Time: a job's limit counts only while it works, not while it is queued, paused or waits for a person
+
+  #spent(id: string): number | undefined {
+    const clock = this.#clocks.get(id);
+    return clock && clock.spentMs + (clock.since === undefined ? 0 : Math.max(0, this.#clock() - clock.since));
+  }
+  #startClock(space: UserSpace, job: Job, spentMs: number): void {
+    if (this.#closed) return;
+    const at = this.#clock();
+    const timer = setTimeout(() => this.#timeUp(space, job), Math.max(0, job.limits.minutes * minute - spentMs));
+    this.#clocks.set(job.id, { space, job, spentMs, since: at, writtenAt: at, timer });
+  }
+  /** What was used is kept until it is written, also while the database is away. */
+  #stopClock(id: string): void {
+    const clock = this.#clocks.get(id);
+    if (!clock) return;
+    clearTimeout(clock.timer);
+    clock.spentMs = this.#spent(id) ?? clock.spentMs;
+    clock.since = undefined;
+  }
+  #timeUp(space: UserSpace, job: Job): void {
+    // Somebody is pausing or cancelling it already.
+    if (this.#stopping.has(job.id)) return;
+    this.#quietly(space, job.id, () => this.#halt(space, job, "failed", { endedAt: now(), problem: `Stopped at its time limit of ${job.limits.minutes} minutes. Resume it to go on.` }));
+  }
+  /** Ends what is over its limit, also when the machine slept past the timer, and writes the time down once a minute. */
+  #checkClocks(): void {
+    const at = this.#clock();
+    for (const [id, clock] of this.#clocks) {
+      if (clock.since === undefined || this.#leaving.has(clock.space.id)) continue;
+      const spentMs = this.#spent(id) ?? 0;
+      if (spentMs >= clock.job.limits.minutes * minute) { this.#timeUp(clock.space, clock.job); continue; }
+      if (at - clock.writtenAt < minute) continue;
+      // The job goes on when this fails, and the next look tries again.
+      try {
+        const row = clock.space.db.get("SELECT body FROM jobs WHERE id = ?", id);
+        if (row) clock.space.db.run("UPDATE jobs SET body = ? WHERE id = ?", JSON.stringify({ ...(JSON.parse(String(row.body)) as Stored), spentMs }), id);
+        clock.writtenAt = at;
+      } catch (error) { this.#s.log(`Job ${id}: ${String(error)}`); }
+    }
   }
   /** From the engine: everything a job's conversation records becomes part of its event log. */
   recorded(space: UserSpace, conversationId: string, event: ConversationEvent): void {
@@ -140,7 +192,7 @@ export class Jobs {
     const title = input.title?.trim() || (input.prompt.replace(/\s+/g, " ").trim().slice(0, 80) || "Job");
     const conversation = this.#s.createConversation(space, { workspaceId: input.workspaceId, model: input.model, mode: input.mode, title });
     const id = newId();
-    const stored: Stored = { title, prompt: input.prompt, workspaceId: input.workspaceId, limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", modelKey: this.#s.modelKey(space, conversation) };
+    const stored: Stored = { title, prompt: input.prompt, workspaceId: input.workspaceId, limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, modelKey: this.#s.modelKey(space, conversation) };
     const place = Number(space.db.get("SELECT coalesce(max(place), 0) + 1 AS next FROM jobs")?.next);
     space.db.run("INSERT INTO jobs VALUES (?, ?, 'queued', ?, ?, ?)", id, conversation.id, place, now(), JSON.stringify(stored));
     this.#record(space, id, "state", { state: "queued" });
@@ -152,7 +204,7 @@ export class Jobs {
     this.#stopping.set(job.id, state);
     try {
       await this.#s.engine.stop(job.conversationId);
-      this.#clearTimer(job.id);
+      this.#stopWork(job.id);
       try { return this.#change(space, job.id, state, change); } catch (error) {
         // The work has stopped. What was wanted is written down once the database is back.
         if (error instanceof DatabaseError) this.#unsettled.set(job.id, { space, end: { state, change } });
@@ -168,7 +220,7 @@ export class Jobs {
   resume(space: UserSpace, id: string): Job {
     const job = this.get(space, id);
     if (!["paused", "failed"].includes(job.state)) throw new UserError("conflict", "Only a paused or failed job can be resumed.");
-    const resumed = this.#change(space, id, "queued", { problem: "", endedAt: null });
+    const resumed = this.#change(space, id, "queued", { problem: "", endedAt: null, spentMs: 0 });
     this.#next();
     return resumed;
   }
@@ -222,8 +274,6 @@ export class Jobs {
       if (error instanceof DatabaseError) this.#unsettled.set(id, { space });
       throw error;
     }
-    const minutes = job.limits.minutes;
-    this.#timers.set(id, setTimeout(() => this.#quietly(space, id, () => this.#halt(space, job, "failed", { endedAt: now(), problem: `Stopped at its time limit of ${minutes} minutes. Resume it to go on.` })), minutes * 60_000));
     void (async () => {
       const store = space.conversations;
       if (!this.#s.workspaceExists(space, job.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
@@ -239,7 +289,7 @@ export class Jobs {
     })().catch((error: unknown) => {
       if (!(error instanceof UserError)) this.#s.log(`Job ${id}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       if (this.#stopping.has(id) || this.#leaving.has(space.id)) return;
-      this.#clearTimer(id);
+      this.#stopWork(id);
       if (error instanceof DatabaseError) { this.#unsettled.set(id, { space }); return; }
       this.#quietly(space, id, () => {
         // Paused or cancelled just before.
@@ -276,12 +326,12 @@ export class Jobs {
     else this.#end(space, id, "failed", { problem: body?.problem ?? "The model gave no answer." });
   }
   #end(space: UserSpace, id: string, state: "finished" | "failed" | "paused", change: Partial<Stored>): void {
-    this.#clearTimer(id);
+    this.#stopWork(id);
     const job = this.#change(space, id, state, { ...change, ...(state === "paused" ? {} : { endedAt: now() }) });
     this.#s.push(space.id, { type: "notification", title: `${job.title}: ${state}`, body: (state === "finished" ? job.summary : job.problem).slice(0, 200), conversationId: job.conversationId });
     this.#next();
   }
-  #clearTimer(id: string): void { clearTimeout(this.#timers.get(id)); this.#timers.delete(id); this.#asked.delete(id); }
+  #stopWork(id: string): void { this.#stopClock(id); this.#asked.delete(id); }
 
   // Schedules
 
@@ -343,11 +393,12 @@ export class Jobs {
   /** Once the database is back, jobs it cut short go on from their last completed step. */
   #takeUp(): void {
     for (const [id, { space, end }] of this.#unsettled) {
-      this.#clearTimer(id);
+      this.#stopWork(id);
       if (!this.#leaving.has(space.id) && space.db.get("SELECT 1 AS one FROM jobs WHERE id = ?", id)) {
         if (end) this.#change(space, id, end.state, end.change);
         else this.#requeue(space, id, "The database was away");
       }
+      this.#clocks.delete(id);
       this.#unsettled.delete(id);
     }
   }
@@ -361,8 +412,14 @@ export class Jobs {
     this.#started = true;
     this.checkSchedules();
     this.#next();
-    this.#tick = setInterval(() => { try { this.#takeUp(); this.checkSchedules(); this.#next(); } catch (error) { this.#s.log(`Schedules: ${String(error)}`); } }, 10_000);
+    this.#interval = setInterval(() => this.tick(), 10_000);
+  }
+  /** Every ten seconds. */
+  tick(): void {
+    if (this.#closed) return;
+    this.#checkClocks();
+    try { this.#takeUp(); this.checkSchedules(); this.#next(); } catch (error) { this.#s.log(`Schedules: ${String(error)}`); }
   }
   /** Leaves states as they are, so a restart knows what was running. */
-  close(): void { this.#closed = true; clearInterval(this.#tick); for (const id of [...this.#timers.keys()]) this.#clearTimer(id); }
+  close(): void { this.#closed = true; clearInterval(this.#interval); for (const id of this.#clocks.keys()) this.#stopWork(id); }
 }

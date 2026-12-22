@@ -42,7 +42,7 @@ export function WorkFields({ work, titleLabel, titleHelp, onChange }: { work: Wo
       </SelectField>
       <div className="grid-two">
         <TextField label={words.turns} help={words.limitHelp} inputMode="numeric" value={work.turns} onChange={(turns) => onChange({ turns })} problem={limitProblem(work.turns, highest.turns)} />
-        <TextField label={words.minutes} inputMode="numeric" value={work.minutes} onChange={(minutes) => onChange({ minutes })} problem={limitProblem(work.minutes, highest.minutes)} />
+        <TextField label={words.minutes} help={words.minutesHelp} inputMode="numeric" value={work.minutes} onChange={(minutes) => onChange({ minutes })} problem={limitProblem(work.minutes, highest.minutes)} />
       </div>
     </>
   );

@@ -145,7 +145,7 @@ export class WorkspaceManager {
     // The repository's own config decides where credentials go, so it must be the one the server wrote.
     if (stored.configHash !== this.#configHash(space, id)) throw new UserError("refused", "This repository's git config has changed since it was cloned, so your credentials are not sent. Clone it again.");
     if (credential) this.#s.secrets.set(space.id, `workspace:${id}:git`, JSON.stringify(credential));
-    await this.#git(space, id, `${action}ing`.replace("pushing", "pushing"), this.#gitAddress(space, stored.origin), { fetch: "fetch --prune --no-recurse-submodules origin", pull: "pull --ff-only --no-recurse-submodules", push: "push --no-recurse-submodules --set-upstream origin HEAD" }[action]);
+    await this.#git(space, id, `${action}ing`, this.#gitAddress(space, stored.origin), { fetch: "fetch --prune --no-recurse-submodules origin", pull: "pull --ff-only --no-recurse-submodules", push: "push --no-recurse-submodules --set-upstream origin HEAD" }[action]);
     if (action !== "push") await this.measure(space, id);
     return this.describe(space, id);
   }

@@ -45,7 +45,7 @@ import { atMessage, atTurn, isMarked } from "./server/session-place.ts";
 import { workspaceHandlers, workspaceUpload } from "./server/workspace-handlers.ts";
 import { readInstructionFiles } from "./workspace/instruction-files.ts";
 import { WorkspaceManager } from "./workspace/manager.ts";
-import { Jobs } from "./jobs/jobs.ts";
+import { Jobs, placeOn } from "./jobs/jobs.ts";
 import { jobHandlers } from "./server/job-handlers.ts";
 import { userHandlers } from "./server/user-handlers.ts";
 import { Embedder } from "./knowledge/embedder.ts";
@@ -271,7 +271,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   const jobs: Jobs = new Jobs({
     spaces, engine, settings, userIds: () => activeUsers(), push: (userId, event) => bus.toUser(userId, event), log: config.log,
     workspaceExists,
-    modelKey: (space, conversation) => connections.get(space.id, conversation.model.connectionId).address,
+    place: placeOn(connections),
     createConversation: (space, input) => {
       const model = input.model ?? connections.defaultModel(space.id);
       if (!model) throw new UserError("unavailable", "There is no model yet, so nothing can run.");

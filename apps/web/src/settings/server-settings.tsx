@@ -104,8 +104,8 @@ function SaveRow({ changed, problem, onSave, onReset }: { changed: boolean; prob
 
 type LimitName = keyof ServerSettings["limits"];
 // Sizes are shown in GB; the rest are plain counts.
-const limits: { name: LimitName; label: string; min: number; max: number; unit: number }[] = [
-  { name: "openChats", label: words.openChats, min: 1, max: 100, unit: 1 }, { name: "runningJobs", label: words.runningJobs, min: 1, max: 50, unit: 1 }, { name: "turns", label: words.turns, min: 1, max: 500, unit: 1 },
+const limits: { name: LimitName; label: string; help?: string; min: number; max: number; unit: number }[] = [
+  { name: "openChats", label: words.openChats, min: 1, max: 100, unit: 1 }, { name: "runningJobs", label: words.runningJobs, help: strings.jobs.runningHelp, min: 1, max: 50, unit: 1 }, { name: "turns", label: words.turns, min: 1, max: 500, unit: 1 },
   { name: "minutes", label: words.minutes, min: 1, max: 10_000, unit: 1 }, { name: "workspaceBytes", label: words.workspace, min: 0.001, max: 10_000, unit: 1e9 }, { name: "personBytes", label: words.person, min: 0.001, max: 100_000, unit: 1e9 },
 ];
 
@@ -123,7 +123,7 @@ function Limits({ saved, update }: { saved: ServerSettings["limits"]; update: Up
     <>
       <div className="grid-three">
         {limits.map((limit) => (
-          <TextField key={limit.name} label={limit.label} inputMode="decimal" value={values[limit.name] ?? ""} problem={problemWith(limit)} onChange={(value) => setValues((all) => ({ ...all, [limit.name]: value }))} />
+          <TextField key={limit.name} label={limit.label} help={limit.help} inputMode="decimal" value={values[limit.name] ?? ""} problem={problemWith(limit)} onChange={(value) => setValues((all) => ({ ...all, [limit.name]: value }))} />
         ))}
       </div>
       <SaveRow changed={changed} problem={problem} onSave={() => update({ limits: next })} onReset={() => setValues(initial())} />

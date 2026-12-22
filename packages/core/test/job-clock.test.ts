@@ -27,7 +27,7 @@ async function setUp(script: Script) {
   const start = () => {
     jobs = new Jobs({
       spaces: h.spaces, engine: h.engine, userIds: () => ["ada"], push: (_user, event) => pushed.push(event), log: (line) => h.log.push(line), clock: () => at,
-      settings: () => ({ limits: { turns: 40, minutes: 240, runningJobs: 1 } }) as never, workspaceExists: () => true, modelKey: () => "http://fake:1",
+      settings: () => ({ limits: { turns: 40, minutes: 240, runningJobs: 1 } }) as never, workspaceExists: () => true, place: () => ({ host: "fake:1", most: 1 }),
       createConversation: (space, input) => h.create({ kind: "agent", workspaceId: input.workspaceId, window: "agent", mode: input.mode }, space),
     });
     jobs.start();

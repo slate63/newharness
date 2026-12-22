@@ -2,27 +2,36 @@ import type { ConversationEvent, Job, JobEvent, JobLimits, JobState, ModelRef, P
 import type { Engine } from "../conversation/engine.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { notFound, UserError } from "../errors.ts";
+import type { Connections } from "../models/connections.ts";
 import { priority } from "../models/queue.ts";
 import { DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { nextRun, parseCron } from "./cron.ts";
 
-type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode"> & { modelKey: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number };
+type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode"> & { /** Written by earlier versions, and no longer read. Never sent. */ modelKey?: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number };
 /** The time of a job that is at work. `since` is missing once the work has stopped and what it used is still to be written. */
 type Clock = { space: UserSpace; job: Job; spentMs: number; since: number | undefined; writtenAt: number; timer: NodeJS.Timeout | undefined };
 const active: JobState[] = ["queued", "running", "waiting_approval", "waiting_answer", "paused"];
 const underWay: JobState[] = ["running", "waiting_approval", "waiting_answer"];
 const minute = 60_000;
 
+/** The host of a model program, and how many requests of one person it takes at once. */
+export type Place = { host: string; most: number };
+export const placeOn = (connections: Connections): JobServices["place"] => (space, { model }) => {
+  const host = connections.host(space.id, model);
+  return host === undefined ? undefined : { host, most: connections.atOnce(space.id, model) };
+};
+
 export type JobServices = {
   spaces: UserSpaces; engine: Engine; settings: () => ServerSettings; userIds: () => string[]; push: (userId: string, event: PushedEvent) => void;
   createConversation: (space: UserSpace, input: { workspaceId: string; model: ModelRef | undefined; mode: PermissionMode; title: string }) => StoredConversation;
-  modelKey: (space: UserSpace, conversation: StoredConversation) => string; workspaceExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
+  /** Where a job of this conversation runs, by the model of the object that is handed in. Undefined when its connection is gone. */
+  place: (space: UserSpace, conversation: StoredConversation) => Place | undefined; workspaceExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
 };
 export type NewJob = { prompt: string; title?: string | undefined; workspaceId: string; model?: ModelRef | undefined; mode: PermissionMode; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; scheduleId?: string };
 
-/** Agent conversations that run by themselves: queued, one at a time per model, people served in turn. */
+/** Agent conversations that run by themselves: queued, side by side as far as their model programs allow, people served in turn. */
 export class Jobs {
   readonly #s: JobServices;
   readonly #clock: () => number;
@@ -192,7 +201,7 @@ export class Jobs {
     const title = input.title?.trim() || (input.prompt.replace(/\s+/g, " ").trim().slice(0, 80) || "Job");
     const conversation = this.#s.createConversation(space, { workspaceId: input.workspaceId, model: input.model, mode: input.mode, title });
     const id = newId();
-    const stored: Stored = { title, prompt: input.prompt, workspaceId: input.workspaceId, limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, modelKey: this.#s.modelKey(space, conversation) };
+    const stored: Stored = { title, prompt: input.prompt, workspaceId: input.workspaceId, limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0 };
     const place = Number(space.db.get("SELECT coalesce(max(place), 0) + 1 AS next FROM jobs")?.next);
     space.db.run("INSERT INTO jobs VALUES (?, ?, 'queued', ?, ?, ?)", id, conversation.id, place, now(), JSON.stringify(stored));
     this.#record(space, id, "state", { state: "queued" });
@@ -246,24 +255,46 @@ export class Jobs {
 
   // The queue
 
+  /** Starts jobs until nothing more can start. A host works for one person at a time. */
   #next(): void {
     if (this.#closed || !this.#started) return;
     const { runningJobs } = this.#s.settings().limits;
-    const busy = new Set<string>();
-    const waiting: { space: UserSpace; id: string; key: string; served: number }[] = [];
-    for (const space of this.#spaces()) {
-      const rows = space.db.all("SELECT id, state, body FROM jobs WHERE state IN ('queued', 'running') ORDER BY place");
-      const running = rows.filter((row) => row.state === "running");
-      for (const row of running) busy.add((JSON.parse(String(row.body)) as Stored).modelKey);
-      const first = rows.find((row) => row.state === "queued");
-      if (first && running.length < runningJobs) waiting.push({ space, id: String(first.id), key: (JSON.parse(String(first.body)) as Stored).modelKey, served: this.#lastServed.get(space.id) ?? -1 });
-    }
-    // Whoever was served longest ago goes first.
-    for (const entry of waiting.sort((a, b) => a.served - b.served)) {
-      if (busy.has(entry.key)) continue;
-      busy.add(entry.key);
-      this.#lastServed.set(entry.space.id, this.#turn++);
-      this.#run(entry.space, entry.id);
+    /** What runs on each host: whose jobs, and the smallest number of requests among their connections. */
+    const hosts = new Map<string, { people: string[]; most: number }>();
+    const take = (person: string, place: Place | undefined) => {
+      if (!place) return;
+      const { people, most } = hosts.get(place.host) ?? { people: [], most: place.most };
+      hosts.set(place.host, { people: [...people, person], most: Math.min(most, place.most) });
+    };
+    const everyone = this.#spaces().map((space) => {
+      const jobs = space.db.all("SELECT id, conversation_id, state FROM jobs WHERE state IN ('queued', 'running') ORDER BY place")
+        .map((row) => ({ id: String(row.id), running: row.state === "running", place: this.#s.place(space, space.conversations.get(String(row.conversation_id))) }));
+      const running = jobs.filter((job) => job.running);
+      for (const job of running) take(space.id, job.place);
+      return { space, running: running.length, queued: jobs.filter((job) => !job.running) };
+    });
+    type Person = (typeof everyone)[number];
+    const fits = (person: Person, place: Place): boolean => {
+      const host = hosts.get(place.host);
+      if (!host) return true;
+      const wanted = everyone.some((other) => other !== person && other.queued.some((job) => job.place?.host === place.host));
+      return !wanted && host.people.every((id) => id === person.space.id) && host.people.length < Math.min(host.most, place.most);
+    };
+    /** The first job that can start. One for a busy host holds back only those behind it for the same host. */
+    const first = (person: Person) => person.queued.find(({ place }, index) =>
+      // Without its connection it starts and fails with the reason, and is out of the way.
+      !place || (fits(person, place) && !person.queued.slice(0, index).some((job) => job.place?.host === place.host)));
+    for (;;) {
+      const ready = everyone.flatMap((person) => { const job = person.running < runningJobs ? first(person) : undefined; return job ? [{ person, job }] : []; });
+      // Whoever was served longest ago goes first.
+      const [next] = ready.sort((a, b) => (this.#lastServed.get(a.person.space.id) ?? -1) - (this.#lastServed.get(b.person.space.id) ?? -1));
+      if (!next) return;
+      const { person, job } = next;
+      person.queued = person.queued.filter((entry) => entry !== job);
+      person.running++;
+      take(person.space.id, job.place);
+      this.#lastServed.set(person.space.id, this.#turn++);
+      this.#run(person.space, job.id);
     }
   }
   #run(space: UserSpace, id: string): void {

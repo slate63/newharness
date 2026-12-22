@@ -303,6 +303,13 @@ export class Connections {
       ref, endpoint: this.#endpoint(userId, connection, ref.model), info, resendReasoning: info.reasoning ?? false, queueKey: normaliseAddress(connection.address).host,
     };
   }
+  /** The machine this model runs on, by the name its queue has. Undefined once the connection is gone. */
+  host(userId: string, ref: ModelRef): string | undefined {
+    // What was in the engine of earlier versions goes on with the server's default, as in `inUse`.
+    const id = ref.connectionId === builtInEngine ? this.defaultModel(userId)?.connectionId : ref.connectionId;
+    const connection = this.list(userId).find((entry) => entry.id === id);
+    return connection && normaliseAddress(connection.address).host;
+  }
   /** How many requests of one person this model may work on together. */
   atOnce(userId: string, ref: ModelRef): number { return together(this.get(userId, this.inUse(userId, ref).connectionId)); }
 

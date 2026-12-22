@@ -29,7 +29,7 @@ import { BuiltInServer } from "./built-in/server.ts";
 import { Tickets } from "./server/tickets.ts";
 import { DatabaseError, Store } from "./storage/database.ts";
 import { FileSecretStore, SERVER_OWNER } from "./storage/secrets.ts";
-import { readServerSettings, writeServerSettings } from "./storage/settings.ts";
+import { readServerSettings, today, writeServerSettings } from "./storage/settings.ts";
 import { askUser } from "./tools/ask-user.ts";
 import { Attachments } from "./attachments/attachments.ts";
 import { Connectors, packageHosts } from "./connectors/manager.ts";
@@ -198,6 +198,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   const frames = new PanelFrames();
   const quiet = new Map<string, NodeJS.Timeout>();
   let features: Features;
+  const dateFor = (space: UserSpace) => { const { weekday, date } = today(space); return { name: "Date", text: `Today is ${weekday}, ${date}.` }; };
   const engine: Engine = new Engine({
     bus, connections, log: config.log, seed: config.seed,
     hooks: {
@@ -217,6 +218,8 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
         ...(await features.hooks.prefixParts(space, conversation, first)),
       ],
       background: async (space, conversation, first, compacting, window) => [
+        // Here and not in the instructions, which stay the same from one day to the next.
+        dateFor(space),
         ...(conversation.seed && !compacting ? [{ name: "Earlier chat", text: `<notice>This work continues a chat. Its summary:\n\n${conversation.seed}</notice>` }] : []),
         ...(await memories.background(space, conversation.projectId, conversation.incognito, first)), ...projects.background(space, conversation.projectId, window),
         ...(compacting ? await skills.retained(space, conversation) : []),

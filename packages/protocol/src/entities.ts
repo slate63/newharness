@@ -415,6 +415,8 @@ export const UserSettings = z.object({
   notifications: z.boolean(),
   /** When a conversation fills the window: summarise by itself, and at which share of it. */
   compaction: z.object({ automatic: z.boolean(), at: z.number().min(compactionLevels.lowest).max(compactionLevels.highest) }),
+  /** Such as `Europe/Berlin`. It decides which day the model is told it is. Null until a page of this person has said it. */
+  timeZone: z.string().max(100).nullable(),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

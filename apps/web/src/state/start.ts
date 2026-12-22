@@ -3,7 +3,7 @@ import { attempt } from "./calls.ts";
 import { loadConversations } from "./conversations.ts";
 import { loadModels } from "./models.ts";
 import { leaveConversation, openConversation, reopen } from "./open-conversation.ts";
-import { loadPreferences, preferences } from "./preferences.ts";
+import { loadPreferences, preferences, updatePreferences } from "./preferences.ts";
 import { followAddress, go, route } from "./route.ts";
 import { loadWorkspaces } from "./workspaces.ts";
 import "./users.ts";
@@ -17,6 +17,14 @@ import { onOpened, onPushed, start } from "./session.ts";
 import { showToast } from "./toasts.ts";
 import { strings } from "../strings.ts";
 
+/** Saves the browser's time zone for a person who has none yet, so that the assistant knows which day it is for them. */
+export async function keepTimeZone(): Promise<void> {
+  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+  if (preferences.get().settings?.timeZone !== null || !timeZone) return;
+  // Nobody asked for this, so nobody is told when it fails: the server's own time zone goes on counting.
+  await attempt(() => updatePreferences({ timeZone }), () => undefined);
+}
+
 /**
  * Asks for everything again. Who the user is comes first: while they still have to add a second factor,
  * the server refuses every other request.
@@ -29,7 +37,7 @@ export async function catchUp(): Promise<void> {
     if (info.features.includes(feature)) void attempt(load);
   };
   void attempt(loadConversations);
-  void attempt(loadPreferences);
+  void attempt(async () => { await loadPreferences(); await keepTimeZone(); });
   void attempt(loadModels);
   has("skills", loadSkills);
   has("projects", loadProjects);

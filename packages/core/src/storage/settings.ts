@@ -1,8 +1,9 @@
 import { ServerSettings, UserSettings } from "@newharness/protocol";
+import { UserError } from "../errors.ts";
 import type { Database } from "./database.ts";
 import { now, sha256 } from "./ids.ts";
 
-const userDefaults: UserSettings = { instructions: "", theme: "system", memory: { enabled: true, approval: true }, notifications: false, compaction: { automatic: true, at: 0.8 } };
+const userDefaults: UserSettings = { instructions: "", theme: "system", memory: { enabled: true, approval: true }, notifications: false, compaction: { automatic: true, at: 0.8 }, timeZone: null };
 const serverDefaults: ServerSettings = {
   offline: false, allowedPrivate: [], hostList: [], requireSecondFactor: false, updateCheck: null, builtInMcp: true,
   limits: { openChats: 3, runningJobs: 2, turns: 40, minutes: 240, workspaceBytes: 5e9, personBytes: 50e9 },
@@ -13,10 +14,24 @@ export function readUserSettings(db: Database): UserSettings {
   return UserSettings.parse({ ...userDefaults, ...(row ? (JSON.parse(String(row.value)) as object) : {}) });
 }
 export function writeUserSettings(db: Database, change: Partial<UserSettings>): UserSettings {
+  // Only a new one is checked: one the system has stopped knowing must not keep the other settings from being changed.
+  if (typeof change.timeZone === "string" && !dayFormat(change.timeZone)) throw new UserError("invalid", "This server does not know that time zone.");
   const next = UserSettings.parse({ ...readUserSettings(db), ...change });
   const value = JSON.stringify(next);
   db.run("INSERT INTO settings VALUES ('preferences', 1, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET version = settings.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, value = excluded.value", sha256(value), now(), value);
   return next;
+}
+
+/** Writes a day as it is in a time zone, or nothing when the system does not know the zone. Without one it is the server's own. */
+function dayFormat(timeZone?: string): Intl.DateTimeFormat | undefined {
+  try { return new Intl.DateTimeFormat("en-US", { timeZone, calendar: "gregory", numberingSystem: "latn", year: "numeric", month: "2-digit", day: "2-digit", weekday: "long" }); } catch { return undefined; }
+}
+/** The day it is for a person. */
+export function today(space: { settings: () => UserSettings }, at = new Date()): { date: string; weekday: string; timeZone: string } {
+  const chosen = space.settings().timeZone;
+  const format = (chosen === null ? undefined : dayFormat(chosen)) ?? (dayFormat() as Intl.DateTimeFormat);
+  const parts = Object.fromEntries(format.formatToParts(at).map(({ type, value }) => [type, value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, weekday: String(parts.weekday), timeZone: format.resolvedOptions().timeZone };
 }
 
 /** Remembers a text the assistant wrote after it had read something the person did not write. Only its fingerprint is kept. */

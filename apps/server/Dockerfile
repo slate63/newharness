@@ -5,7 +5,7 @@ FROM ${LLAMA_IMAGE} AS llama
 
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
-FROM node:24-bookworm-slim AS node
+FROM node:25-bookworm-slim AS node
 FROM node AS build
 RUN npm install -g pnpm@12.30.1 >/dev/null
 WORKDIR /app

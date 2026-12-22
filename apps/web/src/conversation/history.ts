@@ -114,9 +114,14 @@ export function speakableEnd(text: string, from: number): number {
 
 /** Reading out Markdown marks and whole code blocks helps nobody. */
 export function speakableText(markdown: string, codeBlock: string): string {
-  return markdown
-    .replace(/(^|\n)\s*(```|~~~)[\s\S]*?(\n\s*\2|$)/g, `$1${codeBlock}`)
-    .replace(/<\/?[a-z][^>]*>/gi, "")
+  let text = markdown.replace(/(^|\n)\s*(```|~~~)[\s\S]*?(\n\s*\2|$)/g, `$1${codeBlock}`);
+  let before: string;
+  // Taking one tag out can join the text around it into another.
+  do {
+    before = text;
+    text = text.replace(/<\/?[a-z][^>]*>/gi, "");
+  } while (text !== before);
+  return text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\|)\s?/gm, "")
     .replace(/[*_`|]+/g, "")

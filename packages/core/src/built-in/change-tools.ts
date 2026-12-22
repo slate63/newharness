@@ -55,7 +55,7 @@ const saveConnection = changeTool({
   parameters: z.object({
     connection: z.string().optional().describe("Name or id of the one to change. Leave out for a new one"), name: z.string().max(80).optional(), address: z.string().max(500).optional().describe("Like http://192.168.1.20:11434"),
     kind: z.enum(kinds).optional().describe("What runs there"), on: flag("Whether it is used"), for_everyone: flag("Shared with all people here, administrators only"), needs_key: flag("It does not work without a key"),
-    requests_at_once: z.number().int().min(1).max(mostRequestsAtOnce).optional().describe("How many helpers it may answer together, usually 1"),
+    requests_at_once: z.number().int().min(1).max(mostRequestsAtOnce).optional().describe("How many requests it may answer together, for helpers and for several jobs, usually 1"),
   }),
   plan: async (args, desk): Promise<Plan | string> => {
     const { caller, services, read } = desk;

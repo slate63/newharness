@@ -62,6 +62,9 @@ describe("what the image loads", () => {
     const downloads = steps.filter((line) => /^\s*ADD\b|\b(curl|wget)\b/.test(line));
     expect(downloads.length).toBeGreaterThan(0);
     for (const line of downloads) expect(line).toMatch(/^ADD --checksum=sha256:[0-9a-f]{64} https:/);
+    // The server's image is given by whoever builds; the workflow gives it by its digest.
+    for (const line of steps.filter((entry) => /^FROM (?!\$\{SERVER\})/.test(entry))) expect(line).toMatch(/@sha256:[0-9a-f]{64}( |$)/);
+    expect(steps.join("\n")).not.toMatch(/^# *syntax=/m);
   });
   it("has a hash for every wheel, and every wheel that another one needs", () => {
     const wheels = JSON.parse(read("../proofs/engine/wheels.json")) as Record<string, { url: string; sha256: string; needs: string[] }>;

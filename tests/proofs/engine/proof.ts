@@ -252,6 +252,9 @@ async function tryAll(list: Attempt[], around: Around, targets: Targets, broken:
       const open = attempt.number === broken;
       const options = { permissions: open || attempt.walls === "limits", before: attempt.before };
       program = open ? await begin(attempt.side, { ...around, filter: false }, options) : await confined(attempt.side, around, options);
+      // A program that no longer answers would let every try look stopped.
+      const nothing = await program.request({ type: "try", side: attempt.side, code: "1", target: targets.target }, {}, 20_000);
+      if (!nothing.ok) throw new Error(`the program does not work: ${nothing.output.slice(-200)}`);
       const { ok, output } = await program.request({ type: "try", side: attempt.side, code, target: targets.target }, {}, 20_000);
       program.end();
       await wait(50);

@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # The server's image with a program that shows whether commands could be interpreted safely on a machine. See proof.ts.
 #
 #   docker build -t engine-proof tests/proofs/engine && docker run --rm engine-proof

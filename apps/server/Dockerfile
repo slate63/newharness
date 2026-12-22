@@ -3,6 +3,8 @@
 ARG LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server@sha256:2819eb6e66a3748779389ee00ad9fa3b70671db6f066fa259931b732b5e72c10
 FROM ${LLAMA_IMAGE} AS llama
 
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+
 FROM node:24-bookworm-slim AS node
 FROM node AS build
 RUN npm install -g pnpm@12.30.1 >/dev/null
@@ -28,7 +30,7 @@ RUN mkdir /made && cd /src && gcc -shared -fPIC -O2 -Wall -Werror -o /made/open-
   && gcc -shared -fPIC -O2 -Wall -Werror -o /made/keep-out.so keep-out.c && gcc -O2 -Wall -Werror -o /made/no-network no-network.c
 
 FROM ubuntu:26.04
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     bubblewrap ca-certificates curl fontconfig fonts-dejavu-core git libgomp1 libnss-wrapper libssl3t64 libstdc++6 \
     postgresql-18 \
     python3 python3-docx python3-openpyxl python3-pil python3-pip python3-lxml python3-pypdf python3-reportlab python3-typing-extensions python3-venv python3-xlsxwriter \
@@ -38,7 +40,7 @@ RUN pip install --break-system-packages --no-deps --no-cache-dir python-pptx==1.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
+COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=llama /app /opt/llama
 COPY --from=helpers /made/ /usr/local/lib/newharness/
 COPY --from=build /app /app

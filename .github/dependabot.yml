@@ -1,0 +1,17 @@
+# Every Monday GitHub looks for newer versions of what is pinned here and proposes them as pull requests, which run the tests.
+# System packages and base images are not pinned: every build of the image takes the newest.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    groups:
+      packages: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directory: /apps/server
+    schedule: { interval: weekly, day: monday }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    groups:
+      actions: { patterns: ["*"] }

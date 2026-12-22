@@ -493,7 +493,12 @@ This is for the owner of a copy of the repository on GitHub. The workflow in `.g
 | What you push | Tags you get |
 |---|---|
 | A commit to `main` | `edge` |
+| Nothing: it runs every Monday | `edge`, with the newest system updates |
 | A tag such as `v1.2.3` | `1.2.3`, `1.2` and `latest` |
+
+Every build starts afresh with the newest base images and Ubuntu packages. What the code depends on is pinned, so that an update cannot break the server unnoticed: Dependabot proposes newer versions each week as pull requests, and the tests run on them before you merge. The model server, llama.cpp, stays at the build the models were tested with until somebody changes it.
+
+A running server does not update itself. To take a new image, see [Upgrade](#upgrade). GitHub stops the weekly run when a public repository has had no activity for 60 days, and tells the owner first.
 
 To release a version:
 

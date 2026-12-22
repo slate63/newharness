@@ -1,6 +1,7 @@
 # Builds the server's Docker image and pushes it to GitHub's container registry, ghcr.io/<owner>/<repository>-server.
 #
 #   push to main        ->  :edge
+#   every Monday        ->  :edge, built again for the newest system updates
 #   tag v1.2.3          ->  :1.2.3, :1.2, :latest
 #
 # It signs in with the token GitHub gives every run, so there is no secret to set up.
@@ -10,6 +11,8 @@ on:
   push:
     branches: [main]
     tags: ["v*.*.*"]
+  schedule:
+    - cron: "17 4 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -52,7 +55,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}-server
           tags: |
-            type=edge,branch=main
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
       - id: build
@@ -64,8 +67,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Always the newest base images and system packages; a cached layer would keep old ones.
+          pull: true
+          no-cache: true
       - if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

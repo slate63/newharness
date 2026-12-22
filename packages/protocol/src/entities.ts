@@ -32,6 +32,9 @@ export const Sampling = z.object({
 export const Fit = z.object({ label: z.enum(["fits", "tight", "too big", "not measured"]), needBytes: z.number(), budgetBytes: z.number() });
 export type Fit = z.infer<typeof Fit>;
 
+/** What a chat and agent work use while nobody has said how much the model takes, in tokens. */
+export const usualWindow = { chat: 32_768, agent: 65_536 } as const;
+
 export const ConnectionModel = z.object({
   id: z.string(),
   purpose: z.enum(["chat", "embedding"]),
@@ -40,7 +43,10 @@ export const ConnectionModel = z.object({
   tools: z.boolean().nullable(),
   reasoning: z.boolean().nullable(),
   vision: z.boolean(),
+  /** The length in force, in tokens: set by hand for the connection, or else what the program last said. */
   contextSize: z.number().nullable(),
+  /** The most the model could do. Its program may well load it with less. */
+  contextMaximum: z.number().nullable().default(null),
   sampling: Sampling,
   cache: z.enum(["confirmed", "not confirmed"]),
   measured: z.boolean(),

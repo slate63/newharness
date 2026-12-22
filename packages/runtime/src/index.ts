@@ -3,6 +3,7 @@ export * from "./backend.ts";
 export * from "./catalogue.ts";
 export * from "./chat.ts";
 export * from "./conformance.ts";
+export * from "./context.ts";
 export * from "./events.ts";
 export * from "./fetch.ts";
 export * from "./http.ts";

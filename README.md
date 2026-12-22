@@ -152,7 +152,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 
 - **API path**, when the API does not start at `/v1`.
 - **Model names**, when the endpoint does not list its models.
-- **Window, in tokens**, when the endpoint does not say how much text the model can take.
+- **Window, in tokens**, when the endpoint does not say how much text the model can take. Otherwise the server asks the program itself, and shows in Settings, Models what it said.
 - **Extra request fields**, a JSON object added to every chat request.
 - **Extra headers**, whose values are kept encrypted and never shown again.
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eventData } from "./events.ts";
-import { apiUrl, headersFor, isOverflow, readFailure } from "./http.ts";
+import { apiUrl, headersFor, readFailure, refusal } from "./http.ts";
 import type { ChatDelta, ChatMessage, ChatRequest, ContentPart, ModelEndpoint, ToolCall, Usage } from "./types.ts";
 import { ModelError } from "./types.ts";
 
@@ -200,7 +200,7 @@ export async function* streamMessages(endpoint: ModelEndpoint, request: ChatRequ
     try { event = JSON.parse(data) as Event; } catch { continue; }
     if (event.type === "error" || event.error) {
       const message = typeof event.error === "string" ? event.error : (event.error?.message ?? "The model backend failed.");
-      throw new ModelError(isOverflow(message) ? "overflow" : "refused", message);
+      throw refusal(message);
     }
     const counted = event.message?.usage ?? event.usage;
     if (counted) usage = addUsage(usage, counted);

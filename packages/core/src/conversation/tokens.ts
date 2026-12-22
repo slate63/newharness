@@ -24,7 +24,9 @@ export const estimateTokens = (text: string, model?: string): number => tokensFo
 
 /** Keeps the head and tail of a long result; the caller has the full text on disk. */
 export function capText(text: string, maxTokens: number, pointer: string): { text: string; cut: boolean } {
-  const maxChars = Math.floor(maxTokens / defaultRatio);
+  return capCharacters(text, Math.floor(maxTokens / defaultRatio), pointer);
+}
+export function capCharacters(text: string, maxChars: number, pointer: string): { text: string; cut: boolean } {
   if (text.length <= maxChars) return { text, cut: false };
   const tail = Math.floor(maxChars * 0.3);
   const head = maxChars - tail;

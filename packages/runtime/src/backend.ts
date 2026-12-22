@@ -1,4 +1,5 @@
 import { completeChat } from "./chat.ts";
+import { contextLength, type ContextLength, listedLength } from "./context.ts";
 import { apiUrl, causeOf, headersFor, readFailure } from "./http.ts";
 import { ModelError, type ModelEndpoint, type ToolDefinition } from "./types.ts";
 
@@ -16,37 +17,18 @@ async function getJson<T>(endpoint: ModelEndpoint, path: string, body?: unknown)
   try { return (await response.json()) as T; } catch { throw new ModelError("refused", "the answer was not JSON, so this may not be the right address or API path"); }
 }
 
-export type DiscoveredModel = { id: string; purpose: "chat" | "embedding"; contextSize?: number };
-type Listed = { id: string; max_input_tokens?: number; max_model_len?: number; context_length?: number };
-const windowOf = (entry: Listed | undefined): number | undefined => [entry?.max_input_tokens, entry?.max_model_len, entry?.context_length].find((size) => typeof size === "number" && size > 0);
+export type DiscoveredModel = { id: string; purpose: "chat" | "embedding"; length?: ContextLength };
 
 export const purposeOf = (id: string): "chat" | "embedding" => (/embed|bge-|e5-/i.test(id) ? "embedding" : "chat");
 
 export async function listModels(endpoint: ModelEndpoint): Promise<DiscoveredModel[]> {
-  const list = await getJson<{ data?: Listed[] }>(endpoint, endpoint.kind === "anthropic" ? "/v1/models?limit=1000" : "/v1/models");
-  return (list.data ?? []).map((entry) => { const size = windowOf(entry); return { id: entry.id, purpose: purposeOf(entry.id), ...(size ? { contextSize: size } : {}) }; });
+  const list = await getJson<{ data?: { id: string }[] }>(endpoint, endpoint.kind === "anthropic" ? "/v1/models?limit=1000" : "/v1/models");
+  const data = list.data ?? [];
+  return data.map((entry) => ({ id: entry.id, purpose: purposeOf(entry.id), length: listedLength(entry, data) }));
 }
 
-/** The largest prompt the backend will take for this model, where it says. */
-export async function contextSize(endpoint: ModelEndpoint): Promise<number | undefined> {
-  try {
-    switch (endpoint.kind) {
-      case "bundled": case "llamacpp": {
-        const props = await getJson<{ default_generation_settings?: { n_ctx?: number } }>(endpoint, "/props");
-        return props.default_generation_settings?.n_ctx;
-      }
-      case "lmstudio": {
-        const list = await getJson<{ data?: { id: string; loaded_context_length?: number }[] }>(endpoint, "/api/v0/models");
-        return list.data?.find((entry) => entry.id === endpoint.model)?.loaded_context_length;
-      }
-      case "ollama": {
-        const running = await getJson<{ models?: { name: string; model?: string; context_length?: number }[] }>(endpoint, "/api/ps");
-        return running.models?.find((entry) => entry.name === endpoint.model || entry.model === endpoint.model)?.context_length;
-      }
-      default: return (await listModels(endpoint)).find((entry) => entry.id === endpoint.model)?.contextSize;
-    }
-  } catch { return undefined; }
-}
+/** The length in force for this model, where the backend says. */
+export async function contextSize(endpoint: ModelEndpoint): Promise<number | undefined> { return (await contextLength(endpoint)).size; }
 
 /** Backends whose prompt cache was shown to hold and to report itself; see decision record 0001. */
 export function cacheIsConfirmed(kind: ModelEndpoint["kind"]): boolean {
@@ -68,7 +50,7 @@ export async function embed(endpoint: ModelEndpoint, input: string[]): Promise<n
   return answer.data.sort((a, b) => a.index - b.index).map((entry) => entry.embedding);
 }
 
-export type ProbeResult = { tools: boolean; reasoning: boolean; reportsCache: boolean; contextSize?: number; detail: string };
+export type ProbeResult = { tools: boolean; reasoning: boolean; reportsCache: boolean; detail: string };
 
 const probeTool: ToolDefinition = {
   type: "function",
@@ -88,10 +70,8 @@ export async function probeModel(endpoint: ModelEndpoint, signal?: AbortSignal):
   let value: unknown;
   try { value = (JSON.parse(call?.function.arguments ?? "{}") as { value?: unknown }).value; } catch { /* reported below */ }
   const tools = call?.function.name === "record_number" && Number(value) === 42;
-  const size = await contextSize(endpoint);
   return {
     tools, reasoning: reply.message.reasoning.length > 0, reportsCache: reply.usage?.cachedTokens !== undefined,
-    ...(size ? { contextSize: size } : {}),
     detail: tools ? "The model made a correct tool call." : "The model answered but did not make a correct tool call.",
   };
 }

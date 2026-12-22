@@ -1,8 +1,8 @@
 import type { Connection, ConnectionModel, ModelRef } from "@newharness/protocol";
+import { contextFacts } from "../state/context-length.ts";
 import { models, sameModel, shortModelName } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
-import { formatWindow } from "../ui/format.ts";
 import { MenuItem } from "../ui/popover.tsx";
 
 export type Choice = { connection: Connection; models: ConnectionModel[] };
@@ -23,7 +23,7 @@ export function ModelMenu({ selected, onSelect }: { selected: ModelRef | null; o
       {list.map((model) => {
         const ref = { connectionId: connection.id, model: model.id };
         const facts = [
-          model.contextSize && `${strings.models.window} ${formatWindow(model.contextSize)}`, model.vision && strings.models.vision,
+          contextFacts(model, connection.custom.contextSize !== null)[0], model.vision && strings.models.vision,
           model.fit ? strings.models.fit[model.fit.label] : !model.measured && strings.models.fit["not measured"],
         ].filter(Boolean).join(", ");
         return <MenuItem key={model.id} checked={sameModel(selected, ref)} onSelect={() => onSelect(ref)}>{shortModelName(model.id)}<small>{facts}</small></MenuItem>;

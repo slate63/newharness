@@ -1,0 +1,244 @@
+import type { Fetch } from "@newharness/runtime";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import type { FakeReply, FakeRequest } from "../../../tests/fixtures/fake-model.ts";
+import { summaryMessages } from "../src/conversation/summary-messages.ts";
+import { characters, tokensFor } from "../src/conversation/tokens.ts";
+import { defineTool } from "../src/tools/tool.ts";
+import { createHarness } from "./harness.ts";
+
+type Harness = Awaited<ReturnType<typeof createHarness>>;
+afterEach(() => { vi.useRealTimers(); });
+const minutes = (count: number) => vi.setSystemTime(Date.now() + count * 60_000);
+const summarising = (request: FakeRequest) => JSON.stringify(request.messages.at(-1)).includes("about to be shortened");
+const long = (request: FakeRequest): FakeReply => (summarising(request) ? { text: "Goal: go on." } : { text: "word ".repeat(3000) });
+/** As the backends count here: by the same estimate as the core. */
+const tokens = (request: FakeRequest) => tokensFor(characters(request.messages, request.tools), "fake-model");
+const listed = (h: Harness) => h.connections.get("ada", h.connection.id).models.find((model) => model.id === "fake-model");
+const compactions = (h: Harness, id: string) => h.ada.conversations.path(id).filter((event) => event.kind === "prefix" && event.body.reason === "compaction").length;
+/** Answers some addresses in place of the fake model's own, and counts what is asked. */
+function answers(h: Harness, replace: (path: string, body: string) => unknown) {
+  const own = h.model.fetch;
+  const asked: string[] = [];
+  const fetch: Fetch = async (url, init) => {
+    const { pathname } = new URL(url);
+    asked.push(pathname);
+    const answer = await replace(pathname, init?.body ?? "");
+    return answer === undefined ? own(url, init) : answer instanceof Response ? answer : Response.json(answer);
+  };
+  Object.assign(h.model, { fetch });
+  return asked;
+}
+
+describe("a length that changes", () => {
+  it("counts at once when it shrinks: the meter, the output limit, and a summary first instead of a failure", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness((request) => (tokens(request) > h.model.contextSize ? { error: { status: 400, message: "request exceeds the available context size" } } : long(request)));
+    const { id } = h.create();
+    for (let i = 0; i < 4; i++) await h.say(id, `message ${i}`);
+    expect(h.engine.contextUse(h.ada, id)).toMatchObject({ window: 32_768 });
+    expect(h.engine.contextUse(h.ada, id).used).toBeGreaterThan(12_000);
+    expect(compactions(h, id)).toBe(0);
+    const before = h.model.requests.length;
+    h.model.contextSize = 8192;
+    minutes(4);
+    await h.say(id, "go on");
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop" });
+    expect(compactions(h, id)).toBe(1);
+    const sent = h.model.requests.slice(before);
+    // Nothing was refused on the way.
+    expect(sent).toHaveLength(2);
+    expect(Math.max(...sent.map(tokens))).toBeLessThan(8192);
+    expect(sent.at(-1)?.max_tokens).toBe(2048);
+    expect(h.engine.contextUse(h.ada, id)).toMatchObject({ window: 8192 });
+    expect(listed(h)?.contextSize).toBe(8192);
+    expect(h.pushed.find((event) => event.type === "conversation.context" && event.context.window === 8192)).toBeTruthy();
+  });
+  it("counts when it grows, without a new prefix", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    h.model.contextSize = 8192;
+    await h.connections.refresh("ada", h.connection.id);
+    const { id } = h.create();
+    expect(h.engine.contextUse(h.ada, id).window).toBe(8192);
+    await h.say(id, "one");
+    h.model.contextSize = 16_384;
+    // A test by hand counts in conversations that are under way.
+    await h.connections.refresh("ada", h.connection.id);
+    expect(h.engine.contextUse(h.ada, id).window).toBe(16_384);
+    h.model.contextSize = 65_536;
+    minutes(4);
+    await h.say(id, "two");
+    expect(h.engine.contextUse(h.ada, id).window).toBe(32_768);
+    expect(h.model.requests.map((request) => request.max_tokens)).toEqual([2048, 8192]);
+    expect(h.model.requests[1]?.messages.slice(0, 2)).toEqual(h.model.requests[0]?.messages);
+    expect(h.ada.conversations.path(id).filter((event) => event.kind === "prefix")).toHaveLength(1);
+  });
+  it("is asked again only after a few minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    const asked = answers(h, () => undefined);
+    const { id } = h.create();
+    for (let i = 0; i < 3; i++) await h.say(id, `message ${i}`);
+    expect(asked.filter((path) => path === "/props")).toHaveLength(0);
+    minutes(4);
+    for (let i = 0; i < 3; i++) await h.say(id, `message ${i}`);
+    expect(asked.filter((path) => path === "/props")).toHaveLength(1);
+  });
+  it("refuses a length too small to work with, in words", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    const { id } = h.create();
+    await h.say(id, "one");
+    h.model.contextSize = 2048;
+    minutes(4);
+    await h.say(id, "two");
+    expect(h.reply(id)?.body).toMatchObject({ finish: "failed", problem: expect.stringContaining("only 2048 tokens") });
+  });
+  it.each(["does not answer", "fails", "hangs"])("neither fails nor holds up a turn when the program %s", async (how) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    const { id } = h.create();
+    await h.say(id, "one");
+    answers(h, (path) => (path !== "/props" && path !== "/v1/models" ? undefined : how === "hangs" ? new Promise(() => undefined) : how === "fails" ? new Response("no", { status: 500 }) : Promise.reject(new Error("closed"))));
+    minutes(4);
+    const from = performance.now();
+    await h.say(id, "two");
+    expect(performance.now() - from).toBeLessThan(2500);
+    expect(h.reply(id)?.body).toMatchObject({ text: "Hello.", finish: "stop" });
+    expect(h.engine.contextUse(h.ada, id).window).toBe(32_768);
+    expect(listed(h)?.contextSize).toBe(65_536);
+  });
+});
+
+describe("a model that is not loaded", () => {
+  it("is known by its maximum only, and asked again right after the first reply", async () => {
+    const h = await createHarness();
+    let loaded: { name: string; context_length: number }[] = [];
+    answers(h, (path) => {
+      if (path === "/api/ps") return { models: loaded };
+      if (path === "/api/show") return { model_info: { "general.architecture": "x", "x.context_length": 131_072 } };
+      if (path === "/v1/chat/completions") loaded = [{ name: "fake-model:latest", context_length: 8192 }];
+      return undefined;
+    });
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "ollama", address: "http://fake:2", enabled: true });
+    await h.connections.refresh("ada", h.connection.id);
+    expect(listed(h)).toMatchObject({ contextSize: null, contextMaximum: 131_072 });
+    const { id } = h.create();
+    await h.say(id, "one");
+    expect(h.model.requests[0]?.max_tokens).toBe(8192);
+    await expect.poll(() => listed(h)).toMatchObject({ contextSize: 8192, contextMaximum: 131_072 });
+    await expect.poll(() => h.pushed.findLast((event) => event.type === "conversation.context")).toMatchObject({ context: { window: 8192 } });
+    await h.say(id, "two");
+    expect(h.model.requests[1]?.max_tokens).toBe(2048);
+    // Unloaded after a pause, it keeps the length it had, which is the best guess for the next time.
+    loaded = [];
+    await h.connections.refresh("ada", h.connection.id);
+    expect(listed(h)).toMatchObject({ contextSize: 8192, contextMaximum: 131_072 });
+  });
+  it("is assumed to take no more than its maximum", async () => {
+    const h = await createHarness();
+    answers(h, (path) => (path === "/api/ps" ? { models: [] } : path === "/api/show" ? { model_info: { "general.architecture": "x", "x.context_length": 8192 } } : undefined));
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "ollama", address: "http://fake:2", enabled: true });
+    await h.connections.refresh("ada", h.connection.id);
+    const { id } = h.create();
+    await h.say(id, "one");
+    expect(h.engine.contextUse(h.ada, id).window).toBe(8192);
+  });
+});
+
+describe("a refusal that states the limit", () => {
+  const strict = (limit: number, seen: FakeRequest[] = []) => (request: FakeRequest): FakeReply => {
+    seen.push(request);
+    return tokens(request) > limit ? { error: { status: 400, message: `This model's maximum context length is ${limit} tokens. However, you requested ${tokens(request)} tokens.` } } : long(request);
+  };
+  it("teaches the length, then summarises within it and tries once more", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness(strict(10_000));
+    const { id } = h.create();
+    for (let i = 0; i < 6; i++) { await h.say(id, `message ${i}`); expect(h.reply(id)?.body.finish).toBe("stop"); }
+    expect(compactions(h, id)).toBeGreaterThan(0);
+    expect(listed(h)?.contextSize).toBe(10_000);
+    expect(h.engine.contextUse(h.ada, id).window).toBe(10_000);
+    expect(h.model.requests.filter((request) => tokens(request) > 10_000)).toHaveLength(1);
+    // The program goes on saying what was wrong before, so the refusal still counts.
+    minutes(4);
+    await h.say(id, "again");
+    expect(listed(h)?.contextSize).toBe(10_000);
+    // Until it says something else.
+    h.model.contextSize = 9000;
+    minutes(4);
+    await h.say(id, "again");
+    expect(listed(h)?.contextSize).toBe(9000);
+  });
+  it("does not replace a length set by hand, but the reply still comes", async () => {
+    const h = await createHarness(strict(10_000));
+    const custom = { apiPath: "", modelNames: [], contextSize: 30_000, extraBody: {} };
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "llamacpp", address: "http://fake:1", enabled: true, custom });
+    const { id } = h.create();
+    for (let i = 0; i < 4; i++) { await h.say(id, `message ${i}`); expect(h.reply(id)?.body.finish).toBe("stop"); }
+    expect(compactions(h, id)).toBeGreaterThan(0);
+    expect(listed(h)?.contextSize).toBe(30_000);
+    expect(h.engine.contextUse(h.ada, id).window).toBe(30_000);
+  });
+  it("is tried only once more", async () => {
+    const h = await createHarness((request) => (summarising(request) ? { text: "Goal: go on." } : { error: { status: 400, message: "maximum context length is 8192 tokens" } }));
+    const { id } = h.create();
+    await h.say(id, "one");
+    expect(h.model.requests.filter((request) => !summarising(request))).toHaveLength(2);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "failed", problem: expect.stringContaining("no longer fits") });
+  });
+});
+
+it("a length set by hand is not asked about at all", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const h = await createHarness();
+  const custom = { apiPath: "", modelNames: [], contextSize: 12_000, extraBody: {} };
+  h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "llamacpp", address: "http://fake:1", enabled: true, custom });
+  const { id } = h.create();
+  await h.say(id, "one");
+  const asked = answers(h, () => undefined);
+  minutes(10);
+  await h.say(id, "two");
+  expect(asked.filter((path) => path === "/props" || path === "/v1/models")).toEqual([]);
+  expect(h.model.requests.at(-1)?.max_tokens).toBe(3000);
+});
+
+it("an agent's long results are shortened before the summary, when the model came back smaller", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const lookup = defineTool({ name: "lookup", description: "Looks something up.", kinds: ["chat"], parameters: z.object({ n: z.number() }), run: async ({ n }) => { if (n === 7) { h.model.contextSize = 6000; minutes(4); } return { text: `record ${n} ${"x".repeat(5000)}`, summary: `looked up ${n}` }; } });
+  const h: Harness = await createHarness((request, index) => {
+    if (tokens(request) > h.model.contextSize) return { error: { status: 400, message: "request exceeds the available context size" } };
+    return summarising(request) ? { text: "Goal: go on." } : index < 8 ? { calls: [{ name: "lookup", args: { n: index } }] } : { text: "Done." };
+  }, { tools: () => [lookup] });
+  const { id } = h.create();
+  await h.say(id, "look things up");
+  expect(h.reply(id)?.body).toMatchObject({ text: "Done.", finish: "stop" });
+  const summary = h.model.requests.find(summarising);
+  expect(JSON.stringify(summary?.messages)).toContain("look things up");
+  // Every result still follows its call.
+  summary?.messages.forEach((message, index) => { if (message.role === "tool") expect(["assistant", "tool"]).toContain(summary.messages[index - 1]?.role); });
+});
+
+describe("the request for a summary", () => {
+  const history = [{ role: "system" as const, content: "s" }, ...Array.from({ length: 10 }, (_, i) => ([{ role: "user" as const, content: `q${i} ${"y".repeat(2000)}` }, { role: "assistant" as const, content: "", tool_calls: [{ id: `${i}`, type: "function" as const, function: { name: "f", arguments: "{}" } }] }, { role: "tool" as const, tool_call_id: `${i}`, content: "z".repeat(2000) }])).flat()];
+  it("leaves a history that fits exactly as it is", () => {
+    const { messages, cut } = summaryMessages(history, "Sum up.", [], "m1", 1_000_000);
+    expect(cut).toBe(false);
+    expect(messages.slice(0, -1)).toEqual(history);
+    expect(messages.at(-1)).toEqual({ role: "user", content: "Sum up." });
+  });
+  it.each([8000, 4000, 1500, 700])("fits %i tokens, keeps the newest, and never starts with a result", (room) => {
+    const { messages, tokens: size, cut } = summaryMessages(history, "Sum up.", [], "m1", room);
+    expect(cut).toBe(true);
+    expect(size).toBeLessThanOrEqual(room);
+    expect(messages[0]).toEqual(history[0]);
+    expect(messages[1]?.role).toBe("user");
+    expect(String(messages.at(-1)?.content)).toMatch(/Sum up\.$/);
+  });
+  it("shortens one message that is too long by itself, and keeps the request whole", () => {
+    const { messages, tokens: size } = summaryMessages([{ role: "system", content: "s" }, { role: "user", content: "y".repeat(100_000) }], "Sum up.", [], "m1", 2000);
+    expect(size).toBeLessThanOrEqual(2050);
+    expect(String(messages.at(-1)?.content)).toMatch(/y\n\nSum up\.$/);
+  });
+});

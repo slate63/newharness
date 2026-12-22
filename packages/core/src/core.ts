@@ -122,6 +122,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   const disk = new DiskUse((id) => [spaces.get(id).folder, join(config.workspacesDir, id), ...connectors.bundleFolders(id)], () => settings().limits.personBytes, (id) => spaces.get(id).db.bytes());
   const connections = new Connections({
     server: db, userDb: (id) => spaces.get(id).db, secrets, bundled, catalogue, memoryBytes: config.memoryBytes, networkFetch: (userId) => fetchFor("model", userId), extendedWindow: () => settings().extendedWindow,
+    lengthChanged: (userId, shared) => { if (shared) bus.toEveryone({ type: "models.changed" }); else bus.toUser(userId, { type: "models.changed" }); },
   });
   network.addSource("model", () => connections.addresses(accounts.users().filter((user) => !user.disabled).map((user) => user.id)));
   const downloads = new Downloads(db, config.modelsDir, fetchFor("download", SERVER_OWNER), (download) => {

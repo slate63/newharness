@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { Checkpoints } from "../../packages/core/src/workspace/checkpoints.ts";
@@ -54,7 +54,11 @@ it("a file that a helper's running command has mounted by name is written in pla
   for (const path of ["ws", "spill", "tmp"]) mkdirSync(join(base, path));
   const file = join(base, "ws/mine.txt");
   writeFileSync(file, "old\n");
-  const { ino } = statSync(file);
+  const now = () => {
+    const descriptor = openSync(file, "r");
+    try { return { text: readFileSync(descriptor, "utf8"), ino: fstatSync(descriptor).ino }; } finally { closeSync(descriptor); }
+  };
+  const { ino } = now();
   const workspace = (files: string[] | null) => new LocalWorkspace({
     files, spillFolder: join(base, "spill"), sandbox: { available: true },
     roots: () => [{ inside: "/tmp", host: join(base, "tmp"), writable: true }, { inside: "/workspace", host: join(base, "ws"), writable: true }, { inside: "/spill", host: join(base, "spill"), writable: false }],
@@ -65,10 +69,11 @@ it("a file that a helper's running command has mounted by name is written in pla
   expect(await there("on")).toBe(true);
   await workspace(null).writeText("mine.txt", "new\n");
   expect(await there("said")).toBe(true);
-  expect([readFileSync(file, "utf8"), statSync(file).ino]).toEqual(["new\nhelper\n", ino]);
+  expect(now()).toEqual({ text: "new\nhelper\n", ino });
   await helper.stopBackground(handle);
   await workspace(null).writeText("mine.txt", "after\n");
-  expect([readFileSync(file, "utf8"), statSync(file).ino === ino]).toEqual(["after\n", false]);
+  const after = now();
+  expect([after.text, after.ino === ino]).toEqual(["after\n", false]);
 });
 
 it("a file that is still being written is in no snapshot, and does not keep the others out of it", async () => {

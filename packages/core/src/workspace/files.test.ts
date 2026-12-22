@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,11 +32,14 @@ const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 const open = (caller: FilesCaller = "model", options: Partial<FilesOptions> = {}) => openFiles(root, { caller, ...options });
 const codeOf = async (work: Promise<unknown>) => work.then(() => "done", (error: unknown) => { expect(error).toBeInstanceOf(FileError); expect(error).toBeInstanceOf(UserError); return (error as FileError).fileCode as string; });
 /** Everything below the root, with kinds, rights and contents. */
+const fileAsIs = (path: string) => {
+  const descriptor = openSync(path, "r");
+  try { return `${(fstatSync(descriptor).mode & 0o777).toString(8)} ${readFileSync(descriptor, "utf8")}`; } finally { closeSync(descriptor); }
+};
 const picture = (folder = root): string[] => readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((entry) => {
   const path = join(folder, entry.name);
-  const mode = (lstatSync(path).mode & 0o777).toString(8);
-  if (entry.isDirectory()) return [`${path} ${mode}`, ...picture(path)];
-  return [`${path} ${entry.isSymbolicLink() ? readlinkSync(path) : entry.isFile() ? `${mode} ${readFileSync(path, "utf8")}` : "other"}`];
+  if (entry.isDirectory()) return [`${path} ${(lstatSync(path).mode & 0o777).toString(8)}`, ...picture(path)];
+  return [`${path} ${entry.isSymbolicLink() ? readlinkSync(path) : entry.isFile() ? fileAsIs(path) : "other"}`];
 });
 /** Every function, each on the path it is given. */
 const everyFunction = (files: WorkspaceFiles, path: string): [string, () => Promise<unknown>][] => [

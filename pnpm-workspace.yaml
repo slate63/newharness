@@ -5,3 +5,6 @@ minimumReleaseAgeExclude:
   - '@electric-sql/pglite@0.6.4'
 onlyBuiltDependencies:
   - esbuild
+overrides:
+  # Older ones take far too long over deeply nested pages. Not needed once linkedom brings a newer htmlparser2.
+  htmlparser2>domutils: ^4.1.2

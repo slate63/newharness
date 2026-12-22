@@ -58,6 +58,13 @@ export class WebPages {
 
   list(space: UserSpace, conversationId: string): WebPage[] { return this.#all(space, rootOf(space, conversationId)); }
 
+  /** The same as they may be written down for good: of a result that may not be stored only its number and its site. */
+  lasting(space: UserSpace, conversationId: string): WebPage[] {
+    const root = rootOf(space, conversationId), store = space.storeFor(root);
+    return store.db.all(`SELECT ${columns} FROM web_pages WHERE conversation_id = ? ORDER BY number`, root)
+      .map((row) => (String(row.address) ? this.#page(store, root, row) : { ...this.#page(store, root, row), address: "", title: "", date: null }));
+  }
+
   /** The saved text of a page that was read. */
   text(space: UserSpace, conversationId: string, number: number): { page: WebPage; text: string } {
     const root = rootOf(space, conversationId), page = this.#known(space, root, number);

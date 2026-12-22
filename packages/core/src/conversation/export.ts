@@ -10,6 +10,16 @@ const fence = (text: string, language = "") => {
   return `${ticks}${language}\n${text}\n${ticks}`;
 };
 
+/** Words of a site on one line, without what would make them more than words in a document. */
+const plain = (text: string) => text.replace(/\s+/g, " ").replace(/[\\`*_~<>[\]]/g, "\\$&");
+
+/** The pages of the web that the replies name and that were read, by their numbers. */
+function webPages(path: ConversationEvent[]): string[] {
+  const named = path.flatMap((event) => (event.kind === "assistant" ? (event.body.webSources ?? []) : [])).filter(({ address, readAt }) => address && readAt);
+  return [...new Map(named.map((page) => [page.number, page])).values()].sort((a, b) => a.number - b.number)
+    .map(({ number, title, site, address, readAt }) => `[${number}] ${plain(title || site)}, ${address}, read on ${readAt.slice(0, 10)}`);
+}
+
 /** The branch the person is looking at, as a document. */
 export function conversationMarkdown(conversation: StoredConversation, path: ConversationEvent[]): string {
   // The conversation names the model that answers now, which may have changed since.
@@ -28,5 +38,7 @@ export function conversationMarkdown(conversation: StoredConversation, path: Con
     } else if (event.kind === "tool") lines.push(`Result of ${event.body.name}:`, "", fence(event.body.text), "");
     else if (event.kind === "prefix" && event.body.reason === "compaction") lines.push("---", "", "Earlier messages were compacted here to make room.", "");
   }
+  const pages = webPages(path);
+  if (pages.length) lines.push("Sources:", "", ...pages);
   return `${lines.join("\n").trim()}\n`;
 }

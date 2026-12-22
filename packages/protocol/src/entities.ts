@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CommandStatus } from "./areas/commands.ts";
+import { WebSource } from "./areas/web.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -164,6 +165,8 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
   z.object({ ...base, kind: z.literal("assistant"), body: z.object({
     text: z.string(), reasoning: z.string(), toolCalls: z.array(ToolCall), model: z.string(), finish: z.enum(["stop", "tools", "length", "stopped", "failed"]),
     problem: z.string().optional(), usage: Usage.optional(), usedMemory: z.boolean().optional(), sources: z.array(z.string()).optional(),
+    /** Pages of the web that the reply names. */
+    webSources: z.array(WebSource).optional(),
     /** The server wrote these calls for the person. The model did not choose them. */
     startedBy: z.literal("person").optional(),
   }) }),

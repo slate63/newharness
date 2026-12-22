@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Attachment, builtInEngine, type CommandStatus, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest, type QueuedMessage } from "@newharness/protocol";
+import { type Attachment, builtInEngine, type CommandStatus, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
 import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -103,8 +103,8 @@ export type EngineHooks = {
   spill: (space: UserSpace, conversation: StoredConversation, name: string, text: string) => Promise<string>;
   /** `vision`: whether the model can be shown pictures, as the beginning in force says. */
   userContent: (space: UserSpace, event: EventOf<"user">, vision: boolean | undefined) => string | ContentPart[];
-  /** Facts about a finished reply: the sources it names, and whether it drew on a memory. */
-  describeReply: (space: UserSpace, conversation: StoredConversation, reply: { text: string; background: string; path: ConversationEvent[] }) => { usedMemory?: boolean; sources?: string[] };
+  /** Facts about a finished reply: the sources and web pages it names, and whether it drew on a memory. */
+  describeReply: (space: UserSpace, conversation: StoredConversation, reply: { text: string; background: string; path: ConversationEvent[] }) => { usedMemory?: boolean; sources?: string[]; webSources?: WebSource[] };
   /** The task list and background commands of agent work, and the job it belongs to. */
   work: (space: UserSpace, conversation: StoredConversation) => Pick<ConversationView, "todo" | "background" | "jobId" | "helpers">;
   turnLimit: (space: UserSpace, conversation: StoredConversation) => number;

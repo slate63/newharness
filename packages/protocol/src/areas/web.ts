@@ -23,7 +23,11 @@ export const WebPage = z.object({
   from: z.enum(["person", "search", "link", "research"]), state: z.enum(["found", "read", "failed"]), problem: z.string(), at: z.string(), characters: z.number().int(),
 });
 export type WebPage = z.infer<typeof WebPage>;
-/** A page that a reply names, and whether what the reply says stands there. `quote` is the passage of the page closest to the sentence. */
+/**
+ * A page that a reply names by its number, once for each page, and whether the figures and quotations of the sentences that name it stand there.
+ * `missing` holds those that do not. `quote` is the passage of the page closest to the first such sentence, or to the first that names it.
+ * Of a page that was not read `readAt` is empty, and address and title are too when they may not be kept.
+ */
 export const WebSource = z.object({
   number: z.number().int(), address: z.string(), site: z.string(), title: z.string(), date: z.string().nullable(), readAt: z.string(),
   check: z.enum(["ok", "no-page", "not-read", "missing"]), missing: z.array(z.string()).max(10), quote: z.string().max(300),

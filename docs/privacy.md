@@ -26,9 +26,9 @@ These are all the routes. Each is off until the person named turns it on. All of
 | A model on another machine, including the machine that runs Docker | The administrator, or a member within the allowed addresses, by saving a connection and switching it on | That machine receives the conversation text and attached files |
 | Downloading a model | The administrator, by choosing to download it | Hugging Face sees the server's internet address and what was fetched |
 | Downloading a model that needs permission | The administrator, by pasting an access token | Hugging Face also sees whose token it is |
-| Installing a connector's package | Someone adding a connector that needs one and agreeing to run it | The npm registry or the Python Package Index sees the server's address and the package name |
-| A connector program that uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
-| A remote connector, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools |
+| Installing an MCP server's package | Someone adding an MCP server that needs one and agreeing to run it | The npm registry or the Python Package Index sees the address of your NewHarness server and the package name |
+| An MCP server that runs as a program here and uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
+| A remote MCP server, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools |
 | A host a command may reach | A person, for one workspace, from the administrator's list | That host sees whatever the command sends |
 | Cloning, fetching, pulling or pushing a repository | A person entering its address and starting the action | That git host, including your token if you gave one |
 | The database, if it is not inside the container | The administrator, with `NH_DATABASE=external` | That PostgreSQL server stores everything but files and incognito conversations, and whoever runs it can read that |
@@ -52,11 +52,11 @@ To find a host, the server's machine looks up its name, as every program does. W
 
 ### In the browser
 
-Pages come only from your server. The interface loads nothing from other hosts, and pages the model writes are shown in a frame that may not contact any. If you follow a link, or sign in to a connector, your browser goes there itself.
+Pages come only from your server. The interface loads nothing from other hosts, and pages the model writes are shown in a frame that may not contact any. If you follow a link, or sign in to an MCP server, your browser goes there itself.
 
 ## What comes in
 
-One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells a connector's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. The description of the [API](api.md) can be read as well; it is the same for every server of a version. Everything else needs a signed-in session or an API key.
+One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells an MCP server's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. The description of the [API](api.md) can be read as well; it is the same for every server of a version. Everything else needs a signed-in session or an API key.
 
 ## Check it yourself
 

@@ -21,10 +21,10 @@ export class ProgramTransport implements Transport {
     this.#child.stdout?.setEncoding("utf8").on("data", (text: string) => {
       const lines = (this.#rest + text).split("\n");
       this.#rest = lines.pop() ?? "";
-      if (this.#rest.length > longestLine) { this.onerror?.(new Error("The connector sent a message that is too long.")); void this.close(); return; }
+      if (this.#rest.length > longestLine) { this.onerror?.(new Error("The MCP server sent a message that is too long.")); void this.close(); return; }
       for (const line of lines) {
         if (!line.trim()) continue;
-        try { this.onmessage?.(deserializeMessage(line)); } catch { this.onerror?.(new Error(`The connector wrote something that is not a message: ${line.slice(0, 200)}`)); }
+        try { this.onmessage?.(deserializeMessage(line)); } catch { this.onerror?.(new Error(`The MCP server wrote something that is not a message: ${line.slice(0, 200)}`)); }
       }
     });
     this.#child.once("close", () => this.#ended());
@@ -33,7 +33,7 @@ export class ProgramTransport implements Transport {
   }
   #ended(): void { if (!this.#closed) { this.#closed = true; this.onclose?.(); } }
   async send(message: JSONRPCMessage): Promise<void> {
-    if (this.#closed || !this.#child.stdin?.writable) throw new Error("The connector's program has stopped.");
+    if (this.#closed || !this.#child.stdin?.writable) throw new Error("The MCP server's program has stopped.");
     this.#child.stdin.write(`${JSON.stringify(message)}\n`);
   }
   async close(): Promise<void> {

@@ -1,4 +1,4 @@
-import type { ModelRef, ReasoningEffort } from "@newharness/protocol";
+import type { ModelRef, Params, ReasoningEffort } from "@newharness/protocol";
 import { useState } from "react";
 import { SetupOffer } from "../setup/setup-offer.tsx";
 import { newChat, startChat } from "../state/drafts.ts";
@@ -37,10 +37,11 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
   const [instructions, setInstructions] = useState("");
   const [starting, setStarting] = useState(false);
 
+  const options: Params<"conversations.create"> = { kind: "chat", ...(model && { model }), effort, ...(project && { projectId: project.id }), ...(incognito && { incognito }), ...(instructions.trim() && { instructions: instructions.trim() }) };
   const start = async (): Promise<void> => {
     if (!model) return;
     setStarting(true);
-    await startChat({ kind: "chat", model, effort, ...(project && { projectId: project.id }), ...(incognito && { incognito }), ...(instructions.trim() && { instructions: instructions.trim() }) });
+    await startChat(options);
     setStarting(false);
   };
   return (
@@ -54,7 +55,7 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
             draftId={newChat} projectId={projectId} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
             controls={<><ModelPicker selected={model} onSelect={setChosen} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}
           />
-          {projectId === null && <SetupOffer place="start" />}
+          {projectId === null && <SetupOffer place="start" options={options} />}
           <div className="new-chat-options" role="group" aria-label={words.options}>
             <Switch label={words.incognito} help={words.incognitoHelp} checked={incognito} onChange={setIncognito} />
             <details>

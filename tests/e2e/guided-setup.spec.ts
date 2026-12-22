@@ -5,7 +5,7 @@ import type { SetupStatus, SetupStep } from "../../packages/protocol/src/index.t
 import { TestClient } from "../fixtures/client.ts";
 import type { FakeRequest } from "../fixtures/fake-model.ts";
 import type { TestServer } from "../fixtures/server.ts";
-import { expect, password, send, test } from "./helpers.ts";
+import { box, expect, password, send, test } from "./helpers.ts";
 
 const step = (id: SetupStep["id"], state: SetupStep["state"]): SetupStep => ({ id, title: id, state, where: "#/settings/general", tool: "" });
 const cleanup: (() => unknown)[] = [];
@@ -15,23 +15,13 @@ const offer = (page: Page) => page.getByRole("region", { name: "Finish setting u
 const begin = (page: Page) => page.getByRole("button", { name: "Set up with the assistant" });
 const open = async (page: Page, server: TestServer, address: string) => { await page.goto(`http://localhost:${server.port}/#/${address}`); };
 
-/** Adds the stand-in under the built-in server's name, and answers `setup.status` in its place. Both go once the real ones are here. */
+/** Answers `setup.status` in the server's place, so a test decides what is left. Until the real built-in server is here, it also adds the stand-in under its name. */
 async function standIn(page: Page, server: TestServer, status: () => SetupStatus): Promise<{ client: TestClient; id: string }> {
-  const child = spawn(process.execPath, [join(import.meta.dirname, "../fixtures/mcp/setup-tools.ts")], { stdio: ["ignore", "pipe", "ignore"] });
-  cleanup.push(() => child.kill());
-  const port = await new Promise<number>((resolve) => child.stdout.once("data", (line: Buffer) => resolve((JSON.parse(line.toString()) as { port: number }).port)));
   const client = new TestClient(server.port);
   await client.signIn("signin", { username: "ada", password });
   await client.connect();
   cleanup.push(() => client.close());
-  const { allowedPrivate } = await client.call("server.settings", {});
-  await client.confirmed("server.updateSettings", { allowedPrivate: [...allowedPrivate, `127.0.0.1:${port}`] });
-  const { id } = await client.confirmed("connectors.save", { name: "NewHarness", scope: "personal", transport: { type: "remote", url: `http://127.0.0.1:${port}/mcp`, headers: {}, secretHeaders: [], clientId: "" } });
-  const { consent } = await client.confirmed("connectors.enable", { id, enabled: true });
-  await client.confirmed("connectors.consent", { id, consent });
-  await expect.poll(async () => (await client.call("connectors.list", {}))[0]?.state).toBe("ready");
-  // Reading the setup never asks, as with the real server.
-  await client.confirmed("connectors.setTool", { id, tool: "setup_status", setting: "allow" });
+  const id = (await client.call("connectors.list", {})).find(({ name }) => name === "NewHarness")?.id ?? (await addStandIn(client));
   await page.routeWebSocket(/\/api\/protocol/, (socket) => {
     const real = socket.connectToServer();
     socket.onMessage((message) => {
@@ -44,13 +34,28 @@ async function standIn(page: Page, server: TestServer, status: () => SetupStatus
   return { client, id };
 }
 
+async function addStandIn(client: TestClient): Promise<string> {
+  const child = spawn(process.execPath, [join(import.meta.dirname, "../fixtures/mcp/setup-tools.ts")], { stdio: ["ignore", "pipe", "ignore"] });
+  cleanup.push(() => child.kill());
+  const port = await new Promise<number>((resolve) => child.stdout.once("data", (line: Buffer) => resolve((JSON.parse(line.toString()) as { port: number }).port)));
+  const { allowedPrivate } = await client.call("server.settings", {});
+  await client.confirmed("server.updateSettings", { allowedPrivate: [...allowedPrivate, `127.0.0.1:${port}`] });
+  const { id } = await client.confirmed("connectors.save", { name: "NewHarness", scope: "personal", transport: { type: "remote", url: `http://127.0.0.1:${port}/mcp`, headers: {}, secretHeaders: [], clientId: "" } });
+  const { consent } = await client.confirmed("connectors.enable", { id, enabled: true });
+  await client.confirmed("connectors.consent", { id, consent });
+  await expect.poll(async () => (await client.call("connectors.list", {}))[0]?.state).toBe("ready");
+  // Reading the setup never asks, as with the real server.
+  await client.confirmed("connectors.setTool", { id, tool: "setup_status", setting: "allow" });
+  return id;
+}
+
 const said = (request: FakeRequest) => JSON.stringify(request.messages.at(-1));
 const use = (name: string, args: object) => ({ calls: [{ name: "call_tool", args: { name: `newharness.${name}`, arguments: args } }] });
 /** Does what the skill says, the way a model that follows it would. */
 const follow = (request: FakeRequest) => {
   const last = said(request);
   if (last.includes("did not allow")) return { text: "That is fine. Nothing was changed. Another name, or skip it?" };
-  if (last.includes("created")) return use("setup_status", {});
+  if (last.includes("Made.")) return use("setup_status", {});
   if (last.includes("Tool: create_project")) return { text: "A project keeps chats and files together. Do you want to make one now?" };
   if (last.includes("Make a project: done")) return { text: "Setup is finished." };
   if (last.includes("call it Garden")) return use("create_project", { name: "Garden" });
@@ -71,27 +76,51 @@ test("the setup goes through a chat, one step at a time, and a declined card cha
   expect(first).toContain("Help me set up NewHarness.");
 
   await send(page, "yes, call it Work");
-  await page.getByRole("button", { name: "Do not allow" }).click();
-  await expect(reply.getByText("Nothing was changed.")).toBeVisible();
+  await page.getByRole("button", { name: /^do not (allow|change)$/i }).click();
+  await expect(reply.getByText("That is fine. Nothing was changed.")).toBeVisible();
   await send(page, "yes, call it Garden");
-  await page.getByRole("button", { name: /^allow once|^allow$/i }).first().click();
+  await page.getByRole("button", { name: /^allow once|^allow$|^make this change$/i }).first().click();
   await expect(reply.getByText("Setup is finished.")).toBeVisible();
   const last = JSON.stringify(server.model.requests.at(-1)?.messages);
-  expect(last).toMatch(/created[^}]*Garden/);
-  expect(last).not.toMatch(/created[^}]*Work/);
+  // One of the two was declined, so only one was made.
+  expect(last.match(/did not allow/g)).toHaveLength(1);
+  expect(last.match(/Made\./g)).toHaveLength(1);
 });
 
 test("the offer leaves the first screen when closed, stays in Settings, and is remembered", async ({ admin: page, server }) => {
   await standIn(page, server, () => ({ steps: [step("backup", "optional"), step("people", "optional"), step("mcp", "todo")], summary: "" }));
   await expect(offer(page).getByText("2 steps are left.")).toBeVisible();
-  await page.getByRole("button", { name: "Hide this" }).click();
+  await page.getByRole("button", { name: "Hide this" }).press("Enter");
   await expect(offer(page)).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
   await page.reload();
   await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
+  // Seeing it in Settings proves that everything it needs has loaded, so on the first screen it is gone because that was remembered.
   await open(page, server, "settings/general");
   await expect(begin(page)).toBeVisible();
-  await page.getByRole("button", { name: "Hide this" }).click();
+  await open(page, server, "new");
+  await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
+  await open(page, server, "settings/general");
+  await page.getByRole("button", { name: "Hide this" }).press("Enter");
+  await expect(offer(page)).toHaveCount(0);
+  await expect(page.locator("#main")).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
+  // Nothing on the page tells when it would have come back, so this waits a moment.
+  await page.waitForTimeout(1000);
+  await expect(offer(page)).toHaveCount(0);
+});
+
+test("the setup chat runs on the model chosen on the first screen", async ({ admin: page, server }) => {
+  const { client } = await standIn(page, server, () => ({ steps: [step("project", "todo")], summary: "" }));
+  const other = await client.confirmed("models.saveConnection", { name: "Workshop", kind: "openai", address: `http://127.0.0.1:${server.modelPort}`, scope: "personal", enabled: true });
+  await page.getByRole("button", { name: /^Model: / }).click();
+  await page.getByRole("group", { name: /^Workshop/ }).getByRole("menuitemradio").first().click();
+  await begin(page).click();
+  await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
+  const [chat] = await client.call("conversations.list", {});
+  expect(chat?.model.connectionId).toBe(other.id);
 });
 
 test("the offer goes when nothing is left, and when the built-in MCP server is switched off", async ({ admin: page, server }) => {
@@ -122,6 +151,6 @@ test("the setup works with the real built-in MCP server", async ({ admin: page, 
   const status = JSON.stringify(server.model.requests.at(-1)?.messages);
   for (const title of ["Make a project", "Plan a backup"]) expect(status).toContain(title);
   await send(page, "yes, call it Garden");
-  await page.getByRole("region", { name: "Waiting for you" }).getByRole("button", { name: /allow/i }).first().click();
+  await page.getByRole("button", { name: "Make this change" }).click();
   await expect(page.getByRole("link", { name: "Garden" })).toBeVisible();
 });

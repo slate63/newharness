@@ -1,3 +1,4 @@
+import type { Params } from "@newharness/protocol";
 import { useEffect } from "react";
 import { startable, startWith } from "../skills/slash.ts";
 import { connectors } from "../state/connectors.ts";
@@ -18,8 +19,8 @@ const builtIn = "NewHarness";
 /** Kept apart from what is being written in a new chat. */
 const draftId = "setup";
 
-/** Offers to go through the setup in a chat, while something is left to do and everything it needs is switched on. */
-export function SetupOffer({ place }: { place: OfferPlace }) {
+/** Offers to go through the setup in a chat, while something is left to do and everything it needs is switched on. `options` are what was chosen for a new chat on the same screen. */
+export function SetupOffer({ place, options = { kind: "chat" } }: { place: OfferPlace; options?: Params<"conversations.create"> }) {
   const { status, dismissed } = useStore(setup);
   const modelReady = useStore(serverInfo, ({ info }) => info?.modelReady ?? false);
   const servers = useStore(connectors, ({ list }) => list);
@@ -34,11 +35,13 @@ export function SetupOffer({ place }: { place: OfferPlace }) {
 
   const begin = async (): Promise<void> => {
     changeDraft(draftId, () => ({ text: startWith(skillName, words.message), files: [] }));
-    await startChat({ kind: "chat" }, draftId);
+    await startChat(options, draftId);
   };
   const dismiss = (): void => {
     dismissSetup(place);
     showToast("info", place === "start" ? words.dismissedStart : words.dismissedSettings);
+    // The offer goes away with its button, so the focus moves on instead of being lost.
+    document.querySelector<HTMLElement>(place === "start" ? ".composer textarea" : "#main")?.focus({ preventScroll: true });
   };
   return (
     <section className="setup-offer" aria-label={words.title}>

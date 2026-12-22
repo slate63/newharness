@@ -38,4 +38,15 @@ describe("the offer to set up with the assistant", () => {
     expect(shown()).toEqual([]);
     expect([...stored]).toEqual([["newharness.setup-dismissed", "everywhere"]]);
   });
+  it("remembers where it was closed when the page is loaded again", async () => {
+    vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+    const loadedAgain = async () => { vi.resetModules(); return (await import("./setup.ts")).setup.get().dismissed; };
+    expect(await loadedAgain()).toBe("nowhere");
+    dismissSetup("start");
+    expect(await loadedAgain()).toBe("start");
+    dismissSetup("settings");
+    expect(await loadedAgain()).toBe("everywhere");
+    stored.set("newharness.setup-dismissed", "something else");
+    expect(await loadedAgain()).toBe("nowhere");
+  });
 });

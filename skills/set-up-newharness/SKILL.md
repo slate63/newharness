@@ -29,10 +29,10 @@ If the tool is missing, say: "The built-in MCP server is switched off. You can s
 | --- | --- |
 | Model and test | `newharness.test_model`. If it fails, say why in plain words and offer `newharness.save_model_connection`. |
 | Which model does what | `newharness.list_models`. Suggest a model for each role, then `newharness.set_model_roles`. |
-| Certificate | `newharness.guide` with topic `certificate`. Ask whether people connect from home only or from elsewhere, and explain the part that fits. |
+| Certificate | Ask where people connect from. Then `newharness.guide` with the one topic that fits: `home network`, `private network` (an office or a private network) or `internet`. Explain only what it says. |
 | Second factor | You cannot do this. Say: open Settings, then Account, and add a second factor. |
 | Invite people | You cannot do this. Say: open Settings, then Users, and make an invitation. |
-| MCP servers | Ask which service they want to use here. Then `newharness.add_mcp_server` and `newharness.switch_mcp_server`. If it still has to be reviewed, say: open MCP, choose the server, and agree there. |
+| MCP servers | Ask which service they want to use here. Then `newharness.add_mcp_server`, which also switches it on. Then say: open MCP, choose the server, review it and agree there. |
 | Project | Ask for a name. Then `newharness.create_project`. |
 | Memory | Ask whether the assistant may remember things between chats. Then `newharness.change_settings`. |
 | Backup | `newharness.guide` with topic `backup`. Explain it in three short steps. Nothing can mark this as done, so offer it only once. |

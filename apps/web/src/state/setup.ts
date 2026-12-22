@@ -8,6 +8,8 @@ export type OfferPlace = "start" | "settings";
 /** Closing it on the first screen leaves it in Settings. Closing it there removes it from both. */
 export type Dismissed = "nowhere" | "start" | "everywhere";
 
+/** Stands above the store, which reads it as soon as this file is loaded. */
+const dismissedKey = "newharness.setup-dismissed";
 export const setup = createStore<{ status: SetupStatus | null; dismissed: Dismissed }>({ status: null, dismissed: readDismissed() });
 onLeft(() => setup.set((state) => ({ ...state, status: null })));
 
@@ -21,7 +23,6 @@ export async function loadSetup(): Promise<void> {
 export const stepsLeft = (status: SetupStatus | null): number => status?.steps.filter(({ id, state }) => state === "todo" || (state === "optional" && id !== "backup")).length ?? 0;
 export const isDismissed = (place: OfferPlace, dismissed: Dismissed): boolean => dismissed === "everywhere" || dismissed === place;
 
-const dismissedKey = "newharness.setup-dismissed";
 function readDismissed(): Dismissed {
   try {
     const stored = localStorage.getItem(dismissedKey);

@@ -14,7 +14,7 @@ const handler = createMcpHandler(() => {
     "- Invite other people: only the administrator can do this. Screen: #/settings/users",
     `- Make a project: ${projects.length > 0 ? "done" : "optional, not done. Tool: create_project"}`,
   ].join("\n") }] }));
-  server.registerTool("create_project", { description: "Creates a project.", inputSchema: z.object({ name: z.string() }) }, async ({ name }) => { projects.push(name); return text({ created: name }); });
+  server.registerTool("create_project", { description: "Creates a project.", inputSchema: z.object({ name: z.string() }) }, async ({ name }) => { projects.push(name); return text(`Made. It is called ${name}.`); });
   server.registerTool("guide", { description: "Explains a topic, such as backup.", inputSchema: z.object({ topic: z.string() }) }, async ({ topic }) => text({ topic, text: "Copy the volumes." }));
   return server;
 }, { legacy: "reject" });

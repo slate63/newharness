@@ -1,8 +1,6 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { type KeyAccess, PROTOCOL_VERSION, type PushedEvent, RequestMessage, type ServerMessage, signInRequests, type SignInState } from "@newharness/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { Caller as SignInCaller, SignInOutcome } from "../accounts/accounts.ts";
@@ -15,6 +13,7 @@ import { createApi } from "./api.ts";
 import { readBody } from "./body.ts";
 import { type Dispatch, factorProblem, forPerson, mustAddFactor as mustAdd } from "./dispatch.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
+import { sendDownload } from "./tickets.ts";
 
 const cookieName = "nh_session";
 const types: Record<string, string> = {
@@ -120,12 +119,7 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
       const caller = signedIn();
       const content = caller && services.tickets.take(ticket, caller.user.id);
       if (!content) return void json(response, 404, { problem: "That download link has expired. Ask for it again." });
-      const body = await content.open();
-      response.writeHead(200, {
-        "content-type": content.mediaType, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'",
-        "content-disposition": `attachment; filename="${content.name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(content.name)}`,
-      });
-      return pipeline(body instanceof Readable ? body : Readable.from([body]), response);
+      return sendDownload(content, response);
     }
     if (path.startsWith("/api/") || (request.method !== "GET" && request.method !== "HEAD")) return void json(response, 404, { problem: "Not found." });
     serveInterface(request, response, path === "/" ? "/index.html" : path);

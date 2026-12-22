@@ -95,7 +95,7 @@
 .composer textarea { display: block; width: 100%; max-height: 40dvh; padding: 0.75rem 0.95rem 0.25rem; border: 0; background: none; resize: none; outline: none; line-height: 1.5; overflow-y: auto; }
 .composer textarea::placeholder { color: var(--muted); opacity: 1; }
 .composer-row { display: flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.5rem 0.5rem; }
-.composer-controls { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.15rem; }
+.composer-controls { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 0.15rem; }
 .composer-row > .button-primary { border-radius: 8px; }
 .composer .chips { padding: 0.6rem 0.7rem 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }

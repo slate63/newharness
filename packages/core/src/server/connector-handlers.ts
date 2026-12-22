@@ -11,6 +11,10 @@ import { fromOwnPageOrKey } from "../web/origin.ts";
 function mayChange(s: Services, { user }: Caller, id: string): void {
   if (s.connectors.describe(user.id, id).scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can change a shared MCP server.");
 }
+/** One credential for everyone is the server's own, so a member can neither replace nor end that sign-in. */
+function maySignIn(s: Services, { user }: Caller, id: string): void {
+  if (s.connectors.describe(user.id, id).sharedCredential && user.role !== "administrator") throw new UserError("refused", "An administrator signs in to this MCP server for everyone.");
+}
 export const connectorHandlers: Handlers = {
   "connectors.list": { run: (_p, { user, by }, s) => { if (by.kind !== "key" || by.access === "change") s.connectors.wake(user.id); return s.connectors.list(user.id); } },
   "connectors.readConfig": { run: ({ text }) => readConfig(text) },
@@ -37,8 +41,8 @@ export const connectorHandlers: Handlers = {
   "connectors.restart": { run: ({ id }, { user }, s) => s.connectors.restart(user.id, id) },
   "connectors.setTool": { sensitive: ({ setting }) => setting === "allow", run: ({ id, tool, setting }, { user }, s) => s.connectors.setTool(user.id, id, tool, setting) },
   "connectors.setAlwaysLoad": { run: ({ id, alwaysLoad }, { user }, s) => s.connectors.setAlwaysLoad(user.id, id, alwaysLoad) },
-  "connectors.signIn": { run: ({ id }, { user, origin }, s) => s.connectors.signIn(user.id, id, origin) },
-  "connectors.signOut": { run: ({ id }, { user }, s) => s.connectors.signOut(user.id, id) },
+  "connectors.signIn": { run: ({ id }, caller, s) => { maySignIn(s, caller, id); return s.connectors.signIn(caller.user.id, id, caller.origin); } },
+  "connectors.signOut": { run: ({ id }, caller, s) => { maySignIn(s, caller, id); return s.connectors.signOut(caller.user.id, id); } },
   "connectors.resources": { run: ({ id }, { user }, s) => s.connectors.resources(user.id, id) },
   "connectors.attachResource": {
     run: async ({ id, uri, conversationId }, { user, space }, s) => { const { name, bytes } = await s.connectors.readResource(user.id, id, uri); return s.attachments.add(space, conversationId, name, false, bytes); },

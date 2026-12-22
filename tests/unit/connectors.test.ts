@@ -140,6 +140,34 @@ describe("signing in to a third party", () => {
     const out = await client.call("connectors.signOut", { id: first?.id as string });
     expect((await settle(client, out.id))?.state).toBe("needs-sign-in");
   });
+  it("one sign-in for everyone can be made, replaced and ended only by an administrator", async () => {
+    const { server, client } = await start();
+    const provider = await startSignInConnector(`http://localhost:${server.port}/api/connector-return`);
+    cleanup.push(provider.close);
+    await allow(client, provider.url, provider.provider);
+    await client.confirmed("server.updateSettings", { hostList: [provider.url, provider.provider].map((url) => new URL(url).hostname) });
+    const { id } = await client.confirmed("connectors.save", { name: "Notes", scope: "shared", sharedCredential: true, transport: remote(provider.url) });
+    const use = async (who: TestClient) => {
+      await who.confirmed("connectors.enable", { id, enabled: true });
+      await who.confirmed("connectors.consent", { id, consent: (await settle(who, id))?.consent as string });
+      if ((await settle(who, id))?.state === "needs-host") await who.confirmed("connectors.allowHost", { id, host: "localhost" });
+      return settle(who, id);
+    };
+    expect((await use(client))?.state).toBe("needs-sign-in");
+    const { url } = await client.call("connectors.signIn", { id });
+    const back = new URL((await fetch(url, { redirect: "manual" })).headers.get("location") as string);
+    await client.http("GET", back.pathname + back.search);
+    expect((await settle(client, id))?.state).toBe("ready");
+    const { code } = await client.confirmed("users.invite", { role: "member" });
+    const bob = new TestClient(server.port);
+    await bob.signIn("invitation", { code, username: "bob", password: bob.password });
+    await bob.connect();
+    expect((await use(bob))?.state).toBe("ready");
+    await expect(bob.call("connectors.signOut", { id })).rejects.toThrow(/administrator/);
+    await expect(bob.call("connectors.signIn", { id })).rejects.toThrow(/administrator/);
+    await client.call("connectors.restart", { id });
+    expect((await settle(client, id))?.state).toBe("ready");
+  });
 });
 
 describe("words", () => {

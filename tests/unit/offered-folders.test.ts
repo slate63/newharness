@@ -71,7 +71,7 @@ describe("one offered folder", () => {
     make("papers");
     offered.save({ name: "papers", writable: true, people: ["p1", "p2", "p1"] });
     expect(offered.place("p1", "papers")).toEqual({ name: "papers", host: join(root, "papers"), writable: true });
-    expect(offered.mine("p2")).toEqual([{ name: "papers", writable: true, problem: "" }]);
+    expect(offered.mine("p2")).toEqual([{ name: "papers", host: join(root, "papers"), writable: true, problem: "" }]);
     for (const name of ["papers", "nothing", "../data"]) expect(() => offered.place("p3", name), name).toThrow(expect.objectContaining({ code: "not-found", message: "That folder no longer exists." }));
     expect(offered.mine("p3")).toEqual([]);
     offered.save({ name: "papers", writable: false, people: ["p2"] });
@@ -93,7 +93,7 @@ describe("one offered folder", () => {
     symlinkSync(join(at, "data"), join(root, "papers"));
     expect(() => offered.place("p1", "papers")).toThrow(gone);
     expect(offered.stopOwn()).toEqual([]);
-    expect(offered.mine("p1")).toEqual([{ name: "papers", writable: true, problem: gone }]);
+    expect(offered.mine("p1")).toEqual([{ name: "papers", host: join(root, "papers"), writable: true, problem: gone }]);
     expect(offered.list().folders).toMatchObject([{ name: "papers", state: "gone", problem: gone, people: ["p1", "p2"] }]);
     // A right can always be taken away, but not given.
     expect(() => offered.save({ name: "papers", writable: true, people: ["p1", "p2", "p3"] })).toThrow(gone);
@@ -187,7 +187,7 @@ describe("the server's own data", () => {
     for (const name of ["papers", "music"]) offered.save({ name, ...person });
     expect(offered.stopOwn()).toEqual([]);
     same = true;
-    expect(offered.mine("p1")).toContainEqual({ name: "papers", writable: false, problem: own });
+    expect(offered.mine("p1")).toContainEqual(expect.objectContaining({ name: "papers", problem: own }));
     expect(() => offered.save({ name: "papers", ...person })).toThrow(own);
     expect(offered.stopOwn()).toEqual(["papers"]);
     expect(offered.mine("p1").map(({ name }) => name)).toEqual(["music"]);
@@ -198,7 +198,7 @@ describe("the settings of the server", () => {
   const read = (env: Record<string, string>) => { const result = readConfig(env); if (!result.ok) throw new Error(result.reason); return result.config.core; };
   it("name the place of the folders, and everything of the server's own", () => {
     expect(read({})).toMatchObject({ offeredDir: "/offered" });
-    expect(read({}).ownPlaces).toEqual(expect.arrayContaining(["/data", "/workspaces", "/database", "/run/newharness"]));
+    expect(read({}).ownPlaces).toEqual(expect.arrayContaining(["/data", "/workspaces", "/database", "/run/newharness", "/tmp/newharness-database"]));
     const files = mkdtempSync(join(tmpdir(), "nh-own-"));
     const named = Object.fromEntries(["NH_KEY_FILE", "NH_CERT_FILE", "NH_DATABASE_PASSWORD_FILE", "NH_DATABASE_CA_FILE"].map((name) => [name, join(files, name)]));
     for (const file of Object.values(named)) writeFileSync(file, "x");

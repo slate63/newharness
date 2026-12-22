@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { accessSync, closeSync, constants, lstatSync, opendirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, lstatSync, opendirSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { OfferedFolder, Params, Result } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
@@ -47,7 +47,7 @@ function canWrite(path: string): boolean {
     // By the opened folder, so that a link put in its place meanwhile leads nowhere.
     const probe = join(process.platform === "linux" ? `/proc/self/fd/${folder}` : path, `.newharness-${randomBytes(8).toString("hex")}`);
     writeFileSync(probe, "", { flag: "wx" });
-    rmSync(probe);
+    unlinkSync(probe);
     return true;
   } catch { return false; } finally { if (folder !== undefined) closeSync(folder); }
 }
@@ -113,11 +113,11 @@ export class OfferedFolders {
     return { name, host: this.#host(name), writable: entry.writable };
   }
   /** What a person may use, and what is wrong with it now. */
-  mine(userId: string): { name: string; writable: boolean; problem: string }[] {
+  mine(userId: string): (OfferedPlace & { problem: string })[] {
     const entries = this.#entries().filter(({ people }) => people.includes(userId));
     if (!entries.length) return [];
     const isOwn = this.#ownCheck();
-    return entries.map(({ name, writable }) => ({ name, writable, problem: problemOf(this.#state(name, writable, isOwn)) }));
+    return entries.map(({ name, writable }) => ({ name, host: this.#host(name), writable, problem: problemOf(this.#state(name, writable, isOwn)) }));
   }
   people(name: string): string[] { return this.#entry(name)?.people ?? []; }
 

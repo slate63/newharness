@@ -83,7 +83,7 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
   const workspacesDir = value("NH_WORKSPACES_DIR") ?? "/workspaces";
   // Of a file only itself, because the folder it lies in may well hold other things.
   const ownPlaces = [
-    dataDir, workspacesDir, runDir, storage.postgres?.folder, storage.database.kind === "embedded" ? storage.database.folder : null,
+    dataDir, workspacesDir, runDir, storage.postgres?.folder, storage.postgres?.runDir, storage.database.kind === "embedded" ? storage.database.folder : null,
     ...["NH_KEY_FILE", "NH_CERT_FILE", "NH_DATABASE_PASSWORD_FILE", "NH_DATABASE_CA_FILE"].map(value),
   ].flatMap((path) => (path ? [resolve(path)] : []));
   return {

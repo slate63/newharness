@@ -26,7 +26,7 @@ export const foldersFeature: FeatureModule = {
           return saved;
         },
       },
-      "folders.mine": { run: (_params, { user }) => offered.mine(user.id).map((folder) => ({ ...folder, workspaceId: null })) },
+      "folders.mine": { run: (_params, { user }) => offered.mine(user.id).map(({ name, writable, problem }) => ({ name, writable, problem, workspaceId: null })) },
     };
     return {
       handlers,

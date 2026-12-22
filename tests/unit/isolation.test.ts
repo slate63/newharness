@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { methods, type MethodName } from "../../packages/protocol/src/index.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
+import { offeredDir } from "./isolation-areas/folders.ts";
 import { areas, joinAreas, type IsolationArea, thingsMade } from "./isolation-areas/index.ts";
 
 const running: TestServer[] = [];
@@ -21,7 +22,7 @@ const upload = async (client: TestClient, path: string, body: string | Buffer) =
 
 describe("U1: one person can reach nothing of another's by calling the protocol directly", () => {
   it("for every method there is", async () => {
-    const { ada, bob, server } = await twoPeople({ script: (r) => (r.messages.at(-1)?.role === "tool" ? { text: "private zanzibar reply" } : JSON.stringify(r.messages).includes("make a page") ? { calls: [{ name: "panel", args: { action: "create", type: "markdown", title: "Zanzibar", content: "zanzibar page" } }] } : { text: "private zanzibar reply" }) });
+    const { ada, bob, server } = await twoPeople({ env: { NH_OFFERED_DIR: offeredDir() }, script: (r) => (r.messages.at(-1)?.role === "tool" ? { text: "private zanzibar reply" } : JSON.stringify(r.messages).includes("make a page") ? { calls: [{ name: "panel", args: { action: "create", type: "markdown", title: "Zanzibar", content: "zanzibar page" } }] } : { text: "private zanzibar reply" }) });
     // Everything a person can own.
     const project = await ada.call("projects.create", { name: "Zanzibar" });
     const file = await upload(ada, `/api/project-file?project=${project.id}&name=z.md`, "zanzibar file");

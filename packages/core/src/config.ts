@@ -9,6 +9,10 @@ export type CoreConfig = {
   workspacesDir: string;
   /** Private sockets shared with the network helper. */
   runDir: string;
+  /** Where the administrator mounts folders of the machine that can be offered to people. It need not exist. */
+  offeredDir: string;
+  /** Everything of the server's own that must never be offered: its folders, and the key and password files it was given. */
+  ownPlaces: string[];
   webDir: string;
   skillsDir: string;
   /** The administration guide, which the assistant can look things up in. */

@@ -80,11 +80,17 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
   const dataDir = value("NH_DATA_DIR") ?? "/data";
   const storage = readDatabase(value, runDir, dataDir);
   if (!storage.ok) return storage;
+  const workspacesDir = value("NH_WORKSPACES_DIR") ?? "/workspaces";
+  // Of a file only itself, because the folder it lies in may well hold other things.
+  const ownPlaces = [
+    dataDir, workspacesDir, runDir, storage.postgres?.folder, storage.database.kind === "embedded" ? storage.database.folder : null,
+    ...["NH_KEY_FILE", "NH_CERT_FILE", "NH_DATABASE_PASSWORD_FILE", "NH_DATABASE_CA_FILE"].map(value),
+  ].flatMap((path) => (path ? [resolve(path)] : []));
   return {
     ok: true,
     config: {
       core: {
-        dataDir, database: storage.database, workspacesDir: value("NH_WORKSPACES_DIR") ?? "/workspaces", runDir,
+        dataDir, database: storage.database, workspacesDir, runDir, offeredDir: resolve(value("NH_OFFERED_DIR") ?? "/offered"), ownPlaces,
         webDir: join(root, "apps/web/dist"), skillsDir: join(root, "skills"), guideFile: join(root, "docs/administration.md"),
         origin: address.origin, panelOrigin: panelUrl ? new URL(panelUrl).origin : address.origin, homeNetwork,
         countAddresses: trustedProxies.length > 0, firstModel: firstModel ? { kind: value("NH_MODEL_KIND") ?? "llamacpp", address: firstModel } : null,

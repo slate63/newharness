@@ -5,7 +5,8 @@ import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { withoutHidden } from "./characters.ts";
 import { within } from "./fetch-page.ts";
 import { rootOf } from "./root.ts";
-import { type FoundPage, limitedFetch, type SearchAdapter, unusable } from "./search/adapter.ts";
+import { type FoundPage, limitedFetch, type SearchAdapter, unusable, usable } from "./search/adapter.ts";
+import { adapters } from "./search/index.ts";
 import { readSearchKey, readWebSettings, saveWebSettings, serviceNames, type StoredWebSettings, type WebSettingsChange } from "./settings.ts";
 import { WebUse } from "./use.ts";
 
@@ -48,7 +49,7 @@ export class Web {
   /** Answers by person, conversation and words. One still on its way is there too, so the same words asked twice at once are sent once. */
   readonly #answers = new Map<string, { userId: string; at: number; answer: Promise<SearchAnswer> }>();
   /** The services this version can use. */
-  adapters: readonly SearchAdapter[] = [];
+  adapters: readonly SearchAdapter[] = adapters;
   /** What asks the person before words leave or a page is opened. It sets itself here while the server is built. Without one the web is offered to nobody. */
   guard: object | undefined;
 
@@ -137,11 +138,12 @@ export class Web {
     const adapter = this.#adapter(settings);
     if (!adapter) throw new UserError("unavailable", notYet);
     if (this.#services.settings().offline) throw new UserError("unavailable", offline);
-    const input = { query, count: resultsWanted, country, language, key: readSearchKey(this.#services), address };
+    const input = { query, count: resultsWanted, country, language, key: readSearchKey(this.#services), address, version: this.#services.config.version };
     this.#use.take(userId, settings);
     const signal = AbortSignal.timeout(msForSearch), fetch = limitedFetch(this.#services.fetchFor("search", userId), serviceNames[provider]);
     try {
-      return { service: serviceTitle(settings), keeps: adapter.keeps, results: await within(() => adapter.search(input, fetch, signal), signal) };
+      const found = await within(() => adapter.search(input, fetch, signal), signal);
+      return { service: serviceTitle(settings), keeps: adapter.keeps, results: usable(found, settings.blockedSites, resultsWanted) };
     } catch (error) { throw problemOf(error, provider, adapter.host(settings)); }
   }
 }

@@ -143,7 +143,7 @@ describe("a search", () => {
     expect(asked).toHaveLength(10);
     expect(outcomes.filter((outcome) => outcome.status === "rejected").map((outcome) => (outcome.reason as Error).message))
       .toEqual(Array(2).fill("This server's 10 searches for December are used up. The administrator can raise the limit."));
-    expect(asked[0]).toEqual({ query: "words 0", count: 10, country: "", language: "en", key: "", address: "" });
+    expect(asked[0]).toEqual({ query: "words 0", count: 10, country: "", language: "en", key: "", address: "", version: expect.any(String) });
     expect((await ada.call("web.settings", {})).usedThisMonth).toBe(10);
     // The session of the browser has ended by then, so the server is asked directly.
     vi.setSystemTime(new Date("2027-01-01T00:00:01Z"));
@@ -280,6 +280,14 @@ describe("a search", () => {
     expect(site.requests).toHaveLength(2);
   });
 
+  it("gives no result on a blocked site or in a private network, whatever the service answers", async () => {
+    const named = ["https://www.ads.example/", "http://192.168.1.5/", "https://good.example/"];
+    const { adapter } = pretended("wikipedia", { search: async () => named.map((address) => ({ address, title: "<b>T</b>", snippet: "", date: null })) });
+    const { ada, web, space } = await withWeb(adapter);
+    await save(ada, { provider: "wikipedia", blockedSites: ["ads.example"] });
+    expect((await web.search(space, await chat(ada), "words", never)).results).toEqual([{ address: "https://good.example/", title: "T", snippet: "", date: null }]);
+  });
+
   it("gives back an answer below the limit unchanged", async () => {
     const answer = async (body: string | null, status = 200) => limitedFetch(async () => new Response(body, { status, headers: { "retry-after": "40" } }), "Brave")("https://x.example", {});
     expect(await (await answer("[1]")).json()).toEqual([1]);
@@ -289,6 +297,15 @@ describe("a search", () => {
 });
 
 describe("trying the search service", () => {
+  it("is there for each of the four, and only the chosen one can be reached", async () => {
+    const { server, ada } = await start();
+    const { services } = server.core;
+    for (const [provider, host] of [["brave", "api.search.brave.com:443"], ["tavily", "api.tavily.com:443"], ["searxng", "search.example:80"], ["wikipedia", "en.wikipedia.org:443"]] as const) {
+      await save(ada, { provider, address: "http://search.example" });
+      expect(services.network.current().hosts.search).toEqual([host]);
+    }
+  });
+
   it("asks for the same words each time, counts them, and says how it went", async () => {
     const { adapter, asked } = pretended("wikipedia");
     const { ada } = await withWeb(adapter);

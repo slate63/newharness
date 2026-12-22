@@ -93,11 +93,15 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
   return { prefix, body, messages };
 }
 
-export type NextStep = { step: "model" } | { step: "tools"; calls: EventOf<"assistant">["body"]["toolCalls"] } | { step: "done" };
+/** `start`: calls that the person asked for with messages nothing has answered yet, in the order of the messages. */
+export type NextStep = { step: "model" } | { step: "start"; calls: { name: string; arguments: string }[] } | { step: "tools"; calls: EventOf<"assistant">["body"]["toolCalls"] } | { step: "done" };
 
 /** What a branch needs next. Derived only from its events, so work can resume after a restart. */
 export function nextStep(path: readonly ConversationEvent[]): NextStep {
   const answered = new Set<string>();
+  const unanswered = path.slice(path.findLastIndex((event) => event.kind === "assistant" || event.kind === "tool") + 1);
+  const starts = unanswered.flatMap((event) => (event.kind === "user" && event.body.start ? [{ name: event.body.start.tool, arguments: event.body.start.arguments }] : []));
+  if (starts.length) return { step: "start", calls: starts };
   for (const event of path.toReversed()) {
     if (event.kind === "tool") { answered.add(event.body.callId); continue; }
     if (event.kind === "user") return { step: "model" };

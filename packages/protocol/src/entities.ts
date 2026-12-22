@@ -142,10 +142,16 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
     /** What the model was sent before and after a compaction, in tokens. */
     room: z.object({ before: z.number(), after: z.number() }).optional(),
   }) }),
-  z.object({ ...base, kind: z.literal("user"), body: z.object({ text: z.string(), attachments: z.array(Attachment), skill: z.string().optional() }) }),
+  z.object({ ...base, kind: z.literal("user"), body: z.object({
+    text: z.string(), attachments: z.array(Attachment), skill: z.string().optional(),
+    /** A call that the person asks for with this message. The server makes it before the model is asked. */
+    start: z.object({ tool: z.enum(["delegate", "activate_skill"]), arguments: z.string().max(100_000) }).optional(),
+  }) }),
   z.object({ ...base, kind: z.literal("assistant"), body: z.object({
     text: z.string(), reasoning: z.string(), toolCalls: z.array(ToolCall), model: z.string(), finish: z.enum(["stop", "tools", "length", "stopped", "failed"]),
     problem: z.string().optional(), usage: Usage.optional(), usedMemory: z.boolean().optional(), sources: z.array(z.string()).optional(),
+    /** The server wrote these calls for the person. The model did not choose them. */
+    startedBy: z.literal("person").optional(),
   }) }),
   z.object({ ...base, kind: z.literal("tool"), body: z.object({
     callId: z.string(), name: z.string(), ok: z.boolean(), text: z.string(), summary: z.string(), spill: z.string().optional(), detail: z.unknown().optional(),

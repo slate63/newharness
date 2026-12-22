@@ -29,6 +29,8 @@ export type ToolContext = {
   userId: string;
   conversation: StoredConversation;
   callId: string;
+  /** The person asked for this call, not the model. Set by the engine from the event that holds the call, never from its arguments. */
+  startedBy?: "person";
   signal: AbortSignal;
   /** Tokens a result may take. */
   outputCap: number;

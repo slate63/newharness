@@ -8,7 +8,7 @@ import { writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowOf, windowSizes } from "../models/connections.ts";
 import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { DatabaseError } from "../storage/database.ts";
-import { newId } from "../storage/ids.ts";
+import { newId, sha256 } from "../storage/ids.ts";
 import { isOutsideText } from "../storage/settings.ts";
 import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput } from "../tools/tool.ts";
 import type { Bus } from "../users/bus.ts";
@@ -612,11 +612,17 @@ export class Engine {
         continue;
       }
       const limit = this.#hooks.turnLimit(space, store.get(id));
-      if (run.turns.count++ >= limit) return this.#fail(space, run, `Paused after ${limit} turns. Send a message to let it continue.`, "stopped");
+      if (run.turns.count >= limit) return this.#fail(space, run, `Paused after ${limit} turns. Send a message to let it continue.`, "stopped");
       const held = await this.#hooks.heldBack(space, store.get(id));
       if (held) return this.#fail(space, run, held, "stopped");
       await this.#hooks.atTurn(space, store.get(id), own, (notice) => this.append(space, id, "notice", notice));
       own = false;
+      if (next.step === "start") {
+        await this.#ensurePrefix(space, id, "");
+        this.#writeStart(space, id, next.calls);
+        continue;
+      }
+      run.turns.count++;
       try {
         await this.#ensurePrefix(space, id, "");
         this.#tellClosed(space, id);
@@ -643,6 +649,15 @@ export class Engine {
         throw error;
       }
     }
+  }
+  /** Writes the calls that the person asked for as a step of the assistant. From there on they run like any others. */
+  #writeStart(space: UserSpace, id: string, calls: { name: string; arguments: string }[]): void {
+    this.append(space, id, "assistant", {
+      text: "", reasoning: "", model: this.modelInUse(space, id)?.model ?? "", finish: "tools", startedBy: "person",
+      // Nine letters and digits, which every chat template takes, and new each time, because what a call saves is named after it.
+      toolCalls: calls.map((call) => ({ id: sha256(newId()).slice(0, 9), ...call })),
+    });
+    this.sendContext(space, id);
   }
   /** Failed tool calls among the last ten replies under the current prefix. */
   #recentFailures(space: UserSpace, id: string): number {
@@ -769,6 +784,8 @@ export class Engine {
     const id = run.conversationId;
     const conversation = space.conversation(id);
     const rendered = this.#render(space, id) as Rendered;
+    const step = space.storeFor(id).path(id).findLast((event) => event.kind === "assistant" && event.body.toolCalls.some((each) => each.id === call.id));
+    const startedBy = step?.kind === "assistant" ? step.body.startedBy : undefined;
     const outputCap = Math.min(mostOutput, Math.floor(this.#windowNow(space, rendered) * 0.05));
     const finish = async (name: string, output: ToolOutput, invalid = false) => {
       const body = output.text === "" ? "(The tool returned nothing.)" : output.text;
@@ -778,16 +795,18 @@ export class Engine {
         spill = await this.#hooks.spill(space, conversation, call.id, body);
         capped = capText(body, outputCap, `Read the rest with the read tool, path ${spill}`);
       }
-      const detail = { ...(output.detail as object | undefined), ...(output.keep ? { keep: true } : {}), ...(invalid ? { invalid: true } : {}) };
+      // What the person asked for says nothing about whether the model can make calls.
+      const detail = { ...(output.detail as object | undefined), ...(output.keep ? { keep: true } : {}), ...(invalid && !startedBy ? { invalid: true } : {}) };
       this.append(space, id, "tool", {
         callId: call.id, name, ok: output.ok !== false, text: capped.text, summary: output.summary.slice(0, 200), ...(spill ? { spill } : {}), ...(Object.keys(detail).length ? { detail } : {}),
       });
     };
     const tools = this.#hooks.tools(space, conversation);
-    const definitions = rendered.prefix.body.protocol === "shell" ? tools.map(toolDefinition) : rendered.body.tools;
+    // The person chooses from what there is today. The model keeps to what the conversation began with.
+    const definitions = startedBy || rendered.prefix.body.protocol === "shell" ? tools.map(toolDefinition) : rendered.body.tools;
     const checked = checkToolCall({ id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }, definitions);
     if (!checked.ok) return finish(call.name, { ok: false, text: checked.error, summary: "invalid call" }, true);
-    if (this.#repeats(space, id, call) >= identicalCalls) {
+    if (!startedBy && this.#repeats(space, id, call) >= identicalCalls) {
       return finish(checked.name, { ok: false, text: `You have made this exact call ${identicalCalls} times in a row. The result will not change. Do something different, or tell the user what is blocking you.`, summary: "repeated call refused" }, true);
     }
     const tool = tools.find((entry) => entry.name === checked.name);
@@ -796,7 +815,7 @@ export class Engine {
       return finish(checked.name, { ok: false, text: tool ? `Invalid arguments: ${args?.error?.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}` : `The tool ${checked.name} is not available now.`, summary: "invalid call" }, true);
     }
     const context: ToolContext = {
-      userId: space.id, conversation, callId: call.id, signal: run.abort.signal, outputCap,
+      userId: space.id, conversation, callId: call.id, signal: run.abort.signal, outputCap, ...(startedBy ? { startedBy } : {}),
       ask: (request, signal) => this.#ask(space, run, request, signal),
       stream: (text) => this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: "output", text }),
     };
@@ -813,7 +832,7 @@ export class Engine {
     let count = 0;
     for (const event of space.storeFor(id).path(id).toReversed()) {
       if (event.kind === "user") break;
-      if (event.kind !== "assistant") continue;
+      if (event.kind !== "assistant" || event.body.startedBy) continue;
       for (const other of event.body.toolCalls.toReversed()) {
         if (other.id === call.id) continue;
         if (other.name !== call.name || other.arguments !== call.arguments) return count;

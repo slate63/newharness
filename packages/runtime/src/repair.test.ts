@@ -12,6 +12,11 @@ describe("checkToolCall", () => {
     ["read_file", '{"path":"a"'], ["read_file", '{"path":"a",}'], ["read_file", '{"path":"a","line":null}']])("repairs %s %s", (name, args) => {
     expect(check(name, args)).toEqual({ ok: true, name: "read_file", args: { path: "a" }, repaired: true });
   });
+  it("stays quick on a long run of spaces", () => {
+    const start = performance.now();
+    expect(check("read_file", `{"path":"a"${" ".repeat(50_000)}}`)).toMatchObject({ ok: true, args: { path: "a" } });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
   it("coerces values the schema types differently", () => expect(check("read_file", '{"path":"a","line":"5","tags":"[\\"x\\"]"}')).toMatchObject({ args: { line: 5, tags: ["x"] } }));
   it("does not turn a string argument into a number", () => expect(check("read_file", '{"path":"123"}')).toMatchObject({ args: { path: "123" } }));
   it("reports what is wrong", () => {

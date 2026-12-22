@@ -9,7 +9,8 @@ import { newId, now, sha256 } from "../storage/ids.ts";
 import type { SecretStore } from "../storage/secrets.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { SandboxEgress } from "./egress.ts";
-import { LocalWorkspace, readInside } from "./local.ts";
+import { FileError, type FilesCaller, openFiles, quiet, type WorkspaceFiles } from "./files.ts";
+import { isMounted, LocalWorkspace, readInside } from "./local.ts";
 import { runConfined, streamConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
 
@@ -49,6 +50,10 @@ export class WorkspaceManager {
   /** Workspaces whose files are being replaced as a whole, until when. */
   readonly #moving = new Map<string, Promise<unknown>>();
   readonly #gitHosts = new Map<string, string>();
+  /** Folders of workspaces whose files were opened for changes. */
+  readonly #changed = new Map<string, string>();
+  /** Whether a command runs in the sandbox on this workspace now, in any conversation. */
+  commandRuns: (workspaceId: string) => boolean = () => false;
   constructor(services: WorkspaceServices) { this.#s = services; }
 
   /** Hosts a clone, fetch or push is using right now, for the network helper. */
@@ -67,6 +72,18 @@ export class WorkspaceManager {
   files(space: UserSpace, id: string): LocalWorkspace {
     const host = this.folder(space, id);
     return new LocalWorkspace({ roots: () => [{ inside: "/workspace", host, writable: false }], spillFolder: host, sandbox: this.#s.sandbox() });
+  }
+
+  /** The files of a workspace for changes by this caller. Meanwhile somebody may replace all of them: then a person is told, and the work of a model waits. */
+  filesFor(space: UserSpace, id: string, caller: FilesCaller): WorkspaceFiles {
+    const host = this.folder(space, id);
+    this.#changed.set(id, host);
+    const before = {
+      person: async () => { const doing = this.#busy.get(id); if (this.#moving.has(id) || doing === "pulling") throw new FileError("EBUSY", `This workspace is busy: ${doing ?? "cloning"}.`); },
+      waits: () => this.still(id),
+    };
+    const waits = caller === "model" || caller === "copy" || caller === "runner";
+    return openFiles(host, { caller, commandRuns: () => this.commandRuns(id), inPlace: (path) => isMounted(join(host, path)), ...(caller === "person" ? { before: before.person } : waits ? { before: before.waits } : {}) });
   }
 
   async describe(space: UserSpace, id: string): Promise<WorkspaceInfo> {
@@ -220,6 +237,9 @@ export class WorkspaceManager {
     try {
       const reason = inUse();
       if (reason) throw new UserError("conflict", reason);
+      // A change to a single file that was let through just before is made first.
+      const changed = this.#changed.get(id);
+      if (changed) await quiet(changed);
       return await work();
     } finally { this.#busy.delete(id); this.#moving.delete(id); done.resolve(); }
   }
@@ -360,6 +380,7 @@ export class WorkspaceManager {
     space.db.run("DELETE FROM workspaces WHERE id = ?", id);
     space.db.run("DELETE FROM approval_rules WHERE workspace_id = ?", id);
     this.#s.secrets.delete(space.id, `workspace:${id}:git`);
+    this.#changed.delete(id);
     rmSync(folder, { recursive: true, force: true });
     this.#s.changed(space.id);
   }

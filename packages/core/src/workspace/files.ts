@@ -1,0 +1,433 @@
+import { createHash, randomBytes } from "node:crypto";
+import { close, closeSync, constants, fchmodSync, fstatSync, fsync, ftruncateSync, lstatSync, mkdirSync, openSync, read, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, type Stats, symlinkSync, unlinkSync, write } from "node:fs";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+import { openInside } from "@newharness/sandbox";
+import { UserError } from "../errors.ts";
+
+/** Who asks for a change. It decides which names may be changed, see `refusalFor`. */
+export type FilesCaller = "model" | "person" | "clone" | "git" | "unpack" | "undo" | "runner" | "copy";
+export type FileCode = "ENOENT" | "EACCES" | "EROFS" | "EEXIST" | "ENOTDIR" | "EISDIR" | "ENOTEMPTY" | "EFBIG" | "ENOSPC" | "EINVAL" | "EBUSY" | "ECHANGED";
+const errorCodes = {
+  ENOENT: "not-found", EACCES: "refused", EROFS: "refused", EEXIST: "conflict", ENOTDIR: "refused", EISDIR: "invalid", ENOTEMPTY: "conflict",
+  EFBIG: "invalid", ENOSPC: "unavailable", EINVAL: "invalid", EBUSY: "conflict", ECHANGED: "conflict",
+} as const;
+/** `message` is a sentence for a person or the model. */
+export class FileError extends UserError {
+  readonly fileCode: FileCode;
+  constructor(fileCode: FileCode, message: string) { super(errorCodes[fileCode], message); this.fileCode = fileCode; }
+}
+export type FileStat = { kind: "file" | "folder" | "link" | "other"; bytes: number; modifiedMs: number; changedMs: number; inode: number; executable: boolean };
+
+/** Paths are relative to the root, with `/`. "" is the root itself. Every function answers EINVAL for a path that is not plain, and ENOTDIR for one that leads through a link. */
+export interface WorkspaceFiles {
+  /** Undefined when nothing is there. Says what a link is, never what it leads to. */
+  stat(path: string): Promise<FileStat | undefined>;
+  list(path: string): Promise<({ name: string } & FileStat)[]>;
+  /** Refuses a link, a folder, and with EFBIG more than `limit` bytes. */
+  readBytes(path: string, limit: number): Promise<Buffer>;
+  readPart(path: string, from: number, length: number): Promise<Buffer>;
+  /** SHA-256 of the content as 64 hex digits; null when there is no file. */
+  hash(path: string): Promise<string | null>;
+  /**
+   * Makes the folders above it. `base` is the hash the file must still have, or null when there may be none; left out, any regular file is replaced.
+   * EISDIR for a folder, EINVAL for a link or a special file. `executable` left out: as it was.
+   */
+  writeBytes(path: string, bytes: Uint8Array, options?: { base?: string | null; executable?: boolean }): Promise<{ created: boolean; hash: string }>;
+  /** Makes the folders above it too. One that is there already is fine. */
+  makeFolder(path: string): Promise<void>;
+  /** A folder that holds something only with `everything`; ENOTEMPTY otherwise. A link is removed, not followed. Refused when it holds a name protected for this caller. */
+  remove(path: string, options?: { everything?: boolean }): Promise<void>;
+  /** Never over something: EEXIST. The folder it goes to must be there. Refused when the old or the new name is protected for this caller, or the folder holds a protected name. */
+  move(from: string, to: string): Promise<void>;
+  /** The target is kept as it is given; nothing here ever follows it. */
+  link(path: string, target: string): Promise<void>;
+  readLink(path: string): Promise<string>;
+  setExecutable(path: string, on: boolean): Promise<void>;
+}
+export type FilesOptions = {
+  caller: FilesCaller;
+  /** False: every change answers EROFS. */
+  writable?: boolean;
+  /** A helper's limit. */
+  mayWrite?: (path: string) => boolean;
+  /** Files that a running command has mounted one by one. A rename would detach the mount, so these are written in place. */
+  inPlace?: (path: string) => boolean;
+  /** Whether a command runs in the sandbox on this root now. It has protected files mounted over themselves, so a person and an undo leave those alone meanwhile. */
+  commandRuns?: () => boolean;
+  /** Awaited before each change: waits, or throws, while the files are being replaced as a whole. */
+  before?: () => Promise<void>;
+};
+
+/** Inside a workspace, these can run code or redirect tools later, so the model may never write them. */
+export const protectedNames: readonly string[] = [
+  ".git/hooks", ".git/config", ".git/info", ".gitmodules", ".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile", ".envrc",
+  ".mcp.json", ".vscode", ".idea", ".agents", ".claude", ".npmrc", ".yarnrc.yml",
+];
+/** What in a repository can make git run something or look elsewhere. */
+const lastingNames = ["config", "config.worktree", "hooks", "info", "commondir", "gitdir", "modules", "worktrees", "objects/info/alternates"];
+const temporaryName = /^\.nh-[0-9a-f]{12}\.tmp$/;
+/** A file that is being written, before it gets its name. */
+export const isTemporary = (name: string): boolean => temporaryName.test(name);
+const longestPath = 1000;
+
+/** A name as the least strict disk reads it: some know no case, some pass over invisible characters or dots and spaces at the end. */
+function plain(step: string): string {
+  const name = step.normalize("NFC").toLowerCase().replace(/\u200c|\u200d|[\u200e\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, "").replace(/(?!^)[. ]+$/, "");
+  return name === "git~1" ? ".git" : name;
+}
+const isOrBelow = (path: string, name: string) => path === name || path.startsWith(`${name}/`);
+export function isProtected(path: string): boolean {
+  const steps = path.split("/").map(plain);
+  return steps.includes(".git") || protectedNames.some((name) => isOrBelow(steps.join("/"), name));
+}
+function lastingIn(path: string): string | undefined {
+  const steps = path.split("/").map(plain);
+  for (const [index, step] of steps.entries()) {
+    const inner = step === ".git" ? steps.slice(index + 1).join("/") : "";
+    const found = inner && lastingNames.find((name) => isOrBelow(inner, name));
+    if (found) return found;
+  }
+  return undefined;
+}
+/** Whether this name is closed to this caller. */
+function isClosed(path: string, caller: FilesCaller): boolean {
+  if (caller === "unpack") return false;
+  if (caller === "model" || caller === "copy") return isProtected(path);
+  const inRepository = path.split("/").some((step) => plain(step) === ".git");
+  if (caller === "person" || caller === "undo") return inRepository;
+  if (caller === "runner" && !inRepository) return isProtected(path);
+  const lasting = lastingIn(path);
+  return lasting !== undefined && !(caller === "clone" && lasting === "config");
+}
+/** Looked at as text, before anything is opened. Temporary files are nobody's to name, so that nothing can be hidden behind such a name. */
+const isPlainPath = (path: string) => path === "" || !(path.includes("\0") || Buffer.byteLength(path) > longestPath || path.split("/").some((step) => step === "" || step === "." || step === ".." || isTemporary(step)));
+const shown = (path: string) => (path === "" ? "The top folder" : path.length > longestPath ? `${path.slice(0, 200)}...` : path);
+const unusable = (path: string) => new FileError("EINVAL", `${shown(path)} cannot be used as a path here.`);
+/** Why this caller may not change this path, or undefined. For a card before anything is tried. */
+export function refusalFor(path: string, caller: FilesCaller): string | undefined {
+  if (!isPlainPath(path)) return unusable(path).message;
+  return isClosed(path, caller) ? `${path} is protected and cannot be changed.` : undefined;
+}
+
+const [readFrom, writeTo, flush, closeFile] = [promisify(read), promisify(write), promisify(fsync), promisify(close)];
+const piece = 1024 * 1024;
+const breath = () => new Promise<void>((done) => { setImmediate(done); });
+
+/** Changes to one folder go one after the other, whoever opened it. */
+const queues = new Map<string, Promise<void>>();
+const queueName = (root: string) => { try { return realpathSync(root); } catch { return resolve(root); } };
+function inTurn<T>(root: string, work: () => Promise<T>): Promise<T> {
+  const name = queueName(root);
+  const next = (queues.get(name) ?? Promise.resolve()).then(work);
+  const done = next.then(() => undefined, () => undefined).then(() => { if (queues.get(name) === done) queues.delete(name); });
+  queues.set(name, done);
+  return next;
+}
+/** Resolves when every change to this folder that was let through before has been made. */
+export async function quiet(root: string): Promise<void> {
+  // One that was let through a moment ago takes its place in the queue first.
+  await breath();
+  await queues.get(queueName(root));
+}
+
+/** An opened folder, and a path to what was opened, whatever has its name by now. Without `/proc`, on a developer's machine, it is the name. */
+type Folder = { at: string; descriptor: number };
+type Name = string | Buffer;
+const pathIn = (folder: Folder, name: Name): Name => (typeof name === "string" ? `${folder.at}/${name}` : Buffer.concat([Buffer.from(`${folder.at}/`), name]));
+const placed = (descriptor: number, path: string): Folder => ({ descriptor, at: process.platform === "linux" ? `/proc/self/fd/${descriptor}` : path });
+const look = (folder: Folder, name: Name): Stats | undefined => lstatSync(pathIn(folder, name), { throwIfNoEntry: false });
+function enter(folder: Folder, name: string): Folder | undefined {
+  const path = `${folder.at}/${name}`;
+  const descriptor = openInside(folder.at, path, constants.O_RDONLY | constants.O_DIRECTORY);
+  return descriptor === undefined ? undefined : placed(descriptor, path);
+}
+/** The same for a name as the disk gave it, which need not be readable as text. */
+function enterFound(folder: Folder, name: Buffer): Folder | undefined {
+  try { return placed(openSync(pathIn(folder, name), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW), `${folder.at}/${name.toString()}`); }
+  catch (error) {
+    if (["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
+    throw error;
+  }
+}
+async function within<T>(folder: Folder, work: (folder: Folder) => T | Promise<T>): Promise<T> { try { return await work(folder); } finally { closeSync(folder.descriptor); } }
+const namesIn = (folder: Folder) => readdirSync(folder.at, { encoding: "buffer" });
+
+const missing = (path: string) => new FileError("ENOENT", `${shown(path)} does not exist.`);
+const notThrough = (path: string) => new FileError("ENOTDIR", `${path} goes through something that is not a folder.`);
+const changedSince = (path: string) => new FileError("ECHANGED", `${path} has changed since. Nothing was changed.`);
+/** What the disk says, as a sentence. Anything it does not know is a fault of the server and stays one. */
+function said(error: unknown, path: string): unknown {
+  if (error instanceof UserError) return error;
+  switch ((error as NodeJS.ErrnoException).code) {
+    case "ENOENT": return missing(path);
+    case "ENOSPC": case "EDQUOT": return new FileError("ENOSPC", "There is no room left. Nothing was changed.");
+    case "EACCES": case "EPERM": return new FileError("EACCES", `The server has no right to do that to ${shown(path)}.`);
+    case "EROFS": return new FileError("EROFS", `${shown(path)} is on a disk that cannot be written.`);
+    case "EEXIST": return new FileError("EEXIST", `${shown(path)} exists already.`);
+    case "ENOTEMPTY": return new FileError("ENOTEMPTY", `${shown(path)} is not empty.`);
+    case "ENOTDIR": case "ELOOP": return notThrough(shown(path));
+    case "EINVAL": case "ENAMETOOLONG": return unusable(path);
+    default: return error;
+  }
+}
+
+function describe(stat: Stats): FileStat {
+  const kind = stat.isFile() ? "file" : stat.isDirectory() ? "folder" : stat.isSymbolicLink() ? "link" : "other";
+  return { kind, bytes: stat.size, modifiedMs: stat.mtimeMs, changedMs: stat.ctimeMs, inode: stat.ino, executable: kind === "file" && (stat.mode & 0o100) !== 0 };
+}
+/** Another stamp means that something wrote to the file or took its place. */
+const stampOf = (stat: Stats | undefined) => stat && [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(":");
+function mustBeFile(stat: Stats, path: string): void {
+  if (stat.isSymbolicLink()) throw new FileError("EINVAL", `${path} does not exist, or is a link, which is not followed.`);
+  if (stat.isDirectory()) throw new FileError("EISDIR", `${shown(path)} is a folder.`);
+  if (!stat.isFile()) throw new FileError("EINVAL", `${path} is not a regular file.`);
+}
+async function readAt(descriptor: number, from: number, length: number): Promise<Buffer> {
+  const bytes = Buffer.alloc(length);
+  let done = 0;
+  while (done < length) { const { bytesRead } = await readFrom(descriptor, bytes, done, Math.min(piece, length - done), from + done); if (!bytesRead) break; done += bytesRead; }
+  return bytes.subarray(0, done);
+}
+async function hashOf(descriptor: number): Promise<string> {
+  const hash = createHash("sha256");
+  const bytes = Buffer.alloc(piece);
+  for (let from = 0; ;) { const { bytesRead } = await readFrom(descriptor, bytes, 0, piece, from); if (!bytesRead) return hash.digest("hex"); hash.update(bytes.subarray(0, bytesRead)); from += bytesRead; }
+}
+/** Writes everything from the start of the file, flushes it, and gives its hash. */
+async function fill(descriptor: number, bytes: Uint8Array): Promise<string> {
+  const hash = createHash("sha256");
+  for (let from = 0; from < bytes.length;) { const { bytesWritten } = await writeTo(descriptor, bytes, from, Math.min(piece, bytes.length - from), from); hash.update(bytes.subarray(from, from + bytesWritten)); from += bytesWritten; }
+  ftruncateSync(descriptor, bytes.length);
+  await flush(descriptor);
+  return hash.digest("hex");
+}
+function setMode(descriptor: number, mode: number): void {
+  if ((fstatSync(descriptor).mode & 0o777) === mode) return;
+  // A disk without rights of its own, such as a mounted share, refuses this. That is no reason to lose the text.
+  try { fchmodSync(descriptor, mode); } catch (error) { if (!["EPERM", "ENOTSUP", "EOPNOTSUPP"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error; }
+}
+/** Whoever may read a file may run it, or nobody may. */
+const runnable = (mode: number, on: boolean) => (on ? mode | 0o100 | ((mode & 0o044) >> 2) : mode & ~0o111);
+
+/** Every name below a folder, without following a link. */
+async function eachBelow(folder: Folder, path: string, visit: (path: string) => void): Promise<void> {
+  for (const name of namesIn(folder)) {
+    const below = path ? `${path}/${name.toString()}` : name.toString();
+    visit(below);
+    const inner = enterFound(folder, name);
+    // Looking through a large folder must not hold up everyone on the server.
+    if (inner) { await breath(); await within(inner, () => eachBelow(inner, below, visit)); }
+  }
+}
+async function removeFound(folder: Folder, name: Buffer): Promise<void> {
+  const inner = enterFound(folder, name);
+  if (!inner) { unlinkSync(pathIn(folder, name)); return; }
+  await breath();
+  await within(inner, async () => { for (const below of namesIn(inner)) await removeFound(inner, below); });
+  rmdirSync(pathIn(folder, name));
+}
+
+/** The one way to the files of a workspace. Every step is opened from the opened folder above it, so a link that a command puts there meanwhile leads nowhere. */
+export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
+  const { caller } = options;
+  const check = (path: string) => { if (!isPlainPath(path)) throw unusable(path); };
+  /** Why this caller cannot change this path now. */
+  const permit = (path: string) => {
+    const refusal = refusalFor(path, caller);
+    if (refusal) throw new FileError("EACCES", refusal);
+    if (options.mayWrite && !options.mayWrite(path)) throw new FileError("EACCES", `${shown(path)} is not yours to change.`);
+    if ((caller === "person" || caller === "undo") && isProtected(path) && options.commandRuns?.()) throw new FileError("EBUSY", "A command is still running here. Stop it first.");
+  };
+  /** A file or link by this name would tell git to use another folder, with a config of its own. */
+  const permitNoFolder = (path: string) => {
+    if (["clone", "git", "runner"].includes(caller) && plain(path.split("/").at(-1) as string) === ".git") throw new FileError("EACCES", `${path} is protected and cannot be changed.`);
+  };
+  const top = (): Folder => {
+    const descriptor = openInside(root, root, constants.O_RDONLY | constants.O_DIRECTORY);
+    if (descriptor === undefined) throw missing("");
+    return placed(descriptor, root);
+  };
+  /** Opens a folder step by step. With `made`, those that are missing are made and named there. */
+  const reach = (steps: readonly string[], path: string, made?: string[]): Folder => {
+    let folder = top();
+    for (const [index, step] of steps.entries()) {
+      try {
+        let next = enter(folder, step);
+        if (!next && made && !look(folder, step)) {
+          try { mkdirSync(`${folder.at}/${step}`); made.push(steps.slice(0, index + 1).join("/")); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+          next = enter(folder, step);
+        }
+        if (!next) throw look(folder, step) ? notThrough(path) : missing(path);
+        closeSync(folder.descriptor);
+        folder = next;
+      } catch (error) { closeSync(folder.descriptor); throw error; }
+    }
+    return folder;
+  };
+  const split = (path: string) => { const steps = path.split("/"); return { above: steps.slice(0, -1), name: steps.at(-1) as string }; };
+  const inFolderOf = <T>(path: string, work: (folder: Folder, name: string) => T | Promise<T>, made?: string[]): Promise<T> => {
+    const { above, name } = split(path);
+    return within(reach(above, path, made), (folder) => work(folder, name));
+  };
+  const reading = async <T>(path: string, work: () => Promise<T>): Promise<T> => {
+    check(path);
+    try { return await work(); } catch (error) { throw said(error, path); }
+  };
+  /** `path` is what the words are about when something fails. */
+  const changing = async <T>(paths: readonly string[], work: () => Promise<T>): Promise<T> => {
+    const path = paths.at(-1) as string;
+    paths.forEach(check);
+    if (options.writable === false) throw new FileError("EROFS", `${shown(path)} is protected and cannot be changed.`);
+    paths.forEach(permit);
+    await options.before?.();
+    return inTurn(root, async () => {
+      // A command may have started meanwhile.
+      paths.forEach(permit);
+      try { return await work(); } catch (error) { throw said(error, path); }
+    });
+  };
+  const inFile = <T>(path: string, flags: number, work: (descriptor: number, stat: Stats) => T | Promise<T>): Promise<T> => {
+    if (path === "") throw new FileError("EISDIR", `${shown(path)} is a folder.`);
+    return inFolderOf(path, async (folder, name) => {
+      const there = look(folder, name);
+      if (!there) throw missing(path);
+      mustBeFile(there, path);
+      // Non-blocking, so a named pipe that took the file's place cannot hang the server.
+      const descriptor = openInside(folder.at, `${folder.at}/${name}`, flags | constants.O_NONBLOCK);
+      if (descriptor === undefined) throw missing(path);
+      try {
+        const stat = fstatSync(descriptor);
+        mustBeFile(stat, path);
+        return await work(descriptor, stat);
+      } finally { await closeFile(descriptor); }
+    });
+  };
+  const statOf = async (path: string): Promise<Stats | undefined> => {
+    try { return path === "" ? await within(top(), ({ descriptor }) => fstatSync(descriptor)) : await inFolderOf(path, look); }
+    catch (error) { if (error instanceof FileError && error.fileCode === "ENOENT") return undefined; throw error; }
+  };
+  const hashAt = async (path: string): Promise<string | null> => {
+    if (!(await statOf(path))?.isFile()) return null;
+    try { return await inFile(path, constants.O_RDONLY, hashOf); }
+    catch (error) { if (error instanceof FileError && ["ENOENT", "EISDIR", "EINVAL"].includes(error.fileCode)) return null; throw error; }
+  };
+  /** Nothing below a folder that is removed or moved may be closed to this caller, neither where it is nor where it goes. */
+  const permitAll = (folder: Folder, name: string, places: readonly string[]) => {
+    const inner = enter(folder, name);
+    return inner ? within(inner, () => eachBelow(inner, "", (below) => {
+      for (const place of places) {
+        const path = `${place}/${below}`;
+        if (isClosed(path, caller)) throw new FileError("EACCES", `${path} is protected and cannot be changed.`);
+        if (options.mayWrite && !options.mayWrite(path)) throw new FileError("EACCES", `${path} is not yours to change.`);
+      }
+    })) : undefined;
+  };
+
+  /** The old bytes are put back when the new ones do not fit. */
+  const writeInPlace = (path: string, bytes: Uint8Array, base: string | null | undefined, executable: boolean | undefined) => inFile(path, constants.O_RDWR, async (descriptor, stat) => {
+    const old = await readAt(descriptor, 0, stat.size);
+    if (base !== undefined && base !== createHash("sha256").update(old).digest("hex")) throw changedSince(path);
+    try {
+      const hash = await fill(descriptor, bytes);
+      if (executable !== undefined) setMode(descriptor, runnable(stat.mode & 0o777, executable));
+      return { created: false, hash };
+    } catch (error) { await fill(descriptor, old).catch(() => undefined); throw error; }
+  });
+  const writeAndRename = async (path: string, bytes: Uint8Array, base: string | null | undefined, executable: boolean | undefined) => {
+    const before = await statOf(path);
+    if (before) mustBeFile(before, path);
+    if (base !== undefined && base !== (before ? await hashAt(path) : null)) throw changedSince(path);
+    const made: string[] = [];
+    try {
+      return await inFolderOf(path, async (folder, name) => {
+        const mode = before ? before.mode & 0o777 : 0o644;
+        const temporary = `${folder.at}/.nh-${randomBytes(6).toString("hex")}.tmp`;
+        const descriptor = openInside(folder.at, temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+        if (descriptor === undefined) throw missing(path);
+        try {
+          let hash: string;
+          try { setMode(descriptor, executable === undefined ? mode : runnable(mode, executable)); hash = await fill(descriptor, bytes); } finally { await closeFile(descriptor); }
+          const now = look(folder, name);
+          if (now) mustBeFile(now, path);
+          if (base !== undefined && stampOf(now) !== stampOf(before)) throw changedSince(path);
+          renameSync(temporary, `${folder.at}/${name}`);
+          return { created: !now, hash };
+        } catch (error) { try { unlinkSync(temporary); } catch { /* The first failure is the one to tell. */ } throw error; }
+      }, made);
+    } catch (error) {
+      for (const folder of made.toReversed()) await inFolderOf(folder, (above, name) => rmdirSync(`${above.at}/${name}`)).catch(() => undefined);
+      throw error;
+    }
+  };
+
+  return {
+    stat: (path) => reading(path, async () => { const stat = await statOf(path); return stat && describe(stat); }),
+    list: (path) => reading(path, () => within(reach(path === "" ? [] : path.split("/"), path), (folder) => readdirSync(folder.at).filter((name) => !isTemporary(name)).sort().flatMap((name) => {
+      const stat = look(folder, name);
+      return stat ? [{ name, ...describe(stat) }] : [];
+    }))),
+    readBytes: (path, limit) => reading(path, () => inFile(path, constants.O_RDONLY, (descriptor, { size }) => {
+      if (size > limit) throw new FileError("EFBIG", `${path} is ${(size / 1048576).toFixed(1)} MB, too large to read whole.`);
+      return readAt(descriptor, 0, size);
+    })),
+    readPart: (path, from, length) => reading(path, () => inFile(path, constants.O_RDONLY, (descriptor, { size }) => {
+      if (![from, length].every((value) => Number.isSafeInteger(value) && value >= 0)) throw new FileError("EINVAL", "There is no such part of a file.");
+      return readAt(descriptor, from, Math.max(0, Math.min(length, size - from)));
+    })),
+    hash: (path) => reading(path, () => hashAt(path)),
+    writeBytes: (path, bytes, { base, executable } = {}) => changing([path], async () => {
+      permitNoFolder(path);
+      return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, bytes, base, executable) : writeAndRename(path, bytes, base, executable);
+    }),
+    makeFolder: (path) => changing([path], () => within(reach(path === "" ? [] : path.split("/"), path, []), () => undefined)),
+    remove: (path, { everything = false } = {}) => changing([path], () => {
+      if (path === "") throw unusable(path);
+      return inFolderOf(path, async (folder, name) => {
+        const there = look(folder, name);
+        if (!there) throw missing(path);
+        if (!there.isDirectory()) { unlinkSync(`${folder.at}/${name}`); return; }
+        await permitAll(folder, name, [path]);
+        const inner = enter(folder, name);
+        if (!inner) throw missing(path);
+        await within(inner, async () => {
+          const names = namesIn(inner);
+          // What a write that was cut short left behind does not count: nobody can see it.
+          if (!everything && names.some((below) => !isTemporary(below.toString()))) throw new FileError("ENOTEMPTY", `${path} is not empty.`);
+          for (const below of names) await removeFound(inner, below);
+        });
+        rmdirSync(`${folder.at}/${name}`);
+      });
+    }),
+    move: (from, to) => changing([from, to], async () => {
+      if (from === "" || to === "") throw unusable("");
+      if (to.startsWith(`${from}/`)) throw new FileError("EINVAL", `${from} cannot be moved into itself.`);
+      await inFolderOf(from, async (source, name) => {
+        const there = look(source, name);
+        if (!there) throw missing(from);
+        if (!there.isDirectory()) permitNoFolder(to);
+        await inFolderOf(to, async (target, newName) => {
+          const free = () => { if (look(target, newName)) throw new FileError("EEXIST", `${to} exists already.`); };
+          free();
+          if (there.isDirectory()) await permitAll(source, name, [from, to]);
+          // Asked again right before, because looking through a folder takes time.
+          free();
+          renameSync(`${source.at}/${name}`, `${target.at}/${newName}`);
+        });
+      });
+    }),
+    link: (path, target) => changing([path], () => {
+      if (path === "") throw unusable(path);
+      if (target === "" || target.includes("\0") || Buffer.byteLength(target) > longestPath) throw new FileError("EINVAL", `${path} cannot lead there.`);
+      permitNoFolder(path);
+      return inFolderOf(path, (folder, name) => symlinkSync(target, `${folder.at}/${name}`));
+    }),
+    readLink: (path) => reading(path, async () => {
+      if (!(await statOf(path))) throw missing(path);
+      const target = path === "" ? undefined : await inFolderOf(path, (folder, name) => (look(folder, name)?.isSymbolicLink() ? readlinkSync(`${folder.at}/${name}`) : undefined));
+      if (target === undefined) throw new FileError("EINVAL", `${shown(path)} is not a link.`);
+      return target;
+    }),
+    setExecutable: (path, on) => changing([path], () => inFile(path, constants.O_RDONLY, (descriptor, { mode }) => fchmodSync(descriptor, runnable(mode & 0o777, on)))),
+  };
+}

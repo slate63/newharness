@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, readdirSync, readSync } from "node:fs"
 import { join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { openInside } from "@newharness/sandbox";
+import { isTemporary } from "./files.ts";
 import { nameTest, type SearchAsk, type SearchCut, type SearchMessage } from "./search.ts";
 
 const mostFiles = 50_000;
@@ -26,7 +27,7 @@ function entries(root: string, folder: string): string[] {
   if (descriptor === undefined) return [];
   try {
     return readdirSync(process.platform === "linux" ? `/proc/self/fd/${descriptor}` : folder, { withFileTypes: true })
-      .flatMap((entry) => (entry.isDirectory() ? [`${entry.name}/`] : entry.isFile() ? [entry.name] : [])).sort();
+      .flatMap((entry) => (entry.isDirectory() ? [`${entry.name}/`] : entry.isFile() && !isTemporary(entry.name) ? [entry.name] : [])).sort();
   } catch { return []; } finally { closeSync(descriptor); }
 }
 function textOf(root: string, path: string): string | undefined {

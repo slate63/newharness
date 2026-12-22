@@ -83,7 +83,7 @@ export const namesWorkspace = (name: string): boolean => name === "workspaceFold
 
 /** The line on which a text stops being JSON. The platform's own message does not always say. */
 function brokenLine(text: string): number | undefined {
-  const token = /[ \t\r\n]*(?:([{}[\],:])|("(?:[ !#-[\]-\u{10ffff}]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")|(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?![\w.+-]))/uy;
+  const token = /[ \t\r\n]*(?:([{}[\],:])|("(?:[- !#$%&'()*+,./0-9:;<=>?@A-Z[\]^_`a-z{|}~\x7f-\u{10ffff}]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")|(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?![\w.+-]))/uy;
   const open: string[] = [];
   let next: "value" | "value or ]" | "name" | "name or }" | "colon" | "after" = "value";
   for (let at = 0; ; at = token.lastIndex) {

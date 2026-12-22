@@ -41,6 +41,8 @@ describe("the entries of a workspace's file", () => {
     expect(line('{"a": 1')).toBe(".mcp.json is not valid JSON (line 1).");
     expect(line(`{"a": "\u007f${"x".repeat(200_000)}",\n"b": "${"y".repeat(50_000)}`)).toBe(".mcp.json is not valid JSON (line 2).");
     expect(line('{\n"a": "b\u0001"}')).toBe(".mcp.json is not valid JSON (line 2).");
+    expect(line('{"a": " !#[]~\u007f\u009f\u{10ffff}\\"\\\\",\n"b": }')).toBe(".mcp.json is not valid JSON (line 2).");
+    expect(line('{\n"a": "b\u001f"}')).toBe(".mcp.json is not valid JSON (line 2).");
     expect(line("")).toMatch(/^\.mcp\.json is not valid JSON/);
   });
   it("cannot be read from a file that is too large", () => {

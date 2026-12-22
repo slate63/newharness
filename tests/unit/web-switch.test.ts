@@ -2,13 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { summaryRequest } from "../../packages/core/src/conversation/instructions.ts";
-import type { FeatureModule } from "../../packages/core/src/feature.ts";
-import { featureModules } from "../../packages/core/src/features.ts";
 import type { SearchAdapter } from "../../packages/core/src/online/search/adapter.ts";
 import { webOn } from "../../packages/core/src/online/switch.ts";
 import { type Web, webOf } from "../../packages/core/src/online/web.ts";
 import type { Services } from "../../packages/core/src/server/services.ts";
-import type { FindKind } from "../../packages/core/src/tools/find.ts";
 import type { UserSpace } from "../../packages/core/src/users/space.ts";
 import type { Params } from "../../packages/protocol/src/index.ts";
 import type { ToolDefinition } from "../../packages/runtime/src/index.ts";
@@ -20,18 +17,6 @@ import type { TestServer } from "../fixtures/server.ts";
 /** What a conversation without the web began with before there was any. */
 const before = JSON.parse(readFileSync(join(import.meta.dirname, "../fixtures/begin-without-web.json"), "utf8")) as { instructions: Record<"chat" | "agent", string>; tools: ToolDefinition[] };
 const notYet = "The administrator has not switched the web on.";
-const nothing = async () => ({ text: "Nothing.", summary: "nothing" });
-/** Stands in for what looks things up. It is on offer as that will be: where the web is on, and as far as the administrator lets it. */
-const offers: FeatureModule = {
-  name: "made web",
-  create: (services) => {
-    const offered = (level: "pages" | "search") => (space: UserSpace, conversation: { id: string }) => webOf(services).ready(level) && webOn(space, conversation.id);
-    return {
-      finds: [{ kind: "web" as FindKind, describe: "the internet, as numbered pages.", offered: offered("search"), search: nothing }],
-      reads: [{ takes: (path) => path.startsWith("http"), describe: "A web page is /web/3, a link on it /web/3/12.", offered: offered("pages"), read: nothing }],
-    };
-  },
-};
 const service: SearchAdapter = { id: "wikipedia", keeps: true, host: () => "en.wikipedia.org:443", search: async () => [] };
 
 let server: TestServer;
@@ -40,7 +25,7 @@ let services: Services;
 let web: Web;
 let space: UserSpace;
 beforeEach(async () => {
-  ({ server, ada } = await start({ features: [...featureModules, offers] }));
+  ({ server, ada } = await start());
   services = server.core.services;
   web = webOf(services);
   web.adapters = [service];

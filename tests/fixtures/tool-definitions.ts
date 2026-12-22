@@ -10,6 +10,9 @@ export type SentBeforeTheFirstWord = { chat: Sent; agent: Sent };
 async function everySwitchOn(client: TestClient): Promise<void> {
   await client.call("settings.update", { memory: { enabled: true, approval: true } });
   await client.confirmed("server.updateSettings", { builtInMcp: true });
+  // Nothing is searched for. It only has to be on offer, in every new conversation.
+  await client.confirmed("web.saveSettings", { provider: "wikipedia" });
+  await client.call("settings.update", { web: { inNewChats: true, askBeforeResearch: true } });
 }
 
 /** What the model gets with the first message of a chat and of agent work, from the running server (without `run`'s sandbox, its definition is added from the source). */

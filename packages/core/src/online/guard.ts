@@ -1,4 +1,4 @@
-import { comparable, copiedUpTo, typedAddresses, type WebPage } from "@newharness/protocol";
+import { comparable, type ConversationEvent, copiedUpTo, typedAddresses, type WebPage } from "@newharness/protocol";
 import { visible } from "../built-in/words.ts";
 import { looksSecret } from "../memory/memories.ts";
 import { cardLine, consentsOf, type LeaveAnswer, type PermissionAsk } from "../permissions/leaving.ts";
@@ -35,13 +35,28 @@ const msSaved = 55 * 60_000;
 const hostOf = (address: string): string => new URL(address).hostname;
 const sameSite = (one: string, other: string): boolean => hostOf(one).replace(/^www\./, "") === hostOf(other).replace(/^www\./, "");
 
+/** The page with an address that is still the same, which is read again without the network. */
+export function savedPage(pages: readonly WebPage[], address: string): WebPage | undefined {
+  const wanted = comparable(address);
+  return pages.findLast((page) => page.state === "read" && comparable(page.address) === wanted && Date.now() - Date.parse(page.at) <= msSaved);
+}
+
+/** What the person wrote in an event: a message, or an answer to a question that they typed. An option they only chose is the model's words. */
+function writtenIn(event: ConversationEvent): string {
+  if (event.kind === "user") return event.body.text;
+  const typed = event.kind === "tool" && event.body.name === "ask_user" ? (event.body.detail as { typed?: unknown } | undefined)?.typed : undefined;
+  return typeof typed === "string" ? typed : "";
+}
 /**
- * The addresses the person wrote themselves in the messages of the branch, also for a helper, whose own task the model wrote. Left out are messages
- * that the assistant wrote after it had read something, such as a job's task, and those that were copied from a chat somebody shared. Attached files are no message.
+ * The addresses the person wrote themselves on the branch, also for a helper, whose own task the model wrote. Left out are messages that the
+ * assistant wrote after it had read something, such as a job's task, and those that were copied from a chat somebody shared. Attached files are no message.
  */
 export function addressesFromPerson(space: UserSpace, conversationId: string): string[] {
   const root = rootOf(space, conversationId), store = space.storeFor(root), copied = copiedUpTo(store.events(root));
-  return store.path(root).flatMap((event) => (event.kind === "user" && event.seq > copied && !isOutsideText(space.db, event.body.text) && !isWebText(space.db, event.body.text) ? typedAddresses(event.body.text) : []));
+  return store.path(root).flatMap((event) => {
+    const text = event.seq > copied ? writtenIn(event) : "";
+    return text && !isOutsideText(space.db, text) && !isWebText(space.db, text) ? typedAddresses(text) : [];
+  });
 }
 
 /** The one of these addresses that is the same as another, with `https` if there is one. */
@@ -121,8 +136,7 @@ export function createGuard(services: Services, web: Web): Guard {
         is = { from: known(space, id, pages, typed, leadsTo, true)?.from ?? "link", address: leadsTo };
       }
       const redirects = is.from === "link" ? "same-host" as const : "all" as const;
-      const wanted = comparable(is.address), saved = pages.some((page) => page.state === "read" && comparable(page.address) === wanted && Date.now() - Date.parse(page.at) <= msSaved);
-      if (saved) return { ok: true, address: is.address, redirects };
+      if (savedPage(pages, is.address)) return { ok: true, address: is.address, redirects };
       // A link that led on is one page together with where it led.
       const allowed = (): OpenAnswer => ({ ...(leadsTo === undefined ? goOn(space, id, "pages") : { ok: true as const }), address: is.address, redirects });
       const ask = (request: PermissionAsk, consent: string): OpenAnswer => ({ ok: false, ask: request, consent, address: is.address, redirects: "all" });

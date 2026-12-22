@@ -1,8 +1,10 @@
 import type { FeatureModule } from "../feature.ts";
 import { markWebText } from "../conversation/web-text.ts";
 import { isWebText } from "../storage/settings.ts";
+import { webFind } from "./find-web.ts";
 import { createGuard } from "./guard.ts";
 import { webHandlers } from "./handlers.ts";
+import { webReads } from "./read-web.ts";
 import { webNotice } from "./switch.ts";
 import { provideWeb } from "./web.ts";
 
@@ -13,6 +15,8 @@ export const onlineFeature: FeatureModule = {
     web.guard = createGuard(services, web);
     return {
       handlers: webHandlers,
+      finds: [webFind(services, web)],
+      reads: webReads(services, web),
       hosts: [{ purpose: "search", list: () => web.hosts("search") }, { purpose: "web", list: () => web.hosts("web") }],
       // Another branch may not have heard of the switch.
       hooks: {

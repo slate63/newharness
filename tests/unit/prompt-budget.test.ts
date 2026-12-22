@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { baseInstructions } from "../../packages/core/src/conversation/instructions.ts";
 import { learnRatio, tokensFor } from "../../packages/core/src/conversation/tokens.ts";
@@ -43,8 +45,16 @@ describe("what the assistant is told before the first word", () => {
     expect(size(sent[kind].tools)).toBeLessThanOrEqual(allTools[kind]);
   });
   it.each(["chat", "agent"] as const)("keeps the base instructions within their room: %s", (kind) => {
-    expect(sent[kind].system.startsWith(baseInstructions(kind))).toBe(true);
+    expect(sent[kind].system.startsWith(baseInstructions(kind, undefined, "search"))).toBe(true);
     for (const web of ["none", "pages", "search"] as const) expect(tokens(baseInstructions(kind, undefined, web)), web).toBeLessThanOrEqual(base[kind]);
+  });
+  it("grows by little for the web", () => {
+    const before = JSON.parse(readFileSync(join(import.meta.dirname, "../fixtures/begin-without-web.json"), "utf8")) as { tools: ToolDefinition[] };
+    const growth = (name: string) => { const [now, then] = [sent.chat.tools, before.tools].map((tools) => size(tools.filter((tool) => tool.function.name === name))) as [number, number]; return now - then; };
+    expect(growth("find")).toBeGreaterThan(0);
+    expect(growth("find")).toBeLessThanOrEqual(36);
+    expect(growth("read")).toBeGreaterThan(0);
+    expect(growth("read")).toBeLessThanOrEqual(20);
   });
   it("names a tool that grew past its share, and one that has none", () => {
     const [read] = sent.chat.tools.filter((definition) => definition.function.name === "read") as [ToolDefinition];

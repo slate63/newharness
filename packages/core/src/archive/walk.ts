@@ -36,6 +36,21 @@ const longestPath = 4096;
 /** Fails for a link. Non-blocking, so that a named pipe left by a command cannot hang the server. */
 const openEntry = (path: string | Buffer, flags = 0): Promise<FileHandle> => open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | flags);
 export const openFolder = (path: string): Promise<FileHandle> => openEntry(path, constants.O_DIRECTORY);
+/** A regular file below a folder that a command may be changing. No link is followed at any step. Undefined when it is gone, cannot be read or is something else. The caller closes it. */
+export async function openBelow(root: string, path: string): Promise<FileHandle | undefined> {
+  const steps = path.split("/");
+  if (steps.some((step) => ["", ".", ".."].includes(step))) return undefined;
+  let opened = await openFolder(root).catch((error) => passOver(error));
+  for (const [index, step] of steps.entries()) {
+    if (!opened) return undefined;
+    const above = opened;
+    try { opened = await openEntry(`${await placeOf(above)}/${step}`, index < steps.length - 1 ? constants.O_DIRECTORY : 0).catch((error) => passOver(error)); }
+    finally { await above.close(); }
+  }
+  if (!opened || (await opened.stat()).isFile()) return opened;
+  await opened.close();
+  return undefined;
+}
 /** A path to what was opened, whatever has its name by now: the descriptor on Linux, the volume and file number on macOS. */
 export async function placeOf(opened: FileHandle): Promise<string> {
   if (process.platform === "linux") return `/proc/self/fd/${opened.fd}`;

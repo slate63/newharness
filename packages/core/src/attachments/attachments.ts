@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, extname, join } from "node:path";
+import { extname, join } from "node:path";
 import { Attachment, type ModelRef } from "@newharness/protocol";
 import { completeChat, type ContentPart } from "@newharness/runtime";
 import type { Engine } from "../conversation/engine.ts";
@@ -8,6 +8,7 @@ import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { utilityModel } from "../conversation/titles.ts";
 import { UserError } from "../errors.ts";
+import { cleanName, numbered } from "../files/names.ts";
 import { mediaType } from "../knowledge/extract.ts";
 import { readFile } from "../knowledge/read-file.ts";
 import { type Connections, windowOf, windowSizes } from "../models/connections.ts";
@@ -60,12 +61,12 @@ export class Attachments {
   async add(space: UserSpace, conversationId: string, givenName: string, isPrivate: boolean, bytes: Buffer): Promise<Attachment> {
     const conversation = space.conversation(conversationId);
     if (!bytes.length) throw new UserError("invalid", "That file is empty.");
-    const clean = basename(givenName.replace(/\\/g, "/")).replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^\.+/, "").slice(0, 120) || "file";
+    const clean = cleanName(givenName);
     const folder = this.#folder(space, conversationId);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const extension = extname(clean);
     let file = clean;
-    for (let copy = 2; existsSync(join(folder, file)); copy++) file = `${clean.slice(0, clean.length - extension.length)} (${copy})${extension}`;
+    for (let copy = 2; existsSync(join(folder, file)); copy++) file = numbered(clean, copy);
     writeFileSync(join(folder, file), bytes);
 
     const base = { id: newId(), name: file, file, mediaType: mediaType(file), bytes: bytes.length, private: isPrivate };

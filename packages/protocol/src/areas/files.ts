@@ -1,6 +1,16 @@
 import { z } from "zod";
 import { ConnectorDraft } from "../entities.ts";
 import { type AccessOf, id, method } from "../method.ts";
+import { Picture } from "./pictures.ts";
+
+/** A file that a step of a conversation made (`chat`, `workspace`) or a tool handed over (`tool`). */
+export const MadeFile = z.object({
+  id, conversationId: id, /** The step that made it. Null for a helper's. */ eventId: id.nullable(), place: z.enum(["chat", "workspace", "tool"]), name: z.string(),
+  /** As the model sees it, for example /received/plan.pdf. */
+  path: z.string(),
+  mediaType: z.string(), bytes: z.number(), picture: Picture.nullable(), changedAt: z.string(), /** It was deleted or renamed since. */ gone: z.boolean(),
+});
+export type MadeFile = z.infer<typeof MadeFile>;
 
 /** An MCP server that the file `.mcp.json` of a workspace names. It is only offered: nothing runs before the person adds it. */
 export const WorkspaceServer = z.object({

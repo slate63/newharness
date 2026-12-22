@@ -13,7 +13,7 @@ import type { StoredConversation } from "./store.ts";
 import { holdsWebText } from "./web-text.ts";
 
 /** What a conversation keeps in its folder that its history speaks of, beside its attachments. Snapshots stay behind, and what is temporary. */
-const folders = ["panel", "scratch", "skills", "spill", "web"];
+const folders = ["panel", "received", "scratch", "skills", "spill", "web"];
 
 const everywhere = <T>(value: T, change: (text: string) => string): T => {
   if (typeof value === "string") return change(value) as T;
@@ -62,8 +62,9 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
   const items = store.db.all("SELECT * FROM panel_items WHERE conversation_id = ?", id);
   const versions = store.db.all("SELECT v.* FROM panel_versions v JOIN panel_items i ON i.id = v.item_id WHERE i.conversation_id = ?", id);
   const pages = store.db.all("SELECT * FROM web_pages WHERE conversation_id = ?", id);
+  const made = store.db.all("SELECT * FROM made_files WHERE conversation_id = ?", id);
   const stands = store.db.all("SELECT * FROM stands WHERE conversation_id = ?", id).filter((row) => inPath.has(String(row.event_id)));
-  const ids = new Map([...inPath, ...files.map((file) => file.id), ...items.map((row) => String(row.id))].map((old) => [old, newId()]));
+  const ids = new Map([...inPath, ...files.map((file) => file.id), ...[...items, ...made].map((row) => String(row.id))].map((old) => [old, newId()]));
   const renamed = <T>(value: T): T => everywhere(value, (text) => text.replace(idInText, (found) => ids.get(found) ?? found));
   const fresh = (old: unknown): string => ids.get(String(old)) as string;
   const prefixes = path.flatMap((event) => (event.kind === "prefix" ? [{ id: event.id, body: JSON.stringify(renamed(store.prefix(event.id))) }] : []));
@@ -108,6 +109,10 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
         for (const row of pages) {
           copy.db.run("INSERT INTO web_pages (conversation_id, number, address, final_address, origin, state, title, snippet, date, problem, characters, hash, links, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             forkId, row.number as number, row.address as string, row.final_address as string, row.origin as string, row.state as string, row.title as string, row.snippet as string, row.date as string | null, row.problem as string, row.characters as number, row.hash as string, row.links as string, row.at as string);
+        }
+        for (const row of made) {
+          copy.db.run("INSERT INTO made_files (id, conversation_id, event_id, place, path, media_type, bytes, picture, made_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            fresh(row.id), forkId, ids.get(String(row.event_id)) ?? null, row.place as string, row.path as string, row.media_type as string, row.bytes as number, row.picture as string | null, row.made_at as string, row.changed_at as string);
         }
         // What is copied was, or will be, looked at for memories in the original.
         if (path.length) copy.db.run("INSERT INTO memory_reviews VALUES (?, ?)", forkId, path.length - 1);

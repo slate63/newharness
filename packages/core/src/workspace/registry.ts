@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { StoredConversation } from "../conversation/store.ts";
 import { writableFiles } from "../helpers/kinds.ts";
+import { rootOf } from "../online/root.ts";
 import type { UserSpace } from "../users/space.ts";
 import { LocalWorkspace } from "./local.ts";
 import type { Engines } from "./engines/engines.ts";
@@ -28,13 +29,16 @@ export class Workspaces {
     const existing = this.#open.get(conversation.id);
     if (existing) return existing;
     const folder = space.conversationFolder(conversation.id);
-    const parts = { scratch: join(folder, "scratch"), attachments: join(folder, "attachments"), spill: join(folder, "spill"), temp: join(folder, "tmp"), skills: join(folder, "skills") };
+    const parts = { scratch: join(folder, "scratch"), attachments: join(folder, "attachments"), spill: join(folder, "spill"), temp: join(folder, "tmp"), skills: join(folder, "skills"),
+      // What tools handed over belongs to the conversation a helper works for.
+      received: join(space.conversationFolder(rootOf(space, conversation.id)), "received") };
     for (const path of Object.values(parts)) mkdirSync(path, { recursive: true, mode: 0o700 });
     const fixed: Root[] = [
       { inside: "/tmp", host: parts.temp, writable: true },
       { inside: "/workspace", host: conversation.kind === "agent" ? this.agentFolder(space, conversation) : parts.scratch, writable: true },
       { inside: "/attachments", host: parts.attachments, writable: false },
       { inside: "/spill", host: parts.spill, writable: false },
+      { inside: "/received", host: parts.received, writable: false },
     ];
     const workspace = new LocalWorkspace({
       files: writableFiles(conversation), spillFolder: parts.spill, refusedHosts: () => this.refusedHosts(conversation.id),

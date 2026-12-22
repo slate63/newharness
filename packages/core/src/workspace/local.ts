@@ -179,6 +179,14 @@ export class LocalWorkspace implements Workspace {
 
 export function readIfPresent(path: string): string | undefined { return existsSync(path) ? readFileSync(path, "utf8") : undefined; }
 
+/** The size and time of a regular file, or undefined for anything else. Links are not followed. */
+export function sizeInside(root: string, path: string): { bytes: number; modified: Date } | undefined {
+  const descriptor = openInside(root, path, constants.O_RDONLY | constants.O_NONBLOCK);
+  if (descriptor === undefined) return undefined;
+  try { const stat = fstatSync(descriptor); return stat.isFile() ? { bytes: stat.size, modified: stat.mtime } : undefined; }
+  finally { closeSync(descriptor); }
+}
+
 /**
  * A regular file's bytes, or undefined for anything else. Commands can write below `root`, so links are
  * not followed, and a named pipe cannot hang the server.

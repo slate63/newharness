@@ -129,6 +129,18 @@ describe("a home network without a set address", () => {
     for (const host of ["192.168.1.5:9000", "NAS:81", "nas.local", "[fd00::5]:8080", "localhost:9000"]) expect(await status(host), host).toBe(200);
     for (const host of ["evil.example:9000", "8.8.8.8:8080", "192.168.1.5.evil.example"]) expect(await status(host), host).toBe(421);
   });
+  it("ends an answer that the core broke off, instead of leaving the browser waiting", async () => {
+    const coreSocket = join(dir, "broken.sock");
+    const core = createServer((_request, response) => { response.writeHead(200, { "content-length": "100" }); response.write("half"); setTimeout(() => response.destroy(), 50); });
+    await new Promise<void>((r) => core.listen(coreSocket, r));
+    const ingress = createIngressServer({ coreSocket, hosts: ["localhost"], trustedProxies: [] });
+    await new Promise<void>((r) => ingress.listen(0, "127.0.0.1", r));
+    servers.push(core, ingress);
+    const ended = await new Promise<string>((resolve) => {
+      request({ port: (ingress.address() as { port: number }).port, host: "127.0.0.1", headers: { host: "localhost" } }, (r) => { r.resume(); r.on("end", () => resolve("whole")); r.on("error", () => resolve("broken off")); }).end();
+    });
+    expect(ended).toBe("broken off");
+  });
 });
 
 describe("public address", () => {

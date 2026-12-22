@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { TestServer } from "../fixtures/server.ts";
 import { box, expect, send, test } from "./helpers.ts";
 
-const entries = ["Skills", "Connectors", "Memory", "Workspaces", "Jobs", "General", "Models", "Permissions", "Account and sessions", "Privacy", "Storage", "Users", "Server settings", "Audit log"];
+const entries = ["Skills", "MCP", "Memory", "Workspaces", "Jobs", "General", "Models", "Permissions", "Account and sessions", "Privacy", "Storage", "Users", "Server settings", "Audit log"];
 const menu = (page: Page) => page.getByRole("navigation", { name: "Settings" });
 const current = (page: Page) => menu(page).locator("[aria-current=page]");
 const title = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
@@ -94,7 +94,7 @@ test("a narrow screen shows the menu as a list first, then one screen with a way
   await page.goBack();
   await expect(menu(page).getByRole("link", { name: "Storage" })).toBeFocused();
 
-  for (const [address, name] of [["memory", "Memory"], ["settings/models", "Models"], ["connectors", "Connectors"]] as const) {
+  for (const [address, name] of [["memory", "Memory"], ["settings/models", "Models"], ["mcp", "MCP"]] as const) {
     await page.goto(`http://localhost:${server.port}/#/${address}`);
     await page.reload();
     await expect(title(page, name)).toBeVisible();

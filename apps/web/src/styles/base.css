@@ -56,6 +56,10 @@ summary { min-height: 1.5rem; cursor: pointer; }
 .pre-line { white-space: pre-line; }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* It comes after a full-height page, where its one pixel would make the page scroll. */
+#root > .visually-hidden { inset-block-start: 0; }
+/* What scrolls also holds what is taken out of the flow inside it, like the hidden words above. Otherwise those make the whole page taller. */
+.transcript, .new-chat, .sidebar-list, .screen-body, .settings-nav, .settings-body, .panel-body, .item-source, .file-list { position: relative; }
 @media (min-width: 801px) { .only-narrow { display: none !important; } }
 @media (max-width: 800px) { .only-wide { display: none !important; } }
 @media (prefers-reduced-motion: reduce) {

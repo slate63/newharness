@@ -42,6 +42,9 @@ describe("decide", () => {
     expect(ask("sandbox", "a.example", 443, ["1.1.1.1"])).toBe(true);
     expect(ask("sandbox", "badexample", 443, ["1.1.1.1"])).toBe(false);
   });
+  it("says in the log's words what an address was wanted for", () => {
+    expect(decide(policy, { purpose: "connector", user: "u", host: "a.example", port: 443 }, ["1.1.1.1"])).toEqual({ allowed: false, reason: "a.example:443 is not an enabled route for an MCP server" });
+  });
   it("refuses unlisted private addresses, including a public name that resolves to one", () => {
     expect(ask("model", "api.example", 443, ["1.1.1.1", "10.0.0.1"])).toBe(false);
     expect(ask("model", "mac", 8080, ["192.168.5.2"])).toBe(true);

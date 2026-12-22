@@ -9,7 +9,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { cpus, release, totalmem } from "node:os";
 import { basename, join } from "node:path";
@@ -445,14 +445,18 @@ function hashInThread(): void {
     let hashed = 0;
     for (const folder of readdirSync(many)) for (const name of readdirSync(join(many, folder))) {
       const path = join(many, folder, name);
-      const { size, mtimeNs: modified, ctimeNs: changed, ino: inode } = lstatSync(path, { bigint: true });
-      const before = known.get(path);
-      if (before && before.size === size && before.modified === modified && before.changed === changed && before.inode === inode) continue;
-      const bytes = readFileSync(path);
-      createHash("sha256").update(bytes).digest("hex");
-      deflateSync(bytes);
-      known.set(path, { size, modified, changed, inode });
-      hashed++;
+      // Looked at and read through one descriptor, so that both are the same file.
+      const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const { size, mtimeNs: modified, ctimeNs: changed, ino: inode } = fstatSync(file, { bigint: true });
+        const before = known.get(path);
+        if (before && before.size === size && before.modified === modified && before.changed === changed && before.inode === inode) continue;
+        const bytes = readFileSync(file);
+        createHash("sha256").update(bytes).digest("hex");
+        deflateSync(bytes);
+        known.set(path, { size, modified, changed, inode });
+        hashed++;
+      } finally { closeSync(file); }
     }
     return { ms: performance.now() - begun, hashed };
   };

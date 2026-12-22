@@ -9,6 +9,7 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
@@ -93,8 +94,8 @@ int main(int count, char **arguments) {
   if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) != 0) fail("it cannot be tied to its parent");
   if (setpgid(0, 0) != 0) fail("it cannot have a process group of its own");
   if (setpriority(PRIO_PROCESS, 0, 10) != 0) fail("it cannot be made to wait for others");
-  FILE *score = fopen("/proc/self/oom_score_adj", "w");
-  if (!score || fputs("1000", score) < 0 || fclose(score) != 0) fail("it cannot be put first when memory runs out");
+  int score = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+  if (score < 0 || write(score, "1000", 4) != 4 || close(score) != 0) fail("it cannot be put first when memory runs out");
 
   const char *before = getenv("LD_PRELOAD");
   char libraries[4096];

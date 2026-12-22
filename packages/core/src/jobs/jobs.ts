@@ -228,6 +228,8 @@ export class Jobs {
       const store = space.conversations;
       if (!this.#s.workspaceExists(space, job.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
       if (store.path(job.conversationId).some((event) => event.kind === "user")) {
+        // The person may be having it summarised, and that must not find its history moved.
+        if (this.#s.engine.isRunning(job.conversationId)) throw new UserError("conflict", "This conversation is still working. Resume the job when it has finished.");
         // A stop or a failure left a marker that says "done"; the work goes on from before it.
         this.#beforeMarker(space, job.conversationId);
         await this.#s.engine.resume(space, job.conversationId, priority.job);

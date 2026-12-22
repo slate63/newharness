@@ -172,11 +172,11 @@ export class Engine {
     const level = options.level ?? priority.interactive;
     this.#refuseIfBusy(space, id, options.ask ? priority.job : level);
     const store = space.storeFor(id);
+    const before = store.head(id);
     // Claim the conversation before the first await, so two quick messages cannot both start.
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
     if (options.turns) run.turns = options.turns;
-    const before = store.head(id);
     let recorded = false;
     try {
       if (options.parentId !== undefined) store.setHead(id, options.parentId);
@@ -197,15 +197,22 @@ export class Engine {
       this.#runs.delete(id);
       try {
         // An edit that was refused must not leave the conversation cut off where it began.
-        if (options.parentId !== undefined && !recorded) {
-          store.setHead(id, before);
-          this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: before });
-          this.#sendContext(space, id);
-        }
+        if (options.parentId !== undefined && !recorded) this.#putBack(space, id, before, options.parentId);
         this.announce(space, id);
       } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
       throw error;
     }
+  }
+
+  /** Undoes a move of the head to `movedTo`. What the model was to be told meanwhile, such as a new permission mode, still counts. */
+  #putBack(space: UserSpace, id: string, before: string | null, movedTo: string | null): void {
+    const store = space.storeFor(id);
+    const path = store.head(id) === before ? [] : store.path(id);
+    const meanwhile = path.slice(path.findIndex((event) => event.id === movedTo) + 1);
+    store.setHead(id, before);
+    this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: before });
+    for (const event of meanwhile) if (event.kind === "notice") this.append(space, id, "notice", event.body);
+    this.#sendContext(space, id);
   }
 
   /** Continues from any event, as a new branch; with a model, under a new prefix. */
@@ -222,7 +229,7 @@ export class Engine {
     } catch (error) {
       // First of all, or the conversation would stay busy if the database is what failed.
       this.#runs.delete(id);
-      try { store.setHead(id, before); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
+      try { this.#putBack(space, id, before, eventId); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
       throw error;
     }
   }

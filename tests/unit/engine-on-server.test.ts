@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { closedNotice } from "../../packages/core/src/conversation/skill-texts.ts";
 import { TestClient } from "../fixtures/client.ts";
 import type { FakeRequest } from "../fixtures/fake-model.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
@@ -120,6 +121,27 @@ describe("a paused job", () => {
     expect(sent).toContain("Goal: count the pelicans.");
     expect(sent).toContain("accept-edits");
     expect(sent).not.toContain("word word");
+  });
+  it("goes on after a skill was closed, and the model is told", async () => {
+    const { id, conversationId } = await paused();
+    const { engine, spaces, accounts } = server.core.services;
+    engine.append(spaces.get(accounts.users().find((user) => user.username === "ada")?.id as string), conversationId, "notice", closedNotice("tidy"));
+    expect(await resumed(id)).toContain("dismissed the skill");
+  });
+  it("keeps its history whole when it is resumed while a summary is written", async () => {
+    const { id, conversationId } = await paused();
+    await ada.call("jobs.setMode", { id, mode: "accept-edits" });
+    server.model.script = () => ({ text: "Goal: count the pelicans.", delayMs: 60 });
+    const before = server.model.requests.length;
+    const compacting = ada.call("conversations.compact", { id: conversationId });
+    await arrived(before);
+    await ada.call("jobs.resume", { id });
+    await compacting;
+    await expect.poll(async () => (await ada.call("jobs.list", {})).find((entry) => entry.id === id)?.problem).toMatch(/still working/);
+    const { events, head } = await ada.call("conversations.open", { id: conversationId });
+    const newestEvent = events.find((event) => event.id === head);
+    expect(newestEvent?.kind).toBe("prefix");
+    expect(await resumed(id)).toContain("Goal: count the pelicans.");
   });
 });
 

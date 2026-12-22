@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { expect, describe, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { blockCall } from "../src/conversation/render.ts";
 import { helperBrief, type Helper } from "../src/helpers/kinds.ts";
@@ -502,6 +502,32 @@ describe("branches", () => {
     const heads = h.pushed.flatMap((event) => (event.type === "conversation.event" || event.type === "conversation.head" ? [event.head] : []));
     expect(heads.at(-1)).toBe(before.at(-1));
     expect(h.engine.isRunning(id)).toBe(false);
+  });
+  it.each([
+    ["an edit", (h: Awaited<ReturnType<typeof createHarness>>, id: string, first: string | null) => h.engine.send(h.ada, id, { text: "long ".repeat(60_000), attachments: [] }, { parentId: first })],
+    ["another answer", (h: Awaited<ReturnType<typeof createHarness>>, id: string, first: string | null) => h.engine.regenerate(h.ada, id, first as string, h.ref)],
+  ])("keeps what the model was to be told meanwhile when %s is refused", async (what, work) => {
+    let meanwhile: (() => void) | undefined;
+    const h = await createHarness(undefined, { prefixParts: async () => { const now = meanwhile; meanwhile = undefined; now?.(); if (now && what !== "an edit") throw new Error("No."); return []; } });
+    const { id } = h.create();
+    const first = await h.say(id, "one");
+    await h.say(id, "two");
+    const before = h.ada.conversations.path(id).map((event) => event.id);
+    meanwhile = () => { h.engine.append(h.ada, id, "notice", { label: "mode", text: "The mode changed." }); };
+    await expect(work(h, id, first.parentId)).rejects.toThrow();
+    const after = h.ada.conversations.path(id);
+    expect(after.slice(0, -1).map((event) => event.id)).toEqual(before);
+    expect(after.at(-1)?.body).toEqual({ label: "mode", text: "The mode changed." });
+  });
+  it("is not busy for good when the database fails just as a message is sent", async () => {
+    const h = await createHarness();
+    const { id } = h.create();
+    await h.say(id, "one");
+    const head = vi.spyOn(h.ada.conversations, "head").mockImplementationOnce(() => { throw new Error("The database is away."); });
+    await expect(h.say(id, "two")).rejects.toThrow(/away/);
+    head.mockRestore();
+    expect(h.engine.isRunning(id)).toBe(false);
+    await h.say(id, "three");
   });
   it("search finds words, code and nothing from other people", async () => {
     const h = await createHarness(() => ({ text: "Use parse_date(x) here" }));

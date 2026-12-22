@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
 import { outcomeOf } from "../built-in/server.ts";
-import type { Connectors, FoundTool } from "../connectors/manager.ts";
+import { type Connectors, type FoundTool, PermissionMissing } from "../connectors/manager.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import { asSource, quoteOutside } from "../conversation/source.ts";
 import type { EventOf } from "../conversation/store.ts";
@@ -114,9 +114,11 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, _services: 
       if (answer.always) connectors.setTool(userId, found.connectorId, found.tool.name, "allow");
     }
     const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation).catch((error: unknown) => {
+      if (error instanceof PermissionMissing) return error;
       // The server chooses the words of its errors too.
       throw error instanceof UserError ? error : new Error(asSource(found.full, error instanceof Error ? error.message : String(error)), { cause: error });
     });
+    if (result instanceof PermissionMissing) return { ok: false, text: result.message, summary: "a permission is missing", detail };
     const text = resultText(result);
     return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail };
   },

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type CallToolResult, Client, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
+import { type CallToolResult, Client, InsufficientScopeError, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
 import type { Connector, ConnectorTransport, ToolSetting } from "@newharness/protocol";
 import type { Fetch } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
@@ -9,12 +9,13 @@ import { newId, now, sha256 } from "../storage/ids.ts";
 import { type SecretStore, SERVER_OWNER } from "../storage/secrets.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import type { Answer, Ask } from "../tools/tool.ts";
+import { quoteOutside } from "../conversation/source.ts";
 import { type BuiltInServer, builtInId, builtInName, isBuiltInName } from "../built-in/server.ts";
 import type { SandboxEgress } from "../workspace/egress.ts";
 import { installPackage, type ProgramFolders, startProgram } from "../workspace/programs.ts";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import { expand, packageRunner } from "./config.ts";
-import { ConnectorSignIn } from "./sign-in.ts";
+import { ConnectorSignIn, scopeNames } from "./sign-in.ts";
 import { ProgramTransport } from "./transport.ts";
 
 const callLimit = 300_000;
@@ -26,14 +27,20 @@ export const packageHosts = ["registry.npmjs.org", "pypi.org", "files.pythonhost
 /** Saved once, by whoever added it. `wanted` names the values each user must give. */
 type Stored = { name: string; transport: ConnectorTransport; sharedCredential: boolean; bundleId: string | null; wanted: { name: string; required: boolean }[] };
 /** One person's choices. */
-type Choices = { enabled: boolean; alwaysLoad: boolean; consent: string; hosts: string[]; workspaces: string[]; tools: Record<string, ToolSetting>; signedIn: boolean };
+type Choices = { enabled: boolean; alwaysLoad: boolean; consent: string; hosts: string[]; workspaces: string[]; tools: Record<string, ToolSetting>; signedIn: boolean;
+  /** The permissions chosen at the last sign-in. */
+  scopes: string[];
+  /** Those among them that the service asked for only later, by refusing something. */
+  added: string[] };
 type Defined = { id: string; version: number; scope: "shared" | "personal"; stored: Stored };
 type Live = {
-  state: Connector["state"]; problem: string; log: string[]; wantsHost: string; client?: Client; tools: McpTool[]; prompts: Connector["prompts"]; protocol: string; hasResources: boolean;
+  state: Connector["state"]; problem: string; log: string[]; wantsHost: string; wantsScope: string | undefined; client?: Client; tools: McpTool[]; prompts: Connector["prompts"]; protocol: string; hasResources: boolean;
   starting?: Promise<void>; ask?: ((request: Ask) => Promise<Answer>) | undefined; turn: Promise<unknown>; generation: number;
 };
 export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean };
 
+/** The service refused a call because the sign-in lacks a permission. The words are for the model. */
+export class PermissionMissing extends Error {}
 class HostNeeded extends Error { readonly host: string; constructor(host: string) { super(`It needs to reach ${host}.`); this.host = host; } }
 /** Reads the marker itself, so there is no separate check that could go out of date. */
 function isInstalled(marker: string): boolean {
@@ -43,7 +50,7 @@ function isInstalled(marker: string): boolean {
   }
 }
 export const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false };
+const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [] };
 
 export type ConnectorServices = {
   server: Database; userDb: (userId: string) => Database; userFolder: (userId: string) => string; dataDir: string; secrets: SecretStore; origin: string;
@@ -60,7 +67,7 @@ export type ConnectorServices = {
 export class Connectors {
   readonly #s: ConnectorServices;
   readonly #live = new Map<string, Live>();
-  readonly #signIns = new Map<string, { userId: string; connectorId: string; provider: ConnectorSignIn; expires: number }>();
+  readonly #signIns = new Map<string, { userId: string; connectorId: string; provider: ConnectorSignIn; scopes: string[] | undefined; added: string[]; expires: number }>();
   constructor(services: ConnectorServices) { this.#s = services; }
 
   // Definitions and choices
@@ -106,7 +113,7 @@ export class Connectors {
   #state(userId: string, id: string): Live {
     const key = `${userId}:${id}`;
     let live = this.#live.get(key);
-    if (!live) this.#live.set(key, (live = { state: "off", problem: "", log: [], wantsHost: "", tools: [], prompts: [], protocol: "", hasResources: false, turn: Promise.resolve(), generation: 0 }));
+    if (!live) this.#live.set(key, (live = { state: "off", problem: "", log: [], wantsHost: "", wantsScope: undefined, tools: [], prompts: [], protocol: "", hasResources: false, turn: Promise.resolve(), generation: 0 }));
     return live;
   }
   describe(userId: string, id: string): Connector { return id === builtInId && this.#s.builtIn ? this.#describeBuiltIn(userId, this.#s.builtIn) : this.#describe(userId, this.#get(userId, id)); }
@@ -130,7 +137,7 @@ export class Connectors {
     const state = !choices.enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
       id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: connector.stored.transport, sharedCredential: connector.stored.sharedCredential, enabled: choices.enabled, alwaysLoad: choices.alwaysLoad,
-      state, problem: live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, signedIn: choices.signedIn,
+      state, problem: live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
       tools: live.tools.map((tool) => ({ name: tool.name, description: tool.description ?? "", setting: choices.tools[tool.name] ?? "ask" })), prompts: live.prompts, protocol: live.protocol, log: live.log.slice(-200),
     };
   }
@@ -218,7 +225,8 @@ export class Connectors {
     if (consent !== this.#consentText(connector)) throw new UserError("conflict", "The MCP server changed since you looked. Read it again before you agree.");
     const { transport } = connector.stored;
     for (const host of [...hosts, ...(transport.type === "remote" ? [new URL(transport.url).hostname] : [])]) if (!this.#s.mayReach(userId, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
-    this.#choose(userId, id, { consent, hosts, workspaces });
+    // Another address is another service, where the permissions of the old one mean nothing.
+    this.#choose(userId, id, { consent, hosts, workspaces, ...(consent !== this.#choices(userId, id).consent && { scopes: [], added: [] }) });
     return this.restart(userId, id);
   }
   async allowHost(userId: string, id: string, host: string): Promise<Connector> {
@@ -267,7 +275,7 @@ export class Connectors {
     if (!live) return;
     live.generation++;
     const { client } = live;
-    Object.assign(live, { state: "off", problem: "", client: undefined, tools: [], prompts: [], starting: undefined, hasResources: false });
+    Object.assign(live, { state: "off", problem: "", wantsScope: undefined, client: undefined, tools: [], prompts: [], starting: undefined, hasResources: false });
     if (this.#s.builtIn && key.endsWith(`:${builtInId}`)) void this.#s.builtIn.whenIdle(key.slice(0, key.indexOf(":"))).then(() => client?.close()).catch(() => undefined);
     else await client?.close().catch(() => undefined);
     this.#s.egress.close(`connector:${key}`);
@@ -286,7 +294,7 @@ export class Connectors {
     const connector = this.#get(userId, id);
     const log = (line: string) => { live.log.push(line.slice(0, 2000)); if (live.log.length > 400) live.log.splice(0, 200); };
     const set = (change: Partial<Live>) => { if (live.generation === generation) Object.assign(live, change); };
-    set({ state: "starting", problem: "", wantsHost: "" });
+    set({ state: "starting", problem: "", wantsHost: "", wantsScope: undefined });
     try {
       const client = connector.stored.transport.type === "program" ? await this.#startProgram(userId, connector, live, log, set) : await this.#connectRemote(userId, connector, live);
       if (live.generation !== generation) { await client.close(); return; }
@@ -302,6 +310,7 @@ export class Connectors {
       const cause = findCause(error);
       if (cause instanceof HostNeeded) set({ state: "needs-host", wantsHost: cause.host, problem: `It signs in through ${cause.host}.` });
       else if (cause instanceof UnauthorizedError) { this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "" }); }
+      else if (cause instanceof InsufficientScopeError && !this.#ownKey(connector)) { const wantsScope = this.#missingScopes(userId, connector, cause).join(" "); this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "", wantsScope }); }
       else {
         const missing = live.log.findLast((line) => /not found|No such file/i.test(line));
         set({ state: "failed", problem: missing && connector.stored.transport.type === "program" ? `The program "${connector.stored.transport.command}" is not in the NewHarness image, or could not start: ${missing}` : (cause instanceof Error ? cause.message : String(cause)).slice(0, 500) });
@@ -436,6 +445,30 @@ export class Connectors {
     const { transport } = connector.stored;
     return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", origin, interactive });
   }
+  /** Whether it is reached with a key of its own, so that there is nothing to sign in to. */
+  #ownKey({ stored: { transport } }: Defined): boolean { return transport.type === "remote" && [...Object.keys(transport.headers), ...transport.secretHeaders].some((name) => name.toLowerCase() === "authorization"); }
+  /** The permissions the sign-in in use was given, as far as that is known. */
+  #scopesInUse(userId: string, connector: Defined): string[] {
+    const { granted } = this.#provider(userId, connector, false);
+    const { scopes, added } = this.#choices(userId, connector.id);
+    return granted.length ? granted : [...new Set([...this.#storedScopes(connector), ...scopes, ...added])];
+  }
+  #storedScopes({ stored: { transport } }: Defined): string[] { return transport.type === "remote" ? (transport.scopes ?? []) : []; }
+  /** A service names all that a request needs. What it has already is of no interest, unless that is all it names. */
+  #missingScopes(userId: string, connector: Defined, { requiredScope }: InsufficientScopeError): string[] {
+    const named = scopeNames(requiredScope).slice(0, 10);
+    const inUse = this.#scopesInUse(userId, connector);
+    const missing = named.filter((name) => !inUse.includes(name));
+    return missing.length ? missing : named;
+  }
+  /** Keeps the connection, because the sign-in still works for everything else, and says what is missing. */
+  #permissionMissing(userId: string, connector: Defined, live: Live, error: InsufficientScopeError): PermissionMissing {
+    const missing = this.#missingScopes(userId, connector, error);
+    const names = quoteOutside(missing.join(", "));
+    if (this.#ownKey(connector)) return new PermissionMissing(names ? `The service wants one more permission: ${names}. The key saved for this MCP server does not have it. Do not try again.` : "The service refused this because a permission is missing, and did not say which.");
+    if (live.wantsScope !== missing.join(" ")) { live.wantsScope = missing.join(" "); this.#s.changed(userId); }
+    return new PermissionMissing(names ? `The service wants one more permission: ${names}. The user can allow it on this MCP server's page. Do not try again.` : "The service refused this because a permission is missing, and did not say which.");
+  }
   async #connectRemote(userId: string, connector: Defined, live: Live, provider = this.#provider(userId, connector, false)): Promise<Client> {
     const { transport } = connector.stored;
     if (transport.type !== "remote") throw new Error("not remote");
@@ -443,8 +476,8 @@ export class Connectors {
     const headers = Object.fromEntries([...Object.entries(transport.headers).map(([name, value]) => [name, expand(value, values)]), ...transport.secretHeaders.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
     const url = new URL(expand(transport.url, values));
     const fetch = this.#remoteFetch(userId, connector);
-    const own = Object.keys(headers).some((name) => name.toLowerCase() === "authorization");
-    const options = { fetch, requestInit: { headers }, ...(own ? {} : { authProvider: provider }) };
+    // A missing permission is told to the person. The library would otherwise go and ask for it by itself.
+    const options = { fetch, requestInit: { headers }, onInsufficientScope: "throw" as const, ...(this.#ownKey(connector) ? {} : { authProvider: provider }) };
     const connect = async (channel: Transport) => { const client = this.#newClient(live); await client.connect(channel, { timeout: startLimit }); return client; };
     try {
       return await connect(new StreamableHTTPClientTransport(url, options));
@@ -459,12 +492,11 @@ export class Connectors {
 
   // Signing in to a third party
 
-  /** `origin` is where the browser is, and so where the service must send it back to. */
-  async signIn(userId: string, id: string, origin: string): Promise<{ url: string }> {
+  /** `origin` is where the browser is, and so where the service must send it back to. `chosen` are the permissions the person wants; none of them lets the service decide. */
+  async signIn(userId: string, id: string, origin: string, chosen?: string[]): Promise<{ url: string; choose: { offered: string[]; before: string[] } | null }> {
     const connector = this.#get(userId, id);
     if (connector.stored.transport.type !== "remote") throw new UserError("invalid", "This MCP server has nothing to sign in to.");
     const provider = this.#provider(userId, connector, true, origin);
-    provider.invalidateCredentials("tokens");
     const live = this.#state(userId, id);
     try {
       const client = await this.#connectRemote(userId, connector, live, provider);
@@ -476,10 +508,30 @@ export class Connectors {
     }
     if (!provider.address) { await this.restart(userId, id); throw new UserError("conflict", "This MCP server does not need a sign-in."); }
     if (!["https:", "http:"].includes(provider.address.protocol)) throw new UserError("refused", "The MCP server asked for a sign-in address that is not a web page.");
+    const { scopes, choose, added } = this.#permissions(userId, connector, live, provider, chosen);
+    if (scopes) provider.askFor(scopes);
     const at = Date.now();
     for (const [state, entry] of this.#signIns) if (entry.expires < at) this.#signIns.delete(state);
-    this.#signIns.set(provider.stateValue, { userId, connectorId: id, provider, expires: at + 15 * 60_000 });
-    return { url: provider.address.href };
+    this.#signIns.set(provider.stateValue, { userId, connectorId: id, provider, scopes: chosen && scopes, added, expires: at + 15 * 60_000 });
+    return { url: provider.address.href, choose };
+  }
+  /** What a sign-in asks for. Without `scopes` the address stays as the library made it. */
+  #permissions(userId: string, connector: Defined, live: Live, provider: ConnectorSignIn, chosen: string[] | undefined): { scopes?: string[]; choose: { offered: string[]; before: string[] } | null; added: string[] } {
+    const { scopes: last, added: earlier } = this.#choices(userId, connector.id);
+    const stored = this.#storedScopes(connector);
+    const wanted = scopeNames(live.wantsScope);
+    const { asked, offered: listed } = provider;
+    // With stored permissions those hold, and only what the service asked for later can join them.
+    const offered = [...new Set(stored.length ? [...stored, ...earlier, ...wanted] : [...listed, ...asked, ...earlier, ...wanted, ...(wanted.length ? this.#scopesInUse(userId, connector) : [])])];
+    const foreign = chosen?.find((name) => !offered.includes(name));
+    if (foreign !== undefined) throw new UserError("refused", `This MCP server does not offer the permission "${foreign}".`);
+    const added = [...new Set([...earlier, ...wanted.filter((name) => chosen?.includes(name))])];
+    if (stored.length) return { scopes: [...new Set([...stored, ...earlier, ...(chosen ?? [])])], choose: null, added };
+    if (chosen) return { scopes: chosen, choose: null, added };
+    const asksForAll = listed.length > 1 && listed.every((name) => asked.includes(name));
+    if (!asksForAll && !earlier.length && !wanted.length) return { choose: null, added };
+    const before = last.length || !wanted.length ? last : this.#scopesInUse(userId, connector);
+    return { choose: { offered, before: before.filter((name) => offered.includes(name)) }, added };
   }
   /** The browser came back with a code. It counts only for the person who started, and once. */
   async finishSignIn(userId: string, params: URLSearchParams): Promise<string> {
@@ -493,13 +545,13 @@ export class Connectors {
     if (transport.type !== "remote") throw notFound("MCP server");
     const channel = new StreamableHTTPClientTransport(new URL(transport.url), { authProvider: pending.provider, fetch: this.#remoteFetch(userId, connector) });
     await channel.finishAuth(params);
-    this.#choose(userId, connector.id, { signedIn: true });
+    this.#choose(userId, connector.id, { signedIn: true, added: pending.added, ...(pending.scopes && { scopes: pending.scopes }) });
     await this.restart(userId, connector.id);
     return connector.stored.name;
   }
   async signOut(userId: string, id: string): Promise<Connector> {
     this.#provider(userId, this.#get(userId, id), false).forget();
-    this.#choose(userId, id, { signedIn: false });
+    this.#choose(userId, id, { signedIn: false, added: [] });
     return this.restart(userId, id);
   }
 
@@ -546,16 +598,19 @@ export class Connectors {
         return (await live.client.callTool({ name: found.tool.name, arguments: args, _meta: talk.meta }, { timeout: longestWait, signal })) as CallToolResult;
       } finally { talk.close(); }
     }
+    const connector = this.#get(userId, found.connectorId);
     const work = live.turn.catch(() => undefined).then(async () => {
       const { client } = live;
       if (!client) throw new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
       live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);
       try {
         return (await client.callTool({ name: found.tool.name, arguments: args }, { timeout: callLimit, signal, resetTimeoutOnProgress: true, onprogress: () => {} })) as CallToolResult;
+      } catch (error) {
+        const cause = findCause(error);
+        throw cause instanceof InsufficientScopeError ? this.#permissionMissing(userId, connector, live, cause) : error;
       } finally { live.ask = undefined; }
     });
     live.turn = work;
-    const connector = this.#get(userId, found.connectorId);
     if (connector.scope === "shared" && connector.stored.sharedCredential) this.#s.audit(userId, "used a shared MCP server", `${found.connector}: ${found.tool.name}`);
     return work;
   }
@@ -594,7 +649,7 @@ export class Connectors {
 
 /** The library wraps failures; the reason is the innermost error that means something here. */
 function findCause(error: unknown): unknown {
-  for (let current = error, depth = 0; current && depth < 6; current = (current as { cause?: unknown }).cause, depth++) if (current instanceof HostNeeded || current instanceof UnauthorizedError || current instanceof UserError) return current;
+  for (let current = error, depth = 0; current && depth < 6; current = (current as { cause?: unknown }).cause, depth++) if (current instanceof HostNeeded || current instanceof UnauthorizedError || current instanceof InsufficientScopeError || current instanceof UserError) return current;
   let deepest = error;
   while (deepest instanceof Error && deepest.cause instanceof Error) deepest = deepest.cause;
   return deepest;

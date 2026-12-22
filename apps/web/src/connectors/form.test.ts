@@ -16,6 +16,8 @@ describe("a connector's definition", () => {
     expect(readForm(formOf("x", program))).toEqual({ transport: program, values: {} });
     const remote: ConnectorTransport = { type: "remote", url: "https://a.example/mcp", headers: { "X-Team": "1" }, secretHeaders: ["Authorization"], clientId: "abc" };
     expect(readForm(formOf("x", remote)).transport).toEqual(remote);
+    // The form does not show the permissions, so it must not lose them.
+    expect(readForm(formOf("x", { ...remote, scopes: ["read"] })).transport).toEqual({ ...remote, scopes: ["read"] });
   });
   it("knows which values it can be given", () => {
     expect(valueNames({ transport: program, missingValues: ["TOKEN", "extra"] })).toEqual(["TOKEN", "extra", "ROOT", "MODE"]);

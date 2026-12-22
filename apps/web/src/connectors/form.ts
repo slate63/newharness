@@ -8,7 +8,7 @@ export const isAdded = (connector: Connector): connector is AddedConnector => co
 
 /** One environment variable or header. A saved secret is never sent back, so only the fact that it exists is known. */
 export type NamedValue = { key: number; name: string; value: string; secret: boolean; saved: boolean };
-export type ConnectorForm = { type: ConnectorTransport["type"]; name: string; command: string; args: string; url: string; clientId: string; pairs: NamedValue[] };
+export type ConnectorForm = { type: ConnectorTransport["type"]; name: string; command: string; args: string; url: string; clientId: string; pairs: NamedValue[]; /** Not shown in the form, only carried through it. */ scopes?: string[] };
 export const emptyForm = (type: ConnectorForm["type"]): ConnectorForm => ({ type, name: "", command: "", args: "", url: type === "remote" ? "https://" : "", clientId: "", pairs: [] });
 
 let nextKey = 1;
@@ -18,7 +18,7 @@ export function formOf(name: string, transport: ConnectorTransport): ConnectorFo
   const [plain, secret] = transport.type === "program" ? [transport.environment, transport.secretEnvironment] : [transport.headers, transport.secretHeaders];
   const pairs = [...Object.entries(plain).map(([each, value]) => newPair({ name: each, value })), ...secret.map((each) => newPair({ name: each, secret: true, saved: true }))];
   const blank = emptyForm(transport.type);
-  return transport.type === "program" ? { ...blank, name, command: transport.command, args: transport.args.join("\n"), pairs } : { ...blank, name, url: transport.url, clientId: transport.clientId, pairs };
+  return transport.type === "program" ? { ...blank, name, command: transport.command, args: transport.args.join("\n"), pairs } : { ...blank, name, url: transport.url, clientId: transport.clientId, pairs, ...(transport.scopes && { scopes: transport.scopes }) };
 }
 
 /** Secret values travel beside the definition, so the definition itself can always be shown. */
@@ -28,7 +28,7 @@ export function readForm(form: ConnectorForm): { transport: ConnectorTransport; 
   const secret = pairs.filter((pair) => pair.secret);
   const names = secret.map((pair) => pair.name);
   const values = Object.fromEntries(secret.filter((pair) => pair.value !== "").map((pair) => [pair.name, pair.value]));
-  if (form.type === "remote") return { transport: { type: "remote", url: form.url.trim(), headers: plain, secretHeaders: names, clientId: form.clientId.trim() }, values };
+  if (form.type === "remote") return { transport: { type: "remote", url: form.url.trim(), headers: plain, secretHeaders: names, clientId: form.clientId.trim(), ...(form.scopes && { scopes: form.scopes }) }, values };
   const args = form.args.split("\n").map((line) => line.replace(/\r$/, "")).filter((line) => line.trim() !== "");
   return { transport: { type: "program", command: form.command.trim(), args, environment: plain, secretEnvironment: names }, values };
 }

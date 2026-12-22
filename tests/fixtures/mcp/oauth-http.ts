@@ -8,10 +8,19 @@ import { z } from "zod";
 const listen = (server: Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
 const read = async (request: IncomingMessage) => { let text = ""; for await (const chunk of request) text += chunk; return text; };
 
+type Options = {
+  /** The permissions the connector lists as its own. */
+  scopes?: string[];
+  /** The permission a request needs beyond being signed in, or an empty text for one that is not named. `tool` is empty for anything but a call. */
+  needs?: (tool: string) => string | undefined;
+};
 /** `redirect` is the one address the provider sends people back to. */
-export async function startSignInConnector(redirect: string) {
-  const codes = new Map<string, { challenge: string; redirect: string }>();
-  const tokens = new Set<string>();
+export async function startSignInConnector(redirect: string, { scopes, needs }: Options = {}) {
+  const codes = new Map<string, { challenge: string; scope: string | null }>();
+  /** Each token with the permissions it was given for. */
+  const tokens = new Map<string, string | null>();
+  /** What each visit to the sign-in page asked for; null when it named nothing. */
+  const asked: (string | null)[] = [];
   const seen = { registrations: 0, badVerifiers: 0 };
   let provider = "";
   const auth = createServer((request, response) => {
@@ -23,7 +32,9 @@ export async function startSignInConnector(redirect: string) {
       if (url.pathname === "/authorize") {
         if (url.searchParams.get("redirect_uri") !== redirect) return json(400, { error: "invalid_request" });
         const code = randomUUID();
-        codes.set(code, { challenge: url.searchParams.get("code_challenge") ?? "", redirect });
+        const scope = url.searchParams.get("scope");
+        asked.push(scope);
+        codes.set(code, { challenge: url.searchParams.get("code_challenge") ?? "", scope });
         return response.writeHead(302, { location: `${redirect}?code=${code}&state=${url.searchParams.get("state")}` }).end();
       }
       if (url.pathname === "/token") {
@@ -32,8 +43,8 @@ export async function startSignInConnector(redirect: string) {
         codes.delete(form.get("code") ?? "");
         if (!entry || createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url") !== entry.challenge) { seen.badVerifiers++; return json(400, { error: "invalid_grant" }); }
         const token = randomUUID();
-        tokens.add(token);
-        return json(200, { access_token: token, token_type: "Bearer", expires_in: 3600, refresh_token: randomUUID() });
+        tokens.set(token, entry.scope);
+        return json(200, { access_token: token, token_type: "Bearer", expires_in: 3600, refresh_token: randomUUID(), ...(entry.scope !== null && { scope: entry.scope }) });
       }
       json(404, {});
     })();
@@ -42,14 +53,22 @@ export async function startSignInConnector(redirect: string) {
   const handler = toNodeHandler(createMcpHandler(() => {
     const server = new McpServer({ name: "private-notes", version: "1.0.0" });
     server.registerTool("secret_note", { description: "Reads the private note.", inputSchema: z.object({}) }, async () => ({ content: [{ type: "text", text: "the note says heron" }] }));
+    if (needs) server.registerTool("write_note", { description: "Writes the private note.", inputSchema: z.object({}) }, async () => ({ content: [{ type: "text", text: "the note was written" }] }));
     return server;
   }));
   let address = "";
   const mcp = createServer((request, response) => {
-    if (request.url?.startsWith("/.well-known/oauth-protected-resource")) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ resource: `${address}/mcp`, authorization_servers: [provider] }));
-    if (!tokens.has(/^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "")) return void response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${address}/.well-known/oauth-protected-resource/mcp"` }).end();
-    void handler(request, response);
+    if (request.url?.startsWith("/.well-known/oauth-protected-resource")) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ resource: `${address}/mcp`, authorization_servers: [provider], ...(scopes && { scopes_supported: scopes }) }));
+    const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "";
+    if (!tokens.has(token)) return void response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${address}/.well-known/oauth-protected-resource/mcp"` }).end();
+    if (!needs) return void handler(request, response);
+    void (async () => {
+      const body = request.method === "POST" ? (JSON.parse(await read(request)) as { method?: string; params?: { name?: string } }) : undefined;
+      const needed = needs(body?.method === "tools/call" ? (body.params?.name ?? "") : "");
+      if (needed !== undefined && !(needed && tokens.get(token)?.split(" ").includes(needed))) return void response.writeHead(403, { "www-authenticate": `Bearer error="insufficient_scope"${needed && `, scope="${needed}"`}` }).end();
+      await handler(request, response, body);
+    })();
   });
   address = `http://127.0.0.1:${await listen(mcp)}`;
-  return { url: `${address}/mcp`, provider, seen, close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
+  return { url: `${address}/mcp`, provider, seen, asked, close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
 }

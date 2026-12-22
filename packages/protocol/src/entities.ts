@@ -264,7 +264,9 @@ export type ToolSetting = z.infer<typeof ToolSetting>;
 /** How a connector is reached. Values that are secret are only named here; the values themselves are never sent back. */
 export const ConnectorTransport = z.discriminatedUnion("type", [
   z.object({ type: z.literal("program"), command: z.string().min(1).max(500), args: z.array(z.string().max(4000)).max(100), environment: z.record(z.string(), z.string().max(4000)), secretEnvironment: z.array(z.string().max(200)) }),
-  z.object({ type: z.literal("remote"), url: z.string().max(2000), headers: z.record(z.string(), z.string().max(4000)), secretHeaders: z.array(z.string().max(200)), clientId: z.string().max(500) }),
+  z.object({ type: z.literal("remote"), url: z.string().max(2000), headers: z.record(z.string(), z.string().max(4000)), secretHeaders: z.array(z.string().max(200)), clientId: z.string().max(500),
+    /** The permissions to ask for at the sign-in. Without any, the person chooses, or the service decides. */
+    scopes: z.array(z.string().max(300)).max(50).optional() }),
 ]);
 export type ConnectorTransport = z.infer<typeof ConnectorTransport>;
 export const Connector = z.object({
@@ -278,6 +280,8 @@ export const Connector = z.object({
   /** What the person is being asked to agree to: the exact command, or the host. */
   consent: z.string(),
   missingValues: z.array(z.string()), hosts: z.array(z.string()), workspaces: z.array(id), wantsHost: z.string(), signedIn: z.boolean(),
+  /** The permission, or several with spaces between them, for lack of which the service refused something. Empty when it did not say which. */
+  wantsScope: z.string().optional(),
   tools: z.array(z.object({ name: z.string(), description: z.string(), setting: ToolSetting })),
   prompts: z.array(z.object({ name: z.string(), description: z.string(), arguments: z.array(z.object({ name: z.string(), required: z.boolean() })) })),
   protocol: z.string(), log: z.array(z.string()),

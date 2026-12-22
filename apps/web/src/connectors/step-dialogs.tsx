@@ -1,6 +1,6 @@
-import type { Connector } from "@newharness/protocol";
+import type { Connector, Result } from "@newharness/protocol";
 import { useEffect, useState } from "react";
-import { openInBrowser, useHostBlock } from "../host.ts";
+import { openInBrowser, openTab, useHostBlock } from "../host.ts";
 import { call, explain } from "../state/calls.ts";
 import { change } from "../state/connectors.ts";
 import { strings } from "../strings.ts";
@@ -75,38 +75,80 @@ function HostDialog({ connector, onClose }: StepProps) {
   return <ConfirmDialog title={words.hostTitle} text={words.hostText(connector.name, host)} action={words.allowHost(host)} onClose={onClose} onConfirm={() => void change(call("connectors.allowHost", { id: connector.id, host })).then((done) => done && onClose())} />;
 }
 
+type Choice = NonNullable<Result<"connectors.signIn">["choose"]>;
 /** Shows where the sign-in leads before opening it. The browser allows a new tab only straight after a click. */
-function SignInDialog({ connector, onClose }: StepProps) {
-  const [state, setState] = useState<{ url: string | null; problem: string | null; opened: boolean }>({ url: null, problem: null, opened: false });
+export function SignInDialog({ connector, onClose }: StepProps) {
+  const [state, setState] = useState<{ url: string | null; choose: Choice | null; problem: string | null; opened: boolean }>({ url: null, choose: null, problem: null, opened: false });
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [serviceDecides, setServiceDecides] = useState(false);
+  // What was missing when the dialog opened. It is gone once the new sign-in is in use.
+  const [missing] = useState(connector.wantsScope);
   const noBrowser = useHostBlock("open-browser");
-  const { id, name } = connector;
+  const { id, name, transport } = connector;
+  const hasStored = transport.type === "remote" && Boolean(transport.scopes?.length);
   useEffect(() => {
     let wanted = true;
-    call("connectors.signIn", { id }).then(({ url }) => wanted && setState({ url, problem: null, opened: false }), (error: unknown) => wanted && setState({ url: null, problem: explain(error), opened: false }));
+    const more = missing ? missing.split(" ") : [];
+    call("connectors.signIn", { id, ...(hasStored && more.length > 0 && { scopes: more }) }).then(({ url, choose }) => {
+      if (!wanted) return;
+      setChosen(choose ? [...new Set([...choose.before, ...more])] : []);
+      setState({ url, choose, problem: null, opened: false });
+    }, (error: unknown) => wanted && setState({ url: null, choose: null, problem: explain(error), opened: false }));
     return () => {
       wanted = false;
     };
-  }, [id]);
-  const finished = state.opened && (connector.signedIn || connector.state !== "needs-sign-in");
+  }, [id, hasStored, missing]);
+  const finished = state.opened && (missing === undefined ? connector.signedIn || connector.state !== "needs-sign-in" : connector.wantsScope === undefined);
   useEffect(() => {
     if (finished) onClose();
   }, [finished, onClose]);
-  const { url } = state;
+  const { url, choose } = state;
   const safe = url !== null && isWebAddress(url);
+  const openChosen = async (): Promise<void> => {
+    const show = openTab();
+    try {
+      const next = await call("connectors.signIn", { id, scopes: serviceDecides ? [] : chosen });
+      const good = isWebAddress(next.url);
+      show(good ? next.url : null);
+      setState({ url: next.url, choose: null, problem: null, opened: good });
+    } catch (error) {
+      show(null);
+      setState((previous) => ({ ...previous, problem: explain(error) }));
+    }
+  };
+  const tick = (scope: string, on: boolean): void => {
+    setServiceDecides(false);
+    setChosen(on ? [...chosen, scope] : chosen.filter((each) => each !== scope));
+  };
   return (
     <Dialog title={words.signInTitle(name)} onClose={onClose}>
       {state.problem && <Notice tone="error">{state.problem}</Notice>}
       {!url && !state.problem && <Loading />}
-      {url && (safe ? (
+      {url && !safe && <Notice tone="error">{words.badAddress}</Notice>}
+      {url && safe && !choose && (
         <>
           <p>{words.signInText(new URL(url).host)}</p>
           <FullAddress url={url} />
           {state.opened && <Loading label={words.waiting} />}
         </>
-      ) : <Notice tone="error">{words.badAddress}</Notice>)}
+      )}
+      {url && safe && choose && (
+        <>
+          <p>{words.chooseText}</p>
+          <div role="group" aria-label={words.permissions}>
+            <ul className="host-list">
+              {choose.offered.map((scope) => <li key={scope}><label className="radio"><input type="checkbox" checked={chosen.includes(scope)} onChange={(event) => tick(scope, event.target.checked)} /><code>{scope}</code></label></li>)}
+            </ul>
+            <label className="radio"><input type="radio" checked={serviceDecides} onChange={() => { setServiceDecides(true); setChosen([]); }} />{words.serviceDecides}</label>
+          </div>
+          <p className="help">{words.opens(new URL(url).host)}</p>
+        </>
+      )}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
-        <Button look="primary" blocked={safe ? noBrowser : strings.loading} onClick={() => { if (url) openInBrowser(url); setState((previous) => ({ ...previous, opened: true })); }}>{words.openPage}</Button>
+        {choose && safe
+          ? <ActionButton look="primary" blocked={noBrowser ?? (serviceDecides || chosen.length > 0 ? null : words.chooseFirst)} action={openChosen}>{words.openPage}</ActionButton>
+          : <Button look="primary" blocked={safe ? noBrowser : strings.loading} onClick={() => { if (url) openInBrowser(url); setState((previous) => ({ ...previous, opened: true })); }}>{words.openPage}</Button>}
       </div>
     </Dialog>
   );

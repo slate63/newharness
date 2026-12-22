@@ -14,18 +14,20 @@ import { ActionButton, Notice } from "../ui/parts.tsx";
 import { EnableSwitch, NextStep, ConnectorMark } from "./connectors-screen.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
 import { type AddedConnector, argumentHint, promptCommand, valueNames, whereItRuns } from "./form.ts";
-import { ValuesDialog } from "./step-dialogs.tsx";
+import { SignInDialog, ValuesDialog } from "./step-dialogs.tsx";
 
 const words = strings.connectors;
 const settings: ToolSetting[] = ["ask", "allow", "block"];
 const manyTools = 8;
 
 export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
-  const [dialog, setDialog] = useState<"edit" | "values" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "values" | "delete" | "sign-in" | null>(null);
   const administrator = useIsAdministrator();
-  const { id, name, scope, transport, enabled, signedIn, sharedCredential, alwaysLoad, prompts, log, hosts, protocol, problem } = connector;
+  const { id, name, scope, transport, enabled, signedIn, sharedCredential, alwaysLoad, prompts, log, hosts, protocol, problem, state, wantsScope } = connector;
   const mayEdit = scope === "personal" || administrator;
   const mayGiveValues = valueNames(connector).length > 0 && (mayEdit || !sharedCredential);
+  // Where it could not even connect, the step above leads to the same sign-in.
+  const mayAllow = Boolean(wantsScope) && state === "ready" && (mayEdit || !sharedCredential);
   const close = (): void => setDialog(null);
   const remove = async (): Promise<void> => {
     const gone = await attempt(async () => { await call("connectors.delete", { id }); return true; });
@@ -42,6 +44,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
         <NextStep connector={connector} />
       </div>
       {problem && <Notice tone="error">{problem}</Notice>}
+      {wantsScope !== undefined && <Notice tone="warn" action={mayAllow && <Button small look="primary" needsServer onClick={() => setDialog("sign-in")}>{words.allowScope}</Button>}>{wantsScope ? words.wantsScope(wantsScope.split(" ").join(", ")) : words.wantsUnnamed}</Notice>}
       {sharedCredential && <Notice>{words.credentialNote}</Notice>}
       <div className="row-actions">
         {enabled && <ActionButton small action={() => change(call("connectors.restart", { id }))}>{words.restart}</ActionButton>}
@@ -70,6 +73,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
       </section>
       <details className="file"><summary>{words.log}</summary>{log.length > 0 ? <pre className="subject" tabIndex={0}><code>{log.join("\n")}</code></pre> : <p className="empty">{words.noLog}</p>}</details>
       {dialog === "values" && <ValuesDialog connector={connector} onClose={close} />}
+      {dialog === "sign-in" && <SignInDialog connector={connector} onClose={close} />}
       {dialog === "edit" && <Dialog wide title={words.editTitle(name)} onClose={close}><DefinitionForm type={transport.type} connector={connector} onClose={close} onSaved={close} /></Dialog>}
       {dialog === "delete" && <ConfirmDialog danger title={words.deleteTitle(name)} text={scope === "shared" ? words.deleteShared : words.deleteOwn} action={words.delete} onClose={close} onConfirm={() => void remove()} />}
     </>

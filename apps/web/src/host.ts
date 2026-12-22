@@ -51,6 +51,21 @@ export function openInBrowser(address: string): void {
   if (hostAbility("open-browser").available) window.open(address, "_blank", "noopener,noreferrer");
 }
 
+/**
+ * The same for an address that has to be asked for first. The tab opens empty at the click, since a later one would be blocked, and gets its address when it is known.
+ * With null it closes again.
+ */
+export function openTab(): (address: string | null) => void {
+  const tab = hostAbility("open-browser").available ? window.open("about:blank", "_blank") : null;
+  // The page that opens there must not reach this one.
+  if (tab) tab.opener = null;
+  return (address) => {
+    if (address === null) tab?.close();
+    else if (tab) tab.location.replace(address);
+    else openInBrowser(address);
+  };
+}
+
 /** Asks for permission if needed. Returns why notifications cannot be shown, or null. */
 export async function prepareNotifications(): Promise<string | null> {
   const ability = hostAbility("notify");

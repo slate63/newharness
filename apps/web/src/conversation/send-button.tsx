@@ -13,13 +13,16 @@ const slip = 10;
  * Sends on a click. Resting the mouse on it offers the other way to send; so do an arrow key while it has the focus, and a long press
  * on a touch screen, which is timed here because Safari on a phone does not report one. The writing goes on meanwhile: a menu that a mouse opened does not take the focus.
  */
-export function SendButton({ blocked, onFork }: { blocked: string | null; onFork?: (() => void) | undefined }) {
+export const SendButton = ({ onFork, ...props }: { blocked: string | null; onFork?: (() => void) | undefined }) =>
+  onFork ? <SendWithMenu {...props} onFork={onFork} /> : <Button type="submit" look="primary" icon="up" needsServer {...props} hint={words.sendHint} aria-label={words.send} />;
+
+function SendWithMenu({ blocked, onFork }: { blocked: string | null; onFork: () => void }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [open, setOpen] = useState(false);
-  const press = useRef({ x: 0, y: 0, held: false });
+  const press = useRef({ x: 0, y: 0, touch: false, held: false });
   const away = useServerBlock();
   const reason = away ?? blocked;
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -32,19 +35,19 @@ export function SendButton({ blocked, onFork }: { blocked: string | null; onFork
     if (withFocus) box.current.querySelector<HTMLElement>("[role=menuitem]")?.focus({ preventScroll: true });
   };
   const hide = (): void => { clearTimeout(timer.current); if (box.current?.matches(":popover-open")) box.current.hidePopover(); };
-  if (!onFork) return <Button type="submit" look="primary" icon="up" needsServer blocked={blocked} hint={words.sendHint} aria-label={words.send} />;
   const later = (work: () => void, ms: number): void => { clearTimeout(timer.current); timer.current = setTimeout(work, ms); };
   return (
     <span
       className="send"
       onPointerEnter={(event) => { if (event.pointerType === "mouse") later(() => show(false), wait.open); }}
       onPointerLeave={(event) => { if (event.pointerType === "mouse") later(hide, wait.close); }}
-      onContextMenu={(event) => { event.preventDefault(); show(false); }}
+      // Phones that do report a long press may do so before it is timed here.
+      onContextMenu={(event) => { event.preventDefault(); press.current.held = press.current.touch; show(false); }}
     >
       <Button
         ref={button} type="submit" look="primary" icon="up" needsServer blocked={blocked} aria-label={words.send} aria-haspopup="menu" aria-expanded={open} aria-controls={id}
         onPointerDown={({ pointerType, clientX: x, clientY: y }) => {
-          press.current = { x, y, held: false };
+          press.current = { x, y, touch: pointerType === "touch", held: false };
           if (pointerType === "touch") later(() => { press.current.held = true; show(false); }, wait.press);
         }}
         onPointerMove={({ pointerType, clientX, clientY }) => { if (pointerType === "touch" && !press.current.held && Math.hypot(clientX - press.current.x, clientY - press.current.y) > slip) clearTimeout(timer.current); }}

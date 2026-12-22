@@ -309,6 +309,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   const clearHelpers = () => { for (const { id } of accounts.users()) try { clearLeftHelpers(spaces.get(id), engine); } catch (error) { config.log(`Left helpers of account ${id}: ${String(error)}`); } };
   // Before jobs go on, because a conversation at work is left alone.
   clearHelpers();
+  for (const { id } of accounts.users()) try { spaces.get(id).clearUnfinished(); } catch (error) { config.log(`Unfinished copies of account ${id}: ${String(error)}`); }
   // Without a model yet, jobs wait for that answer: one may be a moment away, and a job without a model fails for good.
   if (connections.defaultModel(SERVER_OWNER)) jobs.start();
   else {

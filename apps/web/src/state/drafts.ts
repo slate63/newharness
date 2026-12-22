@@ -82,6 +82,9 @@ const putBack = (id: string, draft: Draft): void => {
 export async function sendDraft(id: string): Promise<void> {
   const draft = draftOf(drafts.get(), id);
   changeDraft(id, () => emptyDraft);
+  await sendNow(id, draft);
+}
+async function sendNow(id: string, draft: Draft): Promise<void> {
   try {
     const attachments = draft.files.flatMap(({ uploaded }) => (uploaded ? [uploaded.id] : []));
     await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }) });
@@ -107,9 +110,13 @@ async function sendIn(from: string, make: () => Promise<Conversation>): Promise<
     changeDraft(id, () => ({ text: "", files: draft.files.map((entry) => ({ ...entry, uploaded: null, progress: 0 })) }));
     for (const { uploaded } of draft.files) forget(from, uploaded);
     go({ screen: "conversation", id });
+    const own = new Set(draft.files.map(({ key }) => key));
     const results = await Promise.all(draftOf(drafts.get(), id).files.map((entry) => upload(id, entry)));
-    changeDraft(id, (current) => ({ ...current, text: draft.text }));
+    // The person may have gone on writing here meanwhile, and that stays in the box.
+    const files = draftOf(drafts.get(), id).files.filter(({ key }) => own.has(key));
     // When a file was refused, the message waits in the composer so the user can decide what to do.
-    if (!results.includes(null)) await sendDraft(id);
+    if (results.includes(null) || files.some(({ uploaded }) => !uploaded)) return putBack(id, { text: draft.text, files: [] });
+    changeDraft(id, (current) => ({ ...current, files: current.files.filter(({ key }) => !own.has(key)) }));
+    await sendNow(id, { text: draft.text, files });
   });
 }

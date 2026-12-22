@@ -38,6 +38,16 @@ test("resting on the send button offers a forked session, which leaves the first
   await button.click();
   await expect(page.getByRole("article").getByText("Hello from the model.")).toHaveCount(2);
   expect(page.url()).toBe(first);
+  // A command cannot be sent elsewhere, so the menu goes, and the button does not go on saying that it is open.
+  await page.mouse.move(10, 10);
+  await box(page).fill("words");
+  await button.hover();
+  await expect(menu).toBeVisible();
+  await box(page).fill("/compact");
+  await expect(menu).toHaveCount(0);
+  await page.mouse.move(10, 10);
+  await box(page).fill("words");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
   // On a phone.
   await page.setViewportSize({ width: 375, height: 667 });
   await box(page).fill("third");
@@ -86,7 +96,7 @@ test.describe("by touch", () => {
     await send(page, "first question");
     await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
     // Safari on a phone sends no such event for a long press.
-    await page.evaluate('window.addEventListener("contextmenu", (event) => { event.preventDefault(); event.stopImmediatePropagation(); }, true)');
+    await page.evaluate('window.addEventListener("contextmenu", (event) => { if (!event.isTrusted) return; event.preventDefault(); event.stopImmediatePropagation(); }, true)');
     const menu = page.getByRole("menu", { name: "Ways to send" });
     const button = page.locator(".composer").getByRole("button", { name: "Send", exact: true });
     const finger = await page.context().newCDPSession(page);
@@ -113,6 +123,20 @@ test.describe("by touch", () => {
     await expect(page).not.toHaveURL(first);
     await expect(page.getByText("by a long press")).toBeVisible();
     await expect(page.getByRole("article").getByText("Hello from the model.")).toHaveCount(2);
+
+    // Other phones report it, and may do so before the page's own timing.
+    await box(page).fill("by a reported press");
+    const second = page.url();
+    await touch("touchStart");
+    await page.waitForTimeout(300);
+    await button.dispatchEvent("contextmenu");
+    await expect(menu).toBeVisible();
+    await touch("touchEnd");
+    await page.waitForTimeout(300);
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await expect(box(page)).toHaveValue("by a reported press");
+    expect(page.url()).toBe(second);
+    await page.keyboard.press("Escape");
 
     await box(page).fill("by a tap");
     await button.tap();

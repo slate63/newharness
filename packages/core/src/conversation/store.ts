@@ -68,9 +68,8 @@ export class ConversationStore {
     } as ConversationEvent;
   }
 
-  create(input: NewBody & { title?: string; projectId: string | null }): StoredConversation {
+  create(input: NewBody & { title?: string; projectId: string | null }, id = newId()): StoredConversation {
     const { title = "", projectId, ...body } = input;
-    const id = newId();
     const at = now();
     const text = JSON.stringify(body);
     this.#db.run("INSERT INTO conversations (id, version, hash, updated_at, created_at, title, project_id, body) VALUES (?, 1, ?, ?, ?, ?, ?, ?)", id, sha256(title + text), at, at, title, projectId, text);

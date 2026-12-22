@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Skill, SkillScan } from "@newharness/protocol";
 import { unzipSync } from "fflate";
@@ -40,16 +40,21 @@ export class SkillLibrary {
   #place(source: Source, projectId: string | null): string { return source === "bundled" ? this.#bundled : source === "project" ? join(this.#folder, "projects", projectId ?? "") : join(this.#folder, "all"); }
 
   #parse(folder: string): ParsedSkill | string {
-    const file = join(folder, "SKILL.md");
-    const stat = statSync(file, { throwIfNoEntry: false });
-    if (!stat) return "There is no SKILL.md in this folder.";
-    const stamp = `${stat.mtimeMs}:${stat.size}`;
-    const cached = this.#parsed.get(folder);
-    if (cached?.stamp === stamp) return cached.skill;
-    let skill: ParsedSkill | string;
-    try { skill = parseSkill(readFileSync(file, "utf8"), basename(folder)); } catch (error) { skill = (error as Error).message; }
-    this.#parsed.set(folder, { stamp, skill });
-    return skill;
+    let file: number;
+    try { file = openSync(join(folder, "SKILL.md"), "r"); } catch (error) {
+      return ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "") ? "There is no SKILL.md in this folder." : (error as Error).message;
+    }
+    // The stamp and the text come from the same open file, so they cannot belong to different ones.
+    try {
+      const stat = fstatSync(file);
+      const stamp = `${stat.mtimeMs}:${stat.size}`;
+      const cached = this.#parsed.get(folder);
+      if (cached?.stamp === stamp) return cached.skill;
+      let skill: ParsedSkill | string;
+      try { skill = parseSkill(readFileSync(file, "utf8"), basename(folder)); } catch (error) { skill = (error as Error).message; }
+      this.#parsed.set(folder, { stamp, skill });
+      return skill;
+    } finally { closeSync(file); }
   }
 
   /** Every skill, highest precedence first, with shadowed ones marked. */

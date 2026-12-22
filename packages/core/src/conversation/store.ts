@@ -52,9 +52,24 @@ export type PrefixBody = {
 type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed">;
 type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed"> & { parentId?: string; helper?: Helper | null; seed?: string };
 
+/** How many conversations a store remembers the loaded branch of. Work with its helpers fits. */
+const branchesKept = 8;
+/** This many new events are fetched one by one. Beyond that the whole branch is loaded in one go. */
+const fetchedSingly = 24;
+
+function frozen<T>(value: T): T {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) { Object.freeze(value); Object.values(value).forEach(frozen); }
+  return value;
+}
+
 /** One person's conversations. Every method is scoped to the database it was given, which holds nobody else's data. */
 export class ConversationStore {
   readonly #db: Database;
+  /**
+   * The branch of each conversation that was loaded last, the most recently used one at the end. One step of a model asks for it
+   * dozens of times. An event never changes once written, so only those that came after must be fetched.
+   */
+  readonly #branches = new Map<string, readonly ConversationEvent[]>();
   constructor(db: Database) { this.#db = db; }
   /** For the tables other features keep beside a conversation. */
   get db(): Database { return this.#db; }
@@ -100,6 +115,7 @@ export class ConversationStore {
     return this.get(id);
   }
   delete(id: string): void {
+    this.#branches.delete(id);
     if (!this.#db.run("DELETE FROM conversations WHERE id = ?", id)) throw notFound("conversation");
   }
 
@@ -119,6 +135,8 @@ export class ConversationStore {
 
   /** Adds to the end of the current branch and moves the head there. */
   append<K extends EventKind>(conversationId: string, kind: K, body: EventOf<K>["body"], prefix?: PrefixBody, id = newId()): EventOf<K> {
+    // The same id may have been written before and taken back.
+    if (this.#branches.get(conversationId)?.some((event) => event.id === id)) this.#branches.delete(conversationId);
     return this.#db.transaction(() => {
       const seq = Number(this.#db.get("SELECT coalesce(max(seq), -1) + 1 AS next FROM events WHERE conversation_id = ?", conversationId)?.next);
       const parent = this.head(conversationId);
@@ -137,14 +155,37 @@ export class ConversationStore {
   }
   prefix(eventId: string): PrefixBody { return JSON.parse(String(this.#db.get("SELECT body FROM prefixes WHERE event_id = ?", eventId)?.body)) as PrefixBody; }
 
-  /** The branch that ends at `from`, oldest first. */
+  /** The branch that ends at `from`, oldest first. The events are shared, so nobody can change them. */
   path(conversationId: string, from: string | null = this.head(conversationId)): ConversationEvent[] {
     if (from === null) return [];
+    const branch = this.#continued(conversationId, from) ?? this.#loaded(conversationId, from);
+    this.#branches.delete(conversationId);
+    if (branch.length) this.#branches.set(conversationId, branch);
+    for (const [oldest] of this.#branches) if (this.#branches.size > branchesKept) this.#branches.delete(oldest);
+    return [...branch];
+  }
+  /** From the remembered branch and the few events since, or nothing if they do not meet. */
+  #continued(conversationId: string, from: string): readonly ConversationEvent[] | undefined {
+    const known = this.#branches.get(conversationId);
+    if (!known) return undefined;
+    const since: ConversationEvent[] = [];
+    for (let id: string | null = from; id !== null && since.length <= fetchedSingly;) {
+      const place = known.findLastIndex((event) => event.id === id);
+      if (place >= 0) return place === known.length - 1 && !since.length ? known : [...known.slice(0, place + 1), ...since.reverse()];
+      const row = this.#db.get("SELECT * FROM events WHERE id = ? AND conversation_id = ?", id, conversationId);
+      if (!row) return undefined;
+      const event = frozen(this.#event(row));
+      since.push(event);
+      id = event.parentId;
+    }
+    return undefined;
+  }
+  #loaded(conversationId: string, from: string): ConversationEvent[] {
     return this.#db.all(
       `WITH RECURSIVE branch(id, parent_id, depth) AS (
          SELECT id, parent_id, 0 FROM events WHERE id = ? AND conversation_id = ?
          UNION ALL SELECT e.id, e.parent_id, depth + 1 FROM events e JOIN branch b ON e.id = b.parent_id
-       ) SELECT e.* FROM branch b JOIN events e ON e.id = b.id ORDER BY depth DESC`, from, conversationId).map((row) => this.#event(row));
+       ) SELECT e.* FROM branch b JOIN events e ON e.id = b.id ORDER BY depth DESC`, from, conversationId).map((row) => frozen(this.#event(row)));
   }
   /** The newest end of the branch that starts at `eventId`. */
   tipBelow(conversationId: string, eventId: string): string {

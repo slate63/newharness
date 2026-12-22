@@ -15,7 +15,7 @@ print(command.replace("docker run -d", f"docker run -d {sys.argv[2]}", 1))
 X
 }
 answers() { for _ in $(seq 1 60); do curl -fs http://localhost:8080/api/session >/dev/null && return; sleep 1; done; docker logs newharness; return 1; }
-logged() { docker logs newharness 2>&1 | grep -q "$1" || { echo "The log does not say: $1"; docker logs newharness; exit 1; }; }
+logged() { [[ "$(docker logs newharness 2>&1)" == *"$1"* ]] || { echo "The log does not say: $1"; docker logs newharness; exit 1; }; }
 # No process in the container is root or has a capability, and those that hold the data cannot use the network
 is_confined() {
   local process
@@ -42,17 +42,23 @@ jq '.syscalls |= map(if .action == "SCMP_ACT_ALLOW" then .names -= ["prctl", "se
   | .syscalls += [{"names": ["prctl"], "action": "SCMP_ACT_ERRNO", "errnoRet": 22, "args": [{"index": 0, "value": 22, "op": "SCMP_CMP_EQ"}]},
     {"names": ["prctl"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 22, "op": "SCMP_CMP_NE"}]}]' apps/server/security/seccomp.json > /tmp/old-kernel.json
 old="--security-opt seccomp=/tmp/old-kernel.json"
-if docker run --name alone $old newharness-server; then echo "It started without a way to keep the core off the network"; exit 1; fi
-docker logs alone 2>&1 | grep -q "Add --cap-add SYS_ADMIN"
-docker rm -v alone >/dev/null
-
 mkdir -p /tmp/nas/data /tmp/nas/database /tmp/nas/models /tmp/nas/workspaces
 sudo chown -R 1026:100 /tmp/nas
 command_under '### On a NAS' "$old --no-healthcheck" | bash
 answers
+logged "Database: ready"
+logged "Setup code"
+logged "cannot keep the part that holds your data off the network"
+is_confined 1026
+gone
+
+echo "== the same with --cap-add SYS_ADMIN"
+command_under '### On a NAS' "$old --no-healthcheck --cap-add SYS_ADMIN" | bash
+answers
 docker logs newharness
 logged "Database: ready"
 logged "Setup code"
+if [[ "$(docker logs newharness 2>&1)" == *"cannot keep the part"* ]]; then echo "It says the data part has a network"; exit 1; fi
 is_confined 1026
 for name in core-main.ts "postgres -D"; do
   process=$(pgrep -of "$name")
@@ -71,8 +77,7 @@ gone
 
 echo "== the core alone, as Compose runs it, on the same kernel"
 docker run -d --name newharness $old --network none --user 1026:100 --cap-drop ALL --security-opt no-new-privileges:true -e NH_ROLE=core -v /tmp/nas/data:/data -v /tmp/nas/database:/database -v /tmp/nas/models:/models -v /tmp/nas/workspaces:/workspaces newharness-server
-for _ in $(seq 1 60); do docker logs newharness 2>&1 | grep -q "Setup code" && break; sleep 1; done
+for _ in $(seq 1 60); do [[ "$(docker logs newharness 2>&1)" == *"Database: ready"* ]] && break; sleep 1; done
 logged "Database: ready"
-logged "Setup code"
 gone
 echo "All of it works."

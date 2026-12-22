@@ -4,7 +4,7 @@
  * Started as root, as `docker run` does, it finds out which user the server should be: NH_USER, or else whoever owns /data. With
  * CAP_SYS_ADMIN it then runs the server's two halves as Compose runs them in two containers: the core in a network namespace that is empty,
  * and the network helper beside it. Some NAS kernels let nobody but root make such a namespace. Without that capability the entry point
- * finds another way to keep the core off the network, or refuses. Root and every capability are given up for good before the server starts,
+ * finds another way to keep the core off the network, or says that there is none. Root and every capability are given up for good before the server starts,
  * by this program too.
  *
  * Started as an ordinary user, as Compose does, it only hands over to the entry point.
@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <grp.h>
 #include <netdb.h>
 #include <sched.h>
@@ -86,10 +87,10 @@ static void name_the_host(void) {
   unsigned int target, way, mask;
   while (fgets(line, sizeof line, routes)) {
     if (sscanf(line, "%*s %x %x %*s %*s %*s %*s %x", &target, &way, &mask) != 3 || target != 0 || mask != 0 || way == 0) continue;
-    FILE *hosts = fopen("/etc/hosts", "a");
-    if (hosts) {
-      fprintf(hosts, "%u.%u.%u.%u\thost.docker.internal\n", way & 255, (way >> 8) & 255, (way >> 16) & 255, way >> 24);
-      fclose(hosts);
+    int hosts = open("/etc/hosts", O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (hosts >= 0) {
+      dprintf(hosts, "%u.%u.%u.%u\thost.docker.internal\n", way & 255, (way >> 8) & 255, (way >> 16) & 255, way >> 24);
+      close(hosts);
     }
     break;
   }

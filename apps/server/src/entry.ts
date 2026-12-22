@@ -4,7 +4,7 @@
  * NH_ROLE=core     the core, in a container that has no network (the sample Compose file)
  * NH_ROLE=network  the network helper alone
  * unset            both in one container; the core then gets a network namespace of its own or, where the kernel gives none, a filter
- *                  that refuses every network call
+ *                  that refuses every network call. A kernel with neither is said in the log
  *
  * With NH_DATABASE=internal, the default, PostgreSQL runs beside the core and is reached over a private socket.
  */
@@ -56,19 +56,15 @@ function ensureWritable(folder: string): void {
 }
 if (role !== "network") for (const folder of [core.dataDir, core.workspacesDir, ...(postgres ? [postgres.folder] : [])]) ensureWritable(folder);
 /** Whether this host can run a command confined in this way. */
-function works(confine: typeof withoutNetwork): { ok: boolean; reason: string } {
+function works(confine: typeof withoutNetwork): boolean {
   const [program = "", ...args] = confine(["true"]);
-  const { status, stderr, error } = spawnSync(program, args, { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
-  return { ok: status === 0, reason: stderr?.trim() || error?.message || "" };
+  return spawnSync(program, args, { stdio: "ignore", env: { PATH: process.env.PATH ?? "" } }).status === 0;
 }
 const hasNetwork = Object.values(networkInterfaces()).flat().some((entry) => entry && !entry.internal);
-if (role !== "network" && hasNetwork) {
-  const filter = works(withoutNetwork);
-  if (!filter.ok) refuse(`this host cannot keep the part that holds your data off the network inside one container (${filter.reason}). Add --cap-add SYS_ADMIN to the command and leave out --user; see "On a NAS" in README.md. The sample Compose file works as well.`);
-}
+const filtered = role !== "network" && hasNetwork && works(withoutNetwork);
 if (role !== "network" && postgres) {
   // PostgreSQL can start programs when the core asks it to, so where there is a network it is kept off it too.
-  const prepared = await preparePostgres(postgres, hasNetwork ? withoutNetwork : undefined);
+  const prepared = await preparePostgres(postgres, filtered ? withoutNetwork : undefined);
   if (!prepared.ok) refuse(prepared.reason);
   else if (!stopping) {
     const child = startPostgres(prepared);
@@ -81,10 +77,13 @@ if (role !== "core" && !stopping) start([process.execPath, join(import.meta.dirn
 if (role !== "network" && !stopping) {
   let command = [process.execPath, "--disable-warning=ExperimentalWarning", join(import.meta.dirname, "core-main.ts")];
   if (hasNetwork) {
-    if (works(confinedCommand).ok) command = confinedCommand(command);
-    else {
+    if (works(confinedCommand)) command = confinedCommand(command);
+    else if (filtered) {
       command = withoutNetwork(command);
       console.log("This host gives the container no network namespace, so the core is kept off the network by a system call filter.");
+    } else {
+      // Such a kernel has no command sandbox either, so nothing a model writes is run here.
+      console.warn("This host's kernel cannot keep the part that holds your data off the network. The server works, and still sends everything through its logged way out. For the extra protection add --cap-add SYS_ADMIN; see \"On a NAS\" in README.md.");
     }
   }
   if (!stopping) start(command, { NH_CORE_CONFIG: JSON.stringify(core) });

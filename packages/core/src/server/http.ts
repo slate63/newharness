@@ -3,10 +3,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { PROTOCOL_VERSION, type PushedEvent, RequestMessage, type ServerMessage, signInRequests, type SignInState } from "@newharness/protocol";
+import { type KeyAccess, PROTOCOL_VERSION, type PushedEvent, RequestMessage, type ServerMessage, signInRequests, type SignInState } from "@newharness/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { Caller as SignInCaller, SignInOutcome } from "../accounts/accounts.ts";
 import { databaseProblem, UserError } from "../errors.ts";
+import type { Upgrade, UploadRoute } from "../feature.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { keepsSecureCookies, keyOf, originsOf, sameOrigin } from "../web/origin.ts";
 import { interfaceHeaders } from "../web/policies.ts";
@@ -21,19 +22,21 @@ const types: Record<string, string> = {
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".webmanifest": "application/manifest+json", ".map": "application/json",
 };
 
-/** Where files come in and go out. These take an API key too; no other route outside `/api/v1/` does. */
-const uploads = new Set(["/api/upload", "/api/project-file", "/api/skill", "/api/connector-bundle", "/api/workspace"]);
+/** Where files come in and go out. These and the uploads of features take an API key too; no other route outside `/api/v1/` does. */
+const ownUploads = ["/api/upload", "/api/project-file", "/api/skill", "/api/connector-bundle", "/api/workspace"];
 const ticketPath = /^\/api\/download\/([\w-]+)$/;
 
 /** A route another feature adds: uploads, side-panel items, connector sign-in. Returns false when the path is not its own. */
 export type Route = (request: IncomingMessage, response: ServerResponse, url: URL, signedIn: () => Caller | undefined) => Promise<boolean>;
 
 /** The only door into the core. Every request is matched to a live session or API key here, and handlers see only that person's space. */
-export function createCoreServer(services: Services, handlers: Handlers, dispatch: Dispatch, routes: Route[]): Server {
+export function createCoreServer(services: Services, handlers: Handlers, dispatch: Dispatch, routes: Route[], features: { uploads: readonly UploadRoute[]; upgrades: readonly Upgrade[] } = { uploads: [], upgrades: [] }): Server {
   const { accounts, spaces, config, bus } = services;
-  const api = createApi(services, handlers, dispatch);
+  const api = createApi(services, handlers, dispatch, features.uploads);
+  /** What a key needs for each upload. */
+  const uploads = new Map<string, KeyAccess>([...features.uploads.map(({ path, access }) => [path, access] as const), ...ownUploads.map((path) => [path, "change"] as const)]);
   const connected = new Map<string, Set<WebSocket>>();
-  accounts.onSessionsEnded = (ids) => { for (const id of ids) for (const socket of connected.get(id) ?? []) socket.close(4401, "signed out"); };
+  accounts.onSessionsEnded((ids) => { for (const id of ids) for (const socket of connected.get(id) ?? []) socket.close(4401, "signed out"); });
 
   const token = (request: IncomingMessage) => /(?:^|;\s*)nh_session=([\w-]+)/.exec(request.headers.cookie ?? "")?.[1];
   const who = (request: IncomingMessage): SignInCaller => ({ address: String(request.headers["x-nh-client"] ?? ""), browser: String(request.headers["user-agent"] ?? "") });
@@ -92,7 +95,7 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
     const isApi = path.startsWith("/api/v1/");
     let keyed: Caller | undefined;
     if (keyOf(request) !== undefined && ((request.method === "POST" && uploads.has(path)) || (request.method === "GET" && ticket))) {
-      const entered = api.enter(request, response, ticket ? "read" : "change");
+      const entered = api.enter(request, response, ticket ? "read" : uploads.get(path));
       if ("status" in entered) return void json(response, entered.status, { problem: entered.message }, entered.headers);
       keyed = entered;
     }
@@ -139,6 +142,7 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
   server.on("upgrade", (request, socket, head) => {
+    if (request.url !== "/api/protocol" && features.upgrades.some((take) => take(request, socket, head))) return;
     const open = new Set<string>();
     let caller: Caller | undefined;
     try { caller = request.url === "/api/protocol" && sameOrigin(config, request) ? callerFor(request, open) : undefined; } catch (error) {

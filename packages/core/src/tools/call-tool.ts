@@ -11,6 +11,7 @@ import { UserError } from "../errors.ts";
 import { lexicalScores, lowestScore } from "../search/rank.ts";
 import { decide } from "../permissions/permissions.ts";
 import type { Ranker } from "../skills/service.ts";
+import type { Services } from "../server/services.ts";
 import type { UserSpaces } from "../users/space.ts";
 import type { FindSource } from "./find.ts";
 import { defineTool } from "./tool.ts";
@@ -85,7 +86,7 @@ function resultText(result: CallToolResult): string {
   return parts.join("\n");
 }
 
-export const callTool = (spaces: UserSpaces, connectors: Connectors) => defineTool({
+export const callTool = (spaces: UserSpaces, connectors: Connectors, _services: Services) => defineTool({
   name: "call_tool",
   description: "Call an MCP server's tool by its full name, as returned by find (kind tools).",
   kinds: ["chat", "agent"],

@@ -30,19 +30,23 @@ export class Accounts {
   readonly #countAddresses: boolean;
   readonly keys: ApiKeys;
   #decoy: Promise<string> | undefined;
-  /** Told when sessions end, so open connections can be closed at once. */
-  onSessionsEnded: (sessionIds: string[]) => void = () => {};
+  readonly #sessionsEnded: ((sessionIds: string[]) => void)[] = [];
+  readonly #log: (line: string) => void;
   onSetupCode: (code: string) => void = () => {};
 
   /** `countAddresses` is off when every caller appears as the container's gateway (decision record 0001). */
-  constructor(db: Database, secrets: SecretStore, options: { clock?: () => number; countAddresses?: boolean } = {}) {
+  constructor(db: Database, secrets: SecretStore, options: { clock?: () => number; countAddresses?: boolean; log?: (line: string) => void } = {}) {
     this.#db = db;
     this.#secrets = secrets;
     this.#clock = options.clock ?? Date.now;
     this.#countAddresses = options.countAddresses ?? false;
+    this.#log = options.log ?? (() => {});
     this.#backoff = new Backoff(db, this.#clock);
     this.keys = new ApiKeys(db, this.#backoff, this.#clock, this.#countAddresses);
   }
+
+  /** Everyone who asks is told when sessions end, so that what is open can be closed at once. */
+  onSessionsEnded(listener: (sessionIds: string[]) => void): void { this.#sessionsEnded.push(listener); }
 
   #user(row: Row): User {
     return { id: String(row.id), username: String(row.username), role: row.role as Role, secondFactor: row.second_factor === 1, disabled: row.disabled === 1, createdAt: String(row.created_at) };
@@ -199,7 +203,9 @@ export class Accounts {
   }
   #endSessions(ids: string[]): void {
     for (const id of ids) this.#db.run("DELETE FROM sessions WHERE id = ?", id);
-    if (ids.length) this.onSessionsEnded(ids);
+    if (!ids.length) return;
+    // One that fails must not keep open what the others would close.
+    for (const tell of this.#sessionsEnded) try { tell(ids); } catch (error) { this.#log(`Sessions ended: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`); }
   }
   endSession(userId: string, sessionId: string): void {
     if (!this.#db.get("SELECT 1 AS one FROM sessions WHERE id = ? AND user_id = ?", sessionId, userId)) throw new UserError("not-found", "That session has already ended.");

@@ -16,7 +16,8 @@ const ownTools = ["ask_user", "note", "todo", "panel"];
  * - for a helper, reports of other helpers in its brief, and everything the conversation it works for holds;
  * - attached files;
  * - skills that did not come with the app, whether the person or the assistant started them or the app offered them, and prompts from MCP servers;
- * - results of every tool, except the four above, bundled skills, and what the built-in MCP server or a search in its tools says in its own words.
+ * - results of every tool, except the four above, bundled skills, and what the built-in MCP server or a search in its tools says in its own words;
+ * - what a feature says it brought in, by its `outsideText`.
  * What the conversation was given at any time counts, also when it has since left the project or the text was changed: it stays in the history.
  * It does not cover what is there in every conversation: the names of MCP servers' tools, the short descriptions in the list of skills,
  * memories and project notes, which the person agreed to.
@@ -29,6 +30,7 @@ export function holdsOutsideText(s: Services, space: UserSpace, conversationId: 
   if (kind === "agent" && workspaceId && s.workspaceManager.trusted(space, workspaceId) && s.workspaceManager.kind(space, workspaceId) !== "scratch") return true;
   if (s.connectors.alwaysLoaded(space.id).some((id) => s.connectors.describe(space.id, id).transport.type !== "built-in")) return true;
   if (parentId && holdsOutsideText(s, space, parentId)) return true;
+  if (s.outsideText(space, conversationId)) return true;
   const bundled = (name: string) => s.skills.library(space).find(projectId, name)?.source === "bundled";
   const store = space.storeFor(conversationId);
   return store.path(conversationId).some((event) => {

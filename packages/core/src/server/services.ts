@@ -1,4 +1,6 @@
 import type { DiskUse, UpdateCheck } from "./upkeep.ts";
+import type { Purpose } from "@newharness/nethelper";
+import type { Fetch } from "@newharness/runtime";
 import type { HostFunction, KeyAccess, MethodName, ParsedParams, Result, ServerSettings, User } from "@newharness/protocol";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import type { Accounts } from "../accounts/accounts.ts";
@@ -15,6 +17,7 @@ import type { Attachments } from "../attachments/attachments.ts";
 import type { Memories } from "../memory/memories.ts";
 import type { Connectors } from "../connectors/manager.ts";
 import type { Jobs } from "../jobs/jobs.ts";
+import type { PanelFrames } from "../panel/frames.ts";
 import type { Panel } from "../panel/panel.ts";
 import type { Projects } from "../projects/projects.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
@@ -28,6 +31,16 @@ export type Services = {
   config: CoreConfig; db: Database; secrets: SecretStore; accounts: Accounts; spaces: UserSpaces; bus: Bus; engine: Engine; connections: Connections;
   network: NetworkPolicy; tickets: Tickets; sandbox: () => SandboxStatus; workspaces: Workspaces; skills: Skills; projects: Projects; memories: Memories; attachments: Attachments; panel: Panel; connectors: Connectors; workspaceManager: WorkspaceManager; jobs: Jobs;
   helperBoards: HelperBoards;
+  /** The frames of the side panel. */
+  frames: PanelFrames;
+  /** The way out for one purpose and person. The network helper allows only the hosts that purpose has. */
+  fetchFor: (purpose: Purpose, userId: string) => Fetch;
+  /** Administrators may let things reach any host; members only what is on the administrator's list: for this port, or without one for the usual two. */
+  mayReach: (userId: string, host: string, port?: number) => boolean;
+  /** Whether a feature brought text into the conversation that the person did not write. A feature that fails to answer counts as one that did. */
+  outsideText: (space: UserSpace, conversationId: string) => boolean;
+  /** What features say the conversation holds of the person's own, private things. A feature that fails to answer is named instead. */
+  privateText: (space: UserSpace, conversationId: string) => string[];
   /** Tells open browsers about the task list and background commands. */
   sendWork: (space: UserSpace, conversationId: string) => void;
   workspaceExists: (space: UserSpace, id: string) => boolean;

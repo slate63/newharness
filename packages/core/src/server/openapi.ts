@@ -1,19 +1,20 @@
 import * as protocol from "@newharness/protocol";
 import { z } from "zod";
+import type { UploadRoute } from "../feature.ts";
 import type { Handlers } from "./services.ts";
 
 const { ApiProblem, Confirmation, methodAccess, methods } = protocol;
 
-const files = [
+const files: Omit<UploadRoute, "access">[] = [
   { path: "/api/upload", id: "upload", result: protocol.Attachment, text: "Adds a file to a conversation, to be named in conversations.send.", query: ["conversation", "name"] },
   { path: "/api/project-file", id: "projectFile", result: protocol.ProjectFile, text: "Adds a reference file to a project.", query: ["project", "name"] },
   { path: "/api/skill", id: "skill", result: protocol.SkillScan, text: "Scans a skill (.zip, .skill or SKILL.md). Nothing is installed before skills.install.", query: ["name"] },
   { path: "/api/connector-bundle", id: "connectorBundle", result: protocol.ConnectorDraft, text: "Reads a bundle (.mcpb). Nothing is saved before connectors.save.", query: ["name"] },
   { path: "/api/workspace", id: "workspace", result: protocol.Workspace, text: "Makes a workspace from an archive (.zip, .tar or .tar.gz).", query: ["name"] },
-] as const;
+];
 
 /** An OpenAPI 3.1 description of every method a key may use, made from the schemas that check the requests. */
-export function describeApi(handlers: Handlers, version: string): object {
+export function describeApi(handlers: Handlers, version: string, uploads: readonly UploadRoute[] = []): object {
   const registry = z.registry<{ id: string }>();
   for (const [name, schema] of Object.entries(protocol)) if (schema instanceof z.ZodType && !registry.has(schema)) registry.add(schema, { id: name });
   const known = (schema: z.ZodType, name: string) => {
@@ -41,9 +42,9 @@ export function describeApi(handlers: Handlers, version: string): object {
     } };
   }
   const problem = { default: { description: "Refused.", ...json({ type: "object", properties: { problem: { type: "string" } }, required: ["problem"] }) } };
-  for (const { path, id, result, text, query } of files) {
+  for (const { path, id, result, text, query, access } of [...files.map((file) => ({ ...file, access: "change" })), ...uploads]) {
     paths[path] = { post: {
-      operationId: `files.${id}`, tags: ["files"], description: `${text} Needs a key that may change things.`,
+      operationId: `files.${id}`, tags: ["files"], description: `${text} ${access === "read" ? "Works with every key." : "Needs a key that may change things."}`,
       parameters: query.map((name) => ({ name, in: "query", required: true, schema: { type: "string" } })),
       requestBody: { required: true, content: { "application/octet-stream": {} } }, responses: { 200: { description: "Done.", ...json(known(result, id)) }, ...problem },
     } };

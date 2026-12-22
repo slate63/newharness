@@ -16,6 +16,9 @@ export type ToolOutput = {
   detail?: unknown;
 };
 
+/** For what a conversation began with and is not on offer any more. It holds only the app's own words. */
+export const switchedOff: ToolOutput = { ok: false, text: "This is switched off now.", summary: "switched off", detail: { builtIn: true } };
+
 type WithoutIds<T> = T extends unknown ? Omit<T, "id" | "conversationId"> : never;
 export type Ask = WithoutIds<PendingRequest>;
 export type Answer = { kind: "question"; text: string } | { kind: "permission"; allow: boolean; always?: boolean | undefined; feedback?: string | undefined }

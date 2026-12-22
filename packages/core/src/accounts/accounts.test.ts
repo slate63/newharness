@@ -86,7 +86,7 @@ describe("sessions", () => {
   it("expire when idle, and end when revoked or the password changes", async () => {
     const { token, user } = await setUp();
     const ended: string[] = [];
-    accounts.onSessionsEnded = (ids) => ended.push(...ids);
+    accounts.onSessionsEnded((ids) => ended.push(...ids));
     time += 6 * 24 * 3600_000;
     expect(accounts.session(token)).toBeDefined();
     time += 8 * 24 * 3600_000;
@@ -97,6 +97,19 @@ describe("sessions", () => {
     accounts.endSession(user.id, id);
     expect(accounts.session(again.token)).toBeUndefined();
     expect(ended).toContain(id);
+  });
+  it("tell everyone who asked when they end, also after one of them failed", async () => {
+    const problems: string[] = [];
+    accounts = new Accounts(tables, new FileSecretStore(dir), { clock: () => time, log: (line) => problems.push(line) });
+    const { token, user } = await setUp();
+    const told: string[][] = [];
+    accounts.onSessionsEnded(() => { throw new Error("no luck"); });
+    accounts.onSessionsEnded((ids) => told.push(ids));
+    accounts.onSessionsEnded((ids) => told.push(ids));
+    const id = accounts.session(token)?.id as string;
+    accounts.endSession(user.id, id);
+    expect(told).toEqual([[id], [id]]);
+    expect(problems).toEqual([expect.stringContaining("no luck")]);
   });
   it("cannot be ended by someone else", async () => {
     const { token } = await setUp();

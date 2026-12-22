@@ -1,31 +1,58 @@
 import { z } from "zod";
+import { asSource } from "../conversation/source.ts";
+import type { ReadAddress } from "../feature.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import type { UserSpaces } from "../users/space.ts";
-import { defineTool } from "./tool.ts";
+import { defineTool, switchedOff, type ToolContext, type ToolOutput } from "./tool.ts";
 
-export const readTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTool({
+type Wanted = { start: number; count: number | undefined; outputCap: number };
+/** Numbered lines from `start` on, filled to just under the cap, so the result is never cut in the middle. `size` is what a line takes there. */
+function part(lines: readonly string[], { start, count, outputCap }: Wanted, taken = 0, size = (text: string): number => text.length): { text: string; range: string; more: string } {
+  let room = Math.floor(outputCap / 0.29) - 300 - taken;
+  const shown: string[] = [];
+  for (const [index, line] of lines.slice(start - 1, count === undefined ? undefined : start - 1 + count).entries()) {
+    const text = `${start + index}\t${line.length > 2000 ? `${line.slice(0, 2000)}… [line cut, ${line.length} characters]` : line}`;
+    room -= size(text) + 1;
+    if (room < 0 && shown.length) break;
+    shown.push(text);
+  }
+  const end = start + shown.length - 1;
+  return { text: shown.join("\n"), range: `lines ${start} to ${end} of ${lines.length}`, more: end < lines.length ? `\n[Lines ${start} to ${end} of ${lines.length}. Continue with start: ${end + 1}.]` : "" };
+}
+
+/** What a feature has at an address, in parts like a file. What it says about the answer stays with every part. */
+async function readAddress(address: ReadAddress, path: string, wanted: Wanted, context: ToolContext): Promise<ToolOutput> {
+  const answer = await address.read(path, context);
+  if (answer.ok === false) return answer;
+  const { text, source, ...about } = answer;
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  if (!lines.length) return { ...about, text: `${path} is empty.` };
+  if (wanted.start > lines.length) return { ...about, text: `${path} has only ${lines.length} lines.` };
+  const mark = (inner: string) => (source ? asSource(source.name, inner, source.facts) : inner);
+  const taken = mark("").length;
+  const shown = part(lines, wanted, taken, (line) => mark(line).length - taken);
+  return { ...about, text: mark(shown.text) + shown.more, summary: `${about.summary}, ${shown.range}` };
+}
+
+/** `addresses` are those on offer in the conversation. It does not name those that are `off`, but a conversation may have begun with one. */
+export const readTool = (spaces: UserSpaces, workspaces: Workspaces, addresses: readonly ReadAddress[] = [], off: readonly ReadAddress[] = []) => defineTool({
   name: "read",
-  description: "Read a text file, with line numbers. Relative paths start in /workspace. Long files come in parts.",
+  description: ["Read a text file, with line numbers. Relative paths start in /workspace. Long files come in parts.", ...addresses.map((address) => address.describe).filter(Boolean)].join(" "),
   kinds: ["chat", "agent"],
   parameters: z.object({
     path: z.string().min(1), start: z.number().int().min(1).optional().describe("First line, from 1"), count: z.number().int().min(1).optional().describe("How many lines"),
   }),
-  run: async ({ path, start = 1, count }, { userId, conversation, outputCap }) => {
+  run: async ({ path, start = 1, count }, context) => {
+    const { userId, conversation, outputCap } = context;
+    const wanted = { start, count, outputCap };
+    const address = addresses.find((each) => each.takes(path));
+    if (address) return readAddress(address, path, wanted, context);
+    if (off.some((each) => each.takes(path))) return switchedOff;
     const file = await workspaces.for(spaces.get(userId), conversation).readText(path);
-    const lines = file.text.split("\n").slice(0, file.lines);
     if (file.lines === 0) return { text: `${file.path} is empty.`, summary: `read ${file.path}, empty` };
     if (start > file.lines) return { ok: false, text: `${file.path} has only ${file.lines} lines.`, summary: "past the end" };
-    // Filled to just under the cap, so the result is never cut in the middle.
-    let room = Math.floor(outputCap / 0.29) - 300;
-    const shown: string[] = [];
-    for (const [index, line] of lines.slice(start - 1, count === undefined ? undefined : start - 1 + count).entries()) {
-      const text = `${start + index}\t${line.length > 2000 ? `${line.slice(0, 2000)}… [line cut, ${line.length} characters]` : line}`;
-      room -= text.length + 1;
-      if (room < 0 && shown.length) break;
-      shown.push(text);
-    }
-    const end = start + shown.length - 1;
-    const more = end < file.lines ? `\n[Lines ${start} to ${end} of ${file.lines}. Continue with start: ${end + 1}.]` : "";
-    return { text: shown.join("\n") + more, summary: `read ${file.path}, lines ${start} to ${end} of ${file.lines}`, detail: { path: file.path } };
+    const shown = part(file.text.split("\n").slice(0, file.lines), wanted);
+    return { text: shown.text + shown.more, summary: `read ${file.path}, ${shown.range}`, detail: { path: file.path } };
   },
 });

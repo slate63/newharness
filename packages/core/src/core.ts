@@ -1,11 +1,13 @@
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ConnectionRecord, connectControl, createDialer, hostMatches } from "@newharness/nethelper";
+import { type ConnectionRecord, connectControl, createDialer, hostMatches, type Purpose } from "@newharness/nethelper";
 import { type Fetch, fetchThrough } from "@newharness/runtime";
 import { Accounts } from "./accounts/accounts.ts";
 import type { CoreConfig } from "./config.ts";
 import { UserError } from "./errors.ts";
+import type { FeatureModule } from "./feature.ts";
+import { buildFeatures, featureModules, type Features } from "./features.ts";
 import { Engine } from "./conversation/engine.ts";
 import { holdsOutsideText } from "./conversation/outside-text.ts";
 import { writeTitle } from "./conversation/titles.ts";
@@ -65,6 +67,7 @@ import { Skills } from "./skills/service.ts";
 import { findTool } from "./tools/find.ts";
 import { readTool } from "./tools/read.ts";
 import { runTool } from "./tools/run.ts";
+import type { StoredConversation } from "./conversation/store.ts";
 import type { Tool } from "./tools/tool.ts";
 import { Workspaces } from "./workspace/registry.ts";
 import { checkSandbox, type SandboxStatus } from "./workspace/sandbox-status.ts";
@@ -72,7 +75,7 @@ import { checkSandbox, type SandboxStatus } from "./workspace/sandbox-status.ts"
 export type RunningCore = { services: Services; dispatch: Dispatch; close: () => Promise<void> };
 
 /** Builds a core and starts it listening on its private socket. */
-export async function startCore(given: CoreConfig): Promise<RunningCore> {
+export async function startCore(given: CoreConfig, modules: readonly FeatureModule[] = featureModules): Promise<RunningCore> {
   // The latest lines are kept in memory for "Export diagnostics"; nothing sends them anywhere.
   const logLines: string[] = [];
   const config: CoreConfig = { ...given, log: (line) => { logLines.push(`${new Date().toISOString()} ${line}`); logLines.splice(0, Math.max(0, logLines.length - 500)); given.log(line); } };
@@ -84,7 +87,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   const secrets = new FileSecretStore(config.dataDir);
   const bus = new Bus();
   const spaces = new UserSpaces(config.dataDir, tables);
-  const accounts = new Accounts(db, secrets, { countAddresses: config.countAddresses });
+  const accounts = new Accounts(db, secrets, { countAddresses: config.countAddresses, log: config.log });
   const settings = () => readServerSettings(db);
 
   // The log is written a moment later and together. A connection that failed because the database is away can only be written once it is back.
@@ -113,7 +116,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
 
   // One set of connections per person and purpose, so the log says whose traffic it was.
   const fetches = new Map<string, ReturnType<typeof fetchThrough>>();
-  const fetchFor = (purpose: "model" | "connector" | "update", userId: string): Fetch => {
+  const fetchFor = (purpose: Purpose, userId: string): Fetch => {
     const key = `${purpose}:${userId}`;
     let fetch = fetches.get(key);
     if (!fetch) fetches.set(key, (fetch = fetchThrough(({ host, port }) => dial({ host, port, purpose, user: userId }))));
@@ -148,8 +151,8 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   // Anything the person did not type themselves makes a proposal wait for them, even with approval off.
   const tainted = (space: UserSpace, conversationId: string) => holdsOutsideText(services, space, conversationId);
   const egress = new SandboxEgress(join(socketDir, "egress"), dial);
-  /** Administrators may let things reach any host; members only what is on the administrator's list. */
-  const mayReach = (userId: string, host: string) => accounts.user(userId)?.role === "administrator" || settings().hostList.some((entry) => hostMatches(entry, host, 443) || hostMatches(entry, host, 80));
+  const isListed = (host: string, port?: number) => settings().hostList.some((entry) => (port === undefined ? [443, 80] : [port]).some((each) => hostMatches(entry, host, each)));
+  const mayReach = (userId: string, host: string, port?: number) => accounts.user(userId)?.role === "administrator" || isListed(host, port);
   const builtIn = new BuiltInServer(() => services, () => handlers);
   const connectors: Connectors = new Connectors({
     builtIn,
@@ -188,27 +191,22 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   };
   const sendWork = (space: UserSpace, id: string) => bus.toOpen(space.id, id, { type: "conversation.work", id, ...work(space, { id }) });
   const allowHost = {
-    listed: (_userId: string, host: string) => settings().hostList.some((entry) => hostMatches(entry, host, 443) || hostMatches(entry, host, 80)),
+    listed: (_userId: string, host: string) => isListed(host),
     allow: async (userId: string, id: string, host: string) => { const space = spaces.get(userId); await workspaceManager.update(space, id, { hosts: [...new Set([...workspaceManager.hosts(space, id), host])] }); },
   };
   const panel = new Panel();
   const frames = new PanelFrames();
   const quiet = new Map<string, NodeJS.Timeout>();
-  const toolset: Tool[] = [
-    readTool(spaces, workspaces), runTool(spaces, workspaces, allowHost), searchTool(spaces, workspaces), editTool(spaces, workspaces), writeTool(spaces, workspaces), todoTool, delegateTool(spaces, workspaces, () => engine, {
-      progress: (space, id) => sendWork(space, id), boards: helperBoards, sharesTurns: (space, id) => !space.conversation(id).incognito && jobs.forConversation(space, id) !== undefined,
-    }), panelTool(spaces, panel, (userId, item) => bus.toUser(userId, { type: "panel.changed", item })), callTool(spaces, connectors), findTool([skills.source(), toolSource(connectors, () => skills.ranker), knowledgeSource(spaces, projects), memorySource(spaces, memories)]), skills.tool(), askUser,
-    noteTool(spaces, memories, tainted, (userId) => memoryChanged(services, spaces.get(userId))),
-  ];
+  let features: Features;
   const engine: Engine = new Engine({
     bus, connections, log: config.log, seed: config.seed,
     hooks: {
-      tools: (_space, conversation) => toolset.filter((tool) => tool.kinds.includes(conversation.kind) && (sandbox.available || tool.name !== "run") && mayUse(conversation, tool.name)),
+      tools: (space, conversation) => toolset.map((tool) => (typeof tool === "function" ? tool(space, conversation) : tool)).filter((tool) => tool.kinds.includes(conversation.kind) && (sandbox.available || tool.name !== "run") && mayUse(conversation, tool.name)),
       work: (space, conversation) => ({ ...work(space, conversation), jobId: conversation.incognito ? null : (jobs.forConversation(space, conversation.id)?.id ?? null) }),
       still: async ({ workspaceId }, signal) => { if (workspaceId) await workspaceManager.still(workspaceId, signal); },
-      beforeTurn: (space, conversation, event, append) => atMessage(services, space, conversation, event, append),
+      beforeTurn: async (space, conversation, event, append) => { await atMessage(services, space, conversation, event, append); await features.hooks.beforeTurn(space, conversation, event, append); },
       beforeAgain: async (space, conversation, event, append) => { if (!isMarked(space, conversation.id, event.id)) await atMessage(services, space, conversation, event, append); },
-      atTurn: (space, conversation, own, append) => atTurn(services, space, conversation, own, append),
+      atTurn: async (space, conversation, own, append) => { await atTurn(services, space, conversation, own, append); await features.hooks.atTurn(space, conversation, own, append); },
       prefixParts: async (space, conversation, first) => [
         ...(conversation.helper ? [{ name: "Helper", text: helperBrief(conversation.helper, sandbox.available) }] : []),
         ...projects.prefixParts(space, conversation.projectId),
@@ -216,14 +214,18 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
           ? [{ name: "Instruction files", text: await readInstructionFiles(workspaces.for(space, conversation), 2500) }].filter((part) => part.text) : []),
         ...(mayUse(conversation, "call_tool") ? [...(await connectedServices(connectors, space.id)), ...(await alwaysLoaded(connectors, space.id, conversation.kind === "agent" ? 1000 : 500))] : []),
         ...(mayUse(conversation, "activate_skill") ? await skills.catalogue(space, conversation, first) : []),
+        ...(await features.hooks.prefixParts(space, conversation, first)),
       ],
       background: async (space, conversation, first, compacting, window) => [
         ...(conversation.seed && !compacting ? [{ name: "Earlier chat", text: `<notice>This work continues a chat. Its summary:\n\n${conversation.seed}</notice>` }] : []),
         ...(await memories.background(space, conversation.projectId, conversation.incognito, first)), ...projects.background(space, conversation.projectId, window),
         ...(compacting ? await skills.retained(space, conversation) : []),
+        ...(await features.hooks.background(space, conversation, first, compacting, window)),
       ],
       userContent: (space, event) => attachments.content(space, event),
-      describeReply: (space, conversation, reply) => describeReply(conversation.projectId ? projects.get(space, conversation.projectId).files.map((file) => file.name) : [], reply),
+      describeReply: (space, conversation, reply) => ({
+        ...describeReply(conversation.projectId ? projects.get(space, conversation.projectId).files.map((file) => file.name) : [], reply), ...features.hooks.describeReply(space, conversation, reply),
+      }),
       afterTools: async (space, conversation, calls) => {
         engine.announce(space, conversation.id);
         if (conversation.kind === "agent") {
@@ -234,14 +236,15 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
             bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
           }
         }
-        return mayUse(conversation, "activate_skill") ? skills.offerByPath(space, conversation, calls) : [];
+        return [...(mayUse(conversation, "activate_skill") ? skills.offerByPath(space, conversation, calls) : []), ...(await features.hooks.afterTools(space, conversation, calls))];
       },
       suggestedSkills: (_space, conversation) => skills.suggestions(conversation.id),
       spill: (space, conversation, name, text) => workspaces.for(space, conversation).spill(name, text),
       turnLimit: (space, conversation) => (conversation.incognito || conversation.kind !== "agent" ? undefined : jobs.forConversation(space, conversation.parentId ?? conversation.id)?.limits.turns) ?? settings().limits.turns,
       // The model that `delegate` gives its helpers.
       helpersAtOnce: (space, conversation) => connections.atOnce(space.id, engine.modelInUse(space, conversation.id) ?? conversation.model),
-      recorded: (space, id, event) => jobs.recorded(space, id, event), waiting: (space, id, pending) => jobs.waiting(space, id, pending),
+      recorded: (space, id, event) => { jobs.recorded(space, id, event); features.hooks.recorded(space, id, event); },
+      waiting: (space, id, pending) => { const told = jobs.waiting(space, id, pending); features.hooks.waiting(space, id, pending); return told; },
       heldBack: async (space, conversation) => {
         if (conversation.kind !== "agent") return undefined;
         try { await disk.ensureRoom(space.id, 0, 60_000); return undefined; } catch (error) { if (error instanceof UserError) return error.message; throw error; }
@@ -258,6 +261,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
           void reviewConversation({ engine, connections, memories, tainted, space, conversationId: conversation.id }).then((count) => { if (count) memoryChanged(services, space); }).catch(() => undefined);
         }, config.idleReviewMs ?? 180_000).unref());
         void skills.suggest(space, conversation).then((names) => { if (names.length) bus.toOpen(space.id, conversation.id, { type: "conversation.suggested-skills", id: conversation.id, skills: names }); }).catch(() => undefined);
+        features.hooks.settled(space, conversation, model);
       },
     },
   });
@@ -273,9 +277,29 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
     },
   });
   const services: Services = {
-    config, db, secrets, accounts, spaces, bus, engine, connections, network, tickets: new Tickets(), sandbox: () => sandbox, workspaces, skills, projects, memories, attachments, panel, connectors, workspaceManager, helperBoards, sendWork, jobs, settings, disk, updates, logLines, writeLog,
+    config, db, secrets, accounts, spaces, bus, engine, connections, network, tickets: new Tickets(), sandbox: () => sandbox, workspaces, skills, projects, memories, attachments, panel, connectors, workspaceManager, helperBoards, frames, fetchFor, mayReach, sendWork, jobs, settings, disk, updates, logLines, writeLog,
+    outsideText: (space, id) => features.outsideText(space, id), privateText: (space, id) => features.privateText(space, id),
     workspaceExists, workspaceName: (space, id) => { if (id === null) return "Chats"; try { return workspaceManager.name(space, id); } catch { return "A deleted workspace"; } }, features: new Set(["chat", "models", "account", "privacy", "skills", "tools", "projects", "attachments", "memory", "panel", "connectors", "agent", "jobs", "users", "personal-connections", "personal-connectors", "storage", "api", ...(config.updateUrl ? ["update-check"] : [])]), removers: [(userId) => skills.forget(userId), (userId) => connectors.closeAll(userId), (userId) => workspaceManager.removeAll(userId), (userId) => connectors.dropStaged(userId), (userId) => disk.forget(userId)],
   };
+
+  const ownFinds = [skills.source(), toolSource(connectors, () => skills.ranker), knowledgeSource(spaces, projects), memorySource(spaces, memories)];
+  // `read` and `find` are made for each conversation, from what is on offer in it.
+  const toolset: (Tool | ((space: UserSpace, conversation: StoredConversation) => Tool))[] = [
+    (space, conversation) => { const { on, off } = features.reads(space, conversation); return readTool(spaces, workspaces, on, off); }, runTool(spaces, workspaces, allowHost), searchTool(spaces, workspaces), editTool(spaces, workspaces), writeTool(spaces, workspaces), todoTool, delegateTool(spaces, workspaces, () => engine, {
+      progress: (space, id) => sendWork(space, id), boards: helperBoards, sharesTurns: (space, id) => !space.conversation(id).incognito && jobs.forConversation(space, id) !== undefined,
+    }), panelTool(spaces, panel, (userId, item) => bus.toUser(userId, { type: "panel.changed", item })), callTool(spaces, connectors, services), (space, conversation) => { const { on, off } = features.finds(space, conversation); return findTool(on, off); }, skills.tool(), askUser,
+    noteTool(spaces, memories, tainted, (userId) => memoryChanged(services, spaces.get(userId))),
+  ];
+  const ownHandlers: Handlers = { ...accountHandlers, ...setupHandlers, ...apiKeyHandlers, ...modelHandlers, ...conversationHandlers, ...skillHandlers, ...knowledgeHandlers, ...panelHandlers(frames), ...connectorHandlers, ...workspaceHandlers, ...jobHandlers, ...userHandlers };
+  // Last of all that is built, because a feature may use every service, and before anything is reached or served.
+  try { features = buildFeatures(modules, services, { handlers: ownHandlers, finds: ownFinds }); } catch (error) {
+    control.close();
+    clearTimeout(writing);
+    spaces.close();
+    tables.close();
+    rmSync(socketDir, { recursive: true, force: true });
+    throw error;
+  }
 
   // A new reference file is made known to the project's conversations that are in use.
   projects.onChanged = (space) => bus.toUser(space.id, { type: "projects.changed" });
@@ -291,10 +315,10 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   sandbox = await checkSandbox();
   config.log(sandbox.available ? "Command sandbox: ready" : `Command sandbox: not available, so commands are refused. ${sandbox.reason}`);
 
-  const routes: Route[] = [panelRoutes(services, frames), skillUpload(services), fileUploads(services), connectorRoutes(services), workspaceUpload(services)];
-  const handlers: Handlers = { ...accountHandlers, ...setupHandlers, ...apiKeyHandlers, ...modelHandlers, ...conversationHandlers, ...skillHandlers, ...knowledgeHandlers, ...panelHandlers(frames), ...connectorHandlers, ...workspaceHandlers, ...jobHandlers, ...userHandlers };
+  const routes: Route[] = [panelRoutes(services, frames), skillUpload(services), fileUploads(services), connectorRoutes(services), workspaceUpload(services), ...features.routes];
+  const handlers: Handlers = { ...ownHandlers, ...features.handlers };
   const dispatch = createDispatch(services, handlers);
-  const server = createCoreServer(services, handlers, dispatch, routes);
+  const server = createCoreServer(services, handlers, dispatch, routes, features);
   const socket = join(config.runDir, "core.sock");
   rmSync(socket, { force: true });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(socket, resolve); });
@@ -311,6 +335,8 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   // Before jobs go on, because a conversation at work is left alone.
   clearHelpers();
   for (const { id } of accounts.users()) try { spaces.get(id).clearUnfinished(); } catch (error) { config.log(`Unfinished copies of account ${id}: ${String(error)}`); }
+  // Before jobs go on, because their work may use one.
+  features.start();
   // Without a model yet, jobs wait for that answer: one may be a moment away, and a job without a model fails for good.
   if (connections.defaultModel(SERVER_OWNER)) jobs.start();
   else {
@@ -331,7 +357,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
     if (settings().updateCheck) void updates.check();
   };
   upkeep();
-  const daily = setInterval(upkeep, 86_400_000);
+  const daily = setInterval(() => { upkeep(); features.upkeep(); }, 86_400_000);
 
   const { port } = new URL(config.origin);
   const where = config.homeNetwork ? `http://<address of this machine>:${port || 80}, or the port you gave it in Docker,` : config.origin;
@@ -348,6 +374,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
       server.closeAllConnections();
       for (const timer of quiet.values()) clearTimeout(timer);
       await engine.stopAll();
+      await features.close();
       await workspaces.closeAll();
       await connectors.closeAll();
       egress.closeAll();

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ApiRequest, type ErrorCode, type MethodAccess } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
+import type { UploadRoute } from "../feature.ts";
 import { keyOf, originsOf, sameOrigin } from "../web/origin.ts";
 import { takeBody } from "./body.ts";
 import { checkAccess, type Dispatch, forPerson } from "./dispatch.ts";
@@ -26,7 +27,7 @@ export type Api = {
 };
 
 /** `POST /api/v1/<method>`: every protocol method for programs, through the same dispatch as the interface. */
-export function createApi(s: Services, handlers: Handlers, dispatch: Dispatch): Api {
+export function createApi(s: Services, handlers: Handlers, dispatch: Dispatch, uploads: readonly UploadRoute[] = []): Api {
   const { accounts, spaces, config } = s;
   const waiting = new Map<string, number>();
   let description: string | undefined;
@@ -56,7 +57,7 @@ export function createApi(s: Services, handlers: Handlers, dispatch: Dispatch): 
       void response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers }).end(body);
     const refuse = ({ status, code, message, headers }: Refusal) => answer(status, JSON.stringify({ error: { code, message } }), headers);
     // The same for every server of this version, and in the source, so it needs no key.
-    if (path === "/api/v1/openapi.json" && request.method === "GET") return answer(200, (description ??= JSON.stringify(describeApi(handlers, config.version))));
+    if (path === "/api/v1/openapi.json" && request.method === "GET") return answer(200, (description ??= JSON.stringify(describeApi(handlers, config.version, uploads))));
     const method = path.slice("/api/v1/".length);
     let caller: Caller | Refusal;
     try { caller = enter(request, response); } catch (error) { return refuse({ status: 503, code: "internal", message: forPerson(s, "api", error).message }); }

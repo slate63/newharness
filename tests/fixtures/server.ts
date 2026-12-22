@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { FeatureModule } from "../../packages/core/src/feature.ts";
 import { type RunningCore, startCore } from "../../packages/core/src/index.ts";
 import { readConfig } from "../../apps/server/src/config.ts";
 import { TestClient } from "./client.ts";
@@ -23,7 +24,7 @@ async function freePort(): Promise<number> {
 }
 
 /** The real server, natively: helper process, core and private sockets, on a scripted model. */
-export async function startTestServer(options: { script?: Script; env?: Record<string, string>; dir?: string; model?: FakeModel; modelPort?: number } = {}) {
+export async function startTestServer(options: { script?: Script; env?: Record<string, string>; dir?: string; model?: FakeModel; modelPort?: number; /** In place of the server's own. */ features?: FeatureModule[] } = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "nh-srv-"));
   const port = await freePort();
   const run = mkdtempSync("/tmp/nh-t-");
@@ -37,7 +38,13 @@ export async function startTestServer(options: { script?: Script; env?: Record<s
   if (!read.ok) throw new Error(read.reason);
   const helper: ChildProcess = spawn(process.execPath, [join(import.meta.dirname, "../../packages/nethelper/src/main.ts")], { stdio: "ignore", env: { PATH: process.env.PATH ?? "", NH_HELPER_CONFIG: JSON.stringify(read.config.helper) } });
   const log: string[] = [];
-  const core: RunningCore = await startCore({ ...read.config.core, log: (line) => log.push(line) });
+  let core: RunningCore;
+  try { core = await startCore({ ...read.config.core, log: (line) => log.push(line) }, options.features); } catch (error) {
+    helper.kill();
+    backend.closeAllConnections();
+    backend.close();
+    throw Object.assign(error as Error, { log });
+  }
   const until = Date.now() + 15_000;
   for (;;) {
     const late = new Promise<false>((r) => { setTimeout(r, 2000, false).unref(); });

@@ -14,7 +14,8 @@ import { ActionButton, Loading } from "../ui/parts.tsx";
 import { StateMark } from "../ui/state-mark.tsx";
 import { AddConnectorDialog } from "./add-dialog.tsx";
 import { ConnectorDetail } from "./connector-detail.tsx";
-import { nextStep, whereItRuns, type Step } from "./form.ts";
+import { BuiltInDetail, BuiltInRow } from "./built-in.tsx";
+import { type AddedConnector, isAdded, nextStep, whereItRuns, type Step } from "./form.ts";
 import { useScopes } from "./scope.tsx";
 import { StepDialog } from "./step-dialogs.tsx";
 
@@ -27,13 +28,15 @@ export function ConnectorsScreen({ id }: { id: string | null }) {
     <>
       <ScreenHead title={connector?.name ?? words.title}>{id !== null && <a className="button button-quiet button-small" href={routeAddress({ screen: "connectors", id: null })}><Icon name="chevronLeft" size={16} />{words.back}</a>}</ScreenHead>
       <div className="screen-body">
-        {!list ? <Loading /> : id === null ? <ConnectorList list={list} /> : connector ? <ConnectorDetail key={connector.id} connector={connector} /> : <p>{words.gone}</p>}
+        {!list ? <Loading /> : id === null ? <ConnectorList list={list} /> : connector ? (isAdded(connector) ? <ConnectorDetail key={connector.id} connector={connector} /> : <BuiltInDetail connector={connector} />) : <p>{words.gone}</p>}
       </div>
     </>
   );
 }
 
-function ConnectorList({ list }: { list: Connector[] }) {
+function ConnectorList({ list: all }: { list: Connector[] }) {
+  const list = all.filter(isAdded);
+  const builtIn = all.find((each) => !isAdded(each));
   const [adding, setAdding] = useState(false);
   const mayAdd = useScopes().length > 0;
   const sandbox = useStore(serverInfo, (state) => state.info?.sandbox);
@@ -52,12 +55,13 @@ function ConnectorList({ list }: { list: Connector[] }) {
           </section>
         );
       })}
+      {builtIn && <BuiltInRow connector={builtIn} />}
       {adding && <AddConnectorDialog onClose={() => setAdding(false)} />}
     </>
   );
 }
 
-function ConnectorRow({ connector }: { connector: Connector }) {
+function ConnectorRow({ connector }: { connector: AddedConnector }) {
   const { id, name, transport, tools, problem, sharedCredential } = connector;
   return (
     <li className="row-card">
@@ -77,9 +81,9 @@ export function ConnectorMark({ state }: { state: Connector["state"] }) {
   return <span role="status"><StateMark shape={shape} label={words.states[state]} /></span>;
 }
 
-export function EnableSwitch({ connector, hideLabel = false }: { connector: Connector; hideLabel?: boolean }) {
+export function EnableSwitch({ connector, hideLabel = false, label = words.enabled }: { connector: Connector; hideLabel?: boolean; label?: string }) {
   const { id, name, enabled } = connector;
-  return <Switch hideLabel={hideLabel} label={hideLabel ? words.enable(name) : words.enabled} checked={enabled} onChange={(on) => change(call("connectors.enable", { id, enabled: on }))} />;
+  return <Switch hideLabel={hideLabel} label={hideLabel ? words.enable(name) : label} checked={enabled} onChange={(on) => change(call("connectors.enable", { id, enabled: on }))} />;
 }
 
 /** The one button that moves a connector on. A member cannot supply what only the administrator may. */

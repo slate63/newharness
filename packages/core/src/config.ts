@@ -13,6 +13,8 @@ export type CoreConfig = {
   webDir: string;
   catalogueFile: string;
   skillsDir: string;
+  /** The administration guide, which the assistant can look things up in. */
+  guideFile: string;
   /** The llama.cpp server program, or null where the image has none. */
   llamaServer: string | null;
   /** Memory the bundled runtime may plan with. */

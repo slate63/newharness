@@ -27,6 +27,8 @@ export type SignInState = z.infer<typeof SignInState>;
 /** Every request the interface can make of a core. Sensitive ones also need `confirm` on the message. */
 export const methods = {
   "server.info": method(none, e.ServerInfo),
+  /** What is set up and what is left, for the person who asks. */
+  "setup.status": method(none, e.SetupStatus),
 
   "account.sessions": method(none, z.array(e.Session)),
   "account.revokeSession": method(z.object({ id }), done),
@@ -99,6 +101,8 @@ export const methods = {
       z.object({ kind: z.literal("form"), accept: z.boolean(), values: z.record(z.string(), z.union([z.string().max(20_000), z.number(), z.boolean()])).optional() }),
       z.object({ kind: z.literal("link"), accept: z.boolean() }),
       z.object({ kind: z.literal("permission"), allow: z.boolean(), always: z.boolean().optional(), feedback: z.string().max(5000).optional() }),
+      /** `values` are the secrets the card asked for. Agreeing needs the password when the card says so. */
+      z.object({ kind: z.literal("change"), allow: z.boolean(), values: z.record(z.string(), z.string().max(20_000)).optional(), feedback: z.string().max(5000).optional() }),
     ]),
   }), done),
   "conversations.export": method(z.object({ id, format: z.enum(["markdown", "json"]) }), z.object({ ticket: z.string() })),

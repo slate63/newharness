@@ -164,6 +164,19 @@ export const PendingRequest = z.discriminatedUnion("kind", [
   }),
   /** A connector asks the user to open an address outside this app. */
   z.object({ kind: z.literal("link"), id, conversationId: id, connector: z.string(), message: z.string(), url: z.string() }),
+  /** The assistant wants to change something in this app itself. Nothing else is changed than what is listed here, and it is asked every time. */
+  z.object({
+    kind: z.literal("change"), id, conversationId: id, title: z.string(),
+    /** `from` is null for something new, `to` for something that goes away. */
+    lines: z.array(z.object({ label: z.string(), from: z.string().nullable(), to: z.string().nullable() })),
+    /** Values only the person knows. They go to the server with the answer, never to the assistant. */
+    secrets: z.array(z.object({ name: z.string(), label: z.string(), help: z.string(), required: z.boolean() })),
+    note: z.string(), needsPassword: z.boolean(), destructive: z.boolean(),
+    /** It changes something for all people on the server. */
+    everyone: z.boolean(),
+    /** The conversation holds text the person did not write, which may have led the assistant to this. */
+    tainted: z.boolean(),
+  }),
 ]);
 export type PendingRequest = z.infer<typeof PendingRequest>;
 
@@ -224,7 +237,9 @@ export const ConnectorTransport = z.discriminatedUnion("type", [
 ]);
 export type ConnectorTransport = z.infer<typeof ConnectorTransport>;
 export const Connector = z.object({
-  id, version: z.number(), name: z.string(), scope: z.enum(["shared", "personal"]), transport: ConnectorTransport,
+  id, version: z.number(), name: z.string(), scope: z.enum(["shared", "personal"]),
+  /** `built-in` is this app's own MCP server, which can be switched off but not changed or removed. */
+  transport: z.union([ConnectorTransport, z.object({ type: z.literal("built-in") })]),
   /** Shared connectors: everyone uses the administrator's credential, and calls are recorded per person. */
   sharedCredential: z.boolean(), enabled: z.boolean(), alwaysLoad: z.boolean(),
   state: z.enum(["off", "needs-values", "needs-consent", "installing", "starting", "ready", "needs-sign-in", "needs-host", "failed"]),
@@ -324,6 +339,8 @@ export type UserSettings = z.infer<typeof UserSettings>;
 export const ServerSettings = z.object({
   offline: z.boolean(), allowedPrivate: z.array(z.string().max(300)).max(200), hostList: z.array(z.string().max(300)).max(500), requireSecondFactor: z.boolean(),
   updateCheck: z.boolean().nullable(), extendedWindow: z.boolean(),
+  /** Whether the assistant may look at and, when the person agrees, change this app's own setup. */
+  builtInMcp: z.boolean(),
   limits: z.object({ openChats: z.number().int().min(1).max(100), runningJobs: z.number().int().min(1).max(50), turns: z.number().int().min(1).max(500),
     minutes: z.number().int().min(1).max(10_000), workspaceBytes: z.number().min(1e6).max(1e13), personBytes: z.number().min(1e6).max(1e14) }),
 });
@@ -338,6 +355,15 @@ export const ServerInfo = z.object({
   features: z.array(z.string()),
 });
 export type ServerInfo = z.infer<typeof ServerInfo>;
+
+/** One thing to set up. `where` is a screen's address in the interface, empty when there is none; `tool` is the built-in MCP server's tool that helps, if one does. */
+export const SetupStep = z.object({
+  id: z.enum(["model", "model-roles", "address", "second-factor", "people", "mcp", "project", "memory", "backup"]), title: z.string(),
+  state: z.enum(["done", "todo", "optional", "not-yours"]), where: z.string(), tool: z.string(),
+});
+export type SetupStep = z.infer<typeof SetupStep>;
+export const SetupStatus = z.object({ steps: z.array(SetupStep), summary: z.string() });
+export type SetupStatus = z.infer<typeof SetupStatus>;
 
 /** What the update check found. `configured` is false in a build that names no version file. */
 export const UpdateState = z.object({ configured: z.boolean(), current: z.string(), latest: z.string().nullable(), newer: z.boolean(), notes: z.string(), checkedAt: time.nullable(), problem: z.string() });

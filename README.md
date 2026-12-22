@@ -165,6 +165,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Projects with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame.
 - Skills in the open Agent Skills format (`SKILL.md`), and connectors that speak MCP.
+- Help with setting up: ask the assistant what is left to do. It has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set.
 - Jobs that go on when the browser is closed, by hand or on a schedule.
 - Memory across conversations, kept only with your agreement unless you change that.

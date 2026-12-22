@@ -106,8 +106,9 @@ export const conversationHandlers: Handlers = {
   "conversations.compact": { run: async ({ id, keep }, { space }, s) => { await s.engine.compactNow(space, id, keep); return {}; } },
   "conversations.answer": {
     sensitive: ({ id, requestId, answer }, _caller, s) => {
-      if (answer.kind !== "permission" || !answer.allow) return false;
+      if ((answer.kind !== "permission" && answer.kind !== "change") || !answer.allow) return false;
       const request = s.engine.pendingRequest(id, requestId);
+      if (answer.kind === "change") return request?.kind === "change" && request.needsPassword;
       // Allowing a host opens a route, so it needs the password like a standing rule does.
       return answer.always === true || (request?.kind === "permission" && request.tool === "network");
     },

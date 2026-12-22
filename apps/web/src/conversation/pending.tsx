@@ -12,6 +12,7 @@ import { SelectField, Switch, TextField } from "../ui/field.tsx";
 import { DiffView } from "../ui/diff-view.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Badge, ActionButton } from "../ui/parts.tsx";
+import { ChangeCard } from "./change-card.tsx";
 
 const words = strings.pending;
 type Answer = Params<"conversations.answer">["answer"];
@@ -40,6 +41,7 @@ function announcement(request: PendingRequest): string {
     case "permission": return words.announcePermission(request.title);
     case "form": return `${words.form(request.connector)}: ${request.message}`;
     case "link": return `${words.link(request.connector)}: ${request.message}`;
+    case "change": return strings.change.announce(request.title);
   }
 }
 
@@ -49,6 +51,7 @@ function Card({ request }: { request: PendingRequest }) {
     case "permission": return <Permission request={request} />;
     case "form": return <ConnectorForm request={request} />;
     case "link": return <ConnectorLink request={request} />;
+    case "change": return <ChangeCard request={request} />;
   }
 }
 

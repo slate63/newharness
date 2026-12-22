@@ -96,7 +96,7 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
     config: {
       core: {
         dataDir, database: storage.database, modelsDir: value("NH_MODELS_DIR") ?? "/models", workspacesDir: value("NH_WORKSPACES_DIR") ?? "/workspaces", runDir,
-        webDir: join(root, "apps/web/dist"), catalogueFile: join(root, "catalogue/models.json"), skillsDir: join(root, "skills"),
+        webDir: join(root, "apps/web/dist"), catalogueFile: join(root, "catalogue/models.json"), skillsDir: join(root, "skills"), guideFile: join(root, "docs/administration.md"),
         llamaServer: existsSync(llama) ? llama : null, memoryBytes: memoryLimit(), origin: address.origin, panelOrigin: panelUrl ? new URL(panelUrl).origin : address.origin, homeNetwork,
         countAddresses: trustedProxies.length > 0, firstModel: firstModel ? { kind: value("NH_MODEL_KIND") ?? "llamacpp", address: firstModel } : null,
         ...(value("NH_SEED") ? { seed: Number(value("NH_SEED")) } : {}),

@@ -95,6 +95,17 @@
 .card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .card-form { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0.5rem; }
 .subject { max-height: 14rem; overflow: auto; padding: 0.6rem 0.75rem; border-radius: var(--radius); background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; }
+.change-lines { display: grid; margin: 0; }
+.change-lines > div { display: grid; grid-template-columns: minmax(6rem, 11rem) minmax(0, 1fr); gap: 0.15rem 1rem; padding: 0.45rem 0; border-top: 1px solid var(--line); }
+.change-lines dt { color: var(--muted); }
+.change-lines dd { display: grid; gap: 0.2rem; min-width: 0; margin: 0; }
+.change-value { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+.change-value > .subject { flex: 1; min-width: 0; margin: 0; }
+.change-text { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.change-old .change-text, .change-old .subject { color: var(--muted); font-weight: 400; text-decoration: line-through; }
+.change-word { flex: none; min-width: 2.1rem; color: var(--muted); font-size: var(--small); }
+.change-removed { color: var(--danger); font-size: var(--small); font-weight: 600; }
+.change-gone > dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.75rem; }
 .incognito-bar { display: flex; justify-content: center; align-items: center; gap: 0.6rem; padding: 0.35rem 1rem; background: var(--sunken); color: var(--muted); font-size: var(--small); }
 .drop-note { position: absolute; inset: 0.75rem; z-index: 5; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--page) 90%, transparent); font-weight: 600; pointer-events: none; }
 
@@ -161,5 +172,6 @@
   .dock { padding: 0 0.6rem 0.6rem; }
   .new-chat { padding: 1rem 1rem 2rem; align-items: start; }
   .card-form { grid-template-columns: 1fr; }
+  .change-lines > div { grid-template-columns: minmax(0, 1fr); }
   .picker-fixed { display: none; }
 }

@@ -5,14 +5,14 @@ import { putConnector } from "../state/connectors.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { TextArea, TextField } from "../ui/field.tsx";
-import { emptyForm, formOf, isWebAddress, nameIsValid, readForm, type ConnectorForm } from "./form.ts";
+import { emptyForm, formOf, type AddedConnector, isWebAddress, nameIsValid, readForm, type ConnectorForm } from "./form.ts";
 import { NamedValues } from "./named-values.tsx";
 import { SharingFields, useSharing } from "./scope.tsx";
 
 const words = strings.connectors;
 
 /** Fills in one connector by hand, new or saved before. */
-export function DefinitionForm({ type, connector = null, onClose, onSaved }: { type: ConnectorForm["type"]; connector?: Connector | null; onClose: () => void; onSaved: (connector: Connector) => void }) {
+export function DefinitionForm({ type, connector = null, onClose, onSaved }: { type: ConnectorForm["type"]; connector?: AddedConnector | null; onClose: () => void; onSaved: (connector: Connector) => void }) {
   const [form, setForm] = useState<ConnectorForm>(() => (connector ? formOf(connector.name, connector.transport) : emptyForm(type)));
   const [sharing, setSharing] = useSharing(connector);
   const [busy, setBusy] = useState(false);

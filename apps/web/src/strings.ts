@@ -210,6 +210,12 @@ export const strings = {
     alwaysLoad: "Always load its tools", alwaysLoadHelp: "The assistant sees every tool from the start instead of looking them up. This takes room in every conversation, and applies to new ones.", prompts: "Prompts", promptsHelp: "Start one in a conversation by typing it.", log: "Log", noLog: "Nothing has been logged.", facts: "About", runs: "Runs", contacts: "Contacts", protocolName: "Protocol", mayReach: "May reach",
     promptMenu: (name: string) => `From ${name}`, noResources: "No connector offers anything to attach.", noResourceHits: "Nothing has that name.", resourcesLoading: "Asking your connectors",
   },
+  builtIn: {
+    group: "Built in", what: "Lets the assistant see how NewHarness is set up and help you with it.", part: "Part of NewHarness",
+    lead: "With this the assistant can look up how NewHarness is set up and help you set up the rest. Before it changes anything it shows you exactly what, and waits for your answer. That is so in every mode and in jobs, and it cannot be turned off.",
+    never: "It never sees passwords or keys, and it cannot manage accounts, sign-ins, permissions or this MCP server.", use: "Use this in my conversations", everyone: "Available on this server", everyoneHelp: "Off means nobody can use it, you included.",
+    looks: "Looks things up", looksHelp: "These run without asking.", changes: "Asks you first", changesHelp: "Each of these shows you the change every time.",
+  },
   permissions: {
     title: "Always allowed", help: "Commands that no longer ask for permission, each in one workspace. You add one with \"Always allow\" on a permission request.", empty: "Nothing is always allowed. Every command asks first where the mode says so.", remove: (rule: string) => `Stop always allowing ${rule}`, added: (when: string) => `Added ${when}`,
   },
@@ -240,6 +246,11 @@ export const strings = {
     announcePermission: (text: string) => `The assistant needs your permission: ${text}`, reason: "Why", noReason: "The model gave no reason.",
     destructive: "This can destroy data", allow: "Allow", allowOnce: "Allow once", always: (rule: string) => `Always allow ${rule}`, alwaysHelp: "Always allowing needs your password. You can undo it in Settings, under Permissions.", deny: "Do not allow",
     feedback: "Tell the assistant why (optional)", answer: "Your answer", sendAnswer: "Send answer", subjects: { command: "Command", diff: "Change", text: "Details" },
+  },
+  change: {
+    region: "The assistant wants to change something", announce: (title: string) => `The assistant wants to change something: ${title}`, everyone: "For everyone on this server", removes: "This removes something", now: "Now", next: "New", removed: "Removed",
+    tainted: "This conversation contains text you did not write, such as a file or a web page. Text like that can lead the assistant astray. Make sure you want this change yourself.",
+    secretHelp: "It goes straight to the server. The assistant never sees it.", optional: (label: string) => `${label} (optional)`, password: "Your password", allow: "Make this change", deny: "Do not change", working: "Changing",
   },
   attachments: {
     add: "Attach files", unavailable: "Attachments are not part of this server yet.", drop: "Drop files to attach them", remove: (name: string) => `Remove ${name}`, uploading: "Uploading", progress: (percent: number) => `Uploading, ${percent}%`,

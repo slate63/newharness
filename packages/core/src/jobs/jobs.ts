@@ -115,10 +115,10 @@ export class Jobs {
     if (!job || !underWay.includes(job.state)) return false;
     const request = pending[0];
     const state: JobState = !request ? "running" : request.kind === "question" ? "waiting_answer" : "waiting_approval";
-    if (request && state !== job.state) this.#record(space, job.id, "approval", { requestId: request.id, kind: request.kind, asked: request.kind === "question" ? request.question : request.kind === "permission" ? request.title : request.message });
+    if (request && state !== job.state) this.#record(space, job.id, "approval", { requestId: request.id, kind: request.kind, asked: request.kind === "question" ? request.question : "title" in request ? request.title : request.message });
     if (state !== job.state) {
       this.#change(space, job.id, state);
-      if (request) this.#s.push(space.id, { type: "notification", title: `${job.title}: ${request.kind === "question" ? "has a question" : "needs your approval"}`, body: (request.kind === "question" ? request.question : request.kind === "permission" ? request.title : request.message).slice(0, 200), conversationId });
+      if (request) this.#s.push(space.id, { type: "notification", title: `${job.title}: ${request.kind === "question" ? "has a question" : "needs your approval"}`, body: (request.kind === "question" ? request.question : "title" in request ? request.title : request.message).slice(0, 200), conversationId });
     }
     // A job that waits for a person leaves its place to the next one.
     if (request) this.#next();

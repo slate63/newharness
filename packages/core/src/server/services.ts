@@ -41,8 +41,10 @@ export type Services = {
   removers: ((userId: string) => void | Promise<void>)[];
 };
 
-/** Who is asking. Built only from a live session, never from the request itself. */
-export type Caller = { user: User; sessionId: string; space: UserSpace; open: Set<string>; browser: string } & Origins;
+/** How someone is asking: with a browser's session, or through the assistant they are talking to. `confirmed` means they gave their password for this one change. */
+export type AskedBy = { kind: "session" } | { kind: "assistant"; confirmed: boolean };
+/** Who is asking. Built only from a live session, never from the request itself. `sessionId` is empty without a session. */
+export type Caller = { user: User; sessionId: string; by: AskedBy; space: UserSpace; open: Set<string>; browser: string } & Origins;
 
 export type Handler<M extends MethodName> = {
   administrator?: boolean;

@@ -58,14 +58,14 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | pg and its parts (pg-connection-string, pg-pool, pg-protocol, pg-types, pgpass, postgres-array, postgres-bytea, postgres-date, postgres-interval, xtend) | MIT |
 | pg-int8, split2 | ISC |
 | @electric-sql/pglite | Apache-2.0; the PostgreSQL inside it has the PostgreSQL licence |
-| @modelcontextprotocol/client, @modelcontextprotocol/core | Apache-2.0 |
+| @modelcontextprotocol/client, @modelcontextprotocol/core, @modelcontextprotocol/server | Apache-2.0 |
 | @cfworker/json-schema | MIT |
 | diff | BSD-3-Clause |
 | fflate, undici, ws, zod | MIT |
 | pdfjs-dist | Apache-2.0; see below for its parts |
 | yaml | ISC |
 | @napi-rs/canvas (used by pdfjs-dist) | MIT |
-| @opentelemetry/api (an interface the MCP client depends on; NewHarness sends no telemetry) | Apache-2.0 |
+| @opentelemetry/api (an interface the MCP client and server depend on; NewHarness sends no telemetry) | Apache-2.0 |
 | cross-spawn, eventsource, eventsource-parser, jose, path-key, pkce-challenge, shebang-command, shebang-regex | MIT |
 | isexe, which | ISC |
 
@@ -116,7 +116,7 @@ These are not in the image.
 
 | Component | Licence |
 |---|---|
-| @modelcontextprotocol/node, @modelcontextprotocol/server | Apache-2.0 |
+| @modelcontextprotocol/node | Apache-2.0 |
 | @modelcontextprotocol/sdk | MIT |
 | @modelcontextprotocol/server-everything | Apache-2.0 and MIT; the project is moving from MIT to Apache-2.0 |
 | @playwright/test, typescript | Apache-2.0 |

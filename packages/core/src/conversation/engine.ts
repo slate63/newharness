@@ -520,7 +520,7 @@ export class Engine {
       this.#setActivity(space, run, "waiting");
       const told = publish();
       if (!told && !this.#bus.isOpen(space.id, id)) {
-        this.#bus.toUser(space.id, { type: "notification", title: space.conversation(id).title || "A conversation needs you", body: request.kind === "question" ? request.question : request.kind === "permission" ? request.title : request.message, conversationId: id });
+        this.#bus.toUser(space.id, { type: "notification", title: space.conversation(id).title || "A conversation needs you", body: request.kind === "question" ? request.question : "title" in request ? request.title : request.message, conversationId: id });
       }
     }).finally(() => {
       run.pending.delete(request.id);

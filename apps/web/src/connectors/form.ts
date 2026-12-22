@@ -1,5 +1,9 @@
 import type { Connector, ConnectorDraft, ConnectorTransport, Params } from "@newharness/protocol";
 
+/** A connector somebody added, so not the one that is part of this app. */
+export type AddedConnector = Connector & { transport: ConnectorTransport };
+export const isAdded = (connector: Connector): connector is AddedConnector => connector.transport.type !== "built-in";
+
 /** Pure work on connectors: turning what a person fills in into a definition, and back. */
 
 /** One environment variable or header. A saved secret is never sent back, so only the fact that it exists is known. */
@@ -34,6 +38,7 @@ export const nameIsValid = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9 _.
 
 /** Every value a person may give for a saved connector: its secrets, and what `${NAME}` stands for in its definition. */
 export function valueNames({ transport, missingValues }: Pick<Connector, "transport" | "missingValues">): string[] {
+  if (transport.type === "built-in") return [];
   const texts = transport.type === "program" ? [transport.command, ...transport.args, ...Object.values(transport.environment)] : [transport.url, ...Object.values(transport.headers)];
   const secrets = transport.type === "program" ? transport.secretEnvironment : transport.secretHeaders;
   const inside = texts.flatMap((text) => [...text.matchAll(/\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g)].map((match) => match[1] ?? ""));

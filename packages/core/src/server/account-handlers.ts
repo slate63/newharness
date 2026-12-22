@@ -71,6 +71,7 @@ export const accountHandlers: Handlers = {
       const next = writeServerSettings(s.db, Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)));
       await s.network.apply();
       if (change.updateCheck) void s.updates.check();
+      if (change.builtInMcp !== undefined) s.bus.toEveryone({ type: "connectors.changed" });
       s.accounts.audit(user.username, "changed server settings", Object.keys(change).join(", "));
       s.bus.toEveryone({ type: "server.changed", offline: next.offline, modelReady: s.connections.defaultModel(user.id) !== undefined });
       return next;

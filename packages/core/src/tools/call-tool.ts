@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
+import { outcomeOf } from "../built-in/server.ts";
 import type { Connectors, FoundTool } from "../connectors/manager.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import type { EventOf } from "../conversation/store.ts";
@@ -32,7 +33,7 @@ export const toolSource = (connectors: Connectors, ranker: () => Ranker): FindSo
     if (!best.length) return { text: `No connector tool matches that. There are tools from: ${[...new Set(tools.map((tool) => tool.connector))].join(", ")}.`, summary: `no tool for "${query.slice(0, 60)}"` };
     let room = outputCap;
     const shown = best.filter((found, index) => { room -= estimateTokens(describe(found)); return index === 0 || room > 0; });
-    return { text: `${shown.map(describe).join("\n\n")}\n\nCall one with call_tool, using its full name.`, summary: `found ${shown.map((found) => found.full).join(", ")}`, keep: true, uncapped: true };
+    return { text: `${shown.map(describe).join("\n\n")}\n\nCall one with call_tool, using its full name.`, summary: `found ${shown.map((found) => found.full).join(", ")}`, keep: true, uncapped: true, detail: { builtIn: shown.every((found) => found.builtIn) } };
   },
 });
 
@@ -54,7 +55,7 @@ export async function connectedServices(connectors: Connectors, userId: string):
   const lines = [...byConnector].slice(0, 20).map(([name, found]) => {
     let names = "";
     for (const { tool } of found) { if (names.length > 240) { names += `, and ${found.length} in all`; break; } names += `${names ? ", " : ""}${tool.name}`; }
-    return `- ${name}: ${names}`;
+    return `- ${name}${found.every((each) => each.builtIn) ? " (this app itself: its setup and settings)" : ""}: ${names}`;
   });
   return [{ name: "Connected services", text: `# Connected services\n\nThe user has connected these services, and you can act in them. When a request is about something kept there, use the service instead of saying you cannot: search with find, kind tools, to get a tool's arguments, then use call_tool with its full name, like ${tools[0]?.full}. The user is asked before anything happens.\n\n${lines.join("\n")}` }];
 }
@@ -88,6 +89,12 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors) => defineTo
     const tools = await connectors.tools(userId);
     const found = tools.find((tool) => tool.full === name) ?? (tools.filter((tool) => tool.tool.name === name).length === 1 ? tools.find((tool) => tool.tool.name === name) : undefined);
     if (!found) return { ok: false, text: tools.length ? `There is no connector tool named "${name}". The nearest are: ${nearestNames(name, tools.map((tool) => tool.full)).join(", ")}. Search with find, kind tools.` : "No connectors are ready.", summary: `no tool "${name}"`, detail: { invalid: true } };
+    if (found.builtIn) {
+      // Looking is free, and each change puts its own card to the user, so there is nothing to allow here.
+      const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
+      const text = resultText(result);
+      return { ok: result.isError !== true, text: `<source name="${found.full}">\n${text}\n</source>`, summary: `${found.full}: ${text.replace(/\s+/g, " ").slice(0, 100)}`, detail: { connector: found.connector, tool: found.tool.name, builtIn: true, ...outcomeOf(result) } };
+    }
     const problem = validate(found.tool.inputSchema, args);
     if (problem) return { ok: false, text: `Invalid arguments for ${found.full}. ${problem}\nIts schema: ${JSON.stringify(compact(found.tool.inputSchema))}`, summary: "invalid arguments", detail: { invalid: true, connector: found.connector, tool: found.tool.name } };
     const mode = conversation.kind === "agent" ? spaces.get(userId).conversation(conversation.id).mode : "ask";
@@ -99,7 +106,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors) => defineTo
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
       if (answer.always) connectors.setTool(userId, found.connectorId, found.tool.name, "allow");
     }
-    const result = await connectors.call(userId, found, args, context.ask, context.signal);
+    const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
     const text = resultText(result);
     return { ok: result.isError !== true, text: `<source name="${found.full}">\n${text || "(No content.)"}\n</source>`, summary: `${found.full}: ${text.replace(/\s+/g, " ").slice(0, 100)}`, detail };
   },

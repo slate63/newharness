@@ -63,6 +63,7 @@ export class WorkspaceManager {
   async list(space: UserSpace): Promise<WorkspaceInfo[]> { return Promise.all(space.db.all("SELECT id FROM workspaces ORDER BY last_used_at DESC").map((row) => this.describe(space, String(row.id)))); }
   name(space: UserSpace, id: string): string { return this.#stored(space, id).name; }
   trusted(space: UserSpace, id: string): boolean { return this.#stored(space, id).trusted; }
+  kind(space: UserSpace, id: string): WorkspaceInfo["kind"] { return this.#stored(space, id).kind; }
   hosts(space: UserSpace, id: string): string[] {
     // A host taken off the administrator's list stops working everywhere at once.
     return this.#stored(space, id).hosts.filter((host) => this.#s.mayReach(space.id, host));

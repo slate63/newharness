@@ -42,3 +42,4 @@
   .pair > .radio, .pair > .button { margin-top: 0; }
   .one-line { max-width: 100%; }
 }
+.built-in-tools > .help { margin-bottom: 0.6rem; }

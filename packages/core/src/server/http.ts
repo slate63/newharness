@@ -3,26 +3,21 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { methods, PROTOCOL_VERSION, type PushedEvent, RequestMessage, type ServerMessage, signInRequests, type SignInState } from "@newharness/protocol";
+import { PROTOCOL_VERSION, type PushedEvent, RequestMessage, type ServerMessage, signInRequests, type SignInState } from "@newharness/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { Caller as SignInCaller, SignInOutcome } from "../accounts/accounts.ts";
 import { databaseProblem, UserError } from "../errors.ts";
 import { DatabaseError } from "../storage/database.ts";
-import { readServerSettings } from "../storage/settings.ts";
 import { keepsSecureCookies, originsOf, sameOrigin } from "../web/origin.ts";
 import { interfaceHeaders } from "../web/policies.ts";
-import type { Caller, Handler, Handlers, Services } from "./services.ts";
+import { type Dispatch, factorProblem, forPerson, mustAddFactor as mustAdd } from "./dispatch.ts";
+import type { Caller, Handlers, Services } from "./services.ts";
 
 const cookieName = "nh_session";
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".webmanifest": "application/manifest+json", ".map": "application/json",
 };
-
-/** What works for someone who still has to add the second factor this server requires. */
-const beforeSecondFactor = new Set(["server.info", "settings.get", "account.startSecondFactor", "account.finishSecondFactor", "account.sessions"]);
-
-const factorProblem = "This server requires a second factor. Add one to your account first.";
 
 /** A route another feature adds: uploads, side-panel items, connector sign-in. Returns false when the path is not its own. */
 export type Route = (request: IncomingMessage, response: ServerResponse, url: URL, signedIn: () => Caller | undefined) => Promise<boolean>;
@@ -39,7 +34,7 @@ export async function readBody(request: IncomingMessage, limit: number): Promise
 }
 
 /** The only door into the core. Every request is matched to a live session here, and handlers see only that person's space. */
-export function createCoreServer(services: Services, handlers: Handlers, routes: Route[]): Server {
+export function createCoreServer(services: Services, handlers: Handlers, dispatch: Dispatch, routes: Route[]): Server {
   const { accounts, spaces, config, bus } = services;
   const connected = new Map<string, Set<WebSocket>>();
   accounts.onSessionsEnded = (ids) => { for (const id of ids) for (const socket of connected.get(id) ?? []) socket.close(4401, "signed out"); };
@@ -51,10 +46,9 @@ export function createCoreServer(services: Services, handlers: Handlers, routes:
     response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers }).end(JSON.stringify(body));
   const callerFor = (request: IncomingMessage, open = new Set<string>()): Caller | undefined => {
     const session = accounts.session(token(request));
-    return session && { user: session.user, sessionId: session.id, space: spaces.get(session.user.id), open, browser: String(request.headers["user-agent"] ?? ""), ...originsOf(config, request) };
+    return session && { user: session.user, sessionId: session.id, by: { kind: "session" }, space: spaces.get(session.user.id), open, browser: String(request.headers["user-agent"] ?? ""), ...originsOf(config, request) };
   };
-  /** This server requires a second factor and this person has not added one. Nothing of theirs is served until they do. */
-  const mustAddFactor = (userId: string): boolean => readServerSettings(services.db).requireSecondFactor && !accounts.hasSecondFactor(userId);
+  const mustAddFactor = (userId: string): boolean => mustAdd(services, userId);
   const signInState = (request: IncomingMessage): SignInState => ({ state: accounts.needsSetup() ? "setup" : accounts.session(token(request)) ? "signed-in" : "signed-out", protocolVersion: PROTOCOL_VERSION });
 
   async function signIn(request: IncomingMessage, response: ServerResponse, action: string): Promise<void> {
@@ -195,26 +189,9 @@ export function createCoreServer(services: Services, handlers: Handlers, routes:
     const message = RequestMessage.safeParse(raw);
     if (!message.success) return;
     const { id, method, params, confirm } = message.data;
-    try {
-      // The session is checked for every request, not only when the socket opened.
-      const user = accounts.sessionAlive(caller.sessionId) ? accounts.user(caller.user.id) : undefined;
-      if (!user) throw new UserError("refused", "Your session has ended. Sign in again.");
-      const current: Caller = { ...caller, user };
-      const handler = Object.hasOwn(handlers, method) ? (handlers[method as keyof Handlers] as Handler<never> | undefined) : undefined;
-      if (!handler) throw new UserError("not-found", `This server has no "${method}" request.`);
-      if (!beforeSecondFactor.has(method) && mustAddFactor(user.id)) throw new UserError("refused", factorProblem);
-      if (handler.administrator && user.role !== "administrator") throw new UserError("refused", "Only an administrator can do this.");
-      const parsed = methods[method as keyof typeof methods].params.safeParse(params ?? {});
-      if (!parsed.success) throw new UserError("invalid", parsed.error.issues.map((issue) => `${issue.path.join(".") || "request"}: ${issue.message}`).slice(0, 3).join(" "));
-      const sensitive = typeof handler.sensitive === "function" ? handler.sensitive(parsed.data as never, current, services) : handler.sensitive;
-      if (sensitive) await accounts.confirm(user, confirm);
-      send({ id, result: await handler.run(parsed.data as never, current, services) });
-    } catch (error) {
-      if (error instanceof UserError) return send({ id, error: { code: error.code, message: error.message } });
-      config.log(`${method}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
-      const passing = error instanceof DatabaseError ? databaseProblem(error.code) : undefined;
-      if (passing) return send({ id, error: { code: "internal", message: passing } });
-      send({ id, error: { code: "internal", message: "Something went wrong inside the server. The administrator can see the details in the log." } });
+    try { send({ id, result: await dispatch(caller, { method, params, confirm }) }); } catch (error) {
+      const { code, message: text } = forPerson(services, method, error);
+      send({ id, error: { code, message: text } });
     }
   }
   return server;

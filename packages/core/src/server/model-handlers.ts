@@ -10,7 +10,7 @@ const own = (s: Services, caller: Caller, id: string) => {
   return connection;
 };
 /** A name that is plainly local: an address, a single word, or a home-network suffix. Others are checked when they resolve. */
-const looksPrivate = (hostname: string) => /^[\d.]+$|:/.test(hostname) ? isPrivateAddress(hostname.replace(/^\[|\]$/g, "")) : !hostname.includes(".") || /\.(local|internal|lan|home|localhost)$/i.test(hostname);
+export const looksPrivate = (hostname: string) => /^[\d.]+$|:/.test(hostname) ? isPrivateAddress(hostname.replace(/^\[|\]$/g, "")) : !hostname.includes(".") || /\.(local|internal|lan|home|localhost)$/i.test(hostname);
 
 const changed = (s: Services, caller: Caller, shared: boolean) => {
   if (shared) s.bus.toEveryone({ type: "models.changed" }); else s.bus.toUser(caller.user.id, { type: "models.changed" });

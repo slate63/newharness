@@ -18,7 +18,10 @@ import { conversationHandlers } from "./server/conversation-handlers.ts";
 import { createCoreServer, type Route } from "./server/http.ts";
 import { modelHandlers } from "./server/model-handlers.ts";
 import { NetworkPolicy } from "./server/network.ts";
-import type { Services } from "./server/services.ts";
+import type { Handlers, Services } from "./server/services.ts";
+import { createDispatch, type Dispatch } from "./server/dispatch.ts";
+import { setupHandlers } from "./server/setup.ts";
+import { BuiltInServer } from "./built-in/server.ts";
 import { Tickets } from "./server/tickets.ts";
 import { DatabaseError, Store } from "./storage/database.ts";
 import { FileSecretStore, SERVER_OWNER } from "./storage/secrets.ts";
@@ -62,7 +65,7 @@ import type { Tool } from "./tools/tool.ts";
 import { Workspaces } from "./workspace/registry.ts";
 import { checkSandbox, type SandboxStatus } from "./workspace/sandbox-status.ts";
 
-export type RunningCore = { services: Services; close: () => Promise<void> };
+export type RunningCore = { services: Services; dispatch: Dispatch; close: () => Promise<void> };
 
 /** Builds a core and starts it listening on its private socket. */
 export async function startCore(given: CoreConfig): Promise<RunningCore> {
@@ -151,7 +154,9 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   const egress = new SandboxEgress(join(socketDir, "egress"), dial);
   /** Administrators may let things reach any host; members only what is on the administrator's list. */
   const mayReach = (userId: string, host: string) => accounts.user(userId)?.role === "administrator" || settings().hostList.some((entry) => hostMatches(entry, host, 443) || hostMatches(entry, host, 80));
+  const builtIn = new BuiltInServer(() => services, () => handlers);
   const connectors: Connectors = new Connectors({
+    builtIn,
     server: db, userDb: (id) => spaces.get(id).db, userFolder: (id) => spaces.get(id).folder, dataDir: config.dataDir, secrets, origin: config.origin, egress, sandbox: () => sandbox,
     fetchFor: (userId) => fetchFor("connector", userId), applyNetwork: () => network.apply(), mayReach, workspaceMount: (userId, id) => { try { return { host: workspaceManager.folder(spaces.get(userId), id), inside: `/folders/${workspaceManager.name(spaces.get(userId), id).replace(/[^\w.-]+/g, "-")}` }; } catch { return undefined; } }, log: config.log,
     changed: (userId) => { if (userId) bus.toUser(userId, { type: "connectors.changed" }); else bus.toEveryone({ type: "connectors.changed" }); },
@@ -277,7 +282,9 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   config.log(sandbox.available ? "Command sandbox: ready" : `Command sandbox: not available, so commands are refused. ${sandbox.reason}`);
 
   const routes: Route[] = [panelRoutes(services, frames), skillUpload(services), fileUploads(services), connectorRoutes(services), workspaceUpload(services)];
-  const server = createCoreServer(services, { ...accountHandlers, ...modelHandlers, ...conversationHandlers, ...skillHandlers, ...knowledgeHandlers, ...panelHandlers(frames), ...connectorHandlers, ...workspaceHandlers, ...jobHandlers, ...userHandlers }, routes);
+  const handlers: Handlers = { ...accountHandlers, ...setupHandlers, ...modelHandlers, ...conversationHandlers, ...skillHandlers, ...knowledgeHandlers, ...panelHandlers(frames), ...connectorHandlers, ...workspaceHandlers, ...jobHandlers, ...userHandlers };
+  const dispatch = createDispatch(services, handlers);
+  const server = createCoreServer(services, handlers, dispatch, routes);
   const socket = join(config.runDir, "core.sock");
   rmSync(socket, { force: true });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(socket, resolve); });
@@ -307,7 +314,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   accounts.offerSetupCode(true);
 
   return {
-    services,
+    services, dispatch,
     close: async () => {
       clearInterval(daily);
       jobs.close();

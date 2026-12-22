@@ -13,14 +13,14 @@ import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Notice } from "../ui/parts.tsx";
 import { EnableSwitch, NextStep, ConnectorMark } from "./connectors-screen.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
-import { argumentHint, promptCommand, valueNames, whereItRuns } from "./form.ts";
+import { type AddedConnector, argumentHint, promptCommand, valueNames, whereItRuns } from "./form.ts";
 import { ValuesDialog } from "./step-dialogs.tsx";
 
 const words = strings.connectors;
 const settings: ToolSetting[] = ["ask", "allow", "block"];
 const manyTools = 8;
 
-export function ConnectorDetail({ connector }: { connector: Connector }) {
+export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
   const [dialog, setDialog] = useState<"edit" | "values" | "delete" | null>(null);
   const administrator = useIsAdministrator();
   const { id, name, scope, transport, enabled, signedIn, sharedCredential, alwaysLoad, prompts, log, hosts, protocol, problem } = connector;

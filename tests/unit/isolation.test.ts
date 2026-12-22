@@ -66,7 +66,7 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     };
     /** Methods that name nothing of anyone's: they answer only about the caller, or about the shared catalogue. */
     const ownOnly: MethodName[] = [
-      "server.info", "account.sessions", "account.changePassword", "account.startSecondFactor", "account.finishSecondFactor", "account.removeSecondFactor", "account.export", "account.deleteEverything", "account.storage", "account.clearCaches", "settings.get", "settings.update", "privacy.log", "models.connections", "models.roles", "models.catalogue",
+      "server.info", "setup.status", "account.sessions", "account.changePassword", "account.startSecondFactor", "account.finishSecondFactor", "account.removeSecondFactor", "account.export", "account.deleteEverything", "account.storage", "account.clearCaches", "settings.get", "settings.update", "privacy.log", "models.connections", "models.roles", "models.catalogue",
       "conversations.list", "conversations.close", "search", "skills.list", "skills.create", "skills.discard", "permissions.rules", "projects.list", "projects.create", "memory.list", "memory.add", "memory.forgetEverything", "memory.proposals", "connectors.list", "connectors.readConfig",
       "workspaces.list", "workspaces.create", "workspaces.hostChoices", "jobs.list", "schedules.list",
     ];

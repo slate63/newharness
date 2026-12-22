@@ -1,15 +1,19 @@
-import { constants, existsSync, readdirSync, renameSync } from "node:fs";
-import { cp, lstat, rm } from "node:fs/promises";
+import { existsSync, lstatSync, readdirSync, renameSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ConversationEvent } from "@newharness/protocol";
+import { filesOf } from "../attachments/attachments.ts";
 import { UserError } from "../errors.ts";
+import { folderBytes } from "../server/upkeep.ts";
 import { idInText, newId } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
+import { copyInside } from "../workspace/copy-inside.ts";
 import { nextStep } from "./render.ts";
+import { skillTexts } from "./skill-texts.ts";
 import type { StoredConversation } from "./store.ts";
 
-/** What a conversation keeps in its folder that its history speaks of. Snapshots stay behind, and what is temporary. */
-const folders = ["attachments", "panel", "scratch", "skills", "spill"];
+/** What a conversation keeps in its folder that its history speaks of, beside its attachments. Snapshots stay behind, and what is temporary. */
+const folders = ["panel", "scratch", "skills", "spill"];
 
 const everywhere = <T>(value: T, change: (text: string) => string): T => {
   if (typeof value === "string") return change(value) as T;
@@ -17,17 +21,22 @@ const everywhere = <T>(value: T, change: (text: string) => string): T => {
   return typeof value === "object" && value !== null ? (Object.fromEntries(Object.entries(value).map(([key, each]) => [key, everywhere(each, change)])) as T) : value;
 };
 
-/** The path up to where nothing is still open: a round of tools that has not ended belongs to the original alone. */
+/**
+ * The path up to where nothing is still open: a round of tools that has not ended belongs to the original alone.
+ * What the model was to be told meanwhile, such as a new permission mode, still counts.
+ */
 export function settledPath(path: readonly ConversationEvent[]): ConversationEvent[] {
   if (nextStep(path).step !== "tools") return [...path];
-  return path.slice(0, path.findLastIndex((event) => event.kind === "assistant"));
+  const open = path.findLastIndex((event) => event.kind === "assistant");
+  return path.filter((event, index) => index < open || event.kind === "notice");
 }
 
 /**
  * A second conversation with the same history, files and settings, which goes its own way from here. The original is only read, so it may be at work.
  * Everything gets an id of its own. Ids are long and random, so they are replaced wherever they stand, also in what a tool told the model.
+ * `ensureRoom` reserves what the copy takes on the disk, or refuses.
  */
-export async function forkConversation(space: UserSpace, id: string): Promise<StoredConversation> {
+export async function forkConversation(space: UserSpace, id: string, ensureRoom: (bytes: number) => Promise<() => void>): Promise<StoredConversation> {
   const store = space.storeFor(id);
   const original = store.get(id);
   if (original.parentId) throw new UserError("invalid", "A helper's work cannot be continued on its own.");
@@ -41,40 +50,49 @@ export async function forkConversation(space: UserSpace, id: string): Promise<St
   const renamed = <T>(value: T): T => everywhere(value, (text) => text.replace(idInText, (found) => ids.get(found) ?? found));
   const fresh = (old: unknown): string => ids.get(String(old)) as string;
   const prefixes = path.flatMap((event) => (event.kind === "prefix" ? [{ id: event.id, body: JSON.stringify(renamed(store.prefix(event.id))) }] : []));
+  // Only what the model still has the instructions of is in use in the copy.
+  const prefix = path.findLast((event) => event.kind === "prefix");
+  const inUse = new Set(prefix ? skillTexts(path, prefix.id, store.prefix(prefix.id), prefix.body.model.model).flatMap((text) => (text.closed ? [] : [text.name])) : []);
+  const skills = original.skills.filter((skill) => inUse.has(skill.name));
+  const retiredSkills = original.retiredSkills.filter((name) => inUse.has(name));
 
-  const { kind, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, skills, retiredSkills } = original;
-  const fork = space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title: original.title && `${original.title.slice(0, 190)} (fork)` });
+  const { kind, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed } = original;
+  const title = original.title && `${original.title.slice(0, 190)} (fork)`;
+  const from = space.conversationFolder(id);
+  // Files that were not sent, or belong to another branch, stay behind.
+  const attached = new Set(files.flatMap(filesOf));
+  const sizes = await Promise.all(folders.map((name) => folderBytes(join(from, name))));
+  const release = await ensureRoom([...attached].reduce((sum, name) => sum + (lstatSync(join(from, "attachments", name), { throwIfNoEntry: false })?.size ?? 0), sizes.reduce((sum, { bytes }) => sum + bytes, 0)));
+  let fork: StoredConversation | undefined;
   try {
-    const from = space.conversationFolder(id);
-    const to = space.conversationFolder(fork.id);
-    for (const name of folders) {
-      if (!existsSync(join(from, name))) continue;
-      // A command may have left links, which are copied as they are, and things that are not files, which are not.
-      await cp(join(from, name), join(to, name), {
-        recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE,
-        filter: async (path) => { const found = await lstat(path).catch(() => undefined); return found !== undefined && (found.isFile() || found.isDirectory() || found.isSymbolicLink()); },
-      });
-    }
+    fork = space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title });
+    const { id: forkId } = fork;
+    const to = space.conversationFolder(forkId);
+    await copyInside(join(from, "attachments"), join(to, "attachments"), attached);
+    // Commands write in scratch while it is copied. The others are only the server's to write, but are treated the same.
+    for (const name of folders) await copyInside(join(from, name), join(to, name));
     const panel = join(to, "panel");
     if (existsSync(panel)) for (const name of readdirSync(panel)) if (ids.has(name)) renameSync(join(panel, name), join(panel, fresh(name))); else await rm(join(panel, name), { recursive: true, force: true });
 
-    const copy = space.storeFor(fork.id);
+    const copy = space.storeFor(forkId);
     copy.db.transaction(() => {
-      for (const file of files) copy.saveAttachment(fork.id, { ...file, id: fresh(file.id) });
+      for (const file of files) copy.saveAttachment(forkId, { ...file, id: fresh(file.id) });
       let parent: string | null = null;
       for (const [seq, event] of path.entries()) {
-        copy.putCopy({ ...event, id: fresh(event.id), conversationId: fork.id, seq, parentId: parent, body: renamed(event.body) } as ConversationEvent);
+        copy.putCopy({ ...event, id: fresh(event.id), conversationId: forkId, seq, parentId: parent, body: renamed(event.body) } as ConversationEvent);
         parent = fresh(event.id);
       }
       for (const { id: old, body } of prefixes) copy.db.run("INSERT INTO prefixes VALUES (?, ?)", fresh(old), body);
-      for (const row of stands) copy.db.run("INSERT INTO stands VALUES (?, ?, ?, ?)", fresh(row.event_id), fork.id, row.place as string, row.move as string);
-      for (const row of items) copy.db.run("INSERT INTO panel_items VALUES (?, ?, ?, ?, ?, ?)", fresh(row.id), fork.id, row.type as string, row.title as string, row.language as string, row.updated_at as string);
+      for (const row of stands) copy.db.run("INSERT INTO stands VALUES (?, ?, ?, ?)", fresh(row.event_id), forkId, row.place as string, row.move as string);
+      for (const row of items) copy.db.run("INSERT INTO panel_items VALUES (?, ?, ?, ?, ?, ?)", fresh(row.id), forkId, row.type as string, row.title as string, row.language as string, row.updated_at as string);
       for (const row of versions) copy.db.run("INSERT INTO panel_versions VALUES (?, ?, ?, ?, ?)", fresh(row.item_id), row.number as number, row.at as string, row.made_by as string, row.hash as string);
       // What is copied was, or will be, looked at for memories in the original.
-      if (path.length) copy.db.run("INSERT INTO memory_reviews VALUES (?, ?)", fork.id, path.length - 1);
-      copy.setHead(fork.id, parent);
-      copy.update(fork.id, { skills, retiredSkills });
+      if (path.length) copy.db.run("INSERT INTO memory_reviews VALUES (?, ?)", forkId, path.length - 1);
+      copy.setHead(forkId, parent);
+      // With the title, so that it is found by it.
+      copy.update(forkId, { title, skills, retiredSkills });
     });
-    return copy.get(fork.id);
-  } catch (error) { space.deleteConversation(fork.id); throw error; }
+    return copy.get(forkId);
+  } catch (error) { if (fork) space.deleteConversation(fork.id); throw error; }
+  finally { release(); }
 }

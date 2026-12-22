@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { TestClient } from "../fixtures/client.ts";
@@ -87,4 +89,148 @@ it("asks for the password where the original runs without asking, and works in t
   await ada.say(id, "one");
   await expect(ada.call("conversations.fork", { id })).rejects.toMatchObject({ code: "password-required" });
   expect(await ada.confirmed("conversations.fork", { id })).toMatchObject({ workspaceId, mode: "auto-run", kind: "agent" });
+});
+
+/** Runs a program beside the server, as a command that works in the scratch folder does. It says when it has begun. */
+async function meanwhile(folder: string, program: string, args: string[], work: () => Promise<void>): Promise<void> {
+  const child = spawn(program, args, { cwd: folder, stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise((resolve, reject) => { child.once("error", reject); child.stdout.once("data", resolve); });
+  try { await work(); expect(child.exitCode).toBeNull(); } finally { child.kill("SIGKILL"); }
+}
+/** Exchanges the folder d and the link l in one step, which Node cannot do, over and over. */
+const exchange = `
+import ctypes, sys, time
+libc = ctypes.CDLL(None)
+swap = (lambda: libc.renamex_np(b"d", b"l", 2)) if sys.platform == "darwin" else (lambda: libc.renameat2(-100, b"d", -100, b"l", 2))
+if swap() != 0: sys.exit("cannot exchange")
+print("on", flush=True)
+while True:
+    swap()
+    time.sleep(0.00015)
+`;
+const comeAndGo = 'console.log("on"); for (;;) { for (let i = 0; i < 40; i++) fs.writeFileSync("t" + i, "x"); for (let i = 0; i < 40; i++) fs.rmSync("t" + i); }';
+async function chatWithScratch(): Promise<{ id: string; scratch: string }> {
+  const { id } = await ada.call("conversations.create", { kind: "chat" });
+  const scratch = join(space().conversationFolder(id), "scratch");
+  mkdirSync(scratch, { recursive: true });
+  return { id, scratch };
+}
+/** Without going through links, which a recursive listing does. */
+const filesBelow = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesBelow(join(folder, entry.name)) : [join(folder, entry.name)]));
+const scratchOf = (id: string) => join(space().conversationFolder(id), "scratch");
+
+it("never follows a link that a command puts in a folder's place during the copy", async () => {
+  const outside = mkdtempSync(join(tmpdir(), "nh-outside-"));
+  mkdirSync(join(outside, "deep"));
+  for (const name of ["secret", "deep/secret"]) writeFileSync(join(outside, name), "somebody else's");
+  const { id, scratch } = await chatWithScratch();
+  mkdirSync(join(scratch, "d/deep"), { recursive: true });
+  for (let i = 0; i < 5; i++) { writeFileSync(join(scratch, `d/${i}`), "own"); writeFileSync(join(scratch, `d/deep/${i}`), "own"); }
+  symlinkSync(outside, join(scratch, "l"));
+  await meanwhile(scratch, "python3", ["-c", exchange], async () => {
+    for (let i = 0; i < 100; i++) {
+      const fork = await ada.call("conversations.fork", { id });
+      expect(filesBelow(scratchOf(fork.id)).filter((path) => path.endsWith("secret"))).toEqual([]);
+      await ada.call("conversations.delete", { id: fork.id });
+    }
+  });
+}, 60_000);
+
+it("passes over what vanishes meanwhile or cannot be read, and what is not a file", async () => {
+  const { id, scratch } = await chatWithScratch();
+  mkdirSync(join(scratch, "sub"));
+  writeFileSync(join(scratch, "sub/tool"), "kept", { mode: 0o755 });
+  symlinkSync("../nowhere", join(scratch, "sub/link"));
+  writeFileSync(join(scratch, "closed"), "x");
+  chmodSync(join(scratch, "closed"), 0);
+  await meanwhile(scratch, process.execPath, ["-e", comeAndGo], async () => {
+    for (let i = 0; i < 20; i++) {
+      const copy = scratchOf((await ada.call("conversations.fork", { id })).id);
+      expect(readFileSync(join(copy, "sub/tool"), "utf8")).toBe("kept");
+      expect(lstatSync(join(copy, "sub/tool")).mode & 0o777).toBe(0o755);
+      expect(readlinkSync(join(copy, "sub/link"))).toBe("../nowhere");
+      // The administrator of a machine can read every file.
+      if (process.getuid?.() !== 0) expect(existsSync(join(copy, "closed"))).toBe(false);
+    }
+  });
+});
+
+it("counts towards the person's storage limit, and holds the room only while it copies", async () => {
+  const { id, scratch } = await chatWithScratch();
+  writeFileSync(join(scratch, "big"), Buffer.alloc(3_000_000));
+  const { limits } = await ada.call("server.settings", {});
+  const used = await server.core.services.disk.bytes(space().id, 0);
+  await ada.confirmed("server.updateSettings", { limits: { ...limits, personBytes: used + 4_500_000 } });
+  try {
+    const before = space().conversations.all().length;
+    const both = await Promise.allSettled([ada.call("conversations.fork", { id }), ada.call("conversations.fork", { id })]);
+    expect(both.map((each) => each.status).sort()).toEqual(["fulfilled", "rejected"]);
+    await expect(ada.call("conversations.fork", { id })).rejects.toThrow(/may use/);
+    expect(space().conversations.all()).toHaveLength(before + 1);
+    await ada.confirmed("server.updateSettings", { limits: { ...limits, personBytes: used + 7_500_000 } });
+    await ada.call("conversations.fork", { id });
+  } finally { await ada.confirmed("server.updateSettings", { limits }); }
+});
+
+it("takes along only the files that were sent on the branch that is shown", async () => {
+  const { id } = await ada.call("conversations.create", { kind: "chat" });
+  const upload = async (to: string, name: string) => (JSON.parse((await ada.http("POST", `/api/upload?conversation=${to}&name=${name}`, `about ${name}`)).body) as { id: string; name: string });
+  await ada.say(id, "one", { attachments: [(await upload(id, "left.txt")).id] });
+  await ada.call("conversations.send", { id, text: "one again", parentId: null, attachments: [(await upload(id, "sent.txt")).id] });
+  await ada.settled(id);
+  await upload(id, "notes.txt");
+  const fork = await ada.call("conversations.fork", { id });
+  expect(readdirSync(join(space().conversationFolder(fork.id), "attachments"))).toEqual(["sent.txt"]);
+  expect((await upload(fork.id, "notes.txt")).name).toBe("notes.txt");
+  await ada.say(fork.id, "go on");
+  expect(sent()).toContain("about sent.txt");
+});
+
+/** An agent that waits for an answer, in the mode it began with. */
+async function asking(mode: "plan" | "ask", calls: { name: string; args: object }[] = []): Promise<string> {
+  const { id: workspaceId } = await ada.call("workspaces.create", { name: `w-${mode}-${calls.length}`, kind: "scratch" });
+  const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId, mode });
+  server.model.script = (request) => (JSON.stringify(request.messages.at(-1)).includes("another way") ? { text: "Another way." } : { calls: [...calls, { name: "ask_user", args: { question: "Which?" } }] });
+  await ada.call("conversations.send", { id, text: "work" });
+  await expect.poll(async () => (await ada.call("conversations.open", { id })).pending.length).toBe(1);
+  return id;
+}
+
+it.each([["plan", "ask", 'The permission mode is now \\"ask\\"'], ["ask", "plan", "Plan mode is on."]] as const)("tells the model of a change from %s to %s made during the step it leaves out", async (from, to, notice) => {
+  const id = await asking(from);
+  await ada.call("conversations.update", { id, mode: to });
+  const fork = await ada.call("conversations.fork", { id });
+  expect(fork.mode).toBe(to);
+  await ada.say(fork.id, "another way");
+  expect(sent()).toContain(notice);
+  expect(sent()).not.toContain("Which?");
+  await ada.call("conversations.stop", { id });
+  server.model.script = () => ({ text: "Hello." });
+});
+
+it("lists a skill only where its instructions came along", async () => {
+  const { body } = await ada.http("POST", "/api/skill?name=SKILL.md", "---\nname: fruit-words\ndescription: Writes fruit words for fruit lists.\n---\nSay the word quince.");
+  await ada.confirmed("skills.install", { stagingId: (JSON.parse(body) as { stagingId: string }).stagingId });
+  const id = await asking("ask", [{ name: "activate_skill", args: { name: "fruit-words" } }]);
+  expect((await ada.call("conversations.open", { id })).conversation.skills).toHaveLength(1);
+  const fork = await ada.call("conversations.fork", { id });
+  expect(fork.skills).toEqual([]);
+  await ada.say(fork.id, "another way to write fruit words for my fruit lists");
+  expect(sent()).toMatch(/Skills that may fit this message: [^.]*fruit-words/);
+  await ada.call("conversations.stop", { id });
+  server.model.script = () => ({ text: "Hello." });
+
+  const { id: chat } = await ada.call("conversations.create", { kind: "chat" });
+  await ada.say(chat, "/fruit-words now");
+  expect((await ada.call("conversations.fork", { id: chat })).skills).toMatchObject([{ name: "fruit-words" }]);
+  await ada.say(chat, "and more");
+  const { id: later } = await ada.call("conversations.fork", { id: chat });
+  expect((await ada.call("conversations.open", { id: later })).conversation.skills).toMatchObject([{ name: "fruit-words", retired: true }]);
+});
+
+it("is found by its title", async () => {
+  const { id } = await ada.call("conversations.create", { kind: "chat" });
+  await ada.call("conversations.update", { id, title: "Zebra crossing" });
+  const fork = await ada.call("conversations.fork", { id });
+  expect((await ada.call("search", { query: "zebra" })).map((hit) => hit.conversationId).sort()).toEqual([id, fork.id].sort());
 });

@@ -172,13 +172,14 @@ const missing = (path: string) => new FileError("ENOENT", `${shown(path)} does n
 const notThrough = (path: string) => new FileError("ENOTDIR", `${path} goes through something that is not a folder.`);
 const changedSince = (path: string) => new FileError("ECHANGED", `${path} has changed since. Nothing was changed.`);
 /** What the disk says, as a sentence. Anything it does not know is a fault of the server and stays one. */
-function said(error: unknown, path: string): unknown {
+function said(error: unknown, path: string, changing = false): unknown {
   if (error instanceof UserError) return error;
-  switch ((error as NodeJS.ErrnoException).code) {
+  const { code } = error as NodeJS.ErrnoException;
+  if (changing && (code === "EACCES" || code === "EPERM" || code === "EROFS")) return new FileError(code === "EROFS" ? "EROFS" : "EACCES", "The server may not write here. Check the folder's rights.");
+  switch (code) {
     case "ENOENT": return missing(path);
     case "ENOSPC": case "EDQUOT": return new FileError("ENOSPC", "There is no room left. Nothing was changed.");
     case "EACCES": case "EPERM": return new FileError("EACCES", `The server has no right to do that to ${shown(path)}.`);
-    case "EROFS": return new FileError("EROFS", `${shown(path)} is on a disk that cannot be written.`);
     case "EEXIST": return new FileError("EEXIST", `${shown(path)} exists already.`);
     case "ENOTEMPTY": return new FileError("ENOTEMPTY", `${shown(path)} is not empty.`);
     case "ENOTDIR": case "ELOOP": return notThrough(shown(path));
@@ -303,7 +304,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     return inTurn(root, async () => {
       // A command may have started meanwhile.
       paths.forEach(permit);
-      try { return await work(); } catch (error) { throw said(error, path); }
+      try { return await work(); } catch (error) { throw said(error, path, true); }
     });
   };
   const inFile = <T>(path: string, flags: number, work: (descriptor: number, stat: Stats) => T | Promise<T>): Promise<T> => {

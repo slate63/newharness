@@ -10,7 +10,7 @@ import { type BackgroundState, cannotRun, type CommandEngine, type CommandOption
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
 import { FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob } from "./files.ts";
 import { isGlob, nameTest, type SearchCut, searchInWorker } from "./search.ts";
-import type { CommandResult, FileText, Root, SearchHits, Workspace } from "./workspace.ts";
+import type { ChangeOptions, CommandResult, FileText, Root, SearchHits, Workspace } from "./workspace.ts";
 
 const largestText = 20 * 1024 * 1024;
 
@@ -104,15 +104,15 @@ export class LocalWorkspace implements Workspace {
     closeSync(descriptor);
     return true;
   }
-  async writeText(path: string, text: string): Promise<{ created: boolean }> {
+  async writeText(path: string, text: string, options?: ChangeOptions): Promise<{ created: boolean }> {
     const target = this.resolve(path);
     if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
     const { root } = this.#locate(path);
     const inner = posix.relative(root.inside, target.path);
     // Outside the workspace folder no name acts later: nobody else works there, and the server's git never does.
     const files = openFiles(root.host, { caller: root.inside === this.folder ? "model" : "unpack", inPlace: (file) => isMounted(join(root.host, file)) });
-    try { return { created: (await files.writeBytes(inner, Buffer.from(text))).created }; }
-    catch (error) { throw error instanceof FileError ? new UserError(error.code, this.#inFull(error.message, inner, target.path)) : error; }
+    try { return { created: (await files.writeBytes(inner, Buffer.from(text), options)).created }; }
+    catch (error) { throw error instanceof FileError ? new FileError(error.fileCode, this.#inFull(error.message, inner, target.path)) : error; }
   }
   /** The files of a root name a path from there; the model knows it by its whole path. */
   #inFull(message: string, inner: string, full: string): string { return inner && message.startsWith(`${inner} `) ? full + message.slice(inner.length) : message; }

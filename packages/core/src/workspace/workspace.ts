@@ -7,6 +7,8 @@ export type Root = { inside: string; host: string; writable: boolean };
 /** `hash` is over all bytes of the file. Without `utf8`, `text` is not all the file holds, so writing it back would damage the file. */
 export type FileText = { path: string; text: string; lines: number; bytes: number; hash: string; utf8: boolean };
 export type CommandResult = { exitCode: number | null; output: string; timedOut: boolean; stopped: boolean };
+/** `base` is the hash the file must still have, or null when there may be none. Left out, whatever is there is replaced. */
+export type ChangeOptions = { base?: string | null };
 /** `note` says that not everything was searched, and why. */
 export type SearchHits = { hits: string[]; more: boolean; note?: string };
 
@@ -24,7 +26,8 @@ export interface Workspace {
   resolve(path: string): { path: string; writable: boolean; refusal?: string };
   readText(path: string): Promise<FileText>;
   readBytes(path: string, limit: number): Promise<Buffer>;
-  writeText(path: string, text: string): Promise<{ created: boolean }>;
+  /** Throws a FileError with the code ECHANGED when the file is not the one that `base` names. */
+  writeText(path: string, text: string, options?: ChangeOptions): Promise<{ created: boolean }>;
   exists(path: string): Promise<boolean>;
   list(path: string): Promise<FileEntry[]>;
   search(mode: "names" | "content", pattern: string, path: string | undefined, limit: number, signal: AbortSignal): Promise<SearchHits>;

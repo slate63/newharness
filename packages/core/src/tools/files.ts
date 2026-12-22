@@ -5,6 +5,7 @@ import { UserError } from "../errors.ts";
 import { decide } from "../permissions/permissions.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { UserSpaces } from "../users/space.ts";
+import { FileError } from "../workspace/files.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import { defineTool, type ToolContext, type ToolOutput } from "./tool.ts";
@@ -33,13 +34,6 @@ function lastSeen(space: ReturnType<UserSpaces["get"]>, conversationId: string, 
 }
 const notUtf8 = (path: string): ToolOutput => ({ ok: false, text: `${path} is not UTF-8 text, so it cannot be edited here. Nothing was changed.`, summary: `${path} is not UTF-8 text`, detail: { path } });
 const outOfDate = (path: string): ToolOutput => ({ ok: false, text: "The file changed since it was read. Read it again.", summary: `${path} changed since it was read`, detail: { path } });
-/** Looks again after the person was asked, because the file can become another meanwhile. One that is gone is made again. Without `seen`, any text may be replaced. */
-async function refusedMeanwhile(workspace: Workspace, path: string, seen: string | undefined): Promise<ToolOutput | undefined> {
-  if (!(await workspace.exists(path))) return undefined;
-  const { hash, utf8 } = await workspace.readText(path);
-  if (seen !== undefined && seen !== hash) return outOfDate(path);
-  return utf8 ? undefined : notUtf8(path);
-}
 
 /** A quick check that a file still parses. Undefined means fine, or a kind of file that is not checked. */
 export async function syntaxProblem(workspace: Workspace, path: string, text: string, signal: AbortSignal): Promise<string | undefined> {
@@ -57,20 +51,21 @@ export async function syntaxProblem(workspace: Workspace, path: string, text: st
   return result.output.trim().split("\n").filter((line) => !/^\s+at |^Node\.js|^$/.test(line)).slice(-6).join("\n").slice(0, 800);
 }
 
-/** Writes, checks, and puts the old text back if the change broke a file that parsed before. */
+/** Writes, checks, and puts the old text back if the change broke a file that parsed before. Each time the file must still hold what was there last. */
 async function apply(workspace: Workspace, context: ToolContext, path: string, before: string | undefined, after: string): Promise<{ output?: ToolOutput; diff: string }> {
   const diff = unifiedDiff(path.replace(/^\/workspace\//, ""), before ?? "", after);
-  await workspace.writeText(path, after);
+  const [old, saved] = [before === undefined ? null : sha256(before), sha256(after)];
+  await workspace.writeText(path, after, { base: old });
   const problem = await syntaxProblem(workspace, path, after, context.signal);
   if (problem && before !== undefined) {
-    await workspace.writeText(path, before);
+    await workspace.writeText(path, before, { base: saved });
     if (!(await syntaxProblem(workspace, path, before, context.signal))) {
       return { diff, output: { ok: false, text: `The change was undone, because ${path} would no longer parse:\n${problem}\nThe file is as it was before. Correct the change and try again.`, summary: `change to ${path} undone: does not parse` } };
     }
     // It did not parse before either, so the change stands.
-    await workspace.writeText(path, after);
+    await workspace.writeText(path, after, { base: old });
   }
-  return { diff, ...(problem ? { output: { ok: true, text: `Saved ${path}, but it does not parse:\n${problem}\nFix it if this was not intended.`, summary: `saved ${path}, does not parse`, detail: { path, diff, created: before === undefined, hash: sha256(after) } } } : {}) };
+  return { diff, ...(problem ? { output: { ok: true, text: `Saved ${path}, but it does not parse:\n${problem}\nFix it if this was not intended.`, summary: `saved ${path}, does not parse`, detail: { path, diff, created: before === undefined, hash: saved } } } : {}) };
 }
 
 /** The passage of a file that looks most like the one that was not found. */
@@ -93,6 +88,18 @@ const changed = (path: string, diff: string, created: boolean, text: string): To
   const count = (sign: string) => diff.split("\n").filter((line) => line.startsWith(sign) && !line.startsWith(sign.repeat(3))).length;
   return { text: `${created ? "Created" : "Changed"} ${path}: ${count("+")} lines added, ${count("-")} removed.`, summary: `${created ? "created" : "changed"} ${path}`, detail: { path, diff, created, hash: sha256(text) } };
 };
+
+/** Saves only over the text the change was made from. The person or a command can put something else there while a question is open, and that stays. */
+async function save(workspace: Workspace, context: ToolContext, path: string, before: string | undefined, after: string): Promise<ToolOutput> {
+  try {
+    const { output, diff } = await apply(workspace, context, path, before, after);
+    return output ?? changed(path, diff, before === undefined, after);
+  } catch (error) {
+    if (!(error instanceof FileError && error.fileCode === "ECHANGED")) throw error;
+    const now = await workspace.readText(path).catch(() => undefined);
+    return now && !now.utf8 ? notUtf8(path) : outOfDate(path);
+  }
+}
 
 export const searchTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTool({
   name: "search",
@@ -140,10 +147,7 @@ export const editTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTo
     const after = mark + text.replace(wanted, () => next);
     const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), whole, after), false);
     if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { path: target.path, notAllowed: true } };
-    const late = await refusedMeanwhile(workspace, target.path, hash);
-    if (late) return late;
-    const { output, diff } = await apply(workspace, context, target.path, whole, after);
-    return output ?? changed(target.path, diff, false, after);
+    return save(workspace, context, target.path, whole, after);
   },
 });
 
@@ -165,9 +169,6 @@ export const writeTool = (spaces: UserSpaces, workspaces: Workspaces) => defineT
     if (file && before === content) return { text: `${target.path} already holds exactly that.`, summary: "no change", detail: { path: target.path, hash: file.hash } };
     const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), before ?? "", content), before === undefined);
     if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { path: target.path, notAllowed: true } };
-    const late = await refusedMeanwhile(workspace, target.path, seen);
-    if (late) return late;
-    const { output, diff } = await apply(workspace, context, target.path, before, content);
-    return output ?? changed(target.path, diff, before === undefined, content);
+    return save(workspace, context, target.path, before, content);
   },
 });

@@ -1,13 +1,20 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { strToU8, zipSync } from "../../packages/core/node_modules/fflate/esm/browser.js";
 import { packageRunner, readConfig } from "../../packages/core/src/connectors/config.ts";
+import { type ConnectorServices, Connectors } from "../../packages/core/src/connectors/manager.ts";
+import { installPackage, startProgram } from "../../packages/core/src/workspace/programs.ts";
 import type { ConnectorDraft } from "../../packages/protocol/src/index.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startSignInConnector } from "../fixtures/mcp/oauth-http.ts";
 import { startTestServer } from "../fixtures/server.ts";
+
+vi.mock(import("../../packages/core/src/workspace/programs.ts"), async (original) => ({ ...await original(), installPackage: vi.fn(), startProgram: vi.fn() }));
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => { for (const stop of cleanup.splice(0)) await stop(); });
@@ -80,6 +87,28 @@ describe("safety", () => {
     await client.confirmed("connectors.consent", { id: saved.id, consent: given.consent });
     expect(await settle(client, saved.id)).toMatchObject({ state: "failed", problem: expect.stringMatching(/sandbox/i) });
     expect(JSON.stringify(await client.call("connectors.list", {}))).not.toContain("very-secret-value");
+  });
+});
+
+describe("installing a package", () => {
+  it("tries again after a failed install, and keeps a finished one across restarts", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "nh-connector-"));
+    cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
+    mkdirSync(join(folder, "connectors", "c1"), { recursive: true });
+    const transport = { type: "program", command: "uvx", args: ["tool-x"], environment: {}, secretEnvironment: [] };
+    const none = { all: () => [], get: () => ({ body: JSON.stringify({ enabled: true, consent: "uvx tool-x" }) }) };
+    const connectors = new Connectors({
+      server: { all: () => [{ id: "c1", version: 1, body: JSON.stringify({ name: "X", transport, sharedCredential: false, bundleId: null, wanted: [] }) }] }, userDb: () => none,
+      userFolder: () => folder, dataDir: folder, secrets: { get: () => undefined }, sandbox: () => ({ available: true }),
+      egress: { socket: async () => "socket", close: () => undefined }, applyNetwork: async () => undefined, changed: () => undefined,
+    } as unknown as ConnectorServices);
+    const restart = async () => { await connectors.restart("u1", "c1"); await expect.poll(() => connectors.describe("u1", "c1").state).toBe("failed"); return connectors.describe("u1", "c1").problem; };
+    vi.mocked(startProgram).mockImplementation(() => { throw new Error("started"); });
+    vi.mocked(installPackage).mockResolvedValueOnce({ exitCode: 1, output: "" } as never).mockResolvedValue({ exitCode: 0, output: "" } as never);
+    expect(await restart()).toMatch(/could not be installed/);
+    expect(await restart()).toBe("started");
+    expect(await restart()).toBe("started");
+    expect(installPackage).toHaveBeenCalledTimes(2);
   });
 });
 

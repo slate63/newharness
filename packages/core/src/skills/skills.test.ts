@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
@@ -55,6 +55,18 @@ describe("the library", () => {
     expect(library.list("p1").filter((s) => s.name === "word-count").map((s) => s.shadowedBy)).toEqual([null, "project", "project"]);
     library.update(user.id, { enabled: false });
     expect(library.find(null, "word-count")?.source).toBe("bundled");
+  });
+  it("reads a skill again when its file changes, and skips folders without a readable SKILL.md", () => {
+    const { dir, library } = make();
+    const all = join(dir, "skills/all");
+    library.install(library.stageArchive(zip({ "mine/SKILL.md": source("mine", "", "Old.") }), "mine.zip").stagingId, null);
+    expect(library.find(null, "mine")?.parsed.instructions).toContain("Old.");
+    writeFileSync(join(all, "mine/SKILL.md"), source("mine", "", "New text."));
+    mkdirSync(join(all, "empty"));
+    mkdirSync(join(all, "odd/SKILL.md"), { recursive: true });
+    writeFileSync(join(all, "stray.txt"), "x");
+    expect(library.find(null, "mine")?.parsed.instructions).toContain("New text.");
+    expect(library.list(null).filter((skill) => skill.source === "user").map((skill) => skill.name)).toEqual(["mine"]);
   });
   it("asks again when an update changes the load-time commands", () => {
     const { library } = make();

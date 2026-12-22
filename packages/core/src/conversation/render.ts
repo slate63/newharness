@@ -33,11 +33,20 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
   const carried = body.carries && path.find((event) => event.id === body.carries);
   if (carried && carried.kind === "user") addUser(contentOf(carried));
 
+  /** Some backends refuse anything between a call and its result, so what the app adds meanwhile waits for the last result. */
+  const open = new Set<string>();
+  const held: string[] = [];
+  const release = () => { open.clear(); for (const text of held.splice(0)) addUser(text); };
   for (const event of path.slice(start + 1)) {
+    if (event.kind === "user" || event.kind === "assistant") release();
     switch (event.kind) {
       case "user": addUser(contentOf(event)); break;
-      case "notice": addUser(`<notice>${event.body.text}</notice>`); break;
+      case "notice":
+        held.push(`<notice>${event.body.text}</notice>`);
+        if (!open.size) release();
+        break;
       case "assistant": {
+        for (const call of event.body.toolCalls) open.add(call.id);
         if (prefix.body.protocol === "shell") {
           // The reply already holds its command as text; calls from before the switch are described.
           const described = event.body.text.includes("```") ? "" : event.body.toolCalls.map((call) => `[Used ${call.name} ${call.arguments}]`).join("\n");
@@ -58,11 +67,14 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
         const content = collapsed.has(event.id) ? collapsedLine(event) : event.body.text;
         if (prefix.body.protocol === "shell") addUser(`<output>\n${content}\n</output>`);
         else messages.push({ role: "tool", tool_call_id: event.body.callId, content });
+        open.delete(event.body.callId);
+        if (!open.size) release();
         break;
       }
       default: break;
     }
   }
+  release();
   return { prefix, body, messages };
 }
 

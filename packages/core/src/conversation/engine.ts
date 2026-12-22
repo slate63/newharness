@@ -775,12 +775,17 @@ export class Engine {
   }
   async #replaceWithSummary(space: UserSpace, run: Run, keep: string | undefined, limit: number | undefined): Promise<void> {
     const id = run.conversationId;
+    const store = space.storeFor(id);
     const before = space.conversation(id).skills;
+    const start = store.head(id);
     const summary = await this.#writeSummary(space, run, keep, limit);
     const latest = this.#underWay(space, id);
     // Straight after the user's message there is no work to go on with yet: the message alone says what comes next.
-    const answering = space.storeFor(id).path(id).findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
+    const answering = store.path(id).findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
     await this.#newPrefix(space, id, "compaction", { summary: afterSummary(summary, latest !== undefined && answering?.id !== latest.id), carries: latest?.id });
+    // What the model was to be told meanwhile, such as a new permission mode, is in neither the request for the summary nor the new prefix.
+    const path = store.path(id);
+    for (const event of path.slice(path.findIndex((entry) => entry.id === start) + 1)) if (event.kind === "notice") this.append(space, id, "notice", event.body);
     // A skill closed while the summary was written is not carried on, but the summary may still speak of it.
     const { skills } = space.conversation(id);
     for (const skill of before) if (!skills.some((entry) => entry.name === skill.name)) this.append(space, id, "notice", closedNotice(skill.name));

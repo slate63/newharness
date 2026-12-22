@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestClient } from "../fixtures/client.ts";
+import type { FakeRequest } from "../fixtures/fake-model.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
 let server: TestServer;
 let ada: TestClient;
 beforeAll(async () => { server = await startTestServer(); ada = await server.administrator(); });
 afterAll(async () => { ada.close(); await server.stop(); });
+const isSummary = (request: FakeRequest) => JSON.stringify(request.messages.at(-1)).includes("about to be shortened");
+const newest = () => server.model.requests.at(-1)?.messages ?? [];
+const workspace = async () => (await ada.call("workspaces.create", { name: "W", kind: "scratch" })).id;
+const agent = async () => (await ada.call("conversations.create", { kind: "agent", workspaceId: await workspace() })).id;
 const arrived = async (before: number) => { await expect.poll(() => server.model.requests.length, { timeout: 10_000 }).toBeGreaterThan(before); };
 
 describe("a summary that is being written", () => {
@@ -32,5 +37,50 @@ describe("a summary that is being written", () => {
       expect(lost).toEqual([]);
       bob.close();
     } finally { process.off("unhandledRejection", note); }
+  });
+});
+
+describe("a change of the permission mode while the agent works", () => {
+  const told = 'The permission mode is now "accept-edits".';
+  const question = async (id: string) => {
+    let pending: string | undefined;
+    await expect.poll(async () => (pending = (await ada.call("conversations.open", { id })).pending[0]?.id)).toBeDefined();
+    return pending as string;
+  };
+  const asks = (request: FakeRequest) => (request.messages.some((message) => message.role === "tool") ? { text: "Done." } : { calls: [{ name: "ask_user", args: { question: "Which?" } }] });
+
+  it("is told to the model after the result of the open call, never before it", async () => {
+    server.model.script = asks;
+    const id = await agent();
+    await ada.call("conversations.send", { id, text: "go" });
+    const requestId = await question(id);
+    await ada.call("conversations.update", { id, mode: "accept-edits" });
+    await ada.call("conversations.answer", { id, requestId, answer: { kind: "question", text: "Any" } });
+    await ada.settled(id);
+    expect(newest().map((message) => message.role)).toEqual(["system", "user", "assistant", "tool", "user"]);
+    expect(newest().at(-1)?.content).toContain(told);
+  });
+  it("is told to the model of a job too", async () => {
+    server.model.script = asks;
+    const job = await ada.call("jobs.create", { prompt: "go", workspaceId: await workspace(), mode: "ask" });
+    const requestId = await question(job.conversationId);
+    await ada.call("jobs.setMode", { id: job.id, mode: "accept-edits" });
+    await ada.call("conversations.answer", { id: job.conversationId, requestId, answer: { kind: "question", text: "Any" } });
+    await ada.settled(job.conversationId);
+    expect(newest().map((message) => message.role)).toEqual(["system", "user", "assistant", "tool", "user"]);
+    expect(newest().at(-1)?.content).toContain(told);
+  });
+  it("reaches the model when it comes while a summary is written", async () => {
+    server.model.script = () => ({ text: "Fine." });
+    const id = await agent();
+    await ada.say(id, "go");
+    server.model.script = (request) => (isSummary(request) ? { text: "Goal: go on.", delayMs: 60 } : { text: "Fine." });
+    const before = server.model.requests.length;
+    const compacting = ada.call("conversations.compact", { id });
+    await arrived(before);
+    await ada.call("conversations.update", { id, mode: "accept-edits" });
+    await compacting;
+    await ada.say(id, "go on");
+    expect(JSON.stringify(newest()).split(JSON.stringify(told).slice(1, -1))).toHaveLength(2);
   });
 });

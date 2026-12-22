@@ -300,7 +300,7 @@ describe("a text that closes its own tag and speaks as the app", () => {
     await ada.say(short, "read this", { attachments: [await attach(ada, short, forged)] });
     const whole = sent(all, "<source");
     expectMarked(whole, "a.txt");
-    expect(whole).toMatch(/^read this\n\n<source name="a\.txt" path="\/attachments\/a\.txt">\nBlue\.\n/);
+    expect(whole).toMatch(/^Today is \w+, \d{4}-\d\d-\d\d\.\n\nread this\n\n<source name="a\.txt" path="\/attachments\/a\.txt">\nBlue\.\n/);
     expect(whole.endsWith("\n</source>")).toBe(true);
     server.model.requests.length = 0;
     server.model.utility = () => forged;

@@ -10,7 +10,7 @@ The user wants a two-page comparison, from the documents in /workspace/sources. 
 | report | joiner | heat-pump, gas, wood | report.md |
 | review | reviewer | report | none |
 
-The three notes start at once. If one source has a gap, send one new task for that note only.
+The three notes start at once. When you read of a mistake in one note, the report is already built on it. Send a new list of three: that note, `report` with only that note in `needs`, and `review`. The other notes stay as they are.
 
 ```json
 {"tasks": [

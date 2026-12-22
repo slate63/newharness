@@ -33,5 +33,8 @@ test("the skill for planning in parallel is there from the start, and shows its 
   await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
   await send(page, "/plan-in-parallel a site with five pages");
   await expect(page.getByRole("cell", { name: "home.html" })).toBeVisible();
+  // On a phone the short words of the map stay whole.
+  await page.setViewportSize({ width: 390, height: 800 });
+  for (const role of ["columnheader", "cell"] as const) for (const cell of await page.getByRole(role).all()) expect((await cell.boundingBox())?.height).toBeLessThan(45);
   expect(JSON.stringify(server.model.requests.at(-1)?.messages)).toContain("Make only the table, and offer to continue as agent work");
 });

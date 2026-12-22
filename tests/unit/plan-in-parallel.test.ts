@@ -28,20 +28,23 @@ afterAll(async () => { client.close(); await server.stop(); });
 const spaceOf = () => server.core.services.spaces.get(server.core.services.accounts.users()[0]?.id as string);
 const agent = async (mode: "plan" | "auto-run") => {
   const workspace = await server.core.services.workspaceManager.createScratch(spaceOf(), "Parallel");
-  return client.call("conversations.create", { kind: "agent", workspaceId: workspace.id, mode });
+  // Auto-run asks for the password again.
+  return client.confirmed("conversations.create", { kind: "agent", workspaceId: workspace.id, mode });
 };
 const results = (request: FakeRequest) => request.messages.filter((message) => message.role === "tool").map((message) => String(message.content));
 
 describe("the skill for planning in parallel", () => {
-  it("is read without warnings, ships switched on, and is about as short as the others", () => {
+  it("is read without warnings, ships switched on, and is short", () => {
     const space = spaceOf();
     const skill = new SkillLibrary(space.db, space.folder, join(folder, "..")).find(null, name);
     expect(skill).toMatchObject({ source: "bundled", enabled: true, modelMayActivate: true, userMayActivate: true, missingTools: [] });
     expect(skill?.parsed.warnings).toEqual([]);
-    expect(skill?.tokens).toBeLessThan(1000);
+    expect(skill?.tokens).toBeLessThan(600);
+    // The list of skills shows the model 200 characters; what comes after them would be lost.
+    expect(skill?.description.length).toBeLessThanOrEqual(200);
   });
 
-  it.each([["SKILL.md", 4], ["examples/research.md", 5]])("%s shows a list that delegate can take", (path, count) => {
+  it.each([["SKILL.md", 2], ["examples/code.md", 4], ["examples/research.md", 5]])("%s shows a list that delegate can take", (path, count) => {
     const [plan, ...others] = examples(path);
     expect(others).toEqual([]);
     const tasks = plan?.tasks ?? [];
@@ -52,7 +55,7 @@ describe("the skill for planning in parallel", () => {
     for (const task of tasks) expect(Boolean(task.files), task.id).toBe(["builder", "joiner"].includes(task.helper));
     const files = tasks.flatMap((task) => task.files ?? []);
     expect(new Set(files).size).toBe(files.length);
-    expect(tasks.filter((task) => !task.needs?.length).length).toBeGreaterThan(1);
+    if (path !== "SKILL.md") expect(tasks.filter((task) => !task.needs?.length).length).toBeGreaterThan(1);
     // A brief must stand alone, so it names full paths, and a writer's brief names the file it may change.
     for (const task of tasks) { expect(task.task).toContain("/workspace/"); for (const path of task.files ?? []) expect(task.task).toContain(`/workspace/${path}`); }
   });
@@ -65,16 +68,21 @@ describe("the skill for planning in parallel", () => {
     it.each([
       "Do this in parallel: rename the config module and update the docs", "Use agents to go through the whole repository", "Use subagents for the login page, the API and the tests",
       "Build a booking app with a web page, a server, tests and docs", "Migrate the entire codebase from JavaScript to TypeScript", "Research ten heating options and compare them in a report",
+      "Refactor all the services in this repository, add tests for each, and update the documentation", "Convert all 40 components to the new design system", "Can you parallelize this work?",
+      "Work on these at the same time", "Research these eight companies and write a profile of each", "Make a full website for my bakery with five pages",
     ])("%s", async (text) => { expect(await near(text)).toContain(`: ${name}`); });
     it.each([
       "Fix the typo in the README title", "Rename this variable to total", "Why does this test fail?", "Run the tests again please", "Plan a birthday party for my son",
       "Write a cover letter for a job application", "Make a spreadsheet of my expenses", "Summarise this article in three lines",
+      "Handle many requests in the server", "Help me migrate the server module", "How many pages does this book have in parts one and two?", "Split this large PDF into parts",
+      "Help me research my family name", "Explain what a trivial request is", "Rename the server module", "Explain how pull requests work", "Give me a small job to do",
     ])("but not for: %s", async (text) => { expect(await near(text)).not.toContain(name); });
     it("a large request that was answered without it, as a suggestion", async () => {
       server.model.script = () => ({ text: "Hello." });
       const suggested = async (text: string) => { const { id } = await client.call("conversations.create", { kind: "chat" }); return (await client.say(id, text)).suggestedSkills; };
-      expect(await suggested("Split this up and handle the parts side by side")).toEqual([name]);
-      expect(await suggested("Explain what a parallel circuit is")).toEqual([]);
+      expect(await suggested("Use agents to migrate the entire codebase in parallel")).toEqual([name]);
+      // One matching word is at most a quiet reminder to the model, never something the person sees.
+      for (const text of ["Explain what a parallel circuit is", "How do I split a large file into several parts?", "Find me a real estate agent in Leeds", "Help me start a large garden"]) expect(await suggested(text), text).toEqual([]);
     });
   });
 
@@ -110,9 +118,9 @@ describe("the skill for planning in parallel", () => {
   });
 
   // Needs the list form of delegate from the branch parallel-scheduler, and the five kinds from helper-kinds. Switch on when all three are merged.
-  it.skip("hands on the example from its own instructions, and gets one report per task in order [until delegate takes a list]", async () => {
+  it.skip("hands on its example of code work, and gets one report per task in order [until delegate takes a list]", async () => {
     const { id } = await agent("auto-run");
-    const plan = examples("SKILL.md")[0] as Plan;
+    const plan = examples("examples/code.md")[0] as Plan;
     const briefOf = (request: FakeRequest) => plan.tasks.find((task) => !request.tools?.some((tool) => tool.function.name === "delegate") && request.messages.some((message) => message.role === "user" && String(message.content).includes(task.task)));
     server.model.script = (request) => {
       const task = briefOf(request);

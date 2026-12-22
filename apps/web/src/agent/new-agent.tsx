@@ -32,11 +32,16 @@ export function NewAgent({ workspaceId, projectId }: { workspaceId: string | nul
   if (!roles.main) return role === "administrator" ? <AddModel /> : <NoModelForMember />;
   const project = projectList.find((each) => each.id === projectId);
   const known = (id: string | null | undefined): string | undefined => list.find((each) => each.id === id)?.id;
-  return <NewAgentForm main={roles.main} firstProject={project?.id ?? null} first={known(workspaceId) ?? known(project?.workspaceId) ?? list[0]?.id ?? newWorkspace} />;
+  return <NewAgentForm main={roles.main} firstProject={project?.id ?? null} asked={workspaceId} first={known(workspaceId) ?? known(project?.workspaceId) ?? list[0]?.id ?? newWorkspace} />;
 }
 
-function NewAgentForm({ main, first, firstProject }: { main: ModelRef; first: string; firstProject: string | null }) {
-  const [wanted, setWorkspace] = useState(first);
+function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; first: string; firstProject: string | null; asked: string | null }) {
+  const [wanted, setWanted] = useState(first);
+  // One that was made a moment ago may not be in the list yet. It is taken when it comes, unless another is chosen first.
+  const [awaited, setAwaited] = useState(asked === first ? null : asked);
+  const setWorkspace = (id: string): void => { setAwaited(null); setWanted(id); };
+  const arrived = useWorkspace(awaited);
+  if (arrived) setWorkspace(arrived.id);
   const [wantedProject, setProject] = useState(firstProject);
   // What was chosen may be deleted meanwhile, here or in another window.
   const chosen = useWorkspace(wanted);

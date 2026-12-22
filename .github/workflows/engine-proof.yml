@@ -1,0 +1,93 @@
+# Builds the image in tests/proofs/engine and runs it. The image shows whether commands could be interpreted safely on a machine whose kernel
+# cannot confine programs. Started by hand only. With "push", and from main, the image that was just run becomes the tag
+# ghcr.io/<owner>/<repository>-server:engine-proof, so that it can be run elsewhere with one command.
+name: Engine proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      push:
+        description: Publish the image as the tag engine-proof, once it has passed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-proof-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run: { shell: bash }
+
+jobs:
+  proof:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build it on the newest server image
+        env: { REPOSITORY: "${{ github.repository }}" }
+        run: |
+          server="ghcr.io/${REPOSITORY,,}-server"
+          docker pull -q "$server:edge"
+          digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$server:edge" | grep -m1 "^$server@sha256:")
+          echo "Built on $digest"
+          docker build --build-arg SERVER="$digest" -t engine-proof tests/proofs/engine
+      - name: Everything holds here
+        run: |
+          docker run --rm engine-proof | tee proof.txt
+          grep -qE '^RESULT [AB]$' proof.txt
+          grep -qx 'FILTER yes' proof.txt
+          grep -qx 'GAP closed' proof.txt
+      - name: It notices a try that gets through
+        run: |
+          for number in 1 10 27; do
+            docker run --rm engine-proof --break "$number" | tee broken.txt
+            grep -qx 'RESULT D' broken.txt
+            grep -qx "DENO TRIES with an effect: $number" broken.txt
+          done
+      - name: On a kernel without system call filters, as on some NAS systems, it says that there is a gap
+        run: |
+          jq '.syscalls |= map(if .action == "SCMP_ACT_ALLOW" then .names -= ["prctl", "seccomp"] else . end)
+            | .syscalls += [{"names": ["prctl"], "action": "SCMP_ACT_ERRNO", "errnoRet": 22, "args": [{"index": 0, "value": 22, "op": "SCMP_CMP_EQ"}]},
+              {"names": ["prctl"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 22, "op": "SCMP_CMP_NE"}]}]' apps/server/security/seccomp.json > old-kernel.json
+          docker run --rm --security-opt seccomp=old-kernel.json engine-proof | tee old.txt
+          grep -qE '^RESULT [AB]$' old.txt
+          grep -qE '^FILTER no' old.txt
+          grep -qE '^GAP open' old.txt
+      - name: Keep the image for the next job
+        if: inputs.push && github.ref == 'refs/heads/main'
+        run: docker save engine-proof | zstd -T0 -q -o engine-proof.tar.zst
+      - if: inputs.push && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-proof
+          path: engine-proof.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  push:
+    # Only this job may write packages. It runs no code of the repository and sends exactly the image that passed.
+    needs: proof
+    if: inputs.push && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: engine-proof }
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - env: { REPOSITORY: "${{ github.repository }}" }
+        run: |
+          zstd -dc engine-proof.tar.zst | docker load
+          docker tag engine-proof "ghcr.io/${REPOSITORY,,}-server:engine-proof"
+          docker push "ghcr.io/${REPOSITORY,,}-server:engine-proof"

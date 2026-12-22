@@ -101,6 +101,26 @@ Parts inside pdfjs-dist:
 |---|---|---|
 | `apps/server/security/seccomp.json` | Docker's default seccomp profile (moby) | Apache-2.0 |
 
+## In the test image `engine-proof`
+
+`tests/proofs/engine` builds a separate image that shows whether commands could be interpreted safely on a machine. It is the server's image with these added. Their versions and hashes are in `tests/proofs/engine/Dockerfile` and `wheels.json`. The licence texts of Deno, Pyodide and just-bash are in that image under `/usr/share/doc/engine-proof`, those of the Python packages inside their wheels under `/proof/wheels`. Names and licences were read on 2026-12-22 from the projects' repositories, the npm registry and the packages.
+
+| Component | Licence |
+|---|---|
+| Deno | MIT |
+| Pyodide, unchanged; [its source](https://github.com/pyodide/pyodide/tree/314.0.8) | MPL-2.0 |
+| CPython, inside Pyodide | PSF-2.0 |
+| just-bash, with re2js (MIT), ieee754 (BSD-3-Clause) and other packages in its bundle | Apache-2.0 |
+| numpy | BSD-3-Clause, with parts under 0BSD, MIT, Zlib and CC0-1.0 |
+| pandas, contourpy, cycler, kiwisolver, lxml, pypdf, ReportLab | BSD-3-Clause |
+| matplotlib | Matplotlib licence (based on PSF) |
+| fonttools, openpyxl, et_xmlfile, python-docx, python-pptx, pyparsing, pytz, six, charset-normalizer | MIT |
+| Pillow | MIT-CMU |
+| packaging | Apache-2.0 or BSD-2-Clause |
+| python-dateutil | Apache-2.0 and BSD-3-Clause |
+| typing-extensions | PSF-2.0 |
+| XlsxWriter | BSD-2-Clause |
+
 ## Used with the sample reverse proxy
 
 `compose.proxy.yaml` starts a separate image that Docker downloads from its publisher. It is not part of the NewHarness image.

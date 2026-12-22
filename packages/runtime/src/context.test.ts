@@ -15,14 +15,15 @@ let connections = 0;
 /** A scripted program over real HTTP. What it does not know is 404, or 200 with an error in words, as LM Studio answers. */
 async function program(answers: Record<string, Answer>, options: { polite?: boolean } = {}) {
   const asked: Asked[] = [];
+  const known = new Map(Object.entries(answers));
   const server = createServer((request, response) => {
     void (async () => {
       let body = "";
       for await (const chunk of request) body += chunk;
       const path = request.url?.split("?")[0] ?? "";
       asked.push({ method: request.method ?? "", path, key: request.headers.authorization ?? (request.headers["x-api-key"] as string | undefined) });
-      const known = answers[path];
-      const answer = typeof known === "function" ? (known as (body: unknown) => unknown)(JSON.parse(body || "{}")) : known;
+      const given = known.get(path);
+      const answer = typeof given === "function" ? (given as (body: unknown) => unknown)(JSON.parse(body || "{}")) : given;
       if (answer === hang) return;
       if (answer === busy) { response.writeHead(503).end(JSON.stringify({ error: { message: "Loading model" } })); return; }
       if (answer === undefined) response.writeHead(options.polite ? 200 : 404).end(JSON.stringify({ error: "Unexpected endpoint or method." }));

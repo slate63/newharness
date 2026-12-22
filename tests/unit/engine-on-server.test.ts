@@ -84,3 +84,41 @@ describe("a change of the permission mode while the agent works", () => {
     expect(JSON.stringify(newest()).split(JSON.stringify(told).slice(1, -1))).toHaveLength(2);
   });
 });
+
+describe("a paused job", () => {
+  const paused = async () => {
+    server.model.script = () => ({ text: "word ".repeat(50), delayMs: 20 });
+    const before = server.model.requests.length;
+    const job = await ada.call("jobs.create", { prompt: "count the pelicans", workspaceId: await workspace(), mode: "ask" });
+    await arrived(before);
+    await ada.call("jobs.pause", { id: job.id });
+    return job;
+  };
+  const resumed = async (id: string) => {
+    server.model.script = () => ({ text: "All done." });
+    const before = server.model.requests.length;
+    await ada.call("jobs.resume", { id });
+    await expect.poll(async () => { const job = (await ada.call("jobs.list", {})).find((entry) => entry.id === id); return [job?.state, job?.problem, job?.summary]; }).toEqual(["finished", "", "All done."]);
+    expect(server.model.requests.length).toBe(before + 1);
+    return JSON.stringify(newest());
+  };
+  it("goes on after its permission mode was changed, and the model is told", async () => {
+    const { id } = await paused();
+    await ada.call("jobs.setMode", { id, mode: "plan" });
+    await ada.call("jobs.setMode", { id, mode: "accept-edits" });
+    const sent = await resumed(id);
+    expect(sent).toContain("count the pelicans");
+    expect(sent.indexOf("Plan mode is on")).toBeGreaterThan(0);
+    expect(sent.indexOf("accept-edits")).toBeGreaterThan(sent.indexOf("Plan mode is on"));
+  });
+  it("goes on after its conversation was compacted", async () => {
+    const { id, conversationId } = await paused();
+    server.model.script = () => ({ text: "Goal: count the pelicans." });
+    await ada.call("conversations.compact", { id: conversationId });
+    await ada.call("jobs.setMode", { id, mode: "accept-edits" });
+    const sent = await resumed(id);
+    expect(sent).toContain("Goal: count the pelicans.");
+    expect(sent).toContain("accept-edits");
+    expect(sent).not.toContain("word word");
+  });
+});

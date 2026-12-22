@@ -525,13 +525,13 @@ export class Connectors {
     const offered = [...new Set(stored.length ? [...stored, ...earlier, ...wanted] : [...listed, ...asked, ...earlier, ...wanted, ...(wanted.length ? this.#scopesInUse(userId, connector) : [])])];
     const foreign = chosen?.find((name) => !offered.includes(name));
     if (foreign !== undefined) throw new UserError("refused", `This MCP server does not offer the permission "${foreign}".`);
-    const added = [...new Set([...earlier, ...wanted.filter((name) => chosen?.includes(name))])];
-    if (stored.length) return { scopes: [...new Set([...stored, ...earlier, ...(chosen ?? [])])], choose: null, added };
-    if (chosen) return { scopes: chosen, choose: null, added };
+    if (stored.length) return { scopes: [...new Set([...stored, ...earlier, ...(chosen ?? [])])], choose: null, added: [...new Set([...earlier, ...wanted.filter((name) => chosen?.includes(name))])] };
+    // What the person did not tick this time was taken back, and must not return once permissions are stored.
+    if (chosen) return { scopes: chosen, choose: null, added: [...new Set([...earlier, ...wanted])].filter((name) => chosen.includes(name)) };
     const asksForAll = listed.length > 1 && listed.every((name) => asked.includes(name));
-    if (!asksForAll && !earlier.length && !wanted.length) return { choose: null, added };
+    if (!asksForAll && !earlier.length && !wanted.length) return { choose: null, added: earlier };
     const before = last.length || !wanted.length ? last : this.#scopesInUse(userId, connector);
-    return { choose: { offered, before: before.filter((name) => offered.includes(name)) }, added };
+    return { choose: { offered, before: before.filter((name) => offered.includes(name)) }, added: earlier };
   }
   /** The browser came back with a code. It counts only for the person who started, and once. */
   async finishSignIn(userId: string, params: URLSearchParams): Promise<string> {

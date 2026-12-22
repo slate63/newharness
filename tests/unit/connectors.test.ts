@@ -253,12 +253,17 @@ describe("permissions asked for at a sign-in", () => {
     expect(scopeOf((await signIn()).url)).toBe("read write");
   });
   it("without stored permissions, the one that is missing is offered beside those used before", async () => {
-    const { signIn, visit, use } = await waiting({ scopes: ["read", "send"], needs: (tool) => (tool === "write_note" ? "write" : undefined) });
+    const { client, provider, id, signIn, visit, use } = await waiting({ scopes: ["read", "send"], needs: (tool) => (tool === "write_note" ? "write" : undefined) });
     await visit((await signIn(["read"])).url);
     await use("write_note");
     expect((await signIn()).choose).toEqual({ offered: ["read", "send", "write"], before: ["read"] });
     await visit((await signIn(["read", "write"])).url);
     expect(await use("write_note")).toContain("the note was written");
+    // Left out the next time, it is taken back, also for a sign-in with permissions stored later.
+    await visit((await signIn(["read"])).url);
+    await client.confirmed("connectors.save", { id, name: "Notes", scope: "personal", transport: { ...remote(provider.url), scopes: ["read"] } });
+    await settle(client, id);
+    expect(scopeOf((await signIn()).url)).toBe("read");
   });
   it("a missing permission without a name is said to have none", async () => {
     const { signIn, visit, use, now } = await waiting({ needs: (tool) => (tool === "write_note" ? "" : undefined) }, ["read"]);

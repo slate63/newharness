@@ -4,7 +4,7 @@ NewHarness is an assistant for open-weight models that you run yourself. It is a
 
 There is no hosted service, no third-party account and no telemetry. NewHarness is a working title; the final name is not chosen yet.
 
-**Status:** version 0.1.0, with no numbered release yet. The newest build is published as `ghcr.io/slate63/newharness:edge`, or you can build it yourself.
+**Status:** version 0.1.0, with no numbered release yet. The newest build is published as `ghcr.io/slate63/newharness-server:edge`, or you can build it yourself.
 
 ## What it runs on
 
@@ -30,7 +30,7 @@ docker compose up -d
 docker compose logs server | grep "Setup code"
 ```
 
-On x86-64 you can use the published image instead of building one: leave out `docker build`, and put `NH_IMAGE=ghcr.io/slate63/newharness:edge` in `apps/server/.env` before `docker compose up -d`.
+On x86-64 you can use the published image instead of building one: leave out `docker build`, and put `NH_IMAGE=ghcr.io/slate63/newharness-server:edge` in `apps/server/.env` before `docker compose up -d`.
 
 On Ubuntu, Debian and other hosts with AppArmor, load one profile first or the assistant cannot run commands. It takes a minute: see [AppArmor](docs/administration.md#apparmor-ubuntu-debian-and-others). Everything else works without it.
 
@@ -47,9 +47,9 @@ The server is published on this machine only. To use it from other devices, read
 
 Compose is the better choice, because it keeps your data in a container without any network. If you would rather use one container and one command, run one of these in the `apps/server` folder of this repository, because the command reads `security/seccomp.json` from there.
 
-The image is `ghcr.io/slate63/newharness:edge`, for x86-64. `edge` is the newest build of the main branch. No sign-in is needed.
+The image is `ghcr.io/slate63/newharness-server:edge`, for x86-64. `edge` is the newest build of the main branch. No sign-in is needed.
 
-On an Apple Silicon Mac, build the image as in the quickstart and put `newharness-server` in place of `ghcr.io/slate63/newharness:edge`.
+On an Apple Silicon Mac, build the image as in the quickstart and put `newharness-server` in place of `ghcr.io/slate63/newharness-server:edge`.
 
 **With the database inside the container**, which is the default:
 
@@ -68,7 +68,7 @@ docker run -d \
   -v newharness_models:/models \
   -v newharness_workspaces:/workspaces \
   -e NH_DATABASE=internal \
-  ghcr.io/slate63/newharness:edge
+  ghcr.io/slate63/newharness-server:edge
 ```
 
 **With your own PostgreSQL server**, version 15 or later. Make a user and an empty database for it [first](docs/administration.md#on-your-own-postgresql-server):
@@ -92,7 +92,7 @@ docker run -d \
   -e NH_DATABASE_NAME=newharness \
   -e NH_DATABASE_USER=newharness \
   -e NH_DATABASE_PASSWORD=choose-a-password \
-  ghcr.io/slate63/newharness:edge
+  ghcr.io/slate63/newharness-server:edge
 ```
 
 The connection is encrypted and the certificate checked. Add `-e NH_DATABASE_TLS=unverified` for a certificate the database made itself, or `-e NH_DATABASE_TLS=off` for a database without encryption.
@@ -114,7 +114,7 @@ docker run -d \
   -v /mnt/nas/newharness/models:/models \
   -v /mnt/nas/newharness/workspaces:/workspaces \
   -v newharness_database:/database \
-  ghcr.io/slate63/newharness:edge
+  ghcr.io/slate63/newharness-server:edge
 ```
 
 On a host with AppArmor, load the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`.
@@ -129,7 +129,7 @@ docker logs newharness | grep "Setup code"
 |---|---|
 | Watch the log | `docker logs -f newharness` |
 | Stop and start | `docker stop newharness` and `docker start newharness` |
-| Get the newest image | `docker pull ghcr.io/slate63/newharness:edge`, then the next line |
+| Get the newest image | `docker pull ghcr.io/slate63/newharness-server:edge`, then the next line |
 | Change a setting or the image | `docker stop newharness && docker rm newharness`, then `docker run` again. Your data stays in the volumes or folders |
 
 All settings are in the [administration guide](docs/administration.md#settings-from-the-environment).

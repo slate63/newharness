@@ -173,7 +173,7 @@ docker run -d --name newharness -p 127.0.0.1:8080:8080 \
   --add-host host.docker.internal:host-gateway \
   -v newharness_data:/data -v newharness_models:/models -v newharness_workspaces:/workspaces \
   -e NH_DATABASE=external -e NH_DATABASE_HOST=postgres.lan -e NH_DATABASE_PASSWORD=choose-a-password \
-  ghcr.io/slate63/newharness:edge
+  ghcr.io/slate63/newharness-server:edge
 ```
 
 For the database inside the container, leave out the last three `-e` settings and add `-v newharness_database:/database`. Compose is still the better choice: there the part that holds your data is in a container without any network. On a host with AppArmor, add `--security-opt apparmor=newharness`.
@@ -487,7 +487,7 @@ Do not work around it with `privileged` or by turning AppArmor off. That removes
 
 ## Publishing the image
 
-This is for the owner of a copy of the repository on GitHub. The workflow in `.github/workflows/image.yml` runs the tests, builds the Docker image for x86-64 and pushes it to GitHub's container registry as `ghcr.io/<owner>/<repository>`. It uses the token GitHub gives each run, so there is no secret to set up. Registry names are in lower case: where this guide says `<owner>/<repository>` after `ghcr.io/`, write both that way, even if the name on GitHub has capitals.
+This is for the owner of a copy of the repository on GitHub. The workflow in `.github/workflows/image.yml` runs the tests, builds the Docker image for x86-64 and pushes it to GitHub's container registry as `ghcr.io/<owner>/<repository>-server`. It uses the token GitHub gives each run, so there is no secret to set up. Registry names are in lower case: where this guide says `<owner>/<repository>` after `ghcr.io/`, write both that way, even if the name on GitHub has capitals.
 
 | What you push | Tags you get |
 |---|---|
@@ -509,7 +509,7 @@ To release a version:
 Each image comes with a signed statement of where it was built. Anyone with GitHub's command-line tool can check it:
 
 ```bash
-gh attestation verify oci://ghcr.io/<owner>/<repository>:1.2.3 --repo <owner>/<repository>
+gh attestation verify oci://ghcr.io/<owner>/<repository>-server:1.2.3 --repo <owner>/<repository>
 ```
 
 ### Using a published image
@@ -517,7 +517,7 @@ gh attestation verify oci://ghcr.io/<owner>/<repository>:1.2.3 --repo <owner>/<r
 You still need the files in `apps/server`, so clone the repository at the same version. Then put the image in `.env`:
 
 ```
-NH_IMAGE=ghcr.io/<owner>/<repository>:1.2.3
+NH_IMAGE=ghcr.io/<owner>/<repository>-server:1.2.3
 ```
 
 ```bash

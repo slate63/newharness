@@ -39,23 +39,27 @@ export const modelHandlers: Handlers = {
       if (input.scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can add a shared connection.");
       if (input.scope === "personal" && !s.features.has("personal-connections")) throw new UserError("unavailable", "Personal connections are not available yet.");
       if (input.id) own(s, caller, input.id);
-      const url = normaliseAddress(input.address);
+      // The program's own address, where one is named, is reached like the connection's, so the same rules hold for it.
+      const program = input.custom?.programAddress?.trim();
+      const urls = [normaliseAddress(input.address), ...(program ? [normaliseAddress(program)] : [])];
       const settings = readServerSettings(s.db);
-      const listed = [url.hostname, hostPort(url)].some((entry) => settings.allowedPrivate.includes(entry));
-      const opens = looksPrivate(url.hostname) && !listed;
-      if (opens) {
-        if (user.role !== "administrator") throw new UserError("refused", `${url.hostname} is on this server's private network. Ask the administrator to list it as allowed.`);
-        if (!input.allowPrivate) throw new UserError("refused", `${url.hostname} is a private address. Tick "allow this private address" to let the server reach it.`);
-        // Looked at before the save, so that a connection is never saved without its address.
-        if (!ServerSettings.shape.allowedPrivate.safeParse([...settings.allowedPrivate, hostPort(url)]).success) throw new UserError("invalid", "The list of allowed private addresses is full, or this address is too long for it. Remove one you no longer need first.");
-      } else if (input.scope === "personal" && !memberMayUse(settings, url)) {
-        throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
+      const opens = urls.filter((url) => looksPrivate(url.hostname) && ![url.hostname, hostPort(url)].some((entry) => settings.allowedPrivate.includes(entry)));
+      const allowedPrivate = [...new Set([...settings.allowedPrivate, ...opens.map(hostPort)])];
+      for (const url of urls) {
+        if (opens.includes(url)) {
+          if (user.role !== "administrator") throw new UserError("refused", `${url.hostname} is on this server's private network. Ask the administrator to list it as allowed.`);
+          if (!input.allowPrivate) throw new UserError("refused", `${url.hostname} is a private address. Tick "allow this private address" to let the server reach it.`);
+        } else if (input.scope === "personal" && !memberMayUse(settings, url)) {
+          throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
+        }
       }
+      // Looked at before the save, so that a connection is never saved without its address.
+      if (opens.length && !ServerSettings.shape.allowedPrivate.safeParse(allowedPrivate).success) throw new UserError("invalid", "The list of allowed private addresses is full, or this address is too long for it. Remove one you no longer need first.");
       const saved = s.connections.save(user.id, input.scope, input);
       // Only now, because a connection that cannot be saved must not leave its address open.
-      if (opens) {
-        writeServerSettings(s.db, { allowedPrivate: [...settings.allowedPrivate, hostPort(url)] });
-        s.accounts.audit(user.username, "allowed a private address", hostPort(url));
+      if (opens.length) {
+        writeServerSettings(s.db, { allowedPrivate });
+        for (const url of opens) s.accounts.audit(user.username, "allowed a private address", hostPort(url));
       }
       if (input.scope === "shared") s.accounts.audit(user.username, input.id ? "changed a model connection" : "added a model connection", saved.name);
       await s.network.apply();
@@ -82,8 +86,8 @@ export const modelHandlers: Handlers = {
   },
   "models.refresh": { run: async ({ id }, caller, s) => { const result = await s.connections.refresh(caller.user.id, id); changed(s, caller, false); return result; } },
   "models.checkLengths": {
-    run: async ({ id, model }, { user, space, open }, s) => {
-      const statesNothing = await s.connections.checkLengths(user.id, id, model);
+    run: async ({ id, model, now }, { user, space, open }, s) => {
+      const statesNothing = await s.connections.checkLengths(user.id, id, model, now);
       for (const conversationId of open) if (space.has(conversationId)) s.engine.sendContext(space, conversationId);
       return { statesNothing };
     },
@@ -99,9 +103,11 @@ export const modelHandlers: Handlers = {
     },
   },
   "models.updateModel": {
-    run: ({ ref, hidden, vision, sampling }, caller, s) => {
-      own(s, caller, ref.connectionId);
-      const result = s.connections.updateModel(caller.user.id, ref, { ...(hidden === undefined ? {} : { hidden }), ...(vision === undefined ? {} : { vision }), ...(sampling === undefined ? {} : { sampling }) });
+    run: ({ ref, hidden, vision, sampling, contextByHand }, caller, s) => {
+      const { models } = own(s, caller, ref.connectionId);
+      const updated = s.connections.updateModel(caller.user.id, ref, { ...(hidden === undefined ? {} : { hidden }), ...(vision === undefined ? {} : { vision }), ...(sampling === undefined ? {} : { sampling }) });
+      // Only a change, so that saving the rest of the form does not have the program asked anew.
+      const result = contextByHand === undefined || contextByHand === (models.find((model) => model.id === ref.model)?.contextByHand ?? null) ? updated : s.connections.setLength(caller.user.id, ref, contextByHand);
       changed(s, caller, true);
       return result;
     },

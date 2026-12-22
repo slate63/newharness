@@ -357,3 +357,14 @@ describe("how many requests at once a program offers", () => {
     expect(await contextLength(endpoint("llamacpp", "m"))).toEqual({ size: 4096 });
   });
 });
+
+describe("a name that a gateway has put its own word in front of", () => {
+  it("is the model of the rest of the name, and no other that only ends alike", async () => {
+    const { endpoint } = await program({ ...lmStudioNow([{ id: "google/gemma-4-12b", length: 50_000 }]), ...list({ id: "google/gemma-4-12b" }, { id: "other/model" }, { id: "gemma-4-12b" }) });
+    expect(await contextLength(endpoint("openai", "LM Studio/google/gemma-4-12b"))).toEqual({ size: 50_000, maximum: 262_144, as: "google/gemma-4-12b" });
+  });
+  it("is told apart from a model that has only the last part of the name", async () => {
+    const { endpoint } = await program(list({ id: "org/m", max_model_len: 1000 }, { id: "m", max_model_len: 2000 }));
+    expect(await contextLength(endpoint("openai", "gateway/org/m"))).toEqual({ size: 1000, as: "org/m" });
+  });
+});

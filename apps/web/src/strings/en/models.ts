@@ -9,7 +9,11 @@ export const models = {
   probe: "Check abilities", probing: "Checking", tools: "Tools", reasoning: "Reasoning", vision: "Images", unknown: "not checked", supports: "yes", lacks: "no", embedding: "Embedding",
   length: {
     byHand: (size: string) => `Context length ${size}, set by hand`, reported: (size: string) => `Context length ${size}, reported by the program`,
-    most: (size: string) => `Model maximum ${size}`, listedAs: (name: string) => `The program calls it ${name}`, enter: "You can enter one length for all models of this connection: Edit, Custom settings, Window.",
+    most: (size: string) => `Model maximum ${size}`, listedAs: (name: string) => `The program calls it ${name}`, enter: "You can enter a length yourself: for one model under Adjust, or for all models of this connection under Edit, Custom settings, Window.",
+    check: "Check length", checking: "Asking", found: (size: string) => `The program says ${size}.`, onlyMost: (size: string) => `The program gives only the maximum, ${size}. It says how much is in use once the model is loaded.`,
+    notFound: "The program gave no length for this model. If a gateway stands in front of it, enter the program's own address under Edit, Custom settings, or set a length under Adjust.",
+    box: "Context length, in tokens", boxHelp: "Leave it empty and the server asks the model program, and asks again whenever the model may have been loaded anew. A number here counts for this model alone and always wins.",
+    said: (size: string) => `The program last said ${size}.`, saidMost: (size: string) => `The model can take at most ${size}.`,
   },
   cache: { confirmed: "Cache works", "not confirmed": "Cache not confirmed" }, cacheHelp: "Not confirmed means replies may start slowly, because the program may read the whole conversation again each time.",
   adjust: "Adjust", sampling: "Sampling", samplingHelp: "Leave a box empty to use the model program's own value.",

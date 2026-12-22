@@ -53,8 +53,10 @@ export const ConnectionModel = z.object({
   tools: z.boolean().nullable(),
   reasoning: z.boolean().nullable(),
   vision: z.boolean(),
-  /** The length in force, in tokens: set by hand for the connection, or else what the program last said. */
+  /** The length in force, in tokens: set by hand for this model or else for the connection, or else what the program last said. */
   contextSize: z.number().nullable(),
+  /** Set by hand for this model alone. It wins over everything else, and then the program is not asked. */
+  contextByHand: z.number().int().min(1024).max(10_000_000).nullable().default(null),
   /** The most the model could do. Its program may well load it with less. */
   contextMaximum: z.number().nullable().default(null),
   /** What its program calls it, where that is not the name it is used under here. Its length is that model's. */
@@ -77,6 +79,11 @@ export const ConnectionCustom = z.object({
   contextSize: z.number().int().min(1024).max(10_000_000).nullable(),
   /** How many requests of one person it may work on together. Left out: one. */
   requestsAtOnce: z.number().int().min(1).max(mostRequestsAtOnce).optional(),
+  /**
+   * Where the model program itself listens, when the address of the connection is a gateway that does not pass on what the program says about
+   * its models. Only lengths are asked there, without the key and the headers of the connection. Left out or empty: the connection's address.
+   */
+  programAddress: z.string().max(500).optional(),
   /** Added to the body of every chat request, for example `{"chat_template_kwargs": {"enable_thinking": false}}`. */
   extraBody: z.record(z.string(), z.unknown()),
 });

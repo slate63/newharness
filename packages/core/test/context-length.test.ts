@@ -613,3 +613,81 @@ describe("the request for a summary", () => {
     expect(String(messages.at(-1)?.content)).toMatch(/y\n\nSum up\.$/);
   });
 });
+
+describe("a length set by hand for one model", () => {
+  it("wins over what the program says and over the connection's, and is given up again", async () => {
+    const h = await createHarness();
+    h.model.contextSize = 8192;
+    await h.connections.refresh("ada", h.connection.id);
+    expect(listed(h)).toMatchObject({ contextSize: 8192, contextByHand: null });
+    const asked = answers(h, () => undefined);
+    expect(h.connections.setLength("ada", h.ref, 100_000)).toMatchObject({ contextSize: 100_000, contextByHand: 100_000 });
+    const { id } = h.create();
+    expect(h.engine.contextUse(h.ada, id)).toMatchObject({ window: 100_000, assumed: false });
+    // Nothing is asked for it, and an answer about the others does not replace it.
+    await h.say(id, "one");
+    expect(await h.connections.checkLengths("ada", h.connection.id, "fake-model", true)).toBe(false);
+    expect(asked.filter((path) => path !== "/v1/chat/completions")).toEqual([]);
+    await h.connections.refresh("ada", h.connection.id);
+    expect(listed(h)).toMatchObject({ contextSize: 100_000, contextByHand: 100_000 });
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "llamacpp", address: "http://fake:1", enabled: true, custom: { apiPath: "", modelNames: [], contextSize: 4096, extraBody: {} } });
+    expect(listed(h)?.contextSize).toBe(100_000);
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "llamacpp", address: "http://fake:1", enabled: true, custom: { apiPath: "", modelNames: [], contextSize: null, extraBody: {} } });
+    // Given up: the program is asked at once.
+    h.connections.setLength("ada", h.ref, null);
+    await expect.poll(() => listed(h)).toMatchObject({ contextSize: 8192, contextByHand: null });
+  });
+});
+
+describe("a gateway in front of the model program", () => {
+  const model = "LM Studio/google/gemma-4-12b";
+  const custom = { apiPath: "", modelNames: [], contextSize: null, extraBody: {}, programAddress: "http://studio:1234" };
+  /** The gateway lists its own names and knows no lengths. The program behind it is at port 1234. */
+  async function behindGateway() {
+    const h = await createHarness();
+    let loaded: object[] = [];
+    const keys: (string | undefined)[] = [];
+    const own = h.model.fetch;
+    const asked: string[] = [];
+    Object.assign(h.model, { fetch: (async (url, init) => {
+      const { pathname, port } = new URL(url);
+      asked.push(`${port}${pathname}`);
+      if (port === "1234") {
+        keys.push(init?.headers?.authorization);
+        if (pathname === "/api/v1/models") return Response.json({ models: [{ type: "llm", key: "google/gemma-4-12b", loaded_instances: loaded, max_context_length: 262_144 }, { type: "llm", key: "google/gemma-4-12b-qat", loaded_instances: [], max_context_length: 131_072 }] });
+        if (pathname === "/v1/models") return Response.json({ data: [{ id: "google/gemma-4-12b" }, { id: "google/gemma-4-12b-qat" }] });
+        return Response.json({ error: "Unexpected endpoint or method." }, { status: 404 });
+      }
+      if (pathname === "/v1/models") return Response.json({ data: [{ id: model }, { id: "LM Studio/google/gemma-4-12b-qat" }] });
+      if (pathname !== "/v1/chat/completions") return Response.json({ error: { message: "Route not found" } }, { status: 404 });
+      return own(url, init);
+    }) satisfies Fetch });
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Gateway", kind: "openai", address: "http://gateway:4000", key: "secret-key", enabled: true, custom });
+    await h.connections.refresh("ada", h.connection.id);
+    const of = (name = model) => h.connections.get("ada", h.connection.id).models.find((each) => each.id === name);
+    return { h, of, asked, keys, load: (length: number) => { loaded = [{ id: "google/gemma-4-12b", config: { context_length: length } }]; } };
+  }
+  it("has the length asked from the program itself, under the name it has there, and never sends it the gateway's key", async () => {
+    const { h, of, keys, load } = await behindGateway();
+    expect(of()).toMatchObject({ contextSize: null, contextMaximum: 262_144, listedAs: "google/gemma-4-12b" });
+    expect(of("LM Studio/google/gemma-4-12b-qat")).toMatchObject({ contextSize: null, contextMaximum: 131_072 });
+    load(100_000);
+    // Asked by a person, so at once, however lately it was asked before.
+    await h.connections.checkLengths("ada", h.connection.id, model, true);
+    expect(of()).toMatchObject({ contextSize: 100_000, contextMaximum: 262_144 });
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.every((key) => key === undefined)).toBe(true);
+    expect(h.connections.addresses(["ada"]).toSorted()).toEqual(["gateway:4000", "studio:1234"]);
+  });
+  it("asks nothing there once the address is taken away", async () => {
+    const { h, of, asked, load } = await behindGateway();
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Gateway", kind: "openai", address: "http://gateway:4000", enabled: true, custom: { ...custom, programAddress: "" } });
+    await h.connections.refresh("ada", h.connection.id);
+    asked.length = 0;
+    load(100_000);
+    await h.connections.checkLengths("ada", h.connection.id, model, true);
+    expect(asked.filter((path) => path.startsWith("1234"))).toEqual([]);
+    expect(of()?.contextSize).toBeNull();
+    expect(h.connections.addresses(["ada"])).toEqual(["gateway:4000"]);
+  });
+});

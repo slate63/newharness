@@ -29,7 +29,7 @@ export function ModelMenu({ selected, onSelect }: { selected: ModelRef | null; o
       <p className="menu-group">{connection.name}<small>{connection.problem ?? strings.chat.runsOn(connection.machine)}</small></p>
       {list.map((model) => {
         const ref = { connectionId: connection.id, model: model.id };
-        const facts = [...contextFacts(model, connection.custom.contextSize !== null), model.vision && strings.models.vision].filter(Boolean).join(", ");
+        const facts = [...contextFacts(model, model.contextByHand !== null || connection.custom.contextSize !== null), model.vision && strings.models.vision].filter(Boolean).join(", ");
         return <MenuItem key={model.id} checked={sameModel(selected, ref)} onSelect={() => onSelect(ref)}>{nameAmong(model.id, connection.models)}<small>{facts}</small></MenuItem>;
       })}
     </div>

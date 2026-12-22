@@ -55,6 +55,9 @@ export type ResolvedModel = {
   queueKey: string;
 };
 
+/** The length a person set: for this model alone, or else for every model of the connection. Null when the program is to say. */
+const byHand = ({ custom, models }: Pick<Connection, "custom" | "models">, model: string): number | null => models.find((entry) => entry.id === model)?.contextByHand ?? custom.contextSize;
+
 const smaller = (size: number | null | undefined, maximum: number | null): number | null => (size ? Math.min(size, maximum ?? size) : null);
 /** What is known after an answer. With `keep`, what the answer leaves out stays as it was. */
 function lengthAfter(before: Partial<ConnectionModel> | undefined, { size, maximum, as }: ContextLength, keep: boolean): Pick<ConnectionModel, "contextSize" | "contextMaximum" | "listedAs"> {
@@ -166,8 +169,8 @@ export class Connections {
     if (input.headers) this.#secrets.set(this.#owner(scope, userId), `${secretName}:headers`, JSON.stringify(Object.fromEntries(Object.entries(input.headers).map(([name, value]) => [name, value.trim()]))));
     this.#write(scope, userId, id, {
       custom, name: input.name, kind: input.kind, address, enabled: input.enabled,
-      // A window set by hand is on every model; without one they are asked again.
-      models: existing && existing.address === address ? existing.models.map((model) => (custom.contextSize === existing.custom.contextSize ? model : { ...model, contextSize: custom.contextSize })) : [], problem: null,
+      // A window set by hand is on every model that has none of its own; without one they are asked again.
+      models: existing && existing.address === address ? existing.models.map((model) => (model.contextByHand || custom.contextSize === existing.custom.contextSize ? model : { ...model, contextSize: custom.contextSize })) : [], problem: null,
       offeredAtOnce: existing?.address === address ? existing.offeredAtOnce : null,
     });
     return this.get(userId, id);
@@ -180,8 +183,9 @@ export class Connections {
     if (taken) throw new UserError("invalid", `The server sets "${taken}" itself, so it cannot be an extra field.`);
     if (JSON.stringify(custom.extraBody).length > 20_000) throw new UserError("invalid", "The extra fields are too long.");
     // One is the usual, so it is not kept as something set.
-    const { requestsAtOnce = 1, ...others } = custom;
-    return { ...others, ...(requestsAtOnce > 1 ? { requestsAtOnce } : {}), apiPath, modelNames: [...new Set(custom.modelNames.map((name) => name.trim()).filter(Boolean))] };
+    const { requestsAtOnce = 1, programAddress = "", ...others } = custom;
+    const program = programAddress.trim() && normaliseAddress(programAddress).href.replace(/\/$/, "");
+    return { ...others, ...(requestsAtOnce > 1 ? { requestsAtOnce } : {}), ...(program ? { programAddress: program } : {}), apiPath, modelNames: [...new Set(custom.modelNames.map((name) => name.trim()).filter(Boolean))] };
   }
   delete(userId: string, id: string): void {
     const connection = this.get(userId, id);
@@ -219,7 +223,7 @@ export class Connections {
     const { contextSize, contextMaximum, listedAs } = lengthAfter(known, said ?? {}, !said || said.unsure === true);
     return ConnectionModelSchema.parse({
       hidden: false, tools: null, reasoning: null, vision: false, sampling: {}, detail: "",
-      ...known, contextSize: connection.custom.contextSize ?? contextSize, contextMaximum, listedAs, id, purpose: purposeOf(id), cache: cacheIsConfirmed(connection.kind) ? "confirmed" : "not confirmed",
+      ...known, contextSize: known?.contextByHand ?? connection.custom.contextSize ?? contextSize, contextMaximum, listedAs, id, purpose: purposeOf(id), cache: cacheIsConfirmed(connection.kind) ? "confirmed" : "not confirmed",
     });
   }
 
@@ -239,9 +243,12 @@ export class Connections {
     return listModels(endpoint).catch((error: unknown) => { if (connection.custom.modelNames.length && error instanceof ModelError && error.code !== "unreachable") return undefined; throw error; });
   }
   /** `answered` are the names in the last replies, by model. */
-  #lengths(userId: string, connection: Connection, models: string[], list: DiscoveredModel[] | undefined, answered: ReadonlyMap<string, string>, again = false): Promise<Map<string, ContextLength>> {
+  async #lengths(userId: string, connection: Connection, models: string[], list: DiscoveredModel[] | undefined, answered: ReadonlyMap<string, string>, again = false): Promise<Map<string, ContextLength>> {
     const known = new Map(connection.models.flatMap((model): [string, string][] => (model.listedAs ? [[model.id, model.listedAs]] : [])));
-    return contextLengths(this.#endpoint(userId, connection, ""), models, list && new Map(list.map((model) => [model.id, model.length ?? {}])), { again, answered, known });
+    const endpoint = this.#asks(userId, connection, "");
+    // The program has its own list, under its own names. The gateway's would only say that it knows these models.
+    const own = connection.custom.programAddress ? await listModels(endpoint).catch(() => undefined) : list;
+    return contextLengths(endpoint, models, own && new Map(own.map((model) => [model.id, model.length ?? {}])), { again, answered, known });
   }
   #replied(target: string, models: readonly { id: string }[]): ReadonlyMap<string, string> {
     return new Map(models.flatMap(({ id }): [string, string][] => { const name = this.#heard.get(`${target} ${id}`)?.replied; return name === undefined ? [] : [[id, name]]; }));
@@ -293,6 +300,15 @@ export class Connections {
       ...(connection.custom.apiPath ? { apiPath: connection.custom.apiPath } : {}), extraBody: connection.custom.extraBody, headers: this.#headers(this.#owner(connection.scope, userId), connection.id) };
   }
 
+  /**
+   * Where lengths are asked: the program itself, if the connection names its address, because a gateway in front of it does not pass on what
+   * it says. The key and the headers are the gateway's, so they do not go there.
+   */
+  #asks(userId: string, connection: Connection, model: string): ModelEndpoint {
+    const { programAddress } = connection.custom;
+    return programAddress ? { connection: connection.id, kind: connection.kind, baseUrl: programAddress, model, fetch: this.#networkFetch(userId) } : this.#endpoint(userId, connection, model);
+  }
+
   /** Resolves a saved choice to something that can be called. */
   async resolve(userId: string, choice: ModelRef): Promise<ResolvedModel> {
     const ref = this.inUse(userId, choice);
@@ -320,6 +336,17 @@ export class Connections {
     this.#write(connection.scope, userId, connection.id, { ...this.#stored(connection), models });
     return next;
   }
+  /** Sets the length of one model by hand, or with null gives it up again, and then has its program asked at once. */
+  setLength(userId: string, ref: ModelRef, length: number | null): ConnectionModel {
+    const connection = this.get(userId, ref.connectionId);
+    const key = this.#lengthKey(userId, ref);
+    const next = this.updateModel(userId, ref, { contextByHand: length, contextSize: length ?? connection.custom.contextSize });
+    // What the program said before was about another time.
+    this.#heard.delete(key);
+    this.#lengthChanged(userId, connection.scope === "shared");
+    if (length === null && connection.custom.contextSize === null && connection.enabled) void this.resolve(userId, ref).then((model) => this.#askLength(userId, model, false, undefined, true)).catch(() => undefined);
+    return next;
+  }
   /** A real round trip. `turn` gives the model's place in the queue, like any other request's. */
   async probe(userId: string, ref: ModelRef, turn: (model: ResolvedModel, work: () => Promise<void>) => Promise<void>, signal?: AbortSignal): Promise<ConnectionModel> {
     const connection = this.get(userId, ref.connectionId);
@@ -332,7 +359,7 @@ export class Connections {
     }
     if (!result) throw new UserError("unavailable", "The test did not finish.");
     // The model is loaded now, so its program can say with what length.
-    if (connection.custom.contextSize === null) await this.#askLength(userId, model, true, result.model);
+    if (byHand(connection, ref.model) === null) await this.#askLength(userId, model, true, result.model);
     return this.updateModel(userId, ref, { tools: result.tools, reasoning: result.reasoning, detail: result.detail });
   }
   /**
@@ -340,8 +367,8 @@ export class Connections {
    * a late one is still noted, and counts from the next step on.
    */
   async learnContextSize(userId: string, model: ResolvedModel): Promise<number | undefined> {
-    const { contextSize: byHand } = this.get(userId, model.ref.connectionId).custom;
-    if (byHand !== null) return byHand;
+    const set = byHand(this.get(userId, model.ref.connectionId), model.ref.model);
+    if (set !== null) return set;
     const key = this.#lengthKey(userId, model.ref);
     const last = this.#heard.get(key);
     // A program that gave only the maximum has not loaded the model yet, and may have by now.
@@ -358,12 +385,13 @@ export class Connections {
   }
   /**
    * Asks for a page that shows these lengths. Never throws for a program that does not answer: what is known then stays. True when asking
-   * again is of no use, because the program answers and states neither a length nor a maximum for any model whose length is not known.
+   * again is of no use, because the program answers and states neither a length nor a maximum for any model whose length is not known. With
+   * `now` a person asked for it, so it is asked at once, also where an address was missing a while ago.
    */
-  async checkLengths(userId: string, id: string, only?: string): Promise<boolean> {
+  async checkLengths(userId: string, id: string, only?: string, now = false): Promise<boolean> {
     const connection = this.get(userId, id);
-    if (!connection.enabled || connection.custom.contextSize !== null) return false;
-    const models = connection.models.filter((model) => model.purpose === "chat" && (only === undefined || model.id === only)).map((model) => model.id);
+    if (!connection.enabled) return false;
+    const models = connection.models.filter((model) => model.purpose === "chat" && (only === undefined || model.id === only) && byHand(connection, model.id) === null).map((model) => model.id);
     const target = this.#target(userId, connection);
     const key = `${target} ${only ?? ""}`;
     const statesNothing = (): boolean => models.every((model) => {
@@ -373,15 +401,15 @@ export class Connections {
       return said !== undefined && !said.size && !said.maximum && !said.unsure;
     });
     if (!models.length) return false;
-    if (Date.now() - (this.#looked.get(key) ?? 0) < lookAgainAfter) return statesNothing();
+    if (!now && Date.now() - (this.#looked.get(key) ?? 0) < lookAgainAfter) return statesNothing();
     this.#looked.set(key, Date.now());
     try {
       if (only !== undefined) {
-        await this.#askLength(userId, await this.resolve(userId, { connectionId: id, model: only }), false);
+        await this.#askLength(userId, await this.resolve(userId, { connectionId: id, model: only }), false, undefined, now);
         return statesNothing();
       }
       const replied = this.#replied(target, connection.models);
-      const said = await this.#lengths(userId, connection, models, await this.#listed(this.#endpoint(userId, connection, ""), connection), replied);
+      const said = await this.#lengths(userId, connection, models, await this.#listed(this.#endpoint(userId, connection, ""), connection), replied, now);
       if (this.#target(userId, this.get(userId, id)) !== target) return false;
       for (const [model, length] of said) this.#hear(userId, { connectionId: id, model }, length, false, replied.get(model));
       return statesNothing();
@@ -392,7 +420,7 @@ export class Connections {
    * is of. `answered` is the name in the reply. A program may answer to a name that it does not list, with whatever model it has loaded.
    */
   async learnAfterReply(userId: string, model: ResolvedModel, answered?: string): Promise<void> {
-    if (this.get(userId, model.ref.connectionId).custom.contextSize !== null) return;
+    if (byHand(this.get(userId, model.ref.connectionId), model.ref.model) !== null) return;
     const key = this.#lengthKey(userId, model.ref);
     // Several replies can come at the same time, and one question answers them all.
     for (let under = this.#asking.get(key); under; under = this.#asking.get(key)) await under;
@@ -407,7 +435,7 @@ export class Connections {
   #passed(heard: Heard | undefined): Map<string, number> { return new Map([...(heard?.passed ?? [])].filter(([, until]) => until > Date.now())); }
   /** Takes the limit from a refusal. The program knows best, except where the person has set a length. */
   learnFromRefusal(userId: string, model: ResolvedModel, limit: number): void {
-    if (this.get(userId, model.ref.connectionId).custom.contextSize !== null) return;
+    if (byHand(this.get(userId, model.ref.connectionId), model.ref.model) !== null) return;
     const key = this.#lengthKey(userId, model.ref);
     const last = this.#heard.get(key);
     // After an earlier refusal the known length is that one's limit, not what the program states.
@@ -420,17 +448,18 @@ export class Connections {
     const connection = this.list(userId).find((entry) => entry.id === ref.connectionId);
     if (!connection?.address) return undefined;
     const model = connection.models.find((entry) => entry.id === ref.model);
-    return { size: connection.custom.contextSize ?? model?.contextSize ?? undefined, maximum: model?.contextMaximum ?? undefined };
+    return { size: byHand(connection, ref.model) ?? model?.contextSize ?? undefined, maximum: model?.contextMaximum ?? undefined };
   }
   #lengthKey(userId: string, ref: ModelRef): string { return `${this.#target(userId, this.get(userId, ref.connectionId))} ${ref.model}`; }
-  #askLength(userId: string, model: ResolvedModel, afterReply: boolean, answered?: string): Promise<void> {
+  #askLength(userId: string, model: ResolvedModel, afterReply: boolean, answered?: string, again = false): Promise<void> {
     const key = this.#lengthKey(userId, model.ref);
     const under = this.#asking.get(key);
     // The question that is under way does not have this name yet. After it the connection may be another one, with another address.
-    if (under) return answered === undefined ? under : under.then(() => (this.#lengthKey(userId, model.ref) === key ? this.#askLength(userId, model, afterReply, answered) : undefined));
+    if (under) return answered === undefined ? under : under.then(() => (this.#lengthKey(userId, model.ref) === key ? this.#askLength(userId, model, afterReply, answered, again) : undefined));
     const name = answered ?? this.#heard.get(key)?.replied;
-    const known = this.get(userId, model.ref.connectionId).models.find((entry) => entry.id === model.ref.model)?.listedAs;
-    const asking = contextLength(model.endpoint, name, known ?? undefined).then((said) => {
+    const connection = this.get(userId, model.ref.connectionId);
+    const known = connection.models.find((entry) => entry.id === model.ref.model)?.listedAs;
+    const asking = contextLength(this.#asks(userId, connection, model.ref.model), name, known ?? undefined, again).then((said) => {
       // About a connection that has changed meanwhile it says nothing.
       if (this.#lengthKey(userId, model.ref) !== key) return;
       this.#hear(userId, model.ref, said, afterReply, name);
@@ -456,7 +485,7 @@ export class Connections {
     const connection = this.get(userId, ref.connectionId);
     const listed = connection.models.find((entry) => entry.id === ref.model);
     // A model that is no longer offered is not put back on the list, and a length set by hand stays.
-    if (!listed || connection.custom.contextSize !== null) return;
+    if (!listed || byHand(connection, ref.model) !== null) return;
     const noted = lengthAfter(listed, said, true);
     const after = { ...noted, contextSize: limit ?? noted.contextSize };
     if (after.contextSize === listed.contextSize && after.contextMaximum === (listed.contextMaximum ?? null) && after.listedAs === (listed.listedAs ?? null)) return;
@@ -480,9 +509,9 @@ export class Connections {
     }
     return undefined;
   }
-  /** Every switched-on address, for the network helper's allow list. */
+  /** Every switched-on address, and where its program itself listens if that is named, for the network helper's allow list. */
   addresses(userIds: string[]): string[] {
     const all = [this.#server, ...userIds.map((id) => this.#userDb(id))].flatMap((db) => db.all("SELECT body FROM connections"));
-    return [...new Set(all.map((row) => JSON.parse(String(row.body)) as Stored).filter((c) => c.enabled).map((c) => hostPort(normaliseAddress(c.address))))];
+    return [...new Set(all.map((row) => JSON.parse(String(row.body)) as Stored).filter((c) => c.enabled).flatMap((c) => [c.address, ...(c.custom?.programAddress ? [c.custom.programAddress] : [])]).map((address) => hostPort(normaliseAddress(address))))];
   }
 }

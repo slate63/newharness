@@ -97,11 +97,13 @@ export const coreMethods = {
   /**
    * Asks the program again how much its models take, or one of them, because a model can be loaded at any time. Often asked in a row, it asks
    * the program only now and then. What it learns arrives as `models.changed` and `conversation.context`. With `statesNothing` the program
-   * answers but gives neither a length nor a maximum, so there is no use in asking again.
+   * answers but gives neither a length nor a maximum, so there is no use in asking again. With `now` a person asked, so the program is asked
+   * at once, also at addresses that were missing a while ago.
    */
-  "models.checkLengths": method(z.object({ id, model: z.string().max(300).optional() }), z.object({ statesNothing: z.boolean().optional() })),
+  "models.checkLengths": method(z.object({ id, model: z.string().max(300).optional(), now: z.boolean().optional() }), z.object({ statesNothing: z.boolean().optional() })),
   "models.probe": method(e.ModelRef, e.ConnectionModel),
-  "models.updateModel": method(z.object({ ref: e.ModelRef, hidden: z.boolean().optional(), vision: z.boolean().optional(), sampling: e.Sampling.optional() }), e.ConnectionModel),
+  /** `contextByHand`: the length of this model alone, or null to have its program asked again. Left out: unchanged. */
+  "models.updateModel": method(z.object({ ref: e.ModelRef, hidden: z.boolean().optional(), vision: z.boolean().optional(), sampling: e.Sampling.optional(), contextByHand: e.ConnectionModel.shape.contextByHand.unwrap().optional() }), e.ConnectionModel),
   "models.roles": method(none, e.ModelRoles),
   "models.setRoles": method(e.ModelRoles.partial(), e.ModelRoles),
 

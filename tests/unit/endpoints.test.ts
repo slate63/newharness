@@ -163,6 +163,17 @@ describe("custom settings", () => {
     expect(await save({ id: saved.id })).toMatchObject({ hasKey: false, headerNames: [] });
   });
 
+  it("hold the address of the program itself to the same rules as the connection's", async () => {
+    const { save } = await setup();
+    const saved = await save();
+    const custom = { ...usual, programAddress: "127.0.0.1:1/v1/" };
+    await expect(save({ id: saved.id, allowPrivate: false, custom })).rejects.toMatchObject({ code: "refused", message: expect.stringContaining("private address") });
+    expect((await save({ id: saved.id, allowPrivate: false })).custom.programAddress).toBeUndefined();
+    expect((await save({ id: saved.id, custom })).custom.programAddress).toBe("http://127.0.0.1:1");
+    // Listed now, so it needs no second yes.
+    expect((await save({ id: saved.id, allowPrivate: false, custom })).custom.programAddress).toBe("http://127.0.0.1:1");
+  });
+
   it("do not let a member reach a host the administrator has not allowed", async () => {
     const { server, program, ada, input, save } = await setup();
     const bob = await member(server, ada);

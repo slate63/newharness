@@ -36,11 +36,14 @@ const length = (size: number | undefined, maximum: number | undefined, unsure = 
 const bare = (name: string): string => (name.split("/").at(-1) as string).replace(/@[^@]*$/, "").replace(/\.gguf$/i, "").toLowerCase();
 /**
  * What a program that lists these names calls the model asked for as `model`: that name, or else the one that stood in a reply, or else the only
- * one that is alike. Some programs answer to names they do not list, so a short name chats well and yet is not found in the list.
+ * one that is alike, after the one that is the end of it. Some programs answer to names they do not list, so a short name chats well and yet is not found in the list.
  */
 function nameIn(names: readonly string[], model: string, answered?: string): string | undefined {
   if (names.includes(model)) return model;
   if (answered !== undefined && names.includes(answered)) return answered;
+  // A gateway puts a word of its own in front of the name that the program has.
+  const within = names.filter((name) => model.endsWith(`/${name}`)).toSorted((one, other) => other.length - one.length)[0];
+  if (within !== undefined) return within;
   const alike = new Set(names.filter((name) => bare(name) === bare(model)));
   return alike.size === 1 ? [...alike][0] : undefined;
 }
@@ -220,12 +223,12 @@ export async function contextLengths(endpoint: ModelEndpoint, models: string[], 
 }
 
 /**
- * The same for the endpoint's own model. `answered` is the name that stood in its last reply, `known` what the program called it before. Never
- * throws: a program that does not answer has said nothing.
+ * The same for the endpoint's own model. `answered` is the name that stood in its last reply, `known` what the program called it before. With
+ * `again`, addresses that were missing a while ago are asked all the same. Never throws: a program that does not answer has said nothing.
  */
-export async function contextLength(endpoint: ModelEndpoint, answered?: string, known?: string): Promise<ContextLength> {
+export async function contextLength(endpoint: ModelEndpoint, answered?: string, known?: string, again = false): Promise<ContextLength> {
   const { model } = endpoint;
-  const how: Asking = { ...(answered === undefined ? {} : { answered: new Map([[model, answered]]) }), ...(known === undefined ? {} : { known: new Map([[model, known]]) }) };
+  const how: Asking = { ...(again ? { again } : {}), ...(answered === undefined ? {} : { answered: new Map([[model, answered]]) }), ...(known === undefined ? {} : { known: new Map([[model, known]]) }) };
   const own = await programOf[endpoint.kind]?.(endpoint, [model], how);
   const said: ContextLength = own?.lengths.get(model) ?? {};
   // Its own program has it under this very name, so the list, which can be slow, has nothing to add. Only llama.cpp gives the maximum there.

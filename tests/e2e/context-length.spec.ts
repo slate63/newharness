@@ -85,6 +85,26 @@ test("the settings and the model menu say how much a model takes, and who says s
     await send(page, "hello there");
     await expect(page.getByRole("article").getByText("Hello from the garden.")).toBeVisible();
     await looks(page, "menu-after", open("Answer again with another model", "Context length 8k, reported by the program, Model maximum 256k"));
+
+    // A length for one model alone, set by hand: it wins, and given up again the program is asked at once.
+    await page.goto(`http://localhost:${server.port}/#/settings/models`);
+    const meadow = row("Garden", "meadow:4b");
+    const setLength = async (length: string) => {
+      await meadow.getByRole("button", { name: "Adjust" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Context length, in tokens").fill(length);
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toBeHidden();
+    };
+    await setLength("50000");
+    await expect(meadow).toContainText("Context length 50k, set by hand");
+    await expect(meadow.getByRole("button", { name: "Check length" })).toBeHidden();
+    await looks(page, "one-model-by-hand", () => meadow.evaluate((element) => { element.scrollIntoView({ block: "center" }); }));
+    await setLength("");
+    await expect(meadow).toContainText("Context length 8k, reported by the program");
+    // Asked by a person: the answer is said in words.
+    await row("Garden", "garden:12b").getByRole("button", { name: "Check length" }).click();
+    await expect(page.getByText("The program says 16k.")).toBeVisible();
   } finally { garden.stop(); }
 });
 

@@ -32,6 +32,14 @@ describe("custom settings of a connection", () => {
     for (const contextSize of ["12", "4096.5", "many", "20000000"]) expect(readCustom(typed({ contextSize })).problems.contextSize, contextSize).toBeTruthy();
     expect(readCustom(typed({ contextSize: "8192" })).problems).toEqual({});
   });
+  it("takes the address of the program itself as the server keeps it, and leaves an empty one out", () => {
+    expect(readCustom(typed({ programAddress: " 192.168.1.20:1234/v1/ " })).custom.programAddress).toBe("http://192.168.1.20:1234");
+    expect(readCustom(typed({ programAddress: "  " })).custom).not.toHaveProperty("programAddress");
+    for (const programAddress of ["http://", "http://name:secret@host:1", "not an address"]) expect(readCustom(typed({ programAddress })).problems.programAddress, programAddress).toBeTruthy();
+    const withProgram = { ...saved, programAddress: "http://192.168.1.20:1234" };
+    expect(customChange(writeCustom(withProgram), withProgram)).toEqual({});
+    expect(customChange({ ...writeCustom(withProgram), programAddress: "" }, withProgram)).toEqual({ custom: saved });
+  });
   it("takes 1 to 16 requests at once, and leaves the usual one out", () => {
     for (const requestsAtOnce of ["0", "17", "1.5", "-2", "many"]) expect(readCustom(typed({ requestsAtOnce })).problems.requestsAtOnce, requestsAtOnce).toBeTruthy();
     for (const requestsAtOnce of ["", "1", " 1 "]) expect(readCustom(typed({ requestsAtOnce })), requestsAtOnce).toEqual(readCustom(writeCustom()));

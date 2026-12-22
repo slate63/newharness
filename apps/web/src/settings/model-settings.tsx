@@ -7,6 +7,7 @@ import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
 import { contextFacts, mayEnterLength } from "../state/context-length.ts";
+import { formatWindow } from "../ui/format.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
@@ -67,7 +68,7 @@ function ConnectionCard({ connection, editable }: { connection: Connection; edit
       <p className="receives"><Icon name="network" size={16} />{words.receives(machine)}</p>
       {problem && <Notice tone="error">{problem}</Notice>}
       {connection.models.length === 0 ? <p className="empty">{words.noModels}</p> : (
-        <ul className="rows" aria-label={words.list(name)}>{connection.models.map((model) => <ModelRow key={model.id} connectionId={id} byHand={connection.custom.contextSize !== null} model={model} editable={editable} />)}</ul>
+        <ul className="rows" aria-label={words.list(name)}>{connection.models.map((model) => <ModelRow key={model.id} connectionId={id} byHand={model.contextByHand !== null || connection.custom.contextSize !== null} model={model} editable={editable} />)}</ul>
       )}
       {editable && mayEnterLength(connection) && <p className="help">{words.length.enter}</p>}
       {dialog === "edit" && <ConnectionDialog connection={connection} onClose={() => setDialog(null)} />}
@@ -84,6 +85,14 @@ function ModelRow({ connectionId, byHand, model, editable }: { connectionId: str
   const name = model.id;
   const ref: ModelRef = { connectionId, model: model.id };
   const probe = (): Promise<unknown> => attempt(async () => putModel(connectionId, await call("models.probe", ref)));
+  // Asked by hand, so the program is asked at once, and the answer is said in words also when it changes nothing on the page.
+  const checkLength = (): Promise<unknown> => attempt(async () => {
+    await call("models.checkLengths", { id: connectionId, model: model.id, now: true });
+    const connections = await call("models.connections", {});
+    for (const connection of connections) putConnection(connection);
+    const now = findModel(connections, ref)?.model;
+    showToast("info", now?.contextSize ? words.length.found(formatWindow(now.contextSize)) : now?.contextMaximum ? words.length.onlyMost(formatWindow(now.contextMaximum)) : words.length.notFound);
+  });
   const lengthFacts = model.purpose === "chat" ? [...contextFacts(model, byHand), ...(model.listedAs ? [words.length.listedAs(model.listedAs)] : [])] : [];
   return (
     <li className="row-card">
@@ -101,6 +110,7 @@ function ModelRow({ connectionId, byHand, model, editable }: { connectionId: str
         {model.detail && <p className="help">{model.detail}</p>}
       </div>
       <div className="row-actions">
+        {model.purpose === "chat" && !byHand && <ActionButton small look="quiet" busyLabel={words.length.checking} action={checkLength}>{words.length.check}</ActionButton>}
         {editable && model.purpose === "chat" && (
           <>
             <ActionButton small look="quiet" busyLabel={words.probing} action={probe}>{words.probe}</ActionButton>
@@ -122,6 +132,11 @@ const samplingNames = Object.keys(bounds) as SamplingName[];
 
 function AdjustDialog({ modelRef, model, onClose }: { modelRef: ModelRef; model: ConnectionModel; onClose: () => void }) {
   const [vision, setVision] = useState(model.vision);
+  const [length, setLength] = useState(model.contextByHand?.toString() ?? "");
+  const contextByHand = length.trim() === "" ? null : Number(length);
+  const badLength = contextByHand !== null && !(Number.isInteger(contextByHand) && contextByHand >= 1024 && contextByHand <= 10_000_000) ? strings.server.number("1024", "10000000") : null;
+  // What the program says, for comparison. With a length set by hand the length in force is that one, so only the maximum is known here.
+  const stated = model.contextByHand === null && model.contextSize ? words.length.said(formatWindow(model.contextSize)) : model.contextMaximum ? words.length.saidMost(formatWindow(model.contextMaximum)) : "";
   const [values, setValues] = useState(() => Object.fromEntries(samplingNames.map((name) => [name, model.sampling[name]?.toString() ?? ""])) as Record<SamplingName, string>);
   const problemWith = (name: SamplingName): string | null => {
     const text = values[name].trim();
@@ -129,16 +144,17 @@ function AdjustDialog({ modelRef, model, onClose }: { modelRef: ModelRef; model:
     const value = Number(text);
     return text === "" || (value >= min && value <= max && (step < 1 || Number.isInteger(value))) ? null : strings.server.number(String(min), String(max));
   };
-  const wrong = samplingNames.some((name) => problemWith(name));
+  const wrong = badLength !== null || samplingNames.some((name) => problemWith(name));
   const save = (): Promise<unknown> =>
     attempt(async () => {
       const sampling = Object.fromEntries(samplingNames.flatMap((name) => (values[name].trim() === "" ? [] : [[name, Number(values[name])]])));
-      putModel(modelRef.connectionId, await call("models.updateModel", { ref: modelRef, vision, sampling }));
+      putModel(modelRef.connectionId, await call("models.updateModel", { ref: modelRef, vision, sampling, contextByHand }));
       onClose();
     });
   return (
     <Dialog title={model.id} onClose={onClose}>
       <Switch label={words.visionFlag} checked={vision} onChange={setVision} />
+      <TextField label={words.length.box} inputMode="numeric" value={length} onChange={setLength} help={`${words.length.boxHelp}${stated ? ` ${stated}` : ""}`} problem={badLength} />
       <h3>{words.sampling}</h3>
       <p className="help">{words.samplingHelp}</p>
       <div className="grid-two">

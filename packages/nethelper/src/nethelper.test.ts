@@ -81,6 +81,39 @@ describe("egress proxy", () => {
     await expect.poll(() => log.length).toBe(4);
     expect(log.find((e) => e.allowed)?.bytesDown).toBeGreaterThan(5);
   });
+  it("looks no name up for a connection that is refused whatever the name leads to", async () => {
+    const asked: string[] = [];
+    const dialled: { addresses: readonly string[]; port: number }[] = [];
+    const log: ConnectionRecord[] = [];
+    let policy: EgressPolicy = { offline: false, allowedPrivate: ["mac.lan:8080"], privateFor: {}, hosts: { model: ["mac.lan:8080", "api.example"], web: ["*"], search: ["find.example"], git: [] } };
+    const proxy = createEgressServer({
+      policy: () => policy, record: (entry) => log.push(entry),
+      resolve: async (host) => { asked.push(host); return host === "mac.lan" ? ["192.168.5.2"] : ["1.1.1.1", "8.8.8.8"]; },
+      dial: async (addresses, port) => { dialled.push({ addresses, port }); throw new Error("nobody is there"); },
+    });
+    servers.push(proxy);
+    const path = join(dir, "names.sock");
+    await new Promise<void>((r) => proxy.listen(path, r));
+    const dial = createDialer(path);
+    const ask = (purpose: "model" | "web" | "search" | "git" | "hook", host: string, port: number) => dial({ purpose, host, port, user: "u1" });
+    await expect(ask("git", "a.example", 443)).rejects.toThrow(/not an enabled route/);
+    await expect(ask("hook", "a.example", 443)).rejects.toThrow(/not an enabled route/);
+    await expect(ask("search", "a.example", 443)).rejects.toThrow(/not an enabled route/);
+    await expect(ask("web", "a.example", 8080)).rejects.toThrow(/not one that web pages are opened on/);
+    policy = { ...policy, offline: true };
+    await expect(ask("web", "a.example", 443)).rejects.toThrow(/offline switch/);
+    await expect(ask("search", "find.example", 443)).rejects.toThrow(/offline switch/);
+    expect(asked).toEqual([]);
+    expect(dialled).toEqual([]);
+    expect(log.map((entry) => entry.host)).toEqual(["a.example", "a.example", "a.example", "a.example", "a.example", "find.example"]);
+
+    await expect(ask("model", "mac.lan", 8080)).rejects.toThrow(/nobody is there/);
+    await expect(ask("model", "api.example", 443)).rejects.toThrow(/offline switch/);
+    expect(asked).toEqual(["mac.lan", "api.example"]);
+    policy = { ...policy, offline: false };
+    await expect(ask("web", "a.example", 443)).rejects.toThrow(/nobody is there/);
+    expect(dialled).toEqual([{ addresses: ["192.168.5.2"], port: 8080 }, { addresses: ["1.1.1.1", "8.8.8.8"], port: 443 }]);
+  });
 });
 
 describe("ingress", () => {

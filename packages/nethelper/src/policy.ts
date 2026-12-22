@@ -39,24 +39,33 @@ export function hostMatches(entry: string, host: string, port: number): boolean 
   return wanted === name || wanted === `${name}:${port}` || wanted === `[${name}]:${port}`;
 }
 
+const offlineReason = "the server's offline switch is on";
+
+/** Refuses what no address could change, so that a name nobody may reach is never looked up: looking it up would already tell the name server. */
+export function refuseUnresolved(policy: EgressPolicy, request: EgressRequest): Extract<Decision, { allowed: false }> | undefined {
+  const { host, port, purpose } = request;
+  if (!(policy.hosts[purpose] ?? []).some((entry) => (entry === "*" && purpose === "web") || hostMatches(entry, host, port))) {
+    return { allowed: false, reason: `${host}:${port} is not an enabled route for ${words[purpose] ?? purpose}` };
+  }
+  if (purpose === "web" && !webPorts.includes(port)) return { allowed: false, reason: `port ${port} is not one that web pages are opened on` };
+  if (policy.offline && purpose !== "model") return { allowed: false, reason: offlineReason };
+  return undefined;
+}
+
 /** Decides one connection from its already-resolved addresses, so the name cannot resolve differently afterwards. */
 export function decide(policy: EgressPolicy, request: EgressRequest, addresses: readonly string[]): Decision {
   const { host, port, purpose } = request;
-  const word = words[purpose] ?? purpose;
-  if (!(policy.hosts[purpose] ?? []).some((entry) => (entry === "*" && purpose === "web") || hostMatches(entry, host, port))) {
-    return { allowed: false, reason: `${host}:${port} is not an enabled route for ${word}` };
-  }
-  if (purpose === "web" && !webPorts.includes(port)) return { allowed: false, reason: `port ${port} is not one that web pages are opened on` };
+  const refused = refuseUnresolved(policy, request);
+  if (refused) return refused;
   if (addresses.length === 0) return { allowed: false, reason: `${host} could not be resolved` };
   const never = reachesPrivate[purpose] === "never";
   const listed = !never && [...policy.allowedPrivate, ...(policy.privateFor[purpose] ?? [])].some((entry) => hostMatches(entry, host, port));
   for (const address of addresses) {
     const isPrivate = isPrivateAddress(address);
     if (isPrivate && !listed) {
-      return { allowed: false, reason: `${host} is a private address${never ? `, which is never opened for ${word}` : " the administrator has not listed"}` };
+      return { allowed: false, reason: `${host} is a private address${never ? `, which is never opened for ${words[purpose] ?? purpose}` : " the administrator has not listed"}` };
     }
-    if (!isPrivate && policy.offline) return { allowed: false, reason: "the server's offline switch is on" };
-    if (policy.offline && purpose !== "model") return { allowed: false, reason: "the server's offline switch is on" };
+    if (!isPrivate && policy.offline) return { allowed: false, reason: offlineReason };
   }
   return { allowed: true, addresses };
 }

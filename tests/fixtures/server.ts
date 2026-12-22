@@ -8,6 +8,7 @@ import { type RunningCore, startCore } from "../../packages/core/src/index.ts";
 import { readConfig } from "../../apps/server/src/config.ts";
 import { TestClient } from "./client.ts";
 import { FakeModel, type Script } from "./fake-model.ts";
+import type { FakeWeb } from "./fake-web.ts";
 
 /** Below 32768, where Linux starts handing out ports by itself, and a hundred apart for test files that run side by side. */
 let nextPort = 20_000 + (process.pid % 120) * 100;
@@ -24,7 +25,7 @@ async function freePort(): Promise<number> {
 }
 
 /** The real server, natively: helper process, core and private sockets, on a scripted model. */
-export async function startTestServer(options: { script?: Script; env?: Record<string, string>; dir?: string; model?: FakeModel; modelPort?: number; /** In place of the server's own. */ features?: FeatureModule[] } = {}) {
+export async function startTestServer(options: { script?: Script; env?: Record<string, string>; dir?: string; model?: FakeModel; modelPort?: number; /** In place of the server's own. */ features?: FeatureModule[]; /** In place of the internet. It ends with the server. */ web?: FakeWeb } = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "nh-srv-"));
   const port = await freePort();
   const run = mkdtempSync("/tmp/nh-t-");
@@ -36,11 +37,15 @@ export async function startTestServer(options: { script?: Script; env?: Record<s
     NH_DATABASE: "embedded", NH_MODEL_ADDRESS: `http://127.0.0.1:${modelPort}`, ...options.env,
   });
   if (!read.ok) throw new Error(read.reason);
-  const helper: ChildProcess = spawn(process.execPath, [join(import.meta.dirname, "../../packages/nethelper/src/main.ts")], { stdio: "ignore", env: { PATH: process.env.PATH ?? "", NH_HELPER_CONFIG: JSON.stringify(read.config.helper) } });
+  const web = options.web && await options.web.listen();
+  const helper: ChildProcess = spawn(process.execPath, [join(import.meta.dirname, web ? "helper-with-web.ts" : "../../packages/nethelper/src/main.ts")], {
+    stdio: "ignore", env: { PATH: process.env.PATH ?? "", NH_HELPER_CONFIG: JSON.stringify(read.config.helper), ...(web ? { NH_FAKE_WEB: JSON.stringify(web) } : {}) },
+  });
   const log: string[] = [];
   let core: RunningCore;
   try { core = await startCore({ ...read.config.core, log: (line) => log.push(line) }, options.features); } catch (error) {
     helper.kill();
+    options.web?.close();
     backend.closeAllConnections();
     backend.close();
     throw Object.assign(error as Error, { log });
@@ -49,7 +54,7 @@ export async function startTestServer(options: { script?: Script; env?: Record<s
   for (;;) {
     const late = new Promise<false>((r) => { setTimeout(r, 2000, false).unref(); });
     if (await Promise.race([new TestClient(port).http("GET", "/health").then((r) => r.status === 200, () => false), late])) break;
-    if (Date.now() > until) { helper.kill(); throw new Error(`The test server did not answer on port ${port}. Its helper ${helper.exitCode === null ? "still runs" : `ended with ${helper.exitCode}`}.\n${log.join("\n")}`); }
+    if (Date.now() > until) { helper.kill(); options.web?.close(); throw new Error(`The test server did not answer on port ${port}. Its helper ${helper.exitCode === null ? "still runs" : `ended with ${helper.exitCode}`}.\n${log.join("\n")}`); }
     await new Promise((r) => setTimeout(r, 50));
   }
   const setupCode = () => /Setup code: (\S+)/.exec(log.findLast((line) => line.startsWith("Setup code")) ?? "")?.[1] ?? "";
@@ -61,7 +66,7 @@ export async function startTestServer(options: { script?: Script; env?: Record<s
     for (let i = 0; i < 100 && !(await client.call("models.connections", {})).some((c) => c.models.length); i++) await new Promise((r) => setTimeout(r, 30));
     return client;
   };
-  const stop = async () => { await core.close(); helper.kill(); backend.closeAllConnections(); backend.close(); };
+  const stop = async () => { await core.close(); helper.kill(); options.web?.close(); backend.closeAllConnections(); backend.close(); };
   return { dir, port, model, modelPort, core, log, setupCode, administrator, stop };
 }
 export type TestServer = Awaited<ReturnType<typeof startTestServer>>;

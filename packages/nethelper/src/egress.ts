@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { createServer, type Server } from "node:http";
 import { connect, isIP, type Socket } from "node:net";
-import { decide, type EgressPolicy, type EgressRequest, type Purpose, purposes } from "./policy.ts";
+import { decide, type EgressPolicy, type EgressRequest, type Purpose, purposes, refuseUnresolved } from "./policy.ts";
 
 export type ConnectionRecord = {
   at: string;
@@ -36,7 +36,10 @@ export async function connectFirst(addresses: readonly string[], port: number, l
 export type EgressOptions = {
   policy: () => EgressPolicy;
   record: (entry: ConnectionRecord) => void;
+  /** For tests, like `dial`. The start file of the helper sets neither, and nothing outside the code can. */
   resolve?: (host: string) => Promise<string[]>;
+  /** Opens a connection to one of the addresses that were checked. */
+  dial?: (addresses: readonly string[], port: number) => Promise<Socket>;
 };
 
 export async function resolveAll(host: string): Promise<string[]> {
@@ -55,6 +58,7 @@ export function splitAuthority(authority: string): { host: string; port: number 
 /** The only way out: a CONNECT proxy that checks, pins and records every connection. */
 export function createEgressServer(options: EgressOptions): Server {
   const resolve = options.resolve ?? resolveAll;
+  const dial = options.dial ?? connectFirst;
   const server = createServer((_request, response) => {
     response.writeHead(405).end("only CONNECT is supported");
   });
@@ -70,10 +74,13 @@ export function createEgressServer(options: EgressOptions): Server {
     const purpose = String(request.headers["x-nh-purpose"] ?? "");
     if (!target || !isPurpose(purpose)) return refuse("400 Bad Request", "malformed request");
     const wanted: EgressRequest = { ...target, purpose, user: String(request.headers["x-nh-user"] ?? "") };
+    const refused = refuseUnresolved(options.policy(), wanted);
+    if (refused) return refuse("403 Forbidden", refused.reason, wanted);
+    // The rules are asked again afterwards: they may change while the name is looked up.
     void resolve(target.host).catch(() => [] as string[]).then((addresses) => {
       const decision = decide(options.policy(), wanted, addresses);
       if (!decision.allowed) return refuse("403 Forbidden", decision.reason, wanted);
-      void connectFirst(decision.addresses, target.port).then((upstream) => {
+      void dial(decision.addresses, target.port).then((upstream) => {
         client.write("HTTP/1.1 200 Connection established\r\n\r\n");
         if (head.length) upstream.write(head);
         client.pipe(upstream);

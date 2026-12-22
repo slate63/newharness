@@ -165,7 +165,7 @@ NH_DATABASE_PASSWORD=choose-a-password
 - When the database goes away for a while, people see a message that says so. The server goes on by itself when it is back.
 - Files are not in the database. The `data` and `workspaces` folders belong with it, so back them up together.
 
-Without Compose, the same settings go on the command line. Run this in `apps/server`:
+Without Compose, the same settings go on the command line. Run this in `apps/server`. If you built the image yourself, use `newharness-server` as its name:
 
 ```bash
 docker run -d --name newharness -p 127.0.0.1:8080:8080 \
@@ -173,7 +173,7 @@ docker run -d --name newharness -p 127.0.0.1:8080:8080 \
   --add-host host.docker.internal:host-gateway \
   -v newharness_data:/data -v newharness_models:/models -v newharness_workspaces:/workspaces \
   -e NH_DATABASE=external -e NH_DATABASE_HOST=postgres.lan -e NH_DATABASE_PASSWORD=choose-a-password \
-  newharness-server
+  ghcr.io/slate63/newharness:edge
 ```
 
 For the database inside the container, leave out the last three `-e` settings and add `-v newharness_database:/database`. Compose is still the better choice: there the part that holds your data is in a container without any network. On a host with AppArmor, add `--security-opt apparmor=newharness`.

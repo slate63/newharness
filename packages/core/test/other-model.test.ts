@@ -100,11 +100,12 @@ describe("pictures", () => {
     const { h, sees, add, send, begun, last, older } = await make();
     sees(h.ref, true);
     const { id } = h.create();
-    await send(id, "one", [await add(id, "cat.png")]);
+    await send(id, "one", [await add(id, "cat.png"), await add(id, "map.png", 15_000_000)]);
     older(id);
     await send(id, "two");
     expect(begun(id)).toEqual(["start"]);
     expect(pictures(last())).toBe(1);
+    expect(JSON.stringify(last()?.messages)).toContain("[The user attached map.png, which cannot be shown to you. It is at /attachments/map.png.]");
     sees(h.ref, false);
     await send(id, "three");
     await send(id, "four");

@@ -29,6 +29,12 @@ test("after an answer from another model, that model stands beside the message b
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.reload();
   await expect(label).toHaveText("meadow");
+  // A conversation from an earlier version still names the model it began with.
+  const space = services.spaces.get(user);
+  const id = space.conversations.list()[0]?.id as string;
+  space.conversations.update(id, { model: { ...space.conversation(id).model, model: "fake-model" } });
+  await page.reload();
+  await expect(label).toHaveText("meadow");
   await page.getByRole("button", { name: "Previous version" }).click();
   await expect(label).toHaveText("fake-model");
 });

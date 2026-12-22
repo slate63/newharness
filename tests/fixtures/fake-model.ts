@@ -14,6 +14,10 @@ export class FakeModel {
   readonly utilityRequests: FakeRequest[] = [];
   script: Script;
   contextSize = 65_536;
+  /** How many slots it says it has, like a llama.cpp server. Undefined: it does not say. */
+  slots: number | undefined;
+  /** Chat requests it is answering now. */
+  working: FakeRequest[] = [];
   /** How long it takes to say which models it has. */
   listingMs = 0;
   #cached = "";
@@ -24,8 +28,13 @@ export class FakeModel {
     const { pathname } = new URL(url);
     if (pathname === "/v1/models" && this.listingMs) await new Promise((resolve) => setTimeout(resolve, this.listingMs));
     if (pathname === "/v1/models") return Response.json({ data: [{ id: "fake-model" }, { id: "fake-embed" }] });
-    if (pathname === "/props") return Response.json({ default_generation_settings: { n_ctx: this.contextSize } });
-    if (pathname.startsWith("/slots/")) { this.#cached = ""; return Response.json({}); }
+    if (pathname === "/props") return Response.json({ default_generation_settings: { n_ctx: this.contextSize }, ...(this.slots === undefined ? {} : { total_slots: this.slots }) });
+    if (pathname.startsWith("/slots/")) {
+      const slot = Number(pathname.slice(7));
+      if (this.slots !== undefined && slot >= this.slots) return Response.json({ error: { message: "Invalid slot ID" } }, { status: 400 });
+      this.#cached = "";
+      return Response.json(this.slots === undefined ? {} : { id_slot: slot, n_erased: 1 });
+    }
     if (pathname === "/v1/embeddings") {
       const { input } = JSON.parse(init?.body ?? "{}") as { input: string[] };
       return Response.json({ data: input.map((text, index) => ({ index, embedding: embedWords(text) })) });
@@ -62,13 +71,16 @@ export class FakeModel {
     if (complete) chunks.push({ choices: [{ delta: {}, finish_reason: reply.finish ?? (reply.calls ? "tool_calls" : "stop") }] }, { choices: [], usage, timings: { prompt_ms: 5, predicted_per_second: 50 } });
     else chunks.length = Math.min(chunks.length, reply.dieAfter ?? 0);
     const encoder = new TextEncoder();
+    this.working.push(request);
+    const ended = () => { this.working = this.working.filter((each) => each !== request); };
     return new Response(new ReadableStream({
       async start(controller) {
         for (const chunk of chunks) {
           if (reply.delayMs) await new Promise((r) => setTimeout(r, reply.delayMs));
-          if (signal?.aborted) { controller.error(new Error("aborted")); return; }
+          if (signal?.aborted) { ended(); controller.error(new Error("aborted")); return; }
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
         }
+        ended();
         if (complete) controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
       },

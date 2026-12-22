@@ -125,6 +125,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   const connections = new Connections({
     server: db, userDb: (id) => spaces.get(id).db, secrets, networkFetch: (userId) => fetchFor("model", userId),
     lengthChanged: (userId, shared) => { if (shared) bus.toEveryone({ type: "models.changed" }); else bus.toUser(userId, { type: "models.changed" }); },
+    atOnceChanged: (connectionId, queueKey, atOnce) => engine.atOnceChanged(connectionId, queueKey, atOnce),
   });
   network.addSource("model", () => connections.addresses(accounts.users().filter((user) => !user.disabled).map((user) => user.id)));
 
@@ -237,6 +238,8 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
       suggestedSkills: (_space, conversation) => skills.suggestions(conversation.id),
       spill: (space, conversation, name, text) => workspaces.for(space, conversation).spill(name, text),
       turnLimit: (space, conversation) => (conversation.incognito || conversation.kind !== "agent" ? undefined : jobs.forConversation(space, conversation.parentId ?? conversation.id)?.limits.turns) ?? settings().limits.turns,
+      // The model that `delegate` gives its helpers.
+      helpersAtOnce: (space, conversation) => connections.atOnce(space.id, engine.modelInUse(space, conversation.id) ?? conversation.model),
       recorded: (space, id, event) => jobs.recorded(space, id, event), waiting: (space, id, pending) => jobs.waiting(space, id, pending),
       heldBack: async (space, conversation) => {
         if (conversation.kind !== "agent") return undefined;

@@ -79,6 +79,20 @@ const llamaCpp: Program = async (endpoint, models, how) => {
   return lengths(models, () => length(size, undefined, unsure));
 };
 
+/** No program is known to have more. */
+const mostSlots = 256;
+/**
+ * How many requests at once the program says it takes: llama.cpp's slots. Null when it does not say, undefined when it gave
+ * no answer. The length it states is that of one slot, so this does not change it. See decision record 0016.
+ */
+export async function slotsOffered(endpoint: ModelEndpoint, again = false): Promise<number | null | undefined> {
+  const { programs, guess } = programsFor(endpoint.kind);
+  if (!programs.includes(llamaCpp)) return null;
+  const { value, unsure } = await ask(endpoint, `${endpoint.baseUrl}/props`, (answer) => "default_generation_settings" in answer, { guess, again });
+  const slots = tokens(value?.total_slots);
+  return slots && slots <= mostSlots ? slots : unsure ? undefined : null;
+}
+
 /** Ollama adds the usual tag to a name without one. */
 const tagged = (name: unknown): string => (typeof name !== "string" ? "" : /:[^/]*$/.test(name) ? name : `${name}:latest`);
 const ollama: Program = async (endpoint, models, how) => {

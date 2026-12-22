@@ -5,7 +5,7 @@ import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, M
 import { notFound, UserError } from "../errors.ts";
 import { writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowSizes } from "../models/connections.ts";
-import { ModelQueue, type Priority, priority } from "../models/queue.ts";
+import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { newId } from "../storage/ids.ts";
 import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput } from "../tools/tool.ts";
@@ -125,6 +125,16 @@ export class Engine {
     if (!queue) this.#queues.set(key, (queue = new ModelQueue()));
     return queue;
   }
+  /** Waits for a place at the model. Every request to it needs one, and then `takeSlot`. */
+  acquire(model: ResolvedModel, userId: string, level: Priority, signal?: AbortSignal): Promise<Lease> {
+    const queue = this.queue(model.queueKey);
+    let atOnce = 1;
+    try { atOnce = this.#connections.atOnce(userId, model.ref); } catch { /* the connection was removed meanwhile, and the request will say what is wrong */ }
+    queue.setCapacity(atOnce, model.ref.connectionId);
+    return queue.acquire(userId, level, signal, model.ref.connectionId);
+  }
+  /** A connection was changed. What waits for its model may be able to start now. */
+  atOnceChanged(connectionId: string, queueKey: string, atOnce: number): void { this.#queues.get(queueKey)?.setCapacity(atOnce, connectionId); }
   isRunning(conversationId: string): boolean { return this.#runs.has(conversationId); }
   withActivity(conversation: StoredConversation): Conversation {
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
@@ -402,13 +412,15 @@ export class Engine {
     return `The model backend refused the request: ${error.message}`;
   }
 
-  /** Makes the model's slot this person's before anything is sent. Needs its place in the queue. */
-  async takeSlot(model: ResolvedModel, changedUser: boolean): Promise<void> { await this.#hooks.sharedSlots?.enter(model.queueKey, model.endpoint, changedUser); }
+  /** Makes the model's slots this person's before anything is sent. Needs a place in the queue, and lets the person's other requests start afterwards. */
+  async takeSlot(model: ResolvedModel, lease: Lease): Promise<void> {
+    try { await this.#hooks.sharedSlots?.enter(model.queueKey, model.endpoint, lease.changedUser); } finally { lease.ready(); }
+  }
 
-  /** Runs one passing request with the model's place in the queue held. */
+  /** Runs one passing request with a place in the model's queue held. */
   async withModel(model: ResolvedModel, space: UserSpace, signal: AbortSignal, work: () => Promise<void>, level: Priority = priority.interactive): Promise<void> {
-    const lease = await this.queue(model.queueKey).acquire(space.id, level, signal);
-    try { await this.takeSlot(model, lease.changedUser); await work(); } finally { lease.release(); }
+    const lease = await this.acquire(model, space.id, level, signal);
+    try { await this.takeSlot(model, lease); await work(); } finally { lease.release(); }
   }
   /** The window as it is now. A program can load the model with another length at any time; the prefix stays as it was built. */
   #windowNow(space: UserSpace, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }): number {
@@ -446,10 +458,10 @@ export class Engine {
     const id = run.conversationId;
     const model = (await this.#modelOf(space, id)) as ResolvedModel;
     this.#setActivity(space, run, "queued");
-    const lease = await this.queue(model.queueKey).acquire(space.id, run.level, run.abort.signal);
+    const lease = await this.acquire(model, space.id, run.level, run.abort.signal);
     try {
       this.#setActivity(space, run, "running");
-      await this.takeSlot(model, lease.changedUser);
+      await this.takeSlot(model, lease);
       const rendered = this.#render(space, id) as Rendered;
       const { body, messages } = rendered;
       const partial = { text: "", reasoning: "", tool: "" };
@@ -731,11 +743,11 @@ export class Engine {
     const id = run.conversationId;
     const rendered = this.#render(space, id) as Rendered;
     const model = (await this.#modelOf(space, id)) as ResolvedModel;
-    const lease = await this.queue(model.queueKey).acquire(space.id, run.level, run.abort.signal);
+    const lease = await this.acquire(model, space.id, run.level, run.abort.signal);
     const request = summaryRequestFor(keep);
     let summary = "";
     try {
-      await this.takeSlot(model, lease.changedUser);
+      await this.takeSlot(model, lease);
       // The window may have become smaller than the conversation, and some programs then drop its start without a word.
       let room = Math.floor(Math.min(this.#windowNow(space, rendered), limit ?? Number.POSITIVE_INFINITY) * noRoom);
       for (let tried = 1; ; tried++) {

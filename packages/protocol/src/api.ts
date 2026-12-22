@@ -1,14 +1,42 @@
 import { z } from "zod";
-import { Confirmation, ErrorCode, type MethodName } from "./methods.ts";
-
-/** What a request made with an API key may do: `read` with any key, `change` only with one that may change things, `browser` with none. */
-export type MethodAccess = "read" | "change" | "browser";
+import { addressAccess } from "./areas/address.ts";
+import { chatsAccess } from "./areas/chats.ts";
+import { commandsAccess } from "./areas/commands.ts";
+import { commentsAccess } from "./areas/comments.ts";
+import { copiesAccess } from "./areas/copies.ts";
+import { desktopAccess } from "./areas/desktop.ts";
+import { devicesAccess } from "./areas/devices.ts";
+import { filesAccess } from "./areas/files.ts";
+import { foldersAccess } from "./areas/folders.ts";
+import { helpersAccess } from "./areas/helpers.ts";
+import { hooksAccess } from "./areas/hooks.ts";
+import { importAccess } from "./areas/import.ts";
+import { itemsAccess } from "./areas/items.ts";
+import { languagesAccess } from "./areas/languages.ts";
+import { noticesAccess } from "./areas/notices.ts";
+import { offersAccess } from "./areas/offers.ts";
+import { picturesAccess } from "./areas/pictures.ts";
+import { pluginsAccess } from "./areas/plugins.ts";
+import { previewsAccess } from "./areas/previews.ts";
+import { pullsAccess } from "./areas/pulls.ts";
+import { researchAccess } from "./areas/research.ts";
+import { reviewsAccess } from "./areas/reviews.ts";
+import { servicesAccess } from "./areas/services.ts";
+import { sharesAccess } from "./areas/shares.ts";
+import { startsAccess } from "./areas/starts.ts";
+import { terminalsAccess } from "./areas/terminals.ts";
+import { voiceAccess } from "./areas/voice.ts";
+import { webAccess } from "./areas/web.ts";
+import { workfilesAccess } from "./areas/workfiles.ts";
+import type { AccessOf, MethodAccess } from "./method.ts";
+import { Confirmation, type coreMethods, ErrorCode, type MethodName } from "./methods.ts";
 
 /**
  * Every method says here what it does. `read` means nothing the person has, and nothing on the server, is different afterwards, and no program or service is started.
  * `browser` is for what could turn a stolen key into a lasting way in: keys, passwords and second factors.
+ * These are the core's own methods. An area says it in its file in `areas/`.
  */
-const declared = {
+export const coreAccess = {
   "server.info": "read", "setup.status": "read", "account.sessions": "read", "account.revokeSession": "change", "account.export": "read", "account.deleteEverything": "change",
   "account.changePassword": "browser", "account.startSecondFactor": "browser", "account.finishSecondFactor": "browser", "account.removeSecondFactor": "browser",
   "apiKeys.list": "browser", "apiKeys.create": "browser", "apiKeys.remove": "browser",
@@ -29,6 +57,15 @@ const declared = {
   "memory.list": "read", "memory.add": "change", "memory.edit": "change", "memory.delete": "change", "memory.forgetEverything": "change", "memory.proposals": "read", "memory.decide": "change",
   "skills.list": "read", "skills.contents": "read", "skills.create": "change", "skills.stageDraft": "change", "skills.install": "change", "skills.discard": "change", "skills.update": "change", "skills.uninstall": "change",
   "permissions.rules": "read", "permissions.removeRule": "change", "search": "read",
+} as const satisfies AccessOf<typeof coreMethods>;
+
+const declared = {
+  ...coreAccess,
+  ...noticesAccess, ...filesAccess, ...picturesAccess, ...chatsAccess, ...importAccess, ...languagesAccess,
+  ...webAccess, ...researchAccess, ...servicesAccess, ...commandsAccess, ...devicesAccess, ...itemsAccess,
+  ...sharesAccess, ...addressAccess, ...voiceAccess, ...workfilesAccess, ...terminalsAccess, ...previewsAccess,
+  ...commentsAccess, ...pullsAccess, ...reviewsAccess, ...helpersAccess, ...hooksAccess, ...pluginsAccess,
+  ...startsAccess, ...copiesAccess, ...offersAccess, ...foldersAccess, ...desktopAccess,
 } as const;
 /** A method without an entry above is a type error here. */
 export const methodAccess: Readonly<Record<MethodName, MethodAccess>> = declared;

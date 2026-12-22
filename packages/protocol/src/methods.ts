@@ -1,16 +1,40 @@
 import { z } from "zod";
+import { addressEvents, addressMethods } from "./areas/address.ts";
+import { chatsEvents, chatsMethods } from "./areas/chats.ts";
+import { commandsEvents, commandsMethods } from "./areas/commands.ts";
+import { commentsEvents, commentsMethods } from "./areas/comments.ts";
+import { copiesEvents, copiesMethods } from "./areas/copies.ts";
+import { desktopEvents, desktopMethods } from "./areas/desktop.ts";
+import { devicesEvents, devicesMethods } from "./areas/devices.ts";
+import { filesEvents, filesMethods } from "./areas/files.ts";
+import { foldersEvents, foldersMethods } from "./areas/folders.ts";
+import { helpersEvents, helpersMethods } from "./areas/helpers.ts";
+import { hooksEvents, hooksMethods } from "./areas/hooks.ts";
+import { importEvents, importMethods } from "./areas/import.ts";
+import { itemsEvents, itemsMethods } from "./areas/items.ts";
+import { languagesEvents, languagesMethods } from "./areas/languages.ts";
+import { noticesEvents, noticesMethods } from "./areas/notices.ts";
+import { offersEvents, offersMethods } from "./areas/offers.ts";
+import { picturesEvents, picturesMethods } from "./areas/pictures.ts";
+import { pluginsEvents, pluginsMethods } from "./areas/plugins.ts";
+import { previewsEvents, previewsMethods } from "./areas/previews.ts";
+import { pullsEvents, pullsMethods } from "./areas/pulls.ts";
+import { researchEvents, researchMethods } from "./areas/research.ts";
+import { reviewsEvents, reviewsMethods } from "./areas/reviews.ts";
+import { servicesEvents, servicesMethods } from "./areas/services.ts";
+import { sharesEvents, sharesMethods } from "./areas/shares.ts";
+import { startsEvents, startsMethods } from "./areas/starts.ts";
+import { terminalsEvents, terminalsMethods } from "./areas/terminals.ts";
+import { voiceEvents, voiceMethods } from "./areas/voice.ts";
+import { webEvents, webMethods } from "./areas/web.ts";
+import { workfilesEvents, workfilesMethods } from "./areas/workfiles.ts";
 import * as e from "./entities.ts";
+import { done, id, method, none } from "./method.ts";
 
-const id = z.string().min(1).max(64);
-const none = z.object({});
-const done = z.object({});
 /** One task of the `delegate` call that is running now in a conversation. */
 const helper = z.object({ id, callId: z.string().min(1).max(500), taskId: id });
 const username = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,39}$/u, "Use up to 40 letters, digits, dots, dashes or underscores.");
 const password = z.string().min(10, "Use at least 10 characters.").max(200);
-
-export type Method<P extends z.ZodType = z.ZodType, R extends z.ZodType = z.ZodType> = { params: P; result: R };
-const method = <P extends z.ZodType, R extends z.ZodType>(params: P, result: R): Method<P, R> => ({ params, result });
 
 /** Requests made before there is a session, sent as plain HTTP under `/api`. */
 export const signInRequests = {
@@ -26,8 +50,8 @@ export const SignInState = z.object({
 });
 export type SignInState = z.infer<typeof SignInState>;
 
-/** Every request the interface can make of a core. Sensitive ones also need `confirm` on the message. */
-export const methods = {
+/** The core's own requests. Those of an area stand in its file in `areas/`. */
+export const coreMethods = {
   "server.info": method(none, e.ServerInfo),
   /** What is set up and what is left, for the person who asks. */
   "setup.status": method(none, e.SetupStatus),
@@ -270,14 +294,24 @@ export const methods = {
   "search": method(z.object({ query: z.string().min(1).max(300) }), z.array(e.SearchHit)),
 } as const;
 
+/** Every request the interface can make of a core. Sensitive ones also need `confirm` on the message. */
+export const methods = {
+  ...coreMethods,
+  ...noticesMethods, ...filesMethods, ...picturesMethods, ...chatsMethods, ...importMethods, ...languagesMethods,
+  ...webMethods, ...researchMethods, ...servicesMethods, ...commandsMethods, ...devicesMethods, ...itemsMethods,
+  ...sharesMethods, ...addressMethods, ...voiceMethods, ...workfilesMethods, ...terminalsMethods, ...previewsMethods,
+  ...commentsMethods, ...pullsMethods, ...reviewsMethods, ...helpersMethods, ...hooksMethods, ...pluginsMethods,
+  ...startsMethods, ...copiesMethods, ...offersMethods, ...foldersMethods, ...desktopMethods,
+} as const;
+
 export type Methods = typeof methods;
 export type MethodName = keyof Methods;
 export type Params<M extends MethodName> = z.input<Methods[M]["params"]>;
 export type ParsedParams<M extends MethodName> = z.output<Methods[M]["params"]>;
 export type Result<M extends MethodName> = z.output<Methods[M]["result"]>;
 
-/** Pushed by the core to every connection the data belongs to. */
-export const PushedEvent = z.discriminatedUnion("type", [
+/** The core's own events. Those of an area stand in its file in `areas/`. */
+export const coreEvents = [
   z.object({ type: z.literal("conversation.changed"), conversation: e.Conversation }),
   z.object({ type: z.literal("conversation.deleted"), id }),
   /** The next eight go only to connections that opened the conversation. */
@@ -314,6 +348,16 @@ export const PushedEvent = z.discriminatedUnion("type", [
   /** The helper is or is not carrying this user's traffic to another machine. */
   z.object({ type: z.literal("network.activity"), active: z.boolean() }),
   z.object({ type: z.literal("notification"), title: z.string(), body: z.string(), conversationId: id.optional() }),
+] as const;
+
+/** Pushed by the core to every connection the data belongs to. */
+export const PushedEvent = z.discriminatedUnion("type", [
+  ...coreEvents,
+  ...noticesEvents, ...filesEvents, ...picturesEvents, ...chatsEvents, ...importEvents, ...languagesEvents,
+  ...webEvents, ...researchEvents, ...servicesEvents, ...commandsEvents, ...devicesEvents, ...itemsEvents,
+  ...sharesEvents, ...addressEvents, ...voiceEvents, ...workfilesEvents, ...terminalsEvents, ...previewsEvents,
+  ...commentsEvents, ...pullsEvents, ...reviewsEvents, ...helpersEvents, ...hooksEvents, ...pluginsEvents,
+  ...startsEvents, ...copiesEvents, ...offersEvents, ...foldersEvents, ...desktopEvents,
 ]);
 export type PushedEvent = z.infer<typeof PushedEvent>;
 

@@ -244,3 +244,14 @@ function filterNames(names: string[], pattern: string): string[] {
 }
 
 export function readIfPresent(path: string): string | undefined { return existsSync(path) ? readFileSync(path, "utf8") : undefined; }
+
+/**
+ * A regular file's bytes, or undefined for anything else. Commands can write below `root`, so links are
+ * not followed, and a named pipe cannot hang the server.
+ */
+export function readInside(root: string, path: string): Uint8Array | undefined {
+  const descriptor = openInside(root, path, constants.O_RDONLY | constants.O_NONBLOCK);
+  if (descriptor === undefined) return undefined;
+  try { return fstatSync(descriptor).isFile() ? new Uint8Array(readFileSync(descriptor)) : undefined; }
+  finally { closeSync(descriptor); }
+}

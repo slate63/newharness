@@ -16,9 +16,9 @@ describe("the server key", () => {
     new FileSecretStore(dir).set("ada", "token", "kept");
     const key = readFileSync(keyPath);
     expect(key).toHaveLength(32);
-    expect(statSync(keyPath).mode & 0o777).toBe(0o400);
     expect(new FileSecretStore(dir).get("ada", "token")).toBe("kept");
     expect(readFileSync(keyPath)).toEqual(key);
+    expect(statSync(keyPath).mode & 0o777).toBe(0o400);
   });
 
   it("raises an error other than a missing file", () => {

@@ -199,9 +199,14 @@ export const coreMethods = {
   "connectors.restart": method(z.object({ id }), e.Connector),
   "connectors.setTool": method(z.object({ id, tool: z.string().max(300), setting: e.ToolSetting }), e.Connector),
   "connectors.setAlwaysLoad": method(z.object({ id, alwaysLoad: z.boolean() }), e.Connector),
-  /** The address to open. The third party returns the browser to this server. */
-  "connectors.signIn": method(z.object({ id, /** What to ask for. An empty list lets the service decide. */ scopes: z.array(z.string().max(300)).max(50).optional() }), z.object({
+  /** The address to open. The third party returns the browser to this server, or to an address that cannot be opened and is given to `connectors.finishSignIn`. */
+  "connectors.signIn": method(z.object({
+    id, /** What to ask for. An empty list lets the service decide. */ scopes: z.array(z.string().max(300)).max(50).optional(),
+    /** The way back, in place of the one the server would choose. */ return: z.enum(["itself", "paste"]).optional(),
+  }), z.object({
     url: z.string(),
+    /** With `paste` the person copies the address the browser ends at. */
+    return: z.enum(["itself", "paste"]), expiresAt: z.string(),
     /** Set when the person should choose first. `before` is what they chose the last time. Until they do, `url` asks for what the service would be asked for by itself. */
     choose: z.object({ offered: z.array(z.string()), before: z.array(z.string()) }).nullable(),
   })),

@@ -8,6 +8,8 @@ type Reply = { status: number; headers: Record<string, string | string[] | undef
 export class TestClient {
   readonly port: number;
   readonly origin: string;
+  /** What the browser calls the server, when that is not `localhost`. */
+  readonly host: string;
   cookie = "";
   readonly events: PushedEvent[] = [];
   closeCode: number | undefined;
@@ -17,11 +19,11 @@ export class TestClient {
   /** Sent with every request marked `confirmed`. */
   password = "correct horse battery";
 
-  constructor(port: number, origin = `http://localhost:${port}`) { this.port = port; this.origin = origin; }
+  constructor(port: number, origin = `http://localhost:${port}`, host = `localhost:${port}`) { this.port = port; this.origin = origin; this.host = host; }
 
   http(method: string, path: string, body?: string | Buffer, headers: Record<string, string> = {}): Promise<Reply> {
     return new Promise((resolve, reject) => {
-      const sent = request({ host: "127.0.0.1", port: this.port, method, path, headers: { host: `localhost:${this.port}`, origin: this.origin, "x-nh-request": "1", ...(this.cookie ? { cookie: this.cookie } : {}), ...headers } }, async (response) => {
+      const sent = request({ host: "127.0.0.1", port: this.port, method, path, headers: { host: this.host, origin: this.origin, "x-nh-request": "1", ...(this.cookie ? { cookie: this.cookie } : {}), ...headers } }, async (response) => {
         const chunks: Buffer[] = [];
         for await (const chunk of response) chunks.push(chunk as Buffer);
         resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks).toString("utf8") });
@@ -39,7 +41,7 @@ export class TestClient {
   /** `through` is another port to dial, for a relay in between; the server is still addressed by its own name. */
   connect(origin = this.origin, through = this.port): Promise<void> {
     return new Promise((resolve, reject) => {
-      const socket = new WebSocket(`ws://127.0.0.1:${through}/api/protocol`, { headers: { host: `localhost:${this.port}`, origin, cookie: this.cookie } });
+      const socket = new WebSocket(`ws://127.0.0.1:${through}/api/protocol`, { headers: { host: this.host, origin, cookie: this.cookie } });
       this.#socket = socket;
       socket.on("error", reject);
       socket.on("close", (code) => { this.closeCode = code; for (const w of this.#waiting.values()) w.reject(new Error("closed")); });

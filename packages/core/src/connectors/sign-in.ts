@@ -1,65 +1,139 @@
 import { randomBytes } from "node:crypto";
-import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthClientProvider, OAuthDiscoveryState, OAuthTokens } from "@modelcontextprotocol/client";
+import { type OAuthClientInformationMixed, type OAuthClientMetadata, type OAuthClientProvider, type OAuthDiscoveryState, type OAuthTokens, UnauthorizedError } from "@modelcontextprotocol/client";
+import { isPrivateHost } from "../address/reach.ts";
+import { UserError } from "../errors.ts";
 import type { SecretStore } from "../storage/secrets.ts";
 
+/** Where a service sends the browser when it cannot send it here. Nothing listens there: the person copies the address. It never changes, because some services compare it exactly. */
+export const pasteReturn = "http://localhost:47813/return";
+/** `itself` when the service sends the browser back to this server, `paste` when the person brings the address. */
+export type WayBack = "itself" | "paste";
+export const returnAddress = (origin: string, way: WayBack): string => (way === "paste" ? pasteReturn : `${origin}/api/connector-return`);
+/** Services take a way back over https or to the person's own computer, and one at home that has https takes any at home. */
+export function wayBack(origin: string, signInServer: string | undefined): WayBack {
+  const { protocol, hostname } = new URL(origin);
+  if (protocol === "https:" || hostname === "localhost") return "itself";
+  const service = signInServer !== undefined && URL.canParse(signInServer) ? new URL(signInServer) : undefined;
+  return service?.protocol === "https:" && isPrivateHost(service.hostname) ? "itself" : "paste";
+}
+/** Reads what a person pasted: the whole address, or what follows its question mark. */
+export function readReturn(address: string): URLSearchParams {
+  const query = new URLSearchParams(address.replace(/\s+/g, "").replace(/^[^?=&]*\?/, "").replace(/#.*$/, ""));
+  // The address of the service's own page has a state too. Only the one after it says how it went.
+  if (!query.get("state") || !(query.get("code") || query.get("error"))) throw new UserError("invalid", `That is not the address from the sign-in. It starts with ${pasteReturn}.`);
+  return query;
+}
+
 /** What this server says about itself to a service it signs in to. */
-export const clientMetadata = (origin: string) => ({ client_name: "NewHarness", redirect_uris: [`${origin}/api/connector-return`], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", application_type: "web" });
-/** Where a service can read that by itself. Only a server with a public https address has such a place; others register, or use an ID typed by hand. */
-export const clientMetadataAddress = (origin: string): string | undefined => { const url = new URL(origin); return url.protocol === "https:" && url.hostname !== "localhost" ? `${origin}/oauth-client.json` : undefined; };
+export const clientMetadata = (redirectUrl: string) => ({ client_name: "NewHarness", redirect_uris: [redirectUrl], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", application_type: new URL(redirectUrl).hostname === "localhost" ? "native" : "web" });
+/** Where a service can read that by itself, if it can reach this server. */
+export const documentAddress = (origin: string): string => `${origin}/oauth-client.json`;
+
+/** Whether a code would travel unencrypted to another machine. The library refuses that too, but only once the person has agreed on the service's page. */
+export function sendsCodeInTheClear(discovery: OAuthDiscoveryState | undefined): boolean {
+  if (!discovery) return false;
+  const { protocol, hostname } = new URL(discovery.authorizationServerMetadata?.token_endpoint ?? new URL("/token", discovery.authorizationServerUrl));
+  return protocol !== "https:" && !/^(?:(?:.+\.)?localhost|127\.0\.0\.1|\[::1\])$/.test(hostname);
+}
 
 const keepsSignedIn = "offline_access";
 /** Names of permissions in what a service sent: one word each, in the characters the standard allows. Anything else is left out. */
 export const scopeNames = (text: string | string[] | null | undefined): string[] => [...new Set([text ?? []].flat().flatMap((part) => part.split(" ")))].filter((name) => /^[\x21\x23-\x5b\x5d-\x7e]{1,300}$/.test(name) && name !== keepsSignedIn);
 
-/** Keeps one person's sign-in to one connector in their secret store. Nothing of it is ever sent to the browser or the model. */
+/** A sign-in that a person starts. */
+export type SignInStart = {
+  redirectUrl: string; /** Where the browser is. */ origin: string;
+  /** What this server says about itself, at an address that anybody can read. */
+  document?: string | undefined;
+  /** What the app registered as for another sign-in under way. */
+  client?: OAuthClientInformationMixed | undefined;
+};
+type Kept = { client?: OAuthClientInformationMixed | undefined; tokens?: OAuthTokens | undefined; discovery?: OAuthDiscoveryState | undefined };
+
+/**
+ * Keeps one person's sign-in to one connector in their secret store. Nothing of it is ever sent to the browser or the model.
+ * With `start` it is a sign-in under way: that one lives in memory, where no other connection can change it, and is stored whole once it
+ * succeeds. The sign-in before stays in use until then. Without `start` it uses what is stored, and never registers the app.
+ */
 export class ConnectorSignIn implements OAuthClientProvider {
   readonly redirectUrl: string;
   /** Where the browser must go, once the library has worked it out. */
   address: URL | undefined;
   readonly stateValue = randomBytes(24).toString("base64url");
+  /** The library's warnings go to the console otherwise, and quote what a service answered. */
+  readonly sdkLogger = {};
   readonly #secrets: SecretStore;
   readonly #owner: string;
   readonly #name: string;
   readonly #clientId: string;
-  readonly #interactive: boolean;
-  readonly #origin: string;
-  /** A new sign-in starts without the tokens of the one before, which stays until this one succeeds. */
-  #hasTokens: boolean;
-  /** Used instead of registering, by services that support it. */
-  clientMetadataUrl?: string;
+  readonly #clientSecret: string | undefined;
+  readonly #start: SignInStart | undefined;
+  /** The sign-in under way. */
+  readonly #own: Kept | undefined;
+  #verifier = "";
+  /** The token this connection works with. */
+  #inUse: string | undefined;
 
-  constructor(options: { secrets: SecretStore; owner: string; connectorId: string; clientId: string; origin: string; interactive: boolean }) {
+  constructor(options: { secrets: SecretStore; owner: string; connectorId: string; clientId: string; clientSecret?: string | undefined; start?: SignInStart | undefined }) {
     this.#secrets = options.secrets;
     this.#owner = options.owner;
     this.#name = `connector:${options.connectorId}:sign-in`;
     this.#clientId = options.clientId;
-    this.#interactive = options.interactive;
-    this.#hasTokens = !options.interactive;
-    this.#origin = options.origin;
-    const published = clientMetadataAddress(options.origin);
-    if (published) this.clientMetadataUrl = published;
-    this.redirectUrl = `${options.origin}/api/connector-return`;
+    this.#clientSecret = options.clientSecret;
+    this.#start = options.start;
+    this.redirectUrl = options.start?.redirectUrl ?? pasteReturn;
+    if (!options.start) return;
+    const { client, discovery } = this.#read();
+    // One registered with another way back would be refused by the service.
+    const fits = [options.start.client, client].find((each) => each && "redirect_uris" in each && Array.isArray(each.redirect_uris) && each.redirect_uris.map(String).includes(this.redirectUrl));
+    this.#own = { client: fits, discovery };
   }
-  #read(): { client?: OAuthClientInformationMixed; tokens?: OAuthTokens; verifier?: string; discovery?: OAuthDiscoveryState } { return JSON.parse(this.#secrets.get(this.#owner, this.#name) ?? "{}") as never; }
-  #write(change: object): void { this.#secrets.set(this.#owner, this.#name, JSON.stringify({ ...this.#read(), ...change })); }
+  #read(): Kept { return JSON.parse(this.#secrets.get(this.#owner, this.#name) ?? "{}") as Kept; }
+  #write(change: Kept): void { this.#secrets.set(this.#owner, this.#name, JSON.stringify({ ...this.#read(), ...change })); }
+  /** Whether what is stored is still what this connection works with, and not a newer sign-in. */
+  #isCurrent(): boolean { return this.#read().tokens?.access_token === this.#inUse; }
 
-  get clientMetadata(): OAuthClientMetadata {
-    return clientMetadata(this.#origin) as OAuthClientMetadata;
-  }
+  /** Used instead of registering, by a service that offers no registration. */
+  get clientMetadataUrl(): string { const about = this.discoveryState()?.authorizationServerMetadata; return (about && !about.registration_endpoint && this.#start?.document) || ""; }
+  get clientMetadata(): OAuthClientMetadata { return clientMetadata(this.redirectUrl) as OAuthClientMetadata; }
   clientInformation(): OAuthClientInformationMixed | undefined {
-    if (this.#clientId) return { client_id: this.#clientId };
-    const { client } = this.#read();
-    // It was registered from another address of this server, so the service would refuse to send the browser back to this one.
-    const returns = client && "redirect_uris" in client ? client.redirect_uris : undefined;
-    return this.#interactive && returns && !returns.map(String).includes(this.redirectUrl) ? undefined : client;
+    if (!this.#clientId) {
+      const client = this.registered;
+      if (client || this.#own) return client;
+    } else {
+      // The address that was used at the sign-in counts for renewing it, wherever the person is now.
+      const id = this.#start ? this.#clientId.replaceAll("{origin}", this.#start.origin) : this.#clientId.includes("{origin}") ? this.#read().client?.client_id : this.#clientId;
+      if (id) return { client_id: id, ...(this.#clientSecret && { client_secret: this.#clientSecret }) };
+    }
+    throw new UnauthorizedError("Nobody has signed in yet.");
   }
-  saveClientInformation(client: OAuthClientInformationMixed): void { this.#write({ client }); }
-  tokens(): OAuthTokens | undefined { return this.#hasTokens ? this.#read().tokens : undefined; }
-  saveTokens(tokens: OAuthTokens): void { this.#write({ tokens }); this.#hasTokens = true; }
+  /** What the app is registered as, for a service where it registered itself. */
+  get registered(): OAuthClientInformationMixed | undefined { return (this.#own ?? this.#read()).client; }
+  saveClientInformation(client: OAuthClientInformationMixed): void {
+    if (this.#clientId) return;
+    if (this.#own) this.#own.client = client; else this.#write({ client });
+  }
+  tokens(): OAuthTokens | undefined {
+    if (this.#own) return this.#own.tokens;
+    const { tokens } = this.#read();
+    this.#inUse = tokens?.access_token;
+    return tokens;
+  }
+  saveTokens(tokens: OAuthTokens): void {
+    if (this.#own) {
+      this.#own.tokens = tokens;
+      // The secret of a client is stored once, among the values.
+      const client = this.#clientId ? { client_id: this.clientInformation()?.client_id ?? "" } : this.#own.client;
+      this.#secrets.set(this.#owner, this.#name, JSON.stringify({ client, tokens, discovery: this.#own.discovery }));
+    } else if (this.#isCurrent()) {
+      this.#write({ tokens });
+      this.#inUse = tokens.access_token;
+    }
+  }
   /** What the service said it granted, when it said so. */
   get granted(): string[] { return scopeNames(this.#read().tokens?.scope); }
   /** Every permission the service lists as its own. */
-  get offered(): string[] { return scopeNames(this.#read().discovery?.resourceMetadata?.scopes_supported); }
+  get offered(): string[] { return scopeNames(this.discoveryState()?.resourceMetadata?.scopes_supported); }
   /** What the address asks for now. */
   get asked(): string[] { return scopeNames(this.address?.searchParams.get("scope")); }
   /** The library asks for all a service lists and takes no other wish, so the address is changed after it. None at all lets the service decide. */
@@ -70,13 +144,17 @@ export class ConnectorSignIn implements OAuthClientProvider {
     query?.set("scope", [...new Set([...scopes, ...staying])].join(" "));
   }
   state(): string { return this.stateValue; }
-  saveCodeVerifier(verifier: string): void { this.#write({ verifier }); }
-  codeVerifier(): string { return this.#read().verifier ?? ""; }
-  saveDiscoveryState(discovery: OAuthDiscoveryState): void { this.#write({ discovery }); }
-  discoveryState(): OAuthDiscoveryState | undefined { return this.#read().discovery; }
-  redirectToAuthorization(address: URL): void { if (this.#interactive) this.address = address; }
+  saveCodeVerifier(verifier: string): void { if (this.#own) this.#verifier = verifier; }
+  codeVerifier(): string { return this.#verifier; }
+  saveDiscoveryState(discovery: OAuthDiscoveryState): void { if (this.#own) this.#own.discovery = discovery; else this.#write({ discovery }); }
+  discoveryState(): OAuthDiscoveryState | undefined { return (this.#own ?? this.#read()).discovery; }
+  redirectToAuthorization(address: URL): void { if (this.#own) this.address = address; }
   invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery"): void {
-    if (scope === "all") this.#secrets.delete(this.#owner, this.#name); else this.#write({ [scope]: undefined });
+    if (this.#own) {
+      // The service no longer knows the app, so the next sign-in registers it anew.
+      if (scope === "client" && !this.#clientId && this.#read().client?.client_id === this.#own.client?.client_id) this.#write({ client: undefined });
+    } else if (scope === "discovery") this.#write({ discovery: undefined });
+    else if (scope !== "verifier" && this.#isCurrent()) { if (scope === "all") this.forget(); else this.#write({ [scope]: undefined }); }
   }
   forget(): void { this.#secrets.delete(this.#owner, this.#name); }
 }

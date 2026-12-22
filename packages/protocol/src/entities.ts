@@ -270,7 +270,9 @@ export type ToolSetting = z.infer<typeof ToolSetting>;
 /** How a connector is reached. Values that are secret are only named here; the values themselves are never sent back. */
 export const ConnectorTransport = z.discriminatedUnion("type", [
   z.object({ type: z.literal("program"), command: z.string().min(1).max(500), args: z.array(z.string().max(4000)).max(100), environment: z.record(z.string(), z.string().max(4000)), secretEnvironment: z.array(z.string().max(200)) }),
-  z.object({ type: z.literal("remote"), url: z.string().max(2000), headers: z.record(z.string(), z.string().max(4000)), secretHeaders: z.array(z.string().max(200)), clientId: z.string().max(500),
+  z.object({ type: z.literal("remote"), url: z.string().max(2000), headers: z.record(z.string(), z.string().max(4000)), secretHeaders: z.array(z.string().max(200)), /** Empty to have the app register itself. `{origin}` in it stands for the address the browser uses. */ clientId: z.string().max(500),
+    /** The client ID has a secret, which is a value named `client_secret`. For a shared MCP server only an administrator can give it. */
+    clientSecret: z.boolean().optional(),
     /** The permissions to ask for at the sign-in. Without any, the person chooses, or the service decides. */
     scopes: z.array(z.string().max(300)).max(50).optional() }),
 ]);

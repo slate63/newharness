@@ -136,6 +136,7 @@ describe("API keys", () => {
     const tries: [MethodName, object][] = [
       ["apiKeys.create", { name: "again", access: "change" }], ["apiKeys.list", {}], ["apiKeys.remove", { id }], ["account.changePassword", { password: "another password" }], ["account.startSecondFactor", {}], ["account.finishSecondFactor", { code: "000000" }],
       ["account.removeSecondFactor", {}], ["users.resetCode", { id: bobId }], ["users.removeSecondFactor", { id: bobId }],
+      ["connectors.finishSignIn", { id: "x", address: "http://localhost:47813/return?code=x&state=y" }],
     ];
     expect(Object.entries(methodAccess).filter(([, access]) => access === "browser").map(([method]) => method).sort()).toEqual(tries.map(([method]) => method).sort());
     for (const [method, params] of tries) expect(await api(key, method, params, { confirm: { password } }), method).toMatchObject({ status: 403, error: { code: "refused", message: expect.stringContaining("API key cannot") } });

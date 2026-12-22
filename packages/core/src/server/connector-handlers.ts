@@ -1,6 +1,8 @@
-import { clientMetadata, clientMetadataAddress } from "../connectors/sign-in.ts";
+import { reach } from "../address/reach.ts";
+import { clientMetadata, documentAddress, returnAddress } from "../connectors/sign-in.ts";
 import { mkdirSync, rmSync } from "node:fs";
 import { readBundle, readConfig } from "../connectors/config.ts";
+import { appSecret } from "../connectors/manager.ts";
 import { UserError } from "../errors.ts";
 import { newId } from "../storage/ids.ts";
 import { readBody } from "./body.ts";
@@ -12,8 +14,13 @@ function mayChange(s: Services, { user }: Caller, id: string): void {
   if (s.connectors.describe(user.id, id).scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can change a shared MCP server.");
 }
 /** One credential for everyone is the server's own, so a member can neither replace nor end that sign-in. */
-function maySignIn(s: Services, { user }: Caller, id: string): void {
+export function maySignIn(s: Services, { user }: Caller, id: string): void {
   if (s.connectors.describe(user.id, id).sharedCredential && user.role !== "administrator") throw new UserError("refused", "The administrator signs in to this MCP server for everyone.");
+}
+/** The client secret of a shared MCP server belongs to the administrator's app at the service. */
+function mayGive(s: Services, { user }: Caller, id: string, values: Record<string, string>): void {
+  const { scope, transport } = s.connectors.describe(user.id, id);
+  if (user.role !== "administrator" && scope === "shared" && transport.type === "remote" && transport.clientSecret && appSecret in values) throw new UserError("refused", "Only an administrator can set the client secret of a shared MCP server.");
 }
 export const connectorHandlers: Handlers = {
   "connectors.list": { run: (_p, { user, by }, s) => { if (by.kind !== "key" || by.access === "change") s.connectors.wake(user.id); return s.connectors.list(user.id); } },
@@ -34,14 +41,14 @@ export const connectorHandlers: Handlers = {
     sensitive: true,
     run: async ({ id }, caller, s) => { mayChange(s, caller, id); const { name, scope } = s.connectors.describe(caller.user.id, id); await s.connectors.delete(caller.user.id, id); if (scope === "shared") s.accounts.audit(caller.user.username, "removed a shared MCP server", name); return {}; },
   },
-  "connectors.setValues": { sensitive: true, run: ({ id, values }, { user }, s) => s.connectors.setValues(user.id, id, values) },
+  "connectors.setValues": { sensitive: true, run: ({ id, values }, caller, s) => { mayGive(s, caller, id, values); return s.connectors.setValues(caller.user.id, id, values); } },
   "connectors.enable": { sensitive: ({ enabled }) => enabled, run: ({ id, enabled }, { user }, s) => s.connectors.enable(user.id, id, enabled) },
   "connectors.consent": { sensitive: true, run: ({ id, consent, hosts, workspaces }, { user }, s) => s.connectors.consent(user.id, id, consent, hosts, workspaces) },
   "connectors.allowHost": { sensitive: true, run: ({ id, host }, { user }, s) => s.connectors.allowHost(user.id, id, host) },
   "connectors.restart": { run: ({ id }, { user }, s) => s.connectors.restart(user.id, id) },
   "connectors.setTool": { sensitive: ({ setting }) => setting === "allow", run: ({ id, tool, setting }, { user }, s) => s.connectors.setTool(user.id, id, tool, setting) },
   "connectors.setAlwaysLoad": { run: ({ id, alwaysLoad }, { user }, s) => s.connectors.setAlwaysLoad(user.id, id, alwaysLoad) },
-  "connectors.signIn": { run: ({ id, scopes }, caller, s) => { maySignIn(s, caller, id); return s.connectors.signIn(caller.user.id, id, caller.origin, scopes); } },
+  "connectors.signIn": { run: ({ id, scopes, return: back }, caller, s) => { maySignIn(s, caller, id); return s.connectors.signIn(caller.user.id, id, caller.origin, scopes, back); } },
   "connectors.signOut": { run: ({ id }, caller, s) => { maySignIn(s, caller, id); return s.connectors.signOut(caller.user.id, id); } },
   "connectors.resources": { run: ({ id }, { user }, s) => s.connectors.resources(user.id, id) },
   "connectors.attachResource": {
@@ -71,9 +78,9 @@ export const connectorRoutes = (s: Services): Route => async (request, response,
     } catch (error) { rmSync(folder, { recursive: true, force: true }); throw error; }
   }
   if (url.pathname === "/oauth-client.json" && request.method === "GET") {
-    const address = clientMetadataAddress(s.config.origin);
-    if (!address) { response.writeHead(404).end(); return true; }
-    response.writeHead(200, { "content-type": "application/json", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" }).end(JSON.stringify({ client_id: address, ...clientMetadata(s.config.origin) }));
+    const { origin } = s.config;
+    if (reach(s.config) !== "public") { response.writeHead(404).end(); return true; }
+    response.writeHead(200, { "content-type": "application/json", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" }).end(JSON.stringify({ client_id: documentAddress(origin), ...clientMetadata(returnAddress(origin, "itself")) }));
     return true;
   }
   if (url.pathname !== "/api/connector-return" || request.method !== "GET") return false;
@@ -87,7 +94,7 @@ export const connectorRoutes = (s: Services): Route => async (request, response,
   }
   url.searchParams.delete("again");
   try {
-    const name = await s.connectors.finishSignIn(caller.user.id, url.searchParams);
+    const { name } = await s.connectors.finishSignIn(caller.user.id, url.searchParams);
     return send(200, page("Signed in", `${escape(name)} is connected. You can close this page.`));
   } catch (error) {
     return send(400, page("The sign-in did not work", escape(error instanceof Error ? error.message : String(error))));

@@ -124,4 +124,4 @@ There are no live events over HTTP. An incognito conversation made this way stay
 
 ## What a key can never do
 
-A key cannot make, list or remove API keys, or change your password or second factor. An administrator's key cannot make password reset codes or remove someone's second factor. Those need a browser, so a stolen key cannot be turned into a new way in to your account.
+A key cannot make, list or remove API keys, or change your password or second factor. An administrator's key cannot make password reset codes or remove someone's second factor. Those need a browser, so a stolen key cannot be turned into a new way in to your account. A key can start the sign-in to an MCP server, but not finish it with a pasted address.

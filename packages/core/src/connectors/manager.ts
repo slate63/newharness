@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type CallToolResult, Client, InsufficientScopeError, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
+import { type CallToolResult, Client, discoverOAuthServerInfo, extractWWWAuthenticateParams, InsufficientScopeError, LATEST_PROTOCOL_VERSION, OAuthError, OAuthErrorCode, type OAuthDiscoveryState, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
 import type { Connector, ConnectorTransport, ToolSetting } from "@newharness/protocol";
 import type { Fetch } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
@@ -15,13 +15,17 @@ import type { SandboxEgress } from "../workspace/egress.ts";
 import { installPackage, type ProgramFolders, startProgram } from "../workspace/programs.ts";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import { expand, packageRunner } from "./config.ts";
-import { ConnectorSignIn, scopeNames } from "./sign-in.ts";
+import { ConnectorSignIn, documentAddress, returnAddress, scopeNames, sendsCodeInTheClear, type SignInStart, type WayBack, wayBack } from "./sign-in.ts";
 import { ProgramTransport } from "./transport.ts";
 
 const callLimit = 300_000;
 const startLimit = 45_000;
 /** As long as a timer can be. A card waits for the person, not for the clock. */
 const longestWait = 2 ** 31 - 1;
+/** How long a sign-in that was started can be finished. */
+const signInLimit = 15 * 60_000;
+/** The value that holds the secret belonging to a client ID. */
+export const appSecret = "client_secret";
 export const packageHosts = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"];
 
 /** Saved once, by whoever added it. `wanted` names the values each user must give. */
@@ -63,12 +67,21 @@ export type ConnectorServices = {
   changed: (userId: string | null) => void; audit: (userId: string, action: string, detail: string) => void; log: (line: string) => void;
 };
 
+/** What features give the connectors, once they are built. */
+export type ConnectorParts = {
+  /** Whether something on the internet could read a page of this server. */
+  reach: () => "home" | "public";
+  isAdministrator: (userId: string) => boolean;
+};
+
 /** Runs connectors on the server: one connection, one process and one set of secrets per person, even for a shared one. */
 export class Connectors {
   readonly #s: ConnectorServices;
   readonly #live = new Map<string, Live>();
   readonly #signIns = new Map<string, { userId: string; connectorId: string; provider: ConnectorSignIn; scopes: string[] | undefined; added: string[]; expires: number }>();
+  readonly #parts: ConnectorParts = { reach: () => "home", isAdministrator: () => false };
   constructor(services: ConnectorServices) { this.#s = services; }
+  equip(parts: Partial<ConnectorParts>): void { Object.assign(this.#parts, parts); }
 
   // Definitions and choices
 
@@ -93,15 +106,21 @@ export class Connectors {
   #owner(userId: string, connector: Defined): string { return connector.scope === "shared" && connector.stored.sharedCredential ? SERVER_OWNER : userId; }
   #values(userId: string, connector: Defined): Record<string, string> {
     const read = (owner: string) => JSON.parse(this.#s.secrets.get(owner, `connector:${connector.id}:values`) ?? "{}") as Record<string, string>;
-    return { ...(connector.scope === "shared" ? read(SERVER_OWNER) : {}), ...read(this.#owner(userId, connector)) };
+    const own = read(this.#owner(userId, connector));
+    if (connector.scope !== "shared") return own;
+    const common = read(SERVER_OWNER);
+    return { ...common, ...own, ...(this.#hasAppSecret(connector.stored) && { [appSecret]: common[appSecret] ?? "" }) };
   }
+  #hasAppSecret({ transport }: Stored): boolean { return transport.type === "remote" && transport.clientSecret === true; }
   #needed(stored: Stored): { name: string; required: boolean }[] {
     const own = stored.transport.type === "program" ? stored.transport.secretEnvironment : stored.transport.secretHeaders;
-    return [...own.map((name) => ({ name, required: true })), ...stored.wanted.filter((entry) => !own.includes(entry.name))];
+    return [...[...new Set([...own, ...(this.#hasAppSecret(stored) ? [appSecret] : [])])].map((name) => ({ name, required: true })), ...stored.wanted.filter((entry) => !own.includes(entry.name))];
   }
   #missing(userId: string, connector: Defined): string[] {
     const values = this.#values(userId, connector);
-    return this.#needed(connector.stored).filter((entry) => entry.required && !values[entry.name]).map((entry) => entry.name);
+    // The app at the service is the administrator's, so nobody else can know its secret.
+    const notTheirs = connector.scope === "shared" && this.#hasAppSecret(connector.stored) && !this.#parts.isAdministrator(userId);
+    return this.#needed(connector.stored).filter((entry) => entry.required && !values[entry.name] && !(notTheirs && entry.name === appSecret)).map((entry) => entry.name);
   }
   /** The exact thing agreed to. Any change to it means asking again. */
   #consentText({ stored }: Defined): string {
@@ -159,16 +178,22 @@ export class Connectors {
     const db = input.scope === "shared" ? this.#s.server : this.#s.userDb(userId);
     const body = JSON.stringify(stored);
     db.run("INSERT INTO connectors VALUES (?, 1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET version = connectors.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body", id, sha256(body), now(), body);
-    if (input.values) this.#saveValues(this.#owner(userId, { id, version: 1, scope: input.scope, stored }), id, input.values);
+    if (input.values) this.#saveValues(userId, { id, version: 1, scope: input.scope, stored }, input.values);
     if (stored.bundleId) this.#adoptBundle(userId, id, stored.bundleId);
     for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) await this.#stop(key);
     this.#s.changed(input.scope === "shared" ? null : userId);
     return this.describe(userId, id);
   }
-  #saveValues(owner: string, id: string, values: Record<string, string>): void {
-    const name = `connector:${id}:values`;
-    const current = JSON.parse(this.#s.secrets.get(owner, name) ?? "{}") as Record<string, string>;
-    this.#s.secrets.set(owner, name, JSON.stringify({ ...current, ...values }));
+  #saveValues(userId: string, connector: Defined, values: Record<string, string>): void {
+    const name = `connector:${connector.id}:values`;
+    const write = (owner: string, given: Record<string, string>) => {
+      if (Object.keys(given).length) this.#s.secrets.set(owner, name, JSON.stringify({ ...(JSON.parse(this.#s.secrets.get(owner, name) ?? "{}") as Record<string, string>), ...given }));
+    };
+    const { [appSecret]: secret, ...others } = values;
+    // Once for everyone, also where each person signs in for themselves.
+    const once = secret !== undefined && connector.scope === "shared" && this.#hasAppSecret(connector.stored);
+    write(this.#owner(userId, connector), once ? others : values);
+    if (once) write(SERVER_OWNER, { [appSecret]: secret });
   }
   /** Where an uploaded bundle waits until its connector is saved. */
   bundleFolder(userId: string, bundleId: string): string { return join(this.#s.dataDir, "bundles", "staged", userId, bundleId); }
@@ -195,8 +220,9 @@ export class Connectors {
   }
   async setValues(userId: string, id: string, values: Record<string, string>): Promise<Connector> {
     const connector = this.#get(userId, id);
-    if (connector.scope === "shared" && connector.stored.sharedCredential) throw new UserError("refused", "The administrator supplies the credential for this MCP server.");
-    this.#saveValues(userId, id, values);
+    const onlyAppSecret = this.#hasAppSecret(connector.stored) && Object.keys(values).join() === appSecret;
+    if (connector.scope === "shared" && connector.stored.sharedCredential && !onlyAppSecret) throw new UserError("refused", "The administrator supplies the credential for this MCP server.");
+    this.#saveValues(userId, connector, values);
     return this.restart(userId, id);
   }
   async delete(userId: string, id: string): Promise<void> {
@@ -204,7 +230,7 @@ export class Connectors {
     for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) { await this.#stop(key); this.#live.delete(key); }
     (connector.scope === "shared" ? this.#s.server : this.#s.userDb(userId)).run("DELETE FROM connectors WHERE id = ?", id);
     this.#s.userDb(userId).run("DELETE FROM connector_choices WHERE connector_id = ?", id);
-    for (const owner of new Set([userId, this.#owner(userId, connector)])) for (const name of ["values", "sign-in"]) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
+    for (const owner of connector.scope === "shared" ? [userId, SERVER_OWNER] : [userId]) for (const name of ["values", "sign-in"]) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
     rmSync(join(this.#s.dataDir, "bundles", id), { recursive: true, force: true });
     rmSync(join(this.#s.userFolder(userId), "connectors", id), { recursive: true, force: true });
     await this.#s.applyNetwork();
@@ -431,7 +457,8 @@ export class Connectors {
         const headers = Object.fromEntries(new Headers(init?.headers));
         const response = await fetch(url.href, { method: init?.method ?? "GET", headers, ...(init?.body ? { body: String(init.body) } : {}), ...(init?.signal ? { signal: init.signal } : {}) });
         const next = [301, 302, 307, 308].includes(response.status) && (init?.method ?? "GET") === "GET" ? response.headers.get("location") : null;
-        if (!next) return response;
+        // The MCP library reads why a sign-in server refused only from a response of the platform's own kind, which this one is not.
+        if (!next) return response.ok ? response : new Response(response.body, { status: response.status, statusText: response.statusText, headers: [...response.headers] });
         await response.body?.cancel();
         const target = new URL(next, url);
         // A token is never carried to another host by a redirect.
@@ -441,15 +468,17 @@ export class Connectors {
       throw new Error("Too many redirects.");
     };
   }
-  #provider(userId: string, connector: Defined, interactive: boolean, origin = this.#s.origin): ConnectorSignIn {
+  /** With `start` for a sign-in that a person begins, else for a connection that uses the one there is. */
+  #provider(userId: string, connector: Defined, start?: SignInStart): ConnectorSignIn {
     const { transport } = connector.stored;
-    return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", origin, interactive });
+    const clientSecret = this.#hasAppSecret(connector.stored) ? this.#values(userId, connector)[appSecret] : undefined;
+    return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", clientSecret, start });
   }
   /** Whether it is reached with a key of its own, so that there is nothing to sign in to. */
   #ownKey({ stored: { transport } }: Defined): boolean { return transport.type === "remote" && [...Object.keys(transport.headers), ...transport.secretHeaders].some((name) => name.toLowerCase() === "authorization"); }
   /** The permissions the sign-in in use was given, as far as that is known. */
   #scopesInUse(userId: string, connector: Defined): string[] {
-    const { granted } = this.#provider(userId, connector, false);
+    const { granted } = this.#provider(userId, connector);
     const { scopes, added } = this.#choices(userId, connector.id);
     return granted.length ? granted : [...new Set([...this.#storedScopes(connector), ...scopes, ...added])];
   }
@@ -469,13 +498,16 @@ export class Connectors {
     if (live.wantsScope !== missing.join(" ")) { live.wantsScope = missing.join(" "); this.#s.changed(userId); }
     return new PermissionMissing(names ? `The service wants one more permission: ${names}. The user can allow it on this MCP server's page. Do not try again.` : "The service refused this because a permission is missing, and did not say which.");
   }
-  async #connectRemote(userId: string, connector: Defined, live: Live, provider = this.#provider(userId, connector, false)): Promise<Client> {
+  /** Where a remote connector is, with the headers it wants and the way there. */
+  #remote(userId: string, connector: Defined): { url: URL; headers: Record<string, string>; fetch: (input: string | URL, init?: RequestInit) => Promise<Response> } {
     const { transport } = connector.stored;
     if (transport.type !== "remote") throw new Error("not remote");
     const values = this.#values(userId, connector);
     const headers = Object.fromEntries([...Object.entries(transport.headers).map(([name, value]) => [name, expand(value, values)]), ...transport.secretHeaders.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
-    const url = new URL(expand(transport.url, values));
-    const fetch = this.#remoteFetch(userId, connector);
+    return { url: new URL(expand(transport.url, values)), headers, fetch: this.#remoteFetch(userId, connector) };
+  }
+  async #connectRemote(userId: string, connector: Defined, live: Live, provider = this.#provider(userId, connector)): Promise<Client> {
+    const { url, headers, fetch } = this.#remote(userId, connector);
     // A missing permission is told to the person. The library would otherwise go and ask for it by itself.
     const options = { fetch, requestInit: { headers }, onInsufficientScope: "throw" as const, ...(this.#ownKey(connector) ? {} : { authProvider: provider }) };
     const connect = async (channel: Transport) => { const client = this.#newClient(live); await client.connect(channel, { timeout: startLimit }); return client; };
@@ -492,28 +524,69 @@ export class Connectors {
 
   // Signing in to a third party
 
-  /** `origin` is where the browser is, and so where the service must send it back to. `chosen` are the permissions the person wants; none of them lets the service decide. */
-  async signIn(userId: string, id: string, origin: string, chosen?: string[]): Promise<{ url: string; choose: { offered: string[]; before: string[] } | null }> {
+  /**
+   * `origin` is where the browser is. `chosen` are the permissions the person wants; none of them lets the service decide. `back` is the way
+   * back they want, in place of the one that suits the service.
+   */
+  async signIn(userId: string, id: string, origin: string, chosen?: string[], back?: WayBack): Promise<{ url: string; return: WayBack; expiresAt: string; choose: { offered: string[]; before: string[] } | null }> {
     const connector = this.#get(userId, id);
     if (connector.stored.transport.type !== "remote") throw new UserError("invalid", "This MCP server has nothing to sign in to.");
-    const provider = this.#provider(userId, connector, true, origin);
+    if (this.#hasAppSecret(connector.stored) && !this.#values(userId, connector)[appSecret]) throw new UserError("unavailable", "The client secret of this MCP server is missing. Whoever added it has to give it first.");
     const live = this.#state(userId, id);
+    let provider: ConnectorSignIn | undefined;
+    let way: WayBack = "itself";
     try {
+      const service = await this.#signInServer(userId, connector);
+      this.#refusePlainHttp(connector, service);
+      way = back ?? wayBack(origin, service?.authorizationServerUrl);
+      const redirectUrl = returnAddress(origin, way);
+      // Asked for permissions first, a person starts twice. The app is not registered twice for that.
+      const before = [...this.#signIns.values()].find((entry) => entry.userId === userId && entry.connectorId === id && entry.provider.redirectUrl === redirectUrl);
+      provider = this.#provider(userId, connector, { redirectUrl, origin, client: before?.provider.registered, document: way === "itself" && this.#parts.reach() === "public" ? documentAddress(origin) : undefined });
       const client = await this.#connectRemote(userId, connector, live, provider);
       await client.close();
     } catch (error) {
       const cause = findCause(error);
-      if (cause instanceof HostNeeded) { Object.assign(live, { state: "needs-host", wantsHost: cause.host, problem: `It signs in through ${cause.host}.` }); this.#s.changed(userId); throw new UserError("refused", `It signs in through ${cause.host}. Allow that host first.`); }
-      if (!provider.address) throw new UserError("unavailable", `The sign-in could not start: ${cause instanceof Error ? cause.message : String(cause)}`);
+      if (cause instanceof HostNeeded) throw this.#hostNeeded(userId, live, cause);
+      if (cause instanceof UserError) throw cause;
+      if (!provider?.address) throw new UserError("unavailable", `The sign-in could not start: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
-    if (!provider.address) { await this.restart(userId, id); throw new UserError("conflict", "This MCP server does not need a sign-in."); }
+    if (!provider?.address) { await this.restart(userId, id); throw new UserError("conflict", "This MCP server does not need a sign-in."); }
+    this.#refusePlainHttp(connector, provider.discoveryState());
     if (!["https:", "http:"].includes(provider.address.protocol)) throw new UserError("refused", "The MCP server asked for a sign-in address that is not a web page.");
     const { scopes, choose, added } = this.#permissions(userId, connector, live, provider, chosen);
     if (scopes) provider.askFor(scopes);
     const at = Date.now();
     for (const [state, entry] of this.#signIns) if (entry.expires < at) this.#signIns.delete(state);
-    this.#signIns.set(provider.stateValue, { userId, connectorId: id, provider, scopes: chosen && scopes, added, expires: at + 15 * 60_000 });
-    return { url: provider.address.href, choose };
+    this.#signIns.set(provider.stateValue, { userId, connectorId: id, provider, scopes: chosen && scopes, added, expires: at + signInLimit });
+    return { url: provider.address.href, return: way, expiresAt: new Date(at + signInLimit).toISOString(), choose };
+  }
+  #hostNeeded(userId: string, live: Live, { host }: HostNeeded): UserError {
+    Object.assign(live, { state: "needs-host", wantsHost: host, problem: `It signs in through ${host}.` });
+    this.#s.changed(userId);
+    return new UserError("refused", `It signs in through ${host}. Allow that host first.`);
+  }
+  #refusePlainHttp({ stored }: Defined, service: OAuthDiscoveryState | undefined): void {
+    if (sendsCodeInTheClear(service)) throw new UserError("refused", `The sign-in of ${stored.name} runs over plain http, so no code is sent there. Use a key instead, or give the service an https address.`);
+  }
+  /** Who signs people in for this service. It has to be known before the way back is chosen. Nothing when the service lets everyone in. */
+  async #signInServer(userId: string, connector: Defined): Promise<OAuthDiscoveryState | undefined> {
+    if (this.#ownKey(connector)) return undefined;
+    const provider = this.#provider(userId, connector);
+    const known = provider.discoveryState();
+    // One that was refused may have been put right since.
+    if (known && !sendsCodeInTheClear(known)) return known;
+    const { url, headers, fetch } = this.#remote(userId, connector);
+    const hello = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "NewHarness", version: "0.1.0" } } };
+    const signal = AbortSignal.timeout(startLimit);
+    const response = await fetch(url, { method: "POST", headers: { ...headers, accept: "application/json, text/event-stream", "content-type": "application/json" }, body: JSON.stringify(hello), signal });
+    const { resourceMetadataUrl } = extractWWWAuthenticateParams(response);
+    await response.body?.cancel();
+    if (response.status !== 401) return undefined;
+    const found = await discoverOAuthServerInfo(url, { ...(resourceMetadataUrl && { resourceMetadataUrl }), fetchFn: (input, init) => fetch(input, { signal, ...init }) });
+    const discovery: OAuthDiscoveryState = { ...found, authorizationServerUrl: String(found.authorizationServerUrl), ...(resourceMetadataUrl && { resourceMetadataUrl: resourceMetadataUrl.href }) };
+    provider.saveDiscoveryState(discovery);
+    return discovery;
   }
   /** What a sign-in asks for. Without `scopes` the address stays as the library made it. */
   #permissions(userId: string, connector: Defined, live: Live, provider: ConnectorSignIn, chosen: string[] | undefined): { scopes?: string[]; choose: { offered: string[]; before: string[] } | null; added: string[] } {
@@ -533,24 +606,29 @@ export class Connectors {
     const before = last.length || !wanted.length ? last : this.#scopesInUse(userId, connector);
     return { choose: { offered, before: before.filter((name) => offered.includes(name)) }, added: earlier };
   }
-  /** The browser came back with a code. It counts only for the person who started, and once. */
-  async finishSignIn(userId: string, params: URLSearchParams): Promise<string> {
+  /** The browser came back with a code, or the person brought it for the connector `id`. It counts only for the person who started, and once. */
+  async finishSignIn(userId: string, params: URLSearchParams, id?: string): Promise<Connector> {
     const state = params.get("state") ?? "";
     const pending = this.#signIns.get(state);
+    if (!pending || pending.expires < Date.now() || pending.userId !== userId || (id !== undefined && pending.connectorId !== id)) throw new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the MCP server's page.");
     this.#signIns.delete(state);
-    if (!pending || pending.expires < Date.now() || pending.userId !== userId) throw new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the MCP server's page.");
     if (params.get("error")) throw new UserError("refused", `The sign-in was not completed: ${params.get("error_description") ?? params.get("error")}`);
     const connector = this.#get(userId, pending.connectorId);
-    const { transport } = connector.stored;
-    if (transport.type !== "remote") throw notFound("MCP server");
-    const channel = new StreamableHTTPClientTransport(new URL(transport.url), { authProvider: pending.provider, fetch: this.#remoteFetch(userId, connector) });
-    await channel.finishAuth(params);
+    const { url, fetch } = this.#remote(userId, connector);
+    const channel = new StreamableHTTPClientTransport(url, { authProvider: pending.provider, fetch });
+    try { await channel.finishAuth(params); } catch (error) {
+      const cause = findCause(error);
+      if (cause instanceof HostNeeded) throw this.#hostNeeded(userId, this.#state(userId, connector.id), cause);
+      if (cause instanceof OAuthError && cause.code === OAuthErrorCode.InvalidGrant) throw new UserError("refused", id === undefined ? "The service no longer accepts this sign-in. Start it again from the MCP server's page." : "The service no longer accepts this address. Start the sign-in again and paste the address sooner.");
+      // Said here and never logged, without anything that was sent to the service, because an answer can repeat it.
+      const reason = [...params.values()].reduce((text, value) => (value.length > 3 ? text.replaceAll(value, "[hidden]") : text), cause instanceof Error ? cause.message : String(cause));
+      throw new UserError("unavailable", `The sign-in could not be completed: ${this.withoutSecrets(userId, connector.id, reason).slice(0, 500)}`);
+    }
     this.#choose(userId, connector.id, { signedIn: true, added: pending.added, ...(pending.scopes && { scopes: pending.scopes }) });
-    await this.restart(userId, connector.id);
-    return connector.stored.name;
+    return this.restart(userId, connector.id);
   }
   async signOut(userId: string, id: string): Promise<Connector> {
-    this.#provider(userId, this.#get(userId, id), false).forget();
+    this.#provider(userId, this.#get(userId, id)).forget();
     this.#choose(userId, id, { signedIn: false, added: [] });
     return this.restart(userId, id);
   }

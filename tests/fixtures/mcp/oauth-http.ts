@@ -13,32 +13,51 @@ type Options = {
   scopes?: string[];
   /** The permission a request needs beyond being signed in, or an empty text for one that is not named. `tool` is empty for anything but a call. */
   needs?: (tool: string) => string | undefined;
+  /** Registers no app. It reads the document an app publishes about itself instead. */
+  readsDocuments?: boolean;
+  /** Changes to what the provider says about itself. */
+  metadata?: Record<string, unknown>;
+  /** The secret an app has to send with a code. */
+  secret?: string;
 };
+/** As many services do: no way back over plain http but to the person's own computer, and that only for an app that calls itself native. */
+const mayRegister = ({ redirect_uris, application_type }: { redirect_uris?: string[]; application_type?: string }) => (redirect_uris ?? []).every((each) => { const { protocol, hostname } = new URL(each); return hostname === "localhost" ? application_type === "native" : protocol === "https:"; });
 /** `redirect` is the one address the provider sends people back to. */
-export async function startSignInConnector(redirect: string, { scopes, needs }: Options = {}) {
+export async function startSignInConnector(redirect: string, { scopes, needs, readsDocuments, metadata, secret }: Options = {}) {
   const codes = new Map<string, { challenge: string; scope: string | null }>();
   /** Each token with the permissions it was given for. */
   const tokens = new Map<string, string | null>();
   /** What each visit to the sign-in page asked for; null when it named nothing. */
   const asked: (string | null)[] = [];
+  /** What each app said about itself when it registered, and the name each visit to the sign-in page came under. */
+  const registered: { redirect_uris?: string[]; application_type?: string }[] = [];
+  const clients: (string | null)[] = [];
   const seen = { registrations: 0, badVerifiers: 0 };
   let provider = "";
   const auth = createServer((request, response) => {
     void (async () => {
       const url = new URL(request.url ?? "/", provider);
       const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-      if (url.pathname.startsWith("/.well-known/")) return json(200, { issuer: provider, authorization_endpoint: `${provider}/authorize`, token_endpoint: `${provider}/token`, registration_endpoint: `${provider}/register`, response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"] });
-      if (url.pathname === "/register") { seen.registrations++; return json(201, { ...(JSON.parse(await read(request)) as object), client_id: "client-1" }); }
+      if (url.pathname.startsWith("/.well-known/")) return json(200, { issuer: provider, authorization_endpoint: `${provider}/authorize`, token_endpoint: `${provider}/token`, ...(readsDocuments ? { client_id_metadata_document_supported: true } : { registration_endpoint: `${provider}/register` }), response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: [secret ? "client_secret_post" : "none"], ...metadata });
+      if (url.pathname === "/register") {
+        const app = JSON.parse(await read(request)) as (typeof registered)[number];
+        registered.push(app);
+        if (readsDocuments || !mayRegister(app)) return json(400, { error: "invalid_redirect_uri" });
+        seen.registrations++;
+        return json(201, { ...app, client_id: `client-${seen.registrations}` });
+      }
       if (url.pathname === "/authorize") {
         if (url.searchParams.get("redirect_uri") !== redirect) return json(400, { error: "invalid_request" });
         const code = randomUUID();
         const scope = url.searchParams.get("scope");
         asked.push(scope);
+        clients.push(url.searchParams.get("client_id"));
         codes.set(code, { challenge: url.searchParams.get("code_challenge") ?? "", scope });
         return response.writeHead(302, { location: `${redirect}?code=${code}&state=${url.searchParams.get("state")}` }).end();
       }
       if (url.pathname === "/token") {
         const form = new URLSearchParams(await read(request));
+        if (secret && form.get("client_secret") !== secret) return json(401, { error: "invalid_client" });
         const entry = codes.get(form.get("code") ?? "");
         codes.delete(form.get("code") ?? "");
         if (!entry || createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url") !== entry.challenge) { seen.badVerifiers++; return json(400, { error: "invalid_grant" }); }
@@ -70,5 +89,5 @@ export async function startSignInConnector(redirect: string, { scopes, needs }: 
     })();
   });
   address = `http://127.0.0.1:${await listen(mcp)}`;
-  return { url: `${address}/mcp`, provider, seen, asked, close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
+  return { url: `${address}/mcp`, provider, seen, asked, registered, clients, /** Codes given out and not used yet are forgotten, as after a while. */ forgetCodes: () => codes.clear(), close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
 }

@@ -362,7 +362,7 @@ NewHarness has an MCP server of its own, listed as **Built in** among the MCP se
 
 - It has the rights of the person who is asking. Members cannot reach the server's settings with it.
 - It looks things up without asking. Before every change it shows a card with the old and the new values, also in auto-run and in jobs, and a job waits for the answer. This cannot be turned off.
-- Passwords and keys are typed into the card, never into a message. The assistant does not see them.
+- Passwords and keys are typed into the card, never into a message. The assistant does not see them. The card says where a key will be sent. Your NewHarness password belongs only in the field **Your password**.
 - It cannot touch accounts, passwords, second factors, permissions or itself, and it cannot agree to run an MCP server for you.
 
 Each person can switch it off for themselves. To switch it off for everyone, open it in the list and turn off **Available on this server**. Changes it made for the whole server are in the audit log.

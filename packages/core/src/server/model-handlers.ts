@@ -1,4 +1,5 @@
 import { isPrivateAddress } from "@newharness/nethelper";
+import type { ServerSettings } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
 import { readServerSettings, writeServerSettings } from "../storage/settings.ts";
@@ -15,6 +16,10 @@ export const looksPrivate = (hostname: string) => /^[\d.]+$|:/.test(hostname) ? 
 const changed = (s: Services, caller: Caller, shared: boolean) => {
   if (shared) s.bus.toEveryone({ type: "models.changed" }); else s.bus.toUser(caller.user.id, { type: "models.changed" });
 };
+
+/** Whether a member may use this address for a model connection of their own. */
+export const memberMayUse = ({ allowedPrivate, hostList }: ServerSettings, url: URL): boolean => [url.hostname, hostPort(url)].some((entry) => allowedPrivate.includes(entry))
+  || (!looksPrivate(url.hostname) && hostList.some((entry) => entry === url.hostname || entry === hostPort(url) || (entry.startsWith("*.") && url.hostname.endsWith(entry.slice(1)))));
 
 export const modelHandlers: Handlers = {
   "models.connections": { run: (_p, { user }, s) => s.connections.list(user.id) },
@@ -34,7 +39,7 @@ export const modelHandlers: Handlers = {
           if (!input.allowPrivate) throw new UserError("refused", `${url.hostname} is a private address. Tick "allow this private address" to let the server reach it.`);
           writeServerSettings(s.db, { allowedPrivate: [...settings.allowedPrivate, hostPort(url)] });
           s.accounts.audit(user.username, "allowed a private address", hostPort(url));
-        } else if (input.scope === "personal" && !listed && !settings.hostList.some((entry) => entry === url.hostname || entry === hostPort(url) || (entry.startsWith("*.") && url.hostname.endsWith(entry.slice(1))))) {
+        } else if (input.scope === "personal" && !memberMayUse(settings, url)) {
           throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
         }
       }

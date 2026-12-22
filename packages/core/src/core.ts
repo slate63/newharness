@@ -25,7 +25,7 @@ import { BuiltInServer } from "./built-in/server.ts";
 import { Tickets } from "./server/tickets.ts";
 import { DatabaseError, Store } from "./storage/database.ts";
 import { FileSecretStore, SERVER_OWNER } from "./storage/secrets.ts";
-import { readServerSettings, writeServerSettings } from "./storage/settings.ts";
+import { isOutsideText, readServerSettings, writeServerSettings } from "./storage/settings.ts";
 import { askUser } from "./tools/ask-user.ts";
 import { Attachments } from "./attachments/attachments.ts";
 import { Connectors, packageHosts } from "./connectors/manager.ts";
@@ -150,7 +150,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   };
   // Anything the person did not type themselves makes a proposal wait for them, even with approval off.
   const tainted = ({ userId, conversation }: { userId: string; conversation: { id: string } }) => spaces.get(userId).storeFor(conversation.id).path(conversation.id)
-    .some((event) => (event.kind === "user" && event.body.attachments.length > 0) || (event.kind === "tool" && !["ask_user", "note", "todo", "panel"].includes(event.body.name)) || (event.kind === "notice" && event.body.label.startsWith("skill:")));
+    .some((event) => (event.kind === "user" && (event.body.attachments.length > 0 || isOutsideText(spaces.get(userId).db, event.body.text))) || (event.kind === "tool" && !["ask_user", "note", "todo", "panel"].includes(event.body.name)) || (event.kind === "notice" && event.body.label.startsWith("skill:")));
   const egress = new SandboxEgress(join(socketDir, "egress"), dial);
   /** Administrators may let things reach any host; members only what is on the administrator's list. */
   const mayReach = (userId: string, host: string) => accounts.user(userId)?.role === "administrator" || settings().hostList.some((entry) => hostMatches(entry, host, 443) || hostMatches(entry, host, 80));

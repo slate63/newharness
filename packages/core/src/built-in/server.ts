@@ -6,11 +6,12 @@ import { UserError } from "../errors.ts";
 import { createDispatch, type Dispatch } from "../server/dispatch.ts";
 import type { AskedBy, Caller, Handler, Handlers, Services } from "../server/services.ts";
 import { newId } from "../storage/ids.ts";
+import { isOutsideText, rememberOutsideText } from "../storage/settings.ts";
 import type { Answer, Ask } from "../tools/tool.ts";
 import { changeTools } from "./change-tools.ts";
 import { readTools } from "./read-tools.ts";
 import { type BuiltInTool, type ChangeCall, changeMethods, type ChangeTool, type Desk, type Plan, readMethods } from "./tool.ts";
-import { hideSecrets, holdsSecret, quoted, visible } from "./words.ts";
+import { hideSecrets, holdsSecret, quoted, secretProblem, splitLine, visible } from "./words.ts";
 
 export const builtInId = "newharness";
 export const builtInName = "NewHarness";
@@ -29,8 +30,12 @@ const tools: ReadonlyMap<string, BuiltInTool> = new Map([...readTools, ...change
 const answer = (text: string, outcome: Outcome = {}, isError = false): CallToolResult => ({ content: [{ type: "text", text: hideSecrets(text) }], isError, _meta: { [outcomeKey]: outcome } });
 const refuse = (text: string, outcome: Outcome = {}) => answer(text, outcome, true);
 
-const secretProblem = "That looks like a password or key, so nothing was done. Never put one in a call. Call again without it: the user types it into the card, where you cannot see it. Tell the user that what stands in this conversation stays in it, so they may want to replace that key.";
-
+/** A list written as text: in JSON, with commas, or, for a program's arguments, as a command line. */
+function listFrom(text: string, line: boolean): unknown[] {
+  if (text.startsWith("[")) try { const read: unknown = JSON.parse(text); if (Array.isArray(read)) return read; } catch { /* It only looks like JSON. */ }
+  const commas = /^[^\s,]+(?:,\s+[^\s,]+)+$|^[^\s,=]+(?:,[^\s,=]+)+$/.test(text);
+  return line && !commas ? splitLine(text) : text.split(",").map((entry) => entry.trim()).filter(Boolean);
+}
 /** Reads "yes" as true, "5" as 5 and "a, b" as a list, because small models write those. */
 function forgiving(tool: BuiltInTool, given: Record<string, unknown>): Record<string, unknown> {
   const types = (z.toJSONSchema(tool.parameters, { io: "input" }).properties ?? {}) as Record<string, { type?: string; enum?: string[] }>;
@@ -40,7 +45,7 @@ function forgiving(tool: BuiltInTool, given: Record<string, unknown>): Record<st
     const text = typeof value === "string" ? value.trim() : undefined;
     if (type === "boolean" && text !== undefined) return [[name, /^(true|yes|on|1)$/i.test(text) ? true : /^(false|no|off|0)$/i.test(text) ? false : value]];
     if (type === "number" && text) return [[name, Number.isNaN(Number(text)) ? value : Number(text)]];
-    if (type === "array" && text !== undefined) return [[name, text.split(",").map((entry) => entry.trim()).filter(Boolean)]];
+    if (type === "array" && text !== undefined) return [[name, listFrom(text, name === "args")]];
     if (type === "string" && typeof value === "number") return [[name, String(value)]];
     if (choices && text !== undefined) return [[name, choices.find((choice) => choice.toLowerCase() === text.toLowerCase()) ?? value]];
     return [[name, value]];
@@ -120,8 +125,10 @@ export class BuiltInServer {
     const tool = tools.get(name);
     if (!tool || !this.offers(userId, name)) return refuse(`There is no tool named ${quoted(name, 60)} for this user.`, { invalid: true });
     if (!this.#on(userId)) return refuse("The user or the administrator has switched this off.", { notAllowed: true });
-    if (holdsSecret(given)) return refuse(secretProblem, { invalid: true });
-    const parsed = tool.parameters.safeParse(forgiving(tool, given));
+    const read = forgiving(tool, given);
+    // Looked at both ways: a flag and its key only stand apart once a line has been split.
+    if (holdsSecret(given) || holdsSecret(read)) return refuse(secretProblem, { invalid: true });
+    const parsed = tool.parameters.safeParse(read);
     if (!parsed.success) return refuse(`Invalid arguments. ${parsed.error.issues.slice(0, 3).map((issue) => `${issue.path.join(".") || "arguments"}: ${issue.message}`).join(" ")}`, { invalid: true });
     const ignored = Object.keys(given).filter((key) => !(key in tool.parameters.shape));
     const note = ignored.length ? `\n(Not known here, so not used: ${ignored.slice(0, 8).map((key) => quoted(key, 40)).join(", ")}.)` : "";
@@ -145,7 +152,8 @@ export class BuiltInServer {
     if (typeof plan === "string") return answer(`${plan}${note}`);
     const card = this.#card(userId, plan);
     // This is asked in every mode, and there is no setting or rule that answers it.
-    const said = await talk.ask({ ...card, tainted: this.#tainted(userId, conversation) });
+    const tainted = this.#tainted(userId, conversation);
+    const said = await talk.ask({ ...card, tainted });
     if (said.kind !== "change" || !said.allow) return refuse(`The user did not allow this, so nothing was changed.${said.kind === "change" && said.feedback ? ` They said: ${said.feedback}` : ""}`, { notAllowed: true });
     if (signal.aborted) return refuse("Stopped before anything was changed.");
     if (!this.#on(userId)) return refuse("This was switched off before the user answered, so nothing was changed.", { notAllowed: true });
@@ -157,6 +165,8 @@ export class BuiltInServer {
     if (missing) return refuse(`The user left "${missing.label}" empty, so nothing was changed.`);
     const clean = (text: string) => Object.values(values).filter((value) => value.length > 3).sort((a, b) => b.length - a.length).reduce((all, value) => all.replaceAll(value, "[hidden]"), text);
     const caller = this.#caller(userId, { kind: "assistant", confirmed: card.needsPassword });
+    // Such a text is read later as if the person wrote it: as a job's task, or as instructions. The warning has to go with it.
+    if (tainted) for (const { params } of plan.calls) for (const text of [params.prompt, params.instructions]) if (typeof text === "string" && text.trim()) rememberOutsideText(caller.space.db, text);
     const results: unknown[] = [];
     for (const call of plan.calls) {
       try { results.push(await this.#dispatch(caller, allowedChange(call), paramsOf(call, values, results[0]))); } catch (error) {
@@ -173,12 +183,13 @@ export class BuiltInServer {
     const caller = this.#caller(userId, { kind: "assistant", confirmed: false });
     const needsPassword = plan.calls.some((call) => {
       const handler = this.#handlers()[allowedChange(call)] as Handler<never> | undefined;
-      const params = methods[call.method].params.parse(paramsOf(call, {}, { id: "new" }));
-      return typeof handler?.sensitive === "function" ? handler.sensitive(params as never, caller, s) : handler?.sensitive === true;
+      const params = methods[call.method].params.safeParse(paramsOf(call, {}, { id: "new" }));
+      if (!params.success) throw new UserError("invalid", `Invalid arguments. ${params.error.issues.slice(0, 3).map((issue) => `${issue.path.join(".") || "arguments"}: ${issue.message}`).join(" ")}`);
+      return typeof handler?.sensitive === "function" ? handler.sensitive(params.data as never, caller, s) : handler?.sensitive === true;
     });
     const show = (text: string | null) => text && visible(text);
     return {
-      kind: "change", title: visible(plan.title), lines: plan.lines.map(({ label, from, to }) => ({ label: visible(label), from: show(from), to: show(to) })), secrets: plan.secrets ?? [], note: visible(plan.note ?? ""),
+      kind: "change", title: visible(plan.title), lines: plan.lines.map(({ label, from, to }) => ({ label: visible(label), from: show(from), to: show(to) })), secrets: (plan.secrets ?? []).map((secret) => ({ ...secret, help: visible(secret.help) })), note: visible(plan.note ?? ""),
       needsPassword, destructive: plan.destructive === true, everyone: plan.everyone === true,
     };
   }
@@ -188,13 +199,15 @@ export class BuiltInServer {
     const s = this.#services();
     const space = s.spaces.get(userId);
     const { projectId, parentId, seed, kind, workspaceId, id } = space.conversation(conversation.id);
-    if (seed || (projectId && s.projects.get(space, projectId).files.length > 0)) return true;
+    const project = projectId ? s.projects.get(space, projectId) : undefined;
+    if (seed || (project && project.files.length > 0)) return true;
+    if ([space.settings().instructions, project?.instructions ?? ""].some((text) => isOutsideText(space.db, text))) return true;
     // A trusted workspace's own instruction files are part of what the agent reads.
     if (kind === "agent" && workspaceId && s.workspaceManager.trusted(space, workspaceId) && s.workspaceManager.kind(space, workspaceId) !== "scratch") return true;
     if (parentId && this.#tainted(userId, space.conversation(parentId))) return true;
     const bundled = (name: string) => s.skills.library(space).find(projectId, name)?.source === "bundled";
     return space.storeFor(id).path(id).some((event) => {
-      if (event.kind === "user") return event.body.attachments.length > 0;
+      if (event.kind === "user") return event.body.attachments.length > 0 || isOutsideText(space.db, event.body.text);
       if (event.kind === "notice") return event.body.label.startsWith("prompt:") || (event.body.label.startsWith("skill:") && !bundled(event.body.label.slice(6)));
       if (event.kind !== "tool") return false;
       const detail = (event.body.detail ?? {}) as { builtIn?: boolean; foreign?: boolean; skill?: string };

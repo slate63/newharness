@@ -43,6 +43,7 @@ test("a change shows the old and the new value, and saying no changes nothing", 
   await send(page, "change my settings");
   await expect(card(page)).toContainText("80% of the window");
   await expect(card(page)).toContainText("70% of the window");
+  await expect(card(page)).toContainText("Same as the device");
   await expect(card(page).getByLabel("Your password")).toHaveCount(0);
   await pictures(page, "settings-card");
   await card(page).getByRole("button", { name: "Do not change" }).click();
@@ -76,4 +77,11 @@ test("it is listed under MCP as built in, and the administrator can switch it of
   await expect(page.getByText("The administrator has switched this off for everyone.")).toBeVisible();
   await expect(page.getByText("setup_status")).toHaveCount(0);
   await shot(page, "detail-off");
+  // Her own switch says why it does nothing, here and in the list.
+  const own = page.getByRole("switch", { name: "Use this in my conversations" });
+  await expect(own).toHaveAttribute("aria-disabled", "true");
+  await own.click({ force: true });
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await page.goto(`http://localhost:${server.port}/#/connectors`);
+  await expect(page.getByRole("region", { name: "Built in" }).getByRole("switch")).toHaveAttribute("aria-disabled", "true");
 });

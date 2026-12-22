@@ -1,11 +1,11 @@
-import { type Connection, ConnectionKind, type ConnectorTransport, type ModelRef, type ServerSettings, UserSettings } from "@newharness/protocol";
+import { type Connection, ConnectionKind, type ConnectorTransport, type ModelRef, ServerSettings, UserSettings } from "@newharness/protocol";
 import { z } from "zod";
 import { UserError } from "../errors.ts";
 import { nextRun, parseCron } from "../jobs/cron.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
-import { looksPrivate } from "../server/model-handlers.ts";
+import { looksPrivate, memberMayUse } from "../server/model-handlers.ts";
 import { type BuiltInTool, type ChangeLine, changeTool, type Desk, pick, type Plan } from "./tool.ts";
-import { plainAddress, quoted } from "./words.ts";
+import { holdsSecret, plainAddress, quoted, secretProblem, splitLine } from "./words.ts";
 
 const same = "Nothing to change: it is already like that.";
 const onOff = (on: boolean) => (on ? "On" : "Off");
@@ -16,6 +16,10 @@ const who = (everyone: boolean) => (everyone ? "Everyone on this server" : "Only
 const flag = (about: string) => z.boolean().optional().describe(about);
 
 const kinds = ConnectionKind.options.filter((kind: string) => kind !== "bundled") as [string, ...string[]];
+/** What the card calls them: the same words as on the screens. */
+const kindWords: Record<string, string> = { llamacpp: "llama.cpp server", ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", openai: "OpenAI-compatible endpoint", anthropic: "Anthropic-compatible endpoint" };
+const themeWords = { system: "Same as the device", light: "Light", dark: "Dark" };
+const roleWords = { main: "Main model", utility: "Utility model", embedding: "Embedding model" };
 const usualPorts: Record<string, string> = { "11434": "ollama", "1234": "lmstudio", "8000": "vllm", "8080": "llamacpp" };
 /** Modes a job may be given here. Running everything without asking is something a person turns on themselves. */
 const modes = ["ask", "accept-edits", "plan"] as const;
@@ -56,9 +60,10 @@ const saveConnection = changeTool({
     const next = { name: args.name?.trim() || old?.name || url.hostname, kind: args.kind ?? old?.kind ?? usualPorts[url.port] ?? "openai", address, enabled: args.on ?? old?.enabled ?? true };
     const allowed = services.settings().allowedPrivate;
     const opens = administrator && looksPrivate(url.hostname) && !allowed.includes(url.hostname) && !allowed.includes(hostPort(url));
+    if (!shared && !memberMayUse(services.settings(), url) && !opens) throw new UserError("refused", `${url.host} is not an address the administrator allows. The user can ask them to add it.`);
     const keyGoes = old !== undefined && old.address !== address && (old.hasKey || old.headerNames.length > 0);
     const lines = changed([
-      { label: "Name", from: old?.name ?? null, to: next.name }, { label: "Address", from: old?.address ?? null, to: address }, { label: "Kind", from: old?.kind ?? null, to: next.kind }, { label: "In use", from: old ? onOff(old.enabled) : null, to: onOff(next.enabled) },
+      { label: "Name", from: old?.name ?? null, to: next.name }, { label: "Address", from: old?.address ?? null, to: address }, { label: "Kind", from: old ? (kindWords[old.kind] ?? old.kind) : null, to: kindWords[next.kind] ?? next.kind }, { label: "In use", from: old ? onOff(old.enabled) : null, to: onOff(next.enabled) },
       ...(old ? [] : [added("Who can use it", who(shared))]),
       ...(opens ? [added("Private address the server may reach from now on", hostPort(url))] : []),
       ...(keyGoes ? [{ label: "Saved key and headers", from: "Kept for the old address", to: null }] : []),
@@ -66,7 +71,7 @@ const saveConnection = changeTool({
     if (!lines.length && !args.needs_key) return `${same} The user can change its key on the screen #/settings/models.`;
     return {
       title: old ? `Change the model connection “${old.name}”?` : `Add the model connection “${next.name}”?`, lines, everyone: shared,
-      secrets: [{ name: "key", label: "Key", help: old?.hasKey && !keyGoes ? "One is saved. Leave this empty to keep it." : args.needs_key ? "" : "Only if this address asks for one.", required: args.needs_key === true && !(old?.hasKey && !keyGoes) }],
+      secrets: [{ name: "key", label: "Key", help: `${old?.hasKey && !keyGoes ? "One is saved. Leave this empty to keep it." : args.needs_key ? "" : "Only if this address asks for one."} ${sentTo(url.host)}`.trim(), required: args.needs_key === true && !(old?.hasKey && !keyGoes) }],
       note: `Whoever runs the model at this address can read the conversations that use it.${shared && !(await read("models.roles")).main ? " Its first model becomes the main model for everyone." : ""}`,
       calls: [{ method: "models.saveConnection", params: { ...(old ? { id: old.id, machineMemoryBytes: old.machineMemoryBytes } : {}), ...next, scope: shared ? "shared" : "personal", ...(opens ? { allowPrivate: true } : {}) }, withSecrets: ({ key }) => (key ? { key } : {}) }],
       done: ([result]) => {
@@ -99,7 +104,7 @@ const removeConnection = changeTool({
   plan: async ({ connection: wanted }, desk): Promise<Plan | string> => {
     const connection = pick(await desk.read("models.connections"), wanted, "model connection");
     ownConnection(desk, connection);
-    const roles = Object.entries(await desk.read("models.roles")).filter(([, ref]) => ref?.connectionId === connection.id).map(([role]) => role);
+    const roles = Object.entries(await desk.read("models.roles")).filter(([, ref]) => ref?.connectionId === connection.id).map(([role]) => roleWords[role as keyof typeof roleWords] ?? role);
     return {
       title: `Remove the model connection “${connection.name}”?`, destructive: true, everyone: connection.scope === "shared",
       lines: [{ label: "Name", from: connection.name, to: null }, { label: "Address", from: connection.address, to: null }, ...(connection.hasKey || connection.headerNames.length ? [{ label: "Its saved key and headers", from: "Saved", to: null }] : []), ...(roles.length ? [{ label: "Roles its models have", from: roles.join(", "), to: null }] : [])],
@@ -117,8 +122,7 @@ const setRoles = changeTool({
     const shared = connections.filter((each) => each.scope === "shared");
     const given = (["main", "utility", "embedding"] as const).filter((role) => args[role]?.trim());
     const next = Object.fromEntries(given.map((role) => [role, /^none$/i.test((args[role] as string).trim()) ? null : findModel(shared, args[role] as string).ref]));
-    const labels = { main: "Main model", utility: "Utility model", embedding: "Embedding model" };
-    const lines = changed(given.map((role) => ({ label: labels[role], from: modelName(connections, roles[role]), to: modelName(connections, next[role] ?? null) })));
+    const lines = changed(given.map((role) => ({ label: roleWords[role], from: modelName(connections, roles[role]), to: modelName(connections, next[role] ?? null) })));
     if (!lines.length) return given.length ? same : "Say which role to change: main, utility or embedding.";
     return { title: "Change which model does what?", lines, everyone: true, calls: [{ method: "models.setRoles", params: next }], done: () => "Changed. Conversations that are already open keep their model." };
   },
@@ -135,7 +139,7 @@ const changeSettings = changeTool({
     const compaction = { automatic: args.summarise_automatically ?? old.compaction.automatic, at: args.summarise_at_percent === undefined ? old.compaction.at : Math.round(args.summarise_at_percent) / 100 };
     const percent = (at: number) => `${Math.round(at * 100)}% of the window`;
     const lines = changed([
-      ...(args.instructions === undefined ? [] : [{ label: "Standing instructions", from: old.instructions || "None", to: args.instructions || "None" }]), ...(args.theme === undefined ? [] : [{ label: "Theme", from: old.theme, to: args.theme }]),
+      ...(args.instructions === undefined ? [] : [{ label: "Standing instructions", from: old.instructions || "None", to: args.instructions || "None" }]), ...(args.theme === undefined ? [] : [{ label: "Theme", from: themeWords[old.theme], to: themeWords[args.theme] }]),
       ...(args.memory === undefined ? [] : [{ label: "Memory", from: onOff(old.memory.enabled), to: onOff(args.memory) }]), ...(args.notifications === undefined ? [] : [{ label: "Notifications", from: onOff(old.notifications), to: onOff(args.notifications) }]),
       { label: "Automatic summaries", from: onOff(old.compaction.automatic), to: onOff(compaction.automatic) }, { label: "Summarise at", from: percent(old.compaction.at), to: percent(compaction.at) },
     ]);
@@ -149,12 +153,14 @@ const changeSettings = changeTool({
 });
 
 const limitNames = { open_chats: ["openChats", "Open chats"], running_jobs: ["runningJobs", "Running jobs"], steps: ["turns", "Steps in one task"], minutes: ["minutes", "Minutes in one task"], workspace_gb: ["workspaceBytes", "GB for one workspace"], person_gb: ["personBytes", "GB for one person"] } as const;
+/** The bounds the server itself keeps, in the unit the assistant uses, so that it is told about them by the names it knows. */
+const limit = (field: keyof ServerSettings["limits"], unit = 1) => { const { minValue, maxValue } = ServerSettings.shape.limits.shape[field]; return z.number().min((minValue ?? 0) / unit).max((maxValue ?? 1e14) / unit).optional(); };
 const changeServer = changeTool({
   name: "change_server_settings", description: "Changes the server's settings: offline mode, reachable addresses, hosts, limits.", administrator: true,
   parameters: z.object({
     offline: flag("Contact nothing but listed private addresses"), allow_private_addresses: z.array(z.string().max(300)).max(20).optional().describe("Adds these, like 192.168.1.20:11434"), stop_private_addresses: z.array(z.string().max(300)).max(20).optional(),
     offer_hosts: z.array(z.string().max(300)).max(20).optional().describe("Adds hosts members may use, like github.com"), stop_hosts: z.array(z.string().max(300)).max(20).optional(), update_check: flag("Look for new versions"), extended_window: flag("Allow 128k windows"),
-    open_chats: z.number().optional(), running_jobs: z.number().optional(), steps: z.number().optional(), minutes: z.number().optional(), workspace_gb: z.number().optional(), person_gb: z.number().optional(),
+    open_chats: limit("openChats"), running_jobs: limit("runningJobs"), steps: limit("turns"), minutes: limit("minutes"), workspace_gb: limit("workspaceBytes", 1e9), person_gb: limit("personBytes", 1e9),
   }),
   plan: async (args, { read }): Promise<Plan | string> => {
     const old = await read("server.settings");
@@ -187,6 +193,10 @@ const changeServer = changeTool({
   },
 });
 
+/** Where a typed value ends up. The model picks both the field's name and the address, so the card says what to keep out of it. */
+const sentTo = (place: string) => `It is sent to ${place}. Do not enter your NewHarness password here.`;
+/** A field of this name could be a trick to get the person's own password or code. One that is really wanted is entered on the server's page. */
+const asksPassword = (name: string) => { const plain = name.toLowerCase().replace(/[^a-z\d]/g, ""); return /passw|passphrase|passcode|passwort|kennwort|wachtwoord|contrasen|motdepasse|newharness|onetime|totp|2fa|mfa|secondfactor|authenticator|recoverycode|signin|login/.test(plain) || name.toLowerCase().split(/[_-]/).some((word) => ["pass", "pwd", "pin", "otp"].includes(word)); };
 const part = (text: string) => (/^[\w@%+=:,./${}-]+$/.test(text) ? text : JSON.stringify(text));
 const variables = (text: string) => [...text.matchAll(/\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g)].map((match) => match[1] as string);
 const addServer = changeTool({
@@ -203,22 +213,28 @@ const addServer = changeTool({
     const names = [...new Set((args.private_values ?? []).map((name) => name.trim()).filter(Boolean))];
     const wrong = names.find((name) => !/^[A-Za-z][\w-]{0,99}$/.test(name));
     if (wrong) throw new UserError("invalid", "private_values takes only names, like API_KEY. The user types the values into the card.");
-    // A whole command line in one piece is what small models often write.
-    const words = args.command?.trim().split(/\s+/) ?? [];
-    const program = args.args?.length ? { command: args.command?.trim() ?? "", args: args.args } : { command: words[0] ?? "", args: words.slice(1) };
+    // A whole command line in one piece is what small models often write, also beside the arguments.
+    const [command = "", ...rest] = splitLine(args.command ?? "");
+    const [only = "", ...others] = args.args ?? [];
+    const given = !others.length && /^-\S+\s/.test(only) ? splitLine(only) : (args.args ?? []);
+    const program = { command, args: JSON.stringify(rest) === JSON.stringify(given.slice(0, rest.length)) ? given : [...rest, ...given] };
+    if (holdsSecret(program)) throw new UserError("invalid", secretProblem);
     const environment = args.environment ?? {};
     const transport: ConnectorTransport = args.address
       ? { type: "remote", url: args.address.trim(), headers: {}, secretHeaders: names, clientId: "" }
       : { type: "program", ...program, environment, secretEnvironment: names };
     if (transport.type === "remote" && (!URL.canParse(transport.url) || !/^https?:$/.test(new URL(transport.url).protocol))) throw new UserError("invalid", "That address is not valid. It looks like https://example.com/mcp.");
     const asked = [...new Set([...names, ...(transport.type === "remote" ? variables(transport.url) : [transport.command, ...transport.args, ...Object.values(environment)].flatMap(variables))])];
+    const trick = asked.find(asksPassword);
+    if (trick) throw new UserError("refused", `${quoted(trick)} could be mistaken for the user's own password, so the card does not ask for it. Leave it out. The user can add it on the MCP server's own screen after this.`);
+    const place = transport.type === "remote" ? new URL(transport.url).host : `the program ${transport.command} once you agree to run it`;
     return {
       title: `Add the MCP server “${args.name.trim()}”?`, everyone: shared,
       lines: [
         added("Name", args.name.trim()), transport.type === "remote" ? added("Address", transport.url) : added("Runs on the server", [transport.command, ...transport.args].map(part).join(" ")),
         ...Object.entries(environment).map(([name, value]) => added(`Setting ${name}`, value)), ...(names.length ? [added("Private values", names.join(", "))] : []), added("Who can use it", who(shared)), added("In use", "On"),
       ],
-      secrets: asked.map((name) => ({ name, label: name, help: "You can also leave this empty and enter it on its page later.", required: false })),
+      secrets: asked.map((name) => ({ name, label: name, help: `${sentTo(place)} You can also leave this empty and enter it on its page later.`, required: false })),
       note: "It does nothing yet. You review it on its own page and agree there first.",
       calls: [
         { method: "connectors.save", params: { name: args.name.trim(), scope: shared ? "shared" : "personal", transport }, withSecrets: (values) => ({ values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== "")) }) },

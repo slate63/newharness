@@ -83,7 +83,9 @@ export function ConnectorMark({ state }: { state: Connector["state"] }) {
 
 export function EnableSwitch({ connector, hideLabel = false, label = words.enabled }: { connector: Connector; hideLabel?: boolean; label?: string }) {
   const { id, name, enabled } = connector;
-  return <Switch hideLabel={hideLabel} label={hideLabel ? words.enable(name) : label} checked={enabled} onChange={(on) => change(call("connectors.enable", { id, enabled: on }))} />;
+  // The built-in server gives a reason while it is off only when the administrator switched it off for everyone.
+  const blocked = connector.transport.type === "built-in" && !enabled && connector.problem ? connector.problem : null;
+  return <Switch hideLabel={hideLabel} label={hideLabel ? words.enable(name) : label} checked={enabled} blocked={blocked} onChange={(on) => change(call("connectors.enable", { id, enabled: on }))} />;
 }
 
 /** The one button that moves a connector on. A member cannot supply what only the administrator may. */

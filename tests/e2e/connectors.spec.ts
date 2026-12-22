@@ -50,7 +50,9 @@ test("an MCP server from a pasted config is agreed to, asked about in chat, and 
   await page.getByRole("button", { name: /^Context \d+% full/ }).click();
   const meter = page.getByRole("dialog", { name: "Context", exact: true });
   for (const name of ["MCP tools", "MCP servers"]) await expect(meter.getByRole("term").filter({ hasText: new RegExp(`^${name}$`) })).toBeVisible();
-  await expect(meter.getByText(/connect/i)).toHaveCount(0);
+  // The lists come a moment later. The names of tools in them are names, such as save_model_connection, and not this app's wording.
+  await expect(meter.locator("summary").filter({ hasText: "MCP tools" }).first()).toBeVisible();
+  await expect(meter.locator("dt, summary, p, h2, h3, label").filter({ hasText: /connect/i })).toHaveCount(0);
   await page.screenshot({ path: "test-results/connector-meter.png" });
   await page.keyboard.press("Escape");
   await page.goto(`http://localhost:${server.port}/#/settings/privacy`);

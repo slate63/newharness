@@ -74,6 +74,8 @@ test("a conversation from an earlier version says where it goes on before anythi
       if (typeof body.model === "object") own.run(`UPDATE ${table} SET body = ? WHERE id = ?`, JSON.stringify({ ...body, model: { connectionId: "bundled", model: "alpha.gguf" } }), String(row.id));
     }
   }
+  // An update comes with a new start, after which nothing is remembered from before.
+  spaces.close();
   await page.goto(conversation);
   await page.reload();
   const notice = page.getByText(/From your next message, fake-model on 127\.0\.0\.1 answers instead/);

@@ -58,8 +58,8 @@ describe("the branch of a conversation", () => {
     const { id } = store.create(conversation);
     say(store, id, "as written");
     store.path(id).pop();
-    const [event] = store.path(id);
-    expect(() => { (event?.body as { text: string }).text = "changed"; }).toThrow(TypeError);
+    const [body] = store.path(id).map((event) => event.body as { text: string });
+    expect(() => { Object.assign(body as object, { text: "changed" }); }).toThrow(TypeError);
     expect(texts(store, id)).toEqual(["as written"]);
   });
 });

@@ -19,6 +19,8 @@ export const skillHandlers: Handlers = {
       const workspace = s.workspaces.for(space, space.conversation(conversationId));
       const folder = workspace.resolve(path.replace(/\/SKILL\.md$/i, "")).path;
       const names = await workspace.search("names", "*", folder, 2000, AbortSignal.timeout(20_000));
+      // Part of a skill must not pass for the whole.
+      if (names.note) throw new UserError("unavailable", "The files of that folder could not all be listed. Try again, or move the skill to a folder of its own.");
       const entries: Record<string, Uint8Array> = {};
       let total = 0;
       for (const name of names.hits) {

@@ -1,10 +1,11 @@
 import { type ChildProcess } from "node:child_process";
 import { closeSync, constants, createWriteStream, existsSync, fstatSync, lstatSync, mkdirSync, readFileSync, readdirSync, readSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, matchesGlob, posix, relative } from "node:path";
+import { dirname, join, posix, relative } from "node:path";
 import { openInside, runSandboxed, type SandboxPolicy, type SandboxStatus, spawnSandboxed } from "@newharness/sandbox";
 import type { FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { listFiles, mayWrite, mayWriteAll, mayWriteBelow, type WritableFiles } from "../helpers/scope.ts";
+import { isGlob, nameTest, type SearchCut, searchInWorker } from "./search.ts";
 import type { CommandResult, FileText, Root, SearchHits, Workspace } from "./workspace.ts";
 
 const largestText = 20 * 1024 * 1024;
@@ -148,36 +149,28 @@ export class LocalWorkspace implements Workspace {
 
   async search(mode: "names" | "content", pattern: string, path: string | undefined, limit: number, signal: AbortSignal): Promise<SearchHits> {
     const { path: full } = this.#locate(path ?? this.folder);
-    if (!this.sandbox.available) return this.#searchHere(mode, pattern, full, limit);
+    if (!this.sandbox.available) {
+      const { root } = this.#locate(full);
+      return this.#withNote(await searchInWorker({ mode, pattern, limit, root: root.host, folder: posix.relative(root.inside, full) }, signal), signal);
+    }
     // ripgrep runs confined like any command: the files it reads are the user's, and may be hostile.
     const script = mode === "names"
       ? 'cd "$1" && rg --files --hidden --glob "!.git" --sort path 2>/dev/null'
       : 'cd "$1" && rg --line-number --no-heading --hidden --glob "!.git" --max-columns 300 --max-columns-preview --sort path -e "$2" . 2>&1 | sed "s|^\\./||"';
     const result = await runSandboxed(await this.#policy(undefined, false), ["/bin/sh", "-c", script, "sh", full, pattern], { timeoutMs: 30_000, signal, maxBytes: 4 * 1024 * 1024 });
-    let lines = result.output.split("\n").filter(Boolean);
-    if (mode === "names") lines = filterNames(lines, pattern);
-    else if (/^(rg: )?regex parse error/m.test(result.output)) throw new UserError("invalid", `That pattern is not a valid regular expression. ${lines.at(-1) ?? ""}`);
-    return { hits: lines.slice(0, limit).map((line) => (full === this.folder ? line : posix.join(full, line))), more: lines.length > limit };
-  }
-  async #searchHere(mode: "names" | "content", pattern: string, full: string, limit: number): Promise<SearchHits> {
-    const names: string[] = [];
-    const walk = (folder: string, prefix: string) => {
-      for (const entry of this.#list(folder)) {
-        if (entry === ".git/" || entry === "node_modules/" || names.length > 20_000) continue;
-        if (entry.endsWith("/")) walk(posix.join(folder, entry), prefix + entry); else names.push(prefix + entry);
-      }
-    };
-    walk(full, "");
-    if (mode === "names") { const hits = filterNames(names, pattern); return { hits: hits.slice(0, limit), more: hits.length > limit }; }
-    let expression: RegExp;
-    try { expression = new RegExp(pattern); } catch { throw new UserError("invalid", "That pattern is not a valid regular expression."); }
-    const hits: string[] = [];
-    for (const name of names) {
-      const file = await this.readText(posix.join(full, name)).catch(() => undefined);
-      file?.text.split("\n").forEach((line, index) => { if (expression.test(line)) hits.push(`${name}:${index + 1}:${line.slice(0, 300)}`); });
-      if (hits.length > limit) break;
+    const lines = result.output.split("\n").filter(Boolean);
+    const placed = (hits: string[]) => (full === this.folder ? hits : hits.map((line) => posix.join(full, line)));
+    if (mode === "names" && isGlob(pattern)) {
+      const found = this.#withNote(await searchInWorker({ mode, pattern, limit, names: lines }, signal), signal);
+      return { ...found, hits: placed(found.hits) };
     }
-    return { hits: hits.slice(0, limit), more: hits.length > limit };
+    if (mode === "content" && /^(rg: )?regex parse error/m.test(result.output)) throw new UserError("invalid", `That pattern is not a valid regular expression. ${lines.at(-1) ?? ""}`);
+    const wanted = mode === "names" ? lines.filter(nameTest(pattern)) : lines;
+    return { hits: placed(wanted.slice(0, limit)), more: wanted.length > limit };
+  }
+  #withNote({ cut, ...found }: SearchHits & { cut: SearchCut }, signal: AbortSignal): SearchHits {
+    const note = cut === "time" ? "[Stopped after 10 seconds. Give a path or a simpler pattern.]" : cut === "files" ? "[Only the first 50,000 files were searched. Give a path.]" : signal.aborted ? "[Stopped before everything was searched.]" : "";
+    return note ? { ...found, note } : found;
   }
 
   refusedHosts(): string[] { return this.#refused(); }
@@ -266,16 +259,6 @@ export class LocalWorkspace implements Workspace {
     return `/spill/${file}`;
   }
   async close(): Promise<void> { await Promise.all([...this.#background.keys()].map((handle) => this.stopBackground(handle))); }
-}
-
-function filterNames(names: string[], pattern: string): string[] {
-  if (!pattern || pattern === "*") return names;
-  if (/[*?[{]/.test(pattern)) {
-    const glob = pattern.includes("/") ? pattern.replace(/^\.?\//, "") : `**/${pattern}`;
-    return names.filter((name) => matchesGlob(name, glob));
-  }
-  const wanted = pattern.toLowerCase();
-  return names.filter((name) => name.toLowerCase().includes(wanted));
 }
 
 export function readIfPresent(path: string): string | undefined { return existsSync(path) ? readFileSync(path, "utf8") : undefined; }

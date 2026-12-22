@@ -6,7 +6,8 @@ export type Root = { inside: string; host: string; writable: boolean };
 
 export type FileText = { path: string; text: string; lines: number; bytes: number };
 export type CommandResult = { exitCode: number | null; output: string; timedOut: boolean; stopped: boolean };
-export type SearchHits = { hits: string[]; more: boolean };
+/** `note` says that not everything was searched, and why. */
+export type SearchHits = { hits: string[]; more: boolean; note?: string };
 
 /**
  * Everything a conversation may do to files and commands goes through here: the roots and the permission to

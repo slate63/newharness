@@ -81,8 +81,9 @@ export const searchTool = (spaces: UserSpaces, workspaces: Workspaces) => define
   kinds: ["agent"],
   parameters: z.object({ mode: z.enum(["names", "content"]), pattern: z.string().min(1), path: z.string().optional().describe("Folder to search, default the whole workspace") }),
   run: async ({ mode, pattern, path }, { userId, conversation, signal }) => {
-    const { hits, more } = await workspaces.for(spaces.get(userId), conversation).search(mode, pattern, path, 50, signal);
-    return { text: hits.length ? `${hits.join("\n")}${more ? "\n[More than 50 matches. Narrow the pattern or give a path.]" : ""}` : `Nothing matches ${pattern}.`, summary: `${hits.length}${more ? "+" : ""} matches for ${pattern.slice(0, 60)}`, detail: { mode, pattern, count: hits.length } };
+    const { hits, more, note } = await workspaces.for(spaces.get(userId), conversation).search(mode, pattern, path, 50, signal);
+    const found = hits.length ? `${hits.join("\n")}${more ? "\n[More than 50 matches. Narrow the pattern or give a path.]" : ""}` : note ? `Nothing found so far for ${pattern}.` : `Nothing matches ${pattern}.`;
+    return { text: note ? `${found}\n${note}` : found, summary: `${hits.length}${more ? "+" : ""} matches for ${pattern.slice(0, 60)}`, detail: { mode, pattern, count: hits.length } };
   },
 });
 

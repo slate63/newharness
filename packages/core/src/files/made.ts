@@ -122,7 +122,7 @@ export class MadeFiles {
     return found;
   }
 
-  /** Notes a file that `write` created. `path` is as the model gives it, and must be in the workspace. */
+  /** Notes a file that `write` created. `path` is as the workspace resolved it, or relative to the workspace, and must be in it. */
   note(space: UserSpace, conversationId: string, path: string): MadeFile {
     const root = rootOf(space, conversationId);
     const place = space.conversation(root).kind === "chat" ? "chat" : "workspace";

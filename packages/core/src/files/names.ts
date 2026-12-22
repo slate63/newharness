@@ -1,7 +1,7 @@
 import { basename, extname } from "node:path";
 
-/** A file's name from outside, made harmless: without folders before it, and never hidden. */
-export const cleanName = (given: string): string => basename(given.replace(/\\/g, "/")).replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^\.+/, "").slice(0, 120) || "file";
+/** A file's name from outside, made harmless: without folders before it, and never hidden. The cut can go through a character of two units, whose half no table takes. */
+export const cleanName = (given: string): string => basename(given.replace(/\\/g, "/")).replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^\.+/, "").slice(0, 120).toWellFormed() || "file";
 
 /** `report.docx`, then `report (2).docx` and so on, where the name is taken. */
 export function numbered(name: string, copy: number): string {

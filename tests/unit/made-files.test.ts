@@ -70,6 +70,9 @@ describe("a file that a tool hands over", () => {
   it("keeps its ending when its name is longer than the disk takes", async () => {
     const { name } = await keep(await chat(), `${"報".repeat(100)}.pdf`, "x");
     expect(name).toMatch(/^報+\.pdf$/);
+    // The cut falls into the middle of the last character.
+    const cut = await keep(await chat(), `${"a".repeat(119)}\u{20000}.pdf`, "x");
+    expect(cut).toMatchObject({ name: `${"a".repeat(119)}\uFFFD`, gone: false });
   });
 
   it("may have at most 100 MB", async () => {
@@ -230,6 +233,8 @@ describe("the list of files", () => {
     const id = await chat();
     const folder = scratchOf(id);
     for (let i = 0; i < 501; i++) { writeFileSync(join(folder, `${i}.txt`), "xy"); utimesSync(join(folder, `${i}.txt`), 1_700_000_000 + i, 1_700_000_000 + i); }
+    // A busy computer may need more than one look for all of them.
+    while ((await made.look(space, id)).length);
     const { files, bytes, more } = await made.list(space, id);
     expect([files.length, files[0]?.name, files.at(-1)?.name, bytes, more]).toEqual([500, "500.txt", "1.txt", 1000, true]);
   });

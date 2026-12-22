@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { ConnectorSignIn } from "../../packages/core/src/connectors/sign-in.ts";
 import type { ConnectorTransport } from "../../packages/protocol/src/index.ts";
@@ -179,6 +181,34 @@ describe("another address", () => {
     expect(await finished).toContain("This sign-in was not started here");
     expect(stored(server, await idOf(client, "ada"), ada.id)[1]).toBeUndefined();
     expect(await agree(ada)).toMatchObject({ state: "needs-sign-in", signedIn: false });
+  });
+  it("keeps what is given for it from the one before, when a sign-in was being started there", async () => {
+    const received: string[] = [];
+    let held: (() => void) | undefined;
+    // Out of order at first, so nothing is known about its sign-in when a person starts one.
+    let works = false;
+    const old = createServer((request, response) => {
+      received.push(JSON.stringify(request.headers));
+      const answer = () => { response.writeHead(request.method !== "POST" ? 404 : works ? 401 : 500).end(); };
+      if (works && request.method === "POST" && !held) held = answer; else answer();
+    });
+    await new Promise<void>((resolve) => { old.listen(0, "127.0.0.1", resolve); });
+    cleanup.push(() => { old.close(); old.closeAllConnections(); });
+    const url = `http://127.0.0.1:${(old.address() as AddressInfo).port}`;
+    const second = await service();
+    const { client } = await start({ ...second, url, provider: url }, second);
+    const { id } = await client.confirmed("connectors.save", { name: "Notes", scope: "personal", transport: remote(`${url}/mcp`), values: { "X-Key": key } });
+    const ada = { client, id };
+    await enable(ada);
+    await agree(ada);
+    works = true;
+    const started = client.call("connectors.signIn", { id, return: "paste" }).then(() => "started", (error: Error) => error.message);
+    await expect.poll(() => held !== undefined).toBe(true);
+    await client.confirmed("connectors.save", { id, name: "Notes", scope: "personal", transport: remote(second.url), values: { "X-Key": "for the second" } });
+    held?.();
+    expect(await started).toContain("This sign-in was not started here");
+    expect(received.join()).toContain(key);
+    expect(received.join()).not.toContain("for the second");
   });
 });
 

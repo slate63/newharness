@@ -594,6 +594,8 @@ export class Connectors {
     let way: WayBack = "itself";
     try {
       const service = await this.#signInServer(userId, connector);
+      // From here on what is stored is read again, and could be meant for another address by now.
+      this.#refuseMoved(userId, connector);
       this.#refusePlainHttp(connector, service);
       way = back ?? wayBack(origin, service?.authorizationServerUrl);
       const redirectUrl = returnAddress(origin, way);

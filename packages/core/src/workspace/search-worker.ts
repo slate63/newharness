@@ -27,7 +27,7 @@ function entries(root: string, folder: string): string[] {
   if (descriptor === undefined) return [];
   try {
     return readdirSync(process.platform === "linux" ? `/proc/self/fd/${descriptor}` : folder, { withFileTypes: true })
-      .flatMap((entry) => (entry.isDirectory() ? [`${entry.name}/`] : entry.isFile() && !isTemporary(entry.name) ? [entry.name] : [])).sort();
+      .flatMap((entry) => (isTemporary(entry.name) ? [] : entry.isDirectory() ? [`${entry.name}/`] : entry.isFile() ? [entry.name] : [])).sort();
   } catch { return []; } finally { closeSync(descriptor); }
 }
 function textOf(root: string, path: string): string | undefined {

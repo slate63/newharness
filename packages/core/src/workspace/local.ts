@@ -7,7 +7,7 @@ import type { FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { listFiles, mayWrite, mayWriteAll, mayWriteBelow, type WritableFiles } from "../helpers/scope.ts";
 import { sha256 } from "../storage/ids.ts";
-import { FileError, isProtected, isTemporary, openFiles, protectedNames, refusalFor } from "./files.ts";
+import { FileError, isProtected, isTemporary, openFiles, protectedNames, refusalFor, temporaryGlob } from "./files.ts";
 import { isGlob, nameTest, type SearchCut, searchInWorker } from "./search.ts";
 import type { CommandResult, FileText, Root, SearchHits, Workspace } from "./workspace.ts";
 
@@ -20,9 +20,6 @@ const mostOwnPaths = 200;
 /** Files and folders that commands which run now have mounted one by one, on this machine, and how many have. Any conversation may write to them meanwhile. */
 const mounted = new Map<string, number>();
 export const isMounted = (host: string): boolean => mounted.has(host);
-
-/** For ripgrep, the names that `isTemporary` knows. */
-const notTemporary = `!.nh-${"[0-9a-f]".repeat(12)}.tmp`;
 
 type Background = { command: string; child: ChildProcess; outputPath: string; exitCode: number | null; running: boolean };
 
@@ -146,7 +143,7 @@ export class LocalWorkspace implements Workspace {
     const script = mode === "names"
       ? 'cd "$1" && rg --files --hidden --glob "!.git" --glob "$3" --sort path 2>/dev/null'
       : 'cd "$1" && rg --line-number --no-heading --hidden --glob "!.git" --glob "$3" --max-columns 300 --max-columns-preview --sort path -e "$2" . 2>&1 | sed "s|^\\./||"';
-    const result = await runSandboxed(await this.#policy(undefined, false), ["/bin/sh", "-c", script, "sh", full, pattern, notTemporary], { timeoutMs: 30_000, signal, maxBytes: 4 * 1024 * 1024 });
+    const result = await runSandboxed(await this.#policy(undefined, false), ["/bin/sh", "-c", script, "sh", full, pattern, `!${temporaryGlob}`], { timeoutMs: 30_000, signal, maxBytes: 4 * 1024 * 1024 });
     const lines = result.output.split("\n").filter(Boolean);
     const placed = (hits: string[]) => (full === this.folder ? hits : hits.map((line) => posix.join(full, line)));
     if (mode === "names" && isGlob(pattern)) {

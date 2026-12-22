@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { FileChange } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
+import { temporaryGlob } from "./files.ts";
 import { runConfined } from "./programs.ts";
 
 const largestTotal = 2 * 1024 ** 3;
@@ -24,11 +25,12 @@ export class Checkpoints {
     turn.then(done, done);
     return turn;
   }
+  /** A file that is being written may be gone before git has read it, and git then takes nothing at all. So such names are left out. */
   async #runNow(script: string, writable: boolean, maxBytes: number): Promise<string> {
     mkdirSync(this.#store, { recursive: true, mode: 0o700 });
     const result = await runConfined(
       [{ host: this.#workspace, inside: "/workspace", writable }, { host: this.#store, inside: "/shadow", writable: true }],
-      ["/bin/bash", "-c", `set -eo pipefail; g() { ${git.map(quote).join(" ")} --git-dir=/shadow/store --work-tree=/workspace "$@"; }; [ -d /shadow/store ] || g init -q; ${script}`],
+      ["/bin/bash", "-c", `set -eo pipefail; g() { ${git.map(quote).join(" ")} --git-dir=/shadow/store --work-tree=/workspace "$@"; }; [ -d /shadow/store ] || g init -q; mkdir -p /shadow/store/info; echo ${quote(temporaryGlob)} > /shadow/store/info/exclude; ${script}`],
       { timeoutMs: 300_000, maxBytes });
     if (result.exitCode !== 0) throw new UserError("unavailable", `The workspace could not be snapshotted: ${result.output.trim().slice(-400)}`);
     return result.output;

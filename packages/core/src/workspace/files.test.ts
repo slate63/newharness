@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,13 +11,13 @@ import { LocalWorkspace } from "./local.ts";
 import { WorkspaceManager, type WorkspaceServices } from "./manager.ts";
 
 /** What the disk refuses while a test says so. */
-const disk = vi.hoisted(() => ({ rename: "", flush: "" }));
+const disk = vi.hoisted(() => ({ rename: "", flush: "", meanwhile: () => {} }));
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
   const refuse = (code: string) => Object.assign(new Error(code), { code });
   return {
     ...fs,
-    renameSync: (from: string, to: string) => { if (disk.rename) throw refuse(disk.rename); fs.renameSync(from, to); },
+    renameSync: (from: string, to: string) => { disk.meanwhile(); if (disk.rename) throw refuse(disk.rename); fs.renameSync(from, to); },
     fsync: (descriptor: number, done: (error: Error | null) => void) => { if (disk.flush) done(refuse(disk.flush)); else fs.fsync(descriptor, done); },
   };
 });
@@ -50,7 +50,7 @@ beforeEach(() => {
   root = join(base, "ws");
   mkdirSync(root);
 });
-afterEach(() => { disk.rename = disk.flush = ""; rmSync(base, { recursive: true, force: true }); });
+afterEach(() => { disk.rename = disk.flush = ""; disk.meanwhile = () => {}; rmSync(base, { recursive: true, force: true }); });
 
 describe("writing a file", () => {
   it("makes the folders above it and says whether the file is new, and its hash", async () => {
@@ -66,6 +66,11 @@ describe("writing a file", () => {
     await expect(open().writeBytes("a.txt", bytes("new"))).rejects.toMatchObject({ fileCode: "ENOSPC", message: "There is no room left. Nothing was changed." });
     expect(await codeOf(open().writeBytes("new/folder/b.txt", bytes("new")))).toBe("ENOSPC");
     expect(picture()).toEqual(before);
+  });
+  it("says why it failed, also when its new folder is gone by then", async () => {
+    disk.rename = "ENOSPC";
+    disk.meanwhile = () => rmSync(at("new"), { recursive: true });
+    expect(await codeOf(open().writeBytes("new/folder/b.txt", bytes("x")))).toBe("ENOSPC");
   });
   it("replaces only the content that was named", async () => {
     put("a.txt", "one");
@@ -130,6 +135,9 @@ describe("writing a file", () => {
     expect(await codeOf(files.writeBytes("a.txt", bytes("longer than before")))).toBe("ENOSPC");
     expect(text("a.txt")).toBe("short");
     disk.flush = "";
+    truncateSync(at("a.txt"), 101 * 1024 * 1024);
+    expect(await codeOf(files.writeBytes("a.txt", bytes("x")))).toBe("EFBIG");
+    expect(statSync(at("a.txt")).size).toBe(101 * 1024 * 1024);
     // One that is not there yet cannot be mounted.
     rmSync(at("a.txt"));
     expect(await files.writeBytes("a.txt", bytes("new"))).toMatchObject({ created: true });
@@ -291,6 +299,17 @@ describe("what may be changed depends on who asks", () => {
       expect(await codeOf(open(caller).move("elsewhere", ".git"))).toBe("EACCES");
     }
     await open("git").makeFolder(".git/refs");
+    // The same for the folders on the way to a lasting name, also when they come with a folder that is moved.
+    mkdirSync(at("new"));
+    symlinkSync("../../elsewhere", at("new/info"));
+    for (const caller of ["git", "clone", "runner"] as const) {
+      for (const path of [".git/objects", ".git/objects/info", "sub/.GIT/Objects/info"]) expect(await codeOf(open(caller).link(path, "x")), path).toBe("EACCES");
+      expect(await codeOf(open(caller).move("new", ".git/objects"))).toBe("EACCES");
+    }
+  });
+  it("a repository inside a protected folder does not open that folder to a runner", () => {
+    for (const path of [".agents/.git/HEAD", ".vscode/x/.git/HEAD"]) expect(refusalFor(path, "runner")).toBe(`${path} is protected and cannot be changed.`);
+    expect(refusalFor("x/.git/HEAD", "runner")).toBe(undefined);
   });
   it("a root that is read only, and a file outside a helper's limits, stay as they are", async () => {
     for (const path of ["a.txt", "mine/b.txt", "mine/c.txt"]) put(path);
@@ -373,6 +392,7 @@ describe("the file tools", () => {
     for (const path of ["git~1/config", ".git./config", ".g\u200cit/config"]) expect(workspace().resolve(path)).toEqual({ path: `/workspace/${path}`, writable: false, refusal: `/workspace/${path} is protected and cannot be changed.` });
     put("a.txt", "needle");
     put(".nh-0123456789ab.tmp", "needle");
+    put(".nh-ba9876543210.tmp/b.txt", "needle");
     expect(workspace().resolve(".nh-0123456789ab.tmp").writable).toBe(false);
     expect((await workspace().list("/workspace")).map((entry) => entry.name)).toEqual(["a.txt"]);
     expect((await workspace().search("names", "*", undefined, 50, new AbortController().signal)).hits).toEqual(["a.txt"]);

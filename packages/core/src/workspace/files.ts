@@ -69,7 +69,11 @@ const lastingNames = ["config", "config.worktree", "hooks", "info", "commondir",
 const temporaryName = /^\.nh-[0-9a-f]{12}\.tmp$/;
 /** A file that is being written, before it gets its name. */
 export const isTemporary = (name: string): boolean => temporaryName.test(name);
+/** The same names, for git and ripgrep. */
+export const temporaryGlob = `.nh-${"[0-9a-f]".repeat(12)}.tmp`;
 const longestPath = 1000;
+/** A file that is written in place is held in memory meanwhile, to put it back. */
+const largestInPlace = 100 * 1024 * 1024;
 
 /** A name as the least strict disk reads it: some know no case, some pass over invisible characters or dots and spaces at the end. */
 function plain(step: string): string {
@@ -90,13 +94,16 @@ function lastingIn(path: string): string | undefined {
   }
   return undefined;
 }
+/** Folders that git looks through for a lasting name. A file or link in their place would lead it to one elsewhere. */
+const leadsToLasting = (path: string) => /(^|\/)\.git(\/objects(\/info)?)?$/.test(path.split("/").map(plain).join("/"));
 /** Whether this name is closed to this caller. */
 function isClosed(path: string, caller: FilesCaller): boolean {
   if (caller === "unpack") return false;
   if (caller === "model" || caller === "copy") return isProtected(path);
-  const inRepository = path.split("/").some((step) => plain(step) === ".git");
-  if (caller === "person" || caller === "undo") return inRepository;
-  if (caller === "runner" && !inRepository) return isProtected(path);
+  const steps = path.split("/").map(plain);
+  if (caller === "person" || caller === "undo") return steps.includes(".git");
+  // A repository inside a protected folder does not open that folder.
+  if (caller === "runner" && protectedNames.some((name) => !name.startsWith(".git/") && isOrBelow(steps.join("/"), name))) return true;
   const lasting = lastingIn(path);
   return lasting !== undefined && !(caller === "clone" && lasting === "config");
 }
@@ -211,13 +218,17 @@ function setMode(descriptor: number, mode: number): void {
 const runnable = (mode: number, on: boolean) => (on ? mode | 0o100 | ((mode & 0o044) >> 2) : mode & ~0o111);
 
 /** Every name below a folder, without following a link. */
-async function eachBelow(folder: Folder, path: string, visit: (path: string) => void): Promise<void> {
+async function eachBelow(folder: Folder, path: string, visit: (path: string, isFolder: boolean) => void): Promise<void> {
   for (const name of namesIn(folder)) {
     const below = path ? `${path}/${name.toString()}` : name.toString();
-    visit(below);
     const inner = enterFound(folder, name);
-    // Looking through a large folder must not hold up everyone on the server.
-    if (inner) { await breath(); await within(inner, () => eachBelow(inner, below, visit)); }
+    if (!inner) { visit(below, false); continue; }
+    await within(inner, async () => {
+      visit(below, true);
+      // Looking through a large folder must not hold up everyone on the server.
+      await breath();
+      await eachBelow(inner, below, visit);
+    });
   }
 }
 async function removeFound(folder: Folder, name: Buffer): Promise<void> {
@@ -239,9 +250,9 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     if (options.mayWrite && !options.mayWrite(path)) throw new FileError("EACCES", `${shown(path)} is not yours to change.`);
     if ((caller === "person" || caller === "undo") && isProtected(path) && options.commandRuns?.()) throw new FileError("EBUSY", "A command is still running here. Stop it first.");
   };
-  /** A file or link by this name would tell git to use another folder, with a config of its own. */
+  /** For a file or link that gets this name. */
   const permitNoFolder = (path: string) => {
-    if (["clone", "git", "runner"].includes(caller) && plain(path.split("/").at(-1) as string) === ".git") throw new FileError("EACCES", `${path} is protected and cannot be changed.`);
+    if (["clone", "git", "runner"].includes(caller) && leadsToLasting(path)) throw new FileError("EACCES", `${path} is protected and cannot be changed.`);
   };
   const top = (): Folder => {
     const descriptor = openInside(root, root, constants.O_RDONLY | constants.O_DIRECTORY);
@@ -266,7 +277,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     return folder;
   };
   const split = (path: string) => { const steps = path.split("/"); return { above: steps.slice(0, -1), name: steps.at(-1) as string }; };
-  const inFolderOf = <T>(path: string, work: (folder: Folder, name: string) => T | Promise<T>, made?: string[]): Promise<T> => {
+  const inFolderOf = async <T>(path: string, work: (folder: Folder, name: string) => T | Promise<T>, made?: string[]): Promise<T> => {
     const { above, name } = split(path);
     return within(reach(above, path, made), (folder) => work(folder, name));
   };
@@ -313,10 +324,11 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     catch (error) { if (error instanceof FileError && ["ENOENT", "EISDIR", "EINVAL"].includes(error.fileCode)) return null; throw error; }
   };
   /** Nothing below a folder that is removed or moved may be closed to this caller, neither where it is nor where it goes. */
-  const permitAll = (folder: Folder, name: string, places: readonly string[]) => {
+  const permitAll = (folder: Folder, name: string, from: string, to?: string) => {
     const inner = enter(folder, name);
-    return inner ? within(inner, () => eachBelow(inner, "", (below) => {
-      for (const place of places) {
+    return inner ? within(inner, () => eachBelow(inner, "", (below, isFolder) => {
+      if (to !== undefined && !isFolder) permitNoFolder(`${to}/${below}`);
+      for (const place of to === undefined ? [from] : [from, to]) {
         const path = `${place}/${below}`;
         if (isClosed(path, caller)) throw new FileError("EACCES", `${path} is protected and cannot be changed.`);
         if (options.mayWrite && !options.mayWrite(path)) throw new FileError("EACCES", `${path} is not yours to change.`);
@@ -326,6 +338,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
 
   /** The old bytes are put back when the new ones do not fit. */
   const writeInPlace = (path: string, bytes: Uint8Array, base: string | null | undefined, executable: boolean | undefined) => inFile(path, constants.O_RDWR, async (descriptor, stat) => {
+    if (stat.size > largestInPlace) throw new FileError("EFBIG", `${path} is ${(stat.size / 1048576).toFixed(1)} MB, too large to change while a command uses it.`);
     const old = await readAt(descriptor, 0, stat.size);
     if (base !== undefined && base !== createHash("sha256").update(old).digest("hex")) throw changedSince(path);
     try {
@@ -387,7 +400,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
         const there = look(folder, name);
         if (!there) throw missing(path);
         if (!there.isDirectory()) { unlinkSync(`${folder.at}/${name}`); return; }
-        await permitAll(folder, name, [path]);
+        await permitAll(folder, name, path);
         const inner = enter(folder, name);
         if (!inner) throw missing(path);
         await within(inner, async () => {
@@ -409,7 +422,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
         await inFolderOf(to, async (target, newName) => {
           const free = () => { if (look(target, newName)) throw new FileError("EEXIST", `${to} exists already.`); };
           free();
-          if (there.isDirectory()) await permitAll(source, name, [from, to]);
+          if (there.isDirectory()) await permitAll(source, name, from, to);
           // Asked again right before, because looking through a folder takes time.
           free();
           renameSync(`${source.at}/${name}`, `${target.at}/${newName}`);

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { Checkpoints } from "../../packages/core/src/workspace/checkpoints.ts";
 import { openFiles } from "../../packages/core/src/workspace/files.ts";
 import { LocalWorkspace } from "../../packages/core/src/workspace/local.ts";
 
@@ -68,4 +69,20 @@ it("a file that a helper's running command has mounted by name is written in pla
   await helper.stopBackground(handle);
   await workspace(null).writeText("mine.txt", "after\n");
   expect([readFileSync(file, "utf8"), statSync(file).ino === ino]).toEqual(["after\n", false]);
+});
+
+it("a file that is still being written is in no snapshot, and does not keep the others out of it", async () => {
+  const base = mkdtempSync("/data/files-test-");
+  mkdirSync(join(base, "ws"));
+  const file = (name: string, text: string) => writeFileSync(join(base, "ws", name), text);
+  const checkpoints = new Checkpoints(join(base, "ws"), join(base, "store"));
+  file("a.txt", "one\n");
+  const first = await checkpoints.take();
+  file("a.txt", "two\n");
+  file(".nh-0123456789ab.tmp", "half");
+  expect((await checkpoints.changes(first as string)).map((change) => change.path)).toEqual(["a.txt"]);
+  const second = await checkpoints.take();
+  file("a.txt", "three\n");
+  await checkpoints.restore(second as string);
+  expect([readFileSync(join(base, "ws/a.txt"), "utf8"), readFileSync(join(base, "ws/.nh-0123456789ab.tmp"), "utf8")]).toEqual(["two\n", "half"]);
 });

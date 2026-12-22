@@ -115,15 +115,17 @@ test("during a reply, the meter and the line above the message box promise the s
   await expect(page.locator(".context-warning")).toContainText("The next message compacts earlier messages first.");
 });
 
-test("a window the model program does not report is called assumed", async ({ admin: page, server }) => {
-  server.model.contextSize = undefined as never;
-  await settled(page, "one");
-  await meter(page).click();
-  const dialog = page.getByRole("dialog", { name: "What fills the window" });
-  await expect(dialog).toContainText(/tokens used\. The model program does not say how large its window is, so NewHarness assumes 32\.8k\./);
-  await expect(dialog).not.toContainText("of 32.8k");
-  await expect(dialog.getByText("Free", { exact: true })).toHaveCount(0);
-  await expect(page.locator(".level output")).toHaveText("80%");
+test.describe("with a model program that does not say how large its window is", () => {
+  test.use({ saysWindow: false });
+  test("the size is called assumed", async ({ admin: page }) => {
+    await settled(page, "one");
+    await meter(page).click();
+    const dialog = page.getByRole("dialog", { name: "What fills the window" });
+    await expect(dialog).toContainText(/tokens used\. The model program does not say how large its window is, so NewHarness assumes 32\.8k\./);
+    await expect(dialog).not.toContainText("of 32.8k");
+    await expect(dialog.getByText("Free", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".level output")).toHaveText("80%");
+  });
 });
 
 test("compact now shows its work, also to someone who had scrolled up", async ({ admin: page, script }) => {

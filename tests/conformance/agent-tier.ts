@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from "../../packages/core/node_modules/fflate/esm/browser.js";
-import type { CatalogueEntry, ConformanceRow, ModelEndpoint, ToolDefinition } from "../../packages/runtime/src/index.ts";
+import type { ConformanceRow, ModelEndpoint, ToolDefinition } from "../../packages/runtime/src/index.ts";
 import { checkToolCall, completeChat, historyArguments } from "../../packages/runtime/src/index.ts";
 import type { SkillScan } from "../../packages/protocol/src/index.ts";
 import { requests, startManyTools } from "../fixtures/mcp/many-tools.ts";
@@ -10,10 +10,10 @@ type Report = (row: ConformanceRow) => void;
 const row = (test: string, passed: number, of: number, floor: number, note = ""): ConformanceRow => ({ test, passed, of, floor, ok: passed >= floor, ...(note ? { note } : {}) });
 
 /** The agent-tier rows delivered in milestone 2. Skill choice goes through the real core, prompt and all. */
-export async function agentTierSkillsAndCalls(endpoint: ModelEndpoint, entry: CatalogueEntry, report: Report): Promise<ConformanceRow[]> {
+export async function agentTierSkillsAndCalls(endpoint: ModelEndpoint, report: Report): Promise<ConformanceRow[]> {
   const rows: ConformanceRow[] = [];
   const add = (value: ConformanceRow) => { rows.push(value); report(value); };
-  add(await sequencesOfCalls(endpoint, entry));
+  add(await sequencesOfCalls(endpoint));
 
   const server = await startTestServer({ env: { NH_MODEL_ADDRESS: endpoint.baseUrl.replace("localhost", "127.0.0.1"), NH_MODEL_KIND: endpoint.kind } });
   try {
@@ -46,7 +46,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 const text = { type: "string" };
 
 /** Ten tasks that need two calls in order, ten that need two at once (in one reply or two). */
-async function sequencesOfCalls(endpoint: ModelEndpoint, entry: CatalogueEntry): Promise<ConformanceRow> {
+async function sequencesOfCalls(endpoint: ModelEndpoint): Promise<ConformanceRow> {
   const tools = [tool("find_contact", "Finds a person's email address by name.", { name: text }), tool("send_email", "Sends an email.", { to: text, body: text }), tool("get_weather", "Weather for a city.", { city: text })];
   const people = ["Ana", "Bo", "Cleo", "Dag", "Eve", "Finn", "Gia", "Hal", "Ida", "Jon"];
   const pairs = [["Oslo", "Lima"], ["Rome", "Bern"], ["Kyiv", "Riga"], ["Cork", "Bath"], ["Nice", "Metz"], ["Bonn", "Kiel"], ["Pisa", "Bari"], ["Leon", "Vigo"], ["Lund", "Umea"], ["Faro", "Beja"]];
@@ -56,7 +56,7 @@ async function sequencesOfCalls(endpoint: ModelEndpoint, entry: CatalogueEntry):
     const messages: Parameters<typeof completeChat>[1]["messages"] = [{ role: "system", content: "Use tools to do what the user asks. Reply when done." }, { role: "user", content: prompt }];
     const calls: { name: string; args: Record<string, unknown> }[] = [];
     for (let turn = 0; turn < 5; turn++) {
-      const { message } = await completeChat(endpoint, { messages, tools, sampling: entry.sampling, seed, maxTokens: 3000 });
+      const { message } = await completeChat(endpoint, { messages, tools, seed, maxTokens: 3000 });
       if (!message.toolCalls.length) break;
       messages.push({ role: "assistant", content: message.content, ...(message.reasoning ? { reasoning_content: message.reasoning } : {}), tool_calls: message.toolCalls.map((call) => ({ ...call, function: { ...call.function, arguments: historyArguments(call.function.arguments) } })) });
       for (const call of message.toolCalls) {
@@ -122,11 +122,8 @@ async function fallbackTriggers(): Promise<ConformanceRow> {
   return row("Silent-failure detection triggers the fallback", protocol === "shell" ? 1 : 0, 1, 1);
 }
 
-/**
- * The edit-format benchmark: which format suits this model for files under 300 lines, whole-file or replace?
- * Longer files always use replace. The row is how cleanly the chosen formats apply.
- */
-export async function editFormats(endpoint: ModelEndpoint, entry: CatalogueEntry): Promise<{ row: ConformanceRow; format: "replace" | "whole" }> {
+/** How cleanly changes to files apply in the formats the instructions ask for: short files written whole, longer ones edited by replacing. */
+export async function editFormats(endpoint: ModelEndpoint): Promise<ConformanceRow> {
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -145,7 +142,7 @@ export async function editFormats(endpoint: ModelEndpoint, entry: CatalogueEntry
     await workspace.writeText("steps.py", before);
     const numbered = before.split("\n").map((value, at) => `${at + 1}\t${value}`).slice(long ? line - 40 : 0, long ? line + 40 : undefined).join("\n");
     const { message } = await completeChat(endpoint, {
-      tools: tools.filter((definition) => definition.function.name === "read" || definition.function.name === format), sampling: entry.sampling, seed: index + 1, maxTokens: 6000, reasoning: "off",
+      tools: tools.filter((definition) => definition.function.name === "read" || definition.function.name === format), seed: index + 1, maxTokens: 6000, reasoning: "off",
       messages: [
         { role: "system", content: `You edit files with tools. To change a file, use ${format}.` },
         { role: "user", content: `In steps.py (${long ? 390 : 48} lines), make step_${seed}_${line - 4} subtract at the end instead of adding. Change nothing else.` },
@@ -161,14 +158,12 @@ export async function editFormats(endpoint: ModelEndpoint, entry: CatalogueEntry
   }
   return clean;
   };
-  const [replace, whole, long] = [await measure("edit", false), await measure("write", false), await measure("edit", true)];
-  // Replacing costs far fewer tokens, so it wins a tie.
-  const format = replace >= whole ? "replace" : "whole";
-  return { format, row: row("Edit formats apply cleanly", Math.max(replace, whole) + long, 20, 18, `short files: replace ${replace}/10, whole ${whole}/10, so ${format}; long files: replace ${long}/10`) };
+  const [whole, long] = [await measure("write", false), await measure("edit", true)];
+  return row("Edit formats apply cleanly", whole + long, 20, 18, `short files written whole ${whole}/10, long files edited ${long}/10`);
 }
 
 /** Not a floor: whether thirteen tools make the model choose worse than eight, on the same twenty requests. */
-export async function toolCountEffect(endpoint: ModelEndpoint, entry: CatalogueEntry): Promise<string> {
+export async function toolCountEffect(endpoint: ModelEndpoint): Promise<string> {
   const { startCoreTools } = await import("../fixtures/tool-definitions.ts");
   const all = await startCoreTools();
   const requests: [string, string][] = [
@@ -179,7 +174,7 @@ export async function toolCountEffect(endpoint: ModelEndpoint, entry: CatalogueE
     const tools = names ? all.filter((definition) => names.includes(definition.function.name)) : all;
     let right = 0;
     for (const [index, [ask, expected]] of [...requests, ...requests].entries()) {
-      const { message } = await completeChat(endpoint, { tools, sampling: entry.sampling, seed: index + 1, maxTokens: 3000, reasoning: "off", messages: [{ role: "system", content: "Use tools to do what the user asks." }, { role: "user", content: ask }] });
+      const { message } = await completeChat(endpoint, { tools, seed: index + 1, maxTokens: 3000, reasoning: "off", messages: [{ role: "system", content: "Use tools to do what the user asks." }, { role: "user", content: ask }] });
       if (message.toolCalls[0]?.function.name === expected) right++;
     }
     return { right, size: Math.ceil(JSON.stringify(tools).length * 0.25) };

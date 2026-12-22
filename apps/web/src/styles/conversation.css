@@ -42,6 +42,15 @@
 .tool-label { display: flex; align-items: center; justify-content: space-between; margin-top: 0.3rem; color: var(--muted); font-weight: 600; }
 .tool-body pre { max-height: 20rem; overflow: auto; padding: 0.6rem 0.7rem; border-radius: var(--radius); background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
 .tool-body pre code { font-size: inherit; }
+.helpers { margin: 0; padding: 0; list-style: none; }
+.helpers > li { padding: 0.6rem 0; }
+.helpers > li:last-child { padding-bottom: 0; }
+.helpers > li + li { border-top: 1px solid var(--line); }
+.helpers > li > * + * { margin-top: 0.35rem; }
+.helpers .help, .helpers strong { overflow-wrap: anywhere; }
+.helper-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.55rem; }
+.helpers details > summary { width: fit-content; color: var(--muted); }
+.helpers details > p { margin-top: 0.35rem; padding-inline-start: 0.9rem; border-inline-start: 2px solid var(--line); color: var(--muted); overflow-wrap: anywhere; }
 
 .marker { display: grid; justify-items: center; gap: 0.5rem; color: var(--muted); font-size: var(--small); text-align: center; }
 .marker > span { display: flex; align-items: center; gap: 0.8rem; width: 100%; }
@@ -136,8 +145,16 @@
 .quiet-note > summary { width: fit-content; }
 .quiet-note .subject { margin-top: 0.5rem; }
 .skill-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem !important; }
-.skill-chip { display: inline-flex; align-items: center; max-width: 100%; min-height: 1.9rem; padding-inline-start: 0.6rem; border-radius: 5px; background: var(--accent-soft); font-size: var(--small); }
-.skill-chip > .icon { margin-inline-end: 0.4rem; color: var(--accent); }
+.skill-count { display: inline-flex; align-items: center; gap: 0.2rem; margin-inline-start: 0.2rem; color: var(--accent); }
+.chat-skills { width: 100%; display: grid; gap: 0.4rem; padding-block: 0.7rem; border-block: 1px solid var(--line); }
+.chat-skills h3 { font-size: var(--small); font-weight: 650; }
+.chat-skills li { display: flex; align-items: center; gap: 0.15rem; min-height: 2.5rem; font-size: var(--small); }
+.chat-skills li > .icon { flex: none; margin-inline-end: 0.4rem; color: var(--accent); }
+.skill-what { flex: 1; min-width: 0; display: grid; }
+.skill-what small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-skills .skill-earlier > .icon, .skill-earlier .chip-name { color: var(--muted); }
+/* Tall enough to keep the button that frees the room in view. */
+.popover:has(> .context .chat-skills) { max-height: min(42rem, 85dvh); }
 .composer { position: relative; }
 .slash { position: absolute; inset: auto 0 calc(100% + 6px); z-index: 6; border: 1px solid var(--line); border-radius: 8px; background: var(--page); box-shadow: var(--shadow); overflow: hidden; }
 .new-chat .slash { inset: calc(100% + 6px) 0 auto; }

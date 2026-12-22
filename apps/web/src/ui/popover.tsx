@@ -32,8 +32,13 @@ export function Popover({ button, label, menu = false, children }: { button: But
         role={menu ? "menu" : "dialog"}
         aria-label={label}
         tabIndex={-1}
-        onBeforeToggle={(event) => event.target === event.currentTarget && event.newState === "open" && opening()}
-        // Only once it is closed: the browser gives the focus back to the button only while the focused control is still in the box.
+        onBeforeToggle={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.newState === "open") opening();
+          // The browser gives focus back only from the outermost box.
+          else if (event.currentTarget.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+        }}
+        // Its content stays until it is closed, because focus can only be given back while the focused control is there.
         onToggle={(event) => event.target === event.currentTarget && event.newState === "closed" && setOpen(false)}
         onKeyDown={menu ? moveInMenu : undefined}
       >
@@ -50,10 +55,10 @@ function place(trigger: HTMLElement | null, element: HTMLElement | null, menu: b
   const below = anchor.bottom + gap + height <= innerHeight || anchor.top < innerHeight - anchor.bottom;
   const left = anchor.left + width <= innerWidth - gap ? anchor.left : anchor.right - width;
   element.style.left = `${Math.max(gap, Math.min(left, innerWidth - width - gap))}px`;
-  // A box above its button is held at its lower edge, so it grows away from the button when its content does.
-  const above = !below && anchor.top - gap - height >= gap;
-  element.style.top = above ? "auto" : `${Math.max(gap, below ? anchor.bottom + gap : anchor.top - gap - height)}px`;
-  element.style.bottom = above ? `${innerHeight - anchor.top + gap}px` : "auto";
+  // Above its button a box is held by its lower edge, so that it stays there when its content changes.
+  // Below it, a box that does not fit moves up over the button rather than off the screen.
+  element.style.top = below ? `${Math.max(gap, Math.min(anchor.bottom + gap, innerHeight - gap - height))}px` : "auto";
+  element.style.bottom = below ? "auto" : `${Math.max(gap, Math.min(innerHeight - anchor.top + gap, innerHeight - gap - height))}px`;
   const first = menu ? (element.querySelector<HTMLElement>('[aria-checked="true"]') ?? items(element)[0]) : element;
   first?.focus({ preventScroll: true });
   if (menu) first?.scrollIntoView({ block: "nearest" });

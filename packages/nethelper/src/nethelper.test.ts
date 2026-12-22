@@ -42,6 +42,9 @@ describe("decide", () => {
     expect(ask("sandbox", "a.example", 443, ["1.1.1.1"])).toBe(true);
     expect(ask("sandbox", "badexample", 443, ["1.1.1.1"])).toBe(false);
   });
+  it("says in the log's words what an address was wanted for", () => {
+    expect(decide(policy, { purpose: "connector", user: "u", host: "a.example", port: 443 }, ["1.1.1.1"])).toEqual({ allowed: false, reason: "a.example:443 is not an enabled route for an MCP server" });
+  });
   it("refuses unlisted private addresses, including a public name that resolves to one", () => {
     expect(ask("model", "api.example", 443, ["1.1.1.1", "10.0.0.1"])).toBe(false);
     expect(ask("model", "mac", 8080, ["192.168.5.2"])).toBe(true);
@@ -125,6 +128,18 @@ describe("a home network without a set address", () => {
     const status = (host: string) => new Promise((resolve) => { request({ port: (ingress.address() as { port: number }).port, host: "127.0.0.1", headers: { host } }, (r) => { r.resume(); resolve(r.statusCode); }).end(); });
     for (const host of ["192.168.1.5:9000", "NAS:81", "nas.local", "[fd00::5]:8080", "localhost:9000"]) expect(await status(host), host).toBe(200);
     for (const host of ["evil.example:9000", "8.8.8.8:8080", "192.168.1.5.evil.example"]) expect(await status(host), host).toBe(421);
+  });
+  it("ends an answer that the core broke off, instead of leaving the browser waiting", async () => {
+    const coreSocket = join(dir, "broken.sock");
+    const core = createServer((_request, response) => { response.writeHead(200, { "content-length": "100" }); response.write("half"); setTimeout(() => response.destroy(), 50); });
+    await new Promise<void>((r) => core.listen(coreSocket, r));
+    const ingress = createIngressServer({ coreSocket, hosts: ["localhost"], trustedProxies: [] });
+    await new Promise<void>((r) => ingress.listen(0, "127.0.0.1", r));
+    servers.push(core, ingress);
+    const ended = await new Promise<string>((resolve) => {
+      request({ port: (ingress.address() as { port: number }).port, host: "127.0.0.1", headers: { host: "localhost" } }, (r) => { r.resume(); r.on("end", () => resolve("whole")); r.on("error", () => resolve("broken off")); }).end();
+    });
+    expect(ended).toBe("broken off");
   });
 });
 

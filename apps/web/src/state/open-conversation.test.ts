@@ -37,8 +37,13 @@ describe("addresses", () => {
     expect(parseRoute(routeAddress({ screen: "conversation", id: "a/b" }))).toEqual({ screen: "conversation", id: "a/b" });
     expect(parseRoute(routeAddress({ screen: "skills", id: "user::tea" }))).toEqual({ screen: "skills", id: "user::tea" });
     for (const route of [{ screen: "new", projectId: "p1" }, { screen: "project", id: "p1" }, { screen: "memory" }, { screen: "agent" }, { screen: "agent", workspaceId: "w1" }, { screen: "agent", projectId: "p1" }, { screen: "agent", workspaceId: "w1", projectId: "p1" }, { screen: "jobs" }, { screen: "workspaces", id: "w1" }, { screen: "connectors", id: "c1" }, { screen: "connectors", id: null }, { screen: "skills", id: "project:p1:tea", projectId: "p1" }] as const) expect(parseRoute(routeAddress(route))).toEqual(route);
+    expect(routeAddress({ screen: "connectors", id: "c1" })).toBe("#/mcp/c1");
+    expect(parseRoute("#/connectors")).toEqual({ screen: "connectors", id: null });
+    expect(parseRoute("#/connectors/c1")).toEqual({ screen: "connectors", id: "c1" });
     expect(parseRoute("#/skills")).toEqual({ screen: "skills", id: null });
     expect(parseRoute("#/settings/nonsense")).toEqual({ screen: "settings", section: "general" });
+    expect(parseRoute("#/settings")).toEqual({ screen: "settings", section: null });
+    expect(routeAddress({ screen: "settings", section: null })).toBe("#/settings");
     expect(parseRoute("")).toEqual({ screen: "new" });
   });
 });

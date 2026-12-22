@@ -1,4 +1,4 @@
-# 0008: Choosing when a conversation is compacted
+# 0014: Choosing when a conversation is compacted
 
 The spec let each person choose a level from 50% to 90% of the window, in Settings only. The owner did not find it there, and wanted to choose it where the window is shown. The context meter now has the switch, the level and "Compact now"; Settings, General shows the same control. The setting is still one per person.
 

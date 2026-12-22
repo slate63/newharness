@@ -1,23 +1,17 @@
-import type { CatalogueModel, Connection, ConnectionModel, Download, ModelRef, ModelRoles } from "@newharness/protocol";
+import type { Connection, ConnectionModel, ModelRef, ModelRoles } from "@newharness/protocol";
 import { strings } from "../strings.ts";
 import { attempt, call } from "./calls.ts";
 import { onLeft, onPushed } from "./session.ts";
 import { createStore } from "./store.ts";
 
-type ModelsState = { connections: Connection[] | null; roles: ModelRoles | null; downloads: Download[]; catalogue: CatalogueModel[] | null };
-const empty: ModelsState = { connections: null, roles: null, downloads: [], catalogue: null };
+type ModelsState = { connections: Connection[] | null; roles: ModelRoles | null };
+const empty: ModelsState = { connections: null, roles: null };
 export const models = createStore<ModelsState>(empty);
 onLeft(() => models.set(empty));
 
 export async function loadModels(): Promise<void> {
   const [connections, roles] = await Promise.all([call("models.connections", {}), call("models.roles", {})]);
   models.set((state) => ({ ...state, connections, roles }));
-}
-
-/** Only the administrator may see these. */
-export async function loadDownloads(): Promise<void> {
-  const [catalogue, downloads] = await Promise.all([call("models.catalogue", {}), call("models.downloads", {})]);
-  models.set((state) => ({ ...state, catalogue, downloads }));
 }
 
 export function putConnection(connection: Connection): void {
@@ -37,15 +31,6 @@ export function putModel(connectionId: string, model: ConnectionModel): void {
   if (connection) putConnection({ ...connection, models: connection.models.map((each) => (each.id === model.id ? model : each)) });
 }
 
-export function putDownload(download: Download): void {
-  models.set((state) => {
-    const known = state.downloads.some((other) => other.id === download.id);
-    return { ...state, downloads: known ? state.downloads.map((other) => (other.id === download.id ? download : other)) : [...state.downloads, download] };
-  });
-}
-
-export const dropDownload = (id: string): void => models.set((state) => ({ ...state, downloads: state.downloads.filter((download) => download.id !== id) }));
-
 export async function setMainModel(main: ModelRef): Promise<void> {
   const roles = await call("models.setRoles", { main });
   models.set((state) => ({ ...state, roles }));
@@ -53,10 +38,6 @@ export async function setMainModel(main: ModelRef): Promise<void> {
 
 onPushed((event) => {
   if (event.type === "models.changed") void attempt(loadModels);
-  if (event.type === "download.changed") {
-    putDownload(event.download);
-    if (event.download.state === "done" && models.get().catalogue) void attempt(loadDownloads);
-  }
 });
 
 export const sameModel = (a: ModelRef | null | undefined, b: ModelRef | null | undefined): boolean =>

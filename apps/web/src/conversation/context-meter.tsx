@@ -10,6 +10,7 @@ import { Button } from "../ui/button.tsx";
 import { TextField } from "../ui/field.tsx";
 import { ActionButton } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
+import { type ChatSkills, meterLabel, SkillCount, SkillSection } from "./skill-section.tsx";
 
 const words = strings.context;
 
@@ -35,15 +36,16 @@ export function ContextWarning({ id, context, busy, onCompact }: { id: string; c
 }
 
 /** How full the window is, what fills it, and when it is compacted. */
-export function ContextMeter({ id, context, busy, onCompact }: { id: string; context: ContextUse; busy: boolean; onCompact: () => void }) {
+export function ContextMeter({ id, context, busy, onCompact, skills }: { id: string; context: ContextUse; busy: boolean; onCompact: () => void; skills: ChatSkills }) {
   const { window, used, parts, trimAt, compactAt, automatic, due, assumed } = context;
   const [preview, setPreview] = useState<number | null>(null);
   const share = window > 0 ? Math.min(1, used / window) : 0;
   const percent = Math.round(share * 100);
   const fullness = due ? "full" : used >= trimAt ? "high" : "low";
   const level = automatic && window > 0 ? (preview ?? compactAt / window) : null;
+  const label = meterLabel(words.label(percent), skills.active, context.skills);
   return (
-    <Popover label={words.title} button={{ id: meterId(id), look: "quiet", small: true, className: `meter meter-${fullness}`, "aria-label": words.label(percent), hint: words.label(percent), children: <><Ring share={share} />{percent}%</> }}>
+    <Popover label={words.title} button={{ id: meterId(id), look: "quiet", small: true, className: `meter meter-${fullness}`, "aria-label": label, hint: label, children: <><Ring share={share} />{percent}%<SkillCount active={skills.active} texts={context.skills} /></> }}>
       {(close) => (
         <div className="context">
           <h2>{words.title}</h2>
@@ -60,12 +62,13 @@ export function ContextMeter({ id, context, busy, onCompact }: { id: string; con
           <dl className="context-parts">
             {[...parts, ...(assumed ? [] : [{ name: words.free, tokens: Math.max(0, window - used) }])].map((part) => (
               <div key={part.name}>
-                <dt>{part.name}</dt>
+                <dt>{words.partNames[part.name] ?? part.name}</dt>
                 <dd>{formatTokens(part.tokens)}</dd>
                 <span className="bar" aria-hidden="true"><span style={{ inlineSize: `${window > 0 ? (part.tokens / window) * 100 : 0}%` }} /></span>
               </div>
             ))}
           </dl>
+          <SkillSection id={id} skills={skills} context={context} busy={busy} close={close} />
           {!assumed && <p className="help">{words.trimAt(formatTokens(Math.round(trimAt)))}</p>}
         </div>
       )}

@@ -12,7 +12,7 @@ import { AddModel, NoModelForMember } from "./add-model.tsx";
 import { Composer } from "./composer.tsx";
 import { EffortPicker, ModelPicker } from "./controls.tsx";
 import { DropArea, ModelTrouble, ScreenHead } from "./conversation-screen.tsx";
-import { choosable } from "./model-menu.tsx";
+import { defaultModel } from "./model-menu.tsx";
 
 const words = strings.chat;
 
@@ -20,11 +20,10 @@ export function NewChat({ projectId }: { projectId: string | null }) {
   const info = useStore(serverInfo, (state) => state.info);
   const { connections, roles } = useStore(models);
   if (!info || !connections || !roles) return <><ScreenHead title={words.newTitle} /><div className="screen-body"><Loading /></div></>;
-  const first = choosable(connections)[0];
-  const fallback: ModelRef | null = first?.models[0] ? { connectionId: first.connection.id, model: first.models[0].id } : null;
+  const model = defaultModel(connections, roles);
   // Without a main model nothing can answer, unless this person has a connection of their own.
-  if (!roles.main && (info.user.role === "administrator" || !fallback)) return info.user.role === "administrator" ? <AddModel /> : <NoModelForMember />;
-  return <NewChatForm projectId={projectId} main={roles.main ?? fallback} />;
+  if (!roles.main && (info.user.role === "administrator" || !model)) return info.user.role === "administrator" ? <AddModel /> : <NoModelForMember />;
+  return <NewChatForm projectId={projectId} main={model} />;
 }
 
 function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: string | null }) {
@@ -48,7 +47,7 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
       <div className="new-chat">
         <div className="new-chat-inner">
           <p className="new-chat-lead">{project ? strings.projects.newChatIn(project.name) : words.newLead}</p>
-          <ModelTrouble />
+          <ModelTrouble model={model} />
           <Composer
             draftId={newChat} projectId={projectId} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
             controls={<><ModelPicker selected={model} onSelect={setChosen} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}

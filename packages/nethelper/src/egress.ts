@@ -64,7 +64,7 @@ export function createEgressServer(options: EgressOptions): Server {
       if (target) {
         options.record({ at: new Date().toISOString(), ...target, allowed: false, reason, bytesUp: 0, bytesDown: 0 });
       }
-      client.end(`HTTP/1.1 ${status}\r\nx-nh-reason: ${encodeURIComponent(reason)}\r\ncontent-length: 0\r\n\r\n`);
+      client.end(`HTTP/1.1 ${status}\r\nx-nh-reason: ${encodeURIComponent(reason)}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
     };
     const target = splitAuthority(request.url ?? "");
     const purpose = String(request.headers["x-nh-purpose"] ?? "");

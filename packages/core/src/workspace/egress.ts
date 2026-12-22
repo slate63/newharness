@@ -47,14 +47,14 @@ export class SandboxEgress {
     server.on("connect", (request, client, head) => {
       client.on("error", () => client.destroy());
       const target = splitAuthority(request.url ?? "");
-      if (!target || !allowed(target.host, target.port)) { client.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n"); return; }
+      if (!target || !allowed(target.host, target.port)) { client.end("HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"); return; }
       dial(target.host, target.port).then((upstream) => {
         upstream.on("error", () => client.destroy());
         client.write("HTTP/1.1 200 Connection established\r\n\r\n");
         if (head.length) upstream.write(head);
         client.pipe(upstream).pipe(client);
         client.on("close", () => upstream.destroy());
-      }, () => client.end("HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n"));
+      }, () => client.end("HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"));
     });
     const path = join(this.#folder, `${newId().slice(-12)}.sock`);
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });

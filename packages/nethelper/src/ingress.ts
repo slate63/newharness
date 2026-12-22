@@ -74,7 +74,7 @@ export function createIngressServer(options: IngressOptions): Server {
       upstream.pipe(client).pipe(upstream);
       client.on("close", () => upstream.destroy());
     });
-    forward.on("response", (answer) => client.end(`HTTP/1.1 ${answer.statusCode} Refused\r\ncontent-length: 0\r\n\r\n`));
+    forward.on("response", (answer) => client.end(`HTTP/1.1 ${answer.statusCode} Refused\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`));
     forward.on("error", () => client.destroy());
     forward.end();
   });

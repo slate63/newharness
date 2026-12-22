@@ -35,6 +35,9 @@ describe("reading a list of tasks", () => {
     expect(clash(read({ files: ["src"] }), read({ files: ["/workspace/src/deep/a.ts"] }))).toBe(true);
     expect(clash(read({}), read({ files: ["src/a.ts"] }))).toBe(true);
     expect(clash(read({ helper: "joiner" }), read({}))).toBe(true);
+    expect(clash(read({ helper: "joiner", files: ["src/index.ts"] }), read({ files: ["src/a.ts"] }))).toBe(true);
+    expect(clash(read({ files: ["src/a.ts"] }), read({ helper: "joiner", files: ["src/index.ts"] }))).toBe(true);
+    expect(clash(read({ helper: "joiner", files: ["src/index.ts"] }), read({ helper: "scout" }))).toBe(false);
     expect(clash(read({ helper: "checker" }), read({}))).toBe(false);
   });
 });

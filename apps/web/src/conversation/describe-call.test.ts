@@ -21,11 +21,11 @@ describe("agent results", () => {
   });
   it("lists what was handed on and what came back, and survives what cannot be read", () => {
     const call = (args: string) => handedOn({ id: "1", name: "delegate", arguments: args });
-    expect(call('{"tasks":[{"id":"a","helper":"scout","task":"look"},{"id":"b","helper":"builder","task":"make","needs":["a",3],"files":["x.ts"]},4]}')).toEqual([
-      { id: "a", helper: "scout", task: "look", needs: [], files: [] }, { id: "b", helper: "builder", task: "make", needs: ["a"], files: ["x.ts"] },
+    expect(call('{"tasks":[{"id":"a","helper":"scout","task":"look"},{"id":"b","helper":"builder","task":"make","needs":["a",3],"files":["x.ts"],"check":"it runs"},4]}')).toEqual([
+      { id: "a", helper: "scout", task: "look", needs: [], files: [], check: "" }, { id: "b", helper: "builder", task: "make", needs: ["a"], files: ["x.ts"], check: "it runs" },
     ]);
     for (const args of ["{", "3", '{"task":"x"}', '{"tasks":"x"}']) expect(call(args)).toEqual([]);
-    expect(helperReports({ reports: [{ id: "a", state: "done", text: "Found.", turns: 2 }, { id: "b", state: "skipped", text: "Not started." }, { id: "c" }] })).toEqual([{ id: "a", state: "done", text: "Found.", turns: 2 }, { id: "b", state: "skipped", text: "Not started.", turns: 0 }]);
+    expect(helperReports({ reports: [{ id: "a", state: "done", text: "Found.", turns: 2, cut: true }, { id: "b", state: "skipped", text: "Not started." }, { id: "c" }] })).toEqual([{ id: "a", state: "done", text: "Found.", turns: 2, cut: true }, { id: "b", state: "skipped", text: "Not started.", turns: 0, cut: false }]);
     for (const detail of [undefined, { reports: "x" }, { task: "x", turns: 1 }]) expect(helperReports(detail)).toEqual([]);
   });
 });

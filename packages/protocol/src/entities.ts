@@ -147,9 +147,9 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
 ]);
 export type ConversationEvent = z.infer<typeof ConversationEvent>;
 
-/** Something the conversation is waiting for the user to decide. */
 /** Which helper asks, when it is not the conversation itself. */
 const helper = z.object({ id: z.string(), kind: z.string() }).optional();
+/** Something the conversation is waiting for the user to decide. */
 export const PendingRequest = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("question"), id, conversationId: id, helper, question: z.string(), options: z.array(z.string()) }),
   z.object({

@@ -80,6 +80,16 @@ describe("the order of helpers", () => {
   });
 });
 
+describe("a joiner that names its files", () => {
+  it.each([2, 4])("still works with no other writer, with %i at once", async (atOnce) => {
+    const h = byHand([task("b", files("src/a.ts")), task("j", { helper: "joiner", files: ["src/index.ts"] }), task("look")], atOnce);
+    expect(h.now()).toBe("b look");
+    await h.end("b");
+    expect(h.now()).toBe("look j");
+    h.abort.abort();
+  });
+});
+
 describe("a helper that fails", () => {
   it("stops only what needs it, directly or not, whatever the order of the list", async () => {
     const h = byHand([task("last", { needs: ["middle"] }), task("middle", { needs: ["bad", "good"] }), task("bad"), task("good"), task("after-good", { needs: ["good"] })], 2);

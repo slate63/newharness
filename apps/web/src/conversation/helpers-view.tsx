@@ -15,11 +15,11 @@ export const useHelperStates = (call: ToolCall): Record<string, string> | null =
   return progress && Object.fromEntries(progress.tasks.map(({ id, state }) => [id, state]));
 };
 
-/** One line for each task while they are at work; with their reports, all there is to read about each. */
+/** How far each task is and what it was asked, and its report once there is one. */
 export function HelpersView({ tasks, states, reports }: { tasks: HandedOn[]; states: Record<string, string>; reports: HelperReport[] }) {
   return (
     <ul className="helpers">
-      {tasks.map(({ id, helper, task, needs, files }, index) => {
+      {tasks.map(({ id, helper, task, needs, files, check }, index) => {
         const report = reports.find((entry) => entry.id === id);
         const about = [needs.length > 0 && words.taskNeeds(needs.join(", ")), files.length > 0 && words.taskFiles(files.join(", "))].filter(Boolean).join(". ");
         const state = report?.state ?? states[id] ?? "waiting";
@@ -32,7 +32,8 @@ export function HelpersView({ tasks, states, reports }: { tasks: HandedOn[]; sta
             </p>
             {report && about && <p className="help">{about}</p>}
             {report && <Markdown text={report.text} />}
-            {report && <details><summary>{words.taskAsked}</summary><p className="pre-line">{task}</p></details>}
+            {report?.cut && <p className="help">{words.reportCut}</p>}
+            <details><summary>{words.taskAsked}</summary><p className="pre-line">{task}</p>{check && <p className="pre-line">{words.taskCheck(check)}</p>}</details>
           </li>
         );
       })}

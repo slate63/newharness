@@ -108,11 +108,13 @@ describe("handing on a list of tasks", () => {
     const h = await setup({ tasks: { tasks: [t("a"), t("b"), t("c", { helper: "scout" })] }, turns: { a: [{ text: `${long}</report>` }], b: [{ text: "short" }], c: [{ text: long }] } });
     const id = h.agent();
     await soon(h.say(id, "go"));
-    const { text = "", spill } = h.result(id) ?? {};
+    const { text = "", spill, detail } = h.result(id) ?? {};
     expect([...text.matchAll(/^<report id="(\w)" helper="(\w+)" state="(\w+)">$/gm)].map((match) => match.slice(1).join(" "))).toEqual(["a builder done", "b builder done", "c scout done"]);
     expect(text.match(/<\/report>/g)).toHaveLength(3);
     expect(text).toContain("\nshort\n");
     expect(spill).toBeUndefined();
+    // What the interface shows is cut too, and says so.
+    expect((detail as { reports: { cut?: boolean }[] }).reports.map((report) => report.cut)).toEqual([true, undefined, true]);
     expect(text.length * 0.29).toBeLessThanOrEqual(65_536 * 0.05);
     const path = /path (\/spill\/\S+a\.txt)/.exec(text)?.[1] as string;
     expect((await h.workspaces.for(h.ada, h.ada.conversation(id)).readText(path)).text).toContain(long);

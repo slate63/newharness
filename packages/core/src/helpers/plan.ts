@@ -56,5 +56,6 @@ function findCircle(tasks: readonly HelperTask[]): string[] | undefined {
   return undefined;
 }
 
-/** Two helpers that could change the same file. One that names no files may change any. */
-export const clash = (a: HelperTask, b: HelperTask): boolean => helperKinds[a.helper].writes && helperKinds[b.helper].writes && overlap(a.files, b.files);
+/** Two helpers that must not work together: they could change the same file, or one joins pieces that must lie still. One that names no files may change any. */
+export const clash = (a: HelperTask, b: HelperTask): boolean =>
+  helperKinds[a.helper].writes && helperKinds[b.helper].writes && (a.helper === "joiner" || b.helper === "joiner" || overlap(a.files, b.files));

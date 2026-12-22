@@ -135,7 +135,7 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
       const others = reports.filter((report) => report.state !== "done").map(({ id, state }) => `${id} ${state}`).join(", ");
       return {
         ok, text: reports.map((report, index) => frame(report, texts[index] as string)).join("\n\n"), summary: `${reports.filter((report) => report.state === "done").length} of ${reports.length} helpers done${others && `: ${others}`}`,
-        detail: { reports: reports.map((report) => ({ ...report, text: report.text.slice(0, longestShown) })) },
+        detail: { reports: reports.map((report) => ({ ...report, text: report.text.slice(0, longestShown), ...(report.text.length > longestShown ? { cut: true } : {}) })) },
       };
     },
   });

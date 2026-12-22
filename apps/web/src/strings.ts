@@ -216,12 +216,12 @@ export const strings = {
   tools: {
     running: "Running", waiting: "Waiting for you", ok: "Done", failed: "Failed", noResult: "No result was recorded.", summary: "Summary", steps: (count: number) => (count === 1 ? "1 step" : `${count} steps`), request: "Request", result: "Result", output: "Output so far", printed: "Output", command: "Command", exit: (code: number) => `Exit code ${code}`, timedOut: "Timed out", notAllowed: "Not allowed", background: "In the background",
     backgroundHelp: (handle: string, path: string) => `Runs as ${handle}. Its output goes to ${path}.`, findKinds: { skills: "in skills", tools: "in connector tools", knowledge: "in project files", memory: "in memories" } as Record<string, string>,
-    handed: (count: number) => (count === 1 ? "1 task" : `${count} tasks`), helpersDone: (done: number, count: number) => `${done} of ${count} done`, taskAsked: "What it was asked", taskNeeds: (ids: string) => `After ${ids}`, taskFiles: (files: string) => `May change ${files}`,
+    handed: (count: number) => (count === 1 ? "1 task" : `${count} tasks`), helpersDone: (done: number, count: number) => `${done} of ${count} done`, taskAsked: "What it was asked", taskCheck: (check: string) => `Done when: ${check}`, reportCut: "This report is too long to show in full. Only the beginning is here.", taskNeeds: (ids: string) => `After ${ids}`, taskFiles: (files: string) => `May change ${files}`,
     helperStates: { waiting: "Not started yet", running: "Working", asking: "Waiting for you", done: "Done", failed: "Failed", skipped: "Skipped", stopped: "Stopped" } as Record<string, string>,
     spilled: "The full output was too long to include. The model can read the rest from a file.",
     names: {
       read: "Read file", run: "Run command", panel: "Side panel", find: "Look up", activate_skill: "Load skill", call_tool: "Use connector", ask_user: "Question for you",
-      note: "Propose a memory", search: "Search files", edit: "Edit file", write: "Write file", todo: "Task list", delegate: "Hand off a subtask",
+      note: "Propose a memory", search: "Search files", edit: "Edit file", write: "Write file", todo: "Task list", delegate: "Hand off work",
     } as Record<string, string>,
     helpers: { scout: "Scout", builder: "Builder", checker: "Checker", reviewer: "Reviewer", joiner: "Joiner" } as Record<string, string>,
   },

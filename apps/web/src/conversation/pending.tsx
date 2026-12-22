@@ -35,16 +35,22 @@ export function PendingCards({ pending }: { pending: PendingRequest[] }) {
 }
 
 function announcement(request: PendingRequest): string {
+  const text = asked(request);
+  return request.helper ? `${asker(request.helper)}. ${text}` : text;
+}
+
+function asked(request: PendingRequest): string {
   switch (request.kind) {
     case "question": return words.announceQuestion(request.question);
-    case "permission": return `${words.announcePermission(request.title)}${request.helper ? ` ${asker(request.helper)}` : ""}`;
+    case "permission": return words.announcePermission(request.title);
     case "form": return `${words.form(request.connector)}: ${request.message}`;
     case "link": return `${words.link(request.connector)}: ${request.message}`;
   }
 }
 
 const asker = ({ id, kind }: { id: string; kind: string }): string => words.helper(id, strings.tools.helpers[kind] ?? kind);
-/** Several helpers can ask at once, so each card says for whom it is. */
+/** Several helpers can ask at once, so a card and its buttons say for whom they are, also to a screen reader. */
+const named = ({ helper }: PendingRequest, text: string): string => (helper ? `${text}. ${asker(helper)}` : text);
 const Asker = ({ request: { helper } }: { request: PendingRequest }) => helper && <p className="help">{asker(helper)}</p>;
 
 function Card({ request }: { request: PendingRequest }) {
@@ -85,7 +91,7 @@ function Permission({ request }: { request: Extract<PendingRequest, { kind: "per
   const { title, subject, subjectKind, reason, rule, destructive } = request;
   const deny: Answer = feedback.trim() ? { kind: "permission", allow: false, feedback: feedback.trim() } : { kind: "permission", allow: false };
   return (
-    <div className={destructive ? "card card-danger" : "card"} role="group" aria-label={words.permission}>
+    <div className={destructive ? "card card-danger" : "card"} role="group" aria-label={named(request, words.permission)}>
       <p className="card-kicker">{words.permission} {destructive && <Badge tone="danger">{words.destructive}</Badge>}</p>
       <Asker request={request} />
       <p className="card-title">{title}</p>
@@ -94,9 +100,9 @@ function Permission({ request }: { request: Extract<PendingRequest, { kind: "per
       <p><span className="card-label">{words.reason}:</span> {reason || words.noReason}</p>
       <TextField label={words.feedback} value={feedback} onChange={setFeedback} maxLength={5000} />
       <div className="card-actions">
-        <ActionButton look="primary" action={() => reply(request, { kind: "permission", allow: true })}>{rule === null ? words.allow : words.allowOnce}</ActionButton>
-        {rule !== null && <ActionButton action={() => reply(request, { kind: "permission", allow: true, always: true })}>{words.always(rule)}</ActionButton>}
-        <ActionButton action={() => reply(request, deny)}>{words.deny}</ActionButton>
+        <ActionButton look="primary" aria-label={named(request, rule === null ? words.allow : words.allowOnce)} action={() => reply(request, { kind: "permission", allow: true })}>{rule === null ? words.allow : words.allowOnce}</ActionButton>
+        {rule !== null && <ActionButton aria-label={named(request, words.always(rule))} action={() => reply(request, { kind: "permission", allow: true, always: true })}>{words.always(rule)}</ActionButton>}
+        <ActionButton aria-label={named(request, words.deny)} action={() => reply(request, deny)}>{words.deny}</ActionButton>
       </div>
       {rule !== null && <p className="help">{words.alwaysHelp}</p>}
     </div>
@@ -114,7 +120,7 @@ function ConnectorForm({ request }: { request: Extract<PendingRequest, { kind: "
     if (Object.keys(result.problems).length === 0) await reply(request, { kind: "form", accept: true, values: result.values });
   };
   return (
-    <div className="card" role="group" aria-label={words.form(connector)}>
+    <div className="card" role="group" aria-label={named(request, words.form(connector))}>
       <p className="card-kicker"><Icon name="connector" size={16} />{words.form(connector)}</p>
       <Asker request={request} />
       <p className="card-title">{message}</p>
@@ -131,8 +137,8 @@ function ConnectorForm({ request }: { request: Extract<PendingRequest, { kind: "
         })}
         <p className="help">{words.formWarning}</p>
         <div className="card-actions">
-          <Button type="submit" look="primary" needsServer>{words.sendForm}</Button>
-          <ActionButton action={() => reply(request, { kind: "form", accept: false })}>{words.decline}</ActionButton>
+          <Button type="submit" look="primary" needsServer aria-label={named(request, words.sendForm)}>{words.sendForm}</Button>
+          <ActionButton aria-label={named(request, words.decline)} action={() => reply(request, { kind: "form", accept: false })}>{words.decline}</ActionButton>
         </div>
       </form>
     </div>
@@ -145,15 +151,15 @@ function ConnectorLink({ request }: { request: Extract<PendingRequest, { kind: "
   const noBrowser = useHostBlock("open-browser");
   const safe = isWebAddress(url);
   return (
-    <div className="card" role="group" aria-label={words.link(connector)}>
+    <div className="card" role="group" aria-label={named(request, words.link(connector))}>
       <p className="card-kicker"><Icon name="connector" size={16} />{words.link(connector)}</p>
       <Asker request={request} />
       <p className="card-title">{message}</p>
       <FullAddress url={url} />
       <p className="help">{safe ? words.linkHost(new URL(url).host) : strings.connectors.badAddress}</p>
       <div className="card-actions">
-        <Button look="primary" icon="link" needsServer blocked={safe ? noBrowser : strings.connectors.badAddress} onClick={() => { openInBrowser(url); void reply(request, { kind: "link", accept: true }); }}>{words.openLink}</Button>
-        <ActionButton action={() => reply(request, { kind: "link", accept: false })}>{words.decline}</ActionButton>
+        <Button look="primary" icon="link" needsServer aria-label={named(request, words.openLink)} blocked={safe ? noBrowser : strings.connectors.badAddress} onClick={() => { openInBrowser(url); void reply(request, { kind: "link", accept: true }); }}>{words.openLink}</Button>
+        <ActionButton aria-label={named(request, words.decline)} action={() => reply(request, { kind: "link", accept: false })}>{words.decline}</ActionButton>
       </div>
     </div>
   );

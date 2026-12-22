@@ -1,9 +1,9 @@
-import { compactionLevels, type Connection, ConnectionKind, type ConnectorTransport, type ModelRef, ServerSettings, UserSettings } from "@newharness/protocol";
+import { compactionLevels, type Connection, ConnectionKind, type ConnectionModel, type ConnectorTransport, type ModelRef, ServerSettings, UserSettings } from "@newharness/protocol";
 import { z } from "zod";
 import { UserError } from "../errors.ts";
 import { nextRun, parseCron } from "../jobs/cron.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
-import { looksPrivate, memberMayUse } from "../server/model-handlers.ts";
+import { looksPrivate, memberMayUse, purposeOfRole, unfit } from "../server/model-handlers.ts";
 import { type BuiltInTool, type ChangeLine, changeTool, type Desk, ForeignError, pick, type Plan } from "./tool.ts";
 import { holdsSecret, isForeignName, plainAddress, quoted, secretProblem, splitLine } from "./words.ts";
 
@@ -26,17 +26,26 @@ const modes = ["ask", "accept-edits", "plan"] as const;
 const modeWords = { ask: "Asks before it changes files or runs commands", "accept-edits": "Changes files by itself, asks before it runs commands", plan: "Only looks and makes a plan" };
 const mode = z.enum(modes).optional().describe("ask: asks before each change. accept-edits: edits files freely. plan: only plans");
 
-/** A model by its name, with or without that of its connection. */
-function findModel(connections: Connection[], wanted: string): { connection: Connection; ref: ModelRef } {
-  const all = connections.flatMap((connection) => connection.models.map((model) => ({ connection, ref: { connectionId: connection.id, model: model.id } })));
+/** The model a name stands for, with or without that of its connection, among those that can do what is asked. Says why when the name fits only others. */
+function findModel(connections: Connection[], wanted: string, purpose: ConnectionModel["purpose"]): { connection: Connection; ref: ModelRef } {
+  const all = connections.flatMap((connection) => connection.models.map((model) => ({ connection, ref: { connectionId: connection.id, model: model.id }, problem: unfit(connection, model.id, purpose) })));
+  const usable = all.filter((each) => !each.problem);
   const text = wanted.trim().toLowerCase();
   const names = ({ connection, ref }: (typeof all)[number]) => [ref.model, `${connection.name}/${ref.model}`, `${ref.model} on ${connection.name}`, `${connection.id}/${ref.model}`].map((name) => name.toLowerCase());
   const exact = all.filter((each) => names(each).includes(text));
-  const found = exact.length ? exact : all.filter((each) => text !== "" && each.ref.model.toLowerCase().includes(text));
+  // A name given in full means that model, also when it cannot do this. A part of one means whatever fits.
+  const named = exact.length ? exact : all.filter((each) => text !== "" && each.ref.model.toLowerCase().includes(text));
+  const found = named.filter((each) => !each.problem);
   if (found.length === 1) return found[0] as (typeof all)[number];
-  const named = (found.length ? found : all).slice(0, 10);
-  const list = named.map(({ connection, ref }) => quoted(`${connection.name}/${ref.model}`)).join(", ");
-  throw new (named.some(({ ref }) => isForeignName(ref.model)) ? ForeignError : UserError)(found.length ? "invalid" : "not-found", found.length ? `More than one model fits ${quoted(wanted)}: ${list}. Name one of these in full.` : all.length ? `There is no model ${quoted(wanted)} here. There is: ${list}.` : "There is no model yet. Add a connection with save_model_connection.");
+  const shown = (found.length ? found : usable).slice(0, 10);
+  const list = shown.map(({ connection, ref }) => quoted(`${connection.name}/${ref.model}`)).join(", ");
+  const unsuitable = found.length ? undefined : named[0];
+  const kind = purpose === "chat" ? "model" : "embedding model";
+  const there = usable.length ? ` There is: ${list}.` : ` There is no ${kind} that can be used yet. Add a connection with save_model_connection.`;
+  const Refusal = [...shown, ...(unsuitable ? [unsuitable] : [])].some(({ ref }) => isForeignName(ref.model)) ? ForeignError : UserError;
+  if (found.length) throw new Refusal("invalid", `More than one model fits ${quoted(wanted)}: ${list}. Name one of these in full.`);
+  if (unsuitable) throw new Refusal("invalid", `${quoted(unsuitable.ref.model)} ${unsuitable.problem}.${there}`);
+  throw new Refusal("not-found", usable.length ? `There is no ${kind} ${quoted(wanted)} here.${there}` : there.trim());
 }
 const modelName = (connections: Connection[], ref: ModelRef | null) => (ref ? `${ref.model} on ${connections.find((each) => each.id === ref.connectionId)?.name ?? "a removed connection"}` : "Not chosen");
 const ownConnection = ({ caller }: Desk, connection: Connection) => { if (connection.scope === "shared" && caller.user.role !== "administrator") throw new UserError("refused", "Only an administrator can change or test a shared connection."); };
@@ -91,7 +100,7 @@ const testModel = changeTool({
     const connections = await desk.read("models.connections");
     const main = (await desk.read("models.roles")).main;
     const known = !model && main ? connections.find((each) => each.id === main.connectionId) : undefined;
-    const { connection, ref } = known && main ? { connection: known, ref: main } : findModel(connections, model ?? "");
+    const { connection, ref } = known && main ? { connection: known, ref: main } : findModel(connections, model ?? "", "chat");
     ownConnection(desk, connection);
     return {
       title: `Test the model “${ref.model}”?`, lines: [added("Model", ref.model), added("Connection", connection.name)], everyone: connection.scope === "shared", note: "This sends it a few short messages and saves what it can do.",
@@ -123,7 +132,7 @@ const setRoles = changeTool({
     const roles = await read("models.roles");
     const shared = connections.filter((each) => each.scope === "shared");
     const given = (["main", "utility", "embedding"] as const).filter((role) => args[role]?.trim());
-    const next = Object.fromEntries(given.map((role) => [role, /^none$/i.test((args[role] as string).trim()) ? null : findModel(shared, args[role] as string).ref]));
+    const next = Object.fromEntries(given.map((role) => [role, /^none$/i.test((args[role] as string).trim()) ? null : findModel(shared, args[role] as string, purposeOfRole(role)).ref]));
     const lines = changed(given.map((role) => ({ label: roleWords[role], from: modelName(connections, roles[role]), to: modelName(connections, next[role] ?? null) })));
     if (!lines.length) return given.length ? same : "Say which role to change: main, utility or embedding.";
     return { title: "Change which model does what?", lines, everyone: true, calls: [{ method: "models.setRoles", params: next }], done: () => "Changed. Conversations that are already open keep their model." };
@@ -157,6 +166,21 @@ const changeSettings = changeTool({
 const limitNames = { open_chats: ["openChats", "Open chats"], running_jobs: ["runningJobs", "Running jobs"], steps: ["turns", "Steps in one task"], minutes: ["minutes", "Minutes in one task"], workspace_gb: ["workspaceBytes", "GB for one workspace"], person_gb: ["personBytes", "GB for one person"] } as const;
 /** The bounds the server itself keeps, in the unit the assistant uses, so that it is told about them by the names it knows. */
 const limit = (field: keyof ServerSettings["limits"], unit = 1) => { const { minValue, maxValue } = ServerSettings.shape.limits.shape[field]; return z.number().min((minValue ?? 0) / unit).max((maxValue ?? 1e14) / unit).optional(); };
+/** A host or address as it may be written, with a scheme or a path, and what of it is the host alone. */
+function placeOf(entry: string): { place: string; host: string; port: boolean } {
+  const place = entry.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/\/.*$/, "");
+  const [, bracketed, plain] = /^(?:\[([^\]]*)\]|([^:]*))(?::\d+)?$/.exec(place) ?? [];
+  const host = bracketed ?? plain ?? place;
+  return { place, host, port: /[^:]:\d+$/.test(place) && (bracketed ?? plain) !== undefined };
+}
+/** What stays on a list without the unwanted entries. A host without a port stands for all its ports. */
+function without(list: string[], unwanted: string[], label: string): string[] {
+  const places = list.map(placeOf);
+  const meant = unwanted.filter((entry) => entry.trim()).map((entry) => { const { place, host, port } = placeOf(entry); return { entry, fits: places.map((each) => each.place === place || (!port && each.host === host)) }; });
+  const missing = meant.filter(({ fits }) => !fits.includes(true)).map(({ entry }) => quoted(entry));
+  if (missing.length) throw new UserError("not-found", `${missing.join(", ")} is not on the list "${label}", so nothing was changed. On it: ${list.slice(0, 40).map((entry) => quoted(entry)).join(", ") || "nothing"}.`);
+  return list.filter((_entry, index) => !meant.some(({ fits }) => fits[index]));
+}
 const changeServer = changeTool({
   name: "change_server_settings", description: "Changes the server's settings: offline mode, reachable addresses, hosts, limits.", administrator: true,
   parameters: z.object({
@@ -172,7 +196,7 @@ const changeServer = changeTool({
     toggle("offline", "Offline mode", args.offline);
     toggle("updateCheck", "Update check", args.update_check);
     const list = (name: "allowedPrivate" | "hostList", label: string, more: string[] = [], less: string[] = []) => {
-      const next = [...new Set([...old[name].filter((entry) => !less.includes(entry)), ...more.map((entry) => entry.trim()).filter(Boolean)])];
+      const next = [...new Set([...without(old[name], less, label), ...more.map((entry) => entry.trim()).filter(Boolean)])];
       if (JSON.stringify(next) === JSON.stringify(old[name])) return;
       params[name] = next;
       lines.push({ label, from: old[name].join("\n") || "None", to: next.join("\n") || "None" });

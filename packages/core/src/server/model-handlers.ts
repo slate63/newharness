@@ -1,5 +1,5 @@
 import { isPrivateAddress } from "@newharness/nethelper";
-import type { ServerSettings } from "@newharness/protocol";
+import type { Connection, ConnectionModel, ServerSettings } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
 import { readServerSettings, writeServerSettings } from "../storage/settings.ts";
@@ -17,6 +17,15 @@ const changed = (s: Services, caller: Caller, shared: boolean) => {
   if (shared) s.bus.toEveryone({ type: "models.changed" }); else s.bus.toUser(caller.user.id, { type: "models.changed" });
 };
 
+/** What a model with this role has to do. */
+export const purposeOfRole = (role: string): ConnectionModel["purpose"] => (role === "embedding" ? "embedding" : "chat");
+/** Why a model cannot be used for this, to follow its name. Nothing when it can, or when it is not on the connection's list. */
+export function unfit(connection: Connection, model: string, purpose: ConnectionModel["purpose"]): string | undefined {
+  const known = connection.models.find((each) => each.id === model);
+  if (known && known.purpose !== purpose) return purpose === "chat" ? "is an embedding model, and this needs one that can chat" : "is a chat model, and this needs an embedding model";
+  return connection.enabled ? undefined : `is on the connection "${connection.name}", which is switched off`;
+}
+
 /** Whether a member may use this address for a model connection of their own. */
 export const memberMayUse = ({ allowedPrivate, hostList }: ServerSettings, url: URL): boolean => [url.hostname, hostPort(url)].some((entry) => allowedPrivate.includes(entry))
   || (!looksPrivate(url.hostname) && hostList.some((entry) => entry === url.hostname || entry === hostPort(url) || (entry.startsWith("*.") && url.hostname.endsWith(entry.slice(1)))));
@@ -33,15 +42,19 @@ export const modelHandlers: Handlers = {
       const url = normaliseAddress(input.address);
       const settings = readServerSettings(s.db);
       const listed = [url.hostname, hostPort(url)].some((entry) => settings.allowedPrivate.includes(entry));
-      if (looksPrivate(url.hostname) && !listed) {
+      const opens = looksPrivate(url.hostname) && !listed;
+      if (opens) {
         if (user.role !== "administrator") throw new UserError("refused", `${url.hostname} is on this server's private network. Ask the administrator to list it as allowed.`);
         if (!input.allowPrivate) throw new UserError("refused", `${url.hostname} is a private address. Tick "allow this private address" to let the server reach it.`);
-        writeServerSettings(s.db, { allowedPrivate: [...settings.allowedPrivate, hostPort(url)] });
-        s.accounts.audit(user.username, "allowed a private address", hostPort(url));
       } else if (input.scope === "personal" && !memberMayUse(settings, url)) {
         throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
       }
       const saved = s.connections.save(user.id, input.scope, input);
+      // Only now, because a connection that cannot be saved must not leave its address open.
+      if (opens) {
+        writeServerSettings(s.db, { allowedPrivate: [...settings.allowedPrivate, hostPort(url)] });
+        s.accounts.audit(user.username, "allowed a private address", hostPort(url));
+      }
       if (input.scope === "shared") s.accounts.audit(user.username, input.id ? "changed a model connection" : "added a model connection", saved.name);
       await s.network.apply();
       const refreshed = saved.enabled ? await s.connections.refresh(user.id, saved.id) : saved;
@@ -88,7 +101,14 @@ export const modelHandlers: Handlers = {
   "models.setRoles": {
     administrator: true,
     run: (change, caller, s) => {
-      for (const ref of Object.values(change)) if (ref && s.connections.get(caller.user.id, ref.connectionId).scope !== "shared") throw new UserError("invalid", "Roles are for everyone, so they need a shared connection.");
+      for (const [role, ref] of Object.entries(change)) {
+        if (!ref) continue;
+        const connection = s.connections.get(caller.user.id, ref.connectionId);
+        if (connection.scope !== "shared") throw new UserError("invalid", "Roles are for everyone, so they need a shared connection.");
+        // What a model is for is guessed from its name, so a program that uses the API may give the embedding role to one with an unusual name.
+        const problem = role === "embedding" ? undefined : unfit(connection, ref.model, "chat");
+        if (problem) throw new UserError("invalid", `"${ref.model}" ${problem}.`);
+      }
       const roles = s.connections.setRoles(change);
       s.accounts.audit(caller.user.username, "changed model roles");
       changed(s, caller, true);

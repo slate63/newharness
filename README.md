@@ -45,24 +45,15 @@ The server is published on this machine only. To use it from other devices, read
 
 ## Start it with `docker run`
 
-Compose is the better choice, because it keeps your data in a container without any network. If you would rather use one container and one command, run one of these in the `apps/server` folder of this repository, because the command reads `security/seccomp.json` from there.
+One container and one command. The image is `ghcr.io/slate63/newharness-server:edge`, for x86-64. `edge` is the newest build of the main branch. No sign-in is needed. On an Apple Silicon Mac, build the image as in the quickstart and put `newharness-server` in place of `ghcr.io/slate63/newharness-server:edge`.
 
-The image is `ghcr.io/slate63/newharness-server:edge`, for x86-64. `edge` is the newest build of the main branch. No sign-in is needed.
-
-On an Apple Silicon Mac, build the image as in the quickstart and put `newharness-server` in place of `ghcr.io/slate63/newharness-server:edge`.
-
-**With the database inside the container**, which is the default:
+**With the database inside the container:**
 
 ```bash
 docker run -d \
   --name newharness \
   --restart unless-stopped \
-  --stop-timeout 30 \
   -p 127.0.0.1:8080:8080 \
-  --add-host host.docker.internal:host-gateway \
-  --cap-drop ALL \
-  --security-opt no-new-privileges:true \
-  --security-opt seccomp=security/seccomp.json \
   -v newharness_data:/data \
   -v newharness_database:/database \
   -v newharness_models:/models \
@@ -77,12 +68,7 @@ docker run -d \
 docker run -d \
   --name newharness \
   --restart unless-stopped \
-  --stop-timeout 30 \
   -p 127.0.0.1:8080:8080 \
-  --add-host host.docker.internal:host-gateway \
-  --cap-drop ALL \
-  --security-opt no-new-privileges:true \
-  --security-opt seccomp=security/seccomp.json \
   -v newharness_data:/data \
   -v newharness_models:/models \
   -v newharness_workspaces:/workspaces \
@@ -97,89 +83,31 @@ docker run -d \
 
 The connection is encrypted and the certificate checked. Add `-e NH_DATABASE_TLS=unverified` for a certificate the database made itself, or `-e NH_DATABASE_TLS=off` for a database without encryption.
 
-**With files in your own folders or on a mounted NAS share.** Make the folders first, and give `--user` the user and group number that owns them:
-
-```bash
-docker run -d \
-  --name newharness \
-  --restart unless-stopped \
-  --stop-timeout 30 \
-  -p 127.0.0.1:8080:8080 \
-  --add-host host.docker.internal:host-gateway \
-  --cap-drop ALL \
-  --security-opt no-new-privileges:true \
-  --security-opt seccomp=security/seccomp.json \
-  --user 1026:100 \
-  -v /mnt/nas/newharness/data:/data \
-  -v /mnt/nas/newharness/models:/models \
-  -v /mnt/nas/newharness/workspaces:/workspaces \
-  -v newharness_database:/database \
-  ghcr.io/slate63/newharness-server:edge
-```
-
-The database can be in a folder of yours too: put `-v /mnt/nas/newharness/database:/database` in place of the volume. The server needs to be able to read and write these folders, and no more than that. NAS systems that show `rwxrwxrwx` for everything are fine.
-
-**On a host with AppArmor**, such as Ubuntu and Debian, load the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`, or the assistant cannot run commands. Everything else works without it.
+**With folders of your own**, put their paths in place of the volume names, as below. The server runs as whoever owns the `data` folder. It needs to be able to read and write the folders, and no more than that: NAS systems that show `rwxrwxrwx` for everything are fine. `-e NH_USER=1026:100` picks another user.
 
 ### On a NAS
 
-The kernels of many NAS systems lack what one container needs to keep the part that holds your data off the network. `NH_NETWORK_ISOLATION=optional` lets it run all the same. Put in your own folders, and the user and group number that owns them. No file from this repository is needed:
-
 ```bash
 docker run -d \
   --name newharness \
   --restart unless-stopped \
-  --stop-timeout 30 \
   -p 127.0.0.1:8080:8080 \
-  --add-host host.docker.internal:host-gateway \
-  --user 1026:100 \
-  --cap-drop ALL \
-  --security-opt no-new-privileges:true \
+  --cap-add SYS_ADMIN \
   -v /volume1/docker/newharness/data:/data \
   -v /volume1/docker/newharness/database:/database \
   -v /volume1/docker/newharness/models:/models \
   -v /volume1/docker/newharness/workspaces:/workspaces \
-  -e NH_NETWORK_ISOLATION=optional \
+  -e NH_DATABASE=internal \
   ghcr.io/slate63/newharness-server:edge
 ```
 
-The server still sends everything through its one logged way out, but the kernel no longer enforces that, so a flaw in the server could get round it. On such a NAS the assistant cannot run commands, skill scripts or connector programs, and the log says `Command sandbox: not available`. Everything else works.
+`--cap-add SYS_ADMIN` is for the kernels of many NAS systems, which let only root give a part of the container a network of its own. A [small program](apps/server/launch.c) uses that right once, to put the part that holds your data where there is no network. It then gives up root and every right, before the server starts. If the log does not ask for it, you do not need it.
 
-**Safer, with two containers.** One holds your data and has no network, the other passes on what you do in the browser. This is also what Compose does:
+On such a NAS the assistant cannot run commands, skill scripts or connector programs, and the log says `Command sandbox: not available`. Everything else works.
 
-```bash
-docker run -d \
-  --name newharness-server \
-  --restart unless-stopped \
-  --stop-timeout 30 \
-  --network none \
-  --user 1026:100 \
-  --cap-drop ALL \
-  --security-opt no-new-privileges:true \
-  -v newharness_run:/run/newharness \
-  -v /volume1/docker/newharness/data:/data \
-  -v /volume1/docker/newharness/database:/database \
-  -v /volume1/docker/newharness/models:/models \
-  -v /volume1/docker/newharness/workspaces:/workspaces \
-  -e NH_ROLE=core \
-  ghcr.io/slate63/newharness-server:edge
-```
+### So that the assistant can run commands
 
-```bash
-docker run -d \
-  --name newharness-network \
-  --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 \
-  --add-host host.docker.internal:host-gateway \
-  --user 1026:100 \
-  --cap-drop ALL \
-  --security-opt no-new-privileges:true \
-  -v newharness_run:/run/newharness \
-  -e NH_ROLE=network \
-  ghcr.io/slate63/newharness-server:edge
-```
-
-The log and the setup code are in `docker logs newharness-server`. If you add settings with `-e`, give them to both containers.
+Docker's usual rules stop the command sandbox, and commands are then refused. To allow it, run the command in the `apps/server` folder of this repository and add `--security-opt seccomp=security/seccomp.json`. On a host with AppArmor, such as Ubuntu and Debian, also load the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`. With Compose the first of these is set already.
 
 ### Afterwards
 
@@ -195,8 +123,6 @@ docker logs newharness | grep "Setup code"
 | Stop and start | `docker stop newharness` and `docker start newharness` |
 | Get the newest image | `docker pull ghcr.io/slate63/newharness-server:edge`, then the next line |
 | Change a setting or the image | `docker stop newharness && docker rm newharness`, then `docker run` again. Your data stays in the volumes or folders |
-
-With two containers, do the same with `newharness-server` and `newharness-network`.
 
 All settings are in the [administration guide](docs/administration.md#settings-from-the-environment).
 

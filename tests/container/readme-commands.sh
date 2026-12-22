@@ -1,0 +1,78 @@
+#!/bin/bash
+# Runs the `docker run` commands of README.md as they are written, with the image newharness-server, on a Linux host whose kernel is made to
+# offer less, step by step. Needs sudo, jq and port 8080. It turns off user namespaces on the host.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+# The command under a heading, with any extra options, on the local image
+command_under() {
+  python3 - "$1" "${2:-}" <<'X'
+import re, sys
+text = open("README.md").read().split(f"\n{sys.argv[1]}\n", 1)[1]
+command = re.search(r"```bash\n(docker run.*?)```", text, re.S).group(1)
+command = command.replace("ghcr.io/slate63/newharness-server:edge", "newharness-server").replace("/volume1/docker/newharness", "/tmp/nas")
+print(command.replace("docker run -d", f"docker run -d {sys.argv[2]}", 1))
+X
+}
+answers() { for _ in $(seq 1 60); do curl -fs http://localhost:8080/api/session >/dev/null && return; sleep 1; done; docker logs newharness; return 1; }
+logged() { docker logs newharness 2>&1 | grep -q "$1" || { echo "The log does not say: $1"; docker logs newharness; exit 1; }; }
+# No process in the container is root or has a capability, and those that hold the data cannot use the network
+is_confined() {
+  local process
+  for process in $(docker top newharness -eo pid | tail -n +2); do
+    sudo grep -q "^CapEff:\s*0000000000000000$" "/proc/$process/status" || { echo "process $process has rights"; exit 1; }
+    sudo grep -qP "^Uid:\t$1\t$1\t$1\t$1$" "/proc/$process/status" || { echo "process $process is another user"; exit 1; }
+  done
+}
+gone() { docker stop newharness >/dev/null; test "$(docker inspect -f '{{.State.ExitCode}}' newharness)" = 0; docker rm -v newharness >/dev/null; }
+
+sudo sysctl -qw user.max_user_namespaces=0
+echo "== no user namespaces"
+# Docker's own health check would show up among the processes, so it is off here.
+command_under '## Start it with `docker run`' --no-healthcheck | bash
+answers
+logged "Database: ready"
+logged "Setup code"
+logged "kept off the network by a system call filter"
+is_confined 10001
+gone
+
+echo "== no system call filters either, as on some NAS systems"
+jq '.syscalls |= map(if .action == "SCMP_ACT_ALLOW" then .names -= ["prctl", "seccomp"] else . end)
+  | .syscalls += [{"names": ["prctl"], "action": "SCMP_ACT_ERRNO", "errnoRet": 22, "args": [{"index": 0, "value": 22, "op": "SCMP_CMP_EQ"}]},
+    {"names": ["prctl"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 22, "op": "SCMP_CMP_NE"}]}]' apps/server/security/seccomp.json > /tmp/old-kernel.json
+old="--security-opt seccomp=/tmp/old-kernel.json"
+if docker run --name alone $old newharness-server; then echo "It started without a way to keep the core off the network"; exit 1; fi
+docker logs alone 2>&1 | grep -q "Add --cap-add SYS_ADMIN"
+docker rm -v alone >/dev/null
+
+mkdir -p /tmp/nas/data /tmp/nas/database /tmp/nas/models /tmp/nas/workspaces
+sudo chown -R 1026:100 /tmp/nas
+command_under '### On a NAS' "$old --no-healthcheck" | bash
+answers
+docker logs newharness
+logged "Database: ready"
+logged "Setup code"
+is_confined 1026
+for name in core-main.ts "postgres -D"; do
+  process=$(pgrep -of "$name")
+  test -z "$(sudo nsenter -t "$process" -n ip -o link show up)" || { echo "$name has a network"; exit 1; }
+  if sudo nsenter -t "$process" -n curl -sm4 -o /dev/null https://1.1.1.1; then echo "$name can reach out"; exit 1; fi
+done
+sudo nsenter -t "$(pgrep -of nethelper/src/main.ts)" -n curl -sm10 -o /dev/null https://1.1.1.1
+docker exec newharness getent hosts host.docker.internal
+docker restart -t 30 newharness >/dev/null
+answers
+gone
+command_under '### On a NAS' "$old" | bash
+for _ in $(seq 1 40); do test "$(docker inspect -f '{{.State.Health.Status}}' newharness)" = healthy && break; sleep 1; done
+test "$(docker inspect -f '{{.State.Health.Status}}' newharness)" = healthy
+gone
+
+echo "== the core alone, as Compose runs it, on the same kernel"
+docker run -d --name newharness $old --network none --user 1026:100 --cap-drop ALL --security-opt no-new-privileges:true -e NH_ROLE=core -v /tmp/nas/data:/data -v /tmp/nas/database:/database -v /tmp/nas/models:/models -v /tmp/nas/workspaces:/workspaces newharness-server
+for _ in $(seq 1 60); do docker logs newharness 2>&1 | grep -q "Setup code" && break; sleep 1; done
+logged "Database: ready"
+logged "Setup code"
+gone
+echo "All of it works."

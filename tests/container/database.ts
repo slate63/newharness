@@ -55,8 +55,8 @@ starts("a second container on the same database folder stays out", ["-v", "nhdbi
 check("and the first one goes on", inside.exec("server", psql("SELECT 1")).output.trim() === "1");
 inside.compose("stop");
 starts("another user on that folder is told whose it is", ["-v", "nhdbin_database:/database", "--user", "1234:1234"], /belongs to user 10001.*NH_USER/s);
-const mode = (value: string) => run("run", "--rm", "--entrypoint", "chmod", "-v", "nhdbin_database:/database", "newharness-server", value, "/database/postgres");
-const settings = (script: string) => run("run", "--rm", "--entrypoint", "sh", "-v", "nhdbin_database:/database", "newharness-server", "-c", `cd /database/postgres && ${script}`);
+const mode = (value: string) => run("run", "--rm", "--user", "10001:10001", "--entrypoint", "chmod", "-v", "nhdbin_database:/database", "newharness-server", value, "/database/postgres");
+const settings = (script: string) => run("run", "--rm", "--user", "10001:10001", "--entrypoint", "sh", "-v", "nhdbin_database:/database", "newharness-server", "-c", `cd /database/postgres && ${script}`);
 settings("cp postgresql.conf kept && echo nonsense >> postgresql.conf");
 starts("a database that cannot start ends the container at once", ["-v", "nhdbin_database:/database"], /database inside the container ended/);
 settings("mv kept postgresql.conf");

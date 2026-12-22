@@ -114,8 +114,7 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_DATABASE_CA_FILE` | A certificate authority to trust for it, such as `/database-files/ca.pem` | the usual public ones |
 | `NH_DATABASE_FILES` | The folder on this machine that the container sees as `/database-files` | `./database-files` |
 | `NH_DATA_FOLDER`, `NH_DATABASE_FOLDER`, `NH_MODELS_FOLDER`, `NH_WORKSPACES_FOLDER` | Folders on this machine to use in place of Docker volumes. See [Folders and network storage](#folders-and-network-storage) | Docker volumes |
-| `NH_NETWORK_ISOLATION` | For one container without Compose. `required`: it does not start where the kernel cannot keep the core off the network. `optional`: it starts there all the same. See [On a NAS](../README.md#on-a-nas) | `required` |
-| `NH_USER` | The user and group number everything runs as | `10001:10001` |
+| `NH_USER` | The user and group number everything runs as | `10001:10001`. With `docker run`, whoever owns the `data` folder |
 | `NH_SEED` | A number that makes a model's replies repeatable. For tests | none |
 
 The three limits apply only when a new server starts for the first time. After that, change them in Server settings.
@@ -166,18 +165,7 @@ NH_DATABASE_PASSWORD=choose-a-password
 - When the database goes away for a while, people see a message that says so. The server goes on by itself when it is back.
 - Files are not in the database. The `data` and `workspaces` folders belong with it, so back them up together.
 
-Without Compose, the same settings go on the command line. Run this in `apps/server`. If you built the image yourself, use `newharness-server` as its name:
-
-```bash
-docker run -d --name newharness -p 127.0.0.1:8080:8080 \
-  --security-opt no-new-privileges:true --security-opt seccomp=security/seccomp.json --cap-drop ALL \
-  --add-host host.docker.internal:host-gateway \
-  -v newharness_data:/data -v newharness_models:/models -v newharness_workspaces:/workspaces \
-  -e NH_DATABASE=external -e NH_DATABASE_HOST=postgres.lan -e NH_DATABASE_PASSWORD=choose-a-password \
-  ghcr.io/slate63/newharness-server:edge
-```
-
-For the database inside the container, leave out the last three `-e` settings and add `-v newharness_database:/database`. Compose is still the better choice: there the part that holds your data is in a container without any network. On a host with AppArmor, load the [profile](#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`, or commands are refused.
+Without Compose, the same settings go on the command line with `-e`. See [Start it with `docker run`](../README.md#start-it-with-docker-run).
 
 ### Moving from one to the other
 

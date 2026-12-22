@@ -27,7 +27,8 @@ FROM ubuntu:26.04 AS helpers
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
 COPY apps/server/*.c /src/
 RUN mkdir /made && cd /src && gcc -shared -fPIC -O2 -Wall -Werror -o /made/open-folder.so open-folder.c \
-  && gcc -shared -fPIC -O2 -Wall -Werror -o /made/keep-out.so keep-out.c && gcc -O2 -Wall -Werror -o /made/no-network no-network.c
+  && gcc -shared -fPIC -O2 -Wall -Werror -o /made/keep-out.so keep-out.c && gcc -O2 -Wall -Werror -o /made/no-network no-network.c \
+  && gcc -O2 -Wall -Werror -o /made/launch launch.c
 
 FROM ubuntu:26.04
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
@@ -51,10 +52,11 @@ RUN useradd --uid 10001 --create-home --home-dir /home/server server \
   && mkdir -p /data /database /models /workspaces /run/newharness && chown server /data /database /models /workspaces /run/newharness \
   # So that a container run as another user, such as the owner of the folders on a NAS, can use new volumes too.
   && chmod 1777 /data /database /models /workspaces /run/newharness
-USER server
+# No USER: launch.c becomes the owner of the data before anything else starts.
 WORKDIR /app
 ENV NODE_ENV=production
 VOLUME ["/data", "/database", "/models", "/workspaces"]
 EXPOSE 8080
-HEALTHCHECK --interval=10s --timeout=3s --start-period=60s CMD curl -fsSk http://127.0.0.1:${NH_PORT:-8080}/health || curl -fsSk https://127.0.0.1:${NH_PORT:-8080}/health
-ENTRYPOINT ["/usr/bin/env", "LD_PRELOAD=/usr/local/lib/newharness/keep-out.so", "/usr/bin/tini", "--", "node", "apps/server/src/entry.ts"]
+HEALTHCHECK --interval=10s --timeout=3s --start-period=60s \
+  CMD [ "$(id -u)" != 0 ] || as="setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs"; $as curl -fsSk http://127.0.0.1:${NH_PORT:-8080}/health || $as curl -fsSk https://127.0.0.1:${NH_PORT:-8080}/health
+ENTRYPOINT ["/usr/local/lib/newharness/launch"]

@@ -40,8 +40,8 @@ jobs:
           sudo sysctl -qw user.max_user_namespaces=0
           cd apps/server
           docker run -d --name single -p 127.0.0.1:8080:8080 --cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=security/seccomp.json newharness-server
-          for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/api/session >/dev/null && break; sleep 1; done
+          for i in $(seq 1 60); do curl -fs http://localhost:8080/api/session >/dev/null && break; sleep 1; done
           docker logs single
           docker logs single 2>&1 | grep -q "kept off the network by a system call filter"
           docker logs single 2>&1 | grep -q "Setup code"
-          curl -fs http://127.0.0.1:8080/api/session >/dev/null
+          curl -fs http://localhost:8080/api/session >/dev/null

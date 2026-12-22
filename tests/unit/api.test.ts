@@ -85,8 +85,8 @@ describe("API keys", () => {
   it("refuse a huge body, with or without its size", async () => {
     const { server, ada, make } = await start();
     const { key } = await make(ada, "change");
-    const send = (headers: Record<string, string | number>, chunks: number) => new Promise<number>((resolve, reject) => {
-      const sent = request({ host: "127.0.0.1", port: server.port, method: "POST", path: "/api/v1/projects.create", headers: { host: `localhost:${server.port}`, authorization: `Bearer ${key}`, ...headers } }, (response) => { resolve(response.statusCode ?? 0); sent.destroy(); });
+    const send = (headers: Record<string, string | number>, chunks: number, path = "/api/v1/projects.create") => new Promise<number>((resolve, reject) => {
+      const sent = request({ host: "127.0.0.1", port: server.port, method: "POST", path, headers: { host: `localhost:${server.port}`, authorization: `Bearer ${key}`, ...headers } }, (response) => { resolve(response.statusCode ?? 0); sent.destroy(); });
       sent.on("error", reject);
       for (let index = 0; index < chunks; index++) sent.write(Buffer.alloc(1_000_000, 32));
       if (!headers["content-length"]) sent.end();
@@ -94,6 +94,12 @@ describe("API keys", () => {
     expect(await send({ "content-length": 5_000_000_000 }, 1)).toBe(413);
     expect(await send({}, 5)).toBe(413);
     expect(await send({}, 3)).toBe(400);
+    // The answer has to arrive although the sender is still busy. Hanging up at once lost it now and then, so this asks often.
+    const answers = new Set<number>();
+    for (let round = 0; round < 25; round++) { answers.add(await send({ "content-length": 40_000_000 }, 40)); answers.add(await send({}, 12)); }
+    expect([...answers]).toEqual([413]);
+    const skill = "/api/skill?name=large.zip";
+    for (let round = 0; round < 3; round++) expect(await send({ "content-length": 60_000_000 }, 60, skill)).toBe(400);
   });
 
   it("work only as a key: never the cookie, never another site, never in the address", async () => {

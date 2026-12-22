@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ApiRequest, type ErrorCode, type MethodAccess } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { keyOf, originsOf, sameOrigin } from "../web/origin.ts";
+import { takeBody } from "./body.ts";
 import { checkAccess, type Dispatch, forPerson } from "./dispatch.ts";
 import { describeApi } from "./openapi.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
@@ -23,19 +24,6 @@ export type Api = {
   enter: (request: IncomingMessage, response: ServerResponse, needs?: MethodAccess) => Caller | Refusal;
   handle: (request: IncomingMessage, response: ServerResponse, path: string) => Promise<void>;
 };
-
-/** Reads a body without cutting the connection when it is too large, so that the refusal arrives. */
-async function read(request: IncomingMessage): Promise<Buffer | undefined> {
-  if (Number(request.headers["content-length"] ?? 0) > largestBody) return undefined;
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-    size += (chunk as Buffer).length;
-    if (size > largestBody) return undefined;
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
-}
 
 /** `POST /api/v1/<method>`: every protocol method for programs, through the same dispatch as the interface. */
 export function createApi(s: Services, handlers: Handlers, dispatch: Dispatch): Api {
@@ -74,8 +62,8 @@ export function createApi(s: Services, handlers: Handlers, dispatch: Dispatch): 
     try { caller = enter(request, response); } catch (error) { return refuse({ status: 503, code: "internal", message: forPerson(s, "api", error).message }); }
     if ("status" in caller) return refuse(caller);
     if (request.method !== "POST") return refuse({ status: 405, code: "invalid", message: "Use POST.", headers: { allow: "POST" } });
-    const bytes = await read(request);
-    if (!bytes) return refuse({ status: 413, code: "invalid", message: "That request is larger than 4 MB.", headers: { connection: "close" } });
+    const bytes = await takeBody(request, largestBody);
+    if (!bytes) return refuse({ status: 413, code: "invalid", message: "That request is larger than 4 MB." });
     let raw: unknown;
     try { raw = bytes.length ? JSON.parse(bytes.toString("utf8")) : {}; } catch { return refuse({ status: 400, code: "invalid", message: "The body is not JSON." }); }
     const body = ApiRequest.safeParse(raw);

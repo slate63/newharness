@@ -3,7 +3,8 @@ import { mkdirSync, rmSync } from "node:fs";
 import { readBundle, readConfig } from "../connectors/config.ts";
 import { UserError } from "../errors.ts";
 import { newId } from "../storage/ids.ts";
-import { readBody, type Route } from "./http.ts";
+import { readBody } from "./body.ts";
+import type { Route } from "./http.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 

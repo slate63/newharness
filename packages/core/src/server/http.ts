@@ -11,6 +11,7 @@ import { DatabaseError } from "../storage/database.ts";
 import { keepsSecureCookies, keyOf, originsOf, sameOrigin } from "../web/origin.ts";
 import { interfaceHeaders } from "../web/policies.ts";
 import { createApi } from "./api.ts";
+import { readBody } from "./body.ts";
 import { type Dispatch, factorProblem, forPerson, mustAddFactor as mustAdd } from "./dispatch.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
 
@@ -26,17 +27,6 @@ const ticketPath = /^\/api\/download\/([\w-]+)$/;
 
 /** A route another feature adds: uploads, side-panel items, connector sign-in. Returns false when the path is not its own. */
 export type Route = (request: IncomingMessage, response: ServerResponse, url: URL, signedIn: () => Caller | undefined) => Promise<boolean>;
-
-export async function readBody(request: IncomingMessage, limit: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += (chunk as Buffer).length;
-    if (size > limit) throw new UserError("invalid", "That is too large.");
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
-}
 
 /** The only door into the core. Every request is matched to a live session or API key here, and handlers see only that person's space. */
 export function createCoreServer(services: Services, handlers: Handlers, dispatch: Dispatch, routes: Route[]): Server {

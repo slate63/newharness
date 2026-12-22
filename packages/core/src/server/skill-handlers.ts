@@ -2,7 +2,8 @@ import type { Skill } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
 import { ApprovalRules } from "../permissions/rules.ts";
 import type { LoadedSkill } from "../skills/library.ts";
-import { readBody, type Route } from "./http.ts";
+import { readBody } from "./body.ts";
+import type { Route } from "./http.ts";
 import type { Handlers, Services } from "./services.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 

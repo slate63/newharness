@@ -2,7 +2,8 @@ import { createReadStream } from "node:fs";
 import { largestAttachment } from "../attachments/attachments.ts";
 import { UserError } from "../errors.ts";
 import type { UserSpace } from "../users/space.ts";
-import { readBody, type Route } from "./http.ts";
+import { readBody } from "./body.ts";
+import type { Route } from "./http.ts";
 import type { Handlers, Services } from "./services.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 

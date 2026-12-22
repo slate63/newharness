@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { type ChildProcess } from "node:child_process";
 import { closeSync, constants, createWriteStream, existsSync, fstatSync, lstatSync, mkdirSync, readFileSync, readdirSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative } from "node:path";
@@ -5,6 +6,7 @@ import { openInside, runSandboxed, type SandboxPolicy, type SandboxStatus, spawn
 import type { FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { listFiles, mayWrite, mayWriteAll, mayWriteBelow, type WritableFiles } from "../helpers/scope.ts";
+import { sha256 } from "../storage/ids.ts";
 import { isGlob, nameTest, type SearchCut, searchInWorker } from "./search.ts";
 import type { CommandResult, FileText, Root, SearchHits, Workspace } from "./workspace.ts";
 
@@ -113,7 +115,7 @@ export class LocalWorkspace implements Workspace {
     const bytes = await this.readBytes(path, largestText);
     if (bytes.subarray(0, 8000).includes(0)) throw new UserError("invalid", `${full} is not a text file.`);
     const text = bytes.toString("utf8");
-    return { path: full, text, bytes: bytes.length, lines: text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0) };
+    return { path: full, text, bytes: bytes.length, lines: text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0), hash: sha256(bytes), utf8: isUtf8(bytes) };
   }
   async exists(path: string): Promise<boolean> {
     const { root, host } = this.#locate(path);

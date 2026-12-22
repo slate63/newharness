@@ -4,7 +4,8 @@ import type { SandboxStatus } from "@newharness/sandbox";
 /** A folder the model can name. Paths are the ones the model sees, never the server's own layout. */
 export type Root = { inside: string; host: string; writable: boolean };
 
-export type FileText = { path: string; text: string; lines: number; bytes: number };
+/** `hash` is over all bytes of the file. Without `utf8`, `text` is not all the file holds, so writing it back would damage the file. */
+export type FileText = { path: string; text: string; lines: number; bytes: number; hash: string; utf8: boolean };
 export type CommandResult = { exitCode: number | null; output: string; timedOut: boolean; stopped: boolean };
 /** `note` says that not everything was searched, and why. */
 export type SearchHits = { hits: string[]; more: boolean; note?: string };

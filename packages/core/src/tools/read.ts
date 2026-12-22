@@ -52,9 +52,10 @@ export const readTool = (spaces: UserSpaces, workspaces: Workspaces, addresses: 
     if (address) return readAddress(address, path, wanted, context);
     if (off.some((each) => each.takes(path))) return switchedOff;
     const file = await workspaces.for(spaces.get(userId), conversation).readText(path);
-    if (file.lines === 0) return { text: `${file.path} is empty.`, summary: `read ${file.path}, empty` };
+    if (file.lines === 0) return { text: `${file.path} is empty.`, summary: `read ${file.path}, empty`, detail: { path: file.path, hash: file.hash } };
     if (start > file.lines) return { ok: false, text: `${file.path} has only ${file.lines} lines.`, summary: "past the end" };
     const shown = part(file.text.split("\n").slice(0, file.lines), wanted);
-    return { text: shown.text + shown.more, summary: `read ${file.path}, ${shown.range}`, detail: { path: file.path } };
+    const warning = file.utf8 ? "" : "\n[This file is not UTF-8 text, so some characters may be wrong and it cannot be edited here.]";
+    return { text: shown.text + shown.more + warning, summary: `read ${file.path}, ${shown.range}`, detail: { path: file.path, hash: file.hash } };
   },
 });

@@ -3,6 +3,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { UserError } from "../errors.ts";
 import { decide } from "../permissions/permissions.ts";
+import { sha256 } from "../storage/ids.ts";
 import type { UserSpaces } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import type { Workspace } from "../workspace/workspace.ts";
@@ -21,6 +22,19 @@ async function permit(space: ReturnType<UserSpaces["get"]>, context: ToolContext
   if (answer.kind === "permission" && answer.allow) return undefined;
   return `The user did not allow this change.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : " Ask what they would like instead."}`;
 }
+
+/** The hash a file had when this conversation last read or wrote it. Calls that failed name none. */
+function lastSeen(space: ReturnType<UserSpaces["get"]>, conversationId: string, path: string): string | undefined {
+  for (const event of space.storeFor(conversationId).path(conversationId).toReversed()) {
+    const detail = event.kind === "tool" ? (event.body.detail as { path?: unknown; hash?: unknown } | undefined) : undefined;
+    if (detail?.path === path && typeof detail.hash === "string") return detail.hash;
+  }
+  return undefined;
+}
+const notUtf8 = (path: string): ToolOutput => ({ ok: false, text: `${path} is not UTF-8 text, so it cannot be edited here. Nothing was changed.`, summary: `${path} is not UTF-8 text`, detail: { path } });
+const outOfDate = (path: string): ToolOutput => ({ ok: false, text: "The file changed since it was read. Read it again.", summary: `${path} changed since it was read`, detail: { path } });
+/** Asking the person can take long enough for the file to become another. One that is gone is made again. */
+const changedMeanwhile = async (workspace: Workspace, path: string, hash: string): Promise<boolean> => (await workspace.exists(path)) && (await workspace.readText(path)).hash !== hash;
 
 /** A quick check that a file still parses. Undefined means fine, or a kind of file that is not checked. */
 export async function syntaxProblem(workspace: Workspace, path: string, text: string, signal: AbortSignal): Promise<string | undefined> {
@@ -51,7 +65,7 @@ async function apply(workspace: Workspace, context: ToolContext, path: string, b
     // It did not parse before either, so the change stands.
     await workspace.writeText(path, after);
   }
-  return { diff, ...(problem ? { output: { ok: true, text: `Saved ${path}, but it does not parse:\n${problem}\nFix it if this was not intended.`, summary: `saved ${path}, does not parse`, detail: { path, diff, created: before === undefined } } } : {}) };
+  return { diff, ...(problem ? { output: { ok: true, text: `Saved ${path}, but it does not parse:\n${problem}\nFix it if this was not intended.`, summary: `saved ${path}, does not parse`, detail: { path, diff, created: before === undefined, hash: sha256(after) } } } : {}) };
 }
 
 /** The passage of a file that looks most like the one that was not found. */
@@ -70,9 +84,9 @@ export function nearestPassage(text: string, wanted: string): string {
   return lines.slice(start, best.at + size + 2).map((line, index) => `${start + index + 1}\t${line}`).join("\n").slice(0, 3000);
 }
 
-const changed = (path: string, diff: string, created: boolean): ToolOutput => {
+const changed = (path: string, diff: string, created: boolean, text: string): ToolOutput => {
   const count = (sign: string) => diff.split("\n").filter((line) => line.startsWith(sign) && !line.startsWith(sign.repeat(3))).length;
-  return { text: `${created ? "Created" : "Changed"} ${path}: ${count("+")} lines added, ${count("-")} removed.`, summary: `${created ? "created" : "changed"} ${path}`, detail: { path, diff, created } };
+  return { text: `${created ? "Created" : "Changed"} ${path}: ${count("+")} lines added, ${count("-")} removed.`, summary: `${created ? "created" : "changed"} ${path}`, detail: { path, diff, created, hash: sha256(text) } };
 };
 
 export const searchTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTool({
@@ -97,26 +111,33 @@ export const editTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTo
     const workspace = workspaces.for(space, context.conversation);
     const target = workspace.resolve(path);
     if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
-    const { text } = await workspace.readText(target.path);
+    const { text: whole, hash, utf8 } = await workspace.readText(target.path);
+    if (!utf8) return notUtf8(target.path);
+    if ((lastSeen(space, context.conversation.id, target.path) ?? hash) !== hash) return outOfDate(target.path);
+    // A byte order mark stays in front, whether or not the model copied it.
+    const mark = whole.startsWith("\uFEFF") ? "\uFEFF" : "";
+    const text = whole.slice(mark.length);
     // Files with Windows line ends are matched and saved as they are.
     const windows = text.includes("\r\n");
-    const adapt = (value: string) => (windows ? value.replace(/\r?\n/g, "\r\n") : value);
+    const adapt = (value: string) => { const bare = mark && value.startsWith(mark) ? value.slice(mark.length) : value; return windows ? bare.replace(/\r?\n/g, "\r\n") : bare; };
     let wanted = adapt(old_text);
     let next = adapt(new_text);
-    let count = text.split(wanted).length - 1;
+    const times = (passage: string) => (passage ? text.split(passage).length - 1 : 0);
+    let count = times(wanted);
     if (count === 0) {
       // The commonest slip is copying the line numbers that `read` adds.
       const bare = (value: string) => value.split("\n").map((line) => line.replace(/^\s*\d+\t/, "")).join("\n");
-      if (old_text.split("\n").every((line) => /^\s*\d+\t/.test(line) || line === "")) { wanted = adapt(bare(old_text)); next = adapt(bare(new_text)); count = text.split(wanted).length - 1; }
+      if (old_text.split("\n").every((line) => /^\s*\d+\t/.test(line) || line === "")) { wanted = adapt(bare(old_text)); next = adapt(bare(new_text)); count = times(wanted); }
     }
     if (count === 0) return { ok: false, text: `old_text was not found in ${target.path}. The nearest passage is:\n${nearestPassage(text, old_text)}\nCopy the text exactly, without the line numbers.`, summary: `no match in ${target.path}`, detail: { path: target.path, noMatch: true } };
     if (count > 1) return { ok: false, text: `old_text appears ${count} times in ${target.path}. Include more of the lines around it.`, summary: `${count} matches in ${target.path}`, detail: { path: target.path, noMatch: true } };
     if (wanted === next) return { ok: false, text: "old_text and new_text are the same, so there is nothing to change.", summary: "no change" };
-    const after = text.replace(wanted, () => next);
-    const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), text, after), false);
+    const after = mark + text.replace(wanted, () => next);
+    const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), whole, after), false);
     if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { path: target.path, notAllowed: true } };
-    const { output, diff } = await apply(workspace, context, target.path, text, after);
-    return output ?? changed(target.path, diff, false);
+    if (await changedMeanwhile(workspace, target.path, hash)) return outOfDate(target.path);
+    const { output, diff } = await apply(workspace, context, target.path, whole, after);
+    return output ?? changed(target.path, diff, false, after);
   },
 });
 
@@ -130,11 +151,17 @@ export const writeTool = (spaces: UserSpaces, workspaces: Workspaces) => defineT
     const workspace = workspaces.for(space, context.conversation);
     const target = workspace.resolve(path);
     if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
-    const before = (await workspace.exists(target.path)) ? (await workspace.readText(target.path)).text : undefined;
-    if (before === content) return { text: `${target.path} already holds exactly that.`, summary: "no change" };
+    const file = (await workspace.exists(target.path)) ? await workspace.readText(target.path) : undefined;
+    if (file && !file.utf8) return notUtf8(target.path);
+    const seen = lastSeen(space, context.conversation.id, target.path);
+    if (file && seen !== undefined && seen !== file.hash) return outOfDate(target.path);
+    const before = file?.text;
+    if (file && before === content) return { text: `${target.path} already holds exactly that.`, summary: "no change", detail: { path: target.path, hash: file.hash } };
     const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), before ?? "", content), before === undefined);
     if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { path: target.path, notAllowed: true } };
+    // A file that was never read may be replaced whatever it holds.
+    if (seen !== undefined && await changedMeanwhile(workspace, target.path, seen)) return outOfDate(target.path);
     const { output, diff } = await apply(workspace, context, target.path, before, content);
-    return output ?? changed(target.path, diff, before === undefined);
+    return output ?? changed(target.path, diff, before === undefined, content);
   },
 });

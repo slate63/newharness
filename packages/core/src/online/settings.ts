@@ -24,7 +24,7 @@ export const readSearchKey = ({ secrets }: Pick<Services, "secrets">): string =>
 function siteOf(entry: string): string {
   const text = entry.replace(/^https?:\/\//i, "").replace(/^\*?\./, "");
   const site = URL.canParse(`http://${text}`) ? new URL(`http://${text}`).hostname.replace(/\.$/, "") : "";
-  if (!site) throw new UserError("invalid", `"${entry}" is not a site. Use a name such as example.org.`);
+  if (!site || site.includes("*")) throw new UserError("invalid", `"${entry}" is not a site. Use a name such as example.org.`);
   return site;
 }
 

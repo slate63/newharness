@@ -94,7 +94,8 @@ describe("the settings of the web", () => {
     const { ada } = await withWeb();
     expect((await save(ada, { blockedSites: ["Example.org", "https://news.example.com/today?x=1", " *.ads.example ", "", "example.org", "bücher.example"] })).blockedSites)
       .toEqual(["example.org", "news.example.com", "ads.example", "xn--bcher-kva.example"]);
-    await expect(save(ada, { blockedSites: ["not a site"] })).rejects.toMatchObject({ code: "invalid" });
+    // A star elsewhere would block nothing, and nobody would notice.
+    for (const entry of ["not a site", "*", "ads.*"]) await expect(save(ada, { blockedSites: [entry] }), entry).rejects.toMatchObject({ code: "invalid" });
   });
 });
 
@@ -197,12 +198,13 @@ describe("a search", () => {
     await save(ada, { provider: "wikipedia" });
     const id = await chat(ada);
     await web.search(space, id, " fer\u200bry\u{e0041}\u{e0042}\n\t times ", never);
-    expect(asked.map((input) => input.query)).toEqual(["ferry times"]);
+    await web.search(space, id, "ferry\fport\u0000times", never);
+    expect(asked.map((input) => input.query)).toEqual(["ferry times", "ferry port times"]);
     await expect(web.search(space, id, "\u200b \n", never)).rejects.toMatchObject({ code: "invalid" });
     await expect(web.search(space, id, "x".repeat(301), never)).rejects.toThrow("Use at most 300 characters.");
     await web.search(space, id, `${"x".repeat(300)}\u200b`, never);
-    expect(asked).toHaveLength(2);
-    expect((await ada.call("web.settings", {})).usedThisMonth).toBe(2);
+    expect(asked).toHaveLength(3);
+    expect((await ada.call("web.settings", {})).usedThisMonth).toBe(3);
   });
 
   it("needs a conversation of the person's own", async () => {
@@ -228,6 +230,15 @@ describe("a search", () => {
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(AbortSignal.abort(new DOMException("Late", "TimeoutError")));
     await expect(web.search(space, id, "slow", never)).rejects.toThrow("No answer from en.wikipedia.org within 10 seconds.");
     expect(timeout).toHaveBeenCalledWith(10_000);
+  });
+
+  it("is neither sent nor counted when the reply was stopped before", async () => {
+    const { adapter, asked } = pretended("wikipedia");
+    const { ada, web, space } = await withWeb(adapter);
+    await save(ada, { provider: "wikipedia" });
+    await expect(web.search(space, await chat(ada), "words", AbortSignal.abort())).rejects.toMatchObject({ name: "AbortError" });
+    expect(asked).toEqual([]);
+    expect((await ada.call("web.settings", {})).usedThisMonth).toBe(0);
   });
 
   it("is refused in offline mode, without being counted", async () => {

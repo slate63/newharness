@@ -2,7 +2,7 @@ import type { SearchProvider, WebSettings, WebStatus } from "@newharness/protoco
 import { UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
-import { readable } from "./characters.ts";
+import { withoutHidden } from "./characters.ts";
 import { within } from "./fetch-page.ts";
 import { rootOf } from "./root.ts";
 import { type FoundPage, limitedFetch, type SearchAdapter, unusable } from "./search/adapter.ts";
@@ -15,8 +15,8 @@ const msForSearch = 10_000, msRemembered = 600_000, longestQuery = 300, resultsW
 const offline = "The server's offline mode is on.";
 const notYet = "This version cannot use this service yet.";
 
-/** The words of a search as they are sent. */
-export const searchWords = (words: string): string => readable(words).replace(/\s+/g, " ").trim();
+/** The words of a search as they are sent, on one line. */
+export const searchWords = (words: string): string => withoutHidden(words).replace(/[\s\p{Cc}]+/gu, " ").trim();
 
 function serviceTitle({ provider, address }: Pick<StoredWebSettings, "provider" | "address">): string {
   if (provider === "none") return "";
@@ -91,6 +91,7 @@ export class Web {
 
   /** Searches with the chosen service. Asks nobody whether the words may leave: that comes before. */
   async search(space: UserSpace, conversationId: string, words: string, signal: AbortSignal): Promise<SearchAnswer> {
+    signal.throwIfAborted();
     const query = searchWords(words), key = JSON.stringify([space.id, rootOf(space, conversationId), query.toLowerCase()]);
     const now = Date.now();
     for (const [old, { at }] of this.#answers) if (now - at > msRemembered) this.#answers.delete(old);

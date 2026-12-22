@@ -10,6 +10,7 @@ import type { UserSpace } from "../users/space.ts";
 
 const budget = 1000;
 const longestMemory = 500;
+export const memoryLine = ({ text, createdAt }: Pick<Memory, "text" | "createdAt">): string => `- ${text} (${createdAt.slice(0, 10)})`;
 const withTitles = "SELECT m.*, c.title AS conversation_title FROM memories m LEFT JOIN conversations c ON c.id = m.conversation_id";
 
 /** Things that look like credentials are never kept, even when the person or the model asks. */
@@ -85,7 +86,7 @@ export class Memories {
     const chosen: string[] = [];
     let room = budget - 60;
     for (const memory of [...relevant, ...rest]) {
-      const line = `- ${memory.text} (${memory.createdAt.slice(0, 10)})`;
+      const line = memoryLine(memory);
       room -= estimateTokens(line) + 1;
       if (room < 0) break;
       chosen.push(line);

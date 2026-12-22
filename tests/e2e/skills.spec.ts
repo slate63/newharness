@@ -40,7 +40,7 @@ test("the skills of a chat are in the context popover, and closing one works by 
 
   await meter.focus();
   await page.keyboard.press("Enter");
-  const popover = page.getByRole("dialog", { name: "What fills the window" });
+  const popover = page.getByRole("dialog", { name: "Context", exact: true });
   const section = popover.getByRole("region", { name: "Skills in this chat" });
   await expect(section.getByRole("listitem")).toContainText(/release-label.*About \d+ tokens/);
   await section.getByRole("button", { name: "Switch from release-label to another skill" }).press("Enter");
@@ -92,7 +92,7 @@ test.describe("on a small touch screen", () => {
     }
     for (const name of ["release-label", "spreadsheets"]) await section.getByRole("button", { name: `Stop following ${name}` }).tap();
     await expect(section.getByRole("listitem")).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "What fills the window" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Context", exact: true })).toBeVisible();
     for (const name of ["release-label", "spreadsheets"]) await expect(page.locator("[aria-live=polite]")).toContainText(`Stopped following ${name}.`);
   });
 });

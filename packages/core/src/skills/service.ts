@@ -23,7 +23,7 @@ const describe = (skill: LoadedSkill) => `${skill.name.replace(/[-_]/g, " ")} ${
 const short = (text: string) => { const line = text.replace(/\s+/g, " "); return line.length > descriptionLimit ? `${line.slice(0, descriptionLimit - 1)}…` : line; };
 
 /** The argument hint is shown because the model fills the arguments in. */
-const catalogueLine = (skill: LoadedSkill) => `- ${skill.name}: ${short(skill.description)}${skill.argumentHint ? ` Arguments: ${skill.argumentHint.slice(0, 80)}` : ""}`;
+export const catalogueLine = (skill: LoadedSkill) => `- ${skill.name}: ${short(skill.description)}${skill.argumentHint ? ` Arguments: ${skill.argumentHint.slice(0, 80)}` : ""}`;
 
 export class Skills {
   readonly #libraries = new Map<string, SkillLibrary>();

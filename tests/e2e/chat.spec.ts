@@ -109,7 +109,7 @@ test("the window: a warning, a command that says what to keep, and a switch", as
   await box(page).fill("/con");
   await expect(page.getByRole("option", { name: /\/context/ })).toBeVisible();
   await send(page, "/context");
-  await expect(page.getByRole("dialog", { name: "What fills the window" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Context", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await send(page, "/compact the port number");
   await expect(page.getByText("Compacting earlier messages to make room")).toBeVisible();

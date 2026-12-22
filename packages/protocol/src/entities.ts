@@ -203,6 +203,15 @@ export const ContextUse = z.object({
   skills: z.array(z.object({ name: z.string(), tokens: z.number() })).optional(),
 });
 export type ContextUse = z.infer<typeof ContextUse>;
+export const ContextItem = z.object({ name: z.string(), tokens: z.number() });
+export type ContextItem = z.infer<typeof ContextItem>;
+/** What a conversation was given, by name. What is on demand takes no room until the assistant looks it up. */
+export const ContextLists = z.object({
+  tools: z.array(ContextItem), mcpTools: z.array(ContextItem), mcpToolsOnDemand: z.array(ContextItem), skills: z.array(ContextItem), skillsOnDemand: z.array(ContextItem), memories: z.array(ContextItem),
+  /** The kinds of helper the assistant can use. Their names stand in the description of a tool. */
+  helpers: z.array(z.string()),
+});
+export type ContextLists = z.infer<typeof ContextLists>;
 
 
 const skillFacts = {

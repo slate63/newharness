@@ -4,7 +4,7 @@ import { builtInEngine, type ContextUse, type Conversation, type ConversationEve
 import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
 import { writesBlocks } from "../helpers/kinds.ts";
-import { type Connections, type ResolvedModel, windowSizes } from "../models/connections.ts";
+import { type Connections, type ResolvedModel, windowOf, windowSizes } from "../models/connections.ts";
 import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { newId } from "../storage/ids.ts";
@@ -37,6 +37,8 @@ const failureSpan = 10;
 
 /** Tries at a summary, each with less of the conversation, before giving up. */
 const summaryTries = 4;
+/** A tool result never takes more than this many tokens, however large the window. The rest is kept in a file the model can read. */
+const mostOutput = 13_000;
 const smallestWindow = 4096;
 
 const tooSmall = (model: string, window: number): string => `${model} is loaded with a window of only ${window} tokens. Load it with at least 8,192.`;
@@ -467,7 +469,7 @@ export class Engine {
   /** The window as it is now. A program can load the model with another length at any time; the prefix stays as it was built. */
   #windowNow(space: UserSpace, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }): number {
     const known = this.#connections.lengthOf(space.id, prefix.body.model);
-    return known ? Math.min(body.askedWindow, known.size ?? known.maximum ?? Number.POSITIVE_INFINITY) : body.window;
+    return known ? windowOf(body.askedWindow, known) : body.window;
   }
   /** Before a turn: a length that may be out of date is asked for again. Whatever goes wrong here, the turn itself reports. */
   async #checkWindow(space: UserSpace, id: string): Promise<void> {
@@ -543,18 +545,18 @@ export class Engine {
     } finally { lease.release(); }
   }
 
-  /** A quarter of the window, or what is left of it: some backends refuse a request that asks for more than fits. */
+  /** A quarter of the window, but no more than of the usual one, because hosted models refuse a longer reply than they can give; or what is left, because some backends refuse a request that asks for more than fits. */
   #replyRoom(space: UserSpace, { body, messages, prefix }: Rendered): number {
     const window = this.#windowNow(space, { prefix, body });
     const left = Math.floor(window * 0.98) - tokensFor(characters(messages, body.tools), prefix.body.model.model);
-    return Math.max(256, Math.min(Math.max(1024, Math.floor(window * 0.25)), left));
+    return Math.max(256, Math.min(Math.max(1024, Math.floor(Math.min(window, body.askedWindow) * 0.25)), left));
   }
 
   async #runTool(space: UserSpace, run: Run, call: { id: string; name: string; arguments: string }): Promise<void> {
     const id = run.conversationId;
     const conversation = space.conversation(id);
     const rendered = this.#render(space, id) as Rendered;
-    const outputCap = Math.floor(this.#windowNow(space, rendered) * 0.05);
+    const outputCap = Math.min(mostOutput, Math.floor(this.#windowNow(space, rendered) * 0.05));
     const finish = async (name: string, output: ToolOutput, invalid = false) => {
       const body = output.text === "" ? "(The tool returned nothing.)" : output.text;
       let capped = output.uncapped ? { text: body, cut: false } : capText(body, outputCap, "");
@@ -689,7 +691,7 @@ export class Engine {
     // The old choice led nowhere, so what reads it later finds the model that took over.
     if (conversation.model.connectionId === builtInEngine) store.update(id, { model: ref });
     const available = await this.#connections.learnContextSize(space.id, model);
-    const window = Math.min(windowSizes[conversation.window], available ?? this.#connections.lengthOf(space.id, ref)?.maximum ?? Number.POSITIVE_INFINITY);
+    const window = windowOf(windowSizes[conversation.window], { size: available, maximum: this.#connections.lengthOf(space.id, ref)?.maximum });
     if (window < smallestWindow) throw new UserError("unavailable", tooSmall(ref.model, window));
     const topic = options.firstMessage || store.path(id).filter((event) => event.kind === "user").map((event) => event.body.text).at(-1) || "";
     const tools = this.#hooks.tools(space, conversation);
@@ -729,11 +731,14 @@ export class Engine {
     if (!rendered) {
       const { window, model } = space.conversation(id);
       const known = this.#connections.lengthOf(space.id, model);
-      return { ...rest(Math.min(windowSizes[window], known?.size ?? known?.maximum ?? Number.POSITIVE_INFINITY)), used: 0, parts: [], due: false, assumed: known?.size === undefined };
+      return { ...rest(windowOf(windowSizes[window], known)), used: 0, parts: [], due: false, assumed: known?.size === undefined };
     }
-    const { body, messages, prefix } = rendered;
-    const used = tokensFor(characters(messages, body.tools), prefix.body.model.model);
-    const fixed = body.parts.reduce((sum, part) => sum + part.tokens, 0);
+    const { messages, prefix } = rendered;
+    const used = tokensFor(characters(messages, rendered.body.tools), prefix.body.model.model);
+    // The parts were measured when the prefix was built, often before the model's own count was known, so they are brought to today's measure.
+    const measured = rendered.body.parts.reduce((sum, part) => sum + part.tokens, 0);
+    const fixed = Math.min(used, tokensFor(rendered.body.system.length + rendered.body.background.length + characters([], rendered.body.tools), prefix.body.model.model));
+    const body = { ...rendered.body, parts: rendered.body.parts.map((part) => ({ ...part, tokens: Math.round((part.tokens * fixed) / Math.max(1, measured)) })) };
     const conversation = Math.max(0, used - fixed);
     const common = rest(this.#windowNow(space, rendered));
     // Another compaction would leave the last summary and the message being answered about as long as they are.

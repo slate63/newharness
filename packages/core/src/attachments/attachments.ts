@@ -9,7 +9,7 @@ import { utilityModel } from "../conversation/titles.ts";
 import { UserError } from "../errors.ts";
 import { mediaType } from "../knowledge/extract.ts";
 import { readFile } from "../knowledge/read-file.ts";
-import { type Connections, windowSizes } from "../models/connections.ts";
+import { type Connections, windowOf, windowSizes } from "../models/connections.ts";
 import { priority } from "../models/queue.ts";
 import { newId } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -68,7 +68,7 @@ export class Attachments {
       const textFile = plain ? `${file}.txt` : file;
       if (plain) writeFileSync(join(folder, textFile), read.text);
       const tokens = estimateTokens(read.text);
-      const limit = windowSizes[conversation.window] * inlineShare;
+      const limit = windowOf(windowSizes[conversation.window], this.#connections.lengthOf(space.id, conversation.model)) * inlineShare;
       stored = tokens <= limit
         ? { ...base, textFile, delivery: "text", note: "The model reads all of it." }
         : { ...base, textFile, delivery: "stored", note: `About ${tokens} tokens, so the model gets a summary and reads parts as needed.`, summary: await this.#summarise(space, conversation, file, read.text) };

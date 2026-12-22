@@ -99,3 +99,28 @@ describe("skills in the window", () => {
     expect(count(newest(), told)).toBe(1);
   });
 });
+
+describe("the names behind the context meter", () => {
+  it("tell what the conversation was given from what can be looked up", async () => {
+    const { id } = await started();
+    const lists = await ada.call("conversations.contextLists", { id });
+    expect(lists.tools.map((tool) => tool.name)).toContain("find");
+    expect(lists.skills.map((skill) => skill.name)).toContain("fruit-words");
+    expect(lists.mcpTools).toEqual([]);
+    expect(lists.mcpToolsOnDemand.length).toBeGreaterThan(0);
+    for (const item of [...lists.tools, ...lists.skills, ...lists.mcpToolsOnDemand]) expect(item.tokens, item.name).toBeGreaterThan(0);
+    expect(lists.helpers).toEqual([]);
+    // A memory agreed to later is not in this conversation, but in the next.
+    await ada.call("memory.add", { text: "Likes quince jam" } as never);
+    expect((await ada.call("conversations.contextLists", { id })).memories).toEqual([]);
+    const next = await started();
+    expect((await ada.call("conversations.contextLists", { id: next.id })).memories.map((memory) => memory.name)).toEqual(["Likes quince jam"]);
+  });
+  it("stand beside figures that add up to what is used, also once the model's own count is known", async () => {
+    const { view } = await started();
+    const { parts, used } = view.context;
+    expect(Math.abs(parts.reduce((sum, part) => sum + part.tokens, 0) - used)).toBeLessThan(10);
+    expect(parts.find((part) => part.name === "Conversation")?.tokens).toBeGreaterThan(0);
+  });
+  it("are empty before the first message", async () => { expect((await ada.call("conversations.contextLists", { id: await chat() })).tools).toEqual([]); });
+});

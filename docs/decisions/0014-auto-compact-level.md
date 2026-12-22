@@ -14,4 +14,6 @@ The spec let each person choose a level from 50% to 90% of the window, in Settin
 
 Jobs and helpers still always compact.
 
+**The panel, changed on 2026-12-22 to a layout the owner chose.** On top how much is used, then one bar in which each part has its colour, the level as a choice in tokens, a row for each part with its size and share, what is kept free for compacting and what is free, what the assistant can look up on demand, the names behind the figures (`conversations.contextLists`, read when the panel opens), and "Compact now". The slider stays in Settings. What a summary must keep is given with `/compact`, no longer in the panel. The parts are brought to the same measure as the total, so that they add up.
+
 **Checked by** `packages/core/test/engine.test.ts`, `tests/unit/server.test.ts` and `tests/e2e/auto-compact.spec.ts`.

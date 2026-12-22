@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, type ButtonProps } from "./button.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 
@@ -14,6 +14,14 @@ export function Popover({ button, label, menu = false, children }: { button: But
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const close = useCallback((): void => document.getElementById(id)?.hidePopover(), [id]);
+
+  // A phone that is turned, or a window that changes size, must not leave the box half off the screen.
+  useEffect(() => {
+    if (!open) return undefined;
+    const again = (): void => place(trigger.current, box.current, menu);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, [open, menu]);
 
   const opening = (): void => {
     setOpen(true);

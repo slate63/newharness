@@ -1,4 +1,5 @@
 import { Attachment, type PermissionMode } from "@newharness/protocol";
+import { contextLists } from "../conversation/context-lists.ts";
 import { UserError } from "../errors.ts";
 import { todoOn } from "../tools/todo.ts";
 import { toolHint } from "../tools/call-tool.ts";
@@ -132,5 +133,6 @@ export const conversationHandlers: Handlers = {
       }));
     },
   },
+  "conversations.contextLists": { run: ({ id }, { space }, s) => contextLists(s, space, id) },
   search: { run: ({ query }, { space }) => space.conversations.search(query) },
 };

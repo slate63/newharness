@@ -21,7 +21,7 @@ function compact(schema: unknown): unknown {
   if (!schema || typeof schema !== "object") return schema;
   return Object.fromEntries(Object.entries(schema).filter(([key]) => !["$schema", "title", "examples", "$comment", "$id"].includes(key) || typeof (schema as Record<string, unknown>)[key] === "object").map(([key, value]) => [key, key === "description" && typeof value === "string" ? value.slice(0, 200) : compact(value)]));
 }
-const describe = (found: FoundTool) => `${found.full}\n${(found.tool.description ?? "").replace(/\s+/g, " ").slice(0, 300)}\nArguments: ${JSON.stringify(compact(found.tool.inputSchema))}`;
+export const describeTool = (found: FoundTool) => `${found.full}\n${(found.tool.description ?? "").replace(/\s+/g, " ").slice(0, 300)}\nArguments: ${JSON.stringify(compact(found.tool.inputSchema))}`;
 const searchText = (found: FoundTool) => `${found.full.replace(/[._-]/g, " ")} ${found.tool.description ?? ""} ${Object.entries((found.tool.inputSchema.properties ?? {}) as Record<string, { description?: string }>).map(([name, field]) => `${name} ${field?.description ?? ""}`).join(" ")}`;
 
 export const toolSource = (connectors: Connectors, ranker: () => Ranker): FindSource => ({
@@ -32,8 +32,8 @@ export const toolSource = (connectors: Connectors, ranker: () => Ranker): FindSo
     const best = (await ranker()(userId, query, tools.map(searchText))).slice(0, schemasReturned).map((index) => tools[index] as FoundTool);
     if (!best.length) return { text: `No MCP server tool matches that. There are tools from: ${[...new Set(tools.map((tool) => tool.connector))].join(", ")}.`, summary: `no tool for "${query.slice(0, 60)}"` };
     let room = outputCap;
-    const shown = best.filter((found, index) => { room -= estimateTokens(describe(found)); return index === 0 || room > 0; });
-    return { text: `${shown.map(describe).join("\n\n")}\n\nCall one with call_tool, using its full name.`, summary: `found ${shown.map((found) => found.full).join(", ")}`, keep: true, uncapped: true, detail: { builtIn: shown.every((found) => found.builtIn) } };
+    const shown = best.filter((found, index) => { room -= estimateTokens(describeTool(found)); return index === 0 || room > 0; });
+    return { text: `${shown.map(describeTool).join("\n\n")}\n\nCall one with call_tool, using its full name.`, summary: `found ${shown.map((found) => found.full).join(", ")}`, keep: true, uncapped: true, detail: { builtIn: shown.every((found) => found.builtIn) } };
   },
 });
 
@@ -44,7 +44,7 @@ export async function alwaysLoaded(connectors: Connectors, userId: string, budge
   const lines: string[] = [];
   let room = budget - 40;
   let outside = false;
-  for (const found of (await connectors.tools(userId)).filter((tool) => ids.includes(tool.connectorId))) { const text = describe(found); room -= estimateTokens(text); if (room < 0) break; lines.push(text); outside ||= !found.builtIn; }
+  for (const found of (await connectors.tools(userId)).filter((tool) => ids.includes(tool.connectorId))) { const text = describeTool(found); room -= estimateTokens(text); if (room < 0) break; lines.push(text); outside ||= !found.builtIn; }
   return lines.length ? [{ name: "Connector schemas", text: `# Tools of MCP servers\n\nCall these with call_tool, using the full name.\n\n${lines.join("\n\n")}`, outside }] : [];
 }
 

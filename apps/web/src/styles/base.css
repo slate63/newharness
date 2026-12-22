@@ -21,6 +21,11 @@
   --warn-soft: light-dark(#fbf0d6, #362b14);
   --ok: light-dark(#1c6436, #86d3a0);
   --ok-soft: light-dark(#dff1e4, #18321f);
+  --part-1: light-dark(#257de0, #338ced);
+  --part-2: light-dark(#f47230, #e76624);
+  --part-3: light-dark(#00b894, #00a888);
+  --part-4: light-dark(#f2a600, #d28e05);
+  --part-kept: light-dark(#bdbdbd, #555555);
   --shadow: 0 8px 28px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 55%));
 
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;

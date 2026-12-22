@@ -3,6 +3,7 @@ import { strings } from "../strings.ts";
 const locale = navigator.language;
 const number = new Intl.NumberFormat(locale);
 const oneDecimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+const share1 = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
 const full = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
@@ -13,6 +14,10 @@ export const formatRate = (value: number): string => oneDecimal.format(value);
 export function formatTokens(value: number): string {
   return value < 10_000 ? number.format(value) : `${oneDecimal.format(value / 1000)}k`;
 }
+
+/** Always short, for figures that stand below each other: 9.7k, not 9,712. */
+export const formatShort = (value: number): string => (value < 1000 ? number.format(Math.round(value)) : `${oneDecimal.format(value / 1000)}k`);
+export const formatShare = (share: number): string => share1.format(share * 100);
 
 /** Windows are known by their round names: 131,072 is 128k, and so is 128,000, which also divides by 1024. */
 export const formatWindow = (tokens: number): string => (tokens % 1024 === 0 && tokens % 1000 !== 0 ? `${number.format(tokens / 1024)}k` : formatTokens(tokens));

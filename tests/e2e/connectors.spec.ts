@@ -48,8 +48,8 @@ test("an MCP server from a pasted config is agreed to, asked about in chat, and 
   await expect(page.getByRole("article").getByText("It is 42.")).toBeVisible();
   // The stored labels still say connector; the meter shows them in today's words.
   await page.getByRole("button", { name: /^Context \d+% full/ }).click();
-  const meter = page.getByRole("dialog", { name: "What fills the window" });
-  for (const name of ["MCP tools", "MCP servers"]) await expect(meter.getByText(name, { exact: true })).toBeVisible();
+  const meter = page.getByRole("dialog", { name: "Context", exact: true });
+  for (const name of ["MCP tools", "MCP servers"]) await expect(meter.getByRole("term").filter({ hasText: new RegExp(`^${name}$`) })).toBeVisible();
   await expect(meter.getByText(/connect/i)).toHaveCount(0);
   await page.screenshot({ path: "test-results/connector-meter.png" });
   await page.keyboard.press("Escape");

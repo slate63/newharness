@@ -69,10 +69,30 @@ describe("a length that changes", () => {
     h.model.contextSize = 65_536;
     minutes(4);
     await h.say(id, "two");
-    expect(h.engine.contextUse(h.ada, id).window).toBe(32_768);
+    expect(h.engine.contextUse(h.ada, id).window).toBe(65_536);
     expect(h.model.requests.map((request) => request.max_tokens)).toEqual([2048, 8192]);
     expect(h.model.requests[1]?.messages.slice(0, 2)).toEqual(h.model.requests[0]?.messages);
     expect(h.ada.conversations.path(id).filter((event) => event.kind === "prefix")).toHaveLength(1);
+  });
+  it.each(["chat", "agent"] as const)("is used in full in a %s, however large, and only guessed when the program says nothing", async (kind) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness((request) => (request.messages.length < 4 ? { calls: [{ name: "flood", args: {} }] } : { text: "done" }), {
+      tools: () => [defineTool({ name: "flood", description: "x", kinds: ["chat", "agent"], parameters: z.object({}), run: async () => ({ text: "word ".repeat(100_000), summary: "flood" }) })],
+      spill: async () => "/spill/x",
+    });
+    h.model.contextSize = 262_144;
+    await h.connections.refresh("ada", h.connection.id);
+    const { id } = h.create({ kind, window: kind });
+    expect(h.engine.contextUse(h.ada, id)).toMatchObject({ window: 262_144, assumed: false });
+    await h.say(id, "one");
+    expect(h.engine.contextUse(h.ada, id)).toMatchObject({ window: 262_144, compactAt: 262_144 * 0.8, assumed: false });
+    // A hosted model refuses to be asked for a longer reply than it can give, so that does not grow along; nor does one tool's result.
+    expect(h.model.requests[0]?.max_tokens).toBe(kind === "chat" ? 8192 : 16_384);
+    expect(h.engine.contextUse(h.ada, id).used).toBeLessThan(30_000);
+    const silent = await createHarness();
+    silent.model.contextSize = undefined as never;
+    silent.connections.updateModel("ada", silent.ref, { contextSize: null });
+    expect(silent.engine.contextUse(silent.ada, silent.create({ kind, window: kind }).id)).toMatchObject({ window: kind === "chat" ? 32_768 : 65_536, assumed: true });
   });
   it("is asked again only after a few minutes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -107,7 +127,7 @@ describe("a length that changes", () => {
     expect(performance.now() - from).toBeLessThan(2500);
     expect(h.reply(id)?.body).toMatchObject({ text: "Hello.", finish: "stop" });
     expect(h.engine.contextUse(h.ada, id).window).toBe(32_768);
-    expect(listed(h)?.contextSize).toBe(65_536);
+    expect(listed(h)?.contextSize).toBe(32_768);
   });
 });
 
@@ -167,7 +187,7 @@ describe("a refresh of the list", () => {
     h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "openai", address: "http://fake:1", enabled: true, custom });
     answers(h, (path) => (path === "/v1/models" ? busy() : new Response("no", { status: 404 })));
     await h.connections.refresh("ada", h.connection.id);
-    expect(listed(h)?.contextSize).toBe(65_536);
+    expect(listed(h)?.contextSize).toBe(32_768);
   });
   it("forgets it when the program answers and no longer states one", async () => {
     const h = await createHarness();

@@ -6,7 +6,10 @@ import { newId, now, sha256 } from "../storage/ids.ts";
 import { type SecretStore, SERVER_OWNER } from "../storage/secrets.ts";
 import { readServerValue, writeServerValue } from "../storage/settings.ts";
 
+/** What is assumed while a program does not say how much its model takes. */
 export const windowSizes = { ...usualWindow, extended: 131_072 } as const;
+/** The window a conversation has: all that the program says is in force, or else the usual size, within what the model could do at most. */
+export const windowOf = (usual: number, known: { size?: number | undefined; maximum?: number | undefined } | undefined): number => known?.size ?? Math.min(usual, known?.maximum ?? Number.POSITIVE_INFINITY);
 
 /** A length is asked for again after this long, because a model can be loaded anew at any time. */
 const askAgainAfter = 180_000;

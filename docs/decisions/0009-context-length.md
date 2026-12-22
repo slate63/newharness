@@ -24,6 +24,7 @@ A number that is not whole, not positive, or above ten million is ignored.
 
 ## Choices
 
+- **What is in force is used in full.** Until 2026-12-22 a chat never had more than 32,768 tokens and agent work never more than 65,536, whatever the program said, so a model with 128k looked as if its length had not been detected. Those numbers are now only assumed while nothing is known. The reply that is asked for stays at a quarter of them, because hosted models refuse a longer one than they can give, and one tool result takes at most 13,000 tokens.
 - **In force and maximum are kept apart.** Ollama loads far less than the maximum on most machines, and then drops the start of a long conversation without a word. A maximum is only ever used as an upper bound. While nothing else is known, chats assume 32,768 tokens and agent work 65,536, as before, and the screen says so.
 - **Per request.** llama.cpp's numbers are already per slot. Where LM Studio has a model loaded more than once and the name does not say which, the smallest counts. LM Studio does not document that parallel requests share its length, so it is taken as it is given.
 - **A model that is unloaded keeps its last length,** because it is most likely loaded the same way again. It is asked again right after the next reply.

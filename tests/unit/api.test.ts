@@ -166,7 +166,7 @@ describe("API keys", () => {
     const wake = services.connectors.wake.bind(services.connectors);
     services.connectors.wake = (userId) => { woken++; wake(userId); };
     const read: Partial<Record<MethodName, object>> = {
-      "conversations.open": { id }, "conversations.openHelper": { id, callId: "x", taskId: "x" }, "conversations.closeHelper": { id, callId: "x", taskId: "x" }, "conversations.export": { id, format: "json" }, "conversations.performance": { id }, "projects.downloadFile": { id: project.id, fileId: "x" }, "panel.list": { conversationId: id }, "panel.content": { conversationId: id, id: "x" },
+      "conversations.open": { id }, "conversations.openHelper": { id, callId: "x", taskId: "x" }, "conversations.closeHelper": { id, callId: "x", taskId: "x" }, "conversations.export": { id, format: "json" }, "conversations.performance": { id }, "conversations.contextLists": { id }, "projects.downloadFile": { id: project.id, fileId: "x" }, "panel.list": { conversationId: id }, "panel.content": { conversationId: id, id: "x" },
       "panel.frame": { conversationId: id, id: "x", theme: "light" }, "panel.download": { conversationId: id, id: "x" }, "connectors.readConfig": { text: '{"mcpServers":{"a":{"command":"node"}}}' }, "workspaces.files": { id: workspace.id, path: "" }, "workspaces.file": { id: workspace.id, path: "x" },
       "workspaces.download": { id: workspace.id }, "workspaces.findFiles": { id: workspace.id, query: "" }, "changes.list": { conversationId: id }, "jobs.follow": { id: job.id, afterSeq: -1 }, "memory.list": { query: "tea" }, "skills.contents": { id: "x" }, search: { query: "hello" },
     };

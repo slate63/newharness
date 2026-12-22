@@ -15,7 +15,7 @@ export class FakeModel {
   script: Script;
   /** What utility requests are answered with, such as the title or the review of a conversation. */
   utility: (request: FakeRequest) => string = () => "A short title";
-  contextSize = 65_536;
+  contextSize = 32_768;
   /** How many slots it says it has, like a llama.cpp server. Undefined: it does not say. */
   slots: number | undefined;
   /** Chat requests it is answering now. */

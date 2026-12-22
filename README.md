@@ -47,7 +47,7 @@ The server is published on this machine only. To use it from other devices, read
 
 Compose is the better choice, because it keeps your data in a container without any network. If you would rather use one container and one command, run one of these in the `apps/server` folder of this repository, because the command reads `security/seccomp.json` from there.
 
-The image is `ghcr.io/slate63/newharness:edge`, for x86-64. `edge` is the newest build of the main branch. While the repository is private, sign in once with `docker login ghcr.io`, using your GitHub name and a [token](https://github.com/settings/tokens) that has `read:packages`.
+The image is `ghcr.io/slate63/newharness:edge`, for x86-64. `edge` is the newest build of the main branch. No sign-in is needed.
 
 On an Apple Silicon Mac, build the image as in the quickstart and put `newharness-server` in place of `ghcr.io/slate63/newharness:edge`.
 

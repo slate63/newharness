@@ -1,5 +1,6 @@
 import type { FileChange } from "@newharness/protocol";
 import { useState } from "react";
+import { useSandboxProblem } from "../skills/facts.tsx";
 import { attempt } from "../state/calls.ts";
 import { changes, loadChanges, revertFile } from "../state/changes.ts";
 import { useStore } from "../state/store.ts";
@@ -16,6 +17,7 @@ const tones = { added: "ok", modified: "plain", deleted: "danger" } as const;
 /** Every file the conversation changed since it began, with what changed in it. */
 export function ChangesPanel({ conversationId }: { conversationId: string }) {
   const { list, problem } = useStore(changes);
+  const noSandbox = useSandboxProblem();
   const [reverting, setReverting] = useState<FileChange | null>(null);
   const revert = async (path: string): Promise<void> => {
     await attempt(() => revertFile(conversationId, path));
@@ -28,7 +30,7 @@ export function ChangesPanel({ conversationId }: { conversationId: string }) {
       <div className="panel-body changes">
         {problem && <Notice tone="error" action={<ActionButton small action={() => loadChanges(conversationId)}>{strings.retry}</ActionButton>}>{problem}</Notice>}
         {!list && !problem && <Loading />}
-        {list?.length === 0 && <p className="empty">{words.noChanges}</p>}
+        {list?.length === 0 && <p className="empty">{noSandbox ? words.noSnapshots : words.noChanges}</p>}
         {list && list.length > 0 && <p className="help" role="status">{words.files(list.length)} <DiffCount {...total} /></p>}
         {list?.map((change) => (
           <details key={change.path} className="change" open={list.length === 1}>

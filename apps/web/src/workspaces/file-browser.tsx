@@ -1,6 +1,7 @@
 import type { FileEntry, Result } from "@newharness/protocol";
 import { useEffect, useState } from "react";
 import { saveTicket, useHostBlock } from "../host.ts";
+import { useSandboxProblem } from "../skills/facts.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
@@ -16,6 +17,8 @@ export function FileBrowser({ id, version }: { id: string; version: number }) {
   const [folder, setFolder] = useState("");
   const [file, setFile] = useState<string | null>(null);
   const noSaving = useHostBlock("save-file");
+  // Everything at once is packed by a command. A single file is not.
+  const noSandbox = useSandboxProblem();
   const download = (path?: string): void => void attempt(async () => saveTicket((await call("workspaces.download", { id, ...(path !== undefined && { path }) })).ticket));
   const open = (path: string): void => {
     setFolder(path);
@@ -28,7 +31,7 @@ export function FileBrowser({ id, version }: { id: string; version: number }) {
           <Button look="quiet" small onClick={() => open("")}>{words.root}</Button>
           {crumbs(folder).map((crumb) => <span key={crumb.path}>/<Button look="quiet" small onClick={() => open(crumb.path)}>{crumb.name}</Button></span>)}
         </nav>
-        <Button small icon="down" needsServer blocked={noSaving} onClick={() => download()}>{words.downloadAll}</Button>
+        <Button small icon="down" needsServer blocked={noSaving ?? noSandbox} onClick={() => download()}>{words.downloadAll}</Button>
       </div>
       <Folder key={folder} id={id} path={folder} version={version} chosen={file} onOpen={(entry) => (entry.kind === "folder" ? open(entry.path) : setFile(entry.path))} />
       {file !== null && <FileView key={file} id={id} path={file} version={version} onDownload={() => download(file)} blocked={noSaving} onClose={() => setFile(null)} />}

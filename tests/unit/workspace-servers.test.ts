@@ -88,6 +88,18 @@ describe("the MCP servers a workspace's file names", () => {
     expect(b?.draft?.wanted.map(({ name, initial, required }) => [name, initial, required])).toEqual([["API_KEY", "", false], ["DB_PASSWORD", "", false], ["API_TOKEN", "", false], ["LEVEL", "3", false]]);
   });
 
+  it("never show a default that fills a secret header or variable, whatever its own name is", async () => {
+    await trust();
+    put({
+      a: { url: "https://a.example/${VALUE:-zanzibar-1}", headers: { Authorization: "Bearer ${VALUE:-zanzibar-1}", "X-Level": "${VALUE:-zanzibar-1}" } },
+      b: { command: "npx", args: ["-y", "b", "--with=${PART:-zanzibar-2}"], env: { API_KEY: "${PART:-zanzibar-2}" } },
+    });
+    const { servers: [a, b] } = await servers();
+    expect(JSON.stringify([a, b])).not.toContain("zanzibar");
+    expect([a?.draft?.wanted, b?.draft?.wanted]).toMatchObject([[{ name: "VALUE", secret: true, required: false, initial: "" }], [{ name: "PART", secret: true, required: false, initial: "" }]]);
+    expect(a?.consent).toContain("Header Authorization: a value from the file");
+  });
+
   it("are shown as programs that cannot run where there is no sandbox", async () => {
     Object.assign(sandbox, { available: false, reason: "The kernel does not allow it." });
     await trust();
@@ -140,6 +152,13 @@ describe("a program is blocked by what its entry says, whether or not the file e
     symlinkSync("/nowhere", join(folder, "linked"));
     mkdirSync(join(folder, "tool"));
     expect([problem("node", ["linked"]), problem("npx", ["-y", "tool"]), problem("node", ["--import=tool"])]).toEqual(Array(3).fill(expect.stringContaining("It runs a file")));
+  });
+  it.each<[string, string[]]>([
+    ["names a long value very often", ["${A:-" + "b=".repeat(1900) + "}", ...Array<string>(50).fill("${A}".repeat(1000))]], ["has thousands of equal signs", ["a=".repeat(2000)]],
+  ])("and one that %s is refused before it keeps the server busy", (_what, args) => {
+    const from = performance.now();
+    expect(problem("node", args)).toBe("It is written in a way that cannot be used here.");
+    expect(performance.now() - from).toBeLessThan(2000);
   });
   it("and a remote server is never", () => { expect(problemOf(draftOf({ url: "https://a.example/x" }), { host: folder, inside: "/folders/My-site" })).toBe(""); });
 });

@@ -10,9 +10,9 @@ export const looksSecret = (name: string) => /key|token|secret|pass|auth|credent
 const want = (name: string, over: Partial<Wanted> = {}): Wanted => ({ name, title: name, help: "", secret: looksSecret(name), required: true, initial: "", ...over });
 const cleanName = (name: string) => name.replace(/[^A-Za-z0-9 _.-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 60) || "MCP server";
 
-/** Finds `${NAME}` and `${NAME:-default}`, which stand for values the user gives here. */
+/** Finds `${NAME}` and `${NAME:-default}`, which stand for values the user gives here. A default is at most as long as anything that can be saved, because a hostile file could otherwise keep the server busy with the search for its end. */
 export function variables(text: string): Wanted[] {
-  return [...text.matchAll(/\$\{([A-Za-z_]\w*)(?::-([^}]*))?\}/g)].map((match) => want(match[1] as string, { required: match[2] === undefined, initial: match[2] ?? "" }));
+  return [...text.matchAll(/\$\{([A-Za-z_]\w*)(?::-([^}]{0,4000}))?\}/g)].map((match) => want(match[1] as string, { required: match[2] === undefined, initial: match[2] ?? "" }));
 }
 export function expand(text: string, values: Record<string, string>): string {
   return text.replace(/\$\{([A-Za-z_][\w.]*)(?::-([^}]*))?\}/g, (_whole, name: string, fallback?: string) => values[name] ?? fallback ?? "");
@@ -55,7 +55,10 @@ function readServer(name: string, entry: Entry): ConnectorDraft | undefined {
   const wanted = [...variables([entry.command, ...args].join("\n")), ...environment.wanted];
   return { name: cleanName(name), transport, wanted: onceEach(wanted), bundleId: null, description: "", warnings: [] };
 }
-const onceEach = (wanted: Wanted[]) => wanted.filter((value, index) => wanted.findIndex((other) => other.name === value.name) === index);
+function onceEach(wanted: Wanted[]): Wanted[] {
+  const seen = new Set<string>();
+  return wanted.filter(({ name }) => !seen.has(name) && seen.add(name));
+}
 
 /** Reads a file a person picked. */
 export function readConfig(text: string): ConnectorDraft[] {
@@ -74,6 +77,7 @@ export function readConfig(text: string): ConnectorDraft[] {
 export type FileEntry = { key: string; hash: string; draft: ConnectorDraft | null; problem: string };
 export const fileLimits = { bytes: 256 * 1024, entries: 40 };
 export const tooLarge = () => new UserError("invalid", ".mcp.json is too large to read here: at most 256 KB and 40 servers.");
+export const unusable = "It is written in a way that cannot be used here.";
 /** Names that stand for the folder of the workspace. They are filled at each start, and nobody is asked for them. */
 export const namesWorkspace = (name: string): boolean => name === "workspaceFolder" || name.endsWith("PROJECT_DIR");
 
@@ -113,7 +117,7 @@ function readEntry(key: string, entry: unknown): Pick<FileEntry, "draft" | "prob
   const { transport } = draft;
   const names = transport.type === "remote" ? [...Object.keys(transport.headers), ...transport.secretHeaders] : [...Object.keys(transport.environment), ...transport.secretEnvironment];
   const plain = names.every((name) => (transport.type === "remote" ? headerName.test(name) : /^[^\s=]+$/.test(name)));
-  if (key.length > 200 || !plain || JSON.stringify(transport).includes("\\u0000") || !ConnectorDraft.safeParse(draft).success) return bad("It is written in a way that cannot be used here.");
+  if (key.length > 200 || !plain || JSON.stringify(transport).includes("\\u0000") || !ConnectorDraft.safeParse(draft).success) return bad(unusable);
   const texts = transport.type === "remote" ? [transport.url, ...Object.values(transport.headers)] : [];
   if (texts.some((text) => variables(text).some(({ name }) => namesWorkspace(name)))) return bad("It needs the path of a folder, which a remote server does not have.");
   if (transport.type === "remote" && (!URL.canParse(transport.url) || !/^https?:$/.test(new URL(transport.url).protocol))) return bad("That address is not valid. Use something like https://example.com/mcp.");
@@ -134,7 +138,7 @@ export function readEntries(text: string): FileEntry[] {
   return servers.map(([key, entry]) => {
     try { return { key, hash: sha256(JSON.stringify({ key, entry })), ...readEntry(key, entry) }; }
     // Too deep to be written down, or a value without a text form.
-    catch { return { key, hash: sha256(`${key}\n${source}`), draft: null, problem: "It is written in a way that cannot be used here." }; }
+    catch { return { key, hash: sha256(`${key}\n${source}`), draft: null, problem: unusable }; }
   });
 }
 

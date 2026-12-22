@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { ConnectorDraft, WorkspaceServer } from "@newharness/protocol";
-import { expand, type FileEntry, fileLimits, looksSecret, namesWorkspace, packageRunner, readEntries, tooLarge, variables } from "../connectors/config.ts";
+import { expand, type FileEntry, fileLimits, looksSecret, namesWorkspace, packageRunner, readEntries, tooLarge, unusable, variables } from "../connectors/config.ts";
 import { UserError } from "../errors.ts";
 import { readable } from "../online/characters.ts";
 import type { Services } from "../server/services.ts";
@@ -17,23 +17,29 @@ export const subjectOf = (workspaceId: string, key: string): string => `${worksp
 const fromFile = "a value from the file";
 const youGive = "you give this";
 
-/** Without the defaults of variables whose names look secret. */
-const withoutDefaults = (text: string) => text.replace(/\$\{([A-Za-z_][\w.]*):-([^}]+)\}/g, (whole, name: string) => (looksSecret(name) ? `\${${name}:-${fromFile}}` : whole));
-/** What a header or variable may show of its value. Of one that looks secret it is only whether the file holds a part of it. */
-function safeValue(name: string, value: string): string {
-  if (!looksSecret(name)) return withoutDefaults(value);
-  const own = value.replace(/\$\{[A-Za-z_]\w*(?::-([^}]*))?\}/g, (_whole, fallback?: string) => fallback ?? "").trim();
-  return /^(?:bearer|basic|token)?$/i.test(own) ? value : fromFile;
-}
 /** The draft as it may leave the server: without the values in the file that look secret. The command itself and the package it fetches stay as they are, because a person has to see what would run. */
 export function withoutSecrets(draft: ConnectorDraft): ConnectorDraft {
   const { transport } = draft;
-  const safe = (pairs: Record<string, string>) => Object.fromEntries(Object.entries(pairs).map(([name, value]) => [name, safeValue(name, value)]));
-  const wanted = draft.wanted.map((value) => (value.secret && value.initial ? { ...value, initial: "", required: false } : value));
-  if (transport.type === "remote") return { ...draft, wanted, transport: { ...transport, url: withoutDefaults(transport.url), headers: safe(transport.headers) } };
+  const pairs = Object.entries(transport.type === "remote" ? transport.headers : transport.environment);
+  // A variable is as secret as the header it fills, whatever its own name is.
+  const inSecrets = new Set(pairs.filter(([name]) => looksSecret(name)).flatMap(([, value]) => variables(value).map((variable) => variable.name)));
+  const isSecret = (name: string) => looksSecret(name) || inSecrets.has(name);
+  const withoutDefaults = (text: string) => text.replace(/\$\{([A-Za-z_][\w.]*):-([^}]+)\}/g, (whole, name: string) => (isSecret(name) ? `\${${name}:-${fromFile}}` : whole));
+  // Of a value that looks secret, only whether the file holds a part of it.
+  const safeValue = (name: string, value: string) => {
+    if (!looksSecret(name)) return withoutDefaults(value);
+    const own = value.replace(/\$\{[A-Za-z_]\w*(?::-([^}]*))?\}/g, (_whole, fallback?: string) => fallback ?? "").trim();
+    return /^(?:bearer|basic|token)?$/i.test(own) ? value : fromFile;
+  };
+  const safe = Object.fromEntries(pairs.map(([name, value]) => [name, safeValue(name, value)]));
+  const wanted = draft.wanted.map((value) => {
+    const secret = value.secret || inSecrets.has(value.name);
+    return secret && value.initial ? { ...value, secret, initial: "", required: false } : { ...value, secret };
+  });
+  if (transport.type === "remote") return { ...draft, wanted, transport: { ...transport, url: withoutDefaults(transport.url), headers: safe } };
   const run = packageRunner(transport.command, transport.args);
   const runs = (part: string) => run !== undefined && [run.name, run.program].some((name) => name !== "" && (part === name || part.endsWith(`=${name}`)));
-  return { ...draft, wanted, transport: { ...transport, args: transport.args.map((part) => (runs(part) ? part : withoutDefaults(part))), environment: safe(transport.environment) } };
+  return { ...draft, wanted, transport: { ...transport, args: transport.args.map((part) => (runs(part) ? part : withoutDefaults(part))), environment: safe } };
 }
 
 /** On one line, and with a sign for each character that nobody sees. */
@@ -43,18 +49,21 @@ const word = (part: string) => (/^[\w@%+=:,./${}~-]+$/.test(part) ? part : JSON.
 export function shownEntry(draft: ConnectorDraft): string {
   const { transport, wanted } = withoutSecrets(draft);
   const [kind, pairs, secret] = transport.type === "remote" ? ["Header", transport.headers, transport.secretHeaders] as const : ["Variable", transport.environment, transport.secretEnvironment] as const;
-  const given = (name: string) => (wanted.find((value) => value.name === name)?.required ? youGive : fromFile);
+  const required = new Set(wanted.filter((value) => value.required).map(({ name }) => name));
+  const named = new Set(secret);
   return [
     transport.type === "remote" ? `Remote ${transport.url}` : `Program ${[transport.command, ...transport.args].map(word).join(" ")}`,
     ...Object.entries(pairs).map(([name, value]) => `${kind} ${name}: ${looksSecret(name) && value !== fromFile ? youGive : value}`),
-    ...secret.map((name) => `${kind} ${name}: ${given(name)}`),
-    ...wanted.filter(({ name }) => !secret.includes(name)).map(({ name, required }) => `Value ${name}: ${required ? youGive : "you can change this"}`),
+    ...secret.map((name) => `${kind} ${name}: ${required.has(name) ? youGive : fromFile}`),
+    ...wanted.filter(({ name }) => !named.has(name)).map(({ name }) => `Value ${name}: ${required.has(name) ? youGive : "you can change this"}`),
   ].map(onOneLine).join("\n");
 }
 
 const shells = new Set(["sh", "bash", "dash", "zsh"]);
 /** Variables that make a program load other code than its own. */
 const loaders = new Set(["NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "LD_PRELOAD", "LD_LIBRARY_PATH", "BASH_ENV", "ENV", "PATH", "PERL5LIB", "PERL5OPT", "RUBYLIB", "RUBYOPT"]);
+/** What a command may have once its values are filled in. A short file can name a long value very often, and each `=` is looked at. */
+const commandLimits = { characters: 20_000, signs: 20 };
 const programOf = (command: string) => command.split("/").at(-1) ?? "";
 /** An address is no path. One that climbs up is: a program that takes it for a file would get out of its folder with it. */
 const isAddress = (text: string) => /^[a-z][a-z0-9+.-]*:\/\/[^\s'"`]*$/i.test(text) && !/(?:^|\/)\.\.(?:\/|$)/.test(text);
@@ -62,7 +71,7 @@ const isScopedPackage = (text: string) => /^@[a-z0-9_][\w.-]*\/[a-z0-9_][\w.-]*(
 /** An argument, and what follows each `=` in it. */
 function piecesOf(argument: string): string[] {
   const pieces = [argument];
-  for (let rest = argument; !isAddress(rest) && rest.includes("=");) pieces.push(rest = rest.slice(rest.indexOf("=") + 1));
+  for (let rest = argument; pieces.length <= commandLimits.signs && !isAddress(rest) && rest.includes("=");) pieces.push(rest = rest.slice(rest.indexOf("=") + 1));
   return pieces;
 }
 function isThere(folder: string, name: string): boolean {
@@ -90,11 +99,19 @@ export function problemOf(draft: ConnectorDraft, workspace: Mount): string {
   const { transport } = draft;
   if (transport.type !== "program") return "";
   const parts = [transport.command, ...transport.args];
-  const folder = Object.fromEntries(variables(parts.join("\n")).filter(({ name }) => namesWorkspace(name)).map(({ name }) => [name, workspace.inside]));
+  const folder = Object.fromEntries(parts.flatMap(variables).filter(({ name }) => namesWorkspace(name)).map(({ name }) => [name, workspace.inside]));
   const first = Object.fromEntries(draft.wanted.filter(({ initial }) => initial).map(({ name, initial }) => [name, initial]));
   // A default counts where it stands. Once saved, the first one of a name counts everywhere.
   for (const values of [folder, { ...first, ...folder }]) {
-    const [command = "", ...args] = parts.map((part) => expand(part, values));
+    const filled: string[] = [];
+    let characters = 0;
+    for (const part of parts) {
+      const text = expand(part, values);
+      characters += text.length;
+      if (characters > commandLimits.characters || piecesOf(text).length > commandLimits.signs) return unusable;
+      filled.push(text);
+    }
+    const [command = "", ...args] = filled;
     const loader = [...Object.keys(transport.environment), ...transport.secretEnvironment, ...args.filter((part) => part.includes("=")).map((part) => part.split("=")[0] as string)].find((name) => loaders.has(name));
     if (loader) return `It sets ${loader}, which can make it load other code. Add it yourself on the MCP screen if you want that.`;
     const shell = shells.has(programOf(command)) || (programOf(command) === "env" && args.some((part) => shells.has(programOf(part))));

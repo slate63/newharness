@@ -25,6 +25,11 @@ describe("the entries of a workspace's file", () => {
     const deep = "[".repeat(60_000) + "]".repeat(60_000);
     expect(readEntries(`{"mcpServers":{"deep":{"command":"node","x":${deep}},"good":{"command":"node"}}}`).map(({ key, hash }) => [key, hash.length])).toEqual([["deep", 64], ["good", 64]]);
   });
+  it("are read quickly also when one is full of variables that never end", () => {
+    const from = performance.now();
+    expect(only({ command: "node", args: ["${a:-".repeat(47_000)] })?.draft).toBeNull();
+    expect(performance.now() - from).toBeLessThan(5000);
+  });
   it("are none in a file that names no servers", () => { for (const text of ["{}", "null", "[]", '{"mcpServers":{}}', '{"mcpServers":[]}']) expect(readEntries(text)).toEqual([]); });
 
   it("cannot be read from a broken file, and the line is named", () => {

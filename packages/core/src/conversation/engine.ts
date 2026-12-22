@@ -41,6 +41,8 @@ const smallestWindow = 4096;
 const tooSmall = (model: string, window: number): string => `${model} is loaded with a window of only ${window} tokens. Load it with at least 8,192.`;
 const windowFull = "This conversation fills the model's window, and auto-compact is off in your settings. Compact it, then send your message again.";
 
+const cutShort = "This was cut short, so it may have been done in part. Check before doing it again.";
+
 type Run = {
   userId: string; conversationId: string; abort: AbortController; activity: "queued" | "running" | "waiting"; level: Priority;
   partial: { text: string; reasoning: string; tool: string } | null;
@@ -237,12 +239,12 @@ export class Engine {
   }
   modelInUse(space: UserSpace, id: string): ModelRef | undefined { return this.#prefixOnPath(space, id)?.prefix.body.model; }
 
-  /** A summary of a whole conversation, for carrying it on elsewhere. Changes nothing in it. */
+  /** A summary of a whole conversation, for carrying it on elsewhere. Adds nothing to it but results for calls that a crash left open. */
   async summarise(space: UserSpace, id: string): Promise<string> {
     this.#refuseIfBusy(space, id, priority.interactive);
     if (!this.#prefixOnPath(space, id)) return "";
     const run = this.#claim(space, id, priority.interactive);
-    return this.#asked(space, run, () => this.#writeSummary(space, run));
+    return this.#asked(space, run, async () => { this.closeOpenCalls(space, id, cutShort); return this.#writeSummary(space, run); });
   }
   /** Work other than a reply. Only the one who asked learns that it failed: whoever stops it just waits for its end. */
   #asked<T>(space: UserSpace, run: Run, work: () => Promise<T>): Promise<T> {
@@ -305,7 +307,7 @@ export class Engine {
     if (!this.#prefixOnPath(space, id)) throw new UserError("invalid", "There is nothing to compact yet.");
     const run = this.#claim(space, id, priority.interactive);
     // A model that took over is recorded first, so that the page can say who wrote the summary.
-    await this.#asked(space, run, async () => { await this.#ensurePrefix(space, id, ""); await this.#compact(space, run, keep); });
+    await this.#asked(space, run, async () => { this.closeOpenCalls(space, id, cutShort); await this.#ensurePrefix(space, id, ""); await this.#compact(space, run, keep); });
   }
 
   // The loop
@@ -319,6 +321,11 @@ export class Engine {
   }
   #start(space: UserSpace, run: Run): void {
     run.finished = this.#drive(space, run).catch((error: unknown) => {
+      // Said here for every step, so that a summary or a new prefix fails in the same words as a reply.
+      if (run.abort.signal.aborted) return this.#fail(space, run, "", "stopped");
+      if (error instanceof ModelError || error instanceof UserError) return this.#fail(space, run, this.#explain(error, this.contextUse(space, run.conversationId).automatic));
+      throw error;
+    }).catch((error: unknown) => {
       if (error instanceof DatabaseError && error.code === "unreachable") run.cut = true;
       this.#log(`Conversation ${run.conversationId}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       this.#fail(space, run, "Something went wrong inside the server. The administrator can see the details in the log.");
@@ -339,6 +346,8 @@ export class Engine {
   #fail(space: UserSpace, run: Run, problem: string, finish: "failed" | "stopped" = "failed"): void {
     const partial = run.partial;
     run.partial = null;
+    // After this marker nothing would look for calls that are still open.
+    this.closeOpenCalls(space, run.conversationId, finish === "stopped" ? "Stopped by the user before it finished." : cutShort);
     this.append(space, run.conversationId, "assistant", {
       text: partial?.text ?? "", reasoning: partial?.reasoning ?? "", toolCalls: [], model: this.#prefixOnPath(space, run.conversationId)?.prefix.body.model.model ?? "", finish, ...(problem ? { problem } : {}),
     });
@@ -387,7 +396,7 @@ export class Engine {
           }
         }
       } catch (error) {
-        if (signal.aborted) return this.#fail(space, run, "", "stopped");
+        if (signal.aborted) throw error;
         if (error instanceof ModelError && error.limit) await this.#learnFromRefusal(space, id, error.limit);
         if (error instanceof ModelError && error.code === "overflow" && !overflowed && this.contextUse(space, id).automatic) {
           overflowed = true;
@@ -395,7 +404,6 @@ export class Engine {
           await this.#compact(space, run, undefined, error.limit);
           continue;
         }
-        if (error instanceof ModelError || error instanceof UserError) return this.#fail(space, run, this.#explain(error, this.contextUse(space, id).automatic));
         throw error;
       }
     }
@@ -764,7 +772,8 @@ export class Engine {
           const reply = await completeChat(model.endpoint, {
             messages, tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: Math.min(3000, Math.max(1024, room - tokens)), signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
           });
-          summary = cut ? `(The oldest messages could not be read.)\n${reply.message.content}` : reply.message.content;
+          const text = reply.message.content.trim();
+          summary = cut && text ? `(The oldest messages could not be read.)\n${text}` : text;
           break;
         } catch (error) {
           if (!(error instanceof ModelError) || error.code !== "overflow" || tried === summaryTries) throw error;
@@ -774,7 +783,7 @@ export class Engine {
         }
       }
     } finally { lease.release(); }
-    if (!summary.trim()) throw new UserError("unavailable", "The model did not produce a summary, so the conversation cannot continue. Start a new one, or retry.");
+    if (!summary) throw new UserError("unavailable", "The model did not produce a summary, so the conversation cannot continue. Start a new one, or retry.");
     return summary;
   }
   async #compact(space: UserSpace, run: Run, keep?: string, limit?: number): Promise<void> {

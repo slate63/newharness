@@ -68,7 +68,11 @@ describe("helpers on the whole server", () => {
     expect(existsSync(join(spaceOf(server).folder, "conversations", child?.id as string))).toBe(false);
     await ada.call("jobs.resume", { id: job.id });
     await expect.poll(async () => (await ada.call("jobs.list", {}))[0]?.state, { timeout: 30_000 }).toBe("finished");
-    expect(JSON.stringify(server.model.requests.at(-1)?.messages.at(-1))).toMatch(/a report.*state=\\"stopped\\"/);
+    // The mode changed while the helpers were at work, and that comes after their result.
+    const [result, mode] = server.model.requests.at(-1)?.messages.slice(-2) ?? [];
+    expect(result?.role).toBe("tool");
+    expect(JSON.stringify(result)).toMatch(/a report.*state=\\"stopped\\"/);
+    expect(mode?.content).toContain('The permission mode is now "ask".');
   });
 
   it("a job's own turn limit covers its helpers, and its log names every permission they asked for", async () => {

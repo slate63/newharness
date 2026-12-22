@@ -5,6 +5,7 @@ import { blockCall } from "../src/conversation/render.ts";
 import { helperBrief, type Helper } from "../src/helpers/kinds.ts";
 import { UserSpaces } from "../src/users/space.ts";
 import { defineTool } from "../src/tools/tool.ts";
+import type { Script } from "../../../tests/fixtures/fake-model.ts";
 import { createHarness } from "./harness.ts";
 
 const lookup = defineTool({
@@ -206,6 +207,44 @@ describe("when things go wrong", () => {
       await expect(work()).rejects.toMatchObject({ code: "unavailable", message: expect.stringContaining("gone") });
     }
   });
+  it("says what went wrong when no model is left for the plain-text protocol", async () => {
+    const run = defineTool({ name: "run", description: "", kinds: ["chat"], parameters: z.object({ command: z.string() }), run: async () => ({ text: "", summary: "" }) });
+    const h = await createHarness((_r, i) => { if (i === 2) h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "llamacpp", address: "http://fake:1", enabled: false }); return { calls: [{ name: "nothing", args: {} }] }; }, { tools: () => [run] });
+    const { id } = h.create();
+    await h.say(id, "go");
+    expect(h.reply(id)?.body).toMatchObject({ finish: "failed", problem: expect.not.stringMatching(/inside the server/) });
+  });
+  it("gives every call a result when the server itself fails during a tool", async () => {
+    let fail = false;
+    const h = await createHarness((_r, i) => { fail = i === 0; return i === 0 ? { calls: [{ name: "lookup", args: { n: 1 } }, { name: "lookup", args: { n: 2 } }] } : { text: "ok" }; }, {
+      tools: () => { if (fail) throw new Error("A part of the server broke."); return [lookup]; },
+    });
+    const { id } = h.create();
+    await h.say(id, "go");
+    expect(h.reply(id)?.body).toMatchObject({ finish: "failed", problem: expect.stringMatching(/inside the server/) });
+    fail = false;
+    await h.say(id, "again");
+    expect(h.model.requests.at(-1)?.messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool", "tool", "user"]);
+  });
+  it.each([
+    ["compacted", async (h: Awaited<ReturnType<typeof createHarness>>, id: string) => h.engine.compactNow(h.ada, id)],
+    ["summarised", async (h: Awaited<ReturnType<typeof createHarness>>, id: string) => { await h.engine.summarise(h.ada, id); }],
+  ])("closes the calls a crash left open before the conversation is %s", async (_how, work) => {
+    const h = await createHarness();
+    const { id } = h.create();
+    await h.say(id, "one");
+    h.engine.append(h.ada, id, "user", { text: "two", attachments: [] });
+    h.engine.append(h.ada, id, "assistant", { text: "", reasoning: "", model: "fake-model", finish: "tools", toolCalls: ["a", "b"].map((call) => ({ id: call, name: "lookup", arguments: "{}" })) });
+    h.engine.append(h.ada, id, "tool", { callId: "a", name: "lookup", ok: true, text: "found", summary: "" });
+    h.engine.append(h.ada, id, "notice", { label: "mode", text: "Something changed." });
+    await work(h, id);
+    expect(h.model.requests.at(-1)?.messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "user", "assistant", "tool", "tool", "user"]);
+    await h.say(id, "three");
+    const sent = h.model.requests.at(-1)?.messages ?? [];
+    const open = new Set<string>();
+    for (const m of sent) { if (m.role === "assistant") for (const call of m.tool_calls ?? []) open.add(call.id); if (m.role === "tool") expect(open.delete(m.tool_call_id)).toBe(true); }
+    expect(open.size).toBe(0);
+  });
   it("refuses a second message while working, without losing the first", async () => {
     const h = await createHarness(() => ({ text: "slow reply here", delayMs: 20 }));
     const { id } = h.create();
@@ -379,6 +418,48 @@ describe("the window", () => {
     await h.say(id, "one");
     await h.say(id, "two");
     expect(h.reply(id)?.body).toMatchObject({ text: "ok", finish: "stop" });
+  });
+  it("refuses an empty summary, also when the oldest messages had to be left out", async () => {
+    const h = await createHarness((r) => (isSummary(r) ? { reasoning: "Hm." } : { text: "word ".repeat(3000) }));
+    const { id } = h.create();
+    for (let i = 0; i < 4; i++) await h.say(id, `message ${i}`);
+    h.connections.learnFromRefusal("ada", await h.connections.resolve("ada", h.ref), 8192);
+    await expect(h.engine.compactNow(h.ada, id)).rejects.toThrow(/did not produce a summary/);
+    expect(JSON.stringify(h.model.requests.at(-1)?.messages)).not.toContain("message 0");
+    expect(compacted(h, id)).toBe(0);
+  });
+  describe("a summary after the backend refused a prompt as too long", () => {
+    /** Two exchanges; the second is refused once, and the summary then goes as told. */
+    const refusedOnce = async (summary: Script) => {
+      let refused = false;
+      const h = await createHarness((r, i) => {
+        if (isSummary(r)) return summary(r, i);
+        if (r.messages.length > 3 && !refused) { refused = true; return { error: { status: 400, message: "request exceeds the available context size" } }; }
+        return { text: "ok" };
+      });
+      const { id } = h.create();
+      await h.say(id, "one");
+      return { h, id };
+    };
+    it.each([
+      ["the backend goes away", { error: { status: 503, message: "gone" } }, /gone/],
+      ["the summary is empty", { text: "" }, /did not produce a summary/],
+    ])("says what went wrong when %s", async (_what, answer, problem) => {
+      const { h, id } = await refusedOnce(() => answer);
+      await h.say(id, "two");
+      expect(h.reply(id)?.body).toMatchObject({ finish: "failed", problem: expect.stringMatching(problem) });
+      expect(h.log).toEqual([]);
+    });
+    it("can be stopped like a reply", async () => {
+      const { h, id } = await refusedOnce(() => ({ text: "word ".repeat(50), delayMs: 20 }));
+      const { finished } = await h.engine.send(h.ada, id, { text: "two", attachments: [] });
+      await expect.poll(() => h.model.requests.some(isSummary)).toBe(true);
+      await h.engine.stop(id);
+      await finished;
+      expect(h.reply(id)?.body.finish).toBe("stopped");
+      expect(h.reply(id)?.body.problem).toBeUndefined();
+      expect(h.log).toEqual([]);
+    });
   });
   it("starts a new prefix only when the user changed their instructions, keeping the history", async () => {
     const h = await createHarness();

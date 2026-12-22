@@ -123,7 +123,7 @@ describe("a search", () => {
   it("does not wait longer than eight seconds for pages, also not for a file", async () => {
     const { site, finds, chat, search } = await online();
     site("quick.example", { "/": html("Quick") });
-    site("slow.example", { "/a.pdf": { headers: { "content-type": "application/pdf" }, body: "%PDF", delayMs: 30_000 } });
+    site("slow.example", { "/a.pdf": { headers: { "content-type": "application/pdf" }, body: "%PDF", bodyDelayMs: 20_000 } });
     finds({ url: "http://slow.example/a.pdf", title: "Ferry" }, { url: "http://quick.example/", title: "Ferry" });
     const began = performance.now();
     const { text, summary } = await search(await chat(), "ferry");

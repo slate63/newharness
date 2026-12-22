@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export type FakeAnswer = { status?: number; headers?: Record<string, string>; body?: string | Buffer; delayMs?: number };
+export type FakeAnswer = { status?: number; headers?: Record<string, string>; body?: string | Buffer; delayMs?: number; /** After the head, before the body. */ bodyDelayMs?: number };
 /** Where `helper-with-web.ts` finds the pretended web: its port on this computer, and the folder with its names. */
 export type FakeWebPlace = { port: number; folder: string };
 
@@ -66,8 +66,13 @@ export class FakeWeb {
     const site = this.#sites.get(host);
     // Nobody lives at this address.
     if (!site) { request.destroy(); return; }
-    const { status = 200, headers: own = {}, body = "", delayMs = 0 } = site.answer(path, headers);
+    const { status = 200, headers: own = {}, body = "", delayMs = 0, bodyDelayMs = 0 } = site.answer(path, headers);
     request.resume();
-    setTimeout(() => response.writeHead(status, own).end(body), delayMs);
+    setTimeout(() => {
+      response.writeHead(status, own);
+      if (!bodyDelayMs) return void response.end(body);
+      response.flushHeaders();
+      setTimeout(() => response.end(body), bodyDelayMs);
+    }, delayMs);
   }
 }

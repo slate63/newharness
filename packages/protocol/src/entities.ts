@@ -300,8 +300,8 @@ export const Workspace = z.object({
   git: z.object({ branch: z.string(), changed: z.number(), ahead: z.number(), behind: z.number() }).nullable(), instructionFiles: z.array(z.string()),
 });
 export type Workspace = z.infer<typeof Workspace>;
-/** Newest work first. `local` is false for a branch that so far is only on the git host, as of the last fetch. */
-export const Branches = z.object({ current: z.string(), branches: z.array(z.object({ name: z.string(), local: z.boolean() })) });
+/** Newest work first; `more` when there are others that are not in the list. `local` is false for a branch that so far is only on the git host, as of the last fetch. */
+export const Branches = z.object({ current: z.string(), more: z.boolean(), branches: z.array(z.object({ name: z.string(), local: z.boolean() })) });
 export type Branches = z.infer<typeof Branches>;
 export const FileEntry = z.object({ name: z.string(), path: z.string(), kind: z.enum(["file", "folder", "link"]), bytes: z.number() });
 export type FileEntry = z.infer<typeof FileEntry>;

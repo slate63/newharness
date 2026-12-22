@@ -1,5 +1,6 @@
 import type { Workspace } from "@newharness/protocol";
 import { useState } from "react";
+import { useStillHere } from "../ui/still-here.ts";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { uploadWorkspace } from "../protocol-client.ts";
 import { zipFolder } from "../skills/files.ts";
@@ -23,8 +24,11 @@ type FormProps = { onClose: () => void; onMade: (workspace: Workspace) => void }
 /** The new workspace is opened, unless `onMade` takes it. */
 export function AddWorkspaceDialog({ onClose, onMade }: { onClose: () => void; onMade?: (workspace: Workspace) => void }) {
   const [way, setWay] = useState<Way>("clone");
+  const isHere = useStillHere();
   const made = (workspace: Workspace): void => {
     putWorkspace(workspace);
+    // Whoever cancelled while it was being made has gone on to something else.
+    if (!isHere()) return;
     onClose();
     if (onMade) onMade(workspace);
     else go({ screen: "workspaces", id: workspace.id });

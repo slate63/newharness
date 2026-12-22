@@ -13,6 +13,7 @@ import { TextField } from "../ui/field.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { Loading } from "../ui/parts.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
+import { useStillHere } from "../ui/still-here.ts";
 import { AddWorkspaceDialog } from "./add-workspace.tsx";
 import { newWorkspace } from "./workspace-select.tsx";
 
@@ -88,7 +89,7 @@ export function WorkspacePicker({ value, onChange }: { value: string; onChange: 
 /** The git branch of a workspace, which everything that works in it shares. */
 export function BranchPicker({ workspace }: { workspace: Workspace }) {
   const noSandbox = useSandboxProblem();
-  const reason = workspace.busy || (workspace.git ? null : (noSandbox ?? words.noGit));
+  const reason = workspace.busy || (workspace.git ? null : (workspace.problem || (noSandbox ?? words.noGit)));
   return (
     <Popover label={words.branch} button={chip("branch", words.branch, workspace.git?.branch ?? words.noBranch, reason)}>
       {(close) => <BranchList workspace={workspace} onDone={close} />}
@@ -96,10 +97,11 @@ export function BranchPicker({ workspace }: { workspace: Workspace }) {
   );
 }
 
-function BranchList({ workspace: { id }, onDone }: { workspace: Workspace; onDone: () => void }) {
+function BranchList({ workspace: { id, git }, onDone }: { workspace: Workspace; onDone: () => void }) {
   const [found, setFound] = useState<Branches | null>(null);
   const [text, setText] = useState("");
   const [switching, setSwitching] = useState(false);
+  const isHere = useStillHere();
   useEffect(() => {
     let left = false;
     void attempt(() => call("workspaces.branches", { id })).then((answer) => { if (!left) { if (answer) setFound(answer); else onDone(); } });
@@ -109,12 +111,16 @@ function BranchList({ workspace: { id }, onDone }: { workspace: Workspace; onDon
   }, [id]);
   if (!found) return <Loading />;
   const name = text.trim();
+  // It may have moved since it was asked.
+  const current = git?.branch ?? found.current;
+  const listed = found.branches.some((each) => each.name === name);
   const shown = found.branches.filter((each) => each.name.toLowerCase().includes(name.toLowerCase()));
   const move = async (branch: string, create: boolean): Promise<void> => {
     if (switching) return;
-    if (branch === found.current) return onDone();
+    if (branch === current && !create) return onDone();
     setSwitching(true);
     const done = await changeWorkspace(call("workspaces.switchBranch", { id, branch, ...(create && { create }) }));
+    if (!isHere()) return;
     setSwitching(false);
     if (done) onDone();
   };
@@ -124,14 +130,17 @@ function BranchList({ workspace: { id }, onDone }: { workspace: Workspace; onDon
       <ul className="branch-list">
         {shown.map((branch) => (
           <li key={branch.name}>
-            <button type="button" className="menu-item" aria-current={branch.name === found.current ? "true" : undefined} aria-disabled={switching || undefined} onClick={() => void move(branch.name, false)}>
-              <span className="menu-check">{branch.name === found.current && <Icon name="check" size={16} />}</span>
+            <button type="button" className="menu-item" aria-current={branch.name === current ? "true" : undefined} aria-disabled={switching || undefined} onClick={() => void move(branch.name, false)}>
+              <span className="menu-check">{branch.name === current && <Icon name="check" size={16} />}</span>
               <span className="menu-text">{branch.name}{!branch.local && <small>{words.onHost}</small>}</span>
             </button>
           </li>
         ))}
-        {name && !found.branches.some((each) => each.name === name) && (
-          <li><button type="button" className="menu-item" aria-disabled={switching || undefined} onClick={() => void move(name, true)}><Icon name="plus" size={16} /><span className="menu-text">{words.newBranch(name)}<small>{words.newBranchHelp(found.current)}</small></span></button></li>
+        {name && !listed && found.more && (
+          <li><button type="button" className="menu-item" aria-disabled={switching || undefined} onClick={() => void move(name, false)}><Icon name="branch" size={16} /><span className="menu-text">{words.switchTo(name)}<small>{words.moreBranches}</small></span></button></li>
+        )}
+        {name && !listed && (
+          <li><button type="button" className="menu-item" aria-disabled={switching || undefined} onClick={() => void move(name, true)}><Icon name="plus" size={16} /><span className="menu-text">{words.newBranch(name)}<small>{words.newBranchHelp(current)}</small></span></button></li>
         )}
       </ul>
       <p className="help" role="status">{switching ? words.switching : words.branchHelp}</p>

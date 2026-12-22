@@ -91,11 +91,11 @@ export type EngineHooks = {
   chatLimit: () => number;
   sharedSlots?: SharedSlots;
   /** After a user message is recorded and before the model answers: agent work is snapshotted here. */
-  beforeTurn: (space: UserSpace, conversation: StoredConversation, event: EventOf<"user">, signal: AbortSignal) => Promise<void>;
-  /** When a run begins, before anything in it: waits until its files stand still. Returns what the model must be told of them. */
-  arrive: (space: UserSpace, conversation: StoredConversation, signal: AbortSignal) => Promise<EventOf<"notice">["body"] | undefined>;
-  /** When a run is over, just before anything else may start. */
-  leave: (space: UserSpace, conversation: StoredConversation) => void;
+  beforeTurn: (space: UserSpace, conversation: StoredConversation, event: EventOf<"user">, append: (notice: EventOf<"notice">["body"]) => ConversationEvent) => Promise<void>;
+  /** Before each turn of a model. `own`: whether the conversation itself ran commands or helpers just before. */
+  atTurn: (space: UserSpace, conversation: StoredConversation, own: boolean, append: (notice: EventOf<"notice">["body"]) => ConversationEvent) => Promise<void>;
+  /** Waits until the files it works on stand still, or until it is stopped. */
+  still: (conversation: StoredConversation, signal: AbortSignal) => Promise<void>;
   /** After the conversation comes to rest. */
   settled: (space: UserSpace, conversation: StoredConversation, model: ResolvedModel | undefined) => void;
 };
@@ -108,7 +108,7 @@ export const defaultHooks: EngineHooks = {
     writeFileSync(join(folder, `${name}.txt`), text);
     return join(folder, `${name}.txt`);
   },
-  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 40, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, arrive: async () => undefined, leave: () => {}, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
+  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 40, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, atTurn: async () => {}, still: async () => {}, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
 };
 
 /** Runs conversations: one loop per conversation, driven only by what its history says comes next. */
@@ -204,6 +204,8 @@ export class Engine {
     try {
       if (options.parentId !== undefined) store.setHead(id, options.parentId);
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
+      await this.#hooks.still(store.get(id), run.abort.signal);
+      if (run.abort.signal.aborted) throw new UserError("conflict", "Stopped before the message was sent.");
       await this.#ensurePrefix(space, id, body.text);
       const { window } = this.contextUse(space, id);
       const size = estimateTokens(body.text);
@@ -212,7 +214,7 @@ export class Engine {
       recorded = true;
       for (const notice of options.notices ?? []) this.append(space, id, "notice", notice);
       if (options.notices?.length) this.#sendContext(space, id);
-      await this.#hooks.beforeTurn(space, store.get(id), event, run.abort.signal);
+      await this.#hooks.beforeTurn(space, store.get(id), event, (notice) => this.append(space, id, "notice", notice));
       this.#start(space, run);
       return { event, finished: run.finished };
     } catch (error) {
@@ -245,6 +247,7 @@ export class Engine {
     const before = store.head(id);
     const run = this.#claim(space, id, priority.interactive);
     try {
+      await this.#hooks.still(store.get(id), run.abort.signal);
       store.setHead(id, eventId);
       if (model) await this.#newPrefix(space, id, "model", { model });
       this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: store.head(id) });
@@ -361,7 +364,6 @@ export class Engine {
       this.#fail(space, run, "Something went wrong inside the server. The administrator can see the details in the log.");
     }).catch((error: unknown) => { this.#log(`Conversation ${run.conversationId}: ${String(error)}`); }).then(() => {
       if (run.cut && run.level === priority.job) this.#cut.add(run.conversationId);
-      try { this.#hooks.leave(space, space.conversation(run.conversationId)); } catch (error) { this.#log(`Conversation ${run.conversationId}: ${String(error)}`); }
       // The run is over whatever happens below, or the conversation would stay busy for good.
       this.#runs.delete(run.conversationId);
       try {
@@ -390,7 +392,8 @@ export class Engine {
     const store = space.storeFor(id);
     const { signal } = run.abort;
     let overflowed = false;
-    let news = await this.#hooks.arrive(space, store.get(id), signal);
+    let own = false;
+    await this.#hooks.still(store.get(id), signal);
     for (;;) {
       if (signal.aborted) return;
       const path = store.path(id);
@@ -402,6 +405,7 @@ export class Engine {
           await this.#runTool(space, run, call);
         }
         if (signal.aborted) return;
+        own = next.calls.some((call) => ["run", "delegate"].includes(call.name));
         for (const notice of await this.#hooks.afterTools(space, store.get(id), next.calls)) this.append(space, id, "notice", notice);
         if (next.calls.some((call) => call.name === "activate_skill")) this.#sendContext(space, id);
         if (this.#recentFailures(space, id) >= failuresAllowed && !(await this.#fallBack(space, id))) {
@@ -413,8 +417,8 @@ export class Engine {
       if (run.turns.count++ >= limit) return this.#fail(space, run, `Paused after ${limit} turns. Send a message to let it continue.`, "stopped");
       const held = await this.#hooks.heldBack(space, store.get(id));
       if (held) return this.#fail(space, run, held, "stopped");
-      if (news) this.append(space, id, "notice", news);
-      news = undefined;
+      await this.#hooks.atTurn(space, store.get(id), own, (notice) => this.append(space, id, "notice", notice));
+      own = false;
       try {
         await this.#ensurePrefix(space, id, "");
         this.#tellClosed(space, id);

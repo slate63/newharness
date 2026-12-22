@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Fetch } from "@newharness/runtime";
 import type { UpdateState } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
-import { checkpointsOf } from "./workspace-handlers.ts";
+import { checkpointsOf } from "./checkpoints.ts";
 import type { Services } from "./services.ts";
 
 const day = 86_400_000;

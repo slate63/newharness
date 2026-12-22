@@ -16,6 +16,7 @@ import { strings } from "../strings.ts";
 import { Switch } from "../ui/field.tsx";
 import { Loading } from "../ui/parts.tsx";
 import { BranchPicker, LocationPicker, ProjectPicker, WorkspacePicker } from "../workspaces/place.tsx";
+import { Busy } from "../workspaces/workspaces-screen.tsx";
 import { newWorkspace, resolveWorkspace } from "../workspaces/workspace-select.tsx";
 import { ModeChoice } from "./modes.tsx";
 
@@ -78,6 +79,7 @@ function NewAgentForm({ main, first, firstProject }: { main: ModelRef; first: st
             <WorkspacePicker value={workspace} onChange={setWorkspace} />
             {chosen && <BranchPicker workspace={chosen} />}
           </div>
+          {chosen && <Busy workspace={chosen} />}
           <div className="new-chat-options" role="group" aria-label={words.options}>
             <ModeChoice value={mode} onChange={setMode} />
             <Switch label={strings.chat.incognito} help={words.incognitoHelp} needsServer={false} checked={incognito} onChange={setIncognito} />

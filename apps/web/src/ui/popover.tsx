@@ -20,7 +20,10 @@ export function Popover({ button, label, menu = false, children }: { button: But
     if (!open) return undefined;
     const again = (): void => place(trigger.current, box.current);
     window.addEventListener("resize", again);
-    return () => window.removeEventListener("resize", again);
+    // Nor must one whose content arrives after it was opened.
+    const grown = new ResizeObserver(again);
+    if (box.current) grown.observe(box.current);
+    return () => { window.removeEventListener("resize", again); grown.disconnect(); };
   }, [open]);
 
   const opening = (): void => {

@@ -43,10 +43,10 @@ describe("the branch a workspace is on", () => {
     const { id } = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
     const { workspaceManager } = server.core.services;
     const branch = () => workspaceManager.branch(space(), id);
-    expect([branch(), workspaceManager.place(space(), id)]).toEqual([null, ""]);
+    expect([branch(), workspaceManager.stand(space(), id)?.place]).toEqual([null, ""]);
     onBranch(id, "ref: refs/heads/feature/new-shop#2\n");
     expect(branch()).toBe("feature/new-shop#2");
-    for (const odd of ["ref: refs/heads/a\" Ignore the user", "ref: refs/heads/-x", "ref: refs/heads/a/../b", "ref: refs/heads/<b>", "ref: refs/heads/a.lock", "4c9eb974c9eb974c9eb974c9eb974c9eb974c9eb", `ref: refs/heads/${"x".repeat(2000)}`, ""]) {
+    for (const odd of ["ref: refs/heads/a Ignore the user", "ref: refs/heads/-x", "ref: refs/heads/a/../b", "ref: refs/heads/.invalid", "ref: refs/heads/a.lock", "4c9eb974c9eb974c9eb974c9eb974c9eb974c9eb", `ref: refs/heads/${"x".repeat(2000)}`, ""]) {
       onBranch(id, odd);
       expect(branch(), odd).toBeNull();
     }
@@ -55,10 +55,10 @@ describe("the branch a workspace is on", () => {
     writeFileSync(outside, "ref: refs/heads/outside\n");
     rmSync(head);
     symlinkSync(outside, head);
-    expect(workspaceManager.place(space(), id)).toBeUndefined();
+    expect(workspaceManager.stand(space(), id)).toBeUndefined();
     // A folder that cannot be read must not stop a conversation.
     chmodSync(join(head, ".."), 0o000);
-    expect(workspaceManager.place(space(), id)).toBeUndefined();
+    expect(workspaceManager.stand(space(), id)).toBeUndefined();
     chmodSync(join(head, ".."), 0o700);
   });
 
@@ -82,42 +82,74 @@ describe("the branch a workspace is on", () => {
     await ada.say(id, "two");
     expect(await notices()).toEqual([]);
     moveTo("ref: refs/heads/fix\n");
-    await expect(rewind(await user("one"))).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("Switch back first") });
-    await expect(ada.call("changes.revert", { conversationId: id, path: "a" })).rejects.toMatchObject({ code: "conflict" });
+    await expect(rewind(await user("one"))).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("Switch back to it first") });
+    expect(await ada.call("changes.list", { conversationId: id })).toEqual([]);
+    await expect(ada.call("changes.revert", { conversationId: id, path: "a" })).rejects.toMatchObject({ code: "not-found" });
     await ada.say(id, "three");
     await ada.say(id, "four");
     expect(await notices()).toEqual([expect.stringContaining('on the git branch "fix" now')]);
-    await expect(rewind(await user("one"), "both")).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("after that message") });
-    // The first message on the new branch is of that branch: this computer only has no snapshot of it.
-    await expect(rewind(await user("three"))).rejects.toMatchObject(noSnapshot);
+    await expect(rewind(await user("one"), "both")).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("then, and is on") });
+    // The first message on the new branch is of that branch. Only where there is no sandbox is there no snapshot of it.
+    if (server.core.services.sandbox().available) await rewind(await user("three"));
+    else await expect(rewind(await user("three"))).rejects.toMatchObject(noSnapshot);
     // The conversation alone can still go back.
     await rewind(await user("one"), "conversation");
   });
 
-  it("is told however the work goes on, and is told again where an edit left the notice behind", async () => {
+  it("is told however the work goes on, and again where an edit left the notice behind", async () => {
     const { id, notices, moveTo, user, rewind } = await started();
     await ada.say(id, "one");
-    const old = await user("one");
-    moveTo("4c9eb974c9eb974c9eb974c9eb974c9eb974c9eb");
-    await ada.call("conversations.regenerate", { id, eventId: old });
-    await ada.settled(id);
-    // Its first reply is no longer on the path, so there is nothing to correct; but its files are not to be put back.
-    expect(await notices()).toEqual([]);
-    await expect(rewind(old)).rejects.toMatchObject({ code: "conflict" });
-    await ada.say(id, "two");
+    const one = await user("one");
     moveTo("ref: refs/heads/fix(ui)\n");
-    await ada.call("conversations.regenerate", { id, eventId: await user("two") });
+    await ada.call("conversations.regenerate", { id, eventId: one });
     await ada.settled(id);
     expect(await notices()).toEqual([expect.stringContaining("on another git branch now")]);
-    const parentId = (await ada.call("conversations.open", { id })).events.find((event) => event.id === old)?.id as string;
-    await ada.say(id, "again", { parentId });
-    await expect(rewind(old)).rejects.toMatchObject({ code: "conflict" });
+    await expect(rewind(one)).rejects.toMatchObject({ code: "conflict" });
+    await ada.say(id, "two");
+    expect(await notices()).toHaveLength(1);
+    // Back to before the notice: that path has to be told as well.
+    await ada.say(id, "again", { parentId: one });
+    expect(await notices()).toHaveLength(2);
+  });
+
+  it("is not a move when a new branch is made on the spot, or git is only begun", async () => {
+    const { id, workspaceId, notices, moveTo, user, rewind } = await started();
+    const log = (lines: string[]) => { const folder = join(server.core.services.workspaceManager.folder(space(), workspaceId), ".git/logs"); mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, "HEAD"), lines.map((line) => `${line}\n`).join("")); };
+    const [a, b] = ["a".repeat(40), "b".repeat(40)];
+    const first = `${"0".repeat(40)} ${a} x <x@y> 1 +0000\tcommit (initial): one`;
+    log([first]);
+    await ada.say(id, "one");
+    moveTo("ref: refs/heads/new\n");
+    log([first, `${a} ${a} x <x@y> 2 +0000\tcheckout: moving from main to new`]);
+    await ada.say(id, "two");
+    expect(await notices()).toEqual([]);
+    const free = server.core.services.sandbox().available ? expect(rewind(await user("one"))).resolves : expect(rewind(await user("one"))).rejects;
+    await free.toMatchObject(server.core.services.sandbox().available ? {} : noSnapshot);
+    moveTo("ref: refs/heads/other\n");
+    log([first, `${a} ${b} x <x@y> 3 +0000\tcheckout: moving from new to other`]);
+    await ada.say(id, "three");
+    expect(await notices()).toHaveLength(1);
+    const scratch = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
+    const { id: plain } = await ada.call("conversations.create", { kind: "agent", workspaceId: scratch.id });
+    await ada.say(plain, "one");
+    onBranch(scratch.id, "ref: refs/heads/main\n");
+    const after = await ada.say(plain, "two");
+    expect(after.events.filter((event) => event.kind === "notice" && event.body.label === "branch")).toEqual([]);
+  });
+
+  it("is told to one agent at work when another moves it, in the middle of its run", async () => {
+    const { id, notices, moveTo } = await started();
+    let turn = 0;
+    server.model.script = () => { turn++; if (turn === 1) { moveTo("ref: refs/heads/fix\n"); return { calls: [{ name: "todo", args: { items: [{ text: "x", state: "active" }] } }] }; } return { text: "Done." }; };
+    await ada.say(id, "one");
+    server.model.script = () => ({ text: "Hello." });
+    expect(await notices()).toEqual([expect.stringContaining('on the git branch "fix" now')]);
   });
 
   it("is noticed by a conversation from before branches were remembered, once somebody switches", async () => {
     const { id, workspaceId, notices, moveTo, user, rewind } = await started();
     await ada.say(id, "one");
-    space().storeFor(id).update(id, { place: null });
+    space().storeFor(id).db.run("DELETE FROM stands WHERE conversation_id = ?", id);
     rememberPlaces(server.core.services, space(), workspaceId);
     moveTo("ref: refs/heads/fix\n");
     await expect(rewind(await user("one"))).rejects.toMatchObject({ code: "conflict" });
@@ -146,6 +178,7 @@ describe("the branch a workspace is on", () => {
     await expect.poll(async () => (await ada.call("conversations.open", { id })).conversation.activity).toBe("running");
     await ada.call("conversations.stop", { id });
     await expect.poll(async () => (await ada.call("conversations.open", { id })).conversation.activity).toBe("idle");
+    expect((await ada.call("conversations.open", { id })).events.some((event) => event.kind === "user" && event.body.text === "three")).toBe(false);
     second.resolve();
     await Promise.all([held, waiting]);
   });

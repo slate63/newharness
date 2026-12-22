@@ -1,60 +1,99 @@
 import type { StoredConversation } from "../conversation/store.ts";
-import { UserError } from "../errors.ts";
 import type { UserSpace } from "../users/space.ts";
-import { branchOf } from "../workspace/manager.ts";
+import { type Stand, shownBranch } from "../workspace/manager.ts";
+import { checkpointsOf } from "./checkpoints.ts";
 import type { Services } from "./services.ts";
 
 /*
- * Several conversations can work in one workspace, and its git branch can change under each of them. A conversation remembers where git stood when
- * it last worked (`place`) and since which of its events (`placeSince`). Snapshots from before that event are of another branch's files.
+ * Several conversations can work in one workspace, and its git branch can change under each of them. So where git stood is written down beside the
+ * events of a conversation: with every message, and whenever it is seen to have changed. Everything follows from the path that is being read:
+ * a model is told when the files are not those its earlier replies were about, and a snapshot is used only where its files belong.
  */
 
-const label = "branch";
-const said = (place: string | null | undefined) => { const name = branchOf(place); return name ? `the git branch "${name}"` : place === "detached" ? "a commit that is on no branch" : place === "" ? "no git repository" : "another git branch"; };
+export const said = (place: string): string => { const name = shownBranch(place); return name ? `the git branch "${name}"` : place.startsWith("detached:") ? "a commit that is on no branch" : place === "" ? "no git branch" : "another git branch"; };
 
-function placeOf(s: Services, space: UserSpace, { kind, workspaceId }: StoredConversation): string | undefined {
-  return kind === "agent" && workspaceId && s.workspaceExists(space, workspaceId) ? s.workspaceManager.place(space, workspaceId) : undefined;
+/** Whether what was seen at `then` are still the files of the same work: git moved to no other commit since, or it is on the same branch again. */
+export const sameWork = (then: Stand, now: Stand): boolean => then.place === now.place || then.move === now.move || then.place === "";
+
+export function standNow(s: Services, space: UserSpace, { kind, workspaceId }: StoredConversation): Stand | undefined {
+  return kind === "agent" && workspaceId && s.workspaceExists(space, workspaceId) ? s.workspaceManager.stand(space, workspaceId) : undefined;
+}
+/** Where git stood at the events of a conversation where that was written down. */
+export function standsOf(space: UserSpace, conversationId: string): Map<string, Stand> {
+  return new Map(space.storeFor(conversationId).db.all("SELECT event_id, place, move FROM stands WHERE conversation_id = ?", conversationId).map((row) => [String(row.event_id), { place: String(row.place), move: String(row.move) }]));
+}
+function write(space: UserSpace, conversationId: string, eventId: string, { place, move }: Stand): void {
+  space.storeFor(conversationId).db.run("INSERT INTO stands VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO UPDATE SET place = excluded.place, move = excluded.move", eventId, conversationId, place, move);
+}
+/** The last place written down on the path that is being read, before the event `until`. */
+function lastStand(space: UserSpace, conversationId: string, until?: string): Stand | undefined {
+  const stands = standsOf(space, conversationId);
+  const path = space.storeFor(conversationId).path(conversationId);
+  const end = until === undefined ? path.length : path.findIndex((event) => event.id === until);
+  return stands.get(path.slice(0, end).findLast((event) => stands.has(event.id))?.id ?? "");
 }
 
-/** Where the workspace stands now, if that is not where this conversation, which is not at work, left it. */
-export function movedTo(s: Services, space: UserSpace, conversationId: string): string | undefined {
-  const conversation = space.conversation(conversationId);
-  // While it works, it may change the branch itself.
-  if (conversation.place === null || s.engine.isRunning(conversationId)) return undefined;
-  const now = placeOf(s, space, conversation);
-  return now === conversation.place ? undefined : now;
-}
-/** Files of one branch must not be put back over those of another. */
-export function mustNotHaveMoved(s: Services, space: UserSpace, conversationId: string): void {
-  const now = movedTo(s, space, conversationId);
-  if (now !== undefined) throw new UserError("conflict", `This conversation worked on ${said(space.conversation(conversationId).place)}, and the workspace is on ${said(now)} now. Switch back first.`);
+const news = (now: Stand) => ({ label: "branch", text: `The workspace is on ${said(now.place)} now, and was not earlier in this conversation. Its files are different: read them again before you rely on them.` });
+
+/** Writes down where git stands at an event, with a snapshot of the files. */
+async function mark(s: Services, space: UserSpace, conversationId: string, eventId: string, at: string, now: Stand | undefined): Promise<void> {
+  if (now) write(space, conversationId, eventId, now);
+  const checkpoints = checkpointsOf(s, space, conversationId);
+  const snapshot = await checkpoints?.take().catch((error: unknown) => { s.config.log(`Checkpoint: ${error instanceof Error ? error.message : String(error)}`); return undefined; });
+  if (snapshot) space.storeFor(conversationId).db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING", eventId, conversationId, snapshot, at);
 }
 
-/** Takes note of a move since the conversation last worked. `since`: the first event that belongs to the new place. */
-export function noteMove(s: Services, space: UserSpace, conversationId: string, since: number): void {
-  const conversation = space.conversation(conversationId);
-  const now = placeOf(s, space, conversation);
-  if (now === undefined || now === conversation.place) return;
-  space.storeFor(conversationId).update(conversationId, { place: now, ...(conversation.place === null ? {} : { placeSince: since }) });
+type Event = { id: string; at: string };
+type Append = (notice: { label: string; text: string }) => Event;
+
+/** With a message, before the model answers: what a rewind to it goes back to. */
+export async function atMessage(s: Services, space: UserSpace, conversation: StoredConversation, event: Event, append: Append): Promise<void> {
+  // A helper works where its conversation does, which keeps the account for both.
+  if (conversation.parentId) return;
+  const now = standNow(s, space, conversation);
+  const before = lastStand(space, conversation.id, event.id);
+  if (now && before && !sameWork(before, now)) append(news(now));
+  await mark(s, space, conversation.id, event.id, event.at, now);
+}
+/**
+ * Before each turn of a model. `own`: the round of tools before it may have moved git, which the model then knows.
+ * Another agent in the same workspace may have done it just as well, so then it is told all the same.
+ */
+export async function atTurn(s: Services, space: UserSpace, conversation: StoredConversation, own: boolean, append: Append): Promise<void> {
+  if (conversation.parentId) return;
+  const now = standNow(s, space, conversation);
+  const before = lastStand(space, conversation.id);
+  if (!now || (before?.place === now.place && before.move === now.move)) return;
+  if (own || before === undefined) s.bus.toUser(space.id, { type: "workspaces.changed" });
+  const store = space.storeFor(conversation.id);
+  const last = store.path(conversation.id).at(-1);
+  if (!last) return;
+  // Nothing is known of an older conversation, and a new branch from where it stood has the same files.
+  if (!before || sameWork(before, now)) return write(space, conversation.id, last.id, now);
+  const alone = !inWorkspace(space, conversation.workspaceId as string).some((each) => each.id !== conversation.id && each.parentId !== conversation.id && s.engine.isRunning(each.id));
+  const event = own && alone ? last : append(news(now));
+  await mark(s, space, conversation.id, event.id, event.at, now);
 }
 
-/** At the start of any run. Returns the notice for a model whose earlier replies were about another branch's files, unless it has had it. */
-export function arrive(s: Services, space: UserSpace, conversationId: string): { label: string; text: string } | undefined {
+/** The first snapshot on the current path that everything since belongs to: what "changed in this session" is measured from. */
+export function baseline(s: Services, space: UserSpace, conversationId: string): string | undefined {
   const store = space.storeFor(conversationId);
-  noteMove(s, space, conversationId, 1 + Number(store.db.get("SELECT coalesce(max(seq), 0) AS last FROM events WHERE conversation_id = ?", conversationId)?.last));
-  const { place, placeSince } = store.get(conversationId);
-  const path = placeSince ? store.path(conversationId) : [];
-  if (!path.some((event) => event.kind === "assistant" && event.seq < placeSince)) return undefined;
-  if (path.some((event) => event.kind === "notice" && event.body.label === label && event.seq >= placeSince)) return undefined;
-  return { label, text: `The workspace is on ${said(place)} now, and was not earlier in this conversation. Its files are different: read them again before you rely on them.` };
+  const now = standNow(s, space, store.get(conversationId));
+  const stands = standsOf(space, conversationId);
+  const path = store.path(conversationId);
+  const belongs = (id: string) => { const then = stands.get(id); return !then || !now || sameWork(then, now); };
+  for (const event of path.slice(path.findLastIndex((each) => !belongs(each.id)) + 1)) {
+    const row = store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", event.id);
+    if (row) return String(row.snapshot);
+  }
+  return undefined;
 }
-
-/** At the end of any run. A branch the agent changed to itself is its own doing, of which nobody has to be told. */
-export function leave(s: Services, space: UserSpace, conversation: StoredConversation): void {
-  const now = placeOf(s, space, conversation);
-  if (now === undefined || now === conversation.place) return;
-  space.storeFor(conversation.id).update(conversation.id, { place: now });
-  if (conversation.place !== null) s.bus.toUser(space.id, { type: "workspaces.changed" });
+/** Why files as they were at an event may not be put back now, or undefined. */
+export function misplaced(s: Services, space: UserSpace, conversationId: string, eventId: string): string | undefined {
+  const now = standNow(s, space, space.conversation(conversationId));
+  const then = standsOf(space, conversationId).get(eventId);
+  if (!now || !then || sameWork(then, now)) return undefined;
+  return `The workspace was on ${said(then.place)} then, and is on ${said(now.place)} now. ${shownBranch(then.place) ? "Switch back to it first." : "Its files cannot be put over these."}`;
 }
 
 const inWorkspace = (space: UserSpace, workspaceId: string) => [...space.conversations.all(), ...space.incognitoConversations()].filter((conversation) => conversation.workspaceId === workspaceId);
@@ -66,9 +105,14 @@ export function inUse(s: Services, space: UserSpace, workspaceId: string): strin
   if (using.some(({ id }) => s.workspaces.opened(id)?.background().some((command) => command.running))) return "A command is still running in the background in this workspace. Stop it first.";
   return undefined;
 }
-/** Before a workspace is moved: conversations from before places were remembered still have to notice it. */
+/** Before a workspace is moved: what conversations from before places were written down did was done here. */
 export function rememberPlaces(s: Services, space: UserSpace, workspaceId: string): void {
-  const now = s.workspaceManager.place(space, workspaceId);
-  if (now === undefined) return;
-  for (const { id, place } of inWorkspace(space, workspaceId)) if (place === null) space.storeFor(id).update(id, { place: now });
+  const now = s.workspaceManager.stand(space, workspaceId);
+  if (!now) return;
+  for (const { id } of inWorkspace(space, workspaceId)) {
+    const { db } = space.storeFor(id);
+    if (db.get("SELECT 1 AS one FROM stands WHERE conversation_id = ? LIMIT 1", id)) continue;
+    for (const row of db.all("SELECT event_id FROM checkpoints WHERE conversation_id = ? AND event_id NOT LIKE 'rewind-%'", id)) write(space, id, String(row.event_id), now);
+    for (const event of space.storeFor(id).events(id)) if (event.kind === "assistant" || event.kind === "user") write(space, id, event.id, now);
+  }
 }

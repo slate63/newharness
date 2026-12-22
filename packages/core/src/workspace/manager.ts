@@ -22,9 +22,19 @@ const gitOptions = "-c core.hooksPath=/dev/null -c core.fsmonitor=false -c proto
 const ownRepository = { GIT_DIR: "/workspace/.git", GIT_COMMON_DIR: "/workspace/.git", GIT_WORK_TREE: "/workspace" };
 /** Newest first; more than this nobody looks through. */
 const mostBranches = 500;
-/** What git takes as a branch name, less what could be read as an option or as anything but a name. */
-const isBranchName = (name: string) => name.length <= 200 && /^(?![-/.])[^\s\p{C}~^:?*[\\"'`$<>|;&(){}]+(?<![/.])$/u.test(name) && !/\.\.|\/\/|\/\.|@\{|\.lock(\/|$)/.test(name) && name !== "@" && name !== "HEAD";
-export const branchOf = (place: string | undefined | null): string | null => { const name = /^refs\/heads\/(.+)$/.exec(place ?? "")?.[1]; return name && isBranchName(name) ? name : null; };
+/** What git itself takes as a branch name. In quotes, and behind `refs/heads/`, it is nothing but a name to the shell and to git. */
+const isBranchName = (name: string) => name !== "" && name.length <= 250 && !/[\s\p{C}~^:?*[\\]|\.\.|\/\/|@\{|^[-/.]|\/\.|[/.]$|\.lock(\/|$)/u.test(name) && name !== "@" && name !== "HEAD";
+/** One that can also stand in a sentence to a model, or be given to a new branch. */
+const isPlainName = (name: string) => isBranchName(name) && !/["'`$<>|;&(){}]/.test(name);
+const branchOf = (place: string | undefined): string | null => { const name = /^refs\/heads\/(.+)$/.exec(place ?? "")?.[1]; return name && isBranchName(name) ? name : null; };
+export const shownBranch = (place: string): string | null => { const name = branchOf(place); return name && isPlainName(name) ? name : null; };
+/**
+ * Where a workspace's git stands. `place`: `refs/heads/<name>`, `detached:<commit>`, or "" without git. `move`: the last time git put the files of
+ * another commit there, so that a new branch made on the spot, whose files are the same, is not taken for a move.
+ */
+export type Stand = { place: string; move: string };
+/** Names repositories inside the workspace, or below a folder, where the target has a file. Git would remove them, with everything only they hold. */
+const nestedInTheWay = (target: string) => `g ls-files -sz | while IFS= read -r -d '' entry; do case "$entry" in 160000\\ *) ;; *) continue;; esac; path=\${entry#*$'\\t'}; [ -d "$path" ] && [ -n "$(ls -A -- "$path")" ] || continue; at=$path; while :; do case "$(GIT_LITERAL_PATHSPECS=1 g ls-tree ${target} -- "$at")" in 100*|120*) printf '%s\\n' "$path"; break;; esac; case "$at" in */*) at=\${at%/*};; *) break;; esac; done; done`;
 const quote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
 
 export type WorkspaceServices = {
@@ -110,9 +120,9 @@ export class WorkspaceManager {
     const id = this.#create(space, { name: input.name, kind: "clone", origin: url.href, trusted: false });
     if (input.credential) this.#s.secrets.set(space.id, `workspace:${id}:git`, JSON.stringify(input.credential));
     // The person sees the workspace at once, with what is happening to it.
-    const cloned = this.#git(space, id, "cloning", url, `clone --no-recurse-submodules ${input.branch ? `--branch ${quote(input.branch)}` : ""} -- ${quote(url.href)} .`)
+    const cloned: Promise<unknown> = this.#git(space, id, "cloning", url, `clone --no-recurse-submodules ${input.branch ? `--branch ${quote(input.branch)}` : ""} -- ${quote(url.href)} .`)
       .then(() => this.#write(space, id, { configHash: this.#configHash(space, id) }), (error: Error) => this.#write(space, id, { problem: error.message }))
-      .catch(() => undefined).finally(() => this.#moving.delete(id));
+      .catch(() => undefined).finally(() => { if (this.#moving.get(id) === cloned) this.#moving.delete(id); });
     // No command may run before the config is known as the clone left it.
     this.#moving.set(id, cloned);
     void cloned.then(() => this.measure(space, id)).catch(() => undefined).finally(() => this.#s.changed(space.id));
@@ -170,26 +180,30 @@ export class WorkspaceManager {
     if (action !== "push") await this.measure(space, id);
     return this.describe(space, id);
   }
-  /**
-   * Where a workspace's git stands: a branch as `refs/heads/<name>`, "detached" between branches, "" without git, and undefined when it cannot be told.
-   * Read from its files, so that it costs nothing to ask.
-   */
-  place(space: UserSpace, id: string): string | undefined {
+  /** Read from its files, so that it costs nothing to ask. Undefined when it cannot be told. */
+  stand(space: UserSpace, id: string): Stand | undefined {
     const root = this.folder(space, id);
     try {
-      const git = lstatSync(join(root, ".git"), { throwIfNoEntry: false });
-      if (!git) return "";
-      const text = Buffer.from(this.#small(root, ".git/HEAD", 1000) ?? "").toString("utf8").trim();
-      return /^ref: (refs\/\S+)$/.exec(text)?.[1] ?? (/^[0-9a-f]{40,64}$/.test(text) ? "detached" : undefined);
+      if (!lstatSync(join(root, ".git"), { throwIfNoEntry: false })) return { place: "", move: "" };
+      const head = Buffer.from(this.#small(root, ".git/HEAD", 1000) ?? "").toString("utf8").trim();
+      // Git writes `.invalid` where the branch is kept in another format, which says nothing.
+      const ref = /^ref: (refs\/\S+)$/.exec(head)?.[1];
+      const place = ref && !ref.endsWith("/.invalid") ? ref : /^[0-9a-f]{40,64}$/.test(head) ? `detached:${head}` : undefined;
+      if (!place) return undefined;
+      const log = this.#small(root, ".git/logs/HEAD", 20_000_000);
+      // Without its log, any other place counts as a move.
+      if (!log) return { place, move: `none:${place}` };
+      const moves = Buffer.from(log).toString("utf8").split("\n").filter((line) => line.includes("\tcheckout: moving from ") && line.slice(0, line.indexOf(" ")) !== line.split(" ", 2)[1]);
+      return { place, move: moves.length ? sha256(moves.at(-1) as string) : "" };
     } catch { return undefined; }
   }
-  /** What is in the folder may have been written by a model, so links are not followed and only a short, plain file is read. */
+  /** What is in the folder may have been written by a model, so links are not followed and only a plain file of a sensible size is read. */
   #small(root: string, path: string, most: number): Uint8Array | undefined {
     const size = lstatSync(join(root, path), { throwIfNoEntry: false })?.size;
     return size === undefined || size > most ? undefined : readInside(root, join(root, path));
   }
-  /** The name of the branch it is on, when it is one that can be shown and given to git. */
-  branch(space: UserSpace, id: string): string | null { return branchOf(this.place(space, id)); }
+  /** The branch it is on, or null. */
+  branch(space: UserSpace, id: string): string | null { return branchOf(this.stand(space, id)?.place); }
 
   /** Waits until the files stand still: a clone, a switch, or files being put back. Work that starts meanwhile would mix the two. */
   async still(id: string, signal?: AbortSignal): Promise<void> {
@@ -199,7 +213,7 @@ export class WorkspaceManager {
   }
   /** Does something to all of a workspace's files, with nobody else at work in it. `inUse` is asked once nothing new can start. */
   async alone<T>(id: string, doing: string, inUse: () => string | undefined, work: () => Promise<T>): Promise<T> {
-    if (this.#busy.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id)}.`);
+    if (this.#busy.has(id) || this.#moving.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id) ?? "cloning"}.`);
     this.#busy.set(id, doing);
     const done = Promise.withResolvers<void>();
     this.#moving.set(id, done.promise);
@@ -214,8 +228,9 @@ export class WorkspaceManager {
   async #gitHere(space: UserSpace, id: string, script: string, writable = false): Promise<{ exitCode: number | null; output: string }> {
     return runConfined([{ host: this.folder(space, id), inside: "/workspace", writable }], ["/bin/bash", "-c", `g() { git ${gitOptions} "$@"; }; ${script}`], { timeoutMs: 120_000, environment: ownRepository });
   }
-  async #gitSays(space: UserSpace, id: string, script: string, writable = false): Promise<string> {
-    const { exitCode, output } = await this.#gitHere(space, id, `${script} 2>&1`, writable);
+  /** What git answers, without its warnings, which are only for the message when it fails. */
+  async #gitSays(space: UserSpace, id: string, command: string, writable = false): Promise<string> {
+    const { exitCode, output } = await this.#gitHere(space, id, `{ ${command}; } 2>/tmp/said || { code=$?; cat /tmp/said; exit $code; }`, writable);
     if (exitCode !== 0) throw new UserError("unavailable", `Git said: ${output.trim().slice(-400) || "nothing"}`);
     return output;
   }
@@ -223,6 +238,7 @@ export class WorkspaceManager {
     const root = this.folder(space, id);
     this.#needSandbox();
     if (!lstatSync(join(root, ".git"), { throwIfNoEntry: false })?.isDirectory()) throw new UserError("unavailable", "This workspace has no git repository, so it has no branches.");
+    if (lstatSync(join(root, ".git/reftable"), { throwIfNoEntry: false })) throw new UserError("unavailable", "This repository keeps its branches in a format that is not supported here (reftable).");
   }
   async branches(space: UserSpace, id: string): Promise<Branches> {
     this.#needGit(space, id);
@@ -234,12 +250,12 @@ export class WorkspaceManager {
       if (where === "heads") found.set(name, true);
       else if (!found.has(name)) found.set(name, false);
     }
-    return { current: this.branch(space, id) ?? "", branches: [...found].slice(0, mostBranches).map(([name, local]) => ({ name, local })) };
+    return { current: this.branch(space, id) ?? "", more: found.size > mostBranches, branches: [...found].slice(0, mostBranches).map(([name, local]) => ({ name, local })) };
   }
   /** Moves the workspace to another branch, or to a new one made where it is now. Nothing that is only in this workspace is lost by it. */
   async switchBranch(space: UserSpace, id: string, branch: string, create: boolean, inUse: () => string | undefined): Promise<WorkspaceInfo> {
     this.#needGit(space, id);
-    if (!isBranchName(branch)) throw new UserError("invalid", "That is not a name a branch can have.");
+    if (!(create ? isPlainName(branch) : isBranchName(branch))) throw new UserError("invalid", "That is not a name a branch can have.");
     try {
       await this.alone(id, "switching branch", inUse, async () => {
         const has = async (ref: string) => (await this.#gitHere(space, id, `g show-ref --verify --quiet ${quote(ref)}`)).exitCode === 0;
@@ -251,13 +267,23 @@ export class WorkspaceManager {
           const changed = (await this.#gitSays(space, id, "g status --porcelain --untracked-files=no --ignore-submodules=all")).split("\n").filter(Boolean).length;
           if (changed) throw new UserError("conflict", `${changed === 1 ? "1 file has changes that are" : `${changed} files have changes that are`} not committed. Commit them first, or make a new branch, which takes them along.`);
           // Between branches, commits that no branch holds would be out of reach afterwards.
-          if (this.place(space, id) === "detached" && !(await this.#gitSays(space, id, "g for-each-ref --count=1 --contains HEAD --format='%(refname)' refs/heads refs/remotes refs/tags")).trim()) {
+          if (!this.branch(space, id) && !/^refs\//m.test(await this.#gitSays(space, id, "g for-each-ref --count=1 --contains HEAD --format='%(refname)' refs/heads refs/remotes refs/tags"))) {
             throw new UserError("conflict", "The workspace has commits that are on no branch, and switching would lose them. Make a new branch first, which keeps them.");
           }
         }
+        const target = quote(local ? `refs/heads/${branch}` : `refs/remotes/origin/${branch}`);
+        if (!create) {
+          const lost = (await this.#gitSays(space, id, nestedInTheWay(target))).trim();
+          if (lost) throw new UserError("conflict", `${lost.split("\n")[0]} is a repository of its own, and ${branch} has a file in its place, so switching would delete it. Move it out of the workspace first.`);
+          // Made before any file is touched: git finds out only afterwards that a name cannot be had beside another, such as a/b beside a.
+          if (!local) await this.#gitSays(space, id, `g branch --no-track ${quote(branch)} ${target}`, true);
+        }
         // Git also takes ignored files for something it may write over, unless told otherwise. And nothing is noted in the config, which must stay as the clone left it.
-        const start = create ? "" : ` ${quote(`refs/remotes/origin/${branch}`)}`;
-        await this.#gitSays(space, id, local ? `g switch --no-overwrite-ignore --no-guess ${quote(branch)}` : `g switch --no-overwrite-ignore --no-track -c ${quote(branch)}${start}`, true);
+        try { await this.#gitSays(space, id, create ? `g switch --no-overwrite-ignore --no-track -c ${quote(branch)}` : `g switch --no-overwrite-ignore --no-guess ${quote(branch)}`, true); }
+        catch (error) {
+          if (!create && !local && this.branch(space, id) !== branch) await this.#gitHere(space, id, `g update-ref -d ${quote(`refs/heads/${branch}`)}`, true);
+          throw error;
+        }
       });
     } finally { this.#s.changed(space.id); }
     await this.measure(space, id);
@@ -266,7 +292,7 @@ export class WorkspaceManager {
   async #gitState(space: UserSpace, id: string): Promise<WorkspaceInfo["git"]> {
     if (!this.#s.sandbox().available || !lstatSync(join(this.folder(space, id), ".git"), { throwIfNoEntry: false })?.isDirectory()) return null;
     // A branch follows the one of its name on the host. One the host does not have is all to push.
-    const script = "g status --porcelain=v2 --branch --ignore-submodules=all || exit 1; b=$(g symbolic-ref -q --short HEAD) || exit 0; printf '\\n# between '; g rev-list --left-right --count \"HEAD...refs/remotes/origin/$b\" -- 2>/dev/null || g rev-list --count HEAD --not --remotes=origin -- 2>/dev/null || true";
+    const script = "g status --porcelain=v2 --branch --ignore-submodules=all || exit 1; b=$(g symbolic-ref -q HEAD) || exit 0; b=${b#refs/heads/}; printf '\\n# between '; g rev-list --left-right --count \"HEAD...refs/remotes/origin/$b\" -- 2>/dev/null || g rev-list --count HEAD --not --remotes=origin -- 2>/dev/null || true";
     const { exitCode, output } = await this.#gitHere(space, id, script);
     if (exitCode !== 0) return null;
     const [, ahead = "0", behind = "0"] = (this.kind(space, id) === "clone" && /^# between (\d+)(?:\s+(\d+))?/m.exec(output)) || [];

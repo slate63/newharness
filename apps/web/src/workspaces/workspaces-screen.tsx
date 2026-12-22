@@ -64,13 +64,17 @@ function WorkspaceList({ list }: { list: Workspace[] }) {
 
 const isUntrusted = (workspace: Workspace): boolean => !workspace.trusted && workspace.kind !== "scratch";
 
-function Busy({ workspace: { busy, problem } }: { workspace: Workspace }) {
+export function Busy({ workspace: { busy, problem } }: { workspace: Workspace }) {
   return <>{busy && <p className="live-line" role="status"><span className="spinner" aria-hidden="true" />{busy}</p>}{problem && <p className="problem">{problem}</p>}</>;
 }
 
 function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const { id, name, kind, origin, bytes, limitBytes, trusted, git, version } = workspace;
+  // While the server is busy with its files it cannot say how git stands. What is being done here stays meanwhile.
+  const [lastGit, setLastGit] = useState(git);
+  if (git && git !== lastGit) setLastGit(git);
+  const shownGit = git ?? (workspace.busy ? lastGit : null);
   const remove = async (): Promise<void> => {
     const gone = await attempt(async () => { await call("workspaces.delete", { id }); return true; });
     setDialog(null);
@@ -90,7 +94,7 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
           <Button small needsServer onClick={() => setDialog("delete")}>{words.delete}</Button>
         </div>
       </Part>
-      {git && <GitPart workspace={workspace} />}
+      {shownGit && <GitPart workspace={{ ...workspace, git: shownGit }} />}
       <Part title={words.files}><FileBrowser id={id} version={version} /></Part>
       <HostChoices workspace={workspace} />
       {dialog === "rename" && <RenameWorkspace workspace={workspace} onClose={() => setDialog(null)} />}

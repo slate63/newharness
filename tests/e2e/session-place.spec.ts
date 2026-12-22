@@ -13,7 +13,7 @@ test("a session is started in a project, on the server, and its folder and branc
   const names = ["main", "fix-basket"];
   const describe = manager.describe.bind(manager);
   manager.describe = async (who, id) => ({ ...(await describe(who, id)), git: id === shop.id ? { branch, changed: 0, ahead: 0, behind: 0 } : null });
-  manager.branches = async () => ({ current: branch, branches: [...names.map((name) => ({ name, local: true })), { name: "far-away", local: false }] });
+  manager.branches = async () => ({ current: branch, more: true, branches: [...names.map((name) => ({ name, local: true })), { name: "far-away", local: false }] });
   manager.switchBranch = async (who, id, name, create) => { if (create) names.push(name); branch = name; return manager.describe(who, id); };
   await page.reload();
 
@@ -50,6 +50,15 @@ test("a session is started in a project, on the server, and its folder and branc
   await page.screenshot({ path: "test-results/place-branch.png" });
   await list.getByRole("button", { name: "fix-basket" }).click();
   await place(page).getByRole("button", { name: "Branch: fix-basket" }).click();
+  // It may have moved elsewhere meanwhile: the one that was current when it was opened can still be chosen.
+  await manager.switchBranch(space, shop.id, "main", false, () => undefined);
+  server.core.services.bus.toUser(space.id, { type: "workspaces.changed" });
+  await expect(place(page).getByRole("button", { name: "Branch: main" })).toBeVisible();
+  await list.getByRole("button", { name: "fix-basket" }).click();
+  await place(page).getByRole("button", { name: "Branch: fix-basket" }).click();
+  await list.getByLabel("Find or name a branch").fill("an-old-one");
+  await list.getByRole("button", { name: /Switch to an-old-one/ }).click();
+  await place(page).getByRole("button", { name: "Branch: an-old-one" }).click();
   await list.getByLabel("Find or name a branch").fill("new-till");
   await list.getByRole("button", { name: /Make the branch new-till/ }).click();
   await expect(place(page).getByRole("button", { name: "Branch: new-till" })).toBeVisible();
@@ -70,6 +79,31 @@ test("a session is started in a project, on the server, and its folder and branc
   await expect(place(page).getByRole("button", { name: "Workspace: Doomed" })).toBeVisible();
   await manager.delete(space, doomed.id);
   await expect(place(page).getByRole("button", { name: "Workspace: A new empty workspace" })).toBeVisible();
+
+  // A long list that arrives late still fits on a phone.
+  manager.branches = async () => { await new Promise((resolve) => { setTimeout(resolve, 200); }); return { current: branch, more: false, branches: Array.from({ length: 40 }, (_, index) => ({ name: `branch-${index}`, local: true })) }; };
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto(`http://localhost:${server.port}/#/agent/${shop.id}`);
+  await place(page).getByRole("button", { name: /^Branch:/ }).click();
+  await expect(list.getByRole("button", { name: "branch-39" })).toBeAttached();
+  await expect(list).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 760 });
+
+  // What was cancelled while it was being made does not take the place of what was chosen after it.
+  const gate = Promise.withResolvers<void>();
+  const createScratch = manager.createScratch.bind(manager);
+  manager.createScratch = async (who, name) => { await gate.promise; return createScratch(who, name); };
+  await place(page).getByRole("button", { name: /^Workspace:/ }).click();
+  await page.getByRole("menuitem", { name: "Add a repository or files" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Empty" }).click();
+  await page.locator("dialog[open]").getByLabel("Name").fill("Late");
+  await page.locator("dialog[open]").getByRole("button", { name: "Create" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Cancel" }).click();
+  gate.resolve();
+  await expect.poll(async () => (await manager.list(space)).map((each) => each.name)).toContain("Late");
+  await page.waitForTimeout(300);
+  await expect(place(page).getByRole("button", { name: "Workspace: Shop code" })).toBeVisible();
 
   // A folder without git says so.
   await page.goto(`http://localhost:${server.port}/#/agent`);

@@ -1,5 +1,6 @@
 import type { Conversation, Project } from "@newharness/protocol";
 import { useState } from "react";
+import { useStillHere } from "../ui/still-here.ts";
 import { attempt, call } from "../state/calls.ts";
 import { loadConversations, updateConversation } from "../state/conversations.ts";
 import { loadProjects, projects, putProject, updateProject } from "../state/projects.ts";
@@ -17,6 +18,7 @@ const words = strings.projects;
 export function ProjectNameDialog({ project, onClose, onMade }: { project?: Project; onClose: () => void; onMade?: (project: Project) => void }) {
   const [name, setName] = useState(project?.name ?? "");
   const [busy, setBusy] = useState(false);
+  const isHere = useStillHere();
   const save = async (): Promise<void> => {
     setBusy(true);
     const done = await attempt(async () => {
@@ -24,6 +26,7 @@ export function ProjectNameDialog({ project, onClose, onMade }: { project?: Proj
       else {
         const made = await call("projects.create", { name: name.trim() });
         putProject(made);
+        if (!isHere()) return false;
         if (onMade) onMade(made);
         else go({ screen: "project", id: made.id });
       }

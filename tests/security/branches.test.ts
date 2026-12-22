@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import type { TestClient } from "../fixtures/client.ts";
@@ -95,6 +95,32 @@ it("does not take its config from where a file in the repository points", async 
   writeFileSync(join(folder, ".git/commondir"), "../evil\n");
   await switchTo("fix");
   expect([existsSync(join(folder, "pwned")), text("a.txt")]).toEqual([false, "fix\n"]);
+});
+
+it("does not delete a repository inside the workspace, nor half switch to a name it cannot have", async () => {
+  mkdirSync(join(folder, "d/lib"), { recursive: true });
+  execFileSync("bash", ["-c", "cd d/lib && git init -q && echo c > code && git add -A && git -c user.name=a -c user.email=a@b commit -qm n && cd ../.. && git add -A 2>/dev/null"], { cwd: folder });
+  git("commit -qm nested");
+  git("branch without main~1"); git("worktree add -q /tmp/w-nested fix");
+  execFileSync("bash", ["-c", "echo f > d && git add -A && git -c user.name=a -c user.email=a@b commit -qm d"], { cwd: "/tmp/w-nested" });
+  git("worktree remove /tmp/w-nested");
+  writeFileSync(join(folder, "d/lib/code"), "mine\n");
+  await expect(switchTo("fix")).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("d/lib is a repository of its own") });
+  await switchTo("without");
+  expect(text("d/lib/code")).toBe("mine\n");
+  git("update-ref refs/remotes/origin/fix/login fix");
+  await expect(switchTo("fix/login")).rejects.toMatchObject({ code: "unavailable" });
+  expect([git("branch --show-current"), git("status --porcelain --untracked-files=no")]).toEqual(["without\n", ""]);
+});
+
+it("is not fooled by a broken branch, and reaches names it would not give", async () => {
+  git("branch 'feat(ui)'"); git("tag fix");
+  expect((await switchTo("feat(ui)")).git?.branch).toBe("feat(ui)");
+  expect((await switchTo("fix")).git?.branch).toBe("fix");
+  git("switch -q --detach main"); writeFileSync(join(folder, "b.txt"), "b\n"); git("add -A"); git("commit -qm loose");
+  writeFileSync(join(folder, ".git/refs/heads/broken"), "");
+  await expect(switchTo("fix")).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("on no branch") });
+  expect(text("b.txt")).toBe("b\n");
 });
 
 it("notes nothing in the config, and waits for an agent and its background commands", async () => {

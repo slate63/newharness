@@ -1,34 +1,17 @@
-import { join } from "node:path";
 import { UserError } from "../errors.ts";
 import { newId, now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
-import { Checkpoints } from "../workspace/checkpoints.ts";
 import type { Route } from "./http.ts";
 import type { Handlers, Services } from "./services.ts";
-import { inUse, movedTo, mustNotHaveMoved, rememberPlaces } from "./session-place.ts";
+import { checkpointsOf } from "./checkpoints.ts";
+import { baseline, inUse, misplaced, rememberPlaces } from "./session-place.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 
-/** The snapshot store of one conversation. */
-export function checkpointsOf(s: Services, space: UserSpace, conversationId: string): Checkpoints | undefined {
-  const conversation = space.conversation(conversationId);
-  if (conversation.kind !== "agent" || !conversation.workspaceId || !s.sandbox().available) return undefined;
-  return new Checkpoints(s.workspaceManager.folder(space, conversation.workspaceId), join(space.conversationFolder(conversationId), "checkpoints"));
-}
-/** The first snapshot on the current path since the workspace last changed branch under it: what "changed in this session" is measured from. */
-function baseline(space: UserSpace, conversationId: string): string | undefined {
-  const store = space.storeFor(conversationId);
-  const { placeSince } = store.get(conversationId);
-  for (const event of store.path(conversationId)) {
-    const row = event.kind === "user" && event.seq >= placeSince ? store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", event.id) : undefined;
-    if (row) return String(row.snapshot);
-  }
-  return undefined;
-}
-/** Puts files back while the workspace can neither change branch nor get an agent of this conversation. */
-function alone(s: Services, space: UserSpace, conversationId: string, work: () => Promise<void>): Promise<void> {
+/** Puts files back while the workspace can neither change branch nor get an agent of this conversation. `refusal` is asked once that is so. */
+function alone(s: Services, space: UserSpace, conversationId: string, refusal: () => string | undefined, work: () => Promise<void>): Promise<void> {
   const { workspaceId } = space.conversation(conversationId);
   if (!workspaceId) return work();
-  return s.workspaceManager.alone(workspaceId, "putting files back", () => { mustNotHaveMoved(s, space, conversationId); return s.engine.isRunning(conversationId) ? "Stop the agent first." : undefined; }, work);
+  return s.workspaceManager.alone(workspaceId, "putting files back", () => (s.engine.isRunning(conversationId) ? "Stop the agent first." : refusal()), work);
 }
 const notCovered = ["Files the workspace ignores (such as installed packages) were left as they are.", "Anything commands did outside the workspace is not undone."];
 
@@ -80,20 +63,19 @@ export const workspaceHandlers: Handlers = {
 
   "changes.list": {
     run: async ({ conversationId }, { space }, s) => {
-      const from = movedTo(s, space, conversationId) ? undefined : baseline(space, conversationId);
+      const from = baseline(s, space, conversationId);
       return from ? ((await checkpointsOf(s, space, conversationId)?.changes(from)) ?? []) : [];
     },
   },
   "changes.revert": {
     run: async ({ conversationId, path }, { space }, s) => {
       if (s.engine.isRunning(conversationId)) throw new UserError("conflict", "Stop the agent before reverting its changes.");
-      mustNotHaveMoved(s, space, conversationId);
-      const from = baseline(space, conversationId);
+      const from = baseline(s, space, conversationId);
       const checkpoints = checkpointsOf(s, space, conversationId);
       if (!from || !checkpoints) throw new UserError("not-found", "There is no snapshot to go back to.");
       // Only what is listed as changed can be named, so the path cannot point elsewhere.
       if (!(await checkpoints.changes(from)).some((change) => change.path === path)) throw new UserError("not-found", "That file has not changed.");
-      await alone(s, space, conversationId, () => checkpoints.restoreFile(from, path));
+      await alone(s, space, conversationId, () => (baseline(s, space, conversationId) === from ? undefined : "The workspace changed branch just now. Look at the changes again."), () => checkpoints.restoreFile(from, path));
       s.engine.append(space, conversationId, "notice", { label: "reverted", text: `The user put ${path} back as it was before this conversation. Read it again before you rely on it.` });
       s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
       return checkpoints.changes(from);
@@ -107,14 +89,14 @@ export const workspaceHandlers: Handlers = {
       if (event.kind !== "user") throw new UserError("invalid", "Rewind to one of your own messages.");
       const notes: string[] = [];
       if (what !== "conversation") {
-        mustNotHaveMoved(s, space, conversationId);
-        if (event.seq < store.get(conversationId).placeSince) throw new UserError("conflict", "The workspace changed to another branch after that message, so its files cannot be put back as they were then.");
+        const reason = misplaced(s, space, conversationId, eventId);
+        if (reason) throw new UserError("conflict", reason);
         const row = store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", eventId);
         const checkpoints = checkpointsOf(s, space, conversationId);
         if (!row || !checkpoints) throw new UserError("not-found", "There is no snapshot from then: the workspace was over the 2 GB cap, or the snapshot was older than 30 days.");
         await s.workspaces.opened(conversationId)?.close();
         // How it was just before is kept too, and listed so that it goes after 30 days like the others.
-        await alone(s, space, conversationId, async () => {
+        await alone(s, space, conversationId, () => misplaced(s, space, conversationId, eventId), async () => {
           const before = await checkpoints.take();
           if (before) store.db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", `rewind-${newId()}`, conversationId, before, now());
           await checkpoints.restore(String(row.snapshot));

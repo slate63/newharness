@@ -41,7 +41,7 @@ function slides(bytes: Uint8Array): string {
 }
 function sheets(bytes: Uint8Array): string {
   const parts = office(bytes, /^xl\/(workbook|sharedStrings|worksheets\/sheet\d+)\.xml$/);
-  const shared = (parts["xl/sharedStrings.xml"]?.match(/<si>[\s\S]*?<\/si>|<si\/>/g) ?? []).map((si) => unescape((si.match(/<t[^>]*>([\s\S]*?)<\/t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join("")));
+  const shared = (parts["xl/sharedStrings.xml"]?.match(/<si>[\s\S]*?<\/si>|<si\/>/g) ?? []).map((si) => unescape([...si.matchAll(/<t[^<>]*>([^<]*)<\/t>/g)].map((t) => t[1] ?? "").join("")));
   const names = [...(parts["xl/workbook.xml"] ?? "").matchAll(/<sheet [^>]*name="([^"]*)"/g)].map((m) => unescape(m[1] ?? ""));
   return Object.keys(parts).filter((name) => name.includes("worksheets")).sort(byNumber).map((name, index) => {
     const rows = [...(parts[name] ?? "").matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].map((row) => {

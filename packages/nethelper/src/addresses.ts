@@ -14,7 +14,8 @@ for (const [network, prefix] of [
 /** Expands an IPv6 address to its eight 16-bit groups. */
 function groups(address: string): number[] {
   let text = address.split("%")[0] ?? "";
-  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  // Callers pass valid addresses only, so each part has at most three digits.
+  const dotted = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
   if (dotted) {
     const [a, b, c, d] = dotted.slice(1).map(Number) as [number, number, number, number];
     text = text.slice(0, dotted.index) + ((a << 8) | b).toString(16) + ":" + ((c << 8) | d).toString(16);

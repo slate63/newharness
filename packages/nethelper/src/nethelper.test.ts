@@ -21,6 +21,15 @@ describe("private addresses", () => {
   it.each(["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "::ffff:1.1.1.1"])("%s is public", (a) => {
     expect(isPrivateAddress(a)).toBe(false);
   });
+  it("reads every digit of an embedded IPv4 address", () => {
+    expect(isPrivateAddress("::ffff:192.168.100.200")).toBe(true);
+    expect(isPrivateAddress("64:ff9b::172.16.255.255%eth0")).toBe(true);
+    expect(isPrivateAddress("::ffff:192.169.100.200")).toBe(false);
+  });
+  it("treats an overlong run of digits as private", () => {
+    expect(isPrivateAddress("9".repeat(100_000))).toBe(true);
+    expect(isPrivateAddress(`::ffff:${"9".repeat(100_000)}.1.1.1`)).toBe(true);
+  });
 });
 
 describe("decide", () => {

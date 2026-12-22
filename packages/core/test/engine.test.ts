@@ -189,6 +189,23 @@ describe("when things go wrong", () => {
     expect(h.engine.needsWork(reopened, id)).toBe(true);
     await h.engine.stop(id);
   });
+  it("ends a summary someone asked for when it is stopped, and says so to that person only", async () => {
+    const h = await createHarness();
+    const { id } = h.create();
+    await h.say(id, "one");
+    for (const work of [() => h.engine.compactNow(h.ada, id), () => h.engine.summarise(h.ada, id)]) {
+      h.model.script = () => ({ text: "word ".repeat(50), delayMs: 20 });
+      const asked = h.model.requests.length;
+      const ended = work().catch((error: unknown) => error);
+      await expect.poll(() => h.model.requests.length).toBeGreaterThan(asked);
+      await expect(h.engine.stopAll("ada")).resolves.toBeUndefined();
+      // Whoever stops it may delete the conversation next, so nothing may still be at work.
+      expect(h.engine.isRunning(id)).toBe(false);
+      expect(await ended).toMatchObject({ code: "conflict", message: expect.stringMatching(/^Stopped/) });
+      h.model.script = () => ({ error: { status: 503, message: "gone" } });
+      await expect(work()).rejects.toMatchObject({ code: "unavailable", message: expect.stringContaining("gone") });
+    }
+  });
   it("refuses a second message while working, without losing the first", async () => {
     const h = await createHarness(() => ({ text: "slow reply here", delayMs: 20 }));
     const { id } = h.create();

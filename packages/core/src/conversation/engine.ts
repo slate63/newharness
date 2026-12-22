@@ -230,8 +230,17 @@ export class Engine {
     this.#refuseIfBusy(space, id, priority.interactive);
     if (!this.#prefixOnPath(space, id)) return "";
     const run = this.#claim(space, id, priority.interactive);
-    run.finished = Promise.resolve();
-    try { return await this.#writeSummary(space, run); } finally { this.#runs.delete(id); this.announce(space, id); }
+    return this.#asked(space, run, () => this.#writeSummary(space, run));
+  }
+  /** Work other than a reply. Only the one who asked learns that it failed: whoever stops it just waits for its end. */
+  #asked<T>(space: UserSpace, run: Run, work: () => Promise<T>): Promise<T> {
+    const id = run.conversationId;
+    const result = work().catch((error: unknown) => {
+      if (run.abort.signal.aborted && !(error instanceof DatabaseError)) throw new UserError("conflict", "Stopped before the summary was written.");
+      throw error instanceof ModelError ? new UserError("unavailable", this.#explain(error)) : error;
+    }).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
+    run.finished = result.then(() => undefined, () => undefined);
+    return result;
   }
 
   /** Picks up work that a restart cut short. */
@@ -284,8 +293,7 @@ export class Engine {
     if (!this.#prefixOnPath(space, id)) throw new UserError("invalid", "There is nothing to compact yet.");
     const run = this.#claim(space, id, priority.interactive);
     // A model that took over is recorded first, so that the page can say who wrote the summary.
-    run.finished = this.#ensurePrefix(space, id, "").then(() => this.#compact(space, run, keep)).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
-    await run.finished;
+    await this.#asked(space, run, async () => { await this.#ensurePrefix(space, id, ""); await this.#compact(space, run, keep); });
   }
 
   // The loop

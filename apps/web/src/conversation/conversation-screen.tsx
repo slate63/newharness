@@ -160,7 +160,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
               <span className="picker-fixed" title={words.modelFixed}>{modelLabel(model)}</span>
               {isAgent && <ModePicker mode={conversation.mode} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
               <EffortPicker model={model} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
-              {context && <ContextMeter id={id} context={context} busy={busy} />}
+              {context && <ContextMeter id={id} context={context} busy={busy} skills={{ active: conversation.skills, projectId: conversation.projectId, last: lastUser }} />}
             </>
           }
         />

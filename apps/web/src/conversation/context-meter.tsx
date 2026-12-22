@@ -6,6 +6,7 @@ import { warning } from "./context-warning.ts";
 import type { ChatCommand } from "./chat-command.ts";
 import { ActionButton } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
+import { type ChatSkills, meterLabel, SkillCount, SkillSection } from "./skill-section.tsx";
 
 const words = strings.context;
 
@@ -31,13 +32,14 @@ export function ContextWarning({ id, context, busy }: { id: string; context: Con
 }
 
 /** How full the window is, and what fills it. */
-export function ContextMeter({ id, context, busy }: { id: string; context: ContextUse; busy: boolean }) {
+export function ContextMeter({ id, context, busy, skills }: { id: string; context: ContextUse; busy: boolean; skills: ChatSkills }) {
   const { window, used, parts, trimAt, compactAt, automatic } = context;
   const share = window > 0 ? Math.min(1, used / window) : 0;
   const percent = Math.round(share * 100);
   const level = used >= compactAt ? "full" : used >= trimAt ? "high" : "low";
+  const label = meterLabel(words.label(percent), skills.active);
   return (
-    <Popover label={words.title} button={{ id: meterId(id), look: "quiet", small: true, className: `meter meter-${level}`, "aria-label": words.label(percent), hint: words.label(percent), children: <><Ring share={share} />{percent}%</> }}>
+    <Popover label={words.title} button={{ id: meterId(id), look: "quiet", small: true, className: `meter meter-${level}`, "aria-label": label, hint: label, children: <><Ring share={share} />{percent}%<SkillCount active={skills.active} /></> }}>
       {(close) => (
         <div className="context">
           <h2>{words.title}</h2>
@@ -51,6 +53,7 @@ export function ContextMeter({ id, context, busy }: { id: string; context: Conte
               </div>
             ))}
           </dl>
+          <SkillSection id={id} skills={skills} context={context} busy={busy} close={close} />
           <p className="help">{words.trimAt(formatTokens(trimAt))} {automatic ? words.compactAt(formatTokens(compactAt)) : words.manual}</p>
           <ActionButton small blocked={busy ? strings.chat.busy : null} busyLabel={words.compacting} action={() => compact(id).then(close)}>{words.compact}</ActionButton>
           <p className="help">{words.compactHelp}</p>

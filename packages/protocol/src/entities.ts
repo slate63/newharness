@@ -97,8 +97,8 @@ export const WindowName = z.enum(["chat", "agent", "extended"]);
 export const PermissionMode = z.enum(["ask", "accept-edits", "auto-run", "plan"]);
 export type PermissionMode = z.infer<typeof PermissionMode>;
 
-/** A skill whose instructions are in force in a conversation. */
-export const ActiveSkill = z.object({ id: z.string(), name: z.string(), by: z.enum(["model", "user"]) });
+/** A skill whose instructions are in force in a conversation. `retired`: it belonged to an earlier message and is no longer carried across a compaction. */
+export const ActiveSkill = z.object({ id: z.string(), name: z.string(), by: z.enum(["model", "user"]), retired: z.boolean().optional() });
 export type ActiveSkill = z.infer<typeof ActiveSkill>;
 
 export const Conversation = z.object({
@@ -172,6 +172,8 @@ export const ContextUse = z.object({
   parts: z.array(z.object({ name: z.string(), tokens: z.number() })),
   /** Whether earlier messages are summarised without being asked, and whether that is happening now. */
   automatic: z.boolean(), compacting: z.boolean(),
+  /** Estimated room of each skill's instructions in the window, those of closed skills included until the next compaction. */
+  skills: z.array(z.object({ name: z.string(), tokens: z.number() })).optional(),
 });
 export type ContextUse = z.infer<typeof ContextUse>;
 

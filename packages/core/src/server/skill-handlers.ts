@@ -1,4 +1,5 @@
 import type { Skill } from "@newharness/protocol";
+import { closedNotice } from "../conversation/skill-texts.ts";
 import { notFound, UserError } from "../errors.ts";
 import { ApprovalRules } from "../permissions/rules.ts";
 import type { LoadedSkill } from "../skills/library.ts";
@@ -41,8 +42,9 @@ export const skillHandlers: Handlers = {
   "skills.uninstall": { run: ({ id }, { user, space }, s) => { s.skills.library(space).uninstall(id); s.bus.toUser(user.id, { type: "skills.changed" }); return {}; } },
   "conversations.dismissSkill": {
     run: ({ id, skillId }, { space }, s) => {
+      // While it works, the engine tells the model itself, before its next step.
       const name = s.skills.dismiss(space, space.conversation(id), skillId);
-      if (name && !s.engine.isRunning(id)) s.engine.append(space, id, "notice", { label: `dismissed:${name}`, text: `The user dismissed the skill "${name}". Stop following it.` });
+      if (name && !s.engine.isRunning(id)) s.engine.append(space, id, "notice", closedNotice(name));
       s.engine.announce(space, id);
       return {};
     },

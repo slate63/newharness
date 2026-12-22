@@ -34,7 +34,7 @@ export const summaryRequest = [
   "Decisions: what was decided and why.",
   "State: what has been done, files touched, results and facts found, with exact names, paths, numbers and code that will be needed again.",
   "Open: what remains, in order.",
-  "Skills: skills in use, if any.",
+  "Skills: skills in use, if any. Leave out any the user dismissed.",
   "Be complete but brief. Write only the summary.</notice>",
 ].join("\n");
 

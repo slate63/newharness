@@ -49,7 +49,9 @@ function place(trigger: HTMLElement | null, element: HTMLElement | null, menu: b
   const below = anchor.bottom + gap + height <= innerHeight || anchor.top < innerHeight - anchor.bottom;
   const left = anchor.left + width <= innerWidth - gap ? anchor.left : anchor.right - width;
   element.style.left = `${Math.max(gap, Math.min(left, innerWidth - width - gap))}px`;
-  element.style.top = `${Math.max(gap, below ? anchor.bottom + gap : anchor.top - gap - height)}px`;
+  // Above its button a box is held by its lower edge, so that it stays there when its content changes.
+  element.style.top = below ? `${anchor.bottom + gap}px` : "auto";
+  element.style.bottom = below ? "auto" : `${Math.max(gap, Math.min(innerHeight - anchor.top + gap, innerHeight - gap - height))}px`;
   const first = menu ? (element.querySelector<HTMLElement>('[aria-checked="true"]') ?? items(element)[0]) : element;
   first?.focus({ preventScroll: true });
   if (menu) first?.scrollIntoView({ block: "nearest" });

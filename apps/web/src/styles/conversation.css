@@ -125,8 +125,16 @@
 .quiet-note > summary { width: fit-content; }
 .quiet-note .subject { margin-top: 0.5rem; }
 .skill-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem !important; }
-.skill-chip { display: inline-flex; align-items: center; max-width: 100%; min-height: 1.9rem; padding-inline-start: 0.6rem; border-radius: 5px; background: var(--accent-soft); font-size: var(--small); }
-.skill-chip > .icon { margin-inline-end: 0.4rem; color: var(--accent); }
+.skill-count { display: inline-flex; align-items: center; gap: 0.2rem; margin-inline-start: 0.2rem; color: var(--accent); }
+.chat-skills { width: 100%; display: grid; gap: 0.4rem; padding-block: 0.7rem; border-block: 1px solid var(--line); }
+.chat-skills h3 { font-size: var(--small); font-weight: 650; }
+.chat-skills li { display: flex; align-items: center; gap: 0.15rem; min-height: 2.5rem; font-size: var(--small); }
+.chat-skills li > .icon { flex: none; margin-inline-end: 0.4rem; color: var(--accent); }
+.skill-what { flex: 1; min-width: 0; display: grid; }
+.skill-what small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-skills .skill-earlier > .icon, .skill-earlier .chip-name { color: var(--muted); }
+/* Tall enough to keep the button that frees the room in view. */
+.popover:has(> .context .chat-skills) { max-height: min(42rem, 85dvh); }
 .composer { position: relative; }
 .slash { position: absolute; inset: auto 0 calc(100% + 6px); z-index: 6; border: 1px solid var(--line); border-radius: 8px; background: var(--page); box-shadow: var(--shadow); overflow: hidden; }
 .new-chat .slash { inset: calc(100% + 6px) 0 auto; }

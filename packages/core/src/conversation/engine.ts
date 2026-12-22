@@ -14,6 +14,7 @@ import type { UserSpace } from "../users/space.ts";
 import { continueAfterSummary, summaryRequestFor } from "./instructions.ts";
 import { buildPrefix, instructionsHash, type PrefixPart } from "./prefix.ts";
 import { nextStep, render, type Rendered, shellCommand } from "./render.ts";
+import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
 import { capText, characters, estimateTokens, learnRatio, tokensFor } from "./tokens.ts";
 
@@ -112,7 +113,10 @@ export class Engine {
     return queue;
   }
   isRunning(conversationId: string): boolean { return this.#runs.has(conversationId); }
-  withActivity(conversation: StoredConversation): Conversation { return { ...conversation, activity: this.#runs.get(conversation.id)?.activity ?? "idle" }; }
+  withActivity(conversation: StoredConversation): Conversation {
+    const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
+    return { ...conversation, skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle" };
+  }
 
   announce(space: UserSpace, id: string): void {
     if (space.conversation(id).parentId) return;
@@ -165,6 +169,7 @@ export class Engine {
       if (size > window * 0.6) throw new UserError("invalid", `That message is about ${size} tokens, too long for this model's window of ${window}. Attach it as a file or split it.`);
       const event = this.append(space, id, "user", body);
       for (const notice of options.notices ?? []) this.append(space, id, "notice", notice);
+      if (options.notices?.length) this.#sendContext(space, id);
       await this.#hooks.beforeTurn(space, store.get(id), event);
       this.#start(space, run);
       return { event, finished: run.finished };
@@ -281,6 +286,7 @@ export class Engine {
       this.#runs.delete(run.conversationId);
       try {
         if (run.abort.signal.aborted) this.closeOpenCalls(space, run.conversationId, "Stopped by the user before it finished.");
+        this.#tellClosed(space, run.conversationId);
         this.announce(space, run.conversationId);
         this.#sendContext(space, run.conversationId);
       } catch (error) { this.#log(`Conversation ${run.conversationId}: ${String(error)}`); }
@@ -314,6 +320,7 @@ export class Engine {
         }
         if (signal.aborted) return;
         for (const notice of await this.#hooks.afterTools(space, store.get(id), next.calls)) this.append(space, id, "notice", notice);
+        if (next.calls.some((call) => call.name === "activate_skill")) this.#sendContext(space, id);
         if (this.#recentFailures(space, id) >= failuresAllowed && !(await this.#fallBack(space, id))) {
           return this.#fail(space, run, "The model could not make a valid tool call after three attempts. Try again, or choose a model that passed the tool test.");
         }
@@ -325,7 +332,9 @@ export class Engine {
       if (held) return this.#fail(space, run, held, "stopped");
       try {
         await this.#ensurePrefix(space, id, "");
+        this.#tellClosed(space, id);
         await this.#makeRoom(space, run);
+        this.#tellClosed(space, id);
         const reply = await this.#reply(space, run);
         if (reply.toolCalls.length === 0 && looksLikeUnparsedCall(reply.text)) {
           this.append(space, id, "notice", { label: "correction", text: "Your last reply contained a tool call written as text, so nothing ran. Make the call with the tool interface, or answer without tools." });
@@ -536,6 +545,19 @@ export class Engine {
     for (const call of next.calls) this.append(space, id, "tool", { callId: call.id, name: call.name, ok: false, text, summary: "did not run" });
   }
 
+  /** A skill closed while the model worked, or on another branch, is still in its window: tell it here too. */
+  #tellClosed(space: UserSpace, id: string): void {
+    const store = space.storeFor(id);
+    const current = this.#prefixOnPath(space, id);
+    const path = store.path(id);
+    // Nothing may come between a call and its result.
+    if (!current || nextStep(path).step === "tools") return;
+    const { skills } = store.get(id);
+    for (const text of skillTexts(path, current.prefix.id, current.body, current.prefix.body.model.model)) {
+      if (!text.closed && !skills.some((skill) => skill.name === text.name)) this.append(space, id, "notice", closedNotice(text.name));
+    }
+  }
+
   // The window
 
   #render(space: UserSpace, id: string): Rendered | undefined {
@@ -595,7 +617,13 @@ export class Engine {
     const { body, messages, prefix } = rendered;
     const used = tokensFor(characters(messages, body.tools), prefix.body.model.model);
     const fixed = body.parts.reduce((sum, part) => sum + part.tokens, 0);
-    return { ...rest(body.window), used, parts: [...body.parts, { name: "Conversation", tokens: Math.max(0, used - fixed) }] };
+    const texts = skillTexts(space.storeFor(id).path(id), prefix.id, body, prefix.body.model.model);
+    const missing = space.conversation(id).skills.filter((skill) => !texts.some((text) => text.name === skill.name));
+    const skills = [...texts, ...missing.map((skill) => ({ name: skill.name, tokens: 0 }))].map(({ name, tokens }) => ({ name, tokens }));
+    // Carried skills share one line, because one that was closed since must not look as if it were in use.
+    const carried = body.parts.filter((part) => part.name.startsWith(skillPart)).reduce((sum, part) => sum + part.tokens, 0);
+    const parts = [...body.parts.filter((part) => !part.name.startsWith(skillPart)), ...(carried ? [{ name: "Skills", tokens: carried }] : [])];
+    return { ...rest(body.window), used, skills, parts: [...parts, { name: "Conversation", tokens: Math.max(0, used - fixed) }] };
   }
   #sendContext(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.context", id, context: this.contextUse(space, id) }); }
 
@@ -662,11 +690,15 @@ export class Engine {
   }
   async #replaceWithSummary(space: UserSpace, run: Run, keep: string | undefined): Promise<void> {
     const id = run.conversationId;
+    const before = space.conversation(id).skills;
     const summary = await this.#writeSummary(space, run, keep);
     const path = space.storeFor(id).path(id);
     const last = path.findLast((event) => event.kind === "user" || event.kind === "assistant" || event.kind === "tool");
     const open = nextStep(path).step !== "done";
     const latest = open && last?.kind === "user" ? last.body.text : undefined;
     await this.#newPrefix(space, id, "compaction", { summary: open ? continueAfterSummary(summary, latest) : continueAfterSummary(summary, "") });
+    // A skill closed while the summary was written is not carried on, but the summary may still speak of it.
+    const { skills } = space.conversation(id);
+    for (const skill of before) if (!skills.some((entry) => entry.name === skill.name)) this.append(space, id, "notice", closedNotice(skill.name));
   }
 }

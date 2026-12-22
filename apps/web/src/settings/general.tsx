@@ -1,5 +1,4 @@
 import type { UserSettings } from "@newharness/protocol";
-import { useState } from "react";
 import { prepareNotifications, useHostBlock } from "../host.ts";
 import { attempt } from "../state/calls.ts";
 import { SetupOffer } from "../setup/setup-offer.tsx";
@@ -7,6 +6,7 @@ import { chooseTheme, preferences, updatePreferences } from "../state/preference
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
 import { strings } from "../strings.ts";
+import { useDraft } from "../ui/draft.ts";
 import { Switch, TextArea } from "../ui/field.tsx";
 import { ActionButton, Loading } from "../ui/parts.tsx";
 import { ThemeChoice } from "../ui/theme-choice.tsx";
@@ -21,7 +21,7 @@ export function GeneralSettings() {
 }
 
 function GeneralForm({ settings }: { settings: UserSettings }) {
-  const [instructions, setInstructions] = useState(settings.instructions);
+  const [instructions, setInstructions] = useDraft(settings.instructions);
   const noNotifications = useHostBlock("notify");
   const changed = instructions !== settings.instructions;
   const setNotifications = (on: boolean): Promise<unknown> =>

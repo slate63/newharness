@@ -278,6 +278,8 @@ export const PushedEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("panel.changed"), item: e.PanelItem }),
   z.object({ type: z.literal("memory.changed"), proposals: z.array(e.MemoryProposal) }),
   z.object({ type: z.literal("models.changed") }),
+  /** The person's own settings, on whichever page or card they were changed. */
+  z.object({ type: z.literal("settings.changed") }),
   z.object({ type: z.literal("server.changed"), offline: z.boolean(), modelReady: z.boolean() }),
   /** The helper is or is not carrying this user's traffic to another machine. */
   z.object({ type: z.literal("network.activity"), active: z.boolean() }),

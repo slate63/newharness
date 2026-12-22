@@ -7,6 +7,7 @@ import { serverInfo } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
+import { useDraft } from "../ui/draft.ts";
 import { Switch, TextArea, TextField } from "../ui/field.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { Part } from "./part.tsx";
@@ -19,14 +20,19 @@ export function ServerSettingsScreen() {
   const [settings, setSettings] = useState<ServerSettings | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const noSaving = useHostBlock("save-file");
-  useEffect(() => void call("server.settings", {}).then(setSettings, (error: unknown) => setProblem(explain(error))), []);
+  // Asked again when the server says something changed, so that an old value is not written back from here.
+  useEffect(() => {
+    let wanted = true;
+    call("server.settings", {}).then((found) => { if (wanted) { setSettings(found); setProblem(null); } }, (error: unknown) => { if (wanted) setProblem(explain(error)); });
+    return () => { wanted = false; };
+  }, [info]);
   const update: Update = (change) => attempt(async () => {
     setSettings(await call("server.updateSettings", change));
     // Requiring a second factor may apply to the person who just switched it on.
     if (change.requireSecondFactor !== undefined) await refreshInfo();
   });
 
-  if (problem) return <Notice tone="error">{problem}</Notice>;
+  if (problem && !settings) return <Notice tone="error">{problem}</Notice>;
   if (!settings || !info) return <Loading />;
   return (
     <>
@@ -75,7 +81,7 @@ function Newest() {
 const readLines = (text: string, most: number): string[] => [...new Set(text.split("\n").map((line) => line.trim()).filter(Boolean))].slice(0, most);
 
 function Lines({ label, help, saved, most, onSave }: { label: string; help: string; saved: string[]; most: number; onSave: (lines: string[]) => Promise<unknown> }) {
-  const [text, setText] = useState(saved.join("\n"));
+  const [text, setText] = useDraft(saved.join("\n"));
   const lines = readLines(text, most);
   const changed = lines.join("\n") !== saved.join("\n");
   return (
@@ -105,7 +111,7 @@ const limits: { name: LimitName; label: string; min: number; max: number; unit: 
 
 function Limits({ saved, update }: { saved: ServerSettings["limits"]; update: Update }) {
   const initial = (): Record<string, string> => Object.fromEntries(limits.map(({ name, unit }) => [name, String(saved[name] / unit)]));
-  const [values, setValues] = useState(initial);
+  const [values, setValues] = useDraft(initial());
   const problemWith = ({ name, min, max, unit }: (typeof limits)[number]): string | null => {
     const value = Number(values[name]);
     return values[name]?.trim() && value >= min && value <= max && (unit > 1 || Number.isInteger(value)) ? null : words.number(String(min), String(max));

@@ -1,6 +1,6 @@
 import type { Params, UserSettings } from "@newharness/protocol";
-import { call } from "./calls.ts";
-import { onCreated, onLeft, session } from "./session.ts";
+import { attempt, call } from "./calls.ts";
+import { onCreated, onLeft, onPushed, session } from "./session.ts";
 import { createStore } from "./store.ts";
 
 export const preferences = createStore<{ settings: UserSettings | null }>({ settings: null });
@@ -74,9 +74,37 @@ export function chooseThemeOnDevice(theme: UserSettings["theme"]): void {
   else setChosenHere(true);
 }
 
+/** How many requests of this page's own are under way, and whether the settings changed meanwhile. */
+let busy = 0;
+let missed = false;
+let latestReading = 0;
+/** What is asked elsewhere waits until this page's own request is done, so that an older answer never undoes a choice. */
+async function onOwnTurn<T>(work: () => Promise<T>): Promise<T> {
+  busy++;
+  try {
+    return await work();
+  } finally {
+    busy--;
+    if (busy === 0 && missed) void attempt(settingsChanged);
+  }
+}
+/** The settings changed, here, on another page or through the assistant. Before they have been loaded there is nothing to renew. */
+export async function settingsChanged(): Promise<void> {
+  missed = busy > 0;
+  if (missed || !preferences.get().settings) return;
+  const mine = ++latestReading;
+  const settings = await call("settings.get", {});
+  if (mine !== latestReading) return;
+  missed = busy > 0;
+  if (!missed) accept(settings);
+}
+onPushed((event) => {
+  if (event.type === "settings.changed") void attempt(settingsChanged);
+});
+
 let latestChoice = 0;
 /** Shows the theme at once, then saves it. Only the last of several quick choices decides what stays. */
-export async function chooseTheme(theme: UserSettings["theme"]): Promise<void> {
+export const chooseTheme = (theme: UserSettings["theme"]): Promise<void> => onOwnTurn(async () => {
   const mine = ++latestChoice;
   applyTheme(theme);
   try {
@@ -87,19 +115,20 @@ export async function chooseTheme(theme: UserSettings["theme"]): Promise<void> {
     if (mine === latestChoice) applyTheme(preferences.get().settings?.theme ?? "system");
     throw error;
   }
-}
+});
 
-export async function loadPreferences(): Promise<void> {
+export const loadPreferences = (): Promise<void> => onOwnTurn(async () => {
   let settings = await call("settings.get", {});
   const shown = chosenTheme();
   if (keepShown && shown !== settings.theme) settings = await call("settings.update", { theme: shown });
   keepShown = false;
   setChosenHere(false);
   accept(settings);
-}
-export const updatePreferences = async (change: Params<"settings.update">): Promise<void> => accept(await call("settings.update", change));
+});
+export const updatePreferences = (change: Params<"settings.update">): Promise<void> => onOwnTurn(async () => accept(await call("settings.update", change)));
 onLeft(() => {
   keepShown = false;
   setChosenHere(false);
+  latestReading++;
   preferences.set({ settings: null });
 });

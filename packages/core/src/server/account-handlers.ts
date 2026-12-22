@@ -57,6 +57,7 @@ export const accountHandlers: Handlers = {
     run: (change, { space }, s) => {
       const settings = space.updateSettings(Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)));
       if (change.compaction) s.engine.sendOpenContexts(space);
+      s.bus.toUser(space.id, { type: "settings.changed" });
       return settings;
     },
   },

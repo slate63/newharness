@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION, type UserSettings } from "@newharness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseTheme, chooseThemeOnDevice, chosenTheme, loadPreferences, updatePreferences } from "./preferences.ts";
+import { chooseTheme, chooseThemeOnDevice, chosenTheme, loadPreferences, preferences, settingsChanged, updatePreferences } from "./preferences.ts";
 import { client, session, submitSignIn } from "./session.ts";
 
 const settings: UserSettings = {
@@ -96,6 +96,36 @@ describe("choosing a theme", () => {
     expect(chosenTheme()).toBe("dark");
     await expect(saving).rejects.toThrow("away");
     expect(chosenTheme()).toBe("light");
+  });
+  it("takes over what was changed elsewhere, and asks for nothing before the settings were there", async () => {
+    preferences.set({ settings: null });
+    await settingsChanged();
+    expect(asked).toEqual([]);
+    await loadPreferences();
+    saved = "dark";
+    await settingsChanged();
+    expect([chosenTheme(), preferences.get().settings?.theme]).toEqual(["dark", "dark"]);
+  });
+  it("is not undone by news of an earlier change while it is being saved", async () => {
+    await loadPreferences();
+    asked.length = 0;
+    const answers: ((theme: UserSettings["theme"]) => void)[] = [];
+    vi.spyOn(client, "request").mockImplementation(((method: string) => { asked.push(method); return new Promise((resolve) => answers.push((theme) => resolve({ ...settings, theme }))); }) as never);
+    // Asked before the choice, answered after it.
+    const early = settingsChanged();
+    const choice = chooseTheme("dark");
+    answers[0]?.("light");
+    await early;
+    expect(chosenTheme()).toBe("dark");
+    await settingsChanged();
+    expect(asked).toEqual(["settings.get", "settings.update"]);
+    answers[1]?.("dark");
+    await choice;
+    expect(chosenTheme()).toBe("dark");
+    // Looked at once more afterwards, because something else may have changed as well.
+    await vi.waitFor(() => expect(asked).toEqual(["settings.get", "settings.update", "settings.get"]));
+    answers[2]?.("light");
+    await vi.waitFor(() => expect(chosenTheme()).toBe("light"));
   });
   it("keeps the last of several quick choices", async () => {
     const answers: (() => void)[] = [];

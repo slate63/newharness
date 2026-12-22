@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { TestClient } from "../fixtures/client.ts";
 import { expect, password, send, test } from "./helpers.ts";
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/built-in/${name}.png` });
@@ -84,4 +85,37 @@ test("it is listed under MCP as built in, and the administrator can switch it of
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   await page.goto(`http://localhost:${server.port}/#/mcp`);
   await expect(page.getByRole("region", { name: "Built in" }).getByRole("switch")).toHaveAttribute("aria-disabled", "true");
+});
+
+test("settings changed on a card or on another page show at once, and are not written back", async ({ admin: page, server, script }) => {
+  script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "Changed for you." } : { calls: [{ name: "call_tool", args: { name: "newharness.change_settings", arguments: { theme: "dark", memory: false, compact_at_percent: 50 } } }] }));
+  await send(page, "change my settings");
+  await card(page).getByRole("button", { name: "Make this change" }).click();
+  await expect(page.getByRole("article").getByText("Changed for you.")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const open = (address: string) => page.goto(`http://localhost:${server.port}/#/${address}`);
+  await open("memory");
+  await expect(page.getByRole("switch", { name: "Use memory" })).not.toBeChecked();
+  await page.getByRole("switch", { name: /^Ask/ }).click();
+  await expect(page.getByRole("switch", { name: /^Ask/ })).not.toBeChecked();
+  const other = new TestClient(server.port);
+  await other.signIn("signin", { username: "ada", password });
+  await other.connect();
+  expect((await other.call("settings.get", {})).memory).toEqual({ enabled: false, approval: false });
+  await open("settings/general");
+  await expect(page.getByRole("slider")).toHaveValue("50");
+  // What nobody has touched follows. What is being written stays.
+  const instructions = page.getByRole("textbox", { name: "Instructions for every conversation" });
+  await other.call("settings.update", { instructions: "Be brief." });
+  await expect(instructions).toHaveValue("Be brief.");
+  await instructions.fill("Be brief and kind.");
+  await other.call("settings.update", { instructions: "Be long.", theme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(instructions).toHaveValue("Be brief and kind.");
+  await open("settings/server");
+  const addresses = page.getByRole("textbox", { name: "Allowed private addresses" });
+  await expect(addresses).toHaveValue(/127\.0\.0\.1/);
+  await other.confirmed("server.updateSettings", { allowedPrivate: ["10.1.2.3:80"] });
+  await expect(addresses).toHaveValue("10.1.2.3:80");
+  other.close();
 });

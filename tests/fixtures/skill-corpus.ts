@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { zipSync } from "../../packages/core/node_modules/fflate/esm/browser.js";
 
@@ -12,7 +12,12 @@ export function zipFolder(folder: string, name: string): Buffer {
   const files: Record<string, Uint8Array> = {};
   for (const entry of readdirSync(folder, { recursive: true }) as string[]) {
     const path = join(folder, entry);
-    if (statSync(path).isFile()) files[`${name}/${relative(folder, path)}`] = new Uint8Array(readFileSync(path));
+    try {
+      files[`${name}/${relative(folder, path)}`] = new Uint8Array(readFileSync(path));
+    } catch (error) {
+      // The listing includes folders, which have no contents of their own.
+      if ((error as NodeJS.ErrnoException).code !== "EISDIR") throw error;
+    }
   }
   return Buffer.from(zipSync(files));
 }

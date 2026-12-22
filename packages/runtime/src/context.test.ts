@@ -9,6 +9,7 @@ type Asked = { method: string; path: string; key: string | undefined };
 const running: Server[] = [];
 afterEach(() => { vi.useRealTimers(); for (const server of running.splice(0)) { server.closeAllConnections(); server.close(); } });
 const hang = Symbol("hang");
+const busy = Symbol("busy");
 let connections = 0;
 
 /** A scripted program over real HTTP. What it does not know is 404, or 200 with an error in words, as LM Studio answers. */
@@ -23,6 +24,7 @@ async function program(answers: Record<string, Answer>, options: { polite?: bool
       const known = answers[path];
       const answer = typeof known === "function" ? (known as (body: unknown) => unknown)(JSON.parse(body || "{}")) : known;
       if (answer === hang) return;
+      if (answer === busy) { response.writeHead(503).end(JSON.stringify({ error: { message: "Loading model" } })); return; }
       if (answer === undefined) response.writeHead(options.polite ? 200 : 404).end(JSON.stringify({ error: "Unexpected endpoint or method." }));
       else response.writeHead(200, { "content-type": "application/json" }).end(typeof answer === "string" ? answer : JSON.stringify(answer));
     })();
@@ -128,6 +130,17 @@ describe("asking", () => {
     await contextLength(endpoint("openai", "m"));
     expect(paths()).toEqual(["/v1/models"]);
   });
+  it.each<[string, ConnectionKind, Record<string, Answer>, ContextLength]>([
+    ["busy", "ollama", { "/api/ps": busy, "/api/show": busy }, { unsure: true }],
+    ["busy with one of its two addresses", "ollama", { "/api/ps": { models: [{ name: "m:latest", context_length: 4096 }] }, "/api/show": busy }, { size: 4096, unsure: true }],
+    ["still loading", "llamacpp", { "/props": busy }, { unsure: true }],
+    ["busy, behind an OpenAI-style connection", "openai", { "/api/ps": busy }, { unsure: true }],
+    ["there without a length", "openai", {}, {}],
+    ["found although another address is busy", "openai", { "/info": busy, "/props": { default_generation_settings: { n_ctx: 4096 } } }, { size: 4096 }],
+  ])("tells a program that is %s from one that has nothing to say", async (_name, kind, answers, expected) => {
+    const { endpoint } = await program(answers);
+    expect((await contextLengths(endpoint(kind, "m"), ["m"], new Map(), true)).get("m")).toEqual(expected);
+  });
   it("gives up on an address that hangs, and leaves it alone for a while", async () => {
     const { endpoint } = await program({ ...list({ id: "m" }), "/props": hang, "/api/v1/models": { models: [{ key: "m", loaded_instances: [{ id: "m", config: { context_length: 4096 } }] }] } });
     const from = performance.now();
@@ -172,9 +185,16 @@ describe("the limit in a refusal", () => {
     ["The number of tokens to keep from the initial prompt is greater than the context length. Try to load the model with a larger context length", undefined],
     ["prompt too long; exceeded max context length by 512 tokens", undefined],
     ["maximum context length is 0 tokens", undefined],
+    ["Input validation error: `inputs` tokens + `max_new_tokens` must be <= 4096. Given: 4000 `inputs` tokens and 1024 `max_new_tokens`", 4096],
+    ["Input validation error: `inputs` must have less than 4095 tokens. Given: 5000", 4095],
   ])("%s", async (message, limit) => {
     expect(statedLimit(message)).toBe(limit);
     expect(await readFailure(Response.json({ error: { message } }, { status: 400 }))).toMatchObject({ code: "overflow", limit });
+  });
+  it("is not seen in other refusals of the same program", async () => {
+    for (const error of ["Input validation error: `max_new_tokens` must be <= 512. Given: 1024", "Input validation error: `inputs` cannot be empty"]) {
+      expect(await readFailure(Response.json({ error, error_type: "validation" }, { status: 422 }))).toMatchObject({ code: "refused", limit: undefined });
+    }
   });
   it("is taken from llama.cpp's own field first, and only from an overflow", async () => {
     expect(await readFailure(Response.json({ error: { message: "exceeds the available context size", n_ctx: 8192 } }, { status: 400 }))).toMatchObject({ code: "overflow", limit: 8192 });

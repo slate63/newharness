@@ -12,7 +12,7 @@ export function headersFor(endpoint: ModelEndpoint): Record<string, string> {
   return { "content-type": "application/json", ...(endpoint.kind === "anthropic" ? { "anthropic-version": "2023-06-01" } : {}), ...key, ...own };
 }
 
-const overflowPattern = /context (size|length|window)|exceed.{0,20}context|too many tokens|maximum context|maximum model length|prompt is too long/i;
+const overflowPattern = /context (size|length|window)|exceed.{0,20}context|too many tokens|maximum context|maximum model length|prompt is too long|`inputs` (tokens \+ `max_new_tokens` must be <=|must have less than) \d/i;
 export const isOverflow = (message: string): boolean => overflowPattern.test(message);
 /** What a program said when it refused. `limit` is the length llama.cpp gives beside its words. */
 export const refusal = (message: string, limit?: unknown): ModelError => (isOverflow(message) ? new ModelError("overflow", message, statedLimit(message, limit)) : new ModelError("refused", message));

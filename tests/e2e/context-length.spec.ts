@@ -74,9 +74,9 @@ test("the settings and the model menu say how much a model takes, and who says s
     await page.goto(`http://localhost:${server.port}/#/`);
     const item = page.getByRole("menuitemradio", { name: /meadow:4b/ }).first();
     const open = (name: RegExp | string, text: string) => async () => { await page.getByRole("button", { name }).click(); await item.scrollIntoViewIfNeeded(); await expect(item).toContainText(text); };
-    await looks(page, "menu", open(/meadow:4b/, "Context length not known yet, so chats assume 32k"));
+    await looks(page, "menu", open(/meadow:4b/, "Context length not known yet, so chats assume 32k and agent work 64k, Model maximum 256k"));
     await send(page, "hello there");
     await expect(page.getByRole("article").getByText("Hello from the garden.")).toBeVisible();
-    await looks(page, "menu-after", open("Answer again with another model", "Context length 8k, reported by the program"));
+    await looks(page, "menu-after", open("Answer again with another model", "Context length 8k, reported by the program, Model maximum 256k"));
   } finally { garden.stop(); }
 });

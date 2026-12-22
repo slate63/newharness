@@ -23,7 +23,7 @@ export function ModelMenu({ selected, onSelect }: { selected: ModelRef | null; o
       {list.map((model) => {
         const ref = { connectionId: connection.id, model: model.id };
         const facts = [
-          contextFacts(model, connection.custom.contextSize !== null)[0], model.vision && strings.models.vision,
+          ...contextFacts(model, connection.custom.contextSize !== null), model.vision && strings.models.vision,
           model.fit ? strings.models.fit[model.fit.label] : !model.measured && strings.models.fit["not measured"],
         ].filter(Boolean).join(", ");
         return <MenuItem key={model.id} checked={sameModel(selected, ref)} onSelect={() => onSelect(ref)}>{shortModelName(model.id)}<small>{facts}</small></MenuItem>;

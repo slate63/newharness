@@ -147,6 +147,36 @@ describe("a model that is not loaded", () => {
   });
 });
 
+describe("a refresh of the list", () => {
+  const busy = () => new Response("busy", { status: 503 });
+  it("keeps what is known when only the addresses for the length do not answer", async () => {
+    const h = await createHarness();
+    let answering = true;
+    answers(h, (path) => (!path.startsWith("/api/") ? undefined : !answering ? busy() : path === "/api/ps" ? { models: [{ name: "fake-model:latest", context_length: 8192 }] } : { model_info: { "general.architecture": "x", "x.context_length": 131_072 } }));
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "ollama", address: "http://fake:2", enabled: true });
+    await h.connections.refresh("ada", h.connection.id);
+    expect(listed(h)).toMatchObject({ contextSize: 8192, contextMaximum: 131_072 });
+    answering = false;
+    await h.connections.refresh("ada", h.connection.id);
+    expect(listed(h)).toMatchObject({ contextSize: 8192, contextMaximum: 131_072 });
+    expect(h.engine.contextUse(h.ada, h.create().id).window).toBe(8192);
+  });
+  it("keeps it for a model named by hand when the list does not answer either", async () => {
+    const h = await createHarness();
+    const custom = { apiPath: "", modelNames: ["fake-model"], contextSize: null, extraBody: {} };
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "openai", address: "http://fake:1", enabled: true, custom });
+    answers(h, (path) => (path === "/v1/models" ? busy() : new Response("no", { status: 404 })));
+    await h.connections.refresh("ada", h.connection.id);
+    expect(listed(h)?.contextSize).toBe(65_536);
+  });
+  it("forgets it when the program answers and no longer states one", async () => {
+    const h = await createHarness();
+    answers(h, (path) => (path === "/v1/models" ? { data: [{ id: "fake-model" }] } : new Response("no", { status: 404 })));
+    await h.connections.refresh("ada", h.connection.id);
+    expect(listed(h)).toMatchObject({ contextSize: null, contextMaximum: null });
+  });
+});
+
 describe("a refusal that states the limit", () => {
   const strict = (limit: number, seen: FakeRequest[] = []) => (request: FakeRequest): FakeReply => {
     seen.push(request);
@@ -170,6 +200,22 @@ describe("a refusal that states the limit", () => {
     minutes(4);
     await h.say(id, "again");
     expect(listed(h)?.contextSize).toBe(9000);
+  });
+  it.each(["the program answers", "it is silent before the second", "it is silent after the second", "a refresh finds it busy"])("holds after a second refusal when %s", async (how) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    const model = await h.connections.resolve("ada", h.ref);
+    let silent = false;
+    answers(h, (path) => (silent && (path === "/props" || path === "/v1/models") ? (how.startsWith("a refresh") && path === "/v1/models" ? { data: [{ id: "fake-model" }] } : new Response("busy", { status: 503 })) : undefined));
+    const ask = async (quiet = false) => { silent = quiet; minutes(6); const size = await h.connections.learnContextSize("ada", { ...model, endpoint: { ...model.endpoint, fetch: h.model.fetch } }); silent = false; return size; };
+    h.connections.learnFromRefusal("ada", model, 10_000);
+    expect(await ask(how.includes("before"))).toBe(10_000);
+    h.connections.learnFromRefusal("ada", model, 9000);
+    if (how.startsWith("a refresh")) { silent = true; await h.connections.refresh("ada", h.connection.id); }
+    expect(await ask(how.includes("after"))).toBe(9000);
+    expect(await ask()).toBe(9000);
+    h.model.contextSize = 16_384;
+    expect(await ask()).toBe(16_384);
   });
   it("does not replace a length set by hand, but the reply still comes", async () => {
     const h = await createHarness(strict(10_000));

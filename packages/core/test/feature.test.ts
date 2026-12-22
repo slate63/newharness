@@ -8,8 +8,11 @@ import { startTestServer, type TestServer } from "../../../tests/fixtures/server
 import type { FeatureModule } from "../src/feature.ts";
 import { featureModules } from "../src/features.ts";
 import { holdsOutsideText } from "../src/conversation/outside-text.ts";
+import { capText } from "../src/conversation/tokens.ts";
 import type { Handlers, Services } from "../src/server/services.ts";
 import type { FindKind } from "../src/tools/find.ts";
+import { readTool } from "../src/tools/read.ts";
+import type { ToolContext } from "../src/tools/tool.ts";
 import { fromOwnPageOrKey } from "../src/web/origin.ts";
 
 /** Methods that only this file has. */
@@ -154,6 +157,14 @@ describe("a feature", () => {
       expect(part?.spill).toBeUndefined();
     }
     expect(second?.text).toContain(`\n${next}\tline ${next} `);
+  });
+  it("keeps both tags around a single line that is longer than a small model may be given", async () => {
+    const page = { takes: () => true, describe: "", read: async () => ({ text: "<source".repeat(1000), summary: "read", source: { name: "page 1" } }) };
+    for (const outputCap of [204, 409, 819]) {
+      const { text } = await readTool(services.spaces, services.workspaces, [page]).run({ path: "/made/1" } as never, { outputCap } as ToolContext);
+      expect(capText(text, outputCap, "").cut).toBe(false);
+      expect(text).toMatch(/^<source name="page 1">\n1\t[^]*\[line cut, 7000 characters\]\n<\/source>$/);
+    }
   });
   it("keeps its detail past the end, for an empty text and in a refusal", async () => {
     const { results: [past, empty, refused] } = await results({ name: "read", args: { path: "/made/1", start: 900 } }, { name: "read", args: { path: "/made/empty" } }, { name: "read", args: { path: "/made/none" } });

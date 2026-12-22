@@ -9,9 +9,11 @@ type Wanted = { start: number; count: number | undefined; outputCap: number };
 /** Numbered lines from `start` on, filled to just under the cap, so the result is never cut in the middle. `size` is what a line takes there. */
 function part(lines: readonly string[], { start, count, outputCap }: Wanted, taken = 0, size = (text: string): number => text.length): { text: string; range: string; more: string } {
   let room = Math.floor(outputCap / 0.29) - 300 - taken;
+  // What is taken stands around the text and must not be cut away, so there even a single line has to fit.
+  const longest = taken ? Math.max(100, Math.min(2000, Math.floor(room * 0.8))) : 2000;
   const shown: string[] = [];
   for (const [index, line] of lines.slice(start - 1, count === undefined ? undefined : start - 1 + count).entries()) {
-    const text = `${start + index}\t${line.length > 2000 ? `${line.slice(0, 2000)}… [line cut, ${line.length} characters]` : line}`;
+    const text = `${start + index}\t${line.length > longest ? `${line.slice(0, longest)}… [line cut, ${line.length} characters]` : line}`;
     room -= size(text) + 1;
     if (room < 0 && shown.length) break;
     shown.push(text);

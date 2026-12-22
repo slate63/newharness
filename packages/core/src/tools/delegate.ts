@@ -6,9 +6,9 @@ import { capText, estimateTokens } from "../conversation/tokens.ts";
 import { HelperBoard, type HelperBoards, limits } from "../helpers/board.ts";
 import { type HelperKind, helperKinds, helperNames } from "../helpers/kinds.ts";
 import { type HelperTask, readPlan } from "../helpers/plan.ts";
+import { provideRunOne, runOneWith } from "../helpers/run-one.ts";
 import { type Outcome, type Place, type Report, schedule } from "../helpers/schedule.ts";
 import { decide } from "../permissions/permissions.ts";
-import { DatabaseError } from "../storage/database.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { defineTool, type ToolContext } from "./tool.ts";
@@ -50,44 +50,16 @@ type Options = {
 };
 
 export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine: () => Engine, options: Options = {}) => {
-  /** One task, by a helper with a conversation of its own that is gone afterwards. */
-  const help = async (space: UserSpace, context: ToolContext, task: HelperTask, needed: Report[], { signal, away }: Place, watch: Watch): Promise<Outcome> => {
-    const stopped = (text = "") => ({ state: "stopped" as const, text: `Stopped before it finished, so its part may be half done.${text ? ` Its last words: ${text}` : ""}` });
-    // Read again, because the mode may have changed since the call began.
-    const parent = space.conversation(context.conversation.id);
-    if (decide({ kind: "delegate" }, parent.mode) === "block") return { state: "skipped", text: "Not started, because plan mode was switched on.", turns: 0 };
-    const child = space.createConversation({
-      kind: "agent", pinned: false, incognito: parent.incognito, projectId: parent.projectId, workspaceId: parent.workspaceId, model: engine().modelInUse(space, parent.id) ?? parent.model, window: parent.window, effort: parent.effort, mode: parent.mode, instructions: parent.instructions, title: "Subtask", parentId: parent.id,
-      helper: { kind: task.helper, files: helperKinds[task.helper].writes ? task.files : null, taskId: task.id, reports: needed.length > 0 },
-    });
-    const stop = () => void engine().stop(child.id);
-    signal.addEventListener("abort", stop, { once: true });
-    try {
-      const texts = await shareRoom(needed.map((report) => report.text), context.outputCap * 4, (index, text) => workspaces.for(space, child).spill(`report-${needed[index]?.id}`, text));
-      const turns = options.sharesTurns?.(space, parent.id) ? engine().turnsOf(parent.id) : undefined;
-      if (signal.aborted) return { ...stopped(), turns: 0 };
-      const { finished } = await engine().send(space, child.id, { text: brief(task, needed.map((report, index) => ({ ...report, text: texts[index] as string }))), attachments: [] }, {
-        level: engine().levelOf(parent.id), ...(turns ? { turns } : {}), ask: (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.helper } }, signal)), watch,
-      });
-      await finished;
-      const replies = space.storeFor(child.id).path(child.id).filter((event) => event.kind === "assistant");
-      const last = replies.at(-1)?.body;
-      if (signal.aborted) return { ...stopped(last?.text), turns: replies.length };
-      const problem = last?.problem ? `[It stopped early: ${last.problem}]` : "";
-      return { state: problem ? "failed" : "done", text: [last?.text, problem].filter(Boolean).join("\n") || "(It gave no report.)", turns: replies.length };
-    } catch (error) {
-      // Without the database nothing can be recorded, so the whole call ends.
-      if (error instanceof DatabaseError) throw error;
-      if (signal.aborted) return { ...stopped(), turns: 0 };
-      return { state: "failed", text: `The helper could not work: ${error instanceof Error ? error.message : String(error)}`, turns: 0 };
-    } finally {
-      signal.removeEventListener("abort", stop);
-      await engine().stop(child.id);
-      engine().wasCut(child.id);
-      await workspaces.close(child.id);
-      space.deleteConversation(child.id);
-    }
-  };
+  const runOne = runOneWith(spaces, workspaces, engine, options.sharesTurns);
+  provideRunOne({ spaces }, runOne);
+  const help = (space: UserSpace, context: ToolContext, task: HelperTask, needed: Report[], place: Place, watch: Watch): Promise<Outcome> => runOne(space, context, {
+    kind: task.helper, files: task.files, id: task.id, reports: needed.length > 0,
+    // The whole of a report that is cut belongs in the folder of the helper that gets it.
+    text: async (_child, save) => {
+      const texts = await shareRoom(needed.map((report) => report.text), context.outputCap * 4, (index, text) => save(`report-${needed[index]?.id}`, text));
+      return brief(task, needed.map((report, index) => ({ ...report, text: texts[index] as string })));
+    },
+  }, place, watch);
 
   return defineTool({
     name: "delegate",

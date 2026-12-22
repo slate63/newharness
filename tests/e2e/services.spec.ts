@@ -123,6 +123,34 @@ test("an address that no longer counts leads to a new start", async ({ page, ser
   } finally { provider.close(); }
 });
 
+test("a start that failed forgets nothing when it is tried again", async ({ page, server }) => {
+  const provider = await startSignInConnector(pasteReturn, { scopes: ["notes.read", "notes.write"] });
+  let fails = false;
+  await page.routeWebSocket(/\/api\/protocol/, (socket) => {
+    const core = socket.connectToServer();
+    socket.onMessage((message) => {
+      const request = JSON.parse(String(message)) as { id: number; method: string };
+      if (!fails || request.method !== "connectors.signIn") return core.send(message);
+      fails = false;
+      socket.send(JSON.stringify({ id: request.id, error: { code: "unavailable", message: "The sign-in could not start: no answer" } }));
+    });
+  });
+  try {
+    const { client, id } = await atHome(page, server, provider);
+    // Chosen once already, so it is ticked the next time.
+    const { url } = await client.call("connectors.signIn", { id, scopes: ["notes.read"] });
+    const answer = await fetch(url, { redirect: "manual" });
+    await client.call("connectors.finishSignIn", { id, address: answer.headers.get("location") ?? "" });
+    await client.call("connectors.signOut", { id });
+    fails = true;
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(dialogOf(page).getByRole("alert")).toContainText("no answer");
+    await dialogOf(page).getByRole("button", { name: "Start again" }).click();
+    await expect(dialogOf(page).getByRole("checkbox", { name: "notes.read" })).toBeChecked();
+    await expect(dialogOf(page).getByRole("checkbox", { name: "notes.write" })).not.toBeChecked();
+  } finally { provider.close(); }
+});
+
 test("the time left counts down and at 0 offers to start again", async ({ page, server }) => {
   const provider = await startSignInConnector(pasteReturn);
   try {

@@ -1,5 +1,5 @@
 import type { Connector, Result } from "@newharness/protocol";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { openInBrowser, openTab, useHostBlock } from "../host.ts";
 import { RequestError } from "../protocol-client.ts";
 import { call, explain } from "../state/calls.ts";
@@ -37,16 +37,19 @@ export function SignInDialog({ connector, onClose }: { connector: Connector; onC
   const [missing] = useState(connector.wantsScope);
   const noBrowser = useHostBlock("open-browser");
   const { id, name, transport } = connector;
-  const hasStored = transport.type === "remote" && Boolean(transport.scopes?.length);
+  const [more] = useState(() => missing?.split(" ").filter(Boolean) ?? []);
+  /** What the first start asks for. With stored permissions, what was missing has to be named. */
+  const first = transport.type === "remote" && transport.scopes?.length && more.length > 0 ? more : undefined;
   const secondsLeft = useSecondsLeft(started && !started.choose ? started.end : null);
 
-  const show = (answer: Answer, scopes: string[] | undefined): void => {
+  const show = useCallback((answer: Answer, scopes: string[] | undefined): void => {
     setStarted(startedNow(answer, scopes));
+    if (answer.choose) setChosen([...new Set([...answer.choose.before, ...more])]);
     setProblem(null);
     setOpened(false);
     setSwitched(false);
     setAddress("");
-  };
+  }, [more]);
   /** Starts it anew. What was started before stays on the screen if that fails, because it still counts. */
   const start = async (scopes: string[] | undefined, back: Answer["return"] | undefined): Promise<Answer | null> => {
     try {
@@ -60,17 +63,11 @@ export function SignInDialog({ connector, onClose }: { connector: Connector; onC
   };
   useEffect(() => {
     let wanted = true;
-    const more = missing ? missing.split(" ") : [];
-    const scopes = hasStored && more.length > 0 ? more : undefined;
-    call("connectors.signIn", { id, ...(scopes && { scopes }) }).then((answer) => {
-      if (!wanted) return;
-      setChosen(answer.choose ? [...new Set([...answer.choose.before, ...more])] : []);
-      show(answer, scopes);
-    }, (error: unknown) => wanted && setProblem({ text: explain(error), ended: true }));
+    call("connectors.signIn", { id, ...(first && { scopes: first }) }).then((answer) => wanted && show(answer, first), (error: unknown) => wanted && setProblem({ text: explain(error), ended: true }));
     return () => {
       wanted = false;
     };
-  }, [id, hasStored, missing]);
+  }, [id, first, show]);
   const finished = opened && (missing === undefined ? connector.signedIn || connector.state !== "needs-sign-in" : connector.wantsScope === undefined);
   useEffect(() => {
     if (finished) onClose();
@@ -112,7 +109,7 @@ export function SignInDialog({ connector, onClose }: { connector: Connector; onC
       return (
         <>
           {alert(problem?.text ?? steps.over)}
-          <div className="dialog-actions">{cancel}<ActionButton look="primary" action={() => start(started?.scopes, started?.return)}>{steps.startAgain}</ActionButton></div>
+          <div className="dialog-actions">{cancel}<ActionButton look="primary" action={() => start(started ? started.scopes : first, started?.return)}>{steps.startAgain}</ActionButton></div>
         </>
       );
     }
@@ -156,7 +153,7 @@ export function SignInDialog({ connector, onClose }: { connector: Connector; onC
     return (
       <form onSubmit={(event) => { event.preventDefault(); if (!pasteFirst) void finish(); }}>
         {note}
-        <ol className="steps" aria-label={steps.steps}>
+        <ol className="sign-in-steps" aria-label={steps.steps}>
           <li>
             <p>{steps.openStep(host)}</p>
             {openPage}

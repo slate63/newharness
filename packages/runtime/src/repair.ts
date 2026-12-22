@@ -30,7 +30,9 @@ export function nearestNames(wanted: string, names: readonly string[], count = 3
 /** Reads arguments that are valid JSON, JSON inside a string, fenced JSON, or JSON cut short of its last brackets. */
 export function parseArguments(text: string): { value: Record<string, unknown>; repaired: boolean } | undefined {
   const attempts: [string, boolean][] = [[text.trim() || "{}", false]];
-  const unfenced = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+  // The closing fence is cut without a pattern: one that starts with \s* is slow on long runs of spaces.
+  let unfenced = text.trim().replace(/^```(?:json)?\s*/, "");
+  if (unfenced.endsWith("```")) unfenced = unfenced.slice(0, -3).trimEnd();
   attempts.push([unfenced, true], [unfenced.replace(/,\s*([}\]])/g, "$1"), true]);
   const open: string[] = [];
   let quoted = false;

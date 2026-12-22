@@ -24,6 +24,7 @@ const startLimit = 45_000;
 const longestWait = 2 ** 31 - 1;
 /** How long a sign-in that was started can be finished. */
 const signInLimit = 15 * 60_000;
+const signInUnknown = () => new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the MCP server's page.");
 /** The value that holds the secret belonging to a client ID. */
 export const appSecret = "client_secret";
 export const packageHosts = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"];
@@ -36,7 +37,8 @@ type Choices = { enabled: boolean; alwaysLoad: boolean; consent: string; hosts: 
   scopes: string[];
   /** Those among them that the service asked for only later, by refusing something. */
   added: string[] };
-type Defined = { id: string; version: number; scope: "shared" | "personal"; stored: Stored };
+type Definition = { id: string; version: number; scope: "shared" | "personal"; stored: Stored };
+type Defined = Definition & { /** Counts how often this person's address of it has changed since the server started. */ moves: number };
 type Live = {
   state: Connector["state"]; problem: string; log: string[]; wantsHost: string; wantsScope: string | undefined; client?: Client; tools: McpTool[]; prompts: Connector["prompts"]; protocol: string; hasResources: boolean;
   starting?: Promise<void>; ask?: ((request: Ask) => Promise<Answer>) | undefined; turn: Promise<unknown>; generation: number;
@@ -55,6 +57,24 @@ function isInstalled(marker: string): boolean {
 }
 export const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [] };
+
+/** What stands for values in an address. */
+const placeholder = /\$\{([A-Za-z_][\w.]*)(?::-([^}]*))?\}/g;
+/** The service a definition belongs to, whatever the values in its address are: scheme, host and port. */
+function serviceOf({ transport }: Stored): string {
+  if (transport.type !== "remote") return "a program";
+  const text = transport.url.replace(placeholder, (whole) => `v${Buffer.from(whole).toString("hex")}`);
+  return URL.canParse(text) ? new URL(text).origin : text;
+}
+/** Where one person's connection goes. Nothing while a value is missing, because it goes nowhere then. */
+function addressOf({ transport }: Stored, values: Record<string, string>): { service: string; full: string } | undefined {
+  if (transport.type !== "remote") return { service: "a program", full: "" };
+  const text = expand(transport.url, values);
+  if ([...transport.url.matchAll(placeholder)].some(([, name, fallback]) => !values[name as string] && fallback === undefined) || !URL.canParse(text)) return undefined;
+  const url = new URL(text);
+  url.hash = "";
+  return { service: url.origin, full: url.href };
+}
 
 export type ConnectorServices = {
   server: Database; userDb: (userId: string) => Database; userFolder: (userId: string) => string; dataDir: string; secrets: SecretStore; origin: string;
@@ -79,6 +99,7 @@ export class Connectors {
   readonly #s: ConnectorServices;
   readonly #live = new Map<string, Live>();
   readonly #signIns = new Map<string, { userId: string; connectorId: string; provider: ConnectorSignIn; scopes: string[] | undefined; added: string[]; expires: number }>();
+  readonly #moves = new Map<string, number>();
   readonly #parts: ConnectorParts = { reach: () => "home", isAdministrator: () => false };
   constructor(services: ConnectorServices) { this.#s = services; }
   equip(parts: Partial<ConnectorParts>): void { Object.assign(this.#parts, parts); }
@@ -86,9 +107,10 @@ export class Connectors {
   // Definitions and choices
 
   #defined(userId: string): Defined[] {
-    const read = (rows: Row[], scope: Defined["scope"]) => rows.map((row) => ({ id: String(row.id), version: Number(row.version), scope, stored: JSON.parse(String(row.body)) as Stored }));
+    const read = (rows: Row[], scope: Defined["scope"]) => rows.map((row) => ({ id: String(row.id), version: Number(row.version), scope, stored: JSON.parse(String(row.body)) as Stored, moves: this.#movesOf(userId, String(row.id)) }));
     return [...read(this.#s.server.all("SELECT * FROM connectors ORDER BY id"), "shared"), ...read(this.#s.userDb(userId).all("SELECT * FROM connectors ORDER BY id"), "personal")];
   }
+  #movesOf(userId: string, id: string): number { return this.#moves.get(`${userId}:${id}`) ?? 0; }
   #get(userId: string, id: string): Defined {
     if (id === builtInId && this.#s.builtIn) throw new UserError("refused", "This MCP server is part of NewHarness. You can switch it off, but not change or remove it.");
     const found = this.#defined(userId).find((entry) => entry.id === id);
@@ -103,8 +125,8 @@ export class Connectors {
     this.#s.userDb(userId).run("INSERT INTO connector_choices VALUES (?, ?) ON CONFLICT(connector_id) DO UPDATE SET body = excluded.body", id, JSON.stringify({ ...this.#choices(userId, id), ...change }));
   }
   /** A shared credential is the server's; every other value is the person's own. */
-  #owner(userId: string, connector: Defined): string { return connector.scope === "shared" && connector.stored.sharedCredential ? SERVER_OWNER : userId; }
-  #values(userId: string, connector: Defined): Record<string, string> {
+  #owner(userId: string, connector: Definition): string { return connector.scope === "shared" && connector.stored.sharedCredential ? SERVER_OWNER : userId; }
+  #values(userId: string, connector: Definition): Record<string, string> {
     const read = (owner: string) => JSON.parse(this.#s.secrets.get(owner, `connector:${connector.id}:values`) ?? "{}") as Record<string, string>;
     const own = read(this.#owner(userId, connector));
     if (connector.scope !== "shared") return own;
@@ -176,16 +198,47 @@ export class Connectors {
     const wanted = [...(existing?.stored.wanted ?? []).filter((entry) => named.some((other) => other.name === entry.name)), ...named].filter((entry, index, all) => all.findIndex((other) => other.name === entry.name) === index);
     const stored: Stored = { name: input.name, transport: input.transport, sharedCredential: input.scope === "shared" && input.sharedCredential === true, bundleId: input.bundleId ?? existing?.stored.bundleId ?? null, wanted };
     const id = existing?.id ?? newId();
+    const connector: Definition = { id, version: 1, scope: input.scope, stored };
+    if (existing) this.#leaveOldAddress(userId, existing, connector, input.values);
     const db = input.scope === "shared" ? this.#s.server : this.#s.userDb(userId);
     const body = JSON.stringify(stored);
     db.run("INSERT INTO connectors VALUES (?, 1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET version = connectors.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body", id, sha256(body), now(), body);
-    if (input.values) this.#saveValues(userId, { id, version: 1, scope: input.scope, stored }, input.values);
+    if (input.values) this.#saveValues(userId, connector, input.values);
     if (stored.bundleId) this.#adoptBundle(userId, id, stored.bundleId);
     for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) await this.#stop(key);
     this.#s.changed(input.scope === "shared" ? null : userId);
     return this.describe(userId, id);
   }
-  #saveValues(userId: string, connector: Defined, values: Record<string, string>): void {
+  /**
+   * Another scheme, host or port is another service. It must never get what was given for the one before, so that is deleted for everyone
+   * whose address changes, before the change is stored. At another path of the same service only a sign-in that counts for the old
+   * path goes. `given` are the values that come with the change.
+   */
+  #leaveOldAddress(userId: string, before: Defined, after: Definition, given: Record<string, string> = {}): void {
+    const { id, scope } = before;
+    const toAll = serviceOf(before.stored) !== serviceOf(after.stored);
+    const people = scope === "shared" ? this.#s.server.all("SELECT id FROM users").map((row) => String(row.id)) : [userId];
+    // All of it is worked out before anything goes, because people can share what goes.
+    const leaving = people.flatMap((person) => {
+      const owners = [this.#owner(person, before), this.#owner(person, after)];
+      const from = addressOf(before.stored, this.#values(person, before));
+      const to = addressOf(after.stored, { ...this.#values(person, after), ...(owners[1] === this.#owner(userId, after) && given) });
+      const everything = toAll || (from !== undefined && from.service !== to?.service);
+      if (!everything && (from === undefined || from.full === to?.full)) return [];
+      return [{ person, owners, everything, signIn: everything || this.#provider(person, { ...before, moves: this.#movesOf(person, id) }).isForOneAddress }];
+    });
+    const going: { owner: string; name: "values" | "sign-in" }[] = [];
+    if (toAll && scope === "shared") going.push({ owner: SERVER_OWNER, name: "values" }, { owner: SERVER_OWNER, name: "sign-in" });
+    for (const { person, owners, everything, signIn } of leaving) {
+      // What is still under way for the old address can store nothing from here on.
+      this.#moves.set(`${person}:${id}`, this.#movesOf(person, id) + 1);
+      for (const [state, entry] of this.#signIns) if (entry.userId === person && entry.connectorId === id) this.#signIns.delete(state);
+      if (signIn && this.#s.userDb(person).get("SELECT 1 AS one FROM connector_choices WHERE connector_id = ?", id)) this.#choose(person, id, { signedIn: false, ...(everything && { scopes: [], added: [] }) });
+      for (const owner of everything ? [person, ...owners] : owners) { if (signIn) going.push({ owner, name: "sign-in" }); if (everything) going.push({ owner, name: "values" }); }
+    }
+    for (const { owner, name } of going) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
+  }
+  #saveValues(userId: string, connector: Definition, values: Record<string, string>): void {
     const name = `connector:${connector.id}:values`;
     const write = (owner: string, given: Record<string, string>) => {
       if (Object.keys(given).length) this.#s.secrets.set(owner, name, JSON.stringify({ ...(JSON.parse(this.#s.secrets.get(owner, name) ?? "{}") as Record<string, string>), ...given }));
@@ -223,6 +276,8 @@ export class Connectors {
     const connector = this.#get(userId, id);
     const onlyAppSecret = this.#hasAppSecret(connector.stored) && Object.keys(values).join() === appSecret;
     if (connector.scope === "shared" && connector.stored.sharedCredential && !onlyAppSecret) throw new UserError("refused", "The administrator supplies the credential for this MCP server.");
+    // A value can stand in the address too.
+    this.#leaveOldAddress(userId, connector, connector, values);
     this.#saveValues(userId, connector, values);
     return this.restart(userId, id);
   }
@@ -474,7 +529,7 @@ export class Connectors {
   #provider(userId: string, connector: Defined, start?: SignInStart): ConnectorSignIn {
     const { transport } = connector.stored;
     const clientSecret = this.#hasAppSecret(connector.stored) ? this.#values(userId, connector)[appSecret] : undefined;
-    return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", clientSecret, start });
+    return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", clientSecret, start, isSame: () => this.#movesOf(userId, connector.id) === connector.moves });
   }
   /** Whether it is reached with a key of its own, so that there is nothing to sign in to. */
   #ownKey({ stored: { transport } }: Defined): boolean { return transport.type === "remote" && [...Object.keys(transport.headers), ...transport.secretHeaders].some((name) => name.toLowerCase() === "authorization"); }
@@ -548,11 +603,13 @@ export class Connectors {
       const client = await this.#connectRemote(userId, connector, live, provider);
       await client.close();
     } catch (error) {
+      this.#refuseMoved(userId, connector);
       const cause = findCause(error);
       if (cause instanceof HostNeeded) throw this.#hostNeeded(userId, live, cause);
       if (cause instanceof UserError) throw cause;
       if (!provider?.address) throw new UserError("unavailable", `The sign-in could not start: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
+    this.#refuseMoved(userId, connector);
     if (!provider?.address) { await this.restart(userId, id); throw new UserError("conflict", "This MCP server does not need a sign-in."); }
     this.#refusePlainHttp(connector, provider.discoveryState());
     if (!["https:", "http:"].includes(provider.address.protocol)) throw new UserError("refused", "The MCP server asked for a sign-in address that is not a web page.");
@@ -563,6 +620,8 @@ export class Connectors {
     this.#signIns.set(provider.stateValue, { userId, connectorId: id, provider, scopes: chosen && scopes, added, expires: at + signInLimit });
     return { url: provider.address.href, return: way, expiresAt: new Date(at + signInLimit).toISOString(), choose };
   }
+  /** For a sign-in that was under way when the address changed: what came of it belongs to the old one. */
+  #refuseMoved(userId: string, { id, moves }: Defined): void { if (this.#movesOf(userId, id) !== moves) throw signInUnknown(); }
   #hostNeeded(userId: string, live: Live, { host }: HostNeeded): UserError {
     Object.assign(live, { state: "needs-host", wantsHost: host, problem: `It signs in through ${host}.` });
     this.#s.changed(userId);
@@ -612,13 +671,14 @@ export class Connectors {
   async finishSignIn(userId: string, params: URLSearchParams, id?: string): Promise<Connector> {
     const state = params.get("state") ?? "";
     const pending = this.#signIns.get(state);
-    if (!pending || pending.expires < Date.now() || pending.userId !== userId || (id !== undefined && pending.connectorId !== id)) throw new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the MCP server's page.");
+    if (!pending || pending.expires < Date.now() || pending.userId !== userId || (id !== undefined && pending.connectorId !== id)) throw signInUnknown();
     this.#signIns.delete(state);
     if (params.get("error")) throw new UserError("refused", `The sign-in was not completed: ${params.get("error_description") ?? params.get("error")}`);
     const connector = this.#get(userId, pending.connectorId);
     const { url, fetch } = this.#remote(userId, connector);
     const channel = new StreamableHTTPClientTransport(url, { authProvider: pending.provider, fetch });
     try { await channel.finishAuth(params); } catch (error) {
+      this.#refuseMoved(userId, connector);
       const cause = findCause(error);
       if (cause instanceof HostNeeded) throw this.#hostNeeded(userId, this.#state(userId, connector.id), cause);
       if (cause instanceof OAuthError && cause.code === OAuthErrorCode.InvalidGrant) throw new UserError("refused", id === undefined ? "The service no longer accepts this sign-in. Start it again from the MCP server's page." : "The service no longer accepts this address. Start the sign-in again and paste the address sooner.");
@@ -628,6 +688,7 @@ export class Connectors {
       const reason = [...params.values()].reduce((text, value) => (value.length > 3 ? text.replaceAll(value, "[hidden]") : text), cause instanceof Error ? cause.message : String(cause));
       throw new UserError("unavailable", `The sign-in could not be completed: ${this.withoutSecrets(userId, connector.id, reason).slice(0, 500)}`);
     }
+    this.#refuseMoved(userId, connector);
     this.#choose(userId, connector.id, { signedIn: true, added: pending.added, ...(pending.scopes && { scopes: pending.scopes }) });
     return this.restart(userId, connector.id);
   }

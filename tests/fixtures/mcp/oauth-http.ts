@@ -19,11 +19,15 @@ type Options = {
   metadata?: Record<string, unknown>;
   /** The secret an app has to send with a code. */
   secret?: string;
+  /** A sign-in counts for the whole host, and not only for the address of the connector. */
+  wholeHost?: boolean;
+  /** Awaited before a request for a token is answered. */
+  beforeToken?: () => Promise<void>;
 };
 /** As many services do: no way back over plain http but to the person's own computer, and that only for an app that calls itself native. */
 const mayRegister = ({ redirect_uris, application_type }: { redirect_uris?: string[]; application_type?: string }) => (redirect_uris ?? []).every((each) => { const { protocol, hostname } = new URL(each); return hostname === "localhost" ? application_type === "native" : protocol === "https:"; });
 /** `redirect` is the one address the provider sends people back to. */
-export async function startSignInConnector(redirect: string, { scopes, needs, readsDocuments, metadata, secret }: Options = {}) {
+export async function startSignInConnector(redirect: string, { scopes, needs, readsDocuments, metadata, secret, wholeHost, beforeToken }: Options = {}) {
   const codes = new Map<string, { challenge: string; scope: string | null }>();
   /** Each token with the permissions it was given for. */
   const tokens = new Map<string, string | null>();
@@ -32,17 +36,22 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
   /** What each app said about itself when it registered, and the name each visit to the sign-in page came under. */
   const registered: { redirect_uris?: string[]; application_type?: string }[] = [];
   const clients: (string | null)[] = [];
+  /** All that both servers were sent: address, headers, and what forms and registrations held. */
+  const received: string[] = [];
+  const note = (request: IncomingMessage) => { received.push(`${request.method} ${request.url} ${JSON.stringify(request.headers)}`); };
+  const readForm = async (request: IncomingMessage) => { const text = await read(request); received.push(text); return text; };
   const seen = { registrations: 0, badVerifiers: 0 };
   /** The error every request for a token is answered with, when set. */
   let refusal = "";
   let provider = "";
   const auth = createServer((request, response) => {
+    note(request);
     void (async () => {
       const url = new URL(request.url ?? "/", provider);
       const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
       if (url.pathname.startsWith("/.well-known/")) return json(200, { issuer: provider, authorization_endpoint: `${provider}/authorize`, token_endpoint: `${provider}/token`, ...(readsDocuments ? { client_id_metadata_document_supported: true } : { registration_endpoint: `${provider}/register` }), response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: [secret ? "client_secret_post" : "none"], ...metadata });
       if (url.pathname === "/register") {
-        const app = JSON.parse(await read(request)) as (typeof registered)[number];
+        const app = JSON.parse(await readForm(request)) as (typeof registered)[number];
         registered.push(app);
         if (readsDocuments || !mayRegister(app)) return json(400, { error: "invalid_redirect_uri" });
         seen.registrations++;
@@ -58,7 +67,8 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
         return response.writeHead(302, { location: `${redirect}?code=${code}&state=${url.searchParams.get("state")}` }).end();
       }
       if (url.pathname === "/token") {
-        const form = new URLSearchParams(await read(request));
+        const form = new URLSearchParams(await readForm(request));
+        await beforeToken?.();
         if (refusal) return json(400, { error: refusal });
         if (secret && form.get("client_secret") !== secret) return json(401, { error: "invalid_client" });
         const entry = codes.get(form.get("code") ?? "");
@@ -80,9 +90,11 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
   }));
   let address = "";
   const mcp = createServer((request, response) => {
-    if (request.url?.startsWith("/.well-known/oauth-protected-resource")) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ resource: `${address}/mcp`, authorization_servers: [provider], ...(scopes && { scopes_supported: scopes }) }));
+    note(request);
+    const wellKnown = "/.well-known/oauth-protected-resource";
+    if (request.url?.startsWith(wellKnown)) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ resource: wholeHost ? address : `${address}${request.url.slice(wellKnown.length) || "/mcp"}`, authorization_servers: [provider], ...(scopes && { scopes_supported: scopes }) }));
     const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "";
-    if (!tokens.has(token)) return void response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${address}/.well-known/oauth-protected-resource/mcp"` }).end();
+    if (!tokens.has(token)) return void response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${address}${wellKnown}${request.url}"` }).end();
     if (!needs) return void handler(request, response);
     void (async () => {
       const body = request.method === "POST" ? (JSON.parse(await read(request)) as { method?: string; params?: { name?: string } }) : undefined;
@@ -92,5 +104,5 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
     })();
   });
   address = `http://127.0.0.1:${await listen(mcp)}`;
-  return { url: `${address}/mcp`, provider, seen, asked, registered, clients, /** Codes given out and not used yet are forgotten, as after a while. */ forgetCodes: () => codes.clear(), /** Tokens given out count no longer. */ forgetTokens: () => tokens.clear(), refuseTokens: (error: string) => { refusal = error; }, close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
+  return { url: `${address}/mcp`, provider, seen, asked, registered, clients, received, /** Codes given out and not used yet are forgotten, as after a while. */ forgetCodes: () => codes.clear(), /** Tokens given out count no longer. */ forgetTokens: () => tokens.clear(), refuseTokens: (error: string) => { refusal = error; }, close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
 }

@@ -54,6 +54,7 @@ type Kept = { client?: OAuthClientInformationMixed | undefined; tokens?: OAuthTo
  * Keeps one person's sign-in to one connector in their secret store. Nothing of it is ever sent to the browser or the model.
  * With `start` it is a sign-in under way: that one lives in memory, where no other connection can change it, and is stored whole once it
  * succeeds. The sign-in before stays in use until then. Without `start` it uses what is stored, and never registers the app.
+ * Once `isSame` says no, the connector has another address: what is stored then is for that one, and is neither read nor changed here.
  */
 export class ConnectorSignIn implements OAuthClientProvider {
   readonly redirectUrl: string;
@@ -68,19 +69,21 @@ export class ConnectorSignIn implements OAuthClientProvider {
   readonly #clientId: string;
   readonly #clientSecret: string | undefined;
   readonly #start: SignInStart | undefined;
+  readonly #isSame: () => boolean;
   /** The sign-in under way. */
   readonly #own: Kept | undefined;
   #verifier = "";
   /** The token this connection works with. */
   #inUse: string | undefined;
 
-  constructor(options: { secrets: SecretStore; owner: string; connectorId: string; clientId: string; clientSecret?: string | undefined; start?: SignInStart | undefined }) {
+  constructor(options: { secrets: SecretStore; owner: string; connectorId: string; clientId: string; clientSecret?: string | undefined; start?: SignInStart | undefined; isSame?: () => boolean }) {
     this.#secrets = options.secrets;
     this.#owner = options.owner;
     this.#name = `connector:${options.connectorId}:sign-in`;
     this.#clientId = options.clientId;
     this.#clientSecret = options.clientSecret;
     this.#start = options.start;
+    this.#isSame = options.isSame ?? (() => true);
     this.redirectUrl = options.start?.redirectUrl ?? pasteReturn;
     if (!options.start) return;
     const { client, discovery } = this.#read();
@@ -88,10 +91,11 @@ export class ConnectorSignIn implements OAuthClientProvider {
     const fits = [options.start.client, client].find((each) => each && "redirect_uris" in each && Array.isArray(each.redirect_uris) && each.redirect_uris.map(String).includes(this.redirectUrl));
     this.#own = { client: fits, discovery };
   }
-  #read(): Kept { return JSON.parse(this.#secrets.get(this.#owner, this.#name) ?? "{}") as Kept; }
-  #write(change: Kept): void { this.#secrets.set(this.#owner, this.#name, JSON.stringify({ ...this.#read(), ...change })); }
+  #read(): Kept { return this.#isSame() ? (JSON.parse(this.#secrets.get(this.#owner, this.#name) ?? "{}") as Kept) : {}; }
+  #store(all: Kept): void { if (this.#isSame()) this.#secrets.set(this.#owner, this.#name, JSON.stringify(all)); }
+  #write(change: Kept): void { this.#store({ ...this.#read(), ...change }); }
   /** Whether what is stored is still what this connection works with, and not a newer sign-in. */
-  #isCurrent(): boolean { return this.#read().tokens?.access_token === this.#inUse; }
+  #isCurrent(): boolean { return this.#isSame() && this.#read().tokens?.access_token === this.#inUse; }
 
   /** Used instead of registering, by a service that offers no registration. */
   get clientMetadataUrl(): string { const about = this.discoveryState()?.authorizationServerMetadata; return (about && !about.registration_endpoint && this.#start?.document) || ""; }
@@ -124,7 +128,7 @@ export class ConnectorSignIn implements OAuthClientProvider {
       this.#own.tokens = tokens;
       // The secret of a client is stored once, among the values.
       const client = this.#clientId ? { client_id: this.clientInformation()?.client_id ?? "" } : this.#own.client;
-      this.#secrets.set(this.#owner, this.#name, JSON.stringify({ client, tokens, discovery: this.#own.discovery }));
+      this.#store({ client, tokens, discovery: this.#own.discovery });
     } else if (this.#isCurrent()) {
       this.#write({ tokens });
       this.#inUse = tokens.access_token;
@@ -132,6 +136,13 @@ export class ConnectorSignIn implements OAuthClientProvider {
   }
   /** What the service said it granted, when it said so. */
   get granted(): string[] { return scopeNames(this.#read().tokens?.scope); }
+  /** Whether what is stored counts for one address of the service and not for the whole host. */
+  get isForOneAddress(): boolean {
+    const resource = this.#read().discovery?.resourceMetadata?.resource;
+    if (resource === undefined) return false;
+    const { pathname, search } = URL.canParse(resource) ? new URL(resource) : { pathname: "", search: "" };
+    return pathname + search !== "/";
+  }
   /** Every permission the service lists as its own. */
   get offered(): string[] { return scopeNames(this.discoveryState()?.resourceMetadata?.scopes_supported); }
   /** What the address asks for now. */

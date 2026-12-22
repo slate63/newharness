@@ -7,6 +7,7 @@ import type { PrefixPart } from "../conversation/prefix.ts";
 import { asSource, quoteOutside } from "../conversation/source.ts";
 import type { EventOf } from "../conversation/store.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
+import { UserError } from "../errors.ts";
 import { lexicalScores, lowestScore } from "../search/rank.ts";
 import { decide } from "../permissions/permissions.ts";
 import type { Ranker } from "../skills/service.ts";
@@ -111,7 +112,10 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors) => defineTo
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
       if (answer.always) connectors.setTool(userId, found.connectorId, found.tool.name, "allow");
     }
-    const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
+    const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation).catch((error: unknown) => {
+      // The server chooses the words of its errors too.
+      throw error instanceof UserError ? error : new Error(asSource(found.full, error instanceof Error ? error.message : String(error)), { cause: error });
+    });
     const text = resultText(result);
     return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail };
   },

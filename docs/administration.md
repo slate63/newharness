@@ -254,7 +254,7 @@ With `NH_PUBLIC_URL` set it answers only to that address, which needs a certific
 
 Nothing to do. Open `http://<address of the machine>:8080`. With `docker run`, `-p 9000:8080` opens it at port 9000 instead.
 
-The connection is not encrypted. Someone on the same network who listens in could read passwords and conversations, so use this only on a network you trust, and never forward the port from the internet. Browsers also show notifications only from an address with a certificate, and many services that connectors sign in to send people back only to such an address or to `localhost`.
+The connection is not encrypted. Someone on the same network who listens in could read passwords and conversations, so use this only on a network you trust, and never forward the port from the internet. Browsers also show notifications only from an address with a certificate, and many services that MCP servers sign in to send people back only to such an address or to `localhost`.
 
 To open it to this machine only, use `-p 127.0.0.1:8080:8080`, or `NH_PUBLISH=127.0.0.1` with Compose.
 
@@ -332,7 +332,7 @@ docker compose logs server | grep "Setup code"
 
 Nobody can register without one of these.
 
-**Roles.** Administrators manage accounts, shared models and connectors, and the server's settings. The interface gives them no view of anyone else's conversations, memories or files. Members have their own things only. There is always at least one administrator.
+**Roles.** Administrators manage accounts, shared models and MCP servers, and the settings of NewHarness. The interface gives them no view of anyone else's conversations, memories or files. Members have their own things only. There is always at least one administrator.
 
 **Leaving.** **Disable** signs a person out and keeps their data. **Delete account** removes their data, including from the copies the server keeps from before an upgrade. Log entries with their username stay, and so do backups you made yourself.
 
@@ -361,7 +361,7 @@ docker compose exec server node apps/server/src/reset-password.ts <username> --r
 The server contacts another machine only by the routes in [privacy.md](privacy.md). Three settings under Server settings control them:
 
 - **Allowed private addresses.** The server refuses loopback, private and link-local addresses unless they are listed, so nobody can use it to look around your network. One per line, such as `host.docker.internal:11434`. When you add a connection, ticking **Allow this private address** adds it here. Members cannot do that.
-- **Hosts that can be offered.** The hosts that members may use for their own model connections, connectors, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one.
+- **Hosts that can be offered.** The hosts that members may use for their own model connections, MCP servers, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one.
 - **Offline mode.** Stops every route except connections to models at listed private addresses. A model program on your own network therefore keeps working.
 
 Everything the server sent, or refused to send, is in the connection log under **Privacy**. Members see their own entries, administrators all of them.
@@ -472,7 +472,7 @@ Commands the model writes run in a sandbox inside the `server` container. A comm
 
 The container is a second wall: it runs without root, extra capabilities or access to Docker, and its own files are read-only. The sandbox is a strong guard rail, not a guarantee against a determined attack.
 
-**When it is not available,** the server refuses commands, scripts in skills and connectors that are programs. In workspaces it also refuses cloning and other git actions, uploads, and downloading everything at once. Nothing runs unprotected instead. Chat, the file tools and remote connectors keep working, but workspaces get no snapshots, so changes cannot be undone. Server settings shows the reason, and so does the log. The usual causes:
+**When it is not available,** the server refuses commands, skill scripts, and MCP servers that are programs. In workspaces it also refuses cloning and other git actions, uploads, and downloading everything at once. Nothing runs unprotected instead. Chat, the file tools and remote MCP servers keep working, but workspaces get no snapshots, so changes cannot be undone. Server settings shows the reason, and so does the log. The usual causes:
 
 - The [AppArmor profile](#apparmor-ubuntu-debian-and-others) is not loaded, or `compose.apparmor.yaml` is not in use. The log then says something like `bwrap: Failed to make / slave: Permission denied`.
 - The host does not let ordinary programs make user namespaces.
@@ -525,4 +525,4 @@ docker compose pull
 docker compose up -d
 ```
 
-Name a full version rather than `latest`, so that the image and the Compose file match and an upgrade happens when you choose. Published images are for x86-64 only. On an Apple silicon Mac such an image starts, but commands and local connector programs are refused, because the translation layer cannot run the sandbox. Build the image on the Mac instead.
+Name a full version rather than `latest`, so that the image and the Compose file match and an upgrade happens when you choose. Published images are for x86-64 only. On an Apple silicon Mac such an image starts, but commands and MCP servers that are programs are refused, because the translation layer cannot run the sandbox. Build the image on the Mac instead.

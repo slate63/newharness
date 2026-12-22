@@ -11,7 +11,8 @@ export function parseRoute(hash: string): Route {
   const [first, second, third] = hash.replace(/^#\/?/, "").split("/");
   if (first === "c" && second) return { screen: "conversation", id: decodeURIComponent(second) };
   if (first === "skills") return { screen: "skills", id: second ? decodeURIComponent(second) : null, ...(third && { projectId: decodeURIComponent(third) }) };
-  if (first === "connectors") return { screen: "connectors", id: second ? decodeURIComponent(second) : null };
+  // The second is the older address, which bookmarks and saved links may still hold.
+  if (first === "mcp" || first === "connectors") return { screen: "connectors", id: second ? decodeURIComponent(second) : null };
   if (first === "project" && second) return { screen: "project", id: decodeURIComponent(second) };
   if (first === "agent") return { screen: "agent", ...(second && second !== nothing && { workspaceId: decodeURIComponent(second) }), ...(third && { projectId: decodeURIComponent(third) }) };
   if (first === "jobs") return { screen: "jobs" };
@@ -29,7 +30,7 @@ export function routeAddress(route: Route): string {
       case "conversation": return ["c", route.id];
       case "project": return ["project", route.id];
       case "skills": return ["skills", route.id, route.projectId];
-      case "connectors": return ["connectors", route.id];
+      case "connectors": return ["mcp", route.id];
       case "settings": return ["settings", route.section];
       case "memory": return ["memory"];
       case "agent": return ["agent", route.workspaceId ?? (route.projectId === undefined ? undefined : nothing), route.projectId];

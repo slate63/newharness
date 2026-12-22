@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { confirmPassword, expect, send, test } from "./helpers.ts";
 
-test("a connector from a pasted config is agreed to, asked about in chat, and used", async ({ admin: page, server, script }) => {
+test("an MCP server from a pasted config is agreed to, asked about in chat, and used", async ({ admin: page, server, script }) => {
   const child = spawn(process.execPath, [join(import.meta.dirname, "../fixtures/mcp/current-http.ts")], { stdio: ["ignore", "pipe", "ignore"] });
   const port = await new Promise<number>((resolve) => child.stdout.once("data", (line: Buffer) => resolve((JSON.parse(line.toString()) as { port: number }).port)));
   const { writeServerSettings, readServerSettings } = await import("../../packages/core/src/storage/settings.ts");
@@ -10,7 +10,11 @@ test("a connector from a pasted config is agreed to, asked about in chat, and us
   writeServerSettings(db, { allowedPrivate: [...readServerSettings(db).allowedPrivate, `127.0.0.1:${port}`] });
   await network.apply();
   await page.goto(`http://localhost:${server.port}/#/connectors`);
-  await page.getByRole("button", { name: /add a connector|add connector/i }).first().click();
+  // The older address still opens the screen, and the menu leads to the new one.
+  await expect(page.getByRole("heading", { name: "MCP", exact: true })).toBeVisible();
+  await expect(page).toHaveTitle("MCP - NewHarness");
+  await expect(page.locator('a[href="#/mcp"]').first()).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Add an MCP server" }).first().click();
   const dialog = page.locator("dialog[open]");
   await dialog.getByText(/import|config/i).first().click();
   await dialog.getByRole("textbox").first().fill(JSON.stringify({ mcpServers: { adder: { url: `http://127.0.0.1:${port}/mcp` } } }));
@@ -32,5 +36,8 @@ test("a connector from a pasted config is agreed to, asked about in chat, and us
   await send(page, "add 40 and 2");
   await page.getByRole("button", { name: /^allow/i }).first().click();
   await expect(page.getByRole("article").getByText("It is 42.")).toBeVisible();
+  await page.goto(`http://localhost:${server.port}/#/settings/privacy`);
+  // A connection is logged when it closes, so it can take a moment to appear.
+  await expect(async () => { await page.reload(); await expect(page.getByRole("cell", { name: "MCP server", exact: true }).first()).toBeVisible({ timeout: 2000 }); }).toPass({ timeout: 20_000 });
   child.kill();
 });

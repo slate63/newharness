@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION, type UserSettings } from "@newharness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chooseTheme, chooseThemeOnDevice, chosenTheme, loadPreferences, updatePreferences } from "./preferences.ts";
-import { client, submitSignIn } from "./session.ts";
+import { client, session, submitSignIn } from "./session.ts";
 
 const settings: UserSettings = {
   instructions: "private words", theme: "system", memory: { enabled: true, approval: true }, notifications: false, compaction: { automatic: true, at: 0.8 },
@@ -37,8 +37,11 @@ describe("choosing a theme", () => {
   beforeEach(() => {
     saved = "system";
     asked.length = 0;
+    session.set({ phase: "signed-out", notice: null });
     const dataset: Record<string, string> = {};
+    const tab = new Map<string, string>();
     vi.stubGlobal("localStorage", { setItem: () => undefined });
+    vi.stubGlobal("sessionStorage", { getItem: (key: string) => tab.get(key) ?? null, setItem: (key: string, value: string) => tab.set(key, value), removeItem: (key: string) => tab.delete(key) });
     vi.stubGlobal("document", { documentElement: { dataset, removeAttribute: () => delete dataset["theme"] } });
     vi.spyOn(client, "connect").mockImplementation(() => undefined);
     vi.spyOn(client, "request").mockImplementation((async (method: string, params: { theme?: UserSettings["theme"] }) => {
@@ -72,6 +75,19 @@ describe("choosing a theme", () => {
     saved = "light";
     await loadPreferences();
     expect([saved, chosenTheme()]).toEqual(["light", "light"]);
+  });
+  it("does not hand the last person's theme to an account made on this page", async () => {
+    document.documentElement.dataset["theme"] = "dark";
+    await enter("setup");
+    expect([saved, chosenTheme()]).toEqual(["system", "system"]);
+    expect(asked).toEqual(["settings.get"]);
+  });
+  it("forgets a choice made before signing in to an account that was already there", async () => {
+    chooseThemeOnDevice("dark");
+    await enter("signin");
+    document.documentElement.dataset["theme"] = "dark";
+    await enter("setup");
+    expect([saved, chosenTheme()]).toEqual(["system", "system"]);
   });
   it("shows at once, and goes back when it cannot be saved", async () => {
     await updatePreferences({ theme: "light" });

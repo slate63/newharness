@@ -5,6 +5,7 @@ import { createStore } from "./store.ts";
 
 export const preferences = createStore<{ settings: UserSettings | null }>({ settings: null });
 const themeKey = "newharness.theme";
+const chosenHereKey = "newharness.theme-chosen-here";
 
 function applyTheme(theme: UserSettings["theme"]): void {
   if (theme === "system") document.documentElement.removeAttribute("data-theme");
@@ -43,7 +44,26 @@ function accept(settings: UserSettings): void {
 
 /** Set while the theme showing on this page should become the person's own, instead of giving way to the saved one. */
 let keepShown = false;
-onCreated(() => { keepShown = true; });
+/**
+ * Whether someone chose a theme on the pages before signing in. A theme merely remembered from the last person
+ * on this device must not become a new account's. Kept for this tab only, so that it outlasts a reload.
+ */
+function wasChosenHere(): boolean {
+  try {
+    return sessionStorage.getItem(chosenHereKey) !== null;
+  } catch {
+    return false;
+  }
+}
+function setChosenHere(chosen: boolean): void {
+  try {
+    if (chosen) sessionStorage.setItem(chosenHereKey, "yes");
+    else sessionStorage.removeItem(chosenHereKey);
+  } catch {
+    // Without storage a new account simply starts out following the device.
+  }
+}
+onCreated(() => { keepShown = wasChosenHere(); });
 
 /** For the pages before the app itself, where there is no account to save to yet. */
 export function chooseThemeOnDevice(theme: UserSettings["theme"]): void {
@@ -51,6 +71,7 @@ export function chooseThemeOnDevice(theme: UserSettings["theme"]): void {
   remember(theme);
   // Signed in but held up by a missing second factor: saved as soon as the server accepts it.
   if (session.get().phase === "signed-in") keepShown = true;
+  else setChosenHere(true);
 }
 
 let latestChoice = 0;
@@ -73,10 +94,12 @@ export async function loadPreferences(): Promise<void> {
   const shown = chosenTheme();
   if (keepShown && shown !== settings.theme) settings = await call("settings.update", { theme: shown });
   keepShown = false;
+  setChosenHere(false);
   accept(settings);
 }
 export const updatePreferences = async (change: Params<"settings.update">): Promise<void> => accept(await call("settings.update", change));
 onLeft(() => {
   keepShown = false;
+  setChosenHere(false);
   preferences.set({ settings: null });
 });

@@ -92,8 +92,13 @@ test("a saved key stays unless another is typed, and never comes back to the pag
   // Another service does not get it, and the page says so first.
   await service(page, "Wikipedia").check();
   await expect(part(page)).toContainText("The saved key is removed when you save.");
+  // Also when a new one was typed that the chosen level has no use for.
+  await service(page, "Brave Search").check();
+  await key.fill("zanzibar-3");
+  await expect(part(page)).not.toContainText("The saved key is removed when you save.");
   await level(page, "Open pages people name").check();
   await expect(key).toBeHidden();
+  await expect(part(page)).toContainText("The saved key is removed when you save.");
   await button(page, "Save").click();
   await confirm(page);
   await expect(button(page, "Save")).toHaveAttribute("aria-disabled", "true");

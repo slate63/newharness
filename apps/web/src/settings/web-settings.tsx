@@ -92,7 +92,7 @@ function WebFields({ saved, allowedPrivate, onSaved }: { saved: WebSettings; all
       )}
       <div className="web-said" aria-live="polite">
         {searches && service && <Notice tone="warn" icon="network">{words.learns[service]}</Notice>}
-        {saved.hasKey && !keyKept && !form.key.trim() && <p className="help">{words.keyRemoved}</p>}
+        {saved.hasKey && !keyKept && !change.key && <p className="help">{words.keyRemoved}</p>}
       </div>
       {searches && takesKey(service) && (
         <TextField label={words.key} type="password" autoComplete="off" spellCheck={false} maxLength={500} placeholder={keyKept ? words.keySaved : undefined} help={words.keyHelp} value={form.key} onChange={(key) => edit({ key })} />

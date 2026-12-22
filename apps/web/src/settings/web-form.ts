@@ -55,7 +55,8 @@ function urlOf(address: string): URL | null {
   const full = /^https?:\/\//i.test(text) ? text : `http://${text}`;
   return text && URL.canParse(full) ? new URL(full) : null;
 }
-const privateParts = [/^(0|10|127)\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^169\.254\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^\[(::|f[cd]|fe[89ab])/, /^[^.:]+$/, /\.(local|internal|lan|home|localhost)$/i];
+/** Addresses first, then names. A name such as 10.example.org is not an address. */
+const privateHosts = [/^(0|10|127|169\.254|172\.(1[6-9]|2\d|3[01])|192\.168|198\.1[89]|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.[\d.]+$/, /^\[(::1?\]|f[cd]|fe[89a-f])/, /^[^.:]+$/, /\.(local|internal|lan|home|localhost)$/i];
 
 /**
  * The host the administrator has to allow first: one that is plainly private and not listed yet. Null when none is.
@@ -63,7 +64,7 @@ const privateParts = [/^(0|10|127)\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\
  */
 export function hostToAllow(address: string, allowedPrivate: readonly string[]): string | null {
   const url = urlOf(address);
-  if (!url || !privateParts.some((part) => part.test(url.hostname))) return null;
+  if (!url || !privateHosts.some((pattern) => pattern.test(url.hostname))) return null;
   const listed = [url.hostname, `${url.hostname}:${url.port || (url.protocol === "https:" ? 443 : 80)}`];
   return listed.some((entry) => allowedPrivate.includes(entry)) ? null : url.hostname;
 }

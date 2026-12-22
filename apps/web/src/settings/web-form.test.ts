@@ -58,10 +58,10 @@ describe("what is missing before the settings of the web can be saved", () => {
 });
 
 it("knows the addresses that are plainly private", () => {
-  for (const address of ["10.0.0.2", "http://172.16.0.1", "http://172.31.0.1", "192.168.1.30:8888", "http://127.0.0.1", "http://169.254.1.1", "http://100.64.0.1", "http://[::1]:80", "http://[fd00::1]", "http://[fe80::1]", "http://nas:8080", "search.home", "http://a.lan", "http://a.local", "http://host.docker.internal"]) {
+  for (const address of ["10.0.0.2", "http://172.16.0.1", "http://172.31.0.1", "192.168.1.30:8888", "http://127.0.0.1", "http://169.254.1.1", "http://100.64.0.1", "http://198.18.0.5", "http://[::1]:80", "http://[fd00::1]", "http://[fe80::1]", "http://nas:8080", "search.home", "http://a.lan", "http://a.local", "http://host.docker.internal"]) {
     expect(hostToAllow(address, []), address).not.toBeNull();
   }
-  for (const address of ["http://172.32.0.1", "http://100.128.0.1", "http://93.184.215.14", "http://[2606:2800::1]", "https://searx.example.org", "", "http://"]) expect(hostToAllow(address, []), address).toBeNull();
+  for (const address of ["http://172.32.0.1", "http://100.128.0.1", "http://93.184.215.14", "http://10.example.org", "http://127.example.org", "http://[::ffff:808:808]", "http://[2606:2800::1]", "https://searx.example.org", "", "http://"]) expect(hostToAllow(address, []), address).toBeNull();
   expect(hostToAllow("https://search.home", ["search.home:443"])).toBeNull();
   expect(hostToAllow("http://search.home", ["search.home:443"])).toBe("search.home");
 });

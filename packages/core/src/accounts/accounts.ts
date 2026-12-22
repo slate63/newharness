@@ -4,6 +4,7 @@ import { UserError } from "../errors.ts";
 import type { Database, Row } from "../storage/database.ts";
 import { newCode, newId, now, sha256 } from "../storage/ids.ts";
 import type { SecretStore } from "../storage/secrets.ts";
+import { ApiKeys } from "./api-keys.ts";
 import { Backoff } from "./backoff.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
 import { matchTotp, newTotpSecret, totpUri } from "./second-factor.ts";
@@ -27,6 +28,7 @@ export class Accounts {
   readonly #backoff: Backoff;
   readonly #clock: () => number;
   readonly #countAddresses: boolean;
+  readonly keys: ApiKeys;
   #decoy: Promise<string> | undefined;
   /** Told when sessions end, so open connections can be closed at once. */
   onSessionsEnded: (sessionIds: string[]) => void = () => {};
@@ -39,6 +41,7 @@ export class Accounts {
     this.#clock = options.clock ?? Date.now;
     this.#countAddresses = options.countAddresses ?? false;
     this.#backoff = new Backoff(db, this.#clock);
+    this.keys = new ApiKeys(db, this.#backoff, this.#clock, this.#countAddresses);
   }
 
   #user(row: Row): User {
@@ -202,7 +205,9 @@ export class Accounts {
     if (!this.#db.get("SELECT 1 AS one FROM sessions WHERE id = ? AND user_id = ?", sessionId, userId)) throw new UserError("not-found", "That session has already ended.");
     this.#endSessions([sessionId]);
   }
+  /** API keys go too: whoever is to be kept out could have made one. */
   endAllSessions(userId: string, exceptId?: string): void {
+    this.keys.endAll(userId);
     this.#endSessions(this.#db.all("SELECT id FROM sessions WHERE user_id = ? AND id IS DISTINCT FROM ?", userId, exceptId ?? null).map((row) => String(row.id)));
   }
 

@@ -69,7 +69,7 @@ static int is_empty(const char *path) {
 
 /* Docker makes a folder that is not there yet as root. Nothing is in it, so it can be given to the server. */
 static void hand_over_new_folders(uid_t user, gid_t group) {
-  const char *folders[] = { "/data", "/database", "/models", "/workspaces" };
+  const char *folders[] = { "/data", "/database", "/workspaces" };
   for (size_t i = 0; i < sizeof folders / sizeof folders[0]; i++) {
     struct stat found;
     if (stat(folders[i], &found) == 0 && S_ISDIR(found.st_mode) && found.st_uid == 0 && is_empty(folders[i]) && chown(folders[i], user, group) != 0)

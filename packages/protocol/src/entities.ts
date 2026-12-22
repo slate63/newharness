@@ -14,12 +14,25 @@ export type User = z.infer<typeof User>;
 export const Session = z.object({ id, current: z.boolean(), createdAt: time, lastUsedAt: time, expiresAt: time, address: z.string(), browser: z.string() });
 export type Session = z.infer<typeof Session>;
 
-export const ConnectionKind = z.enum(["bundled", "llamacpp", "ollama", "lmstudio", "vllm", "openai", "anthropic"]);
+/** What an API key may do: only read, or everything its owner may, apart from what needs a browser. */
+export const KeyAccess = z.enum(["read", "change"]);
+export type KeyAccess = z.infer<typeof KeyAccess>;
+export const ApiKey = z.object({
+  id, name: z.string(), access: KeyAccess,
+  /** How the key begins, to recognise it by. The rest is never shown again. */
+  start: z.string(),
+  createdAt: time, lastUsedAt: time.nullable(), expiresAt: time.nullable(),
+});
+export type ApiKey = z.infer<typeof ApiKey>;
+
+export const ConnectionKind = z.enum(["llamacpp", "ollama", "lmstudio", "vllm", "openai", "anthropic"]);
 export type ConnectionKind = z.infer<typeof ConnectionKind>;
 
 /** Which model, on which saved connection. */
 export const ModelRef = z.object({ connectionId: id, model: z.string().min(1).max(300) });
 export type ModelRef = z.infer<typeof ModelRef>;
+/** The connection of the engine that was part of earlier versions. Conversations made then still name it, and go on with the default model. */
+export const builtInEngine = "bundled";
 
 export const ReasoningEffort = z.enum(["off", "low", "medium", "high"]);
 export type ReasoningEffort = z.infer<typeof ReasoningEffort>;
@@ -29,8 +42,8 @@ export const Sampling = z.object({
   min_p: z.number().min(0).max(1).optional(), presence_penalty: z.number().min(-2).max(2).optional(),
 });
 
-export const Fit = z.object({ label: z.enum(["fits", "tight", "too big", "not measured"]), needBytes: z.number(), budgetBytes: z.number() });
-export type Fit = z.infer<typeof Fit>;
+/** What a chat and agent work use while nobody has said how much the model takes, in tokens. */
+export const usualWindow = { chat: 32_768, agent: 65_536 } as const;
 
 export const ConnectionModel = z.object({
   id: z.string(),
@@ -40,16 +53,17 @@ export const ConnectionModel = z.object({
   tools: z.boolean().nullable(),
   reasoning: z.boolean().nullable(),
   vision: z.boolean(),
+  /** The length in force, in tokens: set by hand for the connection, or else what the program last said. */
   contextSize: z.number().nullable(),
+  /** The most the model could do. Its program may well load it with less. */
+  contextMaximum: z.number().nullable().default(null),
   sampling: Sampling,
   cache: z.enum(["confirmed", "not confirmed"]),
-  measured: z.boolean(),
-  fit: Fit.nullable(),
   detail: z.string(),
 });
 export type ConnectionModel = z.infer<typeof ConnectionModel>;
 
-/** What an endpoint needs that differs from the usual. Not for the bundled runtime. */
+/** What an endpoint needs that differs from the usual. */
 export const ConnectionCustom = z.object({
   /** Where its API starts. Empty means `/v1`. */
   apiPath: z.string().max(200),
@@ -67,8 +81,6 @@ export const Connection = z.object({
   enabled: z.boolean(), hasKey: z.boolean(),
   /** The machine that receives the conversation text. */
   machine: z.string(),
-  /** Memory of that machine, when the administrator has entered it; enables the fit label. */
-  machineMemoryBytes: z.number().nullable(),
   models: z.array(ConnectionModel),
   problem: z.string().nullable(),
   custom: ConnectionCustom,
@@ -79,18 +91,6 @@ export type Connection = z.infer<typeof Connection>;
 
 export const ModelRoles = z.object({ main: ModelRef.nullable(), utility: ModelRef.nullable(), embedding: ModelRef.nullable() });
 export type ModelRoles = z.infer<typeof ModelRoles>;
-
-export const CatalogueModel = z.object({
-  id: z.string(), name: z.string(), publisher: z.string(), repository: z.string(), file: z.string(), bytes: z.number(), quantisation: z.string(),
-  licence: z.object({ id: z.string(), url: z.string(), commercial: z.boolean() }),
-  roles: z.array(z.enum(["main", "utility", "embedding"])), chatTier: z.boolean(), agentTier: z.boolean(), fit: Fit, installed: z.boolean(),
-});
-export type CatalogueModel = z.infer<typeof CatalogueModel>;
-
-export const Download = z.object({
-  id, file: z.string(), bytes: z.number(), received: z.number(), state: z.enum(["running", "paused", "checking", "done", "failed"]), problem: z.string().nullable(),
-});
-export type Download = z.infer<typeof Download>;
 
 export const ConversationKind = z.enum(["chat", "agent"]);
 export const WindowName = z.enum(["chat", "agent", "extended"]);
@@ -332,7 +332,7 @@ export type UserSettings = z.infer<typeof UserSettings>;
 
 export const ServerSettings = z.object({
   offline: z.boolean(), allowedPrivate: z.array(z.string().max(300)).max(200), hostList: z.array(z.string().max(300)).max(500), requireSecondFactor: z.boolean(),
-  updateCheck: z.boolean().nullable(), extendedWindow: z.boolean(),
+  updateCheck: z.boolean().nullable(),
   limits: z.object({ openChats: z.number().int().min(1).max(100), runningJobs: z.number().int().min(1).max(50), turns: z.number().int().min(1).max(500),
     minutes: z.number().int().min(1).max(10_000), workspaceBytes: z.number().min(1e6).max(1e13), personBytes: z.number().min(1e6).max(1e14) }),
 });

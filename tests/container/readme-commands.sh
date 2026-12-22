@@ -43,6 +43,7 @@ jq '.syscalls |= map(if .action == "SCMP_ACT_ALLOW" then .names -= ["prctl", "se
     {"names": ["prctl"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 22, "op": "SCMP_CMP_NE"}]}]' apps/server/security/seccomp.json > /tmp/old-kernel.json
 old="--security-opt seccomp=/tmp/old-kernel.json"
 mkdir -p /tmp/nas/data /tmp/nas/database /tmp/nas/models /tmp/nas/workspaces
+echo weights | sudo tee /tmp/nas/models/mine.gguf >/dev/null
 sudo chown -R 1026:100 /tmp/nas
 command_under '### On a NAS' "$old --no-healthcheck" | bash
 answers
@@ -79,9 +80,10 @@ for _ in $(seq 1 40); do test "$(docker inspect -f '{{.State.Health.Status}}' ne
 test "$(docker inspect -f '{{.State.Health.Status}}' newharness)" = healthy
 gone
 
-echo "== the core alone, as Compose runs it, on the same kernel"
-docker run -d --name newharness $old --network none --user 1026:100 --cap-drop ALL --security-opt no-new-privileges:true -e NH_ROLE=core -v /tmp/nas/data:/data -v /tmp/nas/database:/database -v /tmp/nas/models:/models -v /tmp/nas/workspaces:/workspaces newharness-server
+echo "== the core alone, as Compose runs it, on the same kernel, with a models folder and settings that mean nothing to it"
+docker run -d --name newharness $old --network none --user 1026:100 --cap-drop ALL --security-opt no-new-privileges:true -e NH_ROLE=core -e NH_MODELS_DIR=/models -e NH_LLAMA_SERVER=/opt/llama/llama-server -v /tmp/nas/data:/data -v /tmp/nas/database:/database -v /tmp/nas/models:/models -v /tmp/nas/workspaces:/workspaces newharness-server
 for _ in $(seq 1 60); do [[ "$(docker logs newharness 2>&1)" == *"Database: ready"* ]] && break; sleep 1; done
 logged "Database: ready"
 gone
+test "$(sudo cat /tmp/nas/models/mine.gguf)" = weights
 echo "All of it works."

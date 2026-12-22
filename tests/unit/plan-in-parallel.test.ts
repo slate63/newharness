@@ -117,8 +117,7 @@ describe("the skill for planning in parallel", () => {
     expect(JSON.stringify(last.messages)).toMatch(/Make only the table, and offer to continue as agent work[\s\S]*Arguments: a site with five pages/);
   });
 
-  // Needs the list form of delegate from the branch parallel-scheduler, and the five kinds from helper-kinds. Switch on when all three are merged.
-  it.skip("hands on its example of code work, and gets one report per task in order [until delegate takes a list]", async () => {
+  it("hands on its example of code work, and gets one report per task in order", async () => {
     const { id } = await agent("auto-run");
     const plan = examples("examples/code.md")[0] as Plan;
     const briefOf = (request: FakeRequest) => plan.tasks.find((task) => !request.tools?.some((tool) => tool.function.name === "delegate") && request.messages.some((message) => message.role === "user" && String(message.content).includes(task.task)));

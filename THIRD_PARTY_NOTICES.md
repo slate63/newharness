@@ -2,9 +2,9 @@
 
 NewHarness is licensed under Apache-2.0. It uses the work of others, each under its own licence. This list covers what is in the Docker image, and then what is used only for development.
 
-Names and licences were read on 2026-12-21 from the installed packages, the system packages' copyright files and the labels of the images used. Two were not in those places: the licences of llama.cpp and uv were read from their projects' repositories, and copies are in `licences/`.
+Names and licences were read on 2026-12-21 from the installed packages, the system packages' copyright files and the labels of the images used. One was not in those places: the licence of uv was read from its project's repository, and a copy is in `licences/`.
 
-The full licence texts of the JavaScript packages are in the image under `/app/node_modules`, those of the system packages under `/usr/share/doc`, that of Node.js in `/usr/share/doc/node/LICENSE`, and those of llama.cpp and uv in `/usr/share/doc/newharness`.
+The full licence texts of the JavaScript packages are in the image under `/app/node_modules`, those of the system packages under `/usr/share/doc`, that of Node.js in `/usr/share/doc/node/LICENSE`, and that of uv in `/usr/share/doc/newharness`.
 
 ## Programs in the image
 
@@ -12,7 +12,6 @@ These are separate programs that the server starts, or that commands may use.
 
 | Component | Licence |
 |---|---|
-| llama.cpp (`/opt/llama`) | MIT |
 | PostgreSQL, with its client programs | PostgreSQL licence |
 | Node.js | MIT, with parts under other licences listed in its own licence file |
 | npm | Artistic-2.0 |
@@ -36,7 +35,7 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | OpenSSL (libssl) | Apache-2.0 |
 | libnss-wrapper | BSD-3-Clause |
 | ICU, Kerberos, LDAP, SASL, libxml2, libxslt, readline and other libraries PostgreSQL uses | Their own licences, under `/usr/share/doc` |
-| libstdc++, libgomp | GPL-3.0 with the GCC Runtime Library Exception |
+| libstdc++ and other GCC runtime libraries | GPL-3.0 with the GCC Runtime Library Exception |
 | fontconfig | HPND style |
 | DejaVu fonts | Bitstream Vera licence; the changes are in the public domain |
 | CA certificates | MPL-2.0 for the list, GPL-2.0-or-later for the scripts |
@@ -126,4 +125,4 @@ These are not in the image.
 
 ## Models
 
-Models are not part of NewHarness. The download screen shows the licence of each model before anything is fetched.
+Models are not part of NewHarness. You get them through your model program, and each has a licence of its own.

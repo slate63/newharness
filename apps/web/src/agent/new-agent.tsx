@@ -55,7 +55,7 @@ function NewAgentForm({ main, first, firstProject }: { main: ModelRef; first: st
       <div className="new-chat">
         <div className="new-chat-inner">
           <p className="new-chat-lead">{words.newLead}</p>
-          <ModelTrouble />
+          <ModelTrouble model={model} />
           {noSandbox && <p className="help">{noSandbox}</p>}
           <Composer
             draftId={newAgent} projectId={project || null} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : null} onSend={() => void start()}

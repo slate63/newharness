@@ -35,6 +35,7 @@ export class Jobs {
   #turn = 0;
   #tick: NodeJS.Timeout | undefined;
   #closed = false;
+  #started = false;
 
   constructor(services: JobServices) { this.#s = services; this.#clock = services.clock ?? Date.now; }
 
@@ -194,7 +195,7 @@ export class Jobs {
   // The queue
 
   #next(): void {
-    if (this.#closed) return;
+    if (this.#closed || !this.#started) return;
     const { runningJobs } = this.#s.settings().limits;
     const busy = new Set<string>();
     const waiting: { space: UserSpace; id: string; key: string; served: number }[] = [];
@@ -334,9 +335,11 @@ export class Jobs {
 
   /** On start: work a restart cut short goes on from its last completed step. */
   start(): void {
+    if (this.#closed) return;
     for (const space of this.#spaces()) {
       for (const row of space.db.all("SELECT id FROM jobs WHERE state IN ('running', 'waiting_approval', 'waiting_answer') ORDER BY place")) this.#requeue(space, String(row.id), "The server restarted");
     }
+    this.#started = true;
     this.checkSchedules();
     this.#next();
     this.#tick = setInterval(() => { try { this.#takeUp(); this.checkSchedules(); this.#next(); } catch (error) { this.#s.log(`Schedules: ${String(error)}`); } }, 10_000);

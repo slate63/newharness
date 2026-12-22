@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { Skills } from "../src/skills/service.ts";
 import { writeTool } from "../src/tools/files.ts";
 import { Workspaces } from "../src/workspace/registry.ts";
@@ -7,10 +8,10 @@ import { createHarness } from "./harness.ts";
 
 /**
  * Run by `skill-patterns.test.ts` as a program of its own, because a pattern that never ends could be stopped in no
- * other way. The skills are the first argument, with their patterns; the model writes the file that is the second.
+ * other way. The skills come on the standard input, with their patterns; the model writes the file that is the argument.
  */
-const skills = JSON.parse(process.argv[2] as string) as Record<string, string[]>;
-const path = process.argv[3] as string;
+const skills = JSON.parse(await text(process.stdin)) as Record<string, string[]>;
+const path = process.argv[2] as string;
 
 let took = 0;
 const workspaces = new Workspaces(() => ({ available: false, reason: "not in this test" }));

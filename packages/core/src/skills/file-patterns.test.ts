@@ -76,7 +76,8 @@ describe("the file patterns of a skill", () => {
     for (const [index, { fits, took }] of answers.entries()) {
       const name = JSON.stringify(tries[index]).slice(0, 80);
       expect(fits, name).toBe(false);
-      expect(took, name).toBeLessThan(50);
+      // About 30 ms on a quick computer. One that never ends would take years, so a slow and busy computer gets time.
+      expect(took, name).toBeLessThan(500);
     }
   });
   it("fit nothing when they are too long, name too many alternatives, or use what is not known", () => {

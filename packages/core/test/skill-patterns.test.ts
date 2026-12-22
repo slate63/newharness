@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest";
 const longest = 30_000;
 /** A reply in which the model writes a file, in a program that is killed when it does not end. */
 async function reply(skills: Record<string, string[]>, path: string) {
-  const { stdout } = await promisify(execFile)(process.execPath, [join(import.meta.dirname, "skill-patterns-run.ts"), JSON.stringify(skills), path], { timeout: longest, killSignal: "SIGKILL" });
+  const run = promisify(execFile)(process.execPath, [join(import.meta.dirname, "skill-patterns-run.ts"), path], { timeout: longest, killSignal: "SIGKILL" });
+  // Linux allows no more than 128 KB in one argument.
+  run.child.stdin?.end(JSON.stringify(skills));
+  const { stdout } = await run;
   return JSON.parse(stdout) as { active: string[]; wrote: boolean[]; offers: string[]; reply: string; took: number };
 }
 

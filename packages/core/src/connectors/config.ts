@@ -1,16 +1,17 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
-import type { ConnectorDraft, ConnectorTransport } from "@newharness/protocol";
+import { ConnectorDraft, type ConnectorTransport } from "@newharness/protocol";
 import { strFromU8, unzipSync } from "fflate";
 import { UserError } from "../errors.ts";
+import { sha256 } from "../storage/ids.ts";
 
 type Wanted = ConnectorDraft["wanted"][number];
-const looksSecret = (name: string) => /key|token|secret|pass|auth|credential|cookie|bearer/i.test(name);
+export const looksSecret = (name: string) => /key|token|secret|pass|auth|credential|cookie|bearer/i.test(name);
 const want = (name: string, over: Partial<Wanted> = {}): Wanted => ({ name, title: name, help: "", secret: looksSecret(name), required: true, initial: "", ...over });
 const cleanName = (name: string) => name.replace(/[^A-Za-z0-9 _.-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 60) || "MCP server";
 
 /** Finds `${NAME}` and `${NAME:-default}`, which stand for values the user gives here. */
-function variables(text: string): Wanted[] {
+export function variables(text: string): Wanted[] {
   return [...text.matchAll(/\$\{([A-Za-z_]\w*)(?::-([^}]*))?\}/g)].map((match) => want(match[1] as string, { required: match[2] === undefined, initial: match[2] ?? "" }));
 }
 export function expand(text: string, values: Record<string, string>): string {
@@ -32,26 +33,108 @@ function lift(pairs: Record<string, string>): { plain: Record<string, string>; s
   return { plain, secret, wanted };
 }
 
-/** Reads the common `mcpServers` shape, as other tools write it. */
+/** The servers of the common `mcpServers` shape, as other tools write it, each as it stands in the file. */
+function serversIn(parsed: unknown): Record<string, unknown> | undefined {
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const root = parsed as { mcpServers?: Record<string, unknown>; servers?: Record<string, unknown> };
+  const servers = root.mcpServers ?? root.servers ?? (Object.values(parsed).every((entry) => entry && typeof entry === "object" && ("command" in entry || "url" in entry)) ? (parsed as Record<string, unknown>) : undefined);
+  return servers && typeof servers === "object" ? servers : undefined;
+}
+/** One server of such a file. Undefined when it has neither a command nor an address. */
+function readServer(name: string, entry: Entry): ConnectorDraft | undefined {
+  const address = entry.url ?? entry.serverUrl;
+  if (typeof address === "string") {
+    const headers = lift(record(entry.headers));
+    const transport: ConnectorTransport = { type: "remote", url: address, headers: headers.plain, secretHeaders: headers.secret, clientId: "" };
+    return { name: cleanName(name), transport, wanted: [...variables(address), ...headers.wanted], bundleId: null, description: "", warnings: [] };
+  }
+  if (typeof entry.command !== "string") return undefined;
+  const args = Array.isArray(entry.args) ? entry.args.map(String) : [];
+  const environment = lift(record(entry.env));
+  const transport: ConnectorTransport = { type: "program", command: entry.command, args, environment: environment.plain, secretEnvironment: environment.secret };
+  const wanted = [...variables([entry.command, ...args].join("\n")), ...environment.wanted];
+  return { name: cleanName(name), transport, wanted: onceEach(wanted), bundleId: null, description: "", warnings: [] };
+}
+const onceEach = (wanted: Wanted[]) => wanted.filter((value, index) => wanted.findIndex((other) => other.name === value.name) === index);
+
+/** Reads a file a person picked. */
 export function readConfig(text: string): ConnectorDraft[] {
   let parsed: unknown;
   try { parsed = JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")); } catch { throw new UserError("invalid", "That is not valid JSON."); }
-  const root = parsed as { mcpServers?: Record<string, Entry>; servers?: Record<string, Entry> };
-  const servers = root.mcpServers ?? root.servers ?? (Object.values(parsed as object).every((entry) => entry && typeof entry === "object" && ("command" in entry || "url" in entry)) ? (parsed as Record<string, Entry>) : undefined);
-  if (!servers || typeof servers !== "object" || !Object.keys(servers).length) throw new UserError("invalid", 'There are no MCP servers in that file. It should have an "mcpServers" section.');
+  const servers = serversIn(parsed);
+  if (!servers || !Object.keys(servers).length) throw new UserError("invalid", 'There are no MCP servers in that file. It should have an "mcpServers" section.');
   return Object.entries(servers).map(([name, entry]) => {
-    const address = entry.url ?? entry.serverUrl;
-    if (typeof address === "string") {
-      const headers = lift(record(entry.headers));
-      const transport: ConnectorTransport = { type: "remote", url: address, headers: headers.plain, secretHeaders: headers.secret, clientId: "" };
-      return { name: cleanName(name), transport, wanted: [...variables(address), ...headers.wanted], bundleId: null, description: "", warnings: [] };
+    const draft = readServer(name, entry as Entry);
+    if (!draft) throw new UserError("invalid", `The MCP server "${name}" has neither a command nor a url.`);
+    return draft;
+  });
+}
+
+/** One server that the file of a workspace names. `hash` is of all the file says about it, also of what is not understood here. A draft holds the values of the file, so it goes to nobody as it is. */
+export type FileEntry = { key: string; hash: string; draft: ConnectorDraft | null; problem: string };
+export const fileLimits = { bytes: 256 * 1024, entries: 40 };
+export const tooLarge = () => new UserError("invalid", ".mcp.json is too large to read here: at most 256 KB and 40 servers.");
+/** Names that stand for the folder of the workspace. They are filled at each start, and nobody is asked for them. */
+export const namesWorkspace = (name: string): boolean => name === "workspaceFolder" || name.endsWith("PROJECT_DIR");
+
+/** The line on which a text stops being JSON. The platform's own message does not always say. */
+function brokenLine(text: string): number | undefined {
+  const token = /[ \t\r\n]*(?:([{}[\],:])|("(?:[^"\\\p{Cc}]|[\x7f-\x9f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")|(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?![\w.+-]))/uy;
+  const open: string[] = [];
+  let next: "value" | "value or ]" | "name" | "name or }" | "colon" | "after" = "value";
+  for (let at = 0; ; at = token.lastIndex) {
+    token.lastIndex = at;
+    const [whole, sign, word] = token.exec(text) ?? [];
+    const named: boolean = next === "name" || next === "name or }";
+    const fits = whole !== undefined && (
+      next === "colon" ? sign === ":"
+      : next === "after" ? open.length > 0 && (sign === "," || sign === (open.at(-1) === "{" ? "}" : "]"))
+      : named ? word !== undefined || (sign === "}" && next === "name or }")
+      : sign === undefined || sign === "{" || sign === "[" || (sign === "]" && next === "value or ]"));
+    if (!fits) {
+      const rest = text.slice(at);
+      const from = at + (rest.trim() ? rest.length - rest.trimStart().length : 0);
+      return text.slice(0, from).split("\n").length;
     }
-    if (typeof entry.command !== "string") throw new UserError("invalid", `The MCP server "${name}" has neither a command nor a url.`);
-    const args = Array.isArray(entry.args) ? entry.args.map(String) : [];
-    const environment = lift(record(entry.env));
-    const transport: ConnectorTransport = { type: "program", command: entry.command, args, environment: environment.plain, secretEnvironment: environment.secret };
-    const wanted = [...variables([entry.command, ...args].join("\n")), ...environment.wanted];
-    return { name: cleanName(name), transport, wanted: wanted.filter((value, index) => wanted.findIndex((other) => other.name === value.name) === index), bundleId: null, description: "", warnings: [] };
+    if (sign === "{" || sign === "[") { open.push(sign); next = sign === "{" ? "name or }" : "value or ]"; }
+    else if (sign === "}" || sign === "]") { open.pop(); next = "after"; }
+    else if (sign === ",") next = open.at(-1) === "{" ? "name" : "value";
+    else if (sign === ":") next = "value";
+    else next = named ? "colon" : "after";
+    if (next === "after" && !open.length && !text.slice(token.lastIndex).trim()) return undefined;
+  }
+}
+
+const headerName = /^[\w!#$%&'*+.^`|~-]+$/;
+function readEntry(key: string, entry: unknown): Pick<FileEntry, "draft" | "problem"> {
+  const bad = (problem: string) => ({ draft: null, problem });
+  const draft = entry && typeof entry === "object" ? readServer(key, entry as Entry) : undefined;
+  if (!draft) return bad("It has neither a command nor an address.");
+  const { transport } = draft;
+  const names = transport.type === "remote" ? [...Object.keys(transport.headers), ...transport.secretHeaders] : [...Object.keys(transport.environment), ...transport.secretEnvironment];
+  const plain = names.every((name) => (transport.type === "remote" ? headerName.test(name) : /^[^\s=]+$/.test(name)));
+  if (key.length > 200 || !plain || JSON.stringify(transport).includes("\\u0000") || !ConnectorDraft.safeParse(draft).success) return bad("It is written in a way that cannot be used here.");
+  const texts = transport.type === "remote" ? [transport.url, ...Object.values(transport.headers)] : [];
+  if (texts.some((text) => variables(text).some(({ name }) => namesWorkspace(name)))) return bad("It needs the path of a folder, which a remote server does not have.");
+  if (transport.type === "remote" && (!URL.canParse(transport.url) || !/^https?:$/.test(new URL(transport.url).protocol))) return bad("That address is not valid. Use something like https://example.com/mcp.");
+  return { draft: { ...draft, wanted: onceEach(draft.wanted).filter(({ name }) => !namesWorkspace(name)) }, problem: "" };
+}
+/** Reads the `.mcp.json` of a workspace, which may be hostile. Nothing in it is run, asked or filled in, and a bad entry leaves the others usable. Fails only when the whole file cannot be read. */
+export function readEntries(text: string): FileEntry[] {
+  if (Buffer.byteLength(text) > fileLimits.bytes) throw tooLarge();
+  // Lines stay where they are, so that a problem can name one.
+  const source = text.replace(/^\uFEFF/, "").replace(/^[ \t]*\/\/.*$/gm, "");
+  let parsed: unknown;
+  try { parsed = JSON.parse(source); } catch {
+    const line = brokenLine(source);
+    throw line ? new UserError("invalid", `.mcp.json is not valid JSON (line ${line}).`) : new UserError("invalid", ".mcp.json is not valid JSON.");
+  }
+  const servers = Object.entries(serversIn(parsed) ?? {});
+  if (servers.length > fileLimits.entries) throw tooLarge();
+  return servers.map(([key, entry]) => {
+    try { return { key, hash: sha256(JSON.stringify({ key, entry })), ...readEntry(key, entry) }; }
+    // Too deep to be written down, or a value without a text form.
+    catch { return { key, hash: sha256(`${key}\n${source}`), draft: null, problem: "It is written in a way that cannot be used here." }; }
   });
 }
 

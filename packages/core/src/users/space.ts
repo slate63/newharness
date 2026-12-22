@@ -8,7 +8,7 @@ import { newId } from "../storage/ids.ts";
 import { readUserSettings, writeUserSettings } from "../storage/settings.ts";
 
 /** Ends the name of a folder whose conversation is still being made. No id holds a point. */
-const unfinished = ".unfinished";
+export const unfinished = ".unfinished";
 
 /** Everything on the server that belongs to one person: one set of tables and one folder. */
 export class UserSpace {

@@ -1,7 +1,7 @@
 import { createStore } from "./store.ts";
 
 export type SettingsSection = "general" | "models" | "permissions" | "account" | "privacy" | "storage" | "users" | "server" | "audit";
-export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection };
+export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null };
 const sections: readonly string[] = ["general", "models", "permissions", "account", "privacy", "storage", "users", "server", "audit"];
 
 /** Holds the place of a part that is left out. */
@@ -18,7 +18,8 @@ export function parseRoute(hash: string): Route {
   if (first === "workspaces") return { screen: "workspaces", id: second ? decodeURIComponent(second) : null };
   if (first === "memory") return { screen: "memory" };
   if (first === "new" && second) return { screen: "new", projectId: decodeURIComponent(second) };
-  if (first === "settings") return { screen: "settings", section: (second && sections.includes(second) ? second : "general") as SettingsSection };
+  // Without a section it is the menu itself, which a wide screen shows beside the first section.
+  if (first === "settings") return { screen: "settings", section: second ? ((sections.includes(second) ? second : "general") as SettingsSection) : null };
   return { screen: "new" };
 }
 

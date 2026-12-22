@@ -64,7 +64,7 @@ export const strings = {
     label: "Menu", open: "Open the menu", close: "Close the menu", newChat: "New chat", search: "Search conversations", conversations: "Conversations",
     pinned: "Pinned", today: "Today", earlier: "Earlier", incognito: "Incognito", archived: "Archived", showArchived: "Show archived", hideArchived: "Hide archived",
     empty: "No conversations yet.", noArchived: "Nothing is archived.", noHits: "Nothing matches. Try fewer or different words.", hits: (count: number) => (count === 1 ? "1 result" : `${count} results`),
-    skills: "Skills", settings: "Settings", signOut: "Sign out", account: (name: string) => `Account: ${name}`, administrator: "Administrator", member: "Member", untitled: "New conversation",
+    skills: "Skills", settings: "Settings", signOut: "Sign out", settingsFor: (name: string, waiting: number) => `Settings, signed in as ${name}${waiting === 0 ? "" : waiting === 1 ? ", 1 thing is waiting for you" : `, ${waiting} things are waiting for you`}`, untitled: "New conversation",
     more: (title: string) => `More for ${title}`, rename: "Rename", pin: "Pin", unpin: "Unpin", archive: "Archive", unarchive: "Take out of the archive", delete: "Delete",
     exportMarkdown: "Export as Markdown", exportJson: "Export as JSON", renameTitle: "Rename conversation", renameLabel: "Title",
     deleteTitle: "Delete this conversation?", deleteText: (title: string) => `"${title}" and its files are deleted from the server. This cannot be undone.`,
@@ -275,7 +275,7 @@ export const strings = {
   },
 
   settings: {
-    title: "Settings", sections: { general: "General", models: "Models", permissions: "Permissions", account: "Account and sessions", privacy: "Privacy", server: "Server settings", audit: "Audit log", users: "Users", storage: "Storage" }, administration: "Administration",
+    title: "Settings", sections: { general: "General", models: "Models", permissions: "Permissions", account: "Account and sessions", privacy: "Privacy", server: "Server settings", audit: "Audit log", users: "Users", storage: "Storage" }, menuGroups: { assistant: "Assistant", yours: "Your settings", administration: "Administration" }, backToMenu: "Settings, back to the menu",
     unsaved: "Not saved yet", backToChat: "Back to chat", notAllowed: "Only the administrator can see this screen.",
   },
   general: {

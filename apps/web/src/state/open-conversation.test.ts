@@ -39,6 +39,8 @@ describe("addresses", () => {
     for (const route of [{ screen: "new", projectId: "p1" }, { screen: "project", id: "p1" }, { screen: "memory" }, { screen: "agent" }, { screen: "agent", workspaceId: "w1" }, { screen: "agent", projectId: "p1" }, { screen: "agent", workspaceId: "w1", projectId: "p1" }, { screen: "jobs" }, { screen: "workspaces", id: "w1" }, { screen: "connectors", id: "c1" }, { screen: "connectors", id: null }, { screen: "skills", id: "project:p1:tea", projectId: "p1" }] as const) expect(parseRoute(routeAddress(route))).toEqual(route);
     expect(parseRoute("#/skills")).toEqual({ screen: "skills", id: null });
     expect(parseRoute("#/settings/nonsense")).toEqual({ screen: "settings", section: "general" });
+    expect(parseRoute("#/settings")).toEqual({ screen: "settings", section: null });
+    expect(routeAddress({ screen: "settings", section: null })).toBe("#/settings");
     expect(parseRoute("")).toEqual({ screen: "new" });
   });
 });

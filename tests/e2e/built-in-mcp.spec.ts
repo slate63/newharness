@@ -117,5 +117,9 @@ test("settings changed on a card or on another page show at once, and are not wr
   await expect(addresses).toHaveValue(/127\.0\.0\.1/);
   await other.confirmed("server.updateSettings", { allowedPrivate: ["10.1.2.3:80"] });
   await expect(addresses).toHaveValue("10.1.2.3:80");
+  // An empty line at the end is not a change.
+  await addresses.fill("10.1.2.3:80\n");
+  await other.confirmed("server.updateSettings", { allowedPrivate: ["10.1.2.4:80"] });
+  await expect(addresses).toHaveValue("10.1.2.4:80");
   other.close();
 });

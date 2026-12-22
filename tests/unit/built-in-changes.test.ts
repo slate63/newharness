@@ -52,6 +52,15 @@ it("a connection that cannot be saved opens no private address, and one that can
   expect(await listed()).toEqual([...before, "10.1.2.3:8080"]);
 });
 
+it("a connection is not saved when its private address no longer fits on the list", async () => {
+  const { ada } = await start();
+  const [first] = await ada.call("models.connections", {});
+  const full = [new URL(first?.address as string).host, ...Array.from({ length: 199 }, (_, index) => `10.0.0.${index}:80`)];
+  await ada.confirmed("server.updateSettings", { allowedPrivate: full });
+  await expect(ada.confirmed("models.saveConnection", { name: "X", kind: "openai", address: "http://10.1.2.3:8080", scope: "shared", enabled: false, allowPrivate: true })).rejects.toMatchObject({ code: "invalid" });
+  expect(await ada.call("models.connections", {})).toHaveLength(1);
+});
+
 describe("which model does what", () => {
   it("takes only a model that can do it, and says why another cannot", async () => {
     const all = await start();

@@ -1,5 +1,5 @@
 import { isPrivateAddress } from "@newharness/nethelper";
-import type { Connection, ConnectionModel, ServerSettings } from "@newharness/protocol";
+import { type Connection, type ConnectionModel, ServerSettings } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
 import { readServerSettings, writeServerSettings } from "../storage/settings.ts";
@@ -46,6 +46,8 @@ export const modelHandlers: Handlers = {
       if (opens) {
         if (user.role !== "administrator") throw new UserError("refused", `${url.hostname} is on this server's private network. Ask the administrator to list it as allowed.`);
         if (!input.allowPrivate) throw new UserError("refused", `${url.hostname} is a private address. Tick "allow this private address" to let the server reach it.`);
+        // Looked at before the save, so that a connection is never saved without its address.
+        if (!ServerSettings.shape.allowedPrivate.safeParse([...settings.allowedPrivate, hostPort(url)]).success) throw new UserError("invalid", "The list of allowed private addresses is full, or this address is too long for it. Remove one you no longer need first.");
       } else if (input.scope === "personal" && !memberMayUse(settings, url)) {
         throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
       }

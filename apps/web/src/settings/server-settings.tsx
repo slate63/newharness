@@ -81,7 +81,7 @@ function Newest() {
 const readLines = (text: string, most: number): string[] => [...new Set(text.split("\n").map((line) => line.trim()).filter(Boolean))].slice(0, most);
 
 function Lines({ label, help, saved, most, onSave }: { label: string; help: string; saved: string[]; most: number; onSave: (lines: string[]) => Promise<unknown> }) {
-  const [text, setText] = useDraft(saved.join("\n"));
+  const [text, setText] = useDraft(saved.join("\n"), (draft) => readLines(draft, most).join("\n"));
   const lines = readLines(text, most);
   const changed = lines.join("\n") !== saved.join("\n");
   return (

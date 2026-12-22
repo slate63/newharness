@@ -8,13 +8,12 @@ import "./styles/panel.css";
 import "./styles/connectors.css";
 import "./styles/agent.css";
 import "./styles/settings.css";
+import "./styles/appearance.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App, Guard } from "./app.tsx";
-import { applyRememberedTheme } from "./state/preferences.ts";
 import { startInterface } from "./state/start.ts";
 
-applyRememberedTheme();
 startInterface();
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<StrictMode><Guard><App /></Guard></StrictMode>);

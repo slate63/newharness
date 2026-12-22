@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, type ButtonProps } from "./button.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 
@@ -15,12 +15,11 @@ export function Popover({ button, label, menu = false, children }: { button: But
   const [open, setOpen] = useState(false);
   const close = useCallback((): void => document.getElementById(id)?.hidePopover(), [id]);
 
-  useLayoutEffect(() => {
-    if (!open) return;
+  const opening = (): void => {
+    setOpen(true);
     // The box has no size until the browser has opened it, which is just before the next frame is drawn.
-    const frame = requestAnimationFrame(() => place(trigger.current, box.current, menu));
-    return () => cancelAnimationFrame(frame);
-  }, [open, menu]);
+    requestAnimationFrame(() => place(trigger.current, box.current, menu));
+  };
 
   return (
     <>
@@ -33,7 +32,14 @@ export function Popover({ button, label, menu = false, children }: { button: But
         role={menu ? "menu" : "dialog"}
         aria-label={label}
         tabIndex={-1}
-        onBeforeToggle={(event) => event.target === event.currentTarget && setOpen(event.newState === "open")}
+        onBeforeToggle={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.newState === "open") opening();
+          // The browser gives focus back only from the outermost box.
+          else if (event.currentTarget.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+        }}
+        // Its content stays until it is closed, because focus can only be given back while the focused control is there.
+        onToggle={(event) => event.target === event.currentTarget && event.newState === "closed" && setOpen(false)}
         onKeyDown={menu ? moveInMenu : undefined}
       >
         {open && children(close)}
@@ -49,7 +55,12 @@ function place(trigger: HTMLElement | null, element: HTMLElement | null, menu: b
   const below = anchor.bottom + gap + height <= innerHeight || anchor.top < innerHeight - anchor.bottom;
   const left = anchor.left + width <= innerWidth - gap ? anchor.left : anchor.right - width;
   element.style.left = `${Math.max(gap, Math.min(left, innerWidth - width - gap))}px`;
-  element.style.top = `${Math.max(gap, below ? anchor.bottom + gap : anchor.top - gap - height)}px`;
+  // Above its button a box is held by its lower edge, so that it stays there when its content changes.
+  // Below it, a box that does not fit moves up over the button rather than off the screen.
+  element.style.top = below ? `${Math.max(gap, Math.min(anchor.bottom + gap, innerHeight - gap - height))}px` : "auto";
+  element.style.bottom = below ? "auto" : `${Math.max(gap, Math.min(innerHeight - anchor.top + gap, innerHeight - gap - height))}px`;
+  // Somebody quick may already be on a control in it.
+  if (element.contains(document.activeElement)) return;
   const first = menu ? (element.querySelector<HTMLElement>('[aria-checked="true"]') ?? items(element)[0]) : element;
   first?.focus({ preventScroll: true });
   if (menu) first?.scrollIntoView({ block: "nearest" });

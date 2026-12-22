@@ -9,7 +9,7 @@ import type { StoredConversation } from "./store.ts";
 export async function utilityModel(connections: Connections, userId: string, fallback: ResolvedModel | undefined): Promise<ResolvedModel | undefined> {
   const { utility } = connections.roles();
   if (!utility) return fallback;
-  return connections.resolve(userId, utility, "utility").catch(() => fallback);
+  return connections.resolve(userId, utility).catch(() => fallback);
 }
 
 export function fallbackTitle(text: string): string {
@@ -29,7 +29,7 @@ export async function writeTitle(engine: Engine, connections: Connections, space
     const lease = await engine.queue(model.queueKey).acquire(space.id, priority.utility, AbortSignal.timeout(120_000)).catch(() => undefined);
     if (lease) {
       try {
-        await engine.takeSlot(model, space, null, lease.changedUser);
+        await engine.takeSlot(model, lease.changedUser);
         const reply = await completeChat(model.endpoint, {
           messages: [
             { role: "system", content: "[utility] You name conversations. Reply with a title of two to six words in the language of the conversation. No quotes, no full stop, nothing else." },

@@ -1,9 +1,8 @@
-/** In the container: old workspace snapshots are forgotten and newer ones still work; with --bundled, saved prompt states on the real runtime. */
+/** In the container: old workspace snapshots are forgotten and newer ones still work. */
 import { TestClient } from "../fixtures/client.ts";
 import { FakeModel } from "../fixtures/fake-model.ts";
 import { psql, Stack } from "./stack.ts";
 
-const withModel = process.argv.includes("--bundled");
 const model = new FakeModel();
 const backend = await model.listen(0, "127.0.0.1");
 let failures = 0;
@@ -42,34 +41,6 @@ check("a newer snapshot still restores the files", (await again.call("workspaces
 again.close();
 ada.close();
 stack.remove();
-
-if (withModel) {
-  const real = new Stack("nhstates", 8106);
-  real.remove();
-  real.compose("create");
-  real.docker("run", "--rm", "--entrypoint", "sh", "--user", "0", "-v", "nhstates_models:/to", "-v", `${process.cwd()}/.data/models:/from:ro`, "newharness-server", "-c", "cp /from/gemma-4-E4B-it-Q4_K_M.gguf /to/ && chown 10001 /to/*.gguf");
-  real.up();
-  await real.ready();
-  const eve = new TestClient(real.port);
-  await eve.signIn("setup", { code: real.setupCode(), username: "eve", password: eve.password });
-  await eve.connect();
-  const filler = (seed: number) => Array.from({ length: 120 }, (_, index) => `Item ${seed}-${index} is worth ${index * seed}.`).join(" ");
-  const usage = async (conversation: string) => (await eve.call("conversations.performance", { id: conversation })).findLast((entry) => entry.usage)?.usage;
-  const talk = async (seed: number) => { const made = await eve.call("conversations.create", { kind: "chat", effort: "off" }); await eve.say(made.id, `${filler(seed)} Say only OK.`); return made.id; };
-  const one = await talk(3);
-  const first = await usage(one);
-  await talk(7);
-  await eve.say(one, "Say only OK again.");
-  const back = await usage(one);
-  console.log(JSON.stringify({ first, back }));
-  check("going back to a conversation does not read it again", (back?.cachedTokens ?? 0) > (first?.promptTokens ?? 0) * 0.9, JSON.stringify(back));
-  const kept = await eve.call("account.storage", {});
-  check("its state is in the person's own folder", kept.cacheBytes > 1e6 && real.exec("server", "ls /data/run/states | wc -l").output.trim() === "0", `${(kept.cacheBytes / 1e6).toFixed(0)} MB`);
-  await eve.call("account.clearCaches", {});
-  check("clear caches removes them", (await eve.call("account.storage", {})).cacheBytes === 0);
-  eve.close();
-  real.remove();
-}
 backend.closeAllConnections();
 backend.close();
 process.exit(failures ? 1 : 0);

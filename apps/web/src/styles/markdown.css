@@ -14,7 +14,8 @@
 .markdown hr { border: 0; border-top: 1px solid var(--line); margin: 1.25rem 0; }
 .markdown :not(pre) > code { padding: 0.1em 0.35em; border-radius: 4px; background: var(--sunken); }
 .markdown kbd { padding: 0 0.35em; border: 1px solid var(--edge); border-radius: 4px; font: inherit; font-size: 0.85em; }
-.table-box { max-width: 100%; overflow-x: auto; }
+/* A table that is too wide scrolls; its columns never get narrower than a word. */
+.table-box { max-width: 100%; overflow-x: auto; overflow-wrap: break-word; }
 table { border-collapse: collapse; font-size: 0.875rem; }
 th, td { padding: 0.4rem 0.9rem 0.4rem 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
 th[align="right"], td[align="right"], .number { text-align: end; font-variant-numeric: tabular-nums; }

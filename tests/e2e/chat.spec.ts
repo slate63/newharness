@@ -97,7 +97,7 @@ test("the window: a warning, a command that says what to keep, and a switch", as
   });
   await send(page, "one");
   const meter = page.getByRole("button", { name: /^Context \d+% full/ });
-  const warning = page.getByText(/of the window left before earlier messages are summarised|next reply summarises/);
+  const warning = page.getByText(/of the window left before earlier messages are compacted|next message compacts/);
   await expect(meter).toBeVisible();
   for (let i = 0; i < 20 && !(await warning.isVisible()); i++) {
     await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
@@ -112,15 +112,15 @@ test("the window: a warning, a command that says what to keep, and a switch", as
   await expect(page.getByRole("dialog", { name: "What fills the window" })).toBeVisible();
   await page.keyboard.press("Escape");
   await send(page, "/compact the port number");
-  await expect(page.getByText("Summarising earlier messages to make room")).toBeVisible();
-  await expect(page.getByText("Earlier messages were summarised to free up space")).toBeVisible();
+  await expect(page.getByText("Compacting earlier messages to make room")).toBeVisible();
+  await expect(page.getByText(/Earlier messages were compacted: from [\d.,]+k? to [\d.,]+k? tokens, [\d.,]+k? freed/)).toBeVisible();
   expect(asked.at(-1)).toContain("the port number");
   await expect(warning).toBeHidden();
   await expect(page.getByRole("article").getByText("/compact")).toHaveCount(0);
   await expect(box(page)).toHaveValue("");
   await page.getByRole("link", { name: "Settings" }).click();
-  await page.getByRole("switch", { name: "Summarise earlier messages by itself" }).click();
-  await expect(page.getByLabel("Summarise when the window is this full")).toBeHidden();
+  await page.getByRole("switch", { name: "Auto-compact" }).click();
+  await expect(page.getByLabel("Compact when the window is this full")).toBeHidden();
   await page.reload();
-  await expect(page.getByRole("switch", { name: "Summarise earlier messages by itself" })).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: "Auto-compact" })).not.toBeChecked();
 });

@@ -3,8 +3,9 @@ import { nearestNames } from "@newharness/runtime";
 import { z } from "zod";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
+import { skillPart } from "../conversation/skill-texts.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
-import { lexicalScores, mergeRankings, rankByScore } from "../search/rank.ts";
+import { lexicalScores, lowestScore, mergeRankings, rankByScore } from "../search/rank.ts";
 import type { FindSource } from "../tools/find.ts";
 import { type Ask, type Answer, defineTool } from "../tools/tool.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
@@ -71,7 +72,7 @@ export class Skills {
   }
 
   /** Loads a skill into a conversation: a snapshot of its files, and its instructions as text for the model. */
-  async activate(space: UserSpace, conversation: StoredConversation, skill: LoadedSkill, args: string, by: "model" | "user", ask?: (request: Ask) => Promise<Answer>): Promise<string> {
+  async activate(space: UserSpace, conversation: StoredConversation, skill: LoadedSkill, args: string, by: "model" | "user", ask?: (request: Ask) => Promise<Answer>, carried = false): Promise<string> {
     const library = this.library(space);
     library.copyTo(skill, this.#workspaces.skillFolder(space, conversation.id, skill.name));
     const folder = `/skills/${skill.name}`;
@@ -89,6 +90,8 @@ export class Skills {
     const files = library.contents(skill.id).map((file) => file.path).filter((path) => path !== "SKILL.md");
     const store = space.storeFor(conversation.id);
     const current = store.get(conversation.id);
+    // Closed while its commands ran: carrying it on would bring it back.
+    if (carried && !current.skills.some((entry) => entry.name === skill.name)) return "";
     store.update(conversation.id, { skills: [...current.skills.filter((entry) => entry.name !== skill.name), { id: skill.id, name: skill.name, by }], retiredSkills: current.retiredSkills.filter((name) => name !== skill.name) });
     this.#suggested.delete(conversation.id);
     const notes = [
@@ -137,9 +140,10 @@ export class Skills {
    */
   async hint(space: UserSpace, conversation: StoredConversation, text: string): Promise<EventOf<"notice">["body"][]> {
     if (text.trim().length < 15 || conversation.skills.length) return [];
-    const usable = this.library(space).usable(conversation.projectId).filter((skill) => skill.modelMayActivate);
+    const closed = this.#closed(space, conversation);
+    const usable = this.library(space).usable(conversation.projectId).filter((skill) => skill.modelMayActivate && !closed.has(skill.name));
     const scores = lexicalScores(text, usable.map(describe));
-    const near = (await this.ranker(space.id, text, usable.map(describe))).filter((index) => (scores[index] ?? 0) > 1).slice(0, 3).map((index) => usable[index]?.name as string);
+    const near = (await this.ranker(space.id, text, usable.map(describe))).filter((index) => (scores[index] ?? 0) > lowestScore(1, usable.length)).slice(0, 3).map((index) => usable[index]?.name as string);
     return near.length ? [{ label: "hint", text: `Skills that may fit this message: ${near.join(", ")}. If one does, activate it before anything else. If none does, ignore this.` }] : [];
   }
 
@@ -148,8 +152,9 @@ export class Skills {
     const paths = calls.filter((call) => ["read", "edit", "write"].includes(call.name)).flatMap((call) => { try { return [String((JSON.parse(call.arguments) as { path?: unknown }).path ?? "").replace(/^\/?workspace\//, "")]; } catch { return []; } }).filter(Boolean);
     if (!paths.length) return [];
     const said = new Set(space.storeFor(conversation.id).path(conversation.id).flatMap((event) => (event.kind === "notice" ? [event.body.label] : [])));
+    const closed = this.#closed(space, conversation);
     return this.library(space).usable(conversation.projectId)
-      .filter((skill) => skill.modelMayActivate && skill.pathTriggers.length && !said.has(`offer:${skill.name}`) && !conversation.skills.some((active) => active.name === skill.name))
+      .filter((skill) => !closed.has(skill.name) && skill.modelMayActivate && skill.pathTriggers.length && !said.has(`offer:${skill.name}`) && !conversation.skills.some((active) => active.name === skill.name))
       .filter((skill) => paths.some((path) => skill.pathTriggers.some((glob) => matchesGlob(path, glob) || matchesGlob(path, `**/${glob}`))))
       .slice(0, 2).map((skill) => ({ label: `offer:${skill.name}`, text: `The skill "${skill.name}" is meant for files like the ones you just used: ${short(skill.description)} Activate it if it helps.` }));
   }
@@ -159,9 +164,14 @@ export class Skills {
     const parts: PrefixPart[] = [];
     for (const active of conversation.skills.filter((entry) => !conversation.retiredSkills.includes(entry.name))) {
       const skill = this.library(space).find(conversation.projectId, active.name);
-      if (skill) parts.push({ name: `Skill: ${skill.name}`, text: `<notice>This skill is still in force.</notice>\n${await this.activate(space, conversation, skill, "", active.by)}` });
+      const text = skill && (await this.activate(space, conversation, skill, "", active.by, undefined, true));
+      if (skill && text) parts.push({ name: `${skillPart}${skill.name}`, text: `<notice>This skill is still in force.</notice>\n${text}` });
     }
     return parts;
+  }
+  /** Skills the user closed. They can start them again; the app does not propose them again. */
+  #closed(space: UserSpace, conversation: StoredConversation): Set<string> {
+    return new Set(space.storeFor(conversation.id).path(conversation.id).flatMap((event) => (event.kind === "notice" && event.body.label.startsWith("dismissed:") ? [event.body.label.slice("dismissed:".length)] : [])));
   }
   /** Skills from earlier tasks stop being carried once the person moves on and no task list is open. */
   retire(space: UserSpace, conversation: StoredConversation, tasksOpen: boolean): void {
@@ -181,7 +191,7 @@ export class Skills {
     if (messages.length !== 1 || conversation.skills.length) { this.#suggested.delete(conversation.id); return []; }
     const usable = this.library(space).usable(conversation.projectId).filter((skill) => skill.userMayActivate);
     const scores = lexicalScores(messages[0]?.body.text ?? "", usable.map(describe));
-    const names = scores.map((score, index) => ({ score, name: usable[index]?.name as string })).filter((entry) => entry.score > 3.5).sort((a, b) => b.score - a.score).slice(0, 3).map((entry) => entry.name);
+    const names = scores.map((score, index) => ({ score, name: usable[index]?.name as string })).filter((entry) => entry.score > lowestScore(3.5, usable.length)).sort((a, b) => b.score - a.score).slice(0, 3).map((entry) => entry.name);
     if (names.length) this.#suggested.set(conversation.id, names);
     return names;
   }

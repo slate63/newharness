@@ -14,8 +14,6 @@ import { ActionButton } from "../ui/parts.tsx";
 
 const words = strings.setupOffer;
 const skillName = "set-up-newharness";
-/** The server's own MCP server. Its name is reserved, and without it the skill has no tools. */
-const builtIn = "NewHarness";
 /** Kept apart from what is being written in a new chat. */
 const draftId = "setup";
 
@@ -26,7 +24,8 @@ export function SetupOffer({ place, options = { kind: "chat" } }: { place: Offer
   const servers = useStore(connectors, ({ list }) => list);
   const hasSkill = useStore(skills, ({ list }) => startable(list ?? []).some(({ name }) => name === skillName));
   const online = useServerBlock() === null;
-  const possible = modelReady && hasSkill && !isDismissed(place, dismissed) && (servers ?? []).some(({ name, enabled }) => name === builtIn && enabled);
+  // Without the server's own MCP server the skill has no tools.
+  const possible = modelReady && hasSkill && !isDismissed(place, dismissed) && (servers ?? []).some(({ transport, enabled }) => transport.type === "built-in" && enabled);
   useEffect(() => {
     if (possible && online) void loadSetup();
   }, [possible, online, servers]);

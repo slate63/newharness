@@ -1,10 +1,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isNewer } from "../../packages/core/src/server/upkeep.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
+/** The same on every machine: without the command sandbox. With it is what `pnpm test:security` tests. */
+vi.mock(import("../../packages/core/src/workspace/sandbox-status.ts"), async (original) => ({ ...await original(), checkSandbox: async () => ({ available: false, reason: "The sandbox is off in this test." }) }));
 const running: { stop: () => unknown }[] = [];
 afterEach(async () => { for (const entry of running.splice(0)) await entry.stop(); });
 const start = async (options?: Parameters<typeof startTestServer>[0]): Promise<TestServer> => { const server = await startTestServer(options); running.push(server); return server; };
@@ -52,7 +54,7 @@ it("refuses uploads and workspaces beyond a person's disk limit", async () => {
   const refused = await ada.http("POST", `/api/upload?conversation=${id}&name=x.txt`, "hello");
   expect([refused.status, refused.body]).toEqual([400, expect.stringMatching(/Delete a workspace/)]);
   await expect(ada.call("workspaces.create", { name: "w", kind: "scratch" })).rejects.toThrow(/you may use/);
-  expect(await ada.call("account.storage", {})).toMatchObject({ mostBytes: 1e6, cacheBytes: 0 });
+  expect(await ada.call("account.storage", {})).toMatchObject({ mostBytes: 1e6 });
 });
 
 it("tells the owner when a job needs them", async () => {

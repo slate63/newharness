@@ -1,5 +1,3 @@
-import { spawn } from "node:child_process";
-import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { SetupStatus, SetupStep } from "../../packages/protocol/src/index.ts";
 import { TestClient } from "../fixtures/client.ts";
@@ -15,13 +13,13 @@ const offer = (page: Page) => page.getByRole("region", { name: "Finish setting u
 const begin = (page: Page) => page.getByRole("button", { name: "Set up with the assistant" });
 const open = async (page: Page, server: TestServer, address: string) => { await page.goto(`http://localhost:${server.port}/#/${address}`); };
 
-/** Answers `setup.status` in the server's place, so a test decides what is left. Until the real built-in server is here, it also adds the stand-in under its name. */
+/** Answers `setup.status` in the server's place, so a test decides what is left. */
 async function standIn(page: Page, server: TestServer, status: () => SetupStatus): Promise<{ client: TestClient; id: string }> {
   const client = new TestClient(server.port);
   await client.signIn("signin", { username: "ada", password });
   await client.connect();
   cleanup.push(() => client.close());
-  const id = (await client.call("connectors.list", {})).find(({ name }) => name === "NewHarness")?.id ?? (await addStandIn(client));
+  const id = "newharness";
   await page.routeWebSocket(/\/api\/protocol/, (socket) => {
     const real = socket.connectToServer();
     socket.onMessage((message) => {
@@ -32,21 +30,6 @@ async function standIn(page: Page, server: TestServer, status: () => SetupStatus
   });
   await page.reload();
   return { client, id };
-}
-
-async function addStandIn(client: TestClient): Promise<string> {
-  const child = spawn(process.execPath, [join(import.meta.dirname, "../fixtures/mcp/setup-tools.ts")], { stdio: ["ignore", "pipe", "ignore"] });
-  cleanup.push(() => child.kill());
-  const port = await new Promise<number>((resolve) => child.stdout.once("data", (line: Buffer) => resolve((JSON.parse(line.toString()) as { port: number }).port)));
-  const { allowedPrivate } = await client.call("server.settings", {});
-  await client.confirmed("server.updateSettings", { allowedPrivate: [...allowedPrivate, `127.0.0.1:${port}`] });
-  const { id } = await client.confirmed("connectors.save", { name: "NewHarness", scope: "personal", transport: { type: "remote", url: `http://127.0.0.1:${port}/mcp`, headers: {}, secretHeaders: [], clientId: "" } });
-  const { consent } = await client.confirmed("connectors.enable", { id, enabled: true });
-  await client.confirmed("connectors.consent", { id, consent });
-  await expect.poll(async () => (await client.call("connectors.list", {}))[0]?.state).toBe("ready");
-  // Reading the setup never asks, as with the real server.
-  await client.confirmed("connectors.setTool", { id, tool: "setup_status", setting: "allow" });
-  return id;
 }
 
 const said = (request: FakeRequest) => JSON.stringify(request.messages.at(-1));
@@ -76,10 +59,10 @@ test("the setup goes through a chat, one step at a time, and a declined card cha
   expect(first).toContain("Help me set up NewHarness.");
 
   await send(page, "yes, call it Work");
-  await page.getByRole("button", { name: /^do not (allow|change)$/i }).click();
+  await page.getByRole("button", { name: "Do not change" }).click();
   await expect(reply.getByText("That is fine. Nothing was changed.")).toBeVisible();
   await send(page, "yes, call it Garden");
-  await page.getByRole("button", { name: /^allow once|^allow$|^make this change$/i }).first().click();
+  await page.getByRole("button", { name: "Make this change" }).click();
   await expect(reply.getByText("Setup is finished.")).toBeVisible();
   const last = JSON.stringify(server.model.requests.at(-1)?.messages);
   // One of the two was declined, so only one was made.
@@ -137,9 +120,8 @@ test("the offer goes when nothing is left, and when the built-in MCP server is s
   await expect(begin(page)).toHaveCount(0);
 });
 
-// Uses nothing above but the offer and the script, so it proves the skill against the real tools.
+// Nothing is answered in the server's place here, so it also proves what the offer is decided by.
 test("the setup works with the real built-in MCP server", async ({ admin: page, server, script }) => {
-  test.skip(true, "Needs the built-in MCP server and setup.status from the branch built-in-mcp. Remove this line when both are merged.");
   script((request) => {
     const last = said(request);
     if (request.messages.at(-1)?.role === "tool" && JSON.stringify(request.messages).includes("newharness.create_project\\\"")) return { text: "Your project is there." };

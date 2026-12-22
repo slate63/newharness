@@ -2,6 +2,7 @@ import { signInRequests, type SignInState } from "@newharness/protocol";
 import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 import type { SignInKind } from "../protocol-client.ts";
 import { explain } from "../state/calls.ts";
+import { chooseThemeOnDevice } from "../state/preferences.ts";
 import { session, submitSignIn } from "../state/session.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
@@ -10,6 +11,7 @@ import { TextField } from "../ui/field.tsx";
 import { formatWait } from "../ui/format.ts";
 import { Mark } from "../ui/icons.tsx";
 import { CopyButton, Notice } from "../ui/parts.tsx";
+import { ThemeChoice } from "../ui/theme-choice.tsx";
 
 const words = { setup: strings.setup, signin: strings.signIn, invitation: strings.invitation, reset: strings.reset };
 
@@ -36,6 +38,7 @@ export function SignInPage({ setup }: { setup: boolean }) {
 export function GatePage({ title, children, honest = false }: { title: string; children: ReactNode; honest?: boolean }) {
   return (
     <main className="gate">
+      <ThemeChoice small onChoose={chooseThemeOnDevice} />
       <div className="gate-box">
         <p className="gate-name"><Mark size={28} />{strings.app}</p>
         <h1>{title}</h1>

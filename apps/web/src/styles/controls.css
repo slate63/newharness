@@ -5,7 +5,7 @@
 .button:hover { background: var(--hover); }
 .button[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .button-primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--accent-text); }
-.button-primary:hover { background: color-mix(in srgb, var(--accent-strong), black 14%); }
+.button-primary:hover { background: color-mix(in srgb, var(--accent-strong), var(--page) 18%); }
 .button-danger { background: var(--danger-strong); border-color: var(--danger-strong); color: #fff; }
 .button-danger:hover { background: color-mix(in srgb, var(--danger-strong), black 14%); }
 .button-quiet { background: transparent; border-color: transparent; color: var(--muted); }
@@ -33,15 +33,31 @@
 .switch { flex: none; width: 2.5rem; height: 1.5rem; margin-top: 0.05rem; padding: 0.15rem; border: 1px solid var(--edge); border-radius: 1rem; background: var(--sunken); cursor: pointer; }
 .switch span { display: block; width: 1.08rem; height: 1.08rem; border-radius: 50%; background: var(--edge); transition: transform 0.12s; }
 .switch[aria-checked="true"] { background: var(--accent-strong); border-color: var(--accent-strong); }
-.switch[aria-checked="true"] span { transform: translateX(1rem); background: #fff; }
+.switch[aria-checked="true"] span { transform: translateX(1rem); background: var(--accent-text); }
 .switch[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+
+.auto-compact { display: grid; gap: 0.8rem; width: 100%; max-width: 36rem; }
+.level { display: grid; gap: 0.15rem; }
+.level-head { display: grid; font-size: var(--small); }
+.level-head label { font-weight: 600; }
+.level-head output { font-variant-numeric: tabular-nums; }
+.level input { appearance: none; width: 100%; height: 1.75rem; margin: 0; background: none; cursor: pointer; }
+/* Each engine drops a whole rule that names the other's parts, so these are written twice. */
+.level input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--chosen), var(--edge) var(--chosen)); }
+.level input::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--chosen), var(--edge) var(--chosen)); }
+.level input::-webkit-slider-thumb { appearance: none; width: 1.15rem; height: 1.15rem; margin-top: calc(3px - 0.575rem); border: 3px solid var(--page); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.level input::-moz-range-thumb { box-sizing: border-box; width: 1.15rem; height: 1.15rem; border: 3px solid var(--page); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.level input:disabled { opacity: 0.55; cursor: not-allowed; }
+.level-ends { display: flex; justify-content: space-between; margin-bottom: 0.2rem; color: var(--muted); font-size: var(--tiny); font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .level input { height: 2.75rem; } }
 
 .dialog { width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: var(--text); box-shadow: var(--shadow); overflow: auto; }
 /* Controls that get the focus must not end up behind the buttons that stay at the bottom. */
 .dialog { scroll-padding-block: 1rem 5rem; }
-.dialog::backdrop { background: rgb(8 16 14 / 50%); }
+.dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .dialog-wide { width: min(46rem, calc(100vw - 2rem)); }
 .dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin: -0.25rem -0.25rem 0.75rem 0; }
+.dialog-head .button { flex: none; }
 .dialog-head h2 { font-size: 1.125rem; padding-top: 0.35rem; }
 .dialog form, .dialog { overflow-wrap: anywhere; }
 .dialog form, .dialog[open] { display: grid; gap: 0.9rem; align-content: start; }

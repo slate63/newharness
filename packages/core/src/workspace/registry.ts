@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { StoredConversation } from "../conversation/store.ts";
+import { writableFiles } from "../helpers/kinds.ts";
 import type { UserSpace } from "../users/space.ts";
 import { LocalWorkspace } from "./local.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
@@ -14,6 +15,9 @@ export class Workspaces {
   agentFolder: (space: UserSpace, conversation: StoredConversation) => string = () => { throw new Error("Agent workspaces are not available."); };
   egressSocket: (space: UserSpace, conversation: StoredConversation) => Promise<string | undefined> = async () => undefined;
   refusedHosts: (conversationId: string) => string[] = () => [];
+
+  /** Told when a conversation is done with its workspace. */
+  closed: (conversationId: string) => void = () => {};
 
   constructor(sandbox: () => SandboxStatus) { this.#sandbox = sandbox; }
 
@@ -30,7 +34,7 @@ export class Workspaces {
       { inside: "/spill", host: parts.spill, writable: false },
     ];
     const workspace = new LocalWorkspace({
-      spillFolder: parts.spill, sandbox: this.#sandbox(), egressSocket: () => this.egressSocket(space, conversation), refusedHosts: () => this.refusedHosts(conversation.id),
+      files: writableFiles(conversation), spillFolder: parts.spill, sandbox: this.#sandbox(), egressSocket: () => this.egressSocket(space, conversation), refusedHosts: () => this.refusedHosts(conversation.id),
       roots: () => [...fixed, ...(existsSync(parts.skills) ? readdirSync(parts.skills).map((name) => ({ inside: `/skills/${name}`, host: join(parts.skills, name), writable: false })) : [])],
     });
     this.#open.set(conversation.id, workspace);
@@ -43,6 +47,7 @@ export class Workspaces {
     const workspace = this.#open.get(conversationId);
     this.#open.delete(conversationId);
     await workspace?.close();
+    this.closed(conversationId);
   }
   async closeAll(): Promise<void> { await Promise.all([...this.#open.keys()].map((id) => this.close(id))); }
 }

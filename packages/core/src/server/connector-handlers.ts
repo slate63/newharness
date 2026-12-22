@@ -3,31 +3,32 @@ import { mkdirSync, rmSync } from "node:fs";
 import { readBundle, readConfig } from "../connectors/config.ts";
 import { UserError } from "../errors.ts";
 import { newId } from "../storage/ids.ts";
-import { readBody, type Route } from "./http.ts";
+import { readBody } from "./body.ts";
+import type { Route } from "./http.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
-import { sameOrigin } from "../web/origin.ts";
+import { fromOwnPageOrKey } from "../web/origin.ts";
 
 function mayChange(s: Services, { user }: Caller, id: string): void {
-  if (s.connectors.describe(user.id, id).scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can change a shared connector.");
+  if (s.connectors.describe(user.id, id).scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can change a shared MCP server.");
 }
 export const connectorHandlers: Handlers = {
-  "connectors.list": { run: (_p, { user }, s) => { s.connectors.wake(user.id); return s.connectors.list(user.id); } },
+  "connectors.list": { run: (_p, { user, by }, s) => { if (by.kind !== "key" || by.access === "change") s.connectors.wake(user.id); return s.connectors.list(user.id); } },
   "connectors.readConfig": { run: ({ text }) => readConfig(text) },
   "connectors.save": {
     sensitive: true,
     run: async (input, caller, s) => {
       const { user } = caller;
-      if (input.scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can add a shared connector.");
-      if (input.scope === "personal" && user.role !== "administrator" && !s.features.has("personal-connectors")) throw new UserError("unavailable", "Personal connectors are not available yet.");
+      if (input.scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can add a shared MCP server.");
+      if (input.scope === "personal" && user.role !== "administrator" && !s.features.has("personal-connectors")) throw new UserError("unavailable", "Personal MCP servers are not available yet.");
       if (input.id) mayChange(s, caller, input.id);
       const saved = await s.connectors.save(user.id, input);
-      if (input.scope === "shared") s.accounts.audit(user.username, input.id ? "changed a shared connector" : "added a shared connector", saved.name);
+      if (input.scope === "shared") s.accounts.audit(user.username, input.id ? "changed a shared MCP server" : "added a shared MCP server", saved.name);
       return saved;
     },
   },
   "connectors.delete": {
     sensitive: true,
-    run: async ({ id }, caller, s) => { mayChange(s, caller, id); const { name, scope } = s.connectors.describe(caller.user.id, id); await s.connectors.delete(caller.user.id, id); if (scope === "shared") s.accounts.audit(caller.user.username, "removed a shared connector", name); return {}; },
+    run: async ({ id }, caller, s) => { mayChange(s, caller, id); const { name, scope } = s.connectors.describe(caller.user.id, id); await s.connectors.delete(caller.user.id, id); if (scope === "shared") s.accounts.audit(caller.user.username, "removed a shared MCP server", name); return {}; },
   },
   "connectors.setValues": { sensitive: true, run: ({ id, values }, { user }, s) => s.connectors.setValues(user.id, id, values) },
   "connectors.enable": { sensitive: ({ enabled }) => enabled, run: ({ id, enabled }, { user }, s) => s.connectors.enable(user.id, id, enabled) },
@@ -49,7 +50,7 @@ const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;",
 
 export const connectorRoutes = (s: Services): Route => async (request, response, url, signedIn) => {
   if (url.pathname === "/api/connector-bundle" && request.method === "POST") {
-    const caller = request.headers["x-nh-request"] === "1" && sameOrigin(s.config, request) ? signedIn() : undefined;
+    const caller = fromOwnPageOrKey(s.config, request) ? signedIn() : undefined;
     const answer = (status: number, body: unknown) => { response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body)); return true; };
     if (!caller) return answer(401, { problem: "Sign in first." });
     const id = newId();
@@ -61,7 +62,7 @@ export const connectorRoutes = (s: Services): Route => async (request, response,
       const draft = readBundle(bytes, folder, id);
       // It is larger unpacked than it was on the way here.
       // The room held for the upload itself is given back first, because its files are now counted.
-      (await s.disk.ensureRoom(caller.user.id, s.promptStates.bytes(caller.user.id), -bytes.length, 0))();
+      (await s.disk.ensureRoom(caller.user.id, -bytes.length, 0))();
       return answer(200, draft);
     } catch (error) { rmSync(folder, { recursive: true, force: true }); throw error; }
   }
@@ -76,7 +77,7 @@ export const connectorRoutes = (s: Services): Route => async (request, response,
   const caller = signedIn();
   if (!caller) {
     // The session cookie is not sent when another site sends the browser here. Coming from our own page, it is.
-    if (url.searchParams.has("again")) return send(401, page("Not signed in", "Sign in to this server in this browser, then start again from the connector's page."));
+    if (url.searchParams.has("again")) return send(401, page("Not signed in", "Sign in to NewHarness in this browser, then start again from the MCP server's page."));
     url.searchParams.set("again", "1");
     return send(200, page("One moment", "Finishing the sign-in.", `<meta http-equiv="refresh" content="0;url=${escape(url.pathname + url.search)}">`));
   }

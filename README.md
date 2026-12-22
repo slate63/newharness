@@ -1,6 +1,6 @@
 # NewHarness
 
-NewHarness is an assistant for open-weight models that you run yourself. It is a server with a web interface: you and the people you let in sign in from a browser, and chat, tools, skills, projects, memory, connectors, agent work and scheduled jobs all run on your server. The model runs wherever you choose, normally in a model program on your own hardware.
+NewHarness is an assistant for open-weight models that you run yourself. It is a server with a web interface: you and the people you let in sign in from a browser, and chat, tools, skills, projects, memory, connections to MCP servers, agent work and scheduled jobs all run on your server. The model runs wherever you choose, normally in a model program on your own hardware.
 
 There is no hosted service, no third-party account and no telemetry. NewHarness is a working title; the final name is not chosen yet.
 
@@ -15,7 +15,7 @@ Records are kept in PostgreSQL. It runs inside the container unless you point th
 You need:
 
 - Docker with Compose (tested with Docker 29 and Compose 5.8).
-- A model: either a model program such as Ollama, LM Studio, llama.cpp or vLLM, or a small model that the server downloads and runs on its own processor.
+- A model program, such as Ollama, LM Studio, llama.cpp or vLLM, on the same machine or another one. The server connects to it and does not run models itself.
 
 x86-64 is the platform for published images. On an Apple Silicon Mac, build the image locally as shown here.
 
@@ -56,7 +56,6 @@ docker run -d \
   -p 8080:8080 \
   -v newharness_data:/data \
   -v newharness_database:/database \
-  -v newharness_models:/models \
   -v newharness_workspaces:/workspaces \
   -e NH_DATABASE=internal \
   ghcr.io/slate63/newharness-server:edge
@@ -70,7 +69,6 @@ docker run -d \
   --restart unless-stopped \
   -p 8080:8080 \
   -v newharness_data:/data \
-  -v newharness_models:/models \
   -v newharness_workspaces:/workspaces \
   -e NH_DATABASE=external \
   -e NH_DATABASE_HOST=postgres.lan \
@@ -96,13 +94,12 @@ docker run -d \
   -p 8080:8080 \
   -v /volume1/docker/newharness/data:/data \
   -v /volume1/docker/newharness/database:/database \
-  -v /volume1/docker/newharness/models:/models \
   -v /volume1/docker/newharness/workspaces:/workspaces \
   -e NH_DATABASE=internal \
   ghcr.io/slate63/newharness-server:edge
 ```
 
-On many NAS systems the assistant cannot run commands, skill scripts or connector programs, because the kernel cannot confine them, and the log says `Command sandbox: not available`. Everything else works.
+On many NAS systems the assistant cannot run commands, skill scripts or MCP servers that are programs, because the kernel cannot confine them, and the log says `Command sandbox: not available`. Everything else works.
 
 **An extra protection, if the log mentions it.** The server sends everything through one logged way out. Normally the kernel enforces that as well, so that even a flaw in the server could not get round it. Many NAS kernels let only root set that up. Add `--cap-add SYS_ADMIN` to the command, and a [small program](apps/server/launch.c) uses that right once, to put the part that holds your data where there is no network. It gives up root and every right before the server starts.
 
@@ -148,24 +145,24 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 
 **On a Linux host** the model program must listen on more than `127.0.0.1`, because the container reaches it over Docker's network. For example, start Ollama with `OLLAMA_HOST=0.0.0.0`, llama.cpp with `--host 0.0.0.0`, or turn on LM Studio's option to serve on the local network. That can also open the program to the rest of your network, usually without a password, so use your firewall to limit who reaches it.
 
-**Custom settings.** For an endpoint that differs from the usual, open **Custom settings** in the same form. Every kind except the built-in runtime has them:
+**Custom settings.** For an endpoint that differs from the usual, open **Custom settings** in the same form. Every kind has them:
 
 - **API path**, when the API does not start at `/v1`.
 - **Model names**, when the endpoint does not list its models.
-- **Window, in tokens**, when the endpoint does not say how much text the model can take.
+- **Window, in tokens**, when the endpoint does not say how much text the model can take. Otherwise the server asks the program itself, and shows in Settings, Models what it said.
 - **Extra request fields**, a JSON object added to every chat request.
 - **Extra headers**, whose values are kept encrypted and never shown again.
 
-**No model program?** Choose **See the models** on the first screen. The server downloads a model from Hugging Face and runs it on the processor. This suits small models only.
+**No model program yet?** Install one from the table, on this machine or another one on your network, and get a model in it. Ollama and LM Studio are the easiest to begin with. Then come back and enter its address.
 
 ## What it does
 
 - Chat with history, search, branches, attachments and incognito conversations.
-- A meter for the model's window, with a warning before it fills. Earlier messages are summarised by themselves, at a share you choose, or when you type `/compact`.
+- A meter for the model's window, with a warning before it fills. Auto-compact replaces earlier messages with a summary for the model at a level you choose in the meter, and `/compact` does it at once.
 - Projects with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame.
-- Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time, and asks before every change.
-- Skills in the open Agent Skills format (`SKILL.md`), and connectors that speak MCP.
+- Skills in the open Agent Skills format (`SKILL.md`), and MCP servers, which give the assistant tools through the open Model Context Protocol.
+- Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time. The assistant has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set.
 - Jobs that go on when the browser is closed, by hand or on a schedule.
 - Memory across conversations, kept only with your agreement unless you change that.
@@ -174,12 +171,12 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 ## Limits to know about
 
 - Open models are weaker than the best hosted ones. How good the answers are depends on the model you choose.
-- Agent work is experimental. No model in the catalogue has been through the full agent test yet; the download screen shows which tests a model has passed.
+- Agent work is experimental. No model has been through the full agent test yet.
 - Whoever runs the server can read what is stored on it. Accounts are separated from each other, not from the operator.
 - The command sandbox is a strong guard rail, not a guarantee against a determined attack.
 - There has been no outside security review. A private network is a better choice than the open internet.
 - One model serves one person at a time, so others wait their turn.
-- The built-in runtime uses the processor only. For a graphics card, run the model in a model program and connect to it.
+- Nothing answers without a model program that is running and that the server can reach.
 - Scripts in pages the model writes run only in Chromium-based browsers, version 161 or later. Elsewhere such pages are shown without scripts. The reason is in [decision record 0003](docs/decisions/0003-page-scripts.md).
 - There is no web search, voice, desktop app or offline copy.
 
@@ -187,10 +184,11 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 
 - [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
+- [The HTTP API](docs/api.md): using the server from your own programs.
 - [Security](SECURITY.md): how to report a problem.
 - [Contributing](CONTRIBUTING.md).
 - [Decision records](docs/decisions/): why things are built the way they are.
 
 ## Licence
 
-Apache-2.0, see [LICENSE](LICENSE). Other people's work used here is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models have their own licences; the download screen shows them.
+Apache-2.0, see [LICENSE](LICENSE). Other people's work used here is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models have licences of their own.

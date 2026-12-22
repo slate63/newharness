@@ -120,6 +120,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0
+      '@modelcontextprotocol/server':
+        specifier: 2.6.0
+        version: 2.6.0
       '@newharness/nethelper':
         specifier: workspace:*
         version: link:../nethelper

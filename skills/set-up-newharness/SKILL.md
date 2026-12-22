@@ -1,6 +1,6 @@
 ---
 name: set-up-newharness
-description: Helps the user set up NewHarness itself, one step at a time. Use when the user asks to set up this app or server, finish the setup, or check what is left to do.
+description: Helps the user set up NewHarness itself, one step at a time. Use when the user asks to set it up, finish the setup, or see what is left to set up.
 license: Apache-2.0
 ---
 

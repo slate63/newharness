@@ -19,7 +19,8 @@ export type ToolOutput = {
 type WithoutIds<T> = T extends unknown ? Omit<T, "id" | "conversationId"> : never;
 export type Ask = WithoutIds<PendingRequest>;
 export type Answer = { kind: "question"; text: string } | { kind: "permission"; allow: boolean; always?: boolean | undefined; feedback?: string | undefined }
-  | { kind: "form"; accept: boolean; values?: Record<string, string | number | boolean> | undefined } | { kind: "link"; accept: boolean };
+  | { kind: "form"; accept: boolean; values?: Record<string, string | number | boolean> | undefined } | { kind: "link"; accept: boolean }
+  | { kind: "change"; allow: boolean; values?: Record<string, string> | undefined; feedback?: string | undefined };
 
 export type ToolContext = {
   userId: string;

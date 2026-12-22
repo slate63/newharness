@@ -15,7 +15,7 @@ export type ConnectionRecord = {
   bytesDown: number;
 };
 
-const purposes = new Set<string>(["model", "download", "package", "connector", "sandbox", "git", "update"]);
+const purposes = new Set<string>(["model", "package", "connector", "sandbox", "git", "update"]);
 
 /** Tries each address in turn: a name often has an IPv6 address nobody listens on. All were checked beforehand. */
 export async function connectFirst(addresses: readonly string[], port: number, lastWait = 20_000): Promise<Socket> {

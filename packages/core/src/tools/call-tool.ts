@@ -1,11 +1,12 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
+import { outcomeOf } from "../built-in/server.ts";
 import type { Connectors, FoundTool } from "../connectors/manager.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import type { EventOf } from "../conversation/store.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
-import { lexicalScores } from "../search/rank.ts";
+import { lexicalScores, lowestScore } from "../search/rank.ts";
 import { decide } from "../permissions/permissions.ts";
 import type { Ranker } from "../skills/service.ts";
 import type { UserSpaces } from "../users/space.ts";
@@ -24,15 +25,15 @@ const describe = (found: FoundTool) => `${found.full}\n${(found.tool.description
 const searchText = (found: FoundTool) => `${found.full.replace(/[._-]/g, " ")} ${found.tool.description ?? ""} ${Object.entries((found.tool.inputSchema.properties ?? {}) as Record<string, { description?: string }>).map(([name, field]) => `${name} ${field?.description ?? ""}`).join(" ")}`;
 
 export const toolSource = (connectors: Connectors, ranker: () => Ranker): FindSource => ({
-  kind: "tools", describe: "connectors to other services, called with call_tool.",
+  kind: "tools", describe: "tools of the user's MCP servers, which reach other services, called with call_tool.",
   search: async (query, { userId, outputCap }) => {
     const tools = await connectors.tools(userId);
-    if (!tools.length) return { text: "No connectors are ready. The user can add one on the Connectors screen.", summary: "no connectors" };
+    if (!tools.length) return { text: "No MCP servers are ready. The user can add one on the MCP screen.", summary: "no MCP servers" };
     const best = (await ranker()(userId, query, tools.map(searchText))).slice(0, schemasReturned).map((index) => tools[index] as FoundTool);
-    if (!best.length) return { text: `No connector tool matches that. There are tools from: ${[...new Set(tools.map((tool) => tool.connector))].join(", ")}.`, summary: `no tool for "${query.slice(0, 60)}"` };
+    if (!best.length) return { text: `No MCP server tool matches that. There are tools from: ${[...new Set(tools.map((tool) => tool.connector))].join(", ")}.`, summary: `no tool for "${query.slice(0, 60)}"` };
     let room = outputCap;
     const shown = best.filter((found, index) => { room -= estimateTokens(describe(found)); return index === 0 || room > 0; });
-    return { text: `${shown.map(describe).join("\n\n")}\n\nCall one with call_tool, using its full name.`, summary: `found ${shown.map((found) => found.full).join(", ")}`, keep: true, uncapped: true };
+    return { text: `${shown.map(describe).join("\n\n")}\n\nCall one with call_tool, using its full name.`, summary: `found ${shown.map((found) => found.full).join(", ")}`, keep: true, uncapped: true, detail: { builtIn: shown.every((found) => found.builtIn) } };
   },
 });
 
@@ -43,7 +44,7 @@ export async function alwaysLoaded(connectors: Connectors, userId: string, budge
   const lines: string[] = [];
   let room = budget - 40;
   for (const found of (await connectors.tools(userId)).filter((tool) => ids.includes(tool.connectorId))) { const text = describe(found); room -= estimateTokens(text); if (room < 0) break; lines.push(text); }
-  return lines.length ? [{ name: "Connector schemas", text: `# Connector tools\n\nCall these with call_tool, using the full name.\n\n${lines.join("\n\n")}` }] : [];
+  return lines.length ? [{ name: "Connector schemas", text: `# Tools of MCP servers\n\nCall these with call_tool, using the full name.\n\n${lines.join("\n\n")}` }] : [];
 }
 
 /** Which services are connected. Without it a model does not think to look for a tool. */
@@ -54,16 +55,16 @@ export async function connectedServices(connectors: Connectors, userId: string):
   const lines = [...byConnector].slice(0, 20).map(([name, found]) => {
     let names = "";
     for (const { tool } of found) { if (names.length > 240) { names += `, and ${found.length} in all`; break; } names += `${names ? ", " : ""}${tool.name}`; }
-    return `- ${name}: ${names}`;
+    return `- ${name}${found.every((each) => each.builtIn) ? " (this app itself: its setup and settings)" : ""}: ${names}`;
   });
-  return [{ name: "Connected services", text: `# Connected services\n\nThe user has connected these services, and you can act in them. When a request is about something kept there, use the service instead of saying you cannot: search with find, kind tools, to get a tool's arguments, then use call_tool with its full name, like ${tools[0]?.full}. The user is asked before anything happens.\n\n${lines.join("\n")}` }];
+  return [{ name: "Connected services", text: `# Connected services\n\nThe user has connected these services, each an MCP server, and you can act in them. When a request is about something kept there, use the service instead of saying you cannot: search with find, kind tools, to get a tool's arguments, then use call_tool with its full name, like ${tools[0]?.full}. The user is asked before anything happens.\n\n${lines.join("\n")}` }];
 }
 /** Names the connector tools nearest to a message, for the same reason skills are named. */
 export function toolHint(connectors: Connectors, userId: string, text: string): EventOf<"notice">["body"][] {
   const tools = connectors.readyNow(userId);
   if (text.trim().length < 10 || !tools.length) return [];
   const scores = lexicalScores(text, tools.map(searchText));
-  const near = scores.map((score, index) => ({ score, name: tools[index]?.full as string })).filter((entry) => entry.score > 1.5).sort((a, b) => b.score - a.score).slice(0, 4);
+  const near = scores.map((score, index) => ({ score, name: tools[index]?.full as string })).filter((entry) => entry.score > lowestScore(1.5, tools.length)).sort((a, b) => b.score - a.score).slice(0, 4);
   return near.length ? [{ label: "hint", text: `Connected tools that may fit this message: ${near.map((entry) => entry.name).join(", ")}. Get their arguments with find, kind tools. If none fits, ignore this.` }] : [];
 }
 
@@ -80,26 +81,32 @@ function resultText(result: CallToolResult): string {
 
 export const callTool = (spaces: UserSpaces, connectors: Connectors) => defineTool({
   name: "call_tool",
-  description: "Call a connector tool by its full name, as returned by find (kind tools).",
+  description: "Call an MCP server's tool by its full name, as returned by find (kind tools).",
   kinds: ["chat", "agent"],
   parameters: z.object({ name: z.string().min(1).describe("Full name, like github.create_issue"), arguments: z.record(z.string(), z.unknown()).optional().describe("Arguments that match the tool's schema") }),
   run: async ({ name, arguments: args = {} }, context) => {
     const { userId, conversation } = context;
     const tools = await connectors.tools(userId);
     const found = tools.find((tool) => tool.full === name) ?? (tools.filter((tool) => tool.tool.name === name).length === 1 ? tools.find((tool) => tool.tool.name === name) : undefined);
-    if (!found) return { ok: false, text: tools.length ? `There is no connector tool named "${name}". The nearest are: ${nearestNames(name, tools.map((tool) => tool.full)).join(", ")}. Search with find, kind tools.` : "No connectors are ready.", summary: `no tool "${name}"`, detail: { invalid: true } };
+    if (!found) return { ok: false, text: tools.length ? `There is no MCP server tool named "${name}". The nearest are: ${nearestNames(name, tools.map((tool) => tool.full)).join(", ")}. Search with find, kind tools.` : "No MCP servers are ready.", summary: `no tool "${name}"`, detail: { invalid: true } };
+    if (found.builtIn) {
+      // Looking is free, and each change puts its own card to the user, so there is nothing to allow here.
+      const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
+      const text = resultText(result);
+      return { ok: result.isError !== true, text: `<source name="${found.full}">\n${text}\n</source>`, summary: `${found.full}: ${text.replace(/\s+/g, " ").slice(0, 100)}`, detail: { connector: found.connector, tool: found.tool.name, builtIn: true, ...outcomeOf(result) } };
+    }
     const problem = validate(found.tool.inputSchema, args);
     if (problem) return { ok: false, text: `Invalid arguments for ${found.full}. ${problem}\nIts schema: ${JSON.stringify(compact(found.tool.inputSchema))}`, summary: "invalid arguments", detail: { invalid: true, connector: found.connector, tool: found.tool.name } };
     const mode = conversation.kind === "agent" ? spaces.get(userId).conversation(conversation.id).mode : "ask";
     const verdict = decide({ kind: "connector", name: found.full, setting: found.setting }, mode);
     const detail = { connector: found.connector, tool: found.tool.name };
-    if (verdict === "block") return { ok: false, text: mode === "plan" ? "Plan mode is on: connectors are not used." : "The user has blocked this tool.", summary: "blocked", detail: { ...detail, notAllowed: true } };
+    if (verdict === "block") return { ok: false, text: mode === "plan" ? "Plan mode is on: MCP servers are not used." : "The user has blocked this tool.", summary: "blocked", detail: { ...detail, notAllowed: true } };
     if (verdict === "ask") {
       const answer = await context.ask({ kind: "permission", tool: "call_tool", title: `Let the assistant use ${found.tool.name} from ${found.connector}?`, subject: JSON.stringify(args, null, 2), subjectKind: "text", reason: found.tool.description?.slice(0, 300) ?? "", rule: found.full, destructive: found.tool.annotations?.destructiveHint === true });
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
       if (answer.always) connectors.setTool(userId, found.connectorId, found.tool.name, "allow");
     }
-    const result = await connectors.call(userId, found, args, context.ask, context.signal);
+    const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
     const text = resultText(result);
     return { ok: result.isError !== true, text: `<source name="${found.full}">\n${text || "(No content.)"}\n</source>`, summary: `${found.full}: ${text.replace(/\s+/g, " ").slice(0, 100)}`, detail };
   },

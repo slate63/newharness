@@ -45,6 +45,8 @@ export function createIngressServer(options: IngressOptions): Server {
       { socketPath: options.coreSocket, method: request.method, path: request.url, headers: headersFor(request) },
       (answer) => {
         response.writeHead(answer.statusCode ?? 502, answer.headers);
+        // An answer that breaks off must end here too, or the browser would wait for the rest for ever.
+        answer.on("error", () => response.destroy());
         answer.pipe(response);
       },
     );

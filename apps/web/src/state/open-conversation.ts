@@ -1,4 +1,4 @@
-import type { BackgroundCommand, ContextUse, ConversationEvent, ConversationView, PendingRequest, PushedEvent, TodoItem } from "@newharness/protocol";
+import type { BackgroundCommand, ContextUse, ConversationEvent, ConversationView, HelperProgress, PendingRequest, PushedEvent, TodoItem } from "@newharness/protocol";
 import { lastSeq, mergeEvents } from "../conversation/history.ts";
 import { RequestError } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
@@ -16,6 +16,8 @@ export type OpenConversation = {
   suggested: string[];
   /** Agent work: the task list, the commands still running, and the job this conversation is, if it is one. */
   todo: TodoItem[]; background: BackgroundCommand[]; jobId: string | null;
+  /** How far the helpers are, while there are any. */
+  helpers?: HelperProgress | undefined;
 };
 export const openConversation = createStore<{ current: OpenConversation | null }>({ current: null });
 
@@ -30,7 +32,7 @@ function change(id: string, update: (current: OpenConversation) => OpenConversat
 export function applyView(current: OpenConversation, opened: ConversationView): OpenConversation {
   return {
     ...current, status: "ready", problem: null, events: mergeEvents(current.events, opened.events), head: opened.head, pending: opened.pending, context: opened.context, suggested: opened.suggestedSkills,
-    todo: opened.todo, background: opened.background, jobId: opened.jobId,
+    todo: opened.todo, background: opened.background, jobId: opened.jobId, helpers: opened.helpers,
     partial: opened.partial && { ...nothingYet, ...opened.partial },
   };
 }
@@ -112,7 +114,7 @@ onPushed((event) => {
     case "conversation.context": return change(event.id, (current) => ({ ...current, context: event.context }));
     case "conversation.pending": return change(event.id, (current) => ({ ...current, pending: event.pending }));
     case "conversation.suggested-skills": return change(event.id, (current) => ({ ...current, suggested: event.skills }));
-    case "conversation.work": return change(event.id, (current) => ({ ...current, todo: event.todo, background: event.background }));
+    case "conversation.work": return change(event.id, (current) => ({ ...current, todo: event.todo, background: event.background, helpers: event.helpers }));
     case "conversation.deleted": return change(event.id, (current) => ({ ...current, status: "gone", problem: strings.chat.gone, partial: null, pending: [] }));
   }
 });

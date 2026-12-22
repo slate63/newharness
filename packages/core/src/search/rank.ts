@@ -26,6 +26,11 @@ export function lexicalScores(query: string, documents: readonly string[], all?:
     return score + (rarity * count * 2.2) / (count + 1.2 * (0.25 + (0.75 * bag.length) / average));
   }, 0));
 }
+/** What a word that stands in only one of so many texts is worth. */
+const rarest = (count: number): number => Math.log(1 + (count - 0.5) / 1.5);
+/** A lowest score chosen with six texts at hand, for another number of them. A match says less among many, while its score rises. */
+export const lowestScore = (withSix: number, count: number): number => withSix * Math.max(1, rarest(count) / rarest(6));
+
 export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
   let dot = 0; let left = 0; let right = 0;
   for (let i = 0; i < a.length; i++) { const x = a[i] ?? 0; const y = b[i] ?? 0; dot += x * y; left += x * x; right += y * y; }

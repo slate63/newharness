@@ -29,7 +29,7 @@ const converse = async (id: string, text: string, attachments: string[] = []) =>
   await client.call("conversations.send", { id, text, attachments });
   for (;;) {
     const view = await client.call("conversations.open", { id });
-    for (const request of view.pending) await client.call("conversations.answer", { id, requestId: request.id, answer: request.kind === "question" ? { kind: "question", text: "Use your best judgement." } : request.kind === "permission" ? { kind: "permission", allow: request.tool === "call_tool" || request.tool === "activate_skill" } : { kind: request.kind, accept: false } });
+    for (const request of view.pending) await client.call("conversations.answer", { id, requestId: request.id, answer: request.kind === "question" ? { kind: "question", text: "Use your best judgement." } : request.kind === "permission" ? { kind: "permission", allow: request.tool === "call_tool" || request.tool === "activate_skill" } : request.kind === "change" ? { kind: "change", allow: false } : { kind: request.kind, accept: false } });
     if (view.conversation.activity === "idle") return view;
     await new Promise((r) => setTimeout(r, 200));
   }

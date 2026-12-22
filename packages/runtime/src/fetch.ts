@@ -23,9 +23,3 @@ export function fetchThrough(connect: Connect): Fetch & { close: () => Promise<v
   const run = (async (url, init) => (await undiciFetch(url, { redirect: "manual", ...init, dispatcher: agent })) as unknown as Response) as Fetch;
   return Object.assign(run, { close: () => agent.close() });
 }
-
-/** For the bundled runtime, which listens on a private socket. */
-export function fetchOverSocket(socketPath: string): Fetch {
-  const agent = new Agent({ connect: { socketPath }, bodyTimeout: 0, headersTimeout: 0 });
-  return async (url, init) => (await undiciFetch(url, { ...init, dispatcher: agent })) as unknown as Response;
-}

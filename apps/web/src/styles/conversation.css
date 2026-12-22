@@ -42,6 +42,15 @@
 .tool-label { display: flex; align-items: center; justify-content: space-between; margin-top: 0.3rem; color: var(--muted); font-weight: 600; }
 .tool-body pre { max-height: 20rem; overflow: auto; padding: 0.6rem 0.7rem; border-radius: var(--radius); background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
 .tool-body pre code { font-size: inherit; }
+.helpers { margin: 0; padding: 0; list-style: none; }
+.helpers > li { padding: 0.6rem 0; }
+.helpers > li:last-child { padding-bottom: 0; }
+.helpers > li + li { border-top: 1px solid var(--line); }
+.helpers > li > * + * { margin-top: 0.35rem; }
+.helpers .help, .helpers strong { overflow-wrap: anywhere; }
+.helper-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.55rem; }
+.helpers details > summary { width: fit-content; color: var(--muted); }
+.helpers details > p { margin-top: 0.35rem; padding-inline-start: 0.9rem; border-inline-start: 2px solid var(--line); color: var(--muted); overflow-wrap: anywhere; }
 
 .marker { display: grid; justify-items: center; gap: 0.5rem; color: var(--muted); font-size: var(--small); text-align: center; }
 .marker > span { display: flex; align-items: center; gap: 0.8rem; width: 100%; }
@@ -75,7 +84,18 @@
 .ring-back, .ring-front { fill: none; stroke-width: 2.5; stroke: var(--line); }
 .ring-front { stroke: var(--accent); }
 .meter-high .ring-front, .meter-full .ring-front { stroke: var(--warn); }
-.context { display: grid; gap: 0.7rem; width: min(19rem, calc(100vw - 3rem)); justify-items: start; }
+.popover:has(> .context) { max-height: min(42rem, 80dvh); }
+.context { display: grid; gap: 0.9rem; width: min(21rem, calc(100vw - 3rem)); justify-items: start; }
+.context > * { width: 100%; }
+.usage { display: grid; gap: 0.45rem; font-variant-numeric: tabular-nums; }
+.usage-bar { position: relative; height: 8px; margin-block: 3px; border: 1px solid var(--edge); border-radius: 4px; background: var(--sunken); }
+.usage-fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.usage-due { background: var(--warn); }
+.usage-mark { position: absolute; inset-block: -5px; width: 3px; margin-inline-start: -1.5px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--page); }
+.context-note { padding: 0.5rem 0.65rem; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); font-size: var(--small); line-height: 1.45; }
+.compact-now { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0.5rem; padding-block: 0.9rem; border-block: 1px solid var(--line); }
+.compact-now .button { min-height: 2.375rem; }
+.compact-now .help { grid-column: 1 / -1; }
 .context-warning { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.35rem 0.75rem; margin-bottom: 0.4rem !important; color: var(--muted); font-size: var(--small); }
 .context h2 { font-size: 0.9375rem; }
 .context-parts { width: 100%; display: grid; gap: 0.5rem; }
@@ -95,6 +115,17 @@
 .card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .card-form { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0.5rem; }
 .subject { max-height: 14rem; overflow: auto; padding: 0.6rem 0.75rem; border-radius: var(--radius); background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; }
+.change-lines { display: grid; margin: 0; }
+.change-lines > div { display: grid; grid-template-columns: minmax(6rem, 11rem) minmax(0, 1fr); gap: 0.15rem 1rem; padding: 0.45rem 0; border-top: 1px solid var(--line); }
+.change-lines dt { color: var(--muted); }
+.change-lines dd { display: grid; gap: 0.2rem; min-width: 0; margin: 0; }
+.change-value { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+.change-value > .subject { flex: 1; min-width: 0; margin: 0; }
+.change-text { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.change-old .change-text, .change-old .subject { color: var(--muted); font-weight: 400; text-decoration: line-through; }
+.change-word { flex: none; min-width: 2.1rem; color: var(--muted); font-size: var(--small); }
+.change-removed { color: var(--danger); font-size: var(--small); font-weight: 600; }
+.change-gone > dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.75rem; }
 .incognito-bar { display: flex; justify-content: center; align-items: center; gap: 0.6rem; padding: 0.35rem 1rem; background: var(--sunken); color: var(--muted); font-size: var(--small); }
 .drop-note { position: absolute; inset: 0.75rem; z-index: 5; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--page) 90%, transparent); font-weight: 600; pointer-events: none; }
 
@@ -125,8 +156,16 @@
 .quiet-note > summary { width: fit-content; }
 .quiet-note .subject { margin-top: 0.5rem; }
 .skill-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem !important; }
-.skill-chip { display: inline-flex; align-items: center; max-width: 100%; min-height: 1.9rem; padding-inline-start: 0.6rem; border-radius: 5px; background: var(--accent-soft); font-size: var(--small); }
-.skill-chip > .icon { margin-inline-end: 0.4rem; color: var(--accent); }
+.skill-count { display: inline-flex; align-items: center; gap: 0.2rem; margin-inline-start: 0.2rem; color: var(--accent); }
+.chat-skills { width: 100%; display: grid; gap: 0.4rem; padding-block: 0.7rem; border-block: 1px solid var(--line); }
+.chat-skills h3 { font-size: var(--small); font-weight: 650; }
+.chat-skills li { display: flex; align-items: center; gap: 0.15rem; min-height: 2.5rem; font-size: var(--small); }
+.chat-skills li > .icon { flex: none; margin-inline-end: 0.4rem; color: var(--accent); }
+.skill-what { flex: 1; min-width: 0; display: grid; }
+.skill-what small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-skills .skill-earlier > .icon, .skill-earlier .chip-name { color: var(--muted); }
+/* Tall enough to keep the button that frees the room in view. */
+.popover:has(> .context .chat-skills) { max-height: min(42rem, 85dvh); }
 .composer { position: relative; }
 .slash { position: absolute; inset: auto 0 calc(100% + 6px); z-index: 6; border: 1px solid var(--line); border-radius: 8px; background: var(--page); box-shadow: var(--shadow); overflow: hidden; }
 .new-chat .slash { inset: calc(100% + 6px) 0 auto; }
@@ -161,6 +200,7 @@
   .dock { padding: 0 0.6rem 0.6rem; }
   .new-chat { padding: 1rem 1rem 2rem; align-items: start; }
   .card-form { grid-template-columns: 1fr; }
+  .change-lines > div { grid-template-columns: minmax(0, 1fr); }
   .picker-fixed { display: none; }
 }
 

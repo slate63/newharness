@@ -53,10 +53,15 @@ export const accountHandlers: Handlers = {
     },
   },
   "settings.get": { run: (_p, { space }) => space.settings() },
-  "settings.update": { run: (change, { space }) => space.updateSettings(Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))) },
+  "settings.update": {
+    run: (change, { space }, s) => {
+      const settings = space.updateSettings(Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)));
+      if (change.compaction) s.engine.sendOpenContexts(space);
+      return settings;
+    },
+  },
 
-  "account.storage": { run: async (_p, { user }, s) => ({ bytes: await s.disk.bytes(user.id, 5000), cacheBytes: s.promptStates.bytes(user.id), mostBytes: s.settings().limits.personBytes }) },
-  "account.clearCaches": { run: (_p, { user }, s) => { s.promptStates.clear(user.id); return {}; } },
+  "account.storage": { run: async (_p, { user }, s) => ({ bytes: await s.disk.bytes(user.id, 5000), mostBytes: s.settings().limits.personBytes }) },
   "server.update": { administrator: true, run: ({ checkNow }, _c, s) => (checkNow && s.settings().updateCheck ? s.updates.check() : s.updates.state) },
   "server.diagnostics": {
     administrator: true, sensitive: true,
@@ -71,6 +76,7 @@ export const accountHandlers: Handlers = {
       const next = writeServerSettings(s.db, Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)));
       await s.network.apply();
       if (change.updateCheck) void s.updates.check();
+      if (change.builtInMcp !== undefined) s.bus.toEveryone({ type: "connectors.changed" });
       s.accounts.audit(user.username, "changed server settings", Object.keys(change).join(", "));
       s.bus.toEveryone({ type: "server.changed", offline: next.offline, modelReady: s.connections.defaultModel(user.id) !== undefined });
       return next;

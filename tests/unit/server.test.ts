@@ -107,6 +107,18 @@ describe("requests", () => {
     expect(seen(b)).toEqual(seen(a));
     expect(seen(a)).toHaveLength(3);
   });
+  it("compact at a level within the range the interface offers, and what is open follows at once", async () => {
+    const server = await start();
+    const client = await server.administrator();
+    const { id } = await client.call("conversations.create", { kind: "chat" });
+    await client.say(id, "hi");
+    for (const at of [0.25, 0.95]) await expect(client.call("settings.update", { compaction: { automatic: true, at } })).rejects.toThrow();
+    client.events.length = 0;
+    for (const at of [0.3, 0.9]) expect((await client.call("settings.update", { compaction: { automatic: true, at } })).compaction.at).toBe(at);
+    const levels = () => client.events.flatMap((event) => (event.type === "conversation.context" && event.id === id ? [Math.round((event.context.compactAt / event.context.window) * 100)] : []));
+    await expect.poll(levels).toEqual([30, 90]);
+    client.close();
+  });
   it("exports, and deletes everything", async () => {
     const server = await start({ script: () => ({ text: "A **reply**" }) });
     const client = await server.administrator();
@@ -163,7 +175,6 @@ describe("the network", () => {
     await client.confirmed("server.updateSettings", { offline: true });
     const { id } = await client.call("conversations.create", { kind: "chat" });
     expect((await client.say(id, "hi")).events.at(-1)).toMatchObject({ body: { text: "still here" } });
-    await expect(client.call("models.download", { catalogueId: "gemma-4-e4b" })).rejects.toThrow(/offline/);
   });
 });
 

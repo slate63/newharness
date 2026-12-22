@@ -186,8 +186,9 @@ export function MarkerView({ event }: { event: Marker }) {
   const marks = strings.markers;
   if (event.kind === "trim") return <p className="marker"><span>{marks.trim(event.body.collapsed.length)}</span></p>;
   if (event.kind === "notice") return <NoticeView label={event.body.label} text={event.body.text} />;
-  const { reason, summary, model } = event.body;
-  const said = reason === "model" ? marks.model(modelLabel(model)) : reason === "start" ? "" : marks[reason];
+  const { reason, summary, model, room } = event.body;
+  const freed = room ? room.before - room.after : 0;
+  const said = reason === "compaction" && room && freed > 0 ? marks.compacted(formatTokens(room.before), formatTokens(room.after), formatTokens(freed)) : reason === "model" ? marks.model(modelLabel(model)) : reason === "start" ? "" : marks[reason];
   return (
     <div className="marker">
       <span>{said}</span>

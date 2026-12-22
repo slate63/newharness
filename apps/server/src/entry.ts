@@ -3,7 +3,8 @@
  *
  * NH_ROLE=core     the core, in a container that has no network (the sample Compose file)
  * NH_ROLE=network  the network helper alone
- * unset            both in one container; the core then gets a network namespace of its own
+ * unset            both in one container; the core then gets a network namespace of its own or, where the kernel gives none, a filter
+ *                  that refuses every network call
  *
  * With NH_DATABASE=internal, the default, PostgreSQL runs beside the core and is reached over a private socket.
  */
@@ -12,7 +13,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { readConfig } from "./config.ts";
-import { confinedCommand } from "./confine.ts";
+import { confinedCommand, keepOut, withoutNetwork } from "./confine.ts";
 import { createDatabase, preparePostgres, startPostgres, stopPostgres } from "./postgres.ts";
 
 const refuse = (reason: string): never => {
@@ -64,16 +65,26 @@ if (role !== "network" && postgres) {
     if (!(await createDatabase(postgres, prepared.env, () => stopping || ended(child))) && !stopping) { console.error("The database inside the container cannot be used."); stop(1); }
   }
 }
-if (role !== "core" && !stopping) start([process.execPath, join(import.meta.dirname, "../../../packages/nethelper/src/main.ts")], { NH_HELPER_CONFIG: JSON.stringify(helper) });
+if (role !== "core" && !stopping) start([process.execPath, join(import.meta.dirname, "../../../packages/nethelper/src/main.ts")], { ...keepOut, NH_HELPER_CONFIG: JSON.stringify(helper) });
 if (role !== "network" && !stopping) {
   let command = [process.execPath, "--disable-warning=ExperimentalWarning", join(import.meta.dirname, "core-main.ts")];
   const hasNetwork = Object.values(networkInterfaces()).flat().some((entry) => entry && !entry.internal);
   if (hasNetwork) {
-    command = confinedCommand(command);
-    const check = spawnSync("bwrap", confinedCommand(["true"]).slice(1), { encoding: "utf8" });
-    if (check.status !== 0) {
-      console.error(`The server will not start: this host does not let the container isolate the core from the network (${check.stderr.trim()}). Use the sample Compose file, which runs the core in a container without a network.`);
-      stop(78);
+    const works = (confine: typeof confinedCommand) => {
+      const [program = "", ...args] = confine(["true"]);
+      const { status, stderr, error } = spawnSync(program, args, { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
+      return { ok: status === 0, reason: stderr?.trim() || error?.message };
+    };
+    if (works(confinedCommand).ok) command = confinedCommand(command);
+    else {
+      const filter = works(withoutNetwork);
+      if (filter.ok) {
+        command = withoutNetwork(command);
+        console.log("This host gives the container no network namespace, so the core is kept off the network by a system call filter.");
+      } else {
+        console.error(`The server will not start: this host does not let the container keep the core off the network (${filter.reason}). Use the sample Compose file, which runs the core in a container without a network.`);
+        stop(78);
+      }
     }
   }
   if (!stopping) start(command, { NH_CORE_CONFIG: JSON.stringify(core) });

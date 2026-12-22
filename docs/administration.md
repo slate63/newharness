@@ -176,7 +176,7 @@ docker run -d --name newharness -p 127.0.0.1:8080:8080 \
   ghcr.io/slate63/newharness-server:edge
 ```
 
-For the database inside the container, leave out the last three `-e` settings and add `-v newharness_database:/database`. Compose is still the better choice: there the part that holds your data is in a container without any network. On a host with AppArmor, load the [profile](#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`; without it a single container does not start, while Compose does.
+For the database inside the container, leave out the last three `-e` settings and add `-v newharness_database:/database`. Compose is still the better choice: there the part that holds your data is in a container without any network. On a host with AppArmor, load the [profile](#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`, or commands are refused.
 
 ### Moving from one to the other
 

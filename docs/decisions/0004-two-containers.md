@@ -6,6 +6,8 @@ The spec preferred one container, with the core in a network namespace of its ow
 
 One container still works through `docker run`: the entry point then isolates the core itself, and refuses to start if it cannot.
 
+Some hosts, such as NAS systems with an older kernel, give a container no user namespaces, and AppArmor can forbid them. There the entry point uses a system call filter instead (`apps/server/no-network.c`): the core and everything it starts can open private sockets only. A filter does not separate processes as a namespace does, so the ways round it are closed too: io_uring, tracing, and access to the memory of the processes that do have the network (`apps/server/keep-out.c`). PostgreSQL always runs behind the filter, because it can start programs for the core. The command sandbox still needs namespaces, and without them commands are refused as before.
+
 **Checked by** `tests/container/milestone-1.ts`: the core's container has only a loopback interface, cannot reach out, and a packet capture on the helper's container shows only the browser and the model connection.
 
 ## CPU-image memory rule

@@ -119,7 +119,9 @@ docker run -d \
 
 The database can be in a folder of yours too: put `-v /mnt/nas/newharness/database:/database` in place of the volume. The server needs to be able to read and write these folders, and no more than that. NAS systems that show `rwxrwxrwx` for everything are fine.
 
-**On a host with AppArmor**, such as Ubuntu, Debian and some NAS systems, a single container does not start without the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others). Load it and add `--security-opt apparmor=newharness`. If you cannot load it, use Compose: there everything works without it except running commands.
+**On a host with AppArmor**, such as Ubuntu and Debian, load the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`, or the assistant cannot run commands. Everything else works without it.
+
+**Some NAS systems** have a kernel without user namespaces. The server works there, but the assistant cannot run commands, skill scripts or connector programs. The log then says `Command sandbox: not available`.
 
 Then get the setup code, and go on as in the quickstart:
 

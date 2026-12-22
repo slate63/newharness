@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { PostgresPlace } from "./config.ts";
+import { withoutNetwork } from "./confine.ts";
 
 type Prepared = { ok: true; command: string[]; env: Record<string, string> } | { ok: false; reason: string };
 type Finished = { status: number | null; output: string; errors: string };
@@ -100,7 +101,8 @@ export async function preparePostgres(place: PostgresPlace): Promise<Prepared> {
     // Statements can hold what people wrote, so none is ever put in the log.
     log_min_error_statement: "panic", log_min_messages: "warning", log_error_verbosity: "terse", log_checkpoints: "off", cluster_name: "newharness",
   };
-  return { ok: true, command: [join(programs, "postgres"), "-D", data, ...Object.entries(settings).flatMap(([name, setting]) => ["-c", `${name}=${setting}`])], env };
+  // PostgreSQL can start programs when the core asks it to, so it gets no network either.
+  return { ok: true, command: [...withoutNetwork([join(programs, "postgres")]), "-D", data, ...Object.entries(settings).flatMap(([name, setting]) => ["-c", `${name}=${setting}`])], env };
 }
 
 export function startPostgres(prepared: Extract<Prepared, { ok: true }>): ChildProcess {

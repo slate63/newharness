@@ -20,10 +20,12 @@ COPY . .
 RUN pnpm build && rm -rf node_modules apps/*/node_modules packages/*/node_modules \
   && pnpm install --frozen-lockfile --prod >/dev/null
 
-FROM ubuntu:26.04 AS open-folder
+# Small programs of our own; each says at its top what it is for.
+FROM ubuntu:26.04 AS helpers
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
-COPY apps/server/open-folder.c /
-RUN gcc -shared -fPIC -O2 -Wall -Werror -o /open-folder.so /open-folder.c
+COPY apps/server/*.c /src/
+RUN mkdir /made && cd /src && gcc -shared -fPIC -O2 -Wall -Werror -o /made/open-folder.so open-folder.c \
+  && gcc -shared -fPIC -O2 -Wall -Werror -o /made/keep-out.so keep-out.c && gcc -O2 -Wall -Werror -o /made/no-network no-network.c
 
 FROM ubuntu:26.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -38,7 +40,7 @@ COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
 COPY --from=llama /app /opt/llama
-COPY --from=open-folder /open-folder.so /usr/local/lib/newharness/open-folder.so
+COPY --from=helpers /made/ /usr/local/lib/newharness/
 COPY --from=build /app /app
 # The licences of the programs copied in above; those of the system packages are under /usr/share/doc.
 COPY --from=node /usr/local/LICENSE /usr/share/doc/node/LICENSE
@@ -53,4 +55,4 @@ ENV NODE_ENV=production
 VOLUME ["/data", "/database", "/models", "/workspaces"]
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=60s CMD curl -fsSk http://127.0.0.1:${NH_PORT:-8080}/health || curl -fsSk https://127.0.0.1:${NH_PORT:-8080}/health
-ENTRYPOINT ["/usr/bin/tini", "--", "node", "apps/server/src/entry.ts"]
+ENTRYPOINT ["/usr/bin/env", "LD_PRELOAD=/usr/local/lib/newharness/keep-out.so", "/usr/bin/tini", "--", "node", "apps/server/src/entry.ts"]

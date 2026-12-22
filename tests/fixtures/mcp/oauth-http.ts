@@ -8,7 +8,8 @@ import { z } from "zod";
 const listen = (server: Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
 const read = async (request: IncomingMessage) => { let text = ""; for await (const chunk of request) text += chunk; return text; };
 
-export async function startSignInConnector() {
+/** `redirect` is the one address the provider sends people back to. */
+export async function startSignInConnector(redirect: string) {
   const codes = new Map<string, { challenge: string; redirect: string }>();
   const tokens = new Set<string>();
   const seen = { registrations: 0, badVerifiers: 0 };
@@ -20,8 +21,8 @@ export async function startSignInConnector() {
       if (url.pathname.startsWith("/.well-known/")) return json(200, { issuer: provider, authorization_endpoint: `${provider}/authorize`, token_endpoint: `${provider}/token`, registration_endpoint: `${provider}/register`, response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"] });
       if (url.pathname === "/register") { seen.registrations++; return json(201, { ...(JSON.parse(await read(request)) as object), client_id: "client-1" }); }
       if (url.pathname === "/authorize") {
+        if (url.searchParams.get("redirect_uri") !== redirect) return json(400, { error: "invalid_request" });
         const code = randomUUID();
-        const redirect = url.searchParams.get("redirect_uri") ?? "";
         codes.set(code, { challenge: url.searchParams.get("code_challenge") ?? "", redirect });
         return response.writeHead(302, { location: `${redirect}?code=${code}&state=${url.searchParams.get("state")}` }).end();
       }

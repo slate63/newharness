@@ -89,6 +89,7 @@ function standing({ window, used, compactAt, automatic, compacting, due }: Conte
   if (compacting) return words.busy;
   if (!automatic) return words.isOff;
   if (due) return words.next;
+  if (used > compactAt) return words.waits;
   return compactAt - used <= window * 0.1 ? words.soon : words.room(formatShort(compactAt - used));
 }
 
@@ -127,7 +128,7 @@ function Lists({ lists }: { lists: ContextLists }) {
       {groups.map(({ key, items }) => (
         <details key={key}>
           <summary><span>{words.lists[key]}</span><span>{items.length}</span></summary>
-          <ul>{items.map(({ name, tokens }) => <li key={name}><span title={name}>{name}</span>{tokens !== null && <span>{formatShort(tokens)}</span>}</li>)}</ul>
+          <ul>{items.map(({ name, tokens }, index) => <li key={`${index} ${name}`}><span title={name}>{name}</span>{tokens !== null && <span>{formatShort(tokens)}</span>}</li>)}</ul>
         </details>
       ))}
     </div>

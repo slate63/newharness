@@ -41,11 +41,11 @@ export const toolSource = (connectors: Connectors, ranker: () => Ranker): FindSo
 export async function alwaysLoaded(connectors: Connectors, userId: string, budget: number): Promise<PrefixPart[]> {
   const ids = connectors.alwaysLoaded(userId);
   if (!ids.length) return [];
-  const lines: string[] = [];
+  const lines: { name: string; text: string }[] = [];
   let room = budget - 40;
   let outside = false;
-  for (const found of (await connectors.tools(userId)).filter((tool) => ids.includes(tool.connectorId))) { const text = describeTool(found); room -= estimateTokens(text); if (room < 0) break; lines.push(text); outside ||= !found.builtIn; }
-  return lines.length ? [{ name: "Connector schemas", text: `# Tools of MCP servers\n\nCall these with call_tool, using the full name.\n\n${lines.join("\n\n")}`, outside }] : [];
+  for (const found of (await connectors.tools(userId)).filter((tool) => ids.includes(tool.connectorId))) { const text = describeTool(found); room -= estimateTokens(text); if (room < 0) break; lines.push({ name: found.full, text }); outside ||= !found.builtIn; }
+  return lines.length ? [{ name: "Connector schemas", text: `# Tools of MCP servers\n\nCall these with call_tool, using the full name.\n\n${lines.map((line) => line.text).join("\n\n")}`, items: lines, outside }] : [];
 }
 
 /** Which services are connected. Without it a model does not think to look for a tool. */

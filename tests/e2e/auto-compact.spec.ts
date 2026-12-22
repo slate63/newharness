@@ -137,6 +137,19 @@ test("compact now shows its work, also to someone who had scrolled up", async ({
   await expect(page.getByText(/Earlier messages were compacted: from/)).toBeInViewport();
 });
 
+test("a window that changes size leaves the focus where it is", async ({ admin: page }) => {
+  await settled(page, "one");
+  await meter(page).click();
+  const dialog = page.getByRole("dialog", { name: "Context", exact: true });
+  await expect(dialog).toBeFocused();
+  await box(page).evaluate((element) => (element as unknown as { focus: () => void }).focus());
+  await page.keyboard.type("abc");
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await page.keyboard.type("def");
+  await expect(box(page)).toHaveValue("abcdef");
+});
+
 test("the panel shows what fills the window, adds up, and opens its lists by keyboard", async ({ admin: page }) => {
   await settled(page, "one");
   await meter(page).click();

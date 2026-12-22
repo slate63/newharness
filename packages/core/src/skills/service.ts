@@ -49,14 +49,14 @@ export class Skills {
     const ranked = await this.ranker(space.id, firstMessage, usable.map(describe));
     const order = mergeRankings([usable.flatMap((skill, index) => (skill.pinned ? [index] : [])), ranked, usable.map((_skill, index) => index)], usable.length);
     const pinnedFirst = [...order.filter((index) => usable[index]?.pinned), ...order.filter((index) => !usable[index]?.pinned)];
-    const lines: string[] = [];
+    const lines: { name: string; text: string }[] = [];
     let room = catalogueBudget[conversation.kind] - 120;
     for (const index of pinnedFirst) {
       const skill = usable[index] as LoadedSkill;
       const line = catalogueLine(skill);
       room -= estimateTokens(line) + 1;
       if (room < 0) break;
-      lines.push(line);
+      lines.push({ name: skill.name, text: line });
     }
     const rest = usable.length - lines.length;
     return [{
@@ -66,8 +66,9 @@ export class Skills {
         "",
         `A skill holds the user's own instructions for one kind of task. They know things you do not, so a skill beats doing it your own way. Before you act on a request, check it against this list. If a skill fits, your first call must be activate_skill with its name, even if the task looks easy.${rest > 0 ? ` ${rest} more skills are not listed. If the request is a kind of task and none here fits, look for one with find, kind skills.` : ""}`,
         "",
-        ...lines,
+        ...lines.map((line) => line.text),
       ].join("\n"),
+      items: lines,
     }];
   }
 

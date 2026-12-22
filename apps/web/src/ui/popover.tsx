@@ -18,15 +18,15 @@ export function Popover({ button, label, menu = false, children }: { button: But
   // A phone that is turned, or a window that changes size, must not leave the box half off the screen.
   useEffect(() => {
     if (!open) return undefined;
-    const again = (): void => place(trigger.current, box.current, menu);
+    const again = (): void => place(trigger.current, box.current);
     window.addEventListener("resize", again);
     return () => window.removeEventListener("resize", again);
-  }, [open, menu]);
+  }, [open]);
 
   const opening = (): void => {
     setOpen(true);
     // The box has no size until the browser has opened it, which is just before the next frame is drawn.
-    requestAnimationFrame(() => place(trigger.current, box.current, menu));
+    requestAnimationFrame(() => { place(trigger.current, box.current); begin(box.current, menu); });
   };
 
   return (
@@ -56,7 +56,7 @@ export function Popover({ button, label, menu = false, children }: { button: But
   );
 }
 
-function place(trigger: HTMLElement | null, element: HTMLElement | null, menu: boolean): void {
+function place(trigger: HTMLElement | null, element: HTMLElement | null): void {
   if (!trigger || !element) return;
   const anchor = trigger.getBoundingClientRect();
   const { offsetWidth: width, offsetHeight: height } = element;
@@ -67,8 +67,11 @@ function place(trigger: HTMLElement | null, element: HTMLElement | null, menu: b
   // Below it, a box that does not fit moves up over the button rather than off the screen.
   element.style.top = below ? `${Math.max(gap, Math.min(anchor.bottom + gap, innerHeight - gap - height))}px` : "auto";
   element.style.bottom = below ? "auto" : `${Math.max(gap, Math.min(innerHeight - anchor.top + gap, innerHeight - gap - height))}px`;
-  // Somebody quick may already be on a control in it.
-  if (element.contains(document.activeElement)) return;
+}
+
+/** Gives the opened box the focus. Somebody quick may already be on a control in it. */
+function begin(element: HTMLElement | null, menu: boolean): void {
+  if (!element || element.contains(document.activeElement)) return;
   const first = menu ? (element.querySelector<HTMLElement>('[aria-checked="true"]') ?? items(element)[0]) : element;
   first?.focus({ preventScroll: true });
   if (menu) first?.scrollIntoView({ block: "nearest" });

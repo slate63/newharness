@@ -115,6 +115,10 @@ describe("the names behind the context meter", () => {
     expect((await ada.call("conversations.contextLists", { id })).memories).toEqual([]);
     const next = await started();
     expect((await ada.call("conversations.contextLists", { id: next.id })).memories.map((memory) => memory.name)).toEqual(["Likes quince jam"]);
+    // One deleted later is still in the chats that were given it, so it is still named there.
+    const [memory] = await ada.call("memory.list", {});
+    await ada.call("memory.delete", { id: memory?.id as string });
+    expect((await ada.call("conversations.contextLists", { id: next.id })).memories.map((each) => each.name)).toEqual(["Likes quince jam"]);
   });
   it("stand beside figures that add up to what is used, also once the model's own count is known", async () => {
     const { view } = await started();

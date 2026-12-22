@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
-import { Attachment } from "@newharness/protocol";
+import { Attachment, type ModelRef } from "@newharness/protocol";
 import { completeChat, type ContentPart } from "@newharness/runtime";
 import type { Engine } from "../conversation/engine.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
@@ -16,11 +16,13 @@ import type { UserSpace } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 
 const inlineShare = 0.1;
+/** All files of one message together. It is sent whole even after compacting, so it must leave room for the rest. */
+const messageShare = 0.4;
 const mostPages = 8;
 export const largestAttachment = 100 * 1024 * 1024;
 
 /** What the server knows beyond what the interface is told. */
-type Stored = Attachment & { file: string; textFile?: string; summary?: string; pages?: string[] };
+type Stored = Attachment & { file: string; textFile?: string; /** Of one that is sent in full. */ tokens?: number; summary?: string; pages?: string[] };
 
 /** Pulls the page pictures out of a scanned PDF, inside the sandbox. */
 const pagePictures = (file: string, folder: string) => `python3 - <<'PY'
@@ -42,8 +44,10 @@ export class Attachments {
   constructor(connections: Connections, workspaces: Workspaces, engine: () => Engine) { this.#connections = connections; this.#workspaces = workspaces; this.#engine = engine; }
 
   #folder(space: UserSpace, conversationId: string): string { return join(space.conversationFolder(conversationId), "attachments"); }
+  /** A reply can have been asked of another model than the conversation began with. */
+  #model(space: UserSpace, { id, model }: StoredConversation): ModelRef { return this.#engine().modelInUse(space, id) ?? model; }
   #vision(space: UserSpace, conversation: StoredConversation): boolean {
-    try { const ref = this.#connections.inUse(space.id, conversation.model); return this.#connections.get(space.id, ref.connectionId).models.find((model) => model.id === ref.model)?.vision ?? false; } catch { return false; }
+    try { const ref = this.#connections.inUse(space.id, this.#model(space, conversation)); return this.#connections.get(space.id, ref.connectionId).models.find((model) => model.id === ref.model)?.vision ?? false; } catch { return false; }
   }
 
   async add(space: UserSpace, conversationId: string, givenName: string, isPrivate: boolean, bytes: Buffer): Promise<Attachment> {
@@ -68,9 +72,11 @@ export class Attachments {
       const textFile = plain ? `${file}.txt` : file;
       if (plain) writeFileSync(join(folder, textFile), read.text);
       const tokens = estimateTokens(read.text);
-      const limit = windowOf(windowSizes[conversation.window], this.#connections.lengthOf(space.id, conversation.model)) * inlineShare;
-      stored = tokens <= limit
-        ? { ...base, textFile, delivery: "text", note: "The model reads all of it." }
+      const window = windowOf(windowSizes[conversation.window], this.#connections.lengthOf(space.id, this.#model(space, conversation)));
+      const together = tokens + this.#waiting(space, conversationId);
+      // Saved before anything else can be added, so that files that arrive together count each other.
+      stored = tokens <= window * inlineShare && together <= window * messageShare
+        ? { ...base, textFile, tokens, delivery: "text", note: "The model reads all of it." }
         : { ...base, textFile, delivery: "stored", note: `About ${tokens} tokens, so the model gets a summary and reads parts as needed.`, summary: await this.#summarise(space, conversation, file, read.text) };
     } else if (read.kind === "scan") {
       const pages = vision ? await this.#pages(space, conversation, file) : [];
@@ -78,6 +84,13 @@ export class Attachments {
     } else stored = { ...base, delivery: "unreadable", note: read.kind === "failed" ? `It could not be read: ${read.reason}` : "This kind of file cannot be read as text. Commands can still use it." };
     space.storeFor(conversationId).saveAttachment(conversationId, stored);
     return Attachment.parse(stored);
+  }
+
+  /** Tokens of the files that wait for the next message and will be sent in full. */
+  #waiting(space: UserSpace, conversationId: string): number {
+    const store = space.storeFor(conversationId);
+    const sent = new Set(store.events(conversationId).flatMap((event) => (event.kind === "user" ? event.body.attachments.map(({ id }) => id) : [])));
+    return (store.attachments(conversationId) as Stored[]).reduce((sum, file) => sum + (file.delivery === "text" && !sent.has(file.id) ? (file.tokens ?? 0) : 0), 0);
   }
 
   async #pages(space: UserSpace, conversation: StoredConversation, file: string): Promise<string[]> {
@@ -99,7 +112,7 @@ export class Attachments {
   /** The utility model reads the text in pieces that fit its window; without one, the beginning has to do. */
   async #summarise(space: UserSpace, conversation: StoredConversation, name: string, text: string): Promise<string> {
     const start = `It begins:\n${text.slice(0, 1200)}`;
-    const model = this.#connections.roles().utility ? await utilityModel(this.#connections, space.id, undefined) : await this.#connections.resolve(space.id, conversation.model).catch(() => undefined);
+    const model = this.#connections.roles().utility ? await utilityModel(this.#connections, space.id, undefined) : await this.#connections.resolve(space.id, this.#model(space, conversation)).catch(() => undefined);
     if (!model) return start;
     const size = 30_000;
     const pieces = Array.from({ length: Math.min(6, Math.ceil(text.length / size)) }, (_, index) => text.slice(index * size, (index + 1) * size));

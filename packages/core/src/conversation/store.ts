@@ -1,4 +1,4 @@
-import type { Attachment, Conversation, ConversationEvent, SearchHit } from "@newharness/protocol";
+import type { Attachment, ContextItem, Conversation, ConversationEvent, SearchHit } from "@newharness/protocol";
 import type { ReasoningEffort, Sampling, ToolDefinition } from "@newharness/runtime";
 import { notFound } from "../errors.ts";
 import type { Helper } from "../helpers/kinds.ts";
@@ -33,7 +33,8 @@ export type PrefixBody = {
   window: number;
   askedWindow: number;
   effort: ReasoningEffort;
-  parts: { name: string; tokens: number }[];
+  /** `items`: what the part lists by name, such as each memory. Absent on older ones. */
+  parts: { name: string; tokens: number; items?: ContextItem[] }[];
   /** The prefix event whose following history this one keeps. Absent: history starts at this event. */
   since?: string;
   /** The user message still being answered when everything before was compacted. It is sent again as written, files included. */
@@ -172,6 +173,7 @@ export class ConversationStore {
   saveAttachment(conversationId: string, attachment: Attachment): void {
     this.#db.run("INSERT INTO attachments VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body", attachment.id, conversationId, JSON.stringify(attachment));
   }
+  attachments(conversationId: string): Attachment[] { return this.#db.all("SELECT body FROM attachments WHERE conversation_id = ?", conversationId).map((row) => JSON.parse(String(row.body)) as Attachment); }
   deleteAttachment(id: string): void { this.#db.run("DELETE FROM attachments WHERE id = ?", id); }
   attachment(conversationId: string, id: string): Attachment {
     const row = this.#db.get("SELECT body FROM attachments WHERE id = ? AND conversation_id = ?", id, conversationId);

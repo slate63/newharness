@@ -68,7 +68,7 @@ export type EngineHooks = {
   tools: (space: UserSpace, conversation: StoredConversation) => Tool[];
   /** Parts of the frozen prefix after the instructions. */
   prefixParts: (space: UserSpace, conversation: StoredConversation, firstMessage: string) => Promise<PrefixPart[]>;
-  background: (space: UserSpace, conversation: StoredConversation, firstMessage: string, compacting: boolean) => Promise<PrefixPart[]>;
+  background: (space: UserSpace, conversation: StoredConversation, firstMessage: string, compacting: boolean, window: number) => Promise<PrefixPart[]>;
   /** Messages to add once a round of tool calls is done, such as a skill that fits the files touched. */
   afterTools: (space: UserSpace, conversation: StoredConversation, calls: { name: string; arguments: string }[]) => Promise<EventOf<"notice">["body"][]>;
   suggestedSkills: (space: UserSpace, conversation: StoredConversation) => string[];
@@ -471,21 +471,23 @@ export class Engine {
     const known = this.#connections.lengthOf(space.id, prefix.body.model);
     return known ? windowOf(body.askedWindow, known) : body.window;
   }
+  /** What a page shows of the window: its size, and whether that is a guess. */
+  #windowSeen(space: UserSpace, id: string): string { const { window, assumed } = this.contextUse(space, id); return `${window} ${assumed}`; }
   /** Before a turn: a length that may be out of date is asked for again. Whatever goes wrong here, the turn itself reports. */
   async #checkWindow(space: UserSpace, id: string): Promise<void> {
-    const before = this.contextUse(space, id).window;
+    const before = this.#windowSeen(space, id);
     const model = await this.#modelOf(space, id).catch(() => undefined);
     if (!model) return;
     await this.#connections.learnContextSize(space.id, model).catch(() => undefined);
-    if (this.contextUse(space, id).window !== before) this.#sendContext(space, id);
+    if (this.#windowSeen(space, id) !== before) this.#sendContext(space, id);
   }
   async #learnAfterReply(space: UserSpace, id: string): Promise<void> {
     try {
       const model = await this.#modelOf(space, id);
       if (!model) return;
-      const before = this.contextUse(space, id).window;
+      const before = this.#windowSeen(space, id);
       await this.#connections.learnAfterReply(space.id, model);
-      if (this.contextUse(space, id).window !== before) this.#sendContext(space, id);
+      if (this.#windowSeen(space, id) !== before) this.#sendContext(space, id);
     } catch { /* the conversation or its connection is gone, or the server is closing */ }
   }
   async #learnFromRefusal(space: UserSpace, id: string, limit: number): Promise<void> {
@@ -701,7 +703,7 @@ export class Engine {
     const userInstructions = space.settings().instructions;
     const body = buildPrefix({
       conversation, model, window, userInstructions, outsideInstructions: isOutsideText(space.db, userInstructions), tools: model.info.tools === false ? [] : tools, protocol,
-      parts: await this.#hooks.prefixParts(space, conversation, topic), background: await this.#hooks.background(space, conversation, topic, reason === "compaction"),
+      parts: await this.#hooks.prefixParts(space, conversation, topic), background: await this.#hooks.background(space, conversation, topic, reason === "compaction", window),
     });
     const keepsHistory = current && reason !== "compaction";
     if (keepsHistory) body.since = current.body.since ?? current.prefix.id;
@@ -738,7 +740,7 @@ export class Engine {
     // The parts were measured when the prefix was built, often before the model's own count was known, so they are brought to today's measure.
     const measured = rendered.body.parts.reduce((sum, part) => sum + part.tokens, 0);
     const fixed = Math.min(used, tokensFor(rendered.body.system.length + rendered.body.background.length + characters([], rendered.body.tools), prefix.body.model.model));
-    const body = { ...rendered.body, parts: rendered.body.parts.map((part) => ({ ...part, tokens: Math.round((part.tokens * fixed) / Math.max(1, measured)) })) };
+    const body = { ...rendered.body, parts: rendered.body.parts.map((part) => ({ name: part.name, tokens: Math.round((part.tokens * fixed) / Math.max(1, measured)) })) };
     const conversation = Math.max(0, used - fixed);
     const common = rest(this.#windowNow(space, rendered));
     // Another compaction would leave the last summary and the message being answered about as long as they are.

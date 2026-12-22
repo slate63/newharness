@@ -261,7 +261,7 @@ export const strings = {
     bar: (parts: string) => `What fills the window: ${parts}`, share: (share: string) => `${share}%`, none: "\u2014", noShare: "takes no room now",
     buffer: "Kept free for compacting", free: "Free space", mcpOnDemand: "MCP tools (on demand)", skillsOnDemand: "Skills (on demand)",
     lists: { tools: "Built-in tools", mcpTools: "MCP tools", mcpToolsOnDemand: "MCP tools (on demand)", skills: "Skills", skillsOnDemand: "Skills (on demand)", memories: "Memories", helpers: "Helpers" },
-    soon: "Compacts soon", next: "Compacts next", room: (tokens: string) => `Compacts in ${tokens}`, isOff: "Auto-compact is off", busy: "Compacting",
+    soon: "Compacts soon", next: "Compacts next", waits: "Waits for more to win", room: (tokens: string) => `Compacts in ${tokens}`, isOff: "Auto-compact is off", busy: "Compacting",
     compact: "Compact now", compacting: "Compacting", compactingNow: "Compacting earlier messages to make room",
     due: "This conversation is past that level, so the next message compacts first.", dueNow: "This conversation is past that level, so it compacts before the next step or your next message, whichever comes first.",
     littleToWin: "This conversation is past that level, but compacting would free little now. It waits until there is more to win.",

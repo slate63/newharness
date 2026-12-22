@@ -10,7 +10,6 @@ import type { UserSpace } from "../users/space.ts";
 
 const budget = 1000;
 const longestMemory = 500;
-export const memoryLine = ({ text, createdAt }: Pick<Memory, "text" | "createdAt">): string => `- ${text} (${createdAt.slice(0, 10)})`;
 const withTitles = "SELECT m.*, c.title AS conversation_title FROM memories m LEFT JOIN conversations c ON c.id = m.conversation_id";
 
 /** Things that look like credentials are never kept, even when the person or the model asks. */
@@ -83,15 +82,15 @@ export class Memories {
     if (!this.enabled(space, projectId, incognito)) return [];
     const relevant = await this.search(space, topic, 40);
     const rest = this.list(space).filter((memory) => !relevant.some((entry) => entry.id === memory.id));
-    const chosen: string[] = [];
+    const chosen: { name: string; text: string }[] = [];
     let room = budget - 60;
     for (const memory of [...relevant, ...rest]) {
-      const line = memoryLine(memory);
+      const line = `- ${memory.text} (${memory.createdAt.slice(0, 10)})`;
       room -= estimateTokens(line) + 1;
       if (room < 0) break;
-      chosen.push(line);
+      chosen.push({ name: memory.text, text: line });
     }
-    return chosen.length ? [{ name: "Memories", text: `<memories>\nThings the user agreed to have remembered from earlier conversations. Use them when they matter; do not list them back.\n${chosen.join("\n")}\n</memories>` }] : [];
+    return chosen.length ? [{ name: "Memories", text: `<memories>\nThings the user agreed to have remembered from earlier conversations. Use them when they matter; do not list them back.\n${chosen.map((line) => line.text).join("\n")}\n</memories>`, items: chosen }] : [];
   }
 
   // Proposals: nothing is kept until the person agrees, unless they turned approval off.

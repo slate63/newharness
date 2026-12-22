@@ -49,7 +49,6 @@ import { Embedder } from "./knowledge/embedder.ts";
 import { describeReply, knowledgeSource, memorySource } from "./knowledge/sources.ts";
 import { Memories } from "./memory/memories.ts";
 import { reviewConversation } from "./memory/review.ts";
-import { windowOf, windowSizes } from "./models/connections.ts";
 import { PanelFrames, panelRoutes } from "./panel/frames.ts";
 import { Panel } from "./panel/panel.ts";
 import { Projects } from "./projects/projects.ts";
@@ -219,9 +218,9 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
         ...(mayUse(conversation, "call_tool") ? [...(await connectedServices(connectors, space.id)), ...(await alwaysLoaded(connectors, space.id, conversation.kind === "agent" ? 1000 : 500))] : []),
         ...(mayUse(conversation, "activate_skill") ? await skills.catalogue(space, conversation, first) : []),
       ],
-      background: async (space, conversation, first, compacting) => [
+      background: async (space, conversation, first, compacting, window) => [
         ...(conversation.seed && !compacting ? [{ name: "Earlier chat", text: `<notice>This work continues a chat. Its summary:\n\n${conversation.seed}</notice>` }] : []),
-        ...(await memories.background(space, conversation.projectId, conversation.incognito, first)), ...projects.background(space, conversation.projectId, windowOf(windowSizes[conversation.window], connections.lengthOf(space.id, engine.modelInUse(space, conversation.id) ?? conversation.model))),
+        ...(await memories.background(space, conversation.projectId, conversation.incognito, first)), ...projects.background(space, conversation.projectId, window),
         ...(compacting ? await skills.retained(space, conversation) : []),
       ],
       userContent: (space, event) => attachments.content(space, event),

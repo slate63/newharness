@@ -9,7 +9,7 @@ import type { PrefixBody, StoredConversation } from "./store.ts";
 import { estimateTokens } from "./tokens.ts";
 
 /** A named part of the prefix or of the background message, contributed by one feature. `outside` says that it holds text the person did not write. */
-export type PrefixPart = { name: string; text: string; outside?: boolean };
+export type PrefixPart = { name: string; text: string; outside?: boolean; /** What it lists, each with its own piece of the text. */ items?: { name: string; text: string }[] };
 export type PrefixInput = {
   conversation: StoredConversation; model: ResolvedModel; window: number; userInstructions: string; outsideInstructions: boolean; tools: Tool[];
   /** Instruction files, skill catalogue and the like, in order. */
@@ -39,15 +39,17 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
     ...input.parts.filter((part) => !shell || part.name !== "Skill catalogue"),
     ...(shell ? [{ name: "Command protocol", text: shellProtocol(writesBlocks(conversation) ? "block" : writableFiles(conversation) ? "none" : "commands") }] : []),
   ];
+  const size = (text: string) => estimateTokens(text, model.ref.model);
+  const measure = ({ name, text, items }: PrefixPart) => ({ name, tokens: size(text), ...(items ? { items: items.map((item) => ({ name: item.name, tokens: size(item.text) })) } : {}) });
   const background = input.background.map((part) => part.text).join("\n\n");
   return {
     system: sections.map((section) => section.text).join("\n\n"), tools: definitions, background,
     sampling: model.info.sampling, resendReasoning: model.resendReasoning, window: input.window, askedWindow: windowSizes[conversation.window], effort: conversation.effort as ReasoningEffort,
     instructionsHash: instructionsHash(conversation, input.userInstructions, input.parts),
     parts: [
-      ...sections.map((section) => ({ name: section.name, tokens: estimateTokens(section.text, model.ref.model) })),
+      ...sections.map(measure),
       { name: "Tool definitions", tokens: definitions.length ? estimateTokens(JSON.stringify(definitions), model.ref.model) : 0 },
-      ...input.background.map((part) => ({ name: part.name, tokens: estimateTokens(part.text, model.ref.model) })),
+      ...input.background.map(measure),
     ].filter((part) => part.tokens > 0),
     ...(input.outsideInstructions || [...input.parts, ...input.background].some((part) => part.outside) ? { outside: true } : {}),
   };

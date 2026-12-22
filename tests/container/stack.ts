@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { TestClient } from "../fixtures/client.ts";
@@ -8,6 +8,9 @@ import { TestClient } from "../fixtures/client.ts";
 export const psql = (sql: string) => `psql -X -A -t -h /tmp/newharness-database -U newharness -d newharness -c "${sql}"`;
 const root = resolve(import.meta.dirname, "../..");
 const docker = (args: string[], input?: string) => execFileSync("docker", args, { encoding: "utf8", cwd: join(root, "apps/server"), stdio: ["pipe", "pipe", "pipe"], maxBuffer: 64e6, ...(input === undefined ? {} : { input }) });
+/** A private folder for the settings files, which can hold a database password. It goes when the run ends. */
+const settings = mkdtempSync(join(tmpdir(), "nh-stack-"));
+process.once("exit", () => rmSync(settings, { recursive: true, force: true }));
 
 /** The sample Compose file, exactly as a person would run it, under its own project name. */
 export class Stack {
@@ -17,7 +20,7 @@ export class Stack {
   constructor(project: string, port: number, env: Record<string, string> = {}, files: string[] = []) {
     this.project = project;
     this.port = port;
-    const file = join(tmpdir(), `${project}.env`);
+    const file = join(settings, `${project}.env`);
     writeFileSync(file, Object.entries({ NH_PORT: String(port), ...env }).map(([name, value]) => `${name}=${value}`).join("\n"));
     const apparmor = docker(["info", "--format", "{{.SecurityOptions}}"]).includes("apparmor");
     this.#compose = ["compose", "-p", project, "--env-file", file, "-f", "compose.yaml", ...(apparmor ? ["-f", "compose.apparmor.yaml"] : []), ...files.flatMap((name) => ["-f", name])];

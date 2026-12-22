@@ -145,6 +145,11 @@ describe("a result", () => {
     expect(long).toMatchObject({ title: "t".repeat(200), snippet: "s".repeat(499) });
   });
 
+  it("has no tag either when its signs were kept apart, and no half characters", async () => {
+    const { found: [page] } = await search("brave", cases.brave.answer([{ title: "<\u200bb>Ferry<\u2060/b> \ud800times", address: "https://a.example/", snippet: "from &#xd800;6" }]));
+    expect(page).toMatchObject({ title: "Ferry \ufffdtimes", snippet: "from \ufffd6" });
+  });
+
   it("is one of ten at most, and thousands do not hold up the server", async () => {
     const many = (address: (i: number) => string) => cases.searxng.answer(Array.from({ length: 5000 }, (_, i) => given(address(i))));
     expect((await search("searxng", many((i) => `https://s${i}.example/`))).found).toHaveLength(10);

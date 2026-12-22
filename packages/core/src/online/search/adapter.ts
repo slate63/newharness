@@ -61,14 +61,14 @@ export async function answerOf<Shape extends z.ZodType>(service: string, respons
 }
 
 const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-/** Words of a service on one line, without tags and without what nobody can see. */
+/** Words of a service on one line, without tags and without what nobody can see. That goes first too, because it can hide a tag. */
 function plain(text: string, most: number): string {
-  const words = firstOf(text, 20 * most).replace(/<[!/]?[a-z-][^<>]*>/gi, "").replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi, (whole, decimal?: string, hex?: string, name?: string) => {
+  const words = readable(firstOf(text, 20 * most)).replace(/<[!/]?[a-z-][^<>]*>/gi, "").replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi, (whole, decimal?: string, hex?: string, name?: string) => {
     if (name) return named[name.toLowerCase()] ?? whole;
     const code = decimal ? Number(decimal) : Number.parseInt(hex ?? "", 16);
     return code <= 0x10ffff ? String.fromCodePoint(code) : "";
   });
-  return firstOf(readable(words).replace(/\s+/g, " ").trim(), most).trimEnd();
+  return firstOf(readable(words).toWellFormed().replace(/\s+/g, " ").trim(), most).trimEnd();
 }
 
 /** The results that may be shown and opened, at most so many. A service could name any address, also one at home. */

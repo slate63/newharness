@@ -85,9 +85,9 @@ describe("safety", () => {
 
 describe("signing in to a third party", () => {
   it("asks for the provider's host, returns through the server, and works only for the person who started", async () => {
-    const provider = await startSignInConnector();
-    cleanup.push(provider.close);
     const { server, client } = await start();
+    const provider = await startSignInConnector(`http://localhost:${server.port}/api/connector-return`);
+    cleanup.push(provider.close);
     await allow(client, provider.url, provider.provider);
     const first = await connect(client, "Notes", provider.url);
     expect(first).toMatchObject({ state: "needs-host", wantsHost: "localhost" });

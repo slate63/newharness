@@ -613,6 +613,8 @@ export class Engine {
       }
       const limit = this.#hooks.turnLimit(space, store.get(id));
       if (run.turns.count >= limit) return this.#fail(space, run, `Paused after ${limit} turns. Send a message to let it continue.`, "stopped");
+      // Counted before anything is awaited, because the helpers of a job count together. A call that the person started is no step of the model.
+      if (next.step === "model") run.turns.count++;
       const held = await this.#hooks.heldBack(space, store.get(id));
       if (held) return this.#fail(space, run, held, "stopped");
       await this.#hooks.atTurn(space, store.get(id), own, (notice) => this.append(space, id, "notice", notice));
@@ -622,7 +624,6 @@ export class Engine {
         this.#writeStart(space, id, next.calls);
         continue;
       }
-      run.turns.count++;
       try {
         await this.#ensurePrefix(space, id, "");
         this.#tellClosed(space, id);
@@ -806,7 +807,7 @@ export class Engine {
     const definitions = startedBy || rendered.prefix.body.protocol === "shell" ? tools.map(toolDefinition) : rendered.body.tools;
     const checked = checkToolCall({ id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }, definitions);
     if (!checked.ok) return finish(call.name, { ok: false, text: checked.error, summary: "invalid call" }, true);
-    if (!startedBy && this.#repeats(space, id, call) >= identicalCalls) {
+    if (this.#repeats(space, id, call) >= identicalCalls) {
       return finish(checked.name, { ok: false, text: `You have made this exact call ${identicalCalls} times in a row. The result will not change. Do something different, or tell the user what is blocking you.`, summary: "repeated call refused" }, true);
     }
     const tool = tools.find((entry) => entry.name === checked.name);

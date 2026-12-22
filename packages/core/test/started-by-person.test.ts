@@ -191,6 +191,26 @@ describe("a call that the person starts", () => {
     expect(made).toHaveLength(1);
   });
 
+  it("leaves the limit of steps to the model, which helpers at work side by side share exactly", async () => {
+    const { made, tool } = delegate();
+    // Both ask whether they may go on before either has made its step.
+    const both = Promise.withResolvers<void>();
+    let asked = 0;
+    const h = await createHarness(() => ({ text: "ok" }), { tools: () => [tool], turnLimit: () => 1, heldBack: async () => { if (++asked === 2) both.resolve(); await both.promise; return undefined; } });
+    const turns = { count: 0 };
+    const ids = [h.create({ kind: "agent" }).id, h.create({ kind: "agent" }).id];
+    // The second finds the limit used up, and then never asks.
+    const runs = await Promise.all(ids.map((id) => h.engine.send(h.ada, id, message("go"), { turns })));
+    setTimeout(() => both.resolve(), 200);
+    await Promise.all(runs.map((run) => run.finished));
+    expect(h.model.requests).toHaveLength(1);
+    expect(ids.map((id) => h.reply(id)?.body.finish).toSorted()).toEqual(["stop", "stopped"]);
+    const { id } = h.create({ kind: "agent" });
+    await say(h, id, message("go", starting("one")));
+    expect(made).toHaveLength(1);
+    expect(h.reply(id)?.body.text).toBe("ok");
+  });
+
   it("can be stopped, and is not made again by the next message", async () => {
     let calls = 0;
     const slow = defineTool({ name: "delegate", description: "", kinds: ["agent"], parameters: z.object({}), run: (_a, { signal }) => { calls++; return new Promise((_r, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))); } });

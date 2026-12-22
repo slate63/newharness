@@ -1,8 +1,9 @@
 /** Milestone 6 in the container on a scripted model: workspaces, permissions, checkpoints, network, helpers and plan mode. */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import type { Workspace } from "../../packages/protocol/src/index.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { FakeModel, type FakeReply } from "../fixtures/fake-model.ts";
@@ -52,8 +53,8 @@ writeFileSync(join(source, ".gitignore"), "ignored/\n");
 writeFileSync(join(source, "src/app.py"), "def add(a, b):\n    return a - b\n\n\ndef twice(x):\n    return x * 2\n");
 writeFileSync(join(source, "src/data.json"), '{"a": 1}\n');
 symlinkSync("/etc/passwd", join(source, "passwd-link"));
-execFileSync("tar", ["-czf", "../project.tar.gz", "-C", "..", "project"], { cwd: source });
-const uploaded = JSON.parse((await client.http("POST", "/api/workspace?name=project.tar.gz", readFileSync(join(source, "../project.tar.gz")))).body) as Workspace & { problem: string };
+const archive = gzipSync(execFileSync("tar", ["-cf", "-", "-C", "..", "project"], { cwd: source }));
+const uploaded = JSON.parse((await client.http("POST", "/api/workspace?name=project.tar.gz", archive)).body) as Workspace & { problem: string };
 check("an archive becomes a workspace, one folder deep, and is not trusted yet", uploaded.name === "project" && !uploaded.trusted && uploaded.instructionFiles.join() === "AGENTS.md,CLAUDE.md", JSON.stringify(uploaded));
 const id = uploaded.id;
 const agent = async (mode: "ask" | "accept-edits" | "plan" = "ask", workspaceId = id) => (await client.call("conversations.create", { kind: "agent", workspaceId, mode, effort: "off" })).id;

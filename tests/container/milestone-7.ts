@@ -92,8 +92,8 @@ mkdirSync(join(source, "data"), { recursive: true });
 const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 for (let index = 0; index < 40; index++) { const block = createHash("sha512").update(String(index)).digest(); writeFileSync(join(source, `data/${index}.bin`), Buffer.alloc(5_250_000, block)); }
 for (let index = 0; index < 1000; index++) writeFileSync(join(source, `data/file ${index} é.txt`), `line ${index}\n`);
-execFileSync("tar", ["--no-mac-metadata", "-cf", "../repo.tar", "-C", "..", "repo"], { cwd: source });
-const uploaded = JSON.parse((await client.http("POST", "/api/workspace?name=repo.tar", readFileSync(join(source, "../repo.tar")))).body) as Workspace & { problem: string };
+const archive = execFileSync("tar", ["--no-mac-metadata", "-cf", "-", "-C", "..", "repo"], { cwd: source, maxBuffer: 300e6 });
+const uploaded = JSON.parse((await client.http("POST", "/api/workspace?name=repo.tar", archive)).body) as Workspace & { problem: string };
 steps([call("run", { command: "echo changed > 'data/file 7 é.txt'" })]);
 const j4 = await client.confirmed("jobs.create", { prompt: "Change one file", workspaceId: uploaded.id, mode: "auto-run" });
 await until(j4.id, ["finished"], 300_000);

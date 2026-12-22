@@ -14,6 +14,8 @@ import { TestClient } from "../fixtures/client.ts";
 import { startSignInConnector } from "../fixtures/mcp/oauth-http.ts";
 import { startTestServer } from "../fixtures/server.ts";
 
+/** The same on every machine: without the command sandbox. With it is what `pnpm test:security` tests. */
+vi.mock(import("../../packages/core/src/workspace/sandbox-status.ts"), async (original) => ({ ...await original(), checkSandbox: async () => ({ available: false, reason: "The sandbox is off in this test." }) }));
 vi.mock(import("../../packages/core/src/workspace/programs.ts"), async (original) => ({ ...await original(), installPackage: vi.fn(), startProgram: vi.fn() }));
 
 const cleanup: (() => unknown)[] = [];

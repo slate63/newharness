@@ -1,10 +1,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isNewer } from "../../packages/core/src/server/upkeep.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
+/** The same on every machine: without the command sandbox. With it is what `pnpm test:security` tests. */
+vi.mock(import("../../packages/core/src/workspace/sandbox-status.ts"), async (original) => ({ ...await original(), checkSandbox: async () => ({ available: false, reason: "The sandbox is off in this test." }) }));
 const running: { stop: () => unknown }[] = [];
 afterEach(async () => { for (const entry of running.splice(0)) await entry.stop(); });
 const start = async (options?: Parameters<typeof startTestServer>[0]): Promise<TestServer> => { const server = await startTestServer(options); running.push(server); return server; };

@@ -164,6 +164,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - A meter for the model's window, with a warning before it fills. Earlier messages are summarised by themselves, at a share you choose, or when you type `/compact`.
 - Projects with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame.
+- Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time, and asks before every change.
 - Skills in the open Agent Skills format (`SKILL.md`), and connectors that speak MCP.
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set.
 - Jobs that go on when the browser is closed, by hand or on a schedule.

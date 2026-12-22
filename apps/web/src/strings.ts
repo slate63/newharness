@@ -274,6 +274,11 @@ export const strings = {
     noneFound: "The model program answered but lists no chat model. Load a model there, then look again.", chooseMain: "Models are connected. Choose which one answers by default.",
   },
 
+  setupOffer: {
+    title: "Finish setting up", help: "The assistant goes through it with you, one step at a time, and asks before it changes anything.", left: (count: number) => (count === 1 ? "1 step is left." : `${count} steps are left.`),
+    action: "Set up with the assistant", starting: "Starting", message: "Help me set up NewHarness.", dismiss: "Hide this",
+    dismissedStart: "Hidden here. You can still start it in Settings, under General.", dismissedSettings: "Hidden. You can still start it by typing /set-up-newharness in a chat.",
+  },
   settings: {
     title: "Settings", sections: { general: "General", models: "Models", permissions: "Permissions", account: "Account and sessions", privacy: "Privacy", server: "Server settings", audit: "Audit log", users: "Users", storage: "Storage" }, administration: "Administration",
     unsaved: "Not saved yet", backToChat: "Back to chat", notAllowed: "Only the administrator can see this screen.",

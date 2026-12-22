@@ -339,6 +339,15 @@ export const ServerInfo = z.object({
 });
 export type ServerInfo = z.infer<typeof ServerInfo>;
 
+/** One thing to set up. `where` is a screen's address in the interface, empty when there is none; `tool` is the built-in MCP server's tool that helps, if one does. */
+export const SetupStep = z.object({
+  id: z.enum(["model", "model-roles", "address", "second-factor", "people", "mcp", "project", "memory", "backup"]), title: z.string(),
+  state: z.enum(["done", "todo", "optional", "not-yours"]), where: z.string(), tool: z.string(),
+});
+export type SetupStep = z.infer<typeof SetupStep>;
+export const SetupStatus = z.object({ steps: z.array(SetupStep), summary: z.string() });
+export type SetupStatus = z.infer<typeof SetupStatus>;
+
 /** What the update check found. `configured` is false in a build that names no version file. */
 export const UpdateState = z.object({ configured: z.boolean(), current: z.string(), latest: z.string().nullable(), newer: z.boolean(), notes: z.string(), checkedAt: time.nullable(), problem: z.string() });
 export type UpdateState = z.infer<typeof UpdateState>;

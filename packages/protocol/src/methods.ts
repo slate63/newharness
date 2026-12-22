@@ -27,6 +27,8 @@ export type SignInState = z.infer<typeof SignInState>;
 /** Every request the interface can make of a core. Sensitive ones also need `confirm` on the message. */
 export const methods = {
   "server.info": method(none, e.ServerInfo),
+  /** What is set up and what is left, for the person who asks. */
+  "setup.status": method(none, e.SetupStatus),
 
   "account.sessions": method(none, z.array(e.Session)),
   "account.revokeSession": method(z.object({ id }), done),

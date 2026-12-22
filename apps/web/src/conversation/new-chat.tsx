@@ -1,5 +1,6 @@
 import type { ModelRef, ReasoningEffort } from "@newharness/protocol";
 import { useState } from "react";
+import { SetupOffer } from "../setup/setup-offer.tsx";
 import { newChat, startChat } from "../state/drafts.ts";
 import { models } from "../state/models.ts";
 import { useProject } from "../state/projects.ts";
@@ -53,6 +54,7 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
             draftId={newChat} projectId={projectId} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
             controls={<><ModelPicker selected={model} onSelect={setChosen} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}
           />
+          {projectId === null && <SetupOffer place="start" />}
           <div className="new-chat-options" role="group" aria-label={words.options}>
             <Switch label={words.incognito} help={words.incognitoHelp} checked={incognito} onChange={setIncognito} />
             <details>

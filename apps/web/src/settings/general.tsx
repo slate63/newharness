@@ -2,6 +2,7 @@ import type { UserSettings } from "@newharness/protocol";
 import { useState } from "react";
 import { prepareNotifications, useHostBlock } from "../host.ts";
 import { attempt } from "../state/calls.ts";
+import { SetupOffer } from "../setup/setup-offer.tsx";
 import { preferences, updatePreferences } from "../state/preferences.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
@@ -31,6 +32,7 @@ function GeneralForm({ settings }: { settings: UserSettings }) {
     });
   return (
     <>
+      <SetupOffer place="settings" />
       <Part plain title={words.instructions}>
         <TextArea label={words.instructions} help={<>{words.instructionsHelp} {words.limit(instructions.length)}</>} rows={6} maxLength={20_000} value={instructions} onChange={setInstructions} />
         <div className="part-actions">

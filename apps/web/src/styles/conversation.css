@@ -163,3 +163,14 @@
   .card-form { grid-template-columns: 1fr; }
   .picker-fixed { display: none; }
 }
+
+.setup-offer { width: 100%; display: flex; align-items: center; gap: 0.75rem; padding: 0.8rem 0.6rem 0.8rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.setup-offer-text { flex: 1; min-width: 0; }
+.setup-offer .button { flex: none; }
+.settings-body > .setup-offer { margin-bottom: 1.25rem; }
+@media (max-width: 800px) {
+  .setup-offer { flex-wrap: wrap; align-items: flex-start; }
+  .setup-offer-text { flex-basis: calc(100% - 2.5rem); }
+  .setup-offer > .button-icon { order: 1; }
+  .setup-offer > .button:not(.button-icon) { order: 2; }
+}

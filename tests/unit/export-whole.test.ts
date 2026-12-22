@@ -55,7 +55,7 @@ describe("an export of everything", () => {
     for (const words of [/private conversations/i, /snapshots/i, /temporary files/i, /not finished/i, /MCP servers/, /workspaces/i, /passwords and keys/i]) expect(about).toMatch(words);
   });
 
-  it("goes on when a folder cannot be read", async () => {
+  it("goes on when a folder or a file cannot be read", async () => {
     const server = await startTestServer();
     running.push(server);
     const client = await server.administrator();
@@ -63,8 +63,14 @@ describe("an export of everything", () => {
     const folder = join(server.dir, "data", "users", user.id, "files");
     mkdirSync(join(folder, "closed"), { recursive: true });
     writeFileSync(join(folder, "own.txt"), "theirs");
+    writeFileSync(join(folder, ".locked"), "locked");
+    chmodSync(join(folder, ".locked"), 0);
     chmodSync(join(folder, "closed"), 0);
-    try { expect((await exported(client)).get("files/files/own.txt")).toBe("theirs"); } finally { chmodSync(join(folder, "closed"), 0o700); }
+    try {
+      const files = await exported(client);
+      expect(files.get("files/files/own.txt")).toBe("theirs");
+      expect(files.get("about.txt")).toMatch(/cannot read/);
+    } finally { chmodSync(join(folder, "closed"), 0o700); }
   });
 
   it("goes by where a name stands, so a person's own files with such names stay", () => {

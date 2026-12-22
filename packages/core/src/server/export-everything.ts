@@ -1,4 +1,4 @@
-import { type Dirent, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { User } from "@newharness/protocol";
 import { strToU8, zipSync, type Zippable } from "fflate";
@@ -19,6 +19,7 @@ Not in here:
 - Copies of conversations that were not finished yet.
 - What programs of MCP servers keep for themselves, and their sign-ins.
 - Passwords and keys.
+- Files and folders that the server cannot read.
 `;
 
 /** Folders of the app's own at the top of a person's folder, and in the folder of each conversation. */
@@ -32,11 +33,11 @@ export function leftOutOfExport(path: string): boolean {
   return conversation.endsWith(unfinished) || ownInConversation.has(part);
 }
 
-/** Why a folder is passed over: it is gone or something else by now, or cannot be read. */
+/** Why a file or folder is passed over: it is gone or something else by now, or cannot be read. */
 const passedOver = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM", "ENAMETOOLONG"]);
-function entriesIn(folder: string): Dirent[] {
-  try { return readdirSync(folder, { withFileTypes: true }); } catch (error) {
-    if (passedOver.has((error as NodeJS.ErrnoException).code ?? "")) return [];
+function ifReadable<T>(read: () => T): T | undefined {
+  try { return read(); } catch (error) {
+    if (passedOver.has((error as NodeJS.ErrnoException).code ?? "")) return undefined;
     throw error;
   }
 }
@@ -45,7 +46,7 @@ function entriesIn(folder: string): Dirent[] {
 function* filesOf(root: string): Generator<string> {
   const folders = [""];
   for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
-    for (const entry of entriesIn(join(root, folder))) {
+    for (const entry of ifReadable(() => readdirSync(join(root, folder), { withFileTypes: true })) ?? []) {
       const path = folder ? `${folder}/${entry.name}` : entry.name;
       if (leftOutOfExport(path)) continue;
       if (entry.isDirectory()) folders.push(path);
@@ -67,7 +68,7 @@ export function exportEverything(space: UserSpace, user: User): Buffer {
     files[`items/${name}.json`] = strToU8(JSON.stringify(space.db.all(`SELECT * FROM "${name}"`), (key, value: unknown) => (value instanceof Uint8Array || key === "words" ? undefined : value), 2));
   }
   for (const path of filesOf(space.folder)) {
-    const bytes = readInside(space.folder, join(space.folder, path));
+    const bytes = ifReadable(() => readInside(space.folder, join(space.folder, path)));
     if (bytes) files[`files/${path}`] = bytes;
   }
   return Buffer.from(zipSync(files, { level: 6 }));

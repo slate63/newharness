@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { builtInEngine, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest, type QueuedMessage } from "@newharness/protocol";
+import { type Attachment, builtInEngine, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest, type QueuedMessage } from "@newharness/protocol";
 import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
+import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
 import { writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowOf, windowSizes } from "../models/connections.ts";
@@ -15,7 +16,7 @@ import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { buildPrefix, instructionsHash, type PrefixPart } from "./prefix.ts";
-import { blockCall, nextStep, render, type Rendered } from "./render.ts";
+import { blockCall, type ContentOf, nextStep, render, type Rendered, sameModel } from "./render.ts";
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
 import { summaryMessages } from "./summary-messages.ts";
@@ -92,7 +93,8 @@ export type EngineHooks = {
   suggestedSkills: (space: UserSpace, conversation: StoredConversation) => string[];
   /** Saves the whole of a long result where the model can read it, and returns the path it sees. */
   spill: (space: UserSpace, conversation: StoredConversation, name: string, text: string) => Promise<string>;
-  userContent: (space: UserSpace, event: EventOf<"user">) => string | ContentPart[];
+  /** `vision`: whether the model can be shown pictures, as the beginning in force says. */
+  userContent: (space: UserSpace, event: EventOf<"user">, vision: boolean | undefined) => string | ContentPart[];
   /** Facts about a finished reply: the sources it names, and whether it drew on a memory. */
   describeReply: (space: UserSpace, conversation: StoredConversation, reply: { text: string; background: string; path: ConversationEvent[] }) => { usedMemory?: boolean; sources?: string[] };
   /** The task list and background commands of agent work, and the job it belongs to. */
@@ -296,7 +298,7 @@ export class Engine {
   async #takeIn(space: UserSpace, run: Run): Promise<void> {
     const id = run.conversationId;
     for (let message = run.inbox?.[0]; message; message = run.inbox?.[0]) {
-      await this.#ensurePrefix(space, id, message.body.text);
+      await this.#ensurePrefix(space, id, message.body.text, message.body.attachments);
       if (run.abort.signal.aborted) return;
       // It may have been taken back meanwhile.
       if (!run.inbox || run.inbox[0] !== message) continue;
@@ -340,7 +342,7 @@ export class Engine {
     const level = options.level ?? priority.interactive;
     this.#refuseIfBusy(space, id, options.ask ? priority.job : level);
     const store = space.storeFor(id);
-    const before = store.head(id);
+    const before = { head: store.head(id), model: store.get(id).model };
     // Claim the conversation before the first await, so two quick messages cannot both start.
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
@@ -354,8 +356,9 @@ export class Engine {
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
       await this.#hooks.still(store.get(id), run.abort.signal);
       if (run.abort.signal.aborted) throw new UserError("conflict", "Stopped before the message was sent.");
-      await this.#ensurePrefix(space, id, body.text);
+      await this.#ensurePrefix(space, id, body.text, [...earlier.flatMap((message) => message.body.attachments), ...body.attachments]);
       this.#refuseIfTooLong(space, id, body.text);
+      if (options.parentId !== undefined) this.followBranch(space, id);
       // A job's own task comes before what was added to it.
       if (options.parentId === undefined && level !== priority.job && run.inbox) while (run.inbox[0] && earlier.includes(run.inbox[0])) this.#recordFirst(space, id, run.inbox);
       if (earlier.length) this.#sendQueue(space, id);
@@ -382,13 +385,14 @@ export class Engine {
     }
   }
 
-  /** Undoes a move of the head to `movedTo`. What the model was to be told meanwhile, such as a new permission mode, still counts. */
-  #putBack(space: UserSpace, id: string, before: string | null, movedTo: string | null): void {
+  /** Undoes a move of the head to `movedTo`, and a change of the model that came with it. What the model was to be told meanwhile, such as a new permission mode, still counts. */
+  #putBack(space: UserSpace, id: string, before: { head: string | null; model: ModelRef }, movedTo: string | null): void {
     const store = space.storeFor(id);
-    const path = store.head(id) === before ? [] : store.path(id);
+    const path = store.head(id) === before.head ? [] : store.path(id);
     const meanwhile = path.slice(path.findIndex((event) => event.id === movedTo) + 1);
-    store.setHead(id, before);
-    this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: before });
+    store.setHead(id, before.head);
+    this.#nameModel(space, id, before.model);
+    this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: before.head });
     for (const event of meanwhile) if (event.kind === "notice") this.append(space, id, "notice", event.body);
     this.sendContext(space, id);
   }
@@ -397,13 +401,14 @@ export class Engine {
   async regenerate(space: UserSpace, id: string, eventId: string, model?: ModelRef): Promise<void> {
     this.#refuseIfBusy(space, id, priority.interactive);
     const store = space.storeFor(id);
-    const before = store.head(id);
+    const before = { head: store.head(id), model: store.get(id).model };
     const run = this.#claim(space, id, priority.interactive);
     try {
       await this.#hooks.still(store.get(id), run.abort.signal);
       store.setHead(id, eventId);
       if (model) await this.#newPrefix(space, id, "model", { model });
       this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: store.head(id) });
+      this.followBranch(space, id);
       run.again = true;
       this.#start(space, run);
     } catch (error) {
@@ -426,6 +431,18 @@ export class Engine {
     for (const { userId, conversationId } of this.#runs.values()) if (userId === space.id && space.conversation(conversationId).parentId === id) space.storeFor(conversationId).update(conversationId, { mode });
   }
   modelInUse(space: UserSpace, id: string): ModelRef | undefined { return this.#prefixOnPath(space, id)?.prefix.body.model; }
+  /** Notes which model answers, so that every page and whatever goes on from the conversation names that one. */
+  #nameModel(space: UserSpace, id: string, model: ModelRef): void {
+    if (sameModel(space.conversation(id).model, model)) return;
+    space.storeFor(id).update(id, { model });
+    this.announce(space, id);
+  }
+  /** After a move to another branch: the model named is the one that answers there. A branch without a beginning leaves it as it is. */
+  followBranch(space: UserSpace, id: string): void {
+    const model = this.modelInUse(space, id);
+    if (model) this.#nameModel(space, id, model);
+    this.sendContext(space, id);
+  }
 
   /** A summary of a whole conversation, for carrying it on elsewhere. Adds nothing to it but results for calls that a crash left open. */
   async summarise(space: UserSpace, id: string): Promise<string> {
@@ -464,7 +481,7 @@ export class Engine {
     const head = store.tipBelow(id, eventId);
     store.setHead(id, head);
     this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head });
-    this.sendContext(space, id);
+    this.followBranch(space, id);
     return head;
   }
 
@@ -856,26 +873,38 @@ export class Engine {
 
   #render(space: UserSpace, id: string): Rendered | undefined {
     const store = space.storeFor(id);
-    return render(store.path(id), (eventId) => store.prefix(eventId), (event) => this.#hooks.userContent(space, event));
+    return render(store.path(id), (eventId) => store.prefix(eventId), this.#contentOf(space));
   }
+  #contentOf(space: UserSpace): ContentOf { return (event, vision) => this.#hooks.userContent(space, event, vision); }
   #prefixOnPath(space: UserSpace, id: string): { prefix: EventOf<"prefix">; body: PrefixBody } | undefined {
     const store = space.storeFor(id);
     const prefix = store.path(id).findLast((event) => event.kind === "prefix");
     return prefix?.kind === "prefix" ? { prefix, body: store.prefix(prefix.id) } : undefined;
   }
 
-  async #ensurePrefix(space: UserSpace, id: string, firstMessage: string): Promise<void> {
+  /** `files`: those of the message that is about to be read. Absent when there is none. */
+  async #ensurePrefix(space: UserSpace, id: string, firstMessage: string, files?: Attachment[]): Promise<void> {
     const current = this.#prefixOnPath(space, id);
     if (!current) return this.#newPrefix(space, id, "start", { firstMessage });
     const model = this.#connections.inUse(space.id, current.prefix.body.model);
     if (model !== current.prefix.body.model) return this.#newPrefix(space, id, "model", { firstMessage, model });
     await this.#checkWindow(space, id);
+    // What follows is only compared when the user speaks: that is when a re-prefix is allowed to happen.
+    if (!files) return;
+    if (await this.#seesDifferently(space, id, current.body, files)) return this.#newPrefix(space, id, "vision", { firstMessage });
     if (!firstMessage) return;
-    // Instructions are only compared when the user speaks: that is when a re-prefix is allowed to happen.
     const conversation = space.conversation(id);
     const parts = await this.#hooks.prefixParts(space, conversation, firstMessage);
     if (instructionsHash(conversation, space.settings().instructions, parts) !== current.body.instructionsHash) return this.#newPrefix(space, id, "instructions", { firstMessage });
     if (windowSizes[conversation.window] !== current.body.askedWindow) return this.#newPrefix(space, id, "window", { firstMessage });
+  }
+
+  /** Whether the setting for pictures is another than the beginning was built with, and there is one that it matters for. */
+  async #seesDifferently(space: UserSpace, id: string, body: PrefixBody, files: Attachment[]): Promise<boolean> {
+    // Pictures were always sent before this was noted.
+    const model = await this.#modelOf(space, id).catch(() => undefined);
+    if (!model || model.info.vision === (body.vision ?? true)) return false;
+    return [...files, ...space.storeFor(id).path(id).flatMap((event) => (event.kind === "user" ? event.body.attachments : []))].some(isShown);
   }
 
   async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string[]; protocol?: "tools" | "shell" }): Promise<void> {
@@ -909,12 +938,15 @@ export class Engine {
     };
     if (reason === "compaction") event.room = { before: this.contextUse(space, id).used, after: this.#usedWith(space, id, event, body) };
     this.append(space, id, "prefix", event, body);
+    this.#nameModel(space, id, ref);
+    // What a page shows beside the message box is the model that the window belongs to.
+    if (current && !sameModel(current.prefix.body.model, ref)) this.sendContext(space, id);
   }
 
   /** What the model would be sent if this prefix came next. */
   #usedWith(space: UserSpace, id: string, event: EventOf<"prefix">["body"], body: PrefixBody): number {
     const next: EventOf<"prefix"> = { id: "", conversationId: id, seq: 0, parentId: null, at: "", kind: "prefix", body: event };
-    const { messages } = render([...space.storeFor(id).path(id), next], () => body, (message) => this.#hooks.userContent(space, message)) as Rendered;
+    const { messages } = render([...space.storeFor(id).path(id), next], () => body, this.#contentOf(space)) as Rendered;
     return tokensFor(characters(messages, body.tools), event.model.model);
   }
 
@@ -938,8 +970,8 @@ export class Engine {
     const conversation = Math.max(0, used - fixed);
     const common = rest(this.#windowNow(space, rendered));
     // Another compaction would leave the last summary and the message being answered about as long as they are.
-    const { carried: answering } = this.#underWay(space, id, common.window, prefix.body.model.model);
-    const stays = prefix.body.summary.length + answering.reduce((sum, event) => sum + characters([{ role: "user", content: this.#hooks.userContent(space, event) }]), 0);
+    const { carried: answering } = this.#underWay(space, id, common.window, rendered);
+    const stays = prefix.body.summary.length + answering.reduce((sum, event) => sum + characters([{ role: "user", content: this.#hooks.userContent(space, event, body.vision) }]), 0);
     const won = conversation - tokensFor(stays, prefix.body.model.model);
     const due = common.automatic && used > common.compactAt && won > common.window * (used > common.window * noRoom ? worthAtTheEnd : worthSummarising);
     const texts = skillTexts(space.storeFor(id).path(id), prefix.id, body, prefix.body.model.model);
@@ -954,7 +986,7 @@ export class Engine {
    * The user messages that are being answered, until the answer is complete: more than one when some were sent meanwhile.
    * `carried` are those that stay word for word across a compaction: the newest always, earlier ones while they leave room to work.
    */
-  #underWay(space: UserSpace, id: string, window: number, model: string): { carried: EventOf<"user">[]; begun: boolean } {
+  #underWay(space: UserSpace, id: string, window: number, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }): { carried: EventOf<"user">[]; begun: boolean } {
     const path = space.storeFor(id).path(id);
     if (nextStep(path).step === "done") return { carried: [], begun: false };
     const since = path.slice(path.findLastIndex((event) => event.kind === "assistant" && event.body.finish !== "tools") + 1);
@@ -962,7 +994,7 @@ export class Engine {
     // A failed reply that is picked up again: the message stands before its marker.
     const latest = messages.at(-1) ?? path.findLast((event) => event.kind === "user");
     if (!latest) return { carried: [], begun: false };
-    const size = (event: EventOf<"user">) => tokensFor(characters([{ role: "user", content: this.#hooks.userContent(space, event) }]), model);
+    const size = (event: EventOf<"user">) => tokensFor(characters([{ role: "user", content: this.#hooks.userContent(space, event, body.vision) }]), prefix.body.model.model);
     const carried = [latest];
     let left = window * mostCarried - size(latest);
     for (const event of messages.slice(0, -1).reverse()) { left -= size(event); if (left < 0) break; carried.unshift(event); }
@@ -1047,7 +1079,7 @@ export class Engine {
     const start = store.head(id);
     const summary = await this.#writeSummary(space, run, keep, limit);
     // Straight after the user's message there is no work to go on with yet: the message alone says what comes next.
-    const { carried, begun } = this.#underWay(space, id, this.contextUse(space, id).window, this.modelInUse(space, id)?.model ?? "");
+    const { carried, begun } = this.#underWay(space, id, this.contextUse(space, id).window, this.#render(space, id) as Rendered);
     await this.#newPrefix(space, id, "compaction", { summary: afterSummary(summary, begun ? carried.length : 0), carries: carried.map((event) => event.id) });
     // What the model was to be told meanwhile, such as a new permission mode, is in neither the request for the summary nor the new prefix.
     const path = store.path(id);

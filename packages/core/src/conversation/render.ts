@@ -1,12 +1,18 @@
-import type { ConversationEvent } from "@newharness/protocol";
+import type { ConversationEvent, ModelRef } from "@newharness/protocol";
 import { type ChatMessage, type ContentPart, historyArguments, type ToolCall } from "@newharness/runtime";
+import { sha256 } from "../storage/ids.ts";
 import type { EventOf, PrefixBody } from "./store.ts";
 
 export type Rendered = { prefix: EventOf<"prefix">; body: PrefixBody; messages: ChatMessage[] };
 
 const collapsedLine = (event: EventOf<"tool">) => `[Earlier ${event.body.name} result, collapsed: ${event.body.summary}]`;
 
-export type ContentOf = (event: EventOf<"user">) => string | ContentPart[];
+/** `vision`: whether the model can be shown pictures. Undefined for a beginning from before that was noted. */
+export type ContentOf = (event: EventOf<"user">, vision: boolean | undefined) => string | ContentPart[];
+
+export const sameModel = (a: ModelRef, b: ModelRef): boolean => a.connectionId === b.connectionId && a.model === b.model;
+/** Some chat templates refuse the ids that other models give their calls. All take nine letters and digits. */
+const plainId = (id: string): string => sha256(id).slice(0, 9);
 
 /**
  * Turns a branch into the messages the model is sent. Pure and append-only: adding an event never changes
@@ -30,42 +36,52 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
   };
   if (body.background) addUser(body.background);
   if (prefix.body.summary) addUser(prefix.body.summary);
-  for (const event of path) if (event.kind === "user" && [body.carries ?? []].flat().includes(event.id)) addUser(contentOf(event));
+  for (const event of path) if (event.kind === "user" && [body.carries ?? []].flat().includes(event.id)) addUser(contentOf(event, body.vision));
 
   /** Some backends refuse anything between a call and its result, so what the app adds meanwhile waits for the last result. */
   const open = new Set<string>();
   const held: string[] = [];
+  // What was written under a beginning from an earlier version is sent as it was then, or the cache of every open conversation would be lost.
+  const asBefore = body.vision === undefined;
+  const asText = prefix.body.protocol === "shell" || body.describeCalls === true;
+  /** Whether the model that is asked now wrote what comes next. */
+  let own = true;
+  const ids = new Map<string, string>();
+  const writtenUnder = (event: ConversationEvent | undefined) => { if (event?.kind === "prefix") own = asBefore || sameModel(event.body.model, prefix.body.model); };
+  writtenUnder(path[start]);
   const release = () => { open.clear(); for (const text of held.splice(0)) addUser(text); };
   for (const event of path.slice(start + 1)) {
     if (event.kind === "user" || event.kind === "assistant") release();
     switch (event.kind) {
-      case "user": addUser(contentOf(event)); break;
+      case "prefix": writtenUnder(event); break;
+      case "user": addUser(contentOf(event, body.vision)); break;
       case "notice":
         held.push(`<notice>${event.body.text}</notice>`);
         if (!open.size) release();
         break;
       case "assistant": {
         for (const call of event.body.toolCalls) open.add(call.id);
-        if (prefix.body.protocol === "shell") {
-          // The reply already holds its command as text; calls from before the switch are described.
-          const described = event.body.text.includes("```") ? "" : event.body.toolCalls.map((call) => `[Used ${call.name} ${call.arguments}]`).join("\n");
+        if (asText) {
+          // In the plain-text protocol the reply already holds its command as text; calls from before the switch are described.
+          const described = !body.describeCalls && event.body.text.includes("```") ? "" : event.body.toolCalls.map((call) => `[Used ${call.name} ${call.arguments}]`).join("\n");
           const content = [event.body.text, described].filter(Boolean).join("\n");
           if (content) messages.push({ role: "assistant", content });
           break;
         }
-        const calls: ToolCall[] = event.body.toolCalls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: historyArguments(call.arguments) } }));
+        for (const { id } of event.body.toolCalls) ids.set(id, own ? id : plainId(id));
+        const calls: ToolCall[] = event.body.toolCalls.map((call) => ({ id: ids.get(call.id) ?? call.id, type: "function", function: { name: call.name, arguments: historyArguments(call.arguments) } }));
         if (!event.body.text && !calls.length) break;
         messages.push({
           role: "assistant", content: event.body.text,
-          ...(body.resendReasoning && event.body.reasoning ? { reasoning_content: event.body.reasoning } : {}),
+          ...(body.resendReasoning && own && event.body.reasoning ? { reasoning_content: event.body.reasoning } : {}),
           ...(calls.length ? { tool_calls: calls } : {}),
         });
         break;
       }
       case "tool": {
         const content = collapsed.has(event.id) ? collapsedLine(event) : event.body.text;
-        if (prefix.body.protocol === "shell") addUser(`<output>\n${content}\n</output>`);
-        else messages.push({ role: "tool", tool_call_id: event.body.callId, content });
+        if (asText) addUser(`<output>\n${content}\n</output>`);
+        else messages.push({ role: "tool", tool_call_id: ids.get(event.body.callId) ?? event.body.callId, content });
         open.delete(event.body.callId);
         if (!open.size) release();
         break;

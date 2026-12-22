@@ -12,7 +12,9 @@ const fence = (text: string, language = "") => {
 
 /** The branch the person is looking at, as a document. */
 export function conversationMarkdown(conversation: StoredConversation, path: ConversationEvent[]): string {
-  const lines = [`# ${conversation.title || "Conversation"}`, "", `Started ${conversation.createdAt} with ${conversation.model.model}.`, ""];
+  // The conversation names the model that answers now, which may have changed since.
+  const first = path.find((event) => event.kind === "prefix");
+  const lines = [`# ${conversation.title || "Conversation"}`, "", `Started ${conversation.createdAt} with ${(first?.body.model ?? conversation.model).model}.`, ""];
   for (const event of path) {
     if (event.kind === "user") {
       lines.push("## You", "", event.body.text, "");

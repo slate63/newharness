@@ -29,6 +29,10 @@ export type PrefixBody = {
   background: string;
   sampling: Sampling;
   resendReasoning: boolean;
+  /** Whether the model can be shown pictures. Absent on older ones, whose history is sent as it always was. */
+  vision?: boolean;
+  /** The model can neither call tools nor write commands, so earlier calls and their results are sent as text. Absent when not. */
+  describeCalls?: boolean;
   /** Tokens granted: the size asked for, or the backend's own if smaller. */
   window: number;
   askedWindow: number;

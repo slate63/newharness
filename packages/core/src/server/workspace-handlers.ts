@@ -106,6 +106,7 @@ export const workspaceHandlers: Handlers = {
       if (what !== "files") {
         store.setHead(conversationId, event.parentId);
         s.bus.toOpen(space.id, conversationId, { type: "conversation.head", id: conversationId, head: event.parentId });
+        s.engine.followBranch(space, conversationId);
       } else s.engine.append(space, conversationId, "notice", { label: "rewound", text: "The user put the workspace's files back as they were at an earlier message. Read files again before you rely on them." });
       s.engine.announce(space, conversationId);
       s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });

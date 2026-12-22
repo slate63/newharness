@@ -19,7 +19,7 @@ async function make(size: number) {
     const most = sizes[request.model] as number;
     return tokens(request) > most ? { error: { status: 400, message: `request exceeds the available context size (${most} tokens)` } } : { text: "ok" };
   }, {
-    userContent: (space, event) => (attachments as Attachments).content(space, event),
+    userContent: (space, event, vision) => (attachments as Attachments).content(space, event, vision),
     background: async (space, { projectId }, _first, _compacting, window) => projects.background(space, projectId, window),
   });
   attachments = new Attachments(h.connections, {} as never, () => h.engine);

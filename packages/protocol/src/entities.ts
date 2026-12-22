@@ -137,7 +137,7 @@ const base = { id, conversationId: id, seq: z.number().int(), parentId: id.nulla
 export const ConversationEvent = z.discriminatedUnion("kind", [
   /** Starts a frozen prefix; everything before it on the branch is no longer sent to the model. */
   z.object({ ...base, kind: z.literal("prefix"), body: z.object({
-    reason: z.enum(["start", "compaction", "instructions", "model", "fallback", "window"]), model: ModelRef, protocol: z.enum(["tools", "shell"]),
+    reason: z.enum(["start", "compaction", "instructions", "model", "fallback", "window", "vision"]), model: ModelRef, protocol: z.enum(["tools", "shell"]),
     tokens: z.number(), summary: z.string(),
     /** What the model was sent before and after a compaction, in tokens. */
     room: z.object({ before: z.number(), after: z.number() }).optional(),

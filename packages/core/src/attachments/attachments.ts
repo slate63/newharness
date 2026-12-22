@@ -20,10 +20,14 @@ const inlineShare = 0.1;
 /** All files of one message together. It is sent whole even after compacting, so it must leave room for the rest. */
 const messageShare = 0.4;
 const mostPages = 8;
+/** A picture has to be smaller than this for a model to be shown it. */
+const largestPicture = 15_000_000;
 export const largestAttachment = 100 * 1024 * 1024;
 
 /** What the server knows beyond what the interface is told. */
 type Stored = Attachment & { file: string; textFile?: string; /** Of one that is sent in full. */ tokens?: number; summary?: string; pages?: string[] };
+/** Whether a model that sees is shown this file: a picture, also one added while the model could not see, or a scan with pictures of its pages. */
+export const isShown = ({ delivery, mediaType, bytes }: Attachment): boolean => delivery === "image" || (delivery === "unreadable" && mediaType.startsWith("image/") && bytes < largestPicture);
 /** The names it has in the attachments folder. */
 export const filesOf = (attachment: Attachment): string[] => { const { file, textFile, pages = [] } = attachment as Stored; return [file, ...(textFile ? [textFile] : []), ...pages]; };
 
@@ -69,7 +73,7 @@ export class Attachments {
     const vision = this.#vision(space, conversation);
     let stored: Stored;
     if (read.kind === "image") {
-      stored = vision && bytes.length < 15_000_000 ? { ...base, delivery: "image", note: "The model sees this picture." } : { ...base, delivery: "unreadable", note: vision ? "This picture is too large for the model." : "This model cannot see pictures. Choose one that can." };
+      stored = vision && bytes.length < largestPicture ? { ...base, delivery: "image", note: "The model sees this picture." } : { ...base, delivery: "unreadable", note: vision ? "This picture is too large for the model." : "This model cannot see pictures. Choose one that can." };
     } else if (read.kind === "text") {
       const plain = [".docx", ".xlsx", ".pptx", ".pdf"].includes(extension.toLowerCase());
       const textFile = plain ? `${file}.txt` : file;
@@ -146,8 +150,11 @@ export class Attachments {
     store.deleteAttachment(id);
   }
 
-  /** What the model is sent for a message: its text, then each file, marked as data. */
-  content(space: UserSpace, event: EventOf<"user">): string | ContentPart[] {
+  /**
+   * What the model is sent for a message: its text, then each file, marked as data. `vision`: whether the model can be shown pictures.
+   * Undefined for a conversation begun before that was noted, whose messages stay as they were sent.
+   */
+  content(space: UserSpace, event: EventOf<"user">, vision: boolean | undefined): string | ContentPart[] {
     const { text, attachments } = event.body;
     if (!attachments.length) return text;
     const store = space.storeFor(event.conversationId);
@@ -159,10 +166,11 @@ export class Attachments {
       const source = (text: string) => asSource(stored.name, text, { path: `/attachments/${stored.textFile ?? stored.file}` });
       if (stored.delivery === "text") parts.push(source(readFileSync(join(folder, stored.textFile ?? stored.file), "utf8")));
       else if (stored.delivery === "stored") parts.push(source(`This file is too long to include. Read the sections you need with the read tool. Summary:\n${stored.summary}`));
-      else if (stored.delivery === "image") {
+      else if (vision === undefined ? stored.delivery === "image" : vision && isShown(stored)) {
         parts.push(`[Picture attached: ${stored.name}]`);
         for (const file of stored.pages ?? [stored.file]) pictures.push({ type: "image_url", image_url: { url: `data:${stored.pages ? "image/jpeg" : stored.mediaType};base64,${readFileSync(join(folder, file)).toString("base64")}` } });
-      } else parts.push(`[The user attached ${stored.name}, which cannot be shown to you. It is at /attachments/${stored.file}.]`);
+      } else if (vision !== undefined && (stored.delivery === "image" || stored.mediaType.startsWith("image/"))) parts.push(`[The user attached ${stored.name}, a picture that you cannot be shown. It is at /attachments/${stored.file}.]`);
+      else parts.push(`[The user attached ${stored.name}, which cannot be shown to you. It is at /attachments/${stored.file}.]`);
     }
     const whole = [text, ...parts].filter(Boolean).join("\n\n");
     return pictures.length ? [{ type: "text", text: whole }, ...pictures] : whole;

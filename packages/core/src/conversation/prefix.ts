@@ -45,7 +45,8 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
   return {
     system: sections.map((section) => section.text).join("\n\n"), tools: definitions, background,
     sampling: model.info.sampling, resendReasoning: model.resendReasoning, window: input.window, askedWindow: windowSizes[conversation.window], effort: conversation.effort as ReasoningEffort,
-    instructionsHash: instructionsHash(conversation, input.userInstructions, input.parts),
+    instructionsHash: instructionsHash(conversation, input.userInstructions, input.parts), vision: model.info.vision,
+    ...(!shell && model.info.tools === false ? { describeCalls: true } : {}),
     parts: [
       ...sections.map(measure),
       { name: "Tool definitions", tokens: definitions.length ? estimateTokens(JSON.stringify(definitions), model.ref.model) : 0 },

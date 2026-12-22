@@ -69,9 +69,12 @@ it("can be taken back until it is read", async () => {
   const { eventId } = await ada.call("conversations.send", { id, text: "no, wait" });
   await ada.call("conversations.unsend", { id, eventId });
   expect((await open(id)).queued).toBeUndefined();
-  await expect(ada.call("conversations.unsend", { id, eventId })).rejects.toMatchObject({ code: "conflict" });
+  // Once more does no harm: the answer to the first may have been lost.
+  await ada.call("conversations.unsend", { id, eventId });
+  const read = await ada.call("conversations.send", { id, text: "go on" });
   await answer();
   expect(kinds(await ada.settled(id)).join()).not.toContain("wait");
+  await expect(ada.call("conversations.unsend", { id, eventId: read.eventId })).rejects.toMatchObject({ code: "conflict" });
 });
 
 it("stays in the history when the work is stopped or fails before it was read", async () => {

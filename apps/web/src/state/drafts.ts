@@ -4,7 +4,7 @@ import { strings } from "../strings.ts";
 import { attempt, call, explain } from "./calls.ts";
 import { putConversation } from "./conversations.ts";
 import { go } from "./route.ts";
-import { link, onLeft, session } from "./session.ts";
+import { onLeft, session } from "./session.ts";
 import { createStore } from "./store.ts";
 import { showToast } from "./toasts.ts";
 
@@ -19,6 +19,7 @@ export const newAgent = "new-agent";
 export const isUnsent = (id: string): boolean => id === newChat || id === newAgent;
 const emptyDraft: Draft = { text: "", files: [] };
 const maxFiles = 20;
+const retryAfter = 500;
 
 export const drafts = createStore<Record<string, Draft>>({});
 onLeft(() => drafts.set({}));
@@ -79,21 +80,14 @@ onLeft(() => sentDrafts.set({}));
 export const canTakeBack = ({ id, attachments }: QueuedMessage, own: Record<string, Draft>): boolean => attachments.length === 0 || own[id] !== undefined;
 /** Takes back a message that the model has not read, and puts it in the message box. */
 export const takeBack = (id: string, message: QueuedMessage): Promise<void | undefined> => attempt(async () => {
-  const back = (): void => putBack(id, sentDrafts.get()[message.id] ?? { text: message.text, files: [] });
-  try { await call("conversations.unsend", { id, eventId: message.id }); } catch (error) {
-    if (!(error instanceof RequestError) || error.code !== "disconnected") throw error;
-    // The answer was lost, and perhaps not the request. What the conversation holds now tells.
-    await connected();
-    const { queued, events } = await call("conversations.open", { id });
-    if (events.some((event) => event.id === message.id)) return;
-    if (queued?.some((each) => each.id === message.id)) await call("conversations.unsend", { id, eventId: message.id });
+  for (;;) {
+    try { await call("conversations.unsend", { id, eventId: message.id }); break; } catch (error) {
+      if (!(error instanceof RequestError) || error.code !== "disconnected" || session.get().phase === "signed-out") throw error;
+      // Perhaps only the answer was lost, and then the message is nowhere but here. Asking twice does no harm.
+      await new Promise((resolve) => { setTimeout(resolve, retryAfter); });
+    }
   }
-  back();
-});
-const connected = (): Promise<void> => new Promise((resolve) => {
-  const look = (): void => { if (link.get().status !== "open") return; stop(); resolve(); };
-  const stop = link.subscribe(look);
-  look();
+  putBack(id, sentDrafts.get()[message.id] ?? { text: message.text, files: [] });
 });
 /** Before what was written meanwhile. Not once the person has signed out: the next one at this page must not find it. */
 const putBack = (id: string, draft: Draft): void => {

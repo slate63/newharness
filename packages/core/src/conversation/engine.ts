@@ -222,7 +222,7 @@ export class Engine {
     const eventId = newId();
     try { await this.#deliver(space, { id: eventId, body, notices: [...(options.notices ?? [])], skill }, id, options.parentId); } catch (error) {
       // Refused, so the skill it would have started is as it was.
-      if (skill && space.has(id) && !space.storeFor(id).path(id).some((event) => event.id === eventId)) skill.restore(skill.before);
+      if (skill && space.has(id) && !space.storeFor(id).path(id).some((event) => event.id === eventId)) this.#withdrawSkill(space, id, skill, 0);
       throw error;
     }
     return eventId;
@@ -253,14 +253,24 @@ export class Engine {
     const waiting = this.#waiting(space, id);
     const at = waiting.findIndex((each) => each.id === eventId);
     const message = waiting[at];
-    if (!message || message.event) throw new UserError("conflict", "The model has that message already.");
+    if (message?.event || space.storeFor(id).events(id).some((event) => event.id === eventId)) throw new UserError("conflict", "The model has that message already.");
+    // Taken back before, by a request whose answer was lost.
+    if (!message) return;
     waiting.splice(at, 1);
     // The skill it started goes with it, unless another message that waits starts it too. One after it then is the first to do so.
-    const { skill } = message;
-    const same = (each: Queued) => each.skill?.name === skill?.name;
-    const next = skill && waiting.slice(at).find(same)?.skill;
-    if (next) next.before = skill.before; else if (!waiting.some(same)) skill?.restore(skill.before);
+    if (message.skill) this.#withdrawSkill(space, id, message.skill, at);
     this.#sendQueue(space, id);
+  }
+  /** `at`: how many of the messages that wait were sent before the one that is withdrawn. */
+  #withdrawSkill(space: UserSpace, id: string, skill: NonNullable<Queued["skill"]>, at: number): void {
+    const waiting = this.#waiting(space, id);
+    const same = (each: Queued) => each.skill?.name === skill.name;
+    const next = waiting.slice(at).find(same)?.skill;
+    if (next) { next.before = skill.before; return; }
+    // One that was written down unread when the work ended still means it.
+    const path = space.storeFor(id).path(id);
+    const unanswered = path.slice(path.findLastIndex((event) => event.kind === "assistant" || event.kind === "tool") + 1);
+    if (!waiting.some(same) && !unanswered.some((event) => event.kind === "user" && event.body.skill === skill.name)) skill.restore(skill.before);
   }
   #unreadOf(space: UserSpace): Map<string, Queued[]> {
     const known = this.#unread.get(space) ?? new Map<string, Queued[]>();

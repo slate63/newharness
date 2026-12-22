@@ -284,3 +284,19 @@ it("is forgotten with an incognito chat that is closed", async () => {
   await ada.call("conversations.close", { id });
   expect(engine.queuedFiles(space(), id)).toEqual([]);
 });
+
+it("keeps a skill that another waiting message starts too when the first is refused", async () => {
+  const { connections } = server.core.services;
+  const { id } = await ada.call("conversations.create", { kind: "chat" });
+  let fail = (): void => undefined;
+  const spy = vi.spyOn(connections, "learnContextSize").mockImplementation(() => new Promise((_, reject) => { fail = () => reject(new Error("away")); }));
+  const first = say(id, "/fruit-words FIRST").catch(() => undefined);
+  await expect.poll(() => spy.mock.calls.length).toBeGreaterThan(0);
+  const second = await say(id, "/fruit-words SECOND");
+  fail();
+  await first;
+  spy.mockRestore();
+  expect((await open(id)).conversation.skills.map((skill) => skill.name)).toEqual(["fruit-words"]);
+  await ada.call("conversations.unsend", { id, eventId: second.eventId });
+  expect((await open(id)).conversation.skills).toEqual([]);
+});

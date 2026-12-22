@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { changeDraft, draftOf, drafts, newChat, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
 import { RequestError } from "../protocol-client.ts";
-import { client, link, session } from "./session.ts";
+import { client, session } from "./session.ts";
 import { toasts } from "./toasts.ts";
 
 const asked: [string, unknown][] = [];
@@ -78,18 +78,17 @@ it("keeps what is written in the fork while the files are on their way there", a
   expect(draftOf(drafts.get(), "b")).toEqual({ text: "typed meanwhile", files: [second] });
 });
 
-it.each([[[], [], "taken"], [[], ["m"], ""], [["m"], [], "taken"]])("finds out what became of a message whose taking back was cut off (waiting %j, read %j)", async (waiting, read, text) => {
-  let lost = true;
-  vi.mocked(client.request).mockImplementation(((method: string) => {
-    asked.push([method, {}]);
-    if (method === "conversations.unsend" && lost) { lost = false; link.set((now) => ({ ...now, status: "closed" })); return Promise.reject(new RequestError("disconnected", "")); }
-    return Promise.resolve(method === "conversations.open" ? { queued: waiting.map((id) => ({ id })), events: read.map((id) => ({ id })) } : {});
-  }) as never);
-  const taking = takeBack("a", { id: "m", text: "taken", attachments: [] });
-  await Promise.resolve();
-  expect(textOf("a")).toBe("");
-  link.set((now) => ({ ...now, status: "open" }));
-  await taking;
-  expect(textOf("a")).toBe(text);
-  expect(asked.filter(([method]) => method === "conversations.unsend")).toHaveLength(waiting.length ? 2 : 1);
+it("takes a message back however often the connection is cut on the way, unless the model read it", async () => {
+  vi.useFakeTimers();
+  try {
+    for (const [end, text] of [[undefined, "taken"], [new RequestError("conflict", "read"), ""]] as const) {
+      drafts.set({});
+      let cuts = 3;
+      vi.mocked(client.request).mockImplementation((() => (cuts-- > 0 ? Promise.reject(new RequestError("disconnected", "")) : end ? Promise.reject(end) : Promise.resolve({}))) as never);
+      const taking = takeBack("a", { id: "m", text: "taken", attachments: [] });
+      await vi.advanceTimersByTimeAsync(5000);
+      await taking;
+      expect(textOf("a")).toBe(text);
+    }
+  } finally { vi.useRealTimers(); }
 });

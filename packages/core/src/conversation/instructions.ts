@@ -50,7 +50,8 @@ export const continueAfterSummary = (summary: string, latest: string | undefined
   `<notice>Earlier messages were summarised to make room. This is the summary.\n\n${summary.trim()}</notice>\n\n` +
   (latest === undefined ? "<notice>Continue the work from where the summary leaves off.</notice>" : latest);
 
-export const shellProtocol = [
+/** `writing` says how files are made: by commands, by a block of their own because commands cannot make every file, or not at all. */
+export const shellProtocol = (writing: "commands" | "block" | "none" = "commands"): string => [
   "# Running commands",
   "",
   "You can run shell commands on the server. To run one, end your reply with a single fenced block marked sh, and nothing after it:",
@@ -59,5 +60,15 @@ export const shellProtocol = [
   "ls -la",
   "```",
   "",
-  "You then get its output in <output> tags. Run one command per reply and wait for the output before going on. Work in /workspace. Write files with a heredoc. When you are finished, reply without a sh block.",
+  `You then get its output in <output> tags. Run one command per reply and wait for the output before going on. Work in /workspace. ${writing === "commands" ? "Write files with a heredoc. " : ""}When you are finished, reply without ${writing === "block" ? "a sh or write block" : "a sh block"}.`,
+  ...(writing === "block" ? [
+    "",
+    "To write a file, whether new or not, end your reply with a block marked write and the path instead. It holds the whole file:",
+    "",
+    "```write src/example.txt",
+    "The text of the file.",
+    "```",
+    "",
+    "If the file itself has a line that starts with ```, open and close the block with four backticks.",
+  ] : []),
 ].join("\n");

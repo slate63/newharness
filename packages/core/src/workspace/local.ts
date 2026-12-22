@@ -64,7 +64,7 @@ export class LocalWorkspace implements Workspace {
     return { path: full, writable: true };
   }
 
-  #limit(): string { return this.#files?.length ? `You may change only: ${listFiles(this.#files)}.` : "You may change nothing in /workspace."; }
+  #limit(): string { return this.#files?.length ? `You may change only: ${listFiles(this.#files, 20)}.` : "You may change nothing in /workspace."; }
 
   #open(path: string, flags: number, mode?: number): number {
     const { root, host, path: full } = this.#locate(path);
@@ -230,7 +230,7 @@ export class LocalWorkspace implements Workspace {
     // A limited helper cannot have made any, and must not remove what someone else just did.
     const removed = this.#files ? [] : this.#removeNewProtected(before);
     const blocked = this.#files && result.exitCode !== 0 && /Read-only file system|EROFS|Device or resource busy|EBUSY/i.test(result.output);
-    const note = removed.length ? `\n[Removed because it is protected: ${removed.join(", ")}]` : blocked ? `\n[${this.#limit()} Commands can also write in /tmp.${this.#files?.length ? " Make new files with write, and change single files with edit." : ""}]` : "";
+    const note = removed.length ? `\n[Removed because it is protected: ${removed.join(", ")}]` : blocked ? `\n[${this.#limit()} Commands can also write in /tmp.${this.#files?.length ? " Use write to make a file or to replace one." : ""}]` : "";
     return { exitCode: result.exitCode, output: result.output + (result.truncated ? "\n[Output stopped being recorded after 8 MB]" : "") + note, timedOut: result.timedOut, stopped: options.signal.aborted };
   }
 

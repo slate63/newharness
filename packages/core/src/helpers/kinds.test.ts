@@ -37,6 +37,8 @@ describe("the five kinds", () => {
     }
     expect(helperBrief(helper("builder", ["src/a.ts"]), true)).toContain("You may change only: /workspace/src/a.ts.");
     expect(helperBrief(helper("builder"), true)).not.toContain("only:");
+    const many = Array.from({ length: 100 }, (_, i) => `src/f${i}.ts`);
+    for (const file of many) expect(helperBrief(helper("builder", many), true)).toMatch(new RegExp(`/workspace/${file}[,.]`));
     expect(helperBrief(helper("checker"), true)).toContain("read-only");
     expect(helperBrief(helper("checker"), false)).toContain("Nothing was run");
   });

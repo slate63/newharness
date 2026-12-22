@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { argument, changeFacts, connectorCall, delegateFacts, describeCall, panelFacts, runFacts } from "./describe-call.ts";
+import { argument, changeFacts, connectorCall, delegateFacts, describeCall, namedFiles, panelFacts, runFacts } from "./describe-call.ts";
 
 const call = (args: string) => describeCall({ id: "1", name: "run", arguments: args });
 describe("facts about a command", () => {
@@ -19,6 +19,9 @@ describe("agent results", () => {
     expect(delegateFacts({ task: "look", turns: 3 })).toEqual({ task: "look", turns: 3, helper: "", files: [] });
     expect(delegateFacts({ task: "build", turns: 1, helper: "builder", files: ["src/a.ts", 4] })).toEqual({ task: "build", turns: 1, helper: "builder", files: ["src/a.ts"] });
     expect(delegateFacts(undefined)).toBeNull();
+    const files = (args: string) => namedFiles({ id: "c", name: "delegate", arguments: args });
+    expect(files('{"files":["src",4]}')).toEqual(["src"]);
+    for (const args of ['{"files":"src"}', "{}", "null", "{"]) expect(files(args)).toEqual([]);
   });
 });
 

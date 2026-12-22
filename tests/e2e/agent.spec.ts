@@ -67,3 +67,23 @@ test("a helper's line says which kind it is, what it was asked and what it may c
   await reply.getByText("Builder", { exact: true }).click();
   for (const text of ["The header shows the date.", "May change only", "src/header.ts"]) await expect(reply.getByText(text, { exact: true })).toBeVisible();
 });
+
+test("what a helper may change is shown while it waits, and when it was refused", async ({ admin: page, server, script }) => {
+  await page.goto(`http://localhost:${server.port}/#/agent`);
+  await expect(box(page)).toBeVisible();
+  const asked = [{ helper: "painter", task: "Paint it.", files: ["walls"] }, { helper: "builder", task: "Go up.", files: ["../up"] }, { helper: "builder", task: "Slow job.", files: ["src"] }];
+  script((request) => {
+    if (String(request.messages[0]?.content).includes("# Your part")) return request.messages.at(-1)?.role === "tool" ? { text: "Built." } : { calls: [{ name: "write", args: { path: "src/a.txt", content: "a" } }] };
+    const args = asked.shift();
+    return args ? { calls: [{ name: "delegate", args }] } : { text: "All done." };
+  });
+  await send(page, "go");
+  await expect(page.getByRole("region", { name: "Waiting for you" })).toBeVisible();
+  const line = (text: string) => page.locator("details.tool").filter({ hasText: text });
+  for (const text of ["Paint it.", "Go up.", "Slow job."]) await line(text).locator("summary").click();
+  await expect(line("Paint it.").getByText(/"helper": "painter"[\s\S]*"walls"/)).toBeVisible();
+  await expect(line("Go up.").getByText("../up", { exact: true })).toBeVisible();
+  await expect(line("Slow job.").getByText("May change only", { exact: true })).toBeVisible();
+  await expect(line("Slow job.").getByText("src", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/helper-waiting.png", fullPage: true });
+});

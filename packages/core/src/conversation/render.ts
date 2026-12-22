@@ -82,6 +82,18 @@ export function nextStep(path: readonly ConversationEvent[]): NextStep {
   return { step: "done" };
 }
 
+/** The call a plain-text reply holds. Only the first block counts, so a command quoted inside a file is never run. */
+export function blockCall(text: string, files: boolean): { name: "run" | "write"; args: Record<string, string> } | undefined {
+  const opening = files ? /^(`{3,})write[ \t]+(\S.*?)[ \t]*\r?\n/m.exec(text) : null;
+  const command = shellCommand(opening ? text.slice(0, opening.index) : text);
+  if (command) return { name: "run", args: { command } };
+  if (!opening) return undefined;
+  const rest = text.slice(opening.index + opening[0].length);
+  const end = new RegExp(`^${opening[1]}[ \\t]*\\r?$`, "m").exec(rest);
+  // Without its end the file was cut off, and half a file is worse than none.
+  return end ? { name: "write", args: { path: opening[2] as string, content: rest.slice(0, end.index) } } : undefined;
+}
+
 /** In the plain-text protocol the model writes one shell command per turn in a fenced block. */
 export function shellCommand(text: string): string | undefined {
   const blocks = [...text.matchAll(/```(?:sh|bash|shell|console)[ \t]*\r?\n([\s\S]*?)```/g)];

@@ -72,6 +72,8 @@ export function writableFiles({ helper }: Pick<Carrier, "helper">): WritableFile
   if (!helper) return null;
   return helperKinds[helper.kind]?.writes ? helper.files : [];
 }
+/** Whether a conversation without tool calls can write a file as a block of text: its commands cannot make a file given by name. */
+export const writesBlocks = (carrier: Pick<Carrier, "helper">): boolean => (writableFiles(carrier)?.length ?? 0) > 0;
 
 /** A helper's part of the instructions. `commands` says whether the sandbox is there. */
 export function helperBrief(helper: Helper, commands: boolean): string {

@@ -9,7 +9,7 @@ import { countDiff } from "../ui/diff.ts";
 import { DiffCount, DiffView } from "../ui/diff-view.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, CopyButton } from "../ui/parts.tsx";
-import { argument, changeFacts, connectorCall, delegateFacts, describeCall, panelFacts, runFacts } from "./describe-call.ts";
+import { argument, changeFacts, connectorCall, delegateFacts, describeCall, namedFiles, panelFacts, runFacts } from "./describe-call.ts";
 import type { ToolUse } from "./history.ts";
 
 const words = strings.tools;
@@ -29,9 +29,11 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
   const changed = result?.body.ok ? changeFacts(result.body.detail) : null;
   if (changed) return <><ChangeCard {...changed} /><DraftOffer conversationId={conversationId} use={use} /></>;
   const delegated = call.name === "delegate" ? delegateFacts(result?.body.detail) : null;
-  // While it works there is no result yet, so the kind comes from the call.
+  // While it works, waits or is refused, the result says nothing of these, so they come from the call.
   const helper = call.name === "delegate" ? delegated?.helper || argument(call, "helper") : "";
-  const task = argument(call, "task");
+  const files = call.name === "delegate" ? (delegated?.files.length ? delegated.files : namedFiles(call)) : [];
+  // A kind we have no name for is shown as it was asked for, in the whole request.
+  const task = helper && !words.helpers[helper] ? "" : argument(call, "task");
   return (
     <>
       <details className="tool">
@@ -45,7 +47,7 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
           {helper && words.helperJobs[helper] && <p className="help">{words.helperJobs[helper]}</p>}
           {delegated && result ? <><p className="tool-label">{words.summary}{delegated.turns !== null && ` (${words.steps(delegated.turns)})`}</p><Markdown text={result.body.text} /></> : null}
           <Block label={isRun && command ? words.command : task ? words.task : words.request} text={isRun && command ? command : task || pretty} />
-          {delegated && delegated.files.length > 0 && <Block label={words.mayChange} text={delegated.files.join("\n")} />}
+          {task && files.length > 0 && <Block label={words.mayChange} text={files.join("\n")} />}
           {facts.handle && <p className="help">{words.backgroundHelp(facts.handle, facts.outputPath)}</p>}
           {delegated ? null : result ? <Block label={isRun ? words.printed : words.result} text={result.body.text} /> : !running && <p className="help">{words.noResult}</p>}
           {result?.body.spill && <p className="help">{words.spilled}</p>}

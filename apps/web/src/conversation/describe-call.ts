@@ -26,6 +26,16 @@ export function changeFacts(detail: unknown): { path: string; diff: string; crea
 
 const textList = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : []);
 
+/** The files a call names, or none when it names no list. */
+export function namedFiles(call: ToolCall): string[] {
+  try {
+    const parsed: unknown = JSON.parse(call.arguments);
+    return isRecord(parsed) ? textList(parsed["files"]) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** What a subtask was asked, which helper did it, what it could change, and how many steps it took. */
 export function delegateFacts(detail: unknown): { task: string; turns: number | null; helper: string; files: string[] } | null {
   if (!isRecord(detail) || typeof detail["task"] !== "string") return null;

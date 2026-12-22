@@ -1,5 +1,5 @@
 import type { ReasoningEffort } from "@newharness/runtime";
-import { helperKinds } from "../helpers/kinds.ts";
+import { helperKinds, writableFiles, writesBlocks } from "../helpers/kinds.ts";
 import { type ResolvedModel, windowSizes } from "../models/connections.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { Tool } from "../tools/tool.ts";
@@ -29,13 +29,15 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
   const { conversation, model, tools } = input;
   const shell = input.protocol === "shell";
   const definitions = shell ? [] : tools.map(toolDefinition);
+  // Without tool calls a helper has only commands, so it is not told of edit and the rest.
+  const helperTools = conversation.helper ? (shell ? ["run"] : (helperKinds[conversation.helper.kind]?.tools ?? [])) : undefined;
   const sections: PrefixPart[] = [
-    { name: "Base instructions", text: baseInstructions(conversation.kind, model.editFormat, conversation.helper ? (helperKinds[conversation.helper.kind]?.tools ?? []) : undefined) },
+    { name: "Base instructions", text: baseInstructions(conversation.kind, model.editFormat, helperTools) },
     ...(input.userInstructions.trim() ? [{ name: "Your instructions", text: `# The user's standing instructions\n\n${input.userInstructions.trim()}` }] : []),
     ...(conversation.instructions.trim() ? [{ name: "Conversation instructions", text: `# Instructions for this conversation\n\n${conversation.instructions.trim()}` }] : []),
     // Without tool calls a skill cannot be activated by name, so its catalogue would only take up room.
     ...input.parts.filter((part) => !shell || part.name !== "Skill catalogue"),
-    ...(shell ? [{ name: "Command protocol", text: shellProtocol }] : []),
+    ...(shell ? [{ name: "Command protocol", text: shellProtocol(writesBlocks(conversation) ? "block" : writableFiles(conversation) ? "none" : "commands") }] : []),
   ];
   const background = input.background.map((part) => part.text).join("\n\n");
   return {

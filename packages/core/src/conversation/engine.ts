@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ContextUse, Conversation, ConversationEvent, ConversationView, ModelRef, PendingRequest } from "@newharness/protocol";
 import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
+import { writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowSizes } from "../models/connections.ts";
 import { ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { DatabaseError } from "../storage/database.ts";
@@ -13,7 +14,7 @@ import type { PromptStates } from "../models/prompt-states.ts";
 import type { UserSpace } from "../users/space.ts";
 import { continueAfterSummary, summaryRequestFor } from "./instructions.ts";
 import { buildPrefix, instructionsHash, type PrefixPart } from "./prefix.ts";
-import { nextStep, render, type Rendered, shellCommand } from "./render.ts";
+import { blockCall, nextStep, render, type Rendered } from "./render.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
 import { capText, characters, estimateTokens, learnRatio, tokensFor } from "./tokens.ts";
 
@@ -429,8 +430,8 @@ export class Engine {
           const usage = delta.usage && { ...counts, ...(shown ? { cachedTokens } : {}) };
           run.partial = null;
           if (usage) learnRatio(model.ref.model, characters(messages, body.tools), usage.promptTokens);
-          const command = rendered.prefix.body.protocol === "shell" ? shellCommand(message.content) : undefined;
-          if (command) message.toolCalls = [{ id: `sh_${newId()}`, type: "function", function: { name: "run", arguments: JSON.stringify({ command }) } }];
+          const block = rendered.prefix.body.protocol === "shell" ? blockCall(message.content, writesBlocks(conversation)) : undefined;
+          if (block) message.toolCalls = [{ id: `sh_${newId()}`, type: "function", function: { name: block.name, arguments: JSON.stringify(block.args) } }];
           const event = this.append(space, id, "assistant", {
             text: message.content, reasoning: message.reasoning, model: model.ref.model, ...(usage ? { usage } : {}),
             toolCalls: message.toolCalls.map((call) => ({ id: call.id, name: call.function.name, arguments: call.function.arguments })),

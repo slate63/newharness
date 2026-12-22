@@ -78,6 +78,9 @@ describe("a helper's limits", () => {
       expect(helper.resolve(path).writable).toBe(false);
     }
   });
+  it("point to the brief when the list is too long to repeat", async () => {
+    await expect(limited(Array.from({ length: 25 }, (_, i) => `f${i}`)).writeText("x", "x")).rejects.toThrow(/f19, and 5 more that your instructions name\./);
+  });
   it("change nothing without files, and everything with a list that covers all", async () => {
     await expect(limited([]).writeText("a", "x")).rejects.toThrow(/may change nothing/);
     expect(await limited(["**"]).writeText("a", "x")).toEqual({ created: true });

@@ -11,6 +11,15 @@ export class DatabaseError extends Error {
   constructor(message: string, code: string) { super(message); this.name = "DatabaseError"; this.code = code; }
 }
 
+/**
+ * Waits until the flag is set, or for this long. Being woken is not enough: the thread sets the flag and then wakes whoever waits, so
+ * when it is held up between the two, the wake for one answer arrives while the next is awaited.
+ */
+export function waitForSignal(flag: Int32Array, limitMs: number): void {
+  const until = performance.now() + limitMs;
+  while (Atomics.load(flag, 0) === 0) if (Atomics.wait(flag, 0, 0, Math.max(0, until - performance.now())) === "timed-out") return;
+}
+
 /** Sends one request at a time to the thread that holds the connection, and waits for the answer. */
 class Bridge {
   readonly #worker: Worker;
@@ -34,7 +43,7 @@ class Bridge {
     Atomics.store(this.#flag, 0, 0);
     this.#port.postMessage(request);
     // The thread always answers: every wait inside it has an end.
-    Atomics.wait(this.#flag, 0, 0, 180_000);
+    waitForSignal(this.#flag, 180_000);
     const answer = receiveMessageOnPort(this.#port)?.message as WorkerAnswer | undefined;
     if (!answer) { this.#closed = true; void this.#worker.terminate(); throw new DatabaseError("The database does not answer.", "unreachable"); }
     if (!answer.ok) throw new DatabaseError(answer.message, answer.code);

@@ -60,8 +60,7 @@ test("the list of changes says when this server cannot make one", async ({ admin
   await expect(nothing).toHaveCount(0);
   sandboxIs(server, true);
   await page.reload();
-  await expect(cannot.or(nothing).or(changes).first()).toBeVisible();
-  if ((await changes.getAttribute("aria-expanded")) !== "true") await changes.click();
+  await changes.click();
   await expect(nothing).toBeVisible();
   await expect(cannot).toHaveCount(0);
 });

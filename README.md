@@ -32,7 +32,7 @@ docker compose logs server | grep "Setup code"
 
 On x86-64 you can use the published image instead of building one: leave out `docker build`, and put `NH_IMAGE=ghcr.io/slate63/newharness-server:edge` in `apps/server/.env` before `docker compose up -d`.
 
-On Ubuntu, Debian and other hosts with AppArmor, load one profile first or the assistant cannot run commands. It takes a minute: see [AppArmor](docs/administration.md#apparmor-ubuntu-debian-and-others). Everything else works without it.
+On Ubuntu, Debian and other hosts with AppArmor, load one profile first or the assistant cannot run commands. It takes a minute: see [AppArmor](docs/administration.md#apparmor-ubuntu-debian-and-others). Without it, workspaces also have no cloning, upload, snapshots or download as a whole. Everything else works.
 
 Then:
 

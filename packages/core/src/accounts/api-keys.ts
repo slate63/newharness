@@ -64,6 +64,8 @@ export class ApiKeys {
     }
     // Whoever holds the whole key is not guessing, so a forgotten program does not make others at its address wait.
     if (!this.alive(String(row.id))) return { ok: false, problem: "This API key has been removed or has expired. Make a new one in Settings, under API." };
+    // As with a password, the right one ends the count.
+    for (const subject of subjects) this.#backoff.clear(subject);
     const at = this.#clock();
     if (at - Number(row.last_used_at ?? 0) > minute) this.#db.run("UPDATE api_keys SET last_used_at = ? WHERE id = ?", at, String(row.id));
     return { ok: true, id: String(row.id), userId: String(row.user_id), access: row.access as KeyAccess };

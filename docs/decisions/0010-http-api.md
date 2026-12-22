@@ -8,9 +8,9 @@ The owner wants everything the interface does to be there for programs too. The 
 
 **Keys.** 256 random bits, kept as a hash and compared in constant time. A key begins with a part that names it, which is shown in the list and in the audit log. Everything that signs a person out everywhere ends their keys too: changing the password, a reset code, ending all sessions, removing the second factor as an administrator, and disabling the account. Whoever had to be kept out could have made one.
 
-**Guessing.** Wrong keys wait as wrong passwords do: by the key they name, and by address where the server can tell addresses apart. Without a trusted proxy every caller can look the same, and one counter for all would let anyone shut out everybody's programs. Guesses at keys that do not exist are then not slowed, only hopeless. A removed key stays in the table without its name, so that a program still using it is told so and does not make others at its address wait.
+**Guessing.** Wrong keys wait as wrong passwords do, and the right one ends the count: by the key they name, and by address where the server can tell addresses apart. Without a trusted proxy every caller can look the same, and one counter for all would let anyone shut out everybody's programs. Guesses at keys that do not exist are then not slowed, only hopeless. A removed key stays in the table without its name, so that a program still using it is told so and does not make others at its address wait.
 
-**Held connections.** Some requests wait for a model. A key may have 20 waiting. If it ends meanwhile, it gets a refusal instead of the result, even though the work may have been done.
+**Held connections.** Some requests wait for a model. A key may have 20 waiting. If it ends meanwhile, it gets a refusal instead of the result, even though the work may have been done, and the refusal says so. A request that ends its own key, such as deleting the account, is answered as done.
 
 **Not included.** Live events over HTTP. A program asks again with `afterSeq`.
 

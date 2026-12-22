@@ -271,6 +271,30 @@ describe("API keys", () => {
     for (let index = 0; index < 25; index++) expect((await api(next.key, "server.info")).status).toBe(200);
   });
 
+  it("are answered as done when their own request ends them", async () => {
+    const { ada, api, make, member } = await start();
+    const bob = await member();
+    const { id: adaId } = (await ada.call("server.info", {})).user;
+    const { id: bobId } = (await bob.call("server.info", {})).user;
+    await ada.confirmed("users.update", { id: bobId, role: "administrator" });
+    const confirm = { password };
+    const bobs = await make(bob, "change");
+    expect(await api(bobs.key, "users.endSessions", { id: bobId }, { confirm })).toMatchObject({ status: 200, result: {} });
+    expect((await api(bobs.key, "server.info")).status).toBe(401);
+    await bob.signIn("signin", { username: "bob", password });
+    await bob.connect();
+    const next = await make(bob, "change");
+    expect(await api(next.key, "users.update", { id: bobId, disabled: true }, { confirm })).toMatchObject({ status: 200, result: { id: bobId, disabled: true } });
+    expect((await api(next.key, "server.info")).status).toBe(401);
+    await ada.confirmed("users.update", { id: bobId, disabled: false });
+    await bob.signIn("signin", { username: "bob", password });
+    await bob.connect();
+    const last = await make(bob, "change");
+    expect(await api(last.key, "account.deleteEverything", { username: "bob" }, { confirm })).toMatchObject({ status: 200, result: {} });
+    expect((await api(last.key, "server.info")).status).toBe(401);
+    expect((await ada.call("users.list", {})).map((user) => user.id)).toEqual([adaId]);
+  });
+
   it("need the second factor this server requires, and its code where the password is asked for", async () => {
     const { server, api, make, member, address } = await start();
     const bob = await member();
@@ -340,6 +364,21 @@ describe("guessing a key", () => {
     expect(keys.check(second.key, "1.1.1.1").ok).toBe(true);
     time += 5001;
     expect(keys.check(key, "2.2.2.2").ok).toBe(true);
+  });
+  it("forgets the wrong ones when the right one is used", () => {
+    const keys = keysFor(true);
+    const { key } = keys.create("u", { name: "a", access: "read" });
+    for (let round = 0; round < 3; round++) {
+      for (let index = 0; index < 4; index++) expect(keys.check(wrong(key), "1.1.1.1")).toMatchObject({ problem: "That API key is wrong." });
+      expect(keys.check(key, "1.1.1.1").ok).toBe(true);
+    }
+    // A key that has ended is no longer the right one.
+    const gone = keys.create("u", { name: "b", access: "read" });
+    keys.remove("u", gone.id);
+    for (let index = 0; index < 4; index++) keys.check(wrong(key), "1.1.1.1");
+    expect(keys.check(gone.key, "1.1.1.1").ok).toBe(false);
+    keys.check(wrong(key), "1.1.1.1");
+    expect(keys.check(key, "1.1.1.1")).toMatchObject({ ok: false, retryAfterSeconds: 5 });
   });
   it("makes an address wait where addresses can be told apart, whatever it tries", () => {
     const keys = keysFor(true);

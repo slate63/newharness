@@ -10,6 +10,8 @@ export function Dialog({ title, onClose, children, wide = false }: { title: stri
     const dialog = element.current;
     const before = document.activeElement;
     if (dialog && !dialog.open) dialog.showModal();
+    // Opening puts the focus on the first control, which is Close, and a field cannot take it before the dialog is open.
+    dialog?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
       dialog?.close();
       if (before instanceof HTMLElement && before.isConnected) before.focus();

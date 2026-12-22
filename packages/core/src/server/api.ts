@@ -11,6 +11,10 @@ const largestBody = 4 * 1024 * 1024;
 /** Some requests wait for a model. A key that has this many waiting gets no more until one is answered. */
 const mostAtOnce = 20;
 
+/** A request that ends its own key, by deleting or signing out the person who asks. It has been done, so it is answered as done. */
+const endsItself = (method: string, params: unknown, userId: string): boolean =>
+  method === "account.deleteEverything" || (["users.delete", "users.endSessions", "users.update"].includes(method) && (params as { id?: unknown } | null | undefined)?.id === userId);
+
 const statusOf: Record<ErrorCode, number> = { invalid: 400, "not-found": 404, refused: 403, "password-required": 403, "second-factor-required": 403, "wrong-password": 403, conflict: 409, unavailable: 503, internal: 500 };
 
 export type Refusal = { status: number; code: ErrorCode; message: string; headers?: Record<string, string> };
@@ -79,7 +83,7 @@ export function createApi(s: Services, handlers: Handlers, dispatch: Dispatch): 
     try {
       const result = JSON.stringify({ result: await dispatch(caller, { method, ...body.data }) });
       // Some answers take minutes. A key that ended meanwhile gets nothing more.
-      if (caller.by.kind === "key" && !accounts.keys.alive(caller.by.id)) return refuse({ status: 401, code: "refused", message: "This API key ended while the request was running." });
+      if (caller.by.kind === "key" && !accounts.keys.alive(caller.by.id) && !endsItself(method, body.data.params, caller.user.id)) return refuse({ status: 401, code: "refused", message: "This API key ended while the request was running. What it asked for may have been done." });
       answer(200, result);
     } catch (error) {
       const { code, message } = forPerson(s, method, error);

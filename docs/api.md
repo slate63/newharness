@@ -20,7 +20,7 @@ In **Settings**, **API**, choose **Make a key**. It needs your password.
 
 A key acts as you and has your role. It can see nothing that you cannot. Whoever has it can do the same, so keep it like a password: not in a command's arguments on a shared machine, and not in a repository.
 
-A key stops working at once when you remove it, when its end date passes, when you change your password, and when an administrator ends all your sessions, removes your second factor, disables your account or deletes it.
+A key stops working at once when you remove it, when its end date passes, when you change your password, and when an administrator ends all your sessions, removes your second factor, disables your account or deletes it. A request that ends its own key this way, such as deleting your account, still gets its answer.
 
 If the server is open to your home network without a certificate, keys cross that network unencrypted, as passwords do. See [Reaching the server](administration.md#reaching-the-server).
 
@@ -68,7 +68,7 @@ What a method answers is under `result`. A refusal has a code and a sentence tha
 |---|---|
 | 200 | Done |
 | 400 `invalid` | A value is missing or wrong. The message names it |
-| 401 | No key, a wrong one, or one that has ended |
+| 401 | No key, a wrong one, or one that has ended. If it ended while the request was running, the message says so, and what was asked for may have been done |
 | 403 `refused` | This key or this person may not do that |
 | 403 `password-required`, `second-factor-required`, `wrong-password` | See above |
 | 404 `not-found` | No such method, or no such thing of yours |

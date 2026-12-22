@@ -1,6 +1,7 @@
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HelperProgress } from "@newharness/protocol";
 import { type ConnectionRecord, connectControl, createDialer, hostMatches } from "@newharness/nethelper";
 import { type Fetch, fetchThrough, readCatalogue } from "@newharness/runtime";
 import { Accounts } from "./accounts/accounts.ts";
@@ -8,6 +9,7 @@ import type { CoreConfig } from "./config.ts";
 import { UserError } from "./errors.ts";
 import { Engine } from "./conversation/engine.ts";
 import { writeTitle } from "./conversation/titles.ts";
+import { helperBrief, mayUse } from "./helpers/kinds.ts";
 import { BundledRuntime } from "./models/bundled.ts";
 import { PromptStates } from "./models/prompt-states.ts";
 import { DiskUse, forgetOldCheckpoints, UpdateCheck } from "./server/upkeep.ts";
@@ -29,6 +31,7 @@ import { Connectors, packageHosts } from "./connectors/manager.ts";
 import { connectorHandlers, connectorRoutes } from "./server/connector-handlers.ts";
 import { alwaysLoaded, callTool, connectedServices, toolSource } from "./tools/call-tool.ts";
 import { SandboxEgress } from "./workspace/egress.ts";
+import { clearLeftHelpers } from "./helpers/leftovers.ts";
 import { delegateTool } from "./tools/delegate.ts";
 import { editTool, searchTool, writeTool } from "./tools/files.ts";
 import { todoOn, todoTool } from "./tools/todo.ts";
@@ -175,8 +178,12 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
     return egress.socket(egressKey(conversation.id), { user: space.id, purpose: "sandbox", hosts: () => workspaceManager.hosts(space, conversation.workspaceId as string), evenIfNone: true });
   };
   workspaces.refusedHosts = (id) => egress.takeRefused(egressKey(id));
+  workspaces.closed = (id) => { egress.close(egressKey(id)); egress.takeRefused(egressKey(id)); };
+  /** Conversations whose helpers are at work now, and how far those are. */
+  const helping = new Map<string, HelperProgress>();
   const work = (space: UserSpace, conversation: { id: string }) => ({
     todo: todoOn(space.storeFor(conversation.id).path(conversation.id)), background: (workspaces.opened(conversation.id)?.background() ?? []).map(({ handle, command, running, exitCode }) => ({ handle, command, running, exitCode })),
+    ...(helping.has(conversation.id) ? { helpers: helping.get(conversation.id) as HelperProgress } : {}),
   });
   const sendWork = (space: UserSpace, id: string) => bus.toOpen(space.id, id, { type: "conversation.work", id, ...work(space, { id }) });
   const allowHost = {
@@ -187,13 +194,15 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   const frames = new PanelFrames();
   const quiet = new Map<string, NodeJS.Timeout>();
   const toolset: Tool[] = [
-    readTool(spaces, workspaces), runTool(spaces, workspaces, allowHost), searchTool(spaces, workspaces), editTool(spaces, workspaces), writeTool(spaces, workspaces), todoTool, delegateTool(spaces, workspaces, () => engine), panelTool(spaces, panel, (userId, item) => bus.toUser(userId, { type: "panel.changed", item })), callTool(spaces, connectors), findTool([skills.source(), toolSource(connectors, () => skills.ranker), knowledgeSource(spaces, projects), memorySource(spaces, memories)]), skills.tool(), askUser,
+    readTool(spaces, workspaces), runTool(spaces, workspaces, allowHost), searchTool(spaces, workspaces), editTool(spaces, workspaces), writeTool(spaces, workspaces), todoTool, delegateTool(spaces, workspaces, () => engine, {
+      progress: (space, id, progress) => { if (progress) helping.set(id, progress); else helping.delete(id); sendWork(space, id); }, sharesTurns: (space, id) => !space.conversation(id).incognito && jobs.forConversation(space, id) !== undefined,
+    }), panelTool(spaces, panel, (userId, item) => bus.toUser(userId, { type: "panel.changed", item })), callTool(spaces, connectors), findTool([skills.source(), toolSource(connectors, () => skills.ranker), knowledgeSource(spaces, projects), memorySource(spaces, memories)]), skills.tool(), askUser,
     noteTool(spaces, memories, tainted, (userId) => memoryChanged(services, spaces.get(userId))),
   ];
   const engine: Engine = new Engine({
     bus, connections, log: config.log, seed: config.seed,
     hooks: {
-      tools: (_space, conversation) => toolset.filter((tool) => tool.kinds.includes(conversation.kind) && (sandbox.available || tool.name !== "run") && !(conversation.parentId && (tool.name === "delegate" || tool.name === "ask_user"))),
+      tools: (_space, conversation) => toolset.filter((tool) => tool.kinds.includes(conversation.kind) && (sandbox.available || tool.name !== "run") && mayUse(conversation, tool.name)),
       work: (space, conversation) => ({ ...work(space, conversation), jobId: conversation.incognito ? null : (jobs.forConversation(space, conversation.id)?.id ?? null) }),
       beforeTurn: async (space, conversation, event) => {
         if (conversation.parentId) return;
@@ -202,6 +211,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
         if (snapshot) space.storeFor(conversation.id).db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", event.id, conversation.id, snapshot, event.at);
       },
       prefixParts: async (space, conversation, first) => [
+        ...(conversation.helper ? [{ name: "Helper", text: helperBrief(conversation.helper, sandbox.available) }] : []),
         ...projects.prefixParts(space, conversation.projectId),
         ...(conversation.kind === "agent" && conversation.workspaceId && workspaceManager.trusted(space, conversation.workspaceId)
           ? [{ name: "Instruction files", text: await readInstructionFiles(workspaces.for(space, conversation), 2500) }].filter((part) => part.text) : []),
@@ -218,13 +228,17 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
         engine.announce(space, conversation.id);
         if (conversation.kind === "agent") {
           if (calls.some((call) => ["todo", "run"].includes(call.name))) sendWork(space, conversation.id);
-          if (calls.some((call) => ["edit", "write", "run", "delegate"].includes(call.name))) bus.toOpen(space.id, conversation.id, { type: "changes.changed", conversationId: conversation.id });
+          if (calls.some((call) => ["edit", "write", "run", "delegate"].includes(call.name))) {
+            // What a helper changes shows where its work was asked for.
+            const conversationId = conversation.parentId ?? conversation.id;
+            bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
+          }
         }
         return skills.offerByPath(space, conversation, calls);
       },
       suggestedSkills: (_space, conversation) => skills.suggestions(conversation.id),
       spill: (space, conversation, name, text) => workspaces.for(space, conversation).spill(name, text),
-      turnLimit: (space, conversation) => (conversation.incognito || conversation.kind !== "agent" ? undefined : jobs.forConversation(space, conversation.id)?.limits.turns) ?? settings().limits.turns,
+      turnLimit: (space, conversation) => (conversation.incognito || conversation.kind !== "agent" ? undefined : jobs.forConversation(space, conversation.parentId ?? conversation.id)?.limits.turns) ?? settings().limits.turns,
       recorded: (space, id, event) => jobs.recorded(space, id, event), waiting: (space, id, pending) => jobs.waiting(space, id, pending),
       heldBack: async (space, conversation) => {
         if (conversation.kind !== "agent") return undefined;
@@ -289,11 +303,15 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
     await adoptBundledModel(services);
   })().catch((error: unknown) => config.log(`Model check: ${String(error)}`));
 
+  const clearHelpers = () => { for (const { id } of accounts.users()) try { clearLeftHelpers(spaces.get(id), engine); } catch (error) { config.log(`Left helpers of account ${id}: ${String(error)}`); } };
+  // Before jobs go on, because a conversation at work is left alone.
+  clearHelpers();
   jobs.start();
 
   connectors.dropStaged();
   const upkeep = () => {
     connectors.dropStaged(undefined, 3_600_000);
+    clearHelpers();
     void forgetOldCheckpoints(services).catch((error: unknown) => config.log(`Old checkpoints: ${String(error)}`));
     if (settings().updateCheck) void updates.check();
   };

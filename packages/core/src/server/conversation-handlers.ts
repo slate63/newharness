@@ -12,7 +12,7 @@ export const conversationHandlers: Handlers = {
       const stored = space.conversations.list({ archived, projectId });
       // Jobs have a view of their own.
       const jobs = new Set(space.db.all("SELECT conversation_id FROM jobs").map((row) => String(row.conversation_id)));
-      const incognito = archived || projectId ? [] : space.incognitoConversations();
+      const incognito = archived || projectId ? [] : space.incognitoConversations().filter((conversation) => !conversation.parentId);
       return [...incognito, ...stored.filter((conversation) => !jobs.has(conversation.id))].map((conversation) => s.engine.withActivity(conversation));
     },
   },
@@ -60,6 +60,7 @@ export const conversationHandlers: Handlers = {
       const before = store.get(id);
       const wanted = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
       store.update(id, wanted);
+      if (change.mode) s.engine.passOnMode(space, id);
       if (change.mode && change.mode !== before.mode && before.kind === "agent" && store.head(id)) {
         s.engine.append(space, id, "notice", { label: "mode", text: change.mode === "plan" ? planNotice : `The permission mode is now "${change.mode}".` });
       }

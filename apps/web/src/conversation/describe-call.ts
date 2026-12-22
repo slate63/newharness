@@ -30,6 +30,24 @@ export function delegateFacts(detail: unknown): { task: string; turns: number | 
   return { task: detail["task"], turns: typeof detail["turns"] === "number" ? detail["turns"] : null };
 }
 
+/** The tasks a `delegate` call hands on. Nothing for the short form with one task, or when they cannot be read. */
+export type HandedOn = { id: string; helper: string; task: string; needs: string[]; files: string[] };
+export function handedOn(call: ToolCall): HandedOn[] {
+  let parsed: unknown;
+  try { parsed = JSON.parse(call.arguments); } catch { return []; }
+  const list = isRecord(parsed) && Array.isArray(parsed["tasks"]) ? parsed["tasks"].filter(isRecord) : [];
+  const text = (value: unknown): string => (typeof value === "string" ? value : "");
+  const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : []);
+  return list.map((task) => ({ id: text(task["id"]), helper: text(task["helper"]), task: text(task["task"]), needs: texts(task["needs"]), files: texts(task["files"]) }));
+}
+
+/** How each helper ended and what it reported. */
+export type HelperReport = { id: string; state: string; text: string; turns: number };
+export function helperReports(detail: unknown): HelperReport[] {
+  const list = isRecord(detail) && Array.isArray(detail["reports"]) ? detail["reports"].filter(isRecord) : [];
+  return list.flatMap(({ id, state, text, turns }) => (typeof id === "string" && typeof state === "string" && typeof text === "string" ? [{ id, state, text, turns: typeof turns === "number" ? turns : 0 }] : []));
+}
+
 /** Which connector and tool a `call_tool` went to. The core says so in the detail; the call itself names them together. */
 export function connectorCall(call: ToolCall, detail: unknown): { connector: string; tool: string } {
   const facts = isRecord(detail) ? detail : {};

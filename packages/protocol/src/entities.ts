@@ -148,10 +148,12 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
 export type ConversationEvent = z.infer<typeof ConversationEvent>;
 
 /** Something the conversation is waiting for the user to decide. */
+/** Which helper asks, when it is not the conversation itself. */
+const helper = z.object({ id: z.string(), kind: z.string() }).optional();
 export const PendingRequest = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("question"), id, conversationId: id, question: z.string(), options: z.array(z.string()) }),
+  z.object({ kind: z.literal("question"), id, conversationId: id, helper, question: z.string(), options: z.array(z.string()) }),
   z.object({
-    kind: z.literal("permission"), id, conversationId: id, tool: z.string(), title: z.string(),
+    kind: z.literal("permission"), id, conversationId: id, helper, tool: z.string(), title: z.string(),
     /** The exact command or change. */
     subject: z.string(), subjectKind: z.enum(["command", "diff", "text"]), reason: z.string(),
     /** Offered as an "always allow" rule, which needs the password. */
@@ -159,11 +161,11 @@ export const PendingRequest = z.discriminatedUnion("kind", [
   }),
   /** A connector asks for a few values. */
   z.object({
-    kind: z.literal("form"), id, conversationId: id, connector: z.string(), message: z.string(),
+    kind: z.literal("form"), id, conversationId: id, helper, connector: z.string(), message: z.string(),
     fields: z.array(z.object({ name: z.string(), label: z.string(), help: z.string(), type: z.enum(["text", "number", "boolean", "choice"]), options: z.array(z.string()), required: z.boolean(), initial: z.string() })),
   }),
   /** A connector asks the user to open an address outside this app. */
-  z.object({ kind: z.literal("link"), id, conversationId: id, connector: z.string(), message: z.string(), url: z.string() }),
+  z.object({ kind: z.literal("link"), id, conversationId: id, helper, connector: z.string(), message: z.string(), url: z.string() }),
 ]);
 export type PendingRequest = z.infer<typeof PendingRequest>;
 
@@ -267,6 +269,11 @@ export const TodoItem = z.object({ text: z.string(), state: z.enum(["open", "doi
 export type TodoItem = z.infer<typeof TodoItem>;
 export const BackgroundCommand = z.object({ handle: z.string(), command: z.string(), running: z.boolean(), exitCode: z.number().nullable() });
 export type BackgroundCommand = z.infer<typeof BackgroundCommand>;
+/** How far the helpers of the `delegate` call that is running now have come. */
+export const HelperProgress = z.object({
+  callId: z.string(), tasks: z.array(z.object({ id: z.string(), helper: z.string(), state: z.enum(["waiting", "running", "asking", "done", "failed", "skipped", "stopped"]) })),
+});
+export type HelperProgress = z.infer<typeof HelperProgress>;
 
 export const JobState = z.enum([
   "queued", "running", "waiting_approval", "waiting_answer",
@@ -299,6 +306,8 @@ export const ConversationView = z.object({
   conversation: Conversation, events: z.array(ConversationEvent), head: id.nullable(), pending: z.array(PendingRequest), context: ContextUse,
   /** Agent conversations: the visible task list and the commands running in the background. */
   todo: z.array(TodoItem), background: z.array(BackgroundCommand),
+  /** Present while helpers are at work. */
+  helpers: HelperProgress.optional(),
   /** Set when the conversation is a job. */
   jobId: id.nullable(),
   /** Skills that fit the first message, when the model used none. */

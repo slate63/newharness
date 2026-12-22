@@ -216,11 +216,14 @@ export const strings = {
   tools: {
     running: "Running", waiting: "Waiting for you", ok: "Done", failed: "Failed", noResult: "No result was recorded.", summary: "Summary", steps: (count: number) => (count === 1 ? "1 step" : `${count} steps`), request: "Request", result: "Result", output: "Output so far", printed: "Output", command: "Command", exit: (code: number) => `Exit code ${code}`, timedOut: "Timed out", notAllowed: "Not allowed", background: "In the background",
     backgroundHelp: (handle: string, path: string) => `Runs as ${handle}. Its output goes to ${path}.`, findKinds: { skills: "in skills", tools: "in connector tools", knowledge: "in project files", memory: "in memories" } as Record<string, string>,
+    handed: (count: number) => (count === 1 ? "1 task" : `${count} tasks`), helpersDone: (done: number, count: number) => `${done} of ${count} done`, taskAsked: "What it was asked", taskNeeds: (ids: string) => `After ${ids}`, taskFiles: (files: string) => `May change ${files}`,
+    helperStates: { waiting: "Not started yet", running: "Working", asking: "Waiting for you", done: "Done", failed: "Failed", skipped: "Skipped", stopped: "Stopped" } as Record<string, string>,
     spilled: "The full output was too long to include. The model can read the rest from a file.",
     names: {
       read: "Read file", run: "Run command", panel: "Side panel", find: "Look up", activate_skill: "Load skill", call_tool: "Use connector", ask_user: "Question for you",
       note: "Propose a memory", search: "Search files", edit: "Edit file", write: "Write file", todo: "Task list", delegate: "Hand off a subtask",
     } as Record<string, string>,
+    helpers: { scout: "Scout", builder: "Builder", checker: "Checker", reviewer: "Reviewer", joiner: "Joiner" } as Record<string, string>,
   },
   markers: {
     compaction: "Earlier messages were summarised to free up space", compactionSummary: "Read the summary", instructions: "Instructions changed from here on",
@@ -236,7 +239,7 @@ export const strings = {
     command: "Summarise earlier messages now to make room", commandHint: "what to keep", show: "Show what fills the window", done: "Earlier messages were summarised.",
   },
   pending: {
-    region: "Waiting for you", question: "The assistant has a question", permission: "The assistant needs your permission", form: (name: string) => `${name} asks for details`, link: (name: string) => `${name} asks you to open a page`, formWarning: "This goes to the connector, not to NewHarness. Do not enter a password.", sendForm: "Send", decline: "Decline", openLink: "Open in a new tab", linkHost: (host: string) => `This leads to ${host}.`, notNumber: "Enter a number.", choose: "Choose one", announceQuestion: (text: string) => `The assistant has a question: ${text}`,
+    region: "Waiting for you", question: "The assistant has a question", permission: "The assistant needs your permission", helper: (id: string, kind: string) => `For the helper ${id} (${kind})`, form: (name: string) => `${name} asks for details`, link: (name: string) => `${name} asks you to open a page`, formWarning: "This goes to the connector, not to NewHarness. Do not enter a password.", sendForm: "Send", decline: "Decline", openLink: "Open in a new tab", linkHost: (host: string) => `This leads to ${host}.`, notNumber: "Enter a number.", choose: "Choose one", announceQuestion: (text: string) => `The assistant has a question: ${text}`,
     announcePermission: (text: string) => `The assistant needs your permission: ${text}`, reason: "Why", noReason: "The model gave no reason.",
     destructive: "This can destroy data", allow: "Allow", allowOnce: "Allow once", always: (rule: string) => `Always allow ${rule}`, alwaysHelp: "Always allowing needs your password. You can undo it in Settings, under Permissions.", deny: "Do not allow",
     feedback: "Tell the assistant why (optional)", answer: "Your answer", sendAnswer: "Send answer", subjects: { command: "Command", diff: "Change", text: "Details" },

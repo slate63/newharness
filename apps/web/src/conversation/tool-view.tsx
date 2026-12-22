@@ -9,7 +9,8 @@ import { countDiff } from "../ui/diff.ts";
 import { DiffCount, DiffView } from "../ui/diff-view.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, CopyButton } from "../ui/parts.tsx";
-import { argument, changeFacts, connectorCall, delegateFacts, describeCall, panelFacts, runFacts } from "./describe-call.ts";
+import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, helperReports, panelFacts, runFacts } from "./describe-call.ts";
+import { HelpersView, useHelperStates } from "./helpers-view.tsx";
 import type { ToolUse } from "./history.ts";
 
 const words = strings.tools;
@@ -18,6 +19,7 @@ const shortChange = 12;
 /** One tool call: a single line that opens to the exact request and its result. */
 export function ToolView({ conversationId, use, running, waiting }: { conversationId: string; use: ToolUse; running: boolean; waiting: boolean }) {
   const { call, result } = use;
+  const states = useHelperStates(call);
   const { pretty } = describeCall(call);
   const { subject, state } = headline(use);
   const isRun = call.name === "run";
@@ -29,9 +31,11 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
   const changed = result?.body.ok ? changeFacts(result.body.detail) : null;
   if (changed) return <><ChangeCard {...changed} /><DraftOffer conversationId={conversationId} use={use} /></>;
   const delegated = call.name === "delegate" ? delegateFacts(result?.body.detail) : null;
+  const reports = call.name === "delegate" ? helperReports(result?.body.detail) : [];
+  const tasks = states || reports.length > 0 ? handedOn(call) : [];
   return (
     <>
-      <details className="tool">
+      <details className="tool" open={states !== null && tasks.length > 0}>
         <summary>
           <Icon name={call.name === "activate_skill" ? "skill" : call.name === "call_tool" ? "connector" : "tool"} size={16} />
           <span className="tool-name">{connector || (words.names[call.name] ?? call.name)}</span>
@@ -40,9 +44,9 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
         </summary>
         <div className="tool-body">
           {delegated && result ? <><p className="tool-label">{words.summary}{delegated.turns !== null && ` (${words.steps(delegated.turns)})`}</p><Markdown text={result.body.text} /></> : null}
-          <Block label={isRun && command ? words.command : words.request} text={isRun && command ? command : pretty} />
+          {tasks.length > 0 ? <HelpersView tasks={tasks} states={states ?? {}} reports={reports} /> : <Block label={isRun && command ? words.command : words.request} text={isRun && command ? command : pretty} />}
           {facts.handle && <p className="help">{words.backgroundHelp(facts.handle, facts.outputPath)}</p>}
-          {delegated ? null : result ? <Block label={isRun ? words.printed : words.result} text={result.body.text} /> : !running && <p className="help">{words.noResult}</p>}
+          {delegated || tasks.length > 0 ? null : result ? <Block label={isRun ? words.printed : words.result} text={result.body.text} /> : !running && <p className="help">{words.noResult}</p>}
           {result?.body.spill && <p className="help">{words.spilled}</p>}
         </div>
       </details>
@@ -88,7 +92,12 @@ function headline({ call, result }: ToolUse): { subject: string; state: ReactNod
     case "read": return { subject: body?.ok ? body.summary.replace(/^read /, "") : subject, state: failed };
     case "find": return { subject: `${argument(call, "query")} ${words.findKinds[argument(call, "kind")] ?? ""}`.trim(), state: failed };
     case "call_tool": return { subject: connectorCall(call, body?.detail).tool, state: runFacts(body?.detail).notAllowed ? <Badge tone="warn">{words.notAllowed}</Badge> : failed };
-    case "delegate": return { subject, state: failed };
+    case "delegate": {
+      const tasks = handedOn(call).length;
+      const reports = helperReports(body?.detail);
+      const done = reports.filter((report) => report.state === "done").length;
+      return { subject: tasks ? words.handed(tasks) : subject, state: reports.length > 0 ? <Badge tone={done === reports.length ? "ok" : "warn"}>{words.helpersDone(done, reports.length)}</Badge> : failed };
+    }
     case "activate_skill": return { subject: argument(call, "name"), state: failed };
     default: return { subject: body?.summary || subject, state: failed };
   }

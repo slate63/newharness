@@ -30,6 +30,8 @@ export class Jobs {
   readonly #leaving = new Set<string>();
   /** Jobs that ended while the database was away. It still says they are running. */
   readonly #unsettled = new Map<string, { space: UserSpace; end?: { state: JobState; change: Partial<Stored> } }>();
+  /** The requests of each job that its log already names. Several helpers can ask at once. */
+  readonly #asked = new Map<string, string[]>();
   #turn = 0;
   #tick: NodeJS.Timeout | undefined;
   #closed = false;
@@ -114,8 +116,11 @@ export class Jobs {
     const job = this.forConversation(space, conversationId);
     if (!job || !underWay.includes(job.state)) return false;
     const request = pending[0];
+    const known = this.#asked.get(job.id) ?? [];
+    this.#asked.set(job.id, pending.map((entry) => entry.id));
     const state: JobState = !request ? "running" : request.kind === "question" ? "waiting_answer" : "waiting_approval";
-    if (request && state !== job.state) this.#record(space, job.id, "approval", { requestId: request.id, kind: request.kind, asked: request.kind === "question" ? request.question : request.kind === "permission" ? request.title : request.message });
+    for (const entry of pending) if (!known.includes(entry.id)) this.#record(space, job.id, "approval", { requestId: entry.id, kind: entry.kind, asked: entry.kind === "question" ? entry.question : entry.kind === "permission" ? entry.title : entry.message });
+    if (!request) this.#asked.delete(job.id);
     if (state !== job.state) {
       this.#change(space, job.id, state);
       if (request) this.#s.push(space.id, { type: "notification", title: `${job.title}: ${request.kind === "question" ? "has a question" : "needs your approval"}`, body: (request.kind === "question" ? request.question : request.kind === "permission" ? request.title : request.message).slice(0, 200), conversationId });
@@ -256,7 +261,7 @@ export class Jobs {
     this.#s.push(space.id, { type: "notification", title: `${job.title}: ${state}`, body: (state === "finished" ? job.summary : job.problem).slice(0, 200), conversationId: job.conversationId });
     this.#next();
   }
-  #clearTimer(id: string): void { clearTimeout(this.#timers.get(id)); this.#timers.delete(id); }
+  #clearTimer(id: string): void { clearTimeout(this.#timers.get(id)); this.#timers.delete(id); this.#asked.delete(id); }
 
   // Schedules
 

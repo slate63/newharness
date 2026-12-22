@@ -36,6 +36,8 @@ type Run = {
   partial: { text: string; reasoning: string; tool: string } | null;
   pending: Map<string, { request: PendingRequest; resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
   finished: Promise<void>;
+  /** Replies so far. A helper of a job counts on the job's own. */
+  turns: { count: number };
   compacting?: boolean;
   /** The connection to the database was lost on the way, so the work is unfinished rather than failed. */
   cut?: boolean;
@@ -58,8 +60,10 @@ export type EngineHooks = {
   /** Facts about a finished reply: the sources it names, and whether it drew on a memory. */
   describeReply: (space: UserSpace, conversation: StoredConversation, reply: { text: string; background: string; path: ConversationEvent[] }) => { usedMemory?: boolean; sources?: string[] };
   /** The task list and background commands of agent work, and the job it belongs to. */
-  work: (space: UserSpace, conversation: StoredConversation) => Pick<ConversationView, "todo" | "background" | "jobId">;
+  work: (space: UserSpace, conversation: StoredConversation) => Pick<ConversationView, "todo" | "background" | "jobId" | "helpers">;
   turnLimit: (space: UserSpace, conversation: StoredConversation) => number;
+  /** How many helpers of one conversation may work at the same time. */
+  helpersAtOnce: (space: UserSpace, conversation: StoredConversation) => number;
   /** Everything recorded, and what a conversation waits for: jobs keep their own log from this. */
   recorded: (space: UserSpace, conversationId: string, event: ConversationEvent) => void;
   /** Returns true when it has told the person itself. */
@@ -82,7 +86,7 @@ export const defaultHooks: EngineHooks = {
     writeFileSync(join(folder, `${name}.txt`), text);
     return join(folder, `${name}.txt`);
   },
-  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 40, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
+  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 40, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
 };
 
 /** Runs conversations: one loop per conversation, driven only by what its history says comes next. */
@@ -149,13 +153,14 @@ export class Engine {
     if (level === priority.interactive && open >= this.#hooks.chatLimit()) throw new UserError("unavailable", `You already have ${open} conversations working. Wait for one to finish.`);
   }
 
-  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer> } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
+  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; turns?: { count: number } } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
     const level = options.level ?? priority.interactive;
     this.#refuseIfBusy(space, id, options.ask ? priority.job : level);
     const store = space.storeFor(id);
     // Claim the conversation before the first await, so two quick messages cannot both start.
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
+    if (options.turns) run.turns = options.turns;
     try {
       if (options.parentId !== undefined) store.setHead(id, options.parentId);
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
@@ -197,6 +202,13 @@ export class Engine {
   /** Whether a job's last run ended because the database went away. Asked once. */
   wasCut(id: string): boolean { return this.#cut.delete(id); }
   levelOf(id: string): Priority { return this.#runs.get(id)?.level ?? priority.interactive; }
+  turnsOf(id: string): { count: number } | undefined { return this.#runs.get(id)?.turns; }
+  helpersAtOnce(space: UserSpace, conversation: StoredConversation): number { return this.#hooks.helpersAtOnce(space, conversation); }
+  /** Helpers at work follow a change of their conversation's mode, so they never have more rights than it has. */
+  passOnMode(space: UserSpace, id: string): void {
+    const { mode } = space.conversation(id);
+    for (const { userId, conversationId } of this.#runs.values()) if (userId === space.id && space.conversation(conversationId).parentId === id) space.storeFor(conversationId).update(conversationId, { mode });
+  }
   modelInUse(space: UserSpace, id: string): ModelRef | undefined { return this.#prefixOnPath(space, id)?.prefix.body.model; }
 
   /** A summary of a whole conversation, for carrying it on elsewhere. Changes nothing in it. */
@@ -265,7 +277,7 @@ export class Engine {
 
   #claim(space: UserSpace, id: string, level: Priority): Run {
     if (this.#barred.has(space.id)) throw notFound("account");
-    const run: Run = { userId: space.id, conversationId: id, abort: new AbortController(), activity: "running", level, partial: null, pending: new Map(), finished: Promise.resolve() };
+    const run: Run = { userId: space.id, conversationId: id, abort: new AbortController(), activity: "running", level, partial: null, pending: new Map(), finished: Promise.resolve(), turns: { count: 0 } };
     this.#runs.set(id, run);
     try { this.announce(space, id); } catch (error) { this.#runs.delete(id); throw error; }
     return run;
@@ -302,7 +314,7 @@ export class Engine {
     const store = space.storeFor(id);
     const { signal } = run.abort;
     let overflowed = false;
-    for (let turn = 0; ; ) {
+    for (;;) {
       if (signal.aborted) return;
       const path = store.path(id);
       const next = nextStep(path);
@@ -320,7 +332,7 @@ export class Engine {
         continue;
       }
       const limit = this.#hooks.turnLimit(space, store.get(id));
-      if (turn++ >= limit) return this.#fail(space, run, `Paused after ${limit} turns. Send a message to let it continue.`, "stopped");
+      if (run.turns.count++ >= limit) return this.#fail(space, run, `Paused after ${limit} turns. Send a message to let it continue.`, "stopped");
       const held = await this.#hooks.heldBack(space, store.get(id));
       if (held) return this.#fail(space, run, held, "stopped");
       try {

@@ -269,7 +269,7 @@ export const PushedEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("schedules.changed") }),
   z.object({ type: z.literal("users.changed") }),
   /** To connections that opened the conversation. */
-  z.object({ type: z.literal("conversation.work"), id, todo: z.array(e.TodoItem), background: z.array(e.BackgroundCommand) }),
+  z.object({ type: z.literal("conversation.work"), id, todo: z.array(e.TodoItem), background: z.array(e.BackgroundCommand), helpers: e.HelperProgress.optional() }),
   z.object({ type: z.literal("changes.changed"), conversationId: id }),
   z.object({ type: z.literal("panel.changed"), item: e.PanelItem }),
   z.object({ type: z.literal("memory.changed"), proposals: z.array(e.MemoryProposal) }),

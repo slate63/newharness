@@ -37,11 +37,15 @@ export function PendingCards({ pending }: { pending: PendingRequest[] }) {
 function announcement(request: PendingRequest): string {
   switch (request.kind) {
     case "question": return words.announceQuestion(request.question);
-    case "permission": return words.announcePermission(request.title);
+    case "permission": return `${words.announcePermission(request.title)}${request.helper ? ` ${asker(request.helper)}` : ""}`;
     case "form": return `${words.form(request.connector)}: ${request.message}`;
     case "link": return `${words.link(request.connector)}: ${request.message}`;
   }
 }
+
+const asker = ({ id, kind }: { id: string; kind: string }): string => words.helper(id, strings.tools.helpers[kind] ?? kind);
+/** Several helpers can ask at once, so each card says for whom it is. */
+const Asker = ({ request: { helper } }: { request: PendingRequest }) => helper && <p className="help">{asker(helper)}</p>;
 
 function Card({ request }: { request: PendingRequest }) {
   switch (request.kind) {
@@ -83,6 +87,7 @@ function Permission({ request }: { request: Extract<PendingRequest, { kind: "per
   return (
     <div className={destructive ? "card card-danger" : "card"} role="group" aria-label={words.permission}>
       <p className="card-kicker">{words.permission} {destructive && <Badge tone="danger">{words.destructive}</Badge>}</p>
+      <Asker request={request} />
       <p className="card-title">{title}</p>
       <p className="card-label">{words.subjects[subjectKind]}</p>
       {subjectKind === "diff" ? <DiffView diff={subject} label={title} /> : <pre className="subject" tabIndex={0}><code>{subject}</code></pre>}
@@ -111,6 +116,7 @@ function ConnectorForm({ request }: { request: Extract<PendingRequest, { kind: "
   return (
     <div className="card" role="group" aria-label={words.form(connector)}>
       <p className="card-kicker"><Icon name="connector" size={16} />{words.form(connector)}</p>
+      <Asker request={request} />
       <p className="card-title">{message}</p>
       <form className="connector-form" onSubmit={(event) => { event.preventDefault(); void send(); }} noValidate>
         {fields.map((field) => {
@@ -141,6 +147,7 @@ function ConnectorLink({ request }: { request: Extract<PendingRequest, { kind: "
   return (
     <div className="card" role="group" aria-label={words.link(connector)}>
       <p className="card-kicker"><Icon name="connector" size={16} />{words.link(connector)}</p>
+      <Asker request={request} />
       <p className="card-title">{message}</p>
       <FullAddress url={url} />
       <p className="help">{safe ? words.linkHost(new URL(url).host) : strings.connectors.badAddress}</p>

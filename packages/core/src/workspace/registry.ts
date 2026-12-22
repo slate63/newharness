@@ -15,6 +15,9 @@ export class Workspaces {
   egressSocket: (space: UserSpace, conversation: StoredConversation) => Promise<string | undefined> = async () => undefined;
   refusedHosts: (conversationId: string) => string[] = () => [];
 
+  /** Told when a conversation is done with its workspace. */
+  closed: (conversationId: string) => void = () => {};
+
   constructor(sandbox: () => SandboxStatus) { this.#sandbox = sandbox; }
 
   for(space: UserSpace, conversation: StoredConversation): Workspace {
@@ -43,6 +46,7 @@ export class Workspaces {
     const workspace = this.#open.get(conversationId);
     this.#open.delete(conversationId);
     await workspace?.close();
+    this.closed(conversationId);
   }
   async closeAll(): Promise<void> { await Promise.all([...this.#open.keys()].map((id) => this.close(id))); }
 }

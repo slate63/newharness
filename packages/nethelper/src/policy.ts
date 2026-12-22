@@ -13,7 +13,7 @@ export const reachesPrivate: Record<Purpose, "listed" | "never"> = {
 };
 
 /** How a refusal names a purpose, where its own name would not be understood. */
-const words: Partial<Record<Purpose, string>> = { connector: "an MCP server", web: "a web page", browser: "the browser window" };
+const words: Partial<Record<Purpose, string>> = { connector: "an MCP server", web: "a web page", certificate: "a certificate", browser: "the browser window" };
 const webPorts = [80, 443];
 
 export type EgressPolicy = {

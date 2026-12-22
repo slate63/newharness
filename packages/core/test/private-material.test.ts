@@ -98,12 +98,19 @@ describe("what a conversation holds of the person's own", () => {
     await ada.settled(id);
     expect(names(id)).toEqual(["MCP server My notes"]);
 
-    const broken = await chat();
-    const call = { id: "c", name: "call_tool", arguments: JSON.stringify({ name: "my-notes.add", arguments: {} }) };
     const asked = space.storeFor(id).path(id).find((event) => event.kind === "assistant");
-    services.engine.append(space, broken, "assistant", { ...(asked?.body as Extract<typeof asked, { kind: "assistant" }>["body"]), toolCalls: [call] });
-    services.engine.append(space, broken, "tool", result(undefined, { ok: false, summary: "failed" }));
-    expect(names(broken)).toEqual(["MCP server My notes"]);
+    const broken = async (name: string) => {
+      const other = await chat();
+      const call = { id: "c", name: "call_tool", arguments: JSON.stringify({ name, arguments: {} }) };
+      services.engine.append(space, other, "assistant", { ...(asked?.body as Extract<typeof asked, { kind: "assistant" }>["body"]), toolCalls: [call] });
+      services.engine.append(space, other, "tool", result(undefined, { ok: false, summary: "failed" }));
+      return names(other);
+    };
+    expect(await broken("my-notes.add")).toEqual(["MCP server My notes"]);
+    // A tool can be called without its server's name when no other has the same.
+    expect(await broken("add")).toEqual(["MCP server My notes"]);
+    expect(await broken("newharness.guide")).toEqual([]);
+    expect(await broken("guide")).toEqual([]);
 
     const prompted = await chat();
     services.engine.append(space, prompted, "notice", { label: "prompt:my-notes:daily", text: "text" });

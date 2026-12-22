@@ -122,3 +122,12 @@ describe("a paused job", () => {
     expect(sent).not.toContain("word word");
   });
 });
+
+it("a plan that could not be approved leaves the conversation in plan mode", async () => {
+  server.model.script = () => ({ text: "word ".repeat(50), delayMs: 20 });
+  const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId: await workspace(), mode: "plan" });
+  await ada.call("conversations.send", { id, text: "go" });
+  await expect(ada.call("conversations.approvePlan", { id, mode: "accept-edits" })).rejects.toThrow(/still working/);
+  expect((await ada.call("conversations.open", { id })).conversation.mode).toBe("plan");
+  await ada.call("conversations.stop", { id });
+});

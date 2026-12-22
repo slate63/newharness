@@ -174,6 +174,8 @@ export class Engine {
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
     if (options.turns) run.turns = options.turns;
+    const before = store.head(id);
+    let recorded = false;
     try {
       if (options.parentId !== undefined) store.setHead(id, options.parentId);
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
@@ -182,14 +184,24 @@ export class Engine {
       const size = estimateTokens(body.text);
       if (size > window * 0.6) throw new UserError("invalid", `That message is about ${size} tokens, too long for this model's window of ${window}. Attach it as a file or split it.`);
       const event = this.append(space, id, "user", body);
+      recorded = true;
       for (const notice of options.notices ?? []) this.append(space, id, "notice", notice);
       if (options.notices?.length) this.#sendContext(space, id);
       await this.#hooks.beforeTurn(space, store.get(id), event);
       this.#start(space, run);
       return { event, finished: run.finished };
     } catch (error) {
+      // First of all, or the conversation would stay busy if the database is what failed.
       this.#runs.delete(id);
-      this.announce(space, id);
+      try {
+        // An edit that was refused must not leave the conversation cut off where it began.
+        if (options.parentId !== undefined && !recorded) {
+          store.setHead(id, before);
+          this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: before });
+          this.#sendContext(space, id);
+        }
+        this.announce(space, id);
+      } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
       throw error;
     }
   }

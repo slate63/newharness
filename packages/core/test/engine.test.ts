@@ -406,6 +406,22 @@ describe("branches", () => {
     h.engine.selectBranch(h.ada, id, two.id);
     expect(h.reply(id)?.body.text).toBe("re: two");
   });
+  it("keeps the conversation as it was when an edit is refused", async () => {
+    const h = await createHarness();
+    const { id } = h.create();
+    const first = await h.say(id, "one");
+    await h.say(id, "two");
+    const before = h.ada.conversations.path(id).map((event) => event.id);
+    const edit = (text: string) => h.engine.send(h.ada, id, { text, attachments: [] }, { parentId: first.parentId });
+    await expect(edit("long ".repeat(60_000))).rejects.toThrow(/too long/);
+    expect(h.ada.conversations.path(id).map((event) => event.id)).toEqual(before);
+    // The first prefix goes too when the edit starts from nothing, and an open page follows the head it was last told.
+    await expect(h.engine.send(h.ada, id, { text: "long ".repeat(60_000), attachments: [] }, { parentId: null })).rejects.toThrow(/too long/);
+    expect(h.ada.conversations.path(id).map((event) => event.id)).toEqual(before);
+    const heads = h.pushed.flatMap((event) => (event.type === "conversation.event" || event.type === "conversation.head" ? [event.head] : []));
+    expect(heads.at(-1)).toBe(before.at(-1));
+    expect(h.engine.isRunning(id)).toBe(false);
+  });
   it("search finds words, code and nothing from other people", async () => {
     const h = await createHarness(() => ({ text: "Use parse_date(x) here" }));
     const { id } = h.create();

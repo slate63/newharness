@@ -1,0 +1,51 @@
+/** Addresses of web pages in a form to compare, and those a person wrote. Used by the core and by the interface, so nothing here may need Node. */
+
+const readable = (address: string): URL | undefined => {
+  if (!URL.canParse(address)) return undefined;
+  const url = new URL(address);
+  return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url : undefined;
+};
+
+/** The same for two addresses that lead to one page: with `http` or `https`, with or without a final slash or a part of the page. The query counts to the character. */
+export function comparable(address: string): string {
+  const url = readable(address);
+  return url ? `https://${url.host}${url.pathname.replace(/\/$/, "")}${url.search}` : address;
+}
+
+const longest = 2000;
+/** White space, quotes, angle brackets and the punctuation of Chinese and Japanese end an address. */
+const outside = String.raw`\s<>"\x60“”„«»。，、；：！？（）「」『』《》【】`;
+const label = String.raw`[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?`;
+/** With its beginning, or a name such as `example.org/page` that does not stand inside a longer word, a path or a mail address. No look behind, which older browsers do not know. */
+const written = new RegExp(String.raw`https?://[^${outside}]+|(?:^|[^\p{L}\p{N}_@.:/\\-])((?:${label}\.)+\p{L}{2,}(?![\p{L}\p{N}_@\\-]|\.[\p{L}\p{N}])(?::\d+)?(?:[/?#][^${outside}]*)?)`, "giu");
+/** A name alone that ends like this is a file somebody talks about, although a few of these are endings of sites too. */
+const file = /^[^/?#:]+\.(?:md|txt|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|toml|xml|html?|css|[cm]?[jt]sx?|py|rb|rs|go|sh|pl|sql|log|zip|gz|tar|png|jpe?g|gif|svg|mov|mp[34])(?::\d+)?$/i;
+
+const pairs: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+/** Without the punctuation of the sentence. A closing bracket stays when it was opened inside the address. */
+function withoutPunctuation(address: string): string {
+  const count = (sign: string) => address.split(sign).length - 1;
+  const extra = new Map(Object.entries(pairs).map(([close, open]) => [close, count(close) - count(open)]));
+  let end = address.length;
+  for (; end > 0; end--) {
+    const last = address.charAt(end - 1), more = extra.get(last);
+    if (more === undefined ? !/[.,;:!?'’*~|…]/.test(last) : more <= 0) break;
+    if (more !== undefined) extra.set(last, more - 1);
+  }
+  return address.slice(0, end);
+}
+
+/** The addresses in a text as they were written, each once. One without `https://` gets it. */
+export function typedAddresses(text: string): string[] {
+  const found = new Set<string>();
+  for (const [whole, name] of text.matchAll(written)) {
+    const match = name ?? whole;
+    // Much longer than any that is opened, punctuation included.
+    if (match.length > 2 * longest) continue;
+    const plain = withoutPunctuation(match);
+    if (file.test(plain)) continue;
+    const address = /^https?:\/\//i.test(plain) ? plain : `https://${plain}`;
+    if (address.length <= longest && readable(address)) found.add(address);
+  }
+  return [...found];
+}

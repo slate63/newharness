@@ -60,7 +60,7 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | @modelcontextprotocol/client, @modelcontextprotocol/core, @modelcontextprotocol/server | Apache-2.0 |
 | @cfworker/json-schema | MIT |
 | diff | BSD-3-Clause |
-| fflate, undici, ws, zod | MIT |
+| fflate, robots-parser, undici, ws, zod | MIT |
 | pdfjs-dist | Apache-2.0; see below for its parts |
 | yaml | ISC |
 | @napi-rs/canvas (used by pdfjs-dist) | MIT |

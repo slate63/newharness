@@ -1,3 +1,4 @@
+export * from "./addresses.ts";
 export * from "./api.ts";
 export * from "./areas/address.ts";
 export * from "./areas/chats.ts";

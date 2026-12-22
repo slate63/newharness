@@ -33,8 +33,13 @@ function lastSeen(space: ReturnType<UserSpaces["get"]>, conversationId: string, 
 }
 const notUtf8 = (path: string): ToolOutput => ({ ok: false, text: `${path} is not UTF-8 text, so it cannot be edited here. Nothing was changed.`, summary: `${path} is not UTF-8 text`, detail: { path } });
 const outOfDate = (path: string): ToolOutput => ({ ok: false, text: "The file changed since it was read. Read it again.", summary: `${path} changed since it was read`, detail: { path } });
-/** Asking the person can take long enough for the file to become another. One that is gone is made again. */
-const changedMeanwhile = async (workspace: Workspace, path: string, hash: string): Promise<boolean> => (await workspace.exists(path)) && (await workspace.readText(path)).hash !== hash;
+/** Looks again after the person was asked, because the file can become another meanwhile. One that is gone is made again. Without `seen`, any text may be replaced. */
+async function refusedMeanwhile(workspace: Workspace, path: string, seen: string | undefined): Promise<ToolOutput | undefined> {
+  if (!(await workspace.exists(path))) return undefined;
+  const { hash, utf8 } = await workspace.readText(path);
+  if (seen !== undefined && seen !== hash) return outOfDate(path);
+  return utf8 ? undefined : notUtf8(path);
+}
 
 /** A quick check that a file still parses. Undefined means fine, or a kind of file that is not checked. */
 export async function syntaxProblem(workspace: Workspace, path: string, text: string, signal: AbortSignal): Promise<string | undefined> {
@@ -135,7 +140,8 @@ export const editTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTo
     const after = mark + text.replace(wanted, () => next);
     const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), whole, after), false);
     if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { path: target.path, notAllowed: true } };
-    if (await changedMeanwhile(workspace, target.path, hash)) return outOfDate(target.path);
+    const late = await refusedMeanwhile(workspace, target.path, hash);
+    if (late) return late;
     const { output, diff } = await apply(workspace, context, target.path, whole, after);
     return output ?? changed(target.path, diff, false, after);
   },
@@ -159,8 +165,8 @@ export const writeTool = (spaces: UserSpaces, workspaces: Workspaces) => defineT
     if (file && before === content) return { text: `${target.path} already holds exactly that.`, summary: "no change", detail: { path: target.path, hash: file.hash } };
     const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), before ?? "", content), before === undefined);
     if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { path: target.path, notAllowed: true } };
-    // A file that was never read may be replaced whatever it holds.
-    if (seen !== undefined && await changedMeanwhile(workspace, target.path, seen)) return outOfDate(target.path);
+    const late = await refusedMeanwhile(workspace, target.path, seen);
+    if (late) return late;
     const { output, diff } = await apply(workspace, context, target.path, before, content);
     return output ?? changed(target.path, diff, before === undefined, content);
   },

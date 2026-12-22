@@ -122,15 +122,20 @@ describe("a file that changed since the model saw it", () => {
   });
   it("is noticed when it changes while the person is asked", async () => {
     const h = await setup({ mode: "ask" });
+    let meanwhile: string | Buffer = "one\nmine\n";
     h.bus.add({ userId: "ada", sessionId: "answers", open: new Set([h.id]), send: (event) => {
       const request = event.type === "conversation.pending" ? event.pending[0] : undefined;
       if (!request) return;
-      h.put("one\nmine\n");
+      h.put(meanwhile);
       setTimeout(() => h.engine.answer(h.ada, h.id, request.id, { kind: "permission", allow: true }), 0);
     } });
     h.put("one\n");
     expect(await h.edit("one", "1")).toMatchObject({ ok: false, text: stale });
     expect(h.bytes().toString()).toBe("one\nmine\n");
+    // Never read, so any text could be replaced, but not what is no UTF-8 by now.
+    meanwhile = latin1;
+    expect(await h.write("two\n")).toMatchObject({ ok: false, text: notText });
+    expect(h.bytes()).toEqual(latin1);
   });
 });
 

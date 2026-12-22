@@ -14,7 +14,8 @@ import { ActionButton, Notice } from "../ui/parts.tsx";
 import { EnableSwitch, NextStep, ConnectorMark } from "./connectors-screen.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
 import { type AddedConnector, argumentHint, promptCommand, valueNames, whereItRuns } from "./form.ts";
-import { SignInDialog, ValuesDialog } from "./step-dialogs.tsx";
+import { SignInDialog } from "./sign-in-dialog.tsx";
+import { ValuesDialog } from "./step-dialogs.tsx";
 
 const words = strings.connectors;
 const settings: ToolSetting[] = ["ask", "allow", "block"];

@@ -6,8 +6,8 @@ import { strings } from "../strings.ts";
 import { useAttemptHere } from "../ui/attempt-here.tsx";
 import { Button } from "../ui/button.tsx";
 import { TextArea, TextField } from "../ui/field.tsx";
-import { emptyForm, formOf, type AddedConnector, isWebAddress, nameIsValid, readForm, type ConnectorForm } from "./form.ts";
-import { NamedValues } from "./named-values.tsx";
+import { appSecret, emptyForm, formOf, type AddedConnector, isWebAddress, nameIsValid, readForm, type ConnectorForm } from "./form.ts";
+import { NamedValues, SecretField } from "./named-values.tsx";
 import { SharingFields, useSharing } from "./scope.tsx";
 
 const words = strings.connectors;
@@ -21,7 +21,7 @@ export function DefinitionForm({ type, connector = null, onClose, onSaved }: { t
   const change = (next: Partial<ConnectorForm>): void => setForm((previous) => ({ ...previous, ...next }));
   const badName = form.name !== "" && !nameIsValid(form.name.trim());
   const badUrl = type === "remote" && !isWebAddress(form.url.trim());
-  const reason = busy ? strings.saving : badName ? words.nameProblem : !form.name.trim() || (type === "program" && !form.command.trim()) ? strings.passwords.required : badUrl ? words.badUrl : null;
+  const reason = busy ? strings.saving : badName ? words.nameProblem : !form.name.trim() || (type === "program" && !form.command.trim()) ? strings.passwords.required : badUrl ? words.badUrl : form.hasSecret && !form.clientId.trim() ? strings.services.secretNeedsId : null;
   const save = async (): Promise<void> => {
     setBusy(true);
     const { transport, values } = readForm(form);
@@ -41,6 +41,8 @@ export function DefinitionForm({ type, connector = null, onClose, onSaved }: { t
           <TextField label={words.url} type="url" value={form.url} onChange={(url) => change({ url })} help={words.urlHelp} maxLength={2000} spellCheck={false} problem={badUrl && !["", "https://"].includes(form.url.trim()) ? words.badUrl : null} />
           <NamedValues title={words.headers} pairs={form.pairs} onChange={(pairs) => change({ pairs })} />
           <TextField label={words.clientId} value={form.clientId} onChange={(clientId) => change({ clientId })} help={words.clientIdHelp} maxLength={500} spellCheck={false} autoComplete="off" />
+          <label className="radio"><input type="checkbox" checked={form.hasSecret} onChange={(event) => change({ hasSecret: event.target.checked })} />{strings.services.hasSecret}</label>
+          {form.hasSecret && <SecretField label={strings.services.clientSecret} help={words.secretHelp} saved={form.secretSaved && !connector?.missingValues.includes(appSecret)} value={form.secret} onChange={(secret) => change({ secret })} onReplace={() => change({ secretSaved: false })} />}
         </>
       ) : (
         <>

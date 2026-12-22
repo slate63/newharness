@@ -247,7 +247,7 @@ With `NH_PUBLIC_URL` set it answers only to that address, which needs a certific
 
 Nothing to do. Open `http://<address of the machine>:8080`. With `docker run`, `-p 9000:8080` opens it at port 9000 instead.
 
-The connection is not encrypted. Someone on the same network who listens in could read passwords and conversations, so use this only on a network you trust, and never forward the port from the internet. Browsers also show notifications only from an address with a certificate, and many MCP servers that need a sign-in send people back only to such an address or to `localhost`.
+The connection is not encrypted. Someone on the same network who listens in could read passwords and conversations, so use this only on a network you trust, and never forward the port from the internet. Browsers also show notifications only from an address with a certificate. Signing in to an MCP server works too: the service sends your browser to an address that cannot be opened, and you paste that address into NewHarness.
 
 To open it to this machine only, use `-p 127.0.0.1:8080:8080`, or `NH_PUBLISH=127.0.0.1` with Compose.
 

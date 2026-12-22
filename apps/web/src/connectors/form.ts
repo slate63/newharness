@@ -8,8 +8,10 @@ export const isAdded = (connector: Connector): connector is AddedConnector => co
 
 /** One environment variable or header. A saved secret is never sent back, so only the fact that it exists is known. */
 export type NamedValue = { key: number; name: string; value: string; secret: boolean; saved: boolean };
-export type ConnectorForm = { type: ConnectorTransport["type"]; name: string; command: string; args: string; url: string; clientId: string; pairs: NamedValue[]; /** Not shown in the form, only carried through it. */ scopes?: string[] };
-export const emptyForm = (type: ConnectorForm["type"]): ConnectorForm => ({ type, name: "", command: "", args: "", url: type === "remote" ? "https://" : "", clientId: "", pairs: [] });
+export type ConnectorForm = { type: ConnectorTransport["type"]; name: string; command: string; args: string; url: string; clientId: string; /** Whether the client ID has a secret, and a new one if it was typed. */ hasSecret: boolean; secret: string; secretSaved: boolean; pairs: NamedValue[]; /** Not shown in the form, only carried through it. */ scopes?: string[] };
+export const emptyForm = (type: ConnectorForm["type"]): ConnectorForm => ({ type, name: "", command: "", args: "", url: type === "remote" ? "https://" : "", clientId: "", hasSecret: false, secret: "", secretSaved: false, pairs: [] });
+/** The name under which the server keeps the secret of a client ID. */
+export const appSecret = "client_secret";
 
 let nextKey = 1;
 export const newPair = (change: Partial<NamedValue> = {}): NamedValue => ({ key: nextKey++, name: "", value: "", secret: false, saved: false, ...change });
@@ -18,7 +20,7 @@ export function formOf(name: string, transport: ConnectorTransport): ConnectorFo
   const [plain, secret] = transport.type === "program" ? [transport.environment, transport.secretEnvironment] : [transport.headers, transport.secretHeaders];
   const pairs = [...Object.entries(plain).map(([each, value]) => newPair({ name: each, value })), ...secret.map((each) => newPair({ name: each, secret: true, saved: true }))];
   const blank = emptyForm(transport.type);
-  return transport.type === "program" ? { ...blank, name, command: transport.command, args: transport.args.join("\n"), pairs } : { ...blank, name, url: transport.url, clientId: transport.clientId, pairs, ...(transport.scopes && { scopes: transport.scopes }) };
+  return transport.type === "program" ? { ...blank, name, command: transport.command, args: transport.args.join("\n"), pairs } : { ...blank, name, url: transport.url, clientId: transport.clientId, hasSecret: transport.clientSecret === true, secretSaved: transport.clientSecret === true, pairs, ...(transport.scopes && { scopes: transport.scopes }) };
 }
 
 /** Secret values travel beside the definition, so the definition itself can always be shown. */
@@ -28,9 +30,19 @@ export function readForm(form: ConnectorForm): { transport: ConnectorTransport; 
   const secret = pairs.filter((pair) => pair.secret);
   const names = secret.map((pair) => pair.name);
   const values = Object.fromEntries(secret.filter((pair) => pair.value !== "").map((pair) => [pair.name, pair.value]));
-  if (form.type === "remote") return { transport: { type: "remote", url: form.url.trim(), headers: plain, secretHeaders: names, clientId: form.clientId.trim(), ...(form.scopes && { scopes: form.scopes }) }, values };
+  if (form.type === "remote") {
+    if (form.hasSecret && form.secret !== "") values[appSecret] = form.secret;
+    return { transport: { type: "remote", url: form.url.trim(), headers: plain, secretHeaders: names, clientId: form.clientId.trim(), ...(form.hasSecret && { clientSecret: true }), ...(form.scopes && { scopes: form.scopes }) }, values };
+  }
   const args = form.args.split("\n").map((line) => line.replace(/\r$/, "")).filter((line) => line.trim() !== "");
   return { transport: { type: "program", command: form.command.trim(), args, environment: plain, secretEnvironment: names }, values };
+}
+
+const signInTime = 15 * 60_000;
+/** When a sign-in ends by this browser's clock. A clock that differs a lot from the server's must neither end it at once nor promise more time than there is. */
+export function signInEnd(expiresAt: string, now: number): number {
+  const left = Date.parse(expiresAt) - now;
+  return now + (left > 0 && left < signInTime ? left : signInTime);
 }
 
 export const isWebAddress = (address: string): boolean => URL.canParse(address) && /^https?:$/.test(new URL(address).protocol);

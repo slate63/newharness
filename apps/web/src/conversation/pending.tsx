@@ -2,7 +2,7 @@ import type { Params, PendingRequest } from "@newharness/protocol";
 import { useEffect, useRef, useState } from "react";
 import { isWebAddress } from "../connectors/form.ts";
 import { readEntered, startValues } from "../connectors/request-form.ts";
-import { FullAddress } from "../connectors/step-dialogs.tsx";
+import { FullAddress } from "../connectors/sign-in-dialog.tsx";
 import { openInBrowser, useHostBlock } from "../host.ts";
 import { announce } from "../state/announcer.ts";
 import { attempt, call } from "../state/calls.ts";

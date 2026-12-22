@@ -1,6 +1,6 @@
 import type { ConnectorTransport } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { argumentHint, draftParams, emptyForm, formOf, isWebAddress, newPair, nextStep, promptCommand, readForm, valueNames, whereItRuns } from "./form.ts";
+import { argumentHint, draftParams, emptyForm, formOf, isWebAddress, newPair, nextStep, promptCommand, readForm, signInEnd, valueNames, whereItRuns } from "./form.ts";
 import { readEntered, startValues, type FormField } from "./request-form.ts";
 
 const program: ConnectorTransport = { type: "program", command: "npx", args: ["-y", "files", "${ROOT}"], environment: { MODE: "${MODE:-read}" }, secretEnvironment: ["TOKEN"] };
@@ -18,6 +18,20 @@ describe("a connector's definition", () => {
     expect(readForm(formOf("x", remote)).transport).toEqual(remote);
     // The form does not show the permissions, so it must not lose them.
     expect(readForm(formOf("x", { ...remote, scopes: ["read"] })).transport).toEqual({ ...remote, scopes: ["read"] });
+  });
+  it("keeps the secret of a client ID apart from the definition", () => {
+    const given = { ...emptyForm("remote"), url: "https://a.example/mcp", clientId: "abc", hasSecret: true, secret: "s3cret" };
+    expect(readForm(given)).toEqual({ transport: { type: "remote", url: "https://a.example/mcp", headers: {}, secretHeaders: [], clientId: "abc", clientSecret: true }, values: { client_secret: "s3cret" } });
+    // Opened and saved again it stays, and without the tick it goes.
+    const saved = formOf("x", readForm(given).transport);
+    expect(saved).toMatchObject({ hasSecret: true, secret: "", secretSaved: true });
+    expect(readForm(saved)).toEqual({ transport: readForm(given).transport, values: {} });
+    expect(readForm({ ...given, hasSecret: false })).toEqual({ transport: { type: "remote", url: "https://a.example/mcp", headers: {}, secretHeaders: [], clientId: "abc" }, values: {} });
+  });
+  it("counts the time of a sign-in even when this clock and the server's differ", () => {
+    const now = Date.parse("2026-01-01T12:00:00Z");
+    const after = (minutes: number) => (signInEnd(new Date(now + minutes * 60_000).toISOString(), now) - now) / 60_000;
+    expect([after(15), after(10), after(200), after(-3)]).toEqual([15, 10, 15, 15]);
   });
   it("knows which values it can be given", () => {
     expect(valueNames({ transport: program, missingValues: ["TOKEN", "extra"] })).toEqual(["TOKEN", "extra", "ROOT", "MODE"]);

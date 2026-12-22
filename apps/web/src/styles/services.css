@@ -1,0 +1,7 @@
+.steps { display: grid; gap: 0.8rem; padding-inline-start: 1.4rem; }
+.steps li::marker { font-weight: 650; }
+.steps .button { margin-top: 0.5rem; }
+.steps details { margin-top: 0.4rem; font-size: var(--small); }
+.steps summary { width: fit-content; color: var(--muted); }
+.time-left { font-variant-numeric: tabular-nums; }
+.other-way { max-width: 100%; height: auto; padding-inline: 0; color: var(--muted); text-align: start; text-decoration: underline; text-underline-offset: 2px; white-space: normal; }

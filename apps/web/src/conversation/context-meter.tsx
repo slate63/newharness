@@ -37,7 +37,7 @@ export function ContextWarning({ id, context, busy, onCompact }: { id: string; c
 }
 
 /** How full the window is, what fills it, and when it is compacted. */
-export function ContextMeter({ id, context, busy, onCompact, skills }: { id: string; context: ContextUse; busy: boolean; onCompact: () => void; skills: ChatSkills }) {
+export function ContextMeter({ id, context, most, busy, onCompact, skills }: { id: string; context: ContextUse; /** What the model could do at most, where its program says. */ most: number | null; busy: boolean; onCompact: () => void; skills: ChatSkills }) {
   const { window, used, trimAt, due } = context;
   const share = window > 0 ? Math.min(1, used / window) : 0;
   const percent = Math.round(share * 100);
@@ -45,12 +45,12 @@ export function ContextMeter({ id, context, busy, onCompact, skills }: { id: str
   const label = meterLabel(words.label(percent), skills.active, context.skills);
   return (
     <Popover label={words.title} button={{ id: meterId(id), look: "quiet", small: true, className: `meter meter-${fullness}`, "aria-label": label, hint: label, children: <><Ring share={share} />{percent}%<SkillCount active={skills.active} texts={context.skills} /></> }}>
-      {(close) => <ContextPanel {...{ id, context, busy, skills, close, percent }} full={fullness !== "low"} compactNow={() => { close(); onCompact(); void compact(id); }} />}
+      {(close) => <ContextPanel {...{ id, context, most, busy, skills, close, percent }} full={fullness !== "low"} compactNow={() => { close(); onCompact(); void compact(id); }} />}
     </Popover>
   );
 }
 
-function ContextPanel({ id, context, busy, skills, close, percent, full, compactNow }: { id: string; context: ContextUse; busy: boolean; skills: ChatSkills; close: () => void; percent: number; full: boolean; compactNow: () => void }) {
+function ContextPanel({ id, context, most, busy, skills, close, percent, full, compactNow }: { id: string; context: ContextUse; most: number | null; busy: boolean; skills: ChatSkills; close: () => void; percent: number; full: boolean; compactNow: () => void }) {
   const { window, used, automatic, compactAt, due, assumed } = context;
   const { filled, left } = contextRows(context);
   const lists = useContextLists(id, context);
@@ -65,7 +65,7 @@ function ContextPanel({ id, context, busy, skills, close, percent, full, compact
         <div className="usage-bar" role="img" aria-label={words.bar(named.map((row) => `${row.name} ${words.share(formatShare(row.share))}`).join(", "))}>
           {[...named, ...room].filter((row) => row.tokens > 0).map((row) => <span key={row.name} className={`fill-${row.kind}`} style={{ flexGrow: row.tokens }} title={`${row.name}, ${formatShort(row.tokens)}`} />)}
         </div>
-        {assumed && <p className="help">{words.assumed(formatShort(window))}</p>}
+        {assumed && <p className="help">{most ? words.notLoaded(formatShort(window), formatShort(most)) : words.assumed(formatShort(window))}</p>}
       </div>
       <CompactLevel window={assumed ? null : window} />
       {automatic && used > compactAt && <p className="context-note" role="status">{!due ? words.littleToWin : busy ? words.dueNow : words.due}</p>}

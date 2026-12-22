@@ -5,6 +5,7 @@ import { dropConnection, findModel, models, putConnection, putModel, shortModelN
 import { useFeature, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
+import { useLengthCheck } from "../state/check-lengths.ts";
 import { contextFacts } from "../state/context-length.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -38,6 +39,7 @@ export function ModelSettings() {
 function ConnectionCard({ connection, editable }: { connection: Connection; editable: boolean }) {
   const [dialog, setDialog] = useState<"edit" | "delete" | null>(null);
   const { id, name, kind, address, scope, enabled, hasKey, machine, problem } = connection;
+  useLengthCheck(id, undefined, connection.models.some((model) => model.purpose === "chat" && !model.contextSize));
   const test = (): Promise<unknown> =>
     attempt(async () => {
       const tested = await call("models.refresh", { id });

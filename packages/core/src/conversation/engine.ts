@@ -213,7 +213,7 @@ export class Engine {
       const event = this.append(space, id, "user", body);
       recorded = true;
       for (const notice of options.notices ?? []) this.append(space, id, "notice", notice);
-      if (options.notices?.length) this.#sendContext(space, id);
+      if (options.notices?.length) this.sendContext(space, id);
       await this.#hooks.beforeTurn(space, store.get(id), event, (notice) => this.append(space, id, "notice", notice));
       this.#start(space, run);
       return { event, finished: run.finished };
@@ -237,7 +237,7 @@ export class Engine {
     store.setHead(id, before);
     this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: before });
     for (const event of meanwhile) if (event.kind === "notice") this.append(space, id, "notice", event.body);
-    this.#sendContext(space, id);
+    this.sendContext(space, id);
   }
 
   /** Continues from any event, as a new branch; with a model, under a new prefix. */
@@ -285,7 +285,7 @@ export class Engine {
     const result = work().catch((error: unknown) => {
       if (run.abort.signal.aborted && !(error instanceof DatabaseError)) throw new UserError("conflict", "Stopped before the summary was written.");
       throw error instanceof ModelError ? new UserError("unavailable", this.#explain(error)) : error;
-    }).finally(() => { this.#runs.delete(id); this.announce(space, id); this.#sendContext(space, id); });
+    }).finally(() => { this.#runs.delete(id); this.announce(space, id); this.sendContext(space, id); });
     run.finished = result.then(() => undefined, () => undefined);
     return result;
   }
@@ -305,7 +305,7 @@ export class Engine {
     const head = store.tipBelow(id, eventId);
     store.setHead(id, head);
     this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head });
-    this.#sendContext(space, id);
+    this.sendContext(space, id);
     return head;
   }
 
@@ -370,7 +370,7 @@ export class Engine {
         if (run.abort.signal.aborted) this.closeOpenCalls(space, run.conversationId, "Stopped by the user before it finished.");
         this.#tellClosed(space, run.conversationId);
         this.announce(space, run.conversationId);
-        this.#sendContext(space, run.conversationId);
+        this.sendContext(space, run.conversationId);
       } catch (error) { this.#log(`Conversation ${run.conversationId}: ${String(error)}`); }
       if (run.ask) return;
       void this.#modelOf(space, run.conversationId).catch(() => undefined).then((model) => this.#hooks.settled(space, space.conversation(run.conversationId), model)).catch(() => undefined);
@@ -407,7 +407,7 @@ export class Engine {
         if (signal.aborted) return;
         own = next.calls.some((call) => ["run", "delegate"].includes(call.name));
         for (const notice of await this.#hooks.afterTools(space, store.get(id), next.calls)) this.append(space, id, "notice", notice);
-        if (next.calls.some((call) => call.name === "activate_skill")) this.#sendContext(space, id);
+        if (next.calls.some((call) => call.name === "activate_skill")) this.sendContext(space, id);
         if (this.#recentFailures(space, id) >= failuresAllowed && !(await this.#fallBack(space, id))) {
           return this.#fail(space, run, "The model could not make a valid tool call after three attempts. Try again, or choose a model that passed the tool test.");
         }
@@ -491,7 +491,7 @@ export class Engine {
     const model = await this.#modelOf(space, id).catch(() => undefined);
     if (!model) return;
     await this.#connections.learnContextSize(space.id, model).catch(() => undefined);
-    if (this.#windowSeen(space, id) !== before) this.#sendContext(space, id);
+    if (this.#windowSeen(space, id) !== before) this.sendContext(space, id);
   }
   async #learnAfterReply(space: UserSpace, id: string): Promise<void> {
     try {
@@ -499,7 +499,7 @@ export class Engine {
       if (!model) return;
       const before = this.#windowSeen(space, id);
       await this.#connections.learnAfterReply(space.id, model);
-      if (this.#windowSeen(space, id) !== before) this.#sendContext(space, id);
+      if (this.#windowSeen(space, id) !== before) this.sendContext(space, id);
     } catch { /* the conversation or its connection is gone, or the server is closing */ }
   }
   async #learnFromRefusal(space: UserSpace, id: string, limit: number): Promise<void> {
@@ -548,7 +548,7 @@ export class Engine {
             ...(finish === "length" ? { problem: "The reply reached its length limit." } : {}),
             ...(message.toolCalls.length || !message.content ? {} : this.#hooks.describeReply(space, conversation, { text: message.content, background: body.background, path: space.storeFor(id).path(id) })),
           });
-          this.#sendContext(space, id);
+          this.sendContext(space, id);
           return event.body;
         }
         const piece = delta.type === "tool" ? delta.name : delta.text;
@@ -773,11 +773,11 @@ export class Engine {
     const path = space.storeFor(id).path(id);
     return nextStep(path).step === "done" ? undefined : path.findLast((event) => event.kind === "user");
   }
-  #sendContext(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.context", id, context: this.contextUse(space, id) }); }
+  sendContext(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.context", id, context: this.contextUse(space, id) }); }
   /** After a change of the person's settings, so that what they have open shows it at once. */
   sendOpenContexts(space: UserSpace): void {
     for (const id of this.#bus.openFor(space.id)) {
-      try { this.#sendContext(space, id); } catch (error) { if (!(error instanceof UserError)) throw error; /* deleted while a browser still had it open */ }
+      try { this.sendContext(space, id); } catch (error) { if (!(error instanceof UserError)) throw error; /* deleted while a browser still had it open */ }
     }
   }
 
@@ -840,9 +840,9 @@ export class Engine {
     const id = run.conversationId;
     if (!this.#prefixOnPath(space, id)) return;
     run.compacting = true;
-    this.#sendContext(space, id);
+    this.sendContext(space, id);
     try { await this.#replaceWithSummary(space, run, keep, limit); } finally { run.compacting = false; }
-    this.#sendContext(space, id);
+    this.sendContext(space, id);
   }
   async #replaceWithSummary(space: UserSpace, run: Run, keep: string | undefined, limit: number | undefined): Promise<void> {
     const id = run.conversationId;

@@ -261,6 +261,7 @@ export const strings = {
     label: (percent: number) => `Context ${percent}% full`, title: "Context", used: (percent: number) => `${percent}% used`, of: (used: string, window: string) => `${used} / ${window}`,
     // The server's names for the parts, in today's words.
     partNames: { Conversation: "Messages", "Connector schemas": "MCP tools", "Tool definitions": "Built-in tools", "Base instructions": "System prompt", "Connected services": "MCP servers", "Skill catalogue": "Skill list", Skills: "Skills carried over" } as Record<string, string>,
+    notLoaded: (window: string, most: string) => `The model program says this model can take up to ${most}, but not how much is in use. Usually that means the model is not loaded yet. Until then NewHarness assumes ${window}, and this updates by itself.`,
     assumed: (window: string) => `The model program does not say how large its window is, so NewHarness assumes ${window}.`,
     at: "Auto-compact at", off: "Off", level: (tokens: string, percent: number) => `${tokens} (${percent}%)`, percent: (percent: number) => `${percent}%`,
     atHelp: "Lower makes room sooner. Earlier messages become a summary for the model, and you still see them all. Holds for all your conversations.",

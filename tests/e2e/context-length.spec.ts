@@ -27,7 +27,7 @@ async function program() {
     })();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { address: `http://127.0.0.1:${(server.address() as { port: number }).port}`, stop: () => { server.closeAllConnections(); server.close(); } };
+  return { load: (model: string, size: number) => loaded.set(model, size), address: `http://127.0.0.1:${(server.address() as { port: number }).port}`, stop: () => { server.closeAllConnections(); server.close(); } };
 }
 
 const looks = async (page: Page, name: string, show: () => Promise<void>) => {
@@ -69,6 +69,12 @@ test("the settings and the model menu say how much a model takes, and who says s
     await expect(row("Garden", "sprout:1b")).toContainText("Context length not known yet, so 8k is assumed");
     await expect(row("By hand", "garden:12b")).toContainText("Context length 24k, set by hand");
     await looks(page, "settings", () => row("Garden", "meadow:4b").evaluate((element) => { element.scrollIntoView({ block: "center" }); }));
+
+    // Loaded in the model program itself, while this page is open: it is noticed when the person comes back, without a test or a message.
+    await page.waitForTimeout(10_000);
+    garden.load("sprout:1b", 4096);
+    await page.evaluate("dispatchEvent(new Event('focus'))");
+    await expect(row("Garden", "sprout:1b")).toContainText("Context length 4k, reported by the program");
 
     // The first reply loads the model. The page learns the length without being reloaded.
     await page.goto(`http://localhost:${server.port}/#/`);

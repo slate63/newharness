@@ -14,6 +14,8 @@ export const windowOf = (usual: number, known: { size?: number | undefined; maxi
 /** A length is asked for again after this long, because a model can be loaded anew at any time. */
 const askAgainAfter = 180_000;
 /** How long a turn waits for an answer: briefly when there is an earlier one to go by. */
+/** A page that is being looked at may ask again after this long. */
+const lookAgainAfter = 10_000;
 const waitFor = { first: 3000, again: 700 };
 /** What was last heard about a model's length. */
 type Heard = {
@@ -76,6 +78,8 @@ export class Connections {
   readonly #atOnceChanged: (connectionId: string, queueKey: string, atOnce: number) => void;
   readonly #heard = new Map<string, Heard>();
   readonly #asking = new Map<string, Promise<void>>();
+  /** When a page last had a program asked. */
+  readonly #looked = new Map<string, number>();
 
   constructor(options: {
     server: Database; userDb: (userId: string) => Database; secrets: SecretStore; networkFetch: (userId: string) => Fetch; lengthChanged?: (userId: string, shared: boolean) => void;
@@ -305,7 +309,9 @@ export class Connections {
     if (byHand !== null) return byHand;
     const key = this.#lengthKey(userId, model.ref);
     const last = this.#heard.get(key);
-    if (this.#asking.has(key) || !last || Date.now() - last.at > askAgainAfter) {
+    // A program that gave only the maximum has not loaded the model yet, and may have by now.
+    const patience = last && !last.said.size && last.said.maximum ? lookAgainAfter : askAgainAfter;
+    if (this.#asking.has(key) || !last || Date.now() - last.at > patience) {
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.lengthOf(userId, model.ref)?.size ? waitFor.again : waitFor.first); });
       await Promise.race([this.#askLength(userId, model, false), late]);
@@ -314,6 +320,24 @@ export class Connections {
     // One that is no longer on the list has only what was heard just now.
     const heard = this.#heard.get(key);
     return this.lengthOf(userId, model.ref)?.size ?? heard?.refused?.limit ?? heard?.said.size;
+  }
+  /** Asks for a page that shows these lengths. Never throws for a program that does not answer: what is known then stays. */
+  async checkLengths(userId: string, id: string, only?: string): Promise<void> {
+    const connection = this.get(userId, id);
+    if (!connection.enabled || connection.custom.contextSize !== null) return;
+    const models = connection.models.filter((model) => model.purpose === "chat" && (only === undefined || model.id === only)).map((model) => model.id);
+    const target = this.#target(userId, connection);
+    const key = `${target} ${only ?? ""}`;
+    if (!models.length || Date.now() - (this.#looked.get(key) ?? 0) < lookAgainAfter) return;
+    this.#looked.set(key, Date.now());
+    if (only !== undefined) return this.#askLength(userId, await this.resolve(userId, { connectionId: id, model: only }), false);
+    try {
+      const endpoint = this.#endpoint(userId, connection, "");
+      const listed = new Map((await listModels(endpoint)).map((model) => [model.id, model.length ?? {}]));
+      const said = await contextLengths(endpoint, models, listed);
+      if (this.#target(userId, this.get(userId, id)) !== target) return;
+      for (const [model, length] of said) this.#hear(userId, { connectionId: id, model }, length, false);
+    } catch { /* it does not answer, or the connection was removed */ }
   }
   /** Asks once more after a reply, when the program had not said how it loads the model. */
   async learnAfterReply(userId: string, model: ResolvedModel): Promise<void> {
@@ -346,14 +370,18 @@ export class Connections {
     const asking = contextLength(model.endpoint).then((said) => {
       // About a connection that has changed meanwhile it says nothing.
       if (this.#lengthKey(userId, model.ref) !== key) return;
-      const refused = this.#heard.get(key)?.refused;
-      // A program that still says what it said when it refused is still wrong, and one that says nothing has not changed its mind.
-      const holds = refused && (said.size === undefined || said.size === refused.said) ? refused : undefined;
-      this.#heard.set(key, { at: Date.now(), said, afterReply, ...(holds ? { refused: holds } : {}) });
-      this.#noteLength(userId, model.ref, holds ? { ...said, size: holds.limit } : said);
+      this.#hear(userId, model.ref, said, afterReply);
     }).catch(() => undefined /* the connection was removed, or the server is closing */).finally(() => this.#asking.delete(key));
     this.#asking.set(key, asking);
     return asking;
+  }
+  #hear(userId: string, ref: ModelRef, said: ContextLength, afterReply: boolean): void {
+    const key = this.#lengthKey(userId, ref);
+    const refused = this.#heard.get(key)?.refused;
+    // A program that still says what it said when it refused is still wrong, and one that says nothing has not changed its mind.
+    const holds = refused && (said.size === undefined || said.size === refused.said) ? refused : undefined;
+    this.#heard.set(key, { at: Date.now(), said, afterReply, ...(holds ? { refused: holds } : {}) });
+    this.#noteLength(userId, ref, holds ? { ...said, size: holds.limit } : said);
   }
   #noteLength(userId: string, ref: ModelRef, said: ContextLength): void {
     const connection = this.get(userId, ref.connectionId);

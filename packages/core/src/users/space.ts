@@ -33,6 +33,7 @@ export class UserSpace {
     if (!store.has(conversationId)) throw notFound("conversation");
     return store;
   }
+  has(conversationId: string): boolean { return this.#incognito.has(conversationId) || this.conversations.has(conversationId); }
   conversation(id: string): StoredConversation { return this.storeFor(id).get(id); }
   createConversation(input: Parameters<ConversationStore["create"]>[0]): StoredConversation {
     if (!input.incognito) return this.conversations.create(input);

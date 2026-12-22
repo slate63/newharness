@@ -156,6 +156,50 @@ describe("a model that is not loaded", () => {
     await h.connections.refresh("ada", h.connection.id);
     expect(listed(h)).toMatchObject({ contextSize: 8192, contextMaximum: 131_072 });
   });
+  it("is noticed when it is loaded elsewhere, without a message or a test", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    let size: number | undefined;
+    // As LM Studio answers.
+    const asked = answers(h, (path) => (path === "/api/v1/models" ? { models: [{ key: "fake-model", loaded_instances: size ? [{ id: "fake-model", config: { context_length: size } }] : [], max_context_length: 262_144 }] } : path === "/props" ? { error: "Unexpected endpoint" } : undefined));
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "openai", address: "http://fake:3", enabled: true });
+    await h.connections.refresh("ada", h.connection.id);
+    const { id } = h.create();
+    expect(h.engine.contextUse(h.ada, id)).toMatchObject({ window: 32_768, assumed: true });
+    size = 262_144;
+    await h.connections.checkLengths("ada", h.connection.id, "fake-model");
+    expect(h.engine.contextUse(h.ada, id)).toMatchObject({ window: 262_144, assumed: false });
+    // Many pages can ask at once.
+    asked.length = 0;
+    await h.connections.checkLengths("ada", h.connection.id, "fake-model");
+    expect(asked).toEqual([]);
+    // For a whole list, and loaded again with another length.
+    size = 65_536;
+    minutes(1);
+    await h.connections.checkLengths("ada", h.connection.id);
+    expect(listed(h)).toMatchObject({ contextSize: 65_536, contextMaximum: 262_144 });
+    // Unloaded, or without an answer, it stays.
+    size = undefined;
+    minutes(1);
+    await h.connections.checkLengths("ada", h.connection.id);
+    Object.assign(h.model, { fetch: async () => { throw new Error("nobody there"); } });
+    minutes(1);
+    await h.connections.checkLengths("ada", h.connection.id);
+    await h.connections.checkLengths("ada", h.connection.id, "fake-model");
+    expect(listed(h)).toMatchObject({ contextSize: 65_536, contextMaximum: 262_144 });
+  });
+  it("counts for a message sent soon after it was loaded", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    let loaded: object[] = [];
+    answers(h, (path) => (path === "/api/v1/models" ? { models: [{ key: "fake-model", loaded_instances: loaded, max_context_length: 262_144 }] } : path === "/props" ? { error: "Unexpected endpoint" } : undefined));
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "lmstudio", address: "http://fake:4", enabled: true });
+    await h.connections.refresh("ada", h.connection.id);
+    loaded = [{ id: "fake-model", config: { context_length: 8192 } }];
+    vi.setSystemTime(Date.now() + 15_000);
+    await h.say(h.create().id, "one");
+    expect(h.model.requests[0]?.max_tokens).toBe(2048);
+  });
   it("is assumed to take no more than its maximum", async () => {
     const h = await createHarness();
     answers(h, (path) => (path === "/api/ps" ? { models: [] } : path === "/api/show" ? { model_info: { "general.architecture": "x", "x.context_length": 8192 } } : undefined));

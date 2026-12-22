@@ -1,8 +1,9 @@
 import type { ModelRef, Params, ReasoningEffort } from "@newharness/protocol";
 import { useState } from "react";
 import { SetupOffer } from "../setup/setup-offer.tsx";
+import { useLengthCheck } from "../state/check-lengths.ts";
 import { newChat, startChat } from "../state/drafts.ts";
-import { models } from "../state/models.ts";
+import { findModel, models } from "../state/models.ts";
 import { useProject } from "../state/projects.ts";
 import { go } from "../state/route.ts";
 import { serverInfo } from "../state/server-info.ts";
@@ -33,6 +34,8 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
   const project = useProject(projectId);
   const [chosen, setChosen] = useState<ModelRef | null>(null);
   const model = chosen ?? main;
+  const connections = useStore(models, (state) => state.connections);
+  useLengthCheck(model?.connectionId, model?.model, !findModel(connections, model)?.model.contextSize);
   const [effort, setEffort] = useState<ReasoningEffort>("medium");
   const [incognito, setIncognito] = useState(false);
   const [instructions, setInstructions] = useState("");

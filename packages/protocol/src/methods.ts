@@ -95,6 +95,8 @@ export const methods = {
   "conversations.delete": method(z.object({ id }), done),
   /** With `parentId`, the message starts a branch after that event (null: from the beginning). */
   "conversations.send": method(z.object({ id, text: z.string().max(400_000), attachments: z.array(id).max(20).optional(), parentId: id.nullable().optional() }), z.object({ eventId: id })),
+  /** A copy of the conversation as it stands, to go on in without touching the original, which may be at work. Agent work goes on in the same workspace. */
+  "conversations.fork": method(z.object({ id }), e.Conversation),
   /** Answers an earlier user message again, as a branch; optionally with another model. */
   "conversations.regenerate": method(z.object({ id, eventId: id, model: e.ModelRef.optional() }), done),
   "conversations.selectBranch": method(z.object({ id, eventId: id }), z.object({ head: id })),

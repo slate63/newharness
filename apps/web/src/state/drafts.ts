@@ -1,4 +1,4 @@
-import type { Attachment, Params } from "@newharness/protocol";
+import type { Attachment, Conversation, Params } from "@newharness/protocol";
 import { uploadFile } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { attempt, call, explain } from "./calls.ts";
@@ -85,16 +85,23 @@ export async function sendDraft(id: string): Promise<void> {
   }
 }
 
-export async function startChat(options: Params<"conversations.create">, from: string = newChat): Promise<void> {
+export const startChat = (options: Params<"conversations.create">, from: string = newChat): Promise<void> => sendIn(from, () => call("conversations.create", options));
+/** Sends the draft to a copy of the conversation and goes there. The original stays as it is, also when it is at work. */
+export const sendToFork = (id: string): Promise<void> => sendIn(id, () => call("conversations.fork", { id }));
+
+/** Sends a draft to a conversation that does not exist yet. */
+async function sendIn(from: string, make: () => Promise<Conversation>): Promise<void> {
   const draft = draftOf(drafts.get(), from);
   await attempt(async () => {
-    const conversation = await call("conversations.create", options);
+    const conversation = await make();
     putConversation(conversation);
     const { id } = conversation;
-    changeDraft(id, () => ({ text: "", files: draft.files }));
+    // They are uploaded once more, because a file belongs to one conversation.
+    changeDraft(id, () => ({ text: "", files: draft.files.map((entry) => ({ ...entry, uploaded: null, progress: 0 })) }));
+    for (const { uploaded } of draft.files) forget(from, uploaded);
     changeDraft(from, () => emptyDraft);
     go({ screen: "conversation", id });
-    const results = await Promise.all(draft.files.map((entry) => upload(id, entry)));
+    const results = await Promise.all(draftOf(drafts.get(), id).files.map((entry) => upload(id, entry)));
     changeDraft(id, (current) => ({ ...current, text: draft.text }));
     // When a file was refused, the message waits in the composer so the user can decide what to do.
     if (!results.includes(null)) await sendDraft(id);

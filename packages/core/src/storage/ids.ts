@@ -10,6 +10,9 @@ export function newId(): string {
   return head + [...randomBytes(13)].map((byte) => alphabet[byte % 32]).join("");
 }
 
+/** Where something that looks like one of them stands in a text. */
+export const idInText = new RegExp(`(?<![0-9a-z])[${alphabet}]{22}(?![0-9a-z])`, "g");
+
 /** A code a person can type: groups without look-alike characters. */
 export function newCode(): string {
   const text = [...randomBytes(12)].map((byte) => alphabet[byte % 32]).join("").toUpperCase();

@@ -1,5 +1,6 @@
 import { Attachment, type PermissionMode } from "@newharness/protocol";
 import { contextLists } from "../conversation/context-lists.ts";
+import { forkConversation } from "../conversation/fork.ts";
 import { UserError } from "../errors.ts";
 import { todoOn } from "../tools/todo.ts";
 import { toolHint } from "../tools/call-tool.ts";
@@ -95,6 +96,15 @@ export const conversationHandlers: Handlers = {
         { ...(parentId === undefined ? {} : { parentId }), notices: [...planning, ...notices] });
       if (started) s.engine.announce(space, id);
       return { eventId: event.id };
+    },
+  },
+  "conversations.fork": {
+    // As for a new conversation in that mode.
+    sensitive: ({ id }, { space }) => { const { kind, mode } = space.conversation(id); return kind === "agent" && mode === "auto-run"; },
+    run: async ({ id }, { space }, s) => {
+      const fork = await forkConversation(space, id);
+      s.engine.announce(space, fork.id);
+      return s.engine.withActivity(fork);
     },
   },
   "conversations.regenerate": {

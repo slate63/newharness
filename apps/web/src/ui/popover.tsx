@@ -59,7 +59,7 @@ export function Popover({ button, label, menu = false, children }: { button: But
   );
 }
 
-function place(trigger: HTMLElement | null, element: HTMLElement | null): void {
+export function place(trigger: HTMLElement | null, element: HTMLElement | null): void {
   if (!trigger || !element) return;
   const anchor = trigger.getBoundingClientRect();
   const { offsetWidth: width, offsetHeight: height } = element;
@@ -82,7 +82,7 @@ function begin(element: HTMLElement | null, menu: boolean): void {
 
 const items = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
 
-function moveInMenu(event: KeyboardEvent<HTMLDivElement>): void {
+export function moveInMenu(event: KeyboardEvent<HTMLDivElement>): void {
   const list = items(event.currentTarget);
   const at = list.indexOf(document.activeElement as HTMLElement);
   const target = event.key === "ArrowDown" ? (at + 1) % list.length : event.key === "ArrowUp" ? (at - 1 + list.length) % list.length

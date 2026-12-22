@@ -128,6 +128,11 @@ export class ConversationStore {
       return { id, conversationId, seq, parentId: parent, kind, at, body } as unknown as EventOf<K>;
     });
   }
+  /** Adds an event of another conversation as it was, with the ids and the place it has here. The head stays. */
+  putCopy({ id, conversationId, seq, parentId, kind, at, body }: ConversationEvent): void {
+    this.#db.run("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)", id, conversationId, seq, parentId, kind, at, JSON.stringify(body));
+    if (kind === "user" || kind === "assistant") this.#index(conversationId, id, body.text);
+  }
   prefix(eventId: string): PrefixBody { return JSON.parse(String(this.#db.get("SELECT body FROM prefixes WHERE event_id = ?", eventId)?.body)) as PrefixBody; }
 
   /** The branch that ends at `from`, oldest first. */

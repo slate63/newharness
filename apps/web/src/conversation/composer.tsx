@@ -7,6 +7,7 @@ import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { Icon } from "../ui/icons.tsx";
 import type { ChatCommand } from "./chat-command.ts";
+import { SendButton } from "./send-button.tsx";
 import { ComposerMenuList, menuAttributes, useComposerMenu } from "./composer-menu.tsx";
 import { formatBytes } from "../ui/format.ts";
 
@@ -20,8 +21,8 @@ export function useAttachBlock(): string | null {
 }
 
 /** The message box with its controls. `draftId` says whose draft it edits; `controls` are the pickers beside the send button. */
-export function Composer({ draftId, projectId = null, workspaceId = null, blocked, onSend, onCommand, onStop, controls }: {
-  draftId: string; projectId?: string | null; workspaceId?: string | null; blocked: string | null; onSend: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; controls: ReactNode;
+export function Composer({ draftId, projectId = null, workspaceId = null, blocked, onSend, onFork, onCommand, onStop, controls }: {
+  draftId: string; projectId?: string | null; workspaceId?: string | null; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; controls: ReactNode;
 }) {
   const draft = useStore(drafts, (all) => draftOf(all, draftId));
   const box = useRef<HTMLTextAreaElement>(null);
@@ -81,7 +82,7 @@ export function Composer({ draftId, projectId = null, workspaceId = null, blocke
         />
         {onStop
           ? <Button look="primary" icon="stop" needsServer onClick={onStop}>{words.stop}</Button>
-          : <Button type="submit" look="primary" icon="up" needsServer blocked={reason} hint={words.sendHint} aria-label={words.send} />}
+          : <SendButton blocked={reason} onFork={menu.command ? undefined : onFork} />}
       </div>
       <div className="composer-row">
         <IconButton icon="clip" label={strings.attachments.add} blocked={noFiles} needsServer onClick={() => void pickFiles().then((files) => addFiles(draftId, files))} />

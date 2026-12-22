@@ -75,7 +75,7 @@ export const strings = {
   chat: {
     title: "Conversation", newTitle: "New chat", newLead: "What are you working on?", you: "You", assistant: "Assistant",
     loading: "Opening the conversation", failed: "This conversation could not be opened.", gone: "This conversation no longer exists. It may have been deleted in another window.",
-    composer: "Message", placeholder: "Write a message", send: "Send", stop: "Stop", sending: "Sending", sendHint: "Enter sends, Shift and Enter starts a new line.",
+    composer: "Message", placeholder: "Write a message", send: "Send", sendOptions: "Ways to send", sendToFork: "Send in a forked session", sendToForkHelp: "Goes on in a copy. This one stays as it is.", stop: "Stop", sending: "Sending", sendHint: "Enter sends, Shift and Enter starts a new line.",
     busy: "Wait for the reply to finish, or stop it.", empty: "Write something first.", noModel: "Choose a model first.",
     notReady: "The model is not ready.", notReadyHelp: "Check its connection in Settings, under Models.", notReadyMember: "Ask your administrator to check the model connection.",
     takesOver: (name: string, machine: string) => `The model used here was built into an earlier version of the server and is gone. From your next message, ${name} on ${machine} answers instead. It receives the whole conversation so far.`,

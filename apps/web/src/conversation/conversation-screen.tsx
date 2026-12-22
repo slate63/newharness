@@ -11,7 +11,7 @@ import { attempt, call } from "../state/calls.ts";
 import { changes, loadChanges } from "../state/changes.ts";
 import { conversations, updateConversation } from "../state/conversations.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
-import { addFiles, sendDraft } from "../state/drafts.ts";
+import { addFiles, sendDraft, sendToFork } from "../state/drafts.ts";
 import { findModel, modelLabel, models } from "../state/models.ts";
 import { open, openConversation, type OpenConversation } from "../state/open-conversation.ts";
 import { loadPanel, openItem, panel } from "../state/panel.ts";
@@ -162,7 +162,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
         <NothingAnswers model={model} />
         {context && <ContextWarning id={id} context={context} busy={busy} onCompact={jump} />}
         <Composer
-          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={busy ? words.busy : job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
+          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={busy ? words.busy : job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
           controls={
             <>
               <span className="picker-fixed" title={words.modelFixed}>{modelLabel(model)}</span>

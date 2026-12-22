@@ -94,6 +94,8 @@
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 /* The send button stays beside the first line, however long the message grows. */
 .composer-line { display: flex; align-items: flex-start; }
+.composer-line > .send { flex: none; margin: 0.45rem 0.5rem 0 0; }
+.send > .button-primary { border-radius: 8px; }
 .composer-line > .button-primary { flex: none; margin: 0.45rem 0.5rem 0 0; border-radius: 8px; }
 .composer textarea { display: block; flex: 1; min-width: 0; max-height: 40dvh; padding: 0.75rem 0.95rem 0.25rem; border: 0; background: none; resize: none; outline: none; line-height: 1.5; overflow-y: auto; }
 .composer textarea::placeholder { color: var(--muted); opacity: 1; }

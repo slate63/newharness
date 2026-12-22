@@ -1,0 +1,57 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { strings } from "../strings.ts";
+import { Button, useServerBlock } from "../ui/button.tsx";
+import { MenuItem, moveInMenu, place } from "../ui/popover.tsx";
+
+const words = strings.chat;
+/** Passing over the button does not open the menu, and slipping off it does not close it at once. */
+const wait = { open: 150, close: 250 };
+
+/**
+ * Sends on a click. Resting the mouse on it offers the other way to send; so do an arrow key while it has the focus, and a long press
+ * on a touch screen. The writing goes on meanwhile: a menu that a mouse opened does not take the focus.
+ */
+export function SendButton({ blocked, onFork }: { blocked: string | null; onFork?: (() => unknown) | undefined }) {
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [open, setOpen] = useState(false);
+  const [forking, setForking] = useState(false);
+  const away = useServerBlock();
+  const reason = away ?? blocked ?? (forking ? words.sending : null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const show = (withFocus: boolean): void => {
+    clearTimeout(timer.current);
+    if (!box.current || !button.current) return;
+    if (!box.current.matches(":popover-open")) box.current.showPopover();
+    place(button.current, box.current);
+    if (withFocus) box.current.querySelector<HTMLElement>("[role=menuitem]")?.focus({ preventScroll: true });
+  };
+  const hide = (): void => { clearTimeout(timer.current); if (box.current?.matches(":popover-open")) box.current.hidePopover(); };
+  if (!onFork) return <Button type="submit" look="primary" icon="up" needsServer blocked={blocked} hint={words.sendHint} aria-label={words.send} />;
+  const later = (work: () => void, ms: number): void => { clearTimeout(timer.current); timer.current = setTimeout(work, ms); };
+  const fork = async (): Promise<void> => { hide(); setForking(true); await onFork(); setForking(false); };
+  return (
+    <span
+      className="send"
+      onPointerEnter={(event) => { if (event.pointerType === "mouse") later(() => show(false), wait.open); }}
+      onPointerLeave={(event) => { if (event.pointerType === "mouse") later(hide, wait.close); }}
+      onContextMenu={(event) => { event.preventDefault(); show(false); }}
+    >
+      <Button
+        ref={button} type="submit" look="primary" icon="up" needsServer blocked={blocked ?? (forking ? words.sending : null)} aria-label={words.send} aria-haspopup="menu" aria-expanded={open} aria-controls={id}
+        onKeyDown={(event) => { if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return; event.preventDefault(); show(true); }}
+      />
+      <div
+        ref={box} id={id} popover="auto" role="menu" aria-label={words.sendOptions} tabIndex={-1} className="popover popover-menu"
+        onToggle={(event) => setOpen(event.newState === "open")}
+        onKeyDown={moveInMenu}
+      >
+        <MenuItem icon="up" blocked={reason} onSelect={() => { hide(); button.current?.form?.requestSubmit(); }}>{words.send}</MenuItem>
+        <MenuItem icon="branch" blocked={reason} onSelect={() => void fork()}>{words.sendToFork}<small>{words.sendToForkHelp}</small></MenuItem>
+      </div>
+    </span>
+  );
+}

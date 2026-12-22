@@ -16,14 +16,14 @@ async function standsRight(page: Page, controls: string[]): Promise<void> {
     expect(Math.abs(each.middle - before.middle)).toBeLessThan(3);
     if (index > 1) expect(each.left - before.right).toBeLessThan(12);
   }
-  const button = await place(".composer-line > .button-primary");
+  const button = await place(".composer-line .button-primary");
   expect(Math.abs((row.at(-1)?.right ?? 0) - button.right)).toBeLessThan(12);
   await besideFirstLine(page);
 }
 
 /** The send button is level with the first line of the message and never over the text. */
 async function besideFirstLine(page: Page): Promise<void> {
-  const [area, button, line] = await Promise.all([box(page).boundingBox(), page.locator(".composer-line > .button-primary").boundingBox(), box(page).evaluate((element) => { const style = element.ownerDocument.defaultView?.getComputedStyle(element); if (!style) return 0; return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2; })]);
+  const [area, button, line] = await Promise.all([box(page).boundingBox(), page.locator(".composer-line .button-primary").boundingBox(), box(page).evaluate((element) => { const style = element.ownerDocument.defaultView?.getComputedStyle(element); if (!style) return 0; return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2; })]);
   if (!area || !button) throw new Error("The message box is not shown");
   expect(Math.abs(button.y + button.height / 2 - (area.y + line))).toBeLessThan(4);
   expect(button.x).toBeGreaterThanOrEqual(area.x + area.width - 0.5);

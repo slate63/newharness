@@ -152,15 +152,15 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
         <ConversationProposals id={id} />
         <SkillBar id={id} projectId={conversation.projectId} active={conversation.skills} suggested={opened.suggested} last={lastUser} busy={busy} />
         <ModelTrouble />
-        {context && <ContextWarning id={id} context={context} busy={busy} />}
+        {context && <ContextWarning id={id} context={context} busy={busy} onCompact={jump} />}
         <Composer
-          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={busy ? words.busy : job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onCommand={(command) => runCommand(id, command)} onStop={busy ? stop : undefined}
+          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={busy ? words.busy : job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
           controls={
             <>
               <span className="picker-fixed" title={words.modelFixed}>{modelLabel(model)}</span>
               {isAgent && <ModePicker mode={conversation.mode} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
               <EffortPicker model={model} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
-              {context && <ContextMeter id={id} context={context} busy={busy} />}
+              {context && <ContextMeter id={id} context={context} busy={busy} onCompact={jump} />}
             </>
           }
         />

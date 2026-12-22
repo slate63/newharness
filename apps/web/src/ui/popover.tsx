@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, type ButtonProps } from "./button.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 
@@ -15,12 +15,11 @@ export function Popover({ button, label, menu = false, children }: { button: But
   const [open, setOpen] = useState(false);
   const close = useCallback((): void => document.getElementById(id)?.hidePopover(), [id]);
 
-  useLayoutEffect(() => {
-    if (!open) return;
+  const opening = (): void => {
+    setOpen(true);
     // The box has no size until the browser has opened it, which is just before the next frame is drawn.
-    const frame = requestAnimationFrame(() => place(trigger.current, box.current, menu));
-    return () => cancelAnimationFrame(frame);
-  }, [open, menu]);
+    requestAnimationFrame(() => place(trigger.current, box.current, menu));
+  };
 
   return (
     <>
@@ -33,7 +32,9 @@ export function Popover({ button, label, menu = false, children }: { button: But
         role={menu ? "menu" : "dialog"}
         aria-label={label}
         tabIndex={-1}
-        onBeforeToggle={(event) => event.target === event.currentTarget && setOpen(event.newState === "open")}
+        onBeforeToggle={(event) => event.target === event.currentTarget && event.newState === "open" && opening()}
+        // Only once it is closed: the browser gives the focus back to the button only while the focused control is still in the box.
+        onToggle={(event) => event.target === event.currentTarget && event.newState === "closed" && setOpen(false)}
         onKeyDown={menu ? moveInMenu : undefined}
       >
         {open && children(close)}

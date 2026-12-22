@@ -4,7 +4,12 @@ import { box, expect, send, test } from "./helpers.ts";
 const meter = (page: Page) => page.getByRole("button", { name: /^Context \d+% full/ });
 const slider = (page: Page) => page.getByRole("slider", { name: "Compact when the window is this full" });
 const level = (page: Page) => page.locator(".usage-mark").evaluate((mark) => Math.round(Number.parseFloat((mark as unknown as { style: { insetInlineStart: string } }).style.insetInlineStart)));
-const settled = async (page: Page, text: string) => { await send(page, text); await expect(page.getByRole("button", { name: "Stop" })).toBeHidden(); };
+/** Sends the `count`th message and waits for its reply. Stop also stays hidden until the reply starts, so the reply comes first. */
+const settled = async (page: Page, text: string, count = 1) => {
+  await send(page, text);
+  await expect(page.getByRole("article", { name: "Assistant" })).toHaveCount(count);
+  await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+};
 
 test("a level chosen in the meter holds at once, and the next message compacts first", async ({ admin: page, script }) => {
   const asked: string[] = [];
@@ -14,7 +19,7 @@ test("a level chosen in the meter holds at once, and the next message compacts f
     asked.push(last);
     return { text: "Goal: the short version.", delayMs: 500 };
   });
-  for (let i = 0; i < 5; i++) { await settled(page, `message ${i}`); await expect(page.getByText(`message ${i}`)).toBeVisible(); await expect(page.getByRole("article", { name: "Assistant" })).toHaveCount(i + 1); }
+  for (let i = 0; i < 5; i++) await settled(page, `message ${i}`, i + 1);
   await meter(page).click();
   await expect(page.getByRole("switch", { name: "Auto-compact" })).toBeChecked();
   await expect(slider(page)).toHaveValue("80");
@@ -59,7 +64,6 @@ test("compact now takes what to keep, and the switch turns the rest off", async 
     return { text: "Goal: kept." };
   });
   await settled(page, "one");
-  await expect(page.getByRole("article", { name: "Assistant" })).toBeVisible();
   await meter(page).click();
   await page.getByRole("switch", { name: "Auto-compact" }).click();
   await expect(slider(page)).toBeHidden();
@@ -74,4 +78,62 @@ test("compact now takes what to keep, and the switch turns the rest off", async 
   await expect(page.getByText(/Earlier messages were compacted: from/)).toBeVisible();
   expect(asked.at(-1)).toContain("port 8443");
   await expect(box(page)).toHaveValue("not sent yet");
+});
+
+test("Escape leads back to the meter from every control in it", async ({ admin: page }) => {
+  await settled(page, "one");
+  const dialog = page.getByRole("dialog", { name: "What fills the window" });
+  // Focused directly, because not every browser reaches buttons with Tab.
+  for (const control of [null, dialog.getByRole("switch"), slider(page), dialog.getByRole("button", { name: "Compact now" })]) {
+    await meter(page).focus();
+    await page.keyboard.press("Enter");
+    // The box takes the focus once it is placed.
+    await expect(dialog).toBeFocused();
+    if (control) { await control.focus(); await expect(control).toBeFocused(); }
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(meter(page)).toBeFocused();
+  }
+});
+
+test("during a reply, the meter and the line above the message box promise the same", async ({ admin: page, script }) => {
+  let slow = false;
+  script(() => (slow ? { text: "slow", delayMs: 2500 } : { text: `Reply. ${"word ".repeat(1600)}` }));
+  for (let i = 0; i < 5; i++) await settled(page, `message ${i}`, i + 1);
+  slow = true;
+  await send(page, "a slow one");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await meter(page).click();
+  // The box takes the focus once it is placed, which must not come between the slider and the key.
+  await expect(page.getByRole("dialog", { name: "What fills the window" })).toBeFocused();
+  await slider(page).focus();
+  await page.keyboard.press("Home");
+  await expect(page.locator(".context-note")).toContainText("compacts before the next step or your next message");
+  await expect(page.locator(".context-warning")).toContainText("compacted before the next step or your next message");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator(".context-note")).toContainText("the next message compacts first");
+  await expect(page.locator(".context-warning")).toContainText("The next message compacts earlier messages first.");
+});
+
+test("a window the model program does not report is called assumed", async ({ admin: page, server }) => {
+  server.model.contextSize = undefined as never;
+  await settled(page, "one");
+  await meter(page).click();
+  const dialog = page.getByRole("dialog", { name: "What fills the window" });
+  await expect(dialog).toContainText(/tokens used\. The model program does not say how large its window is, so NewHarness assumes 32\.8k\./);
+  await expect(dialog).not.toContainText("of 32.8k");
+  await expect(dialog.getByText("Free", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".level output")).toHaveText("80%");
+});
+
+test("compact now shows its work, also to someone who had scrolled up", async ({ admin: page, script }) => {
+  script((request) => (String(request.messages.at(-1)?.content).includes("about to be shortened") ? { text: "Goal: short.", delayMs: 1500 } : { text: `Reply. ${"word ".repeat(1600)}` }));
+  for (let i = 0; i < 2; i++) await settled(page, `message ${i}`, i + 1);
+  await page.locator("#conversation").hover();
+  await page.mouse.wheel(0, -4000);
+  await expect(page.getByRole("button", { name: "Jump to the latest" })).toBeVisible();
+  await meter(page).click();
+  await page.getByRole("dialog", { name: "What fills the window" }).getByRole("button", { name: "Compact now" }).click();
+  await expect(page.getByText("Compacting earlier messages to make room")).toBeInViewport();
+  await expect(page.getByText(/Earlier messages were compacted: from/)).toBeInViewport();
 });

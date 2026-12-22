@@ -17,25 +17,25 @@ const meterId = (id: string): string => `context-${id}`;
 const compact = (id: string, keep = ""): Promise<unknown> => attempt(() => call("conversations.compact", { id, ...(keep && { keep }) }));
 
 /** Runs a command that is about the conversation itself, not a message. `/compact` may say what the summary must keep. */
-export function runCommand(id: string, { name, rest }: ChatCommand): void {
-  if (name === "compact") void compact(id, rest);
+export function runCommand(id: string, { name, rest }: ChatCommand, onCompact: () => void): void {
+  if (name === "compact") { onCompact(); void compact(id, rest); }
   else document.getElementById(meterId(id))?.click();
 }
 
 /** Says that the window is getting full before anything happens. */
-export function ContextWarning({ id, context, busy }: { id: string; context: ContextUse; busy: boolean }) {
-  const text = warning(context);
+export function ContextWarning({ id, context, busy, onCompact }: { id: string; context: ContextUse; busy: boolean; onCompact: () => void }) {
+  const text = warning(context, busy);
   if (!text) return null;
   return (
     <div className="context-warning" role="status">
       <span>{text}</span>
-      <ActionButton small blocked={busy ? strings.chat.busy : null} busyLabel={words.compacting} action={() => compact(id)}>{words.compact}</ActionButton>
+      <ActionButton small blocked={busy ? strings.chat.busy : null} busyLabel={words.compacting} action={() => { onCompact(); return compact(id); }}>{words.compact}</ActionButton>
     </div>
   );
 }
 
 /** How full the window is, what fills it, and when it is compacted. */
-export function ContextMeter({ id, context, busy }: { id: string; context: ContextUse; busy: boolean }) {
+export function ContextMeter({ id, context, busy, onCompact }: { id: string; context: ContextUse; busy: boolean; onCompact: () => void }) {
   const { window, used, parts, trimAt, compactAt, automatic, due, assumed } = context;
   const [preview, setPreview] = useState<number | null>(null);
   const share = window > 0 ? Math.min(1, used / window) : 0;
@@ -48,7 +48,7 @@ export function ContextMeter({ id, context, busy }: { id: string; context: Conte
         <div className="context">
           <h2>{words.title}</h2>
           <div className="usage">
-            <p>{words.used(formatTokens(used), formatTokens(window))}</p>
+            <p>{(assumed ? words.usedAssumed : words.used)(formatTokens(used), formatTokens(window))}</p>
             <div className="usage-bar" role="img" aria-label={words.bar(percent, level === null ? null : Math.round(level * 100))}>
               <span className={due ? "usage-fill usage-due" : "usage-fill"} style={{ inlineSize: `${share * 100}%` }} />
               {level !== null && <span className="usage-mark" style={{ insetInlineStart: `${level * 100}%` }} />}
@@ -56,9 +56,9 @@ export function ContextMeter({ id, context, busy }: { id: string; context: Conte
           </div>
           <AutoCompact window={assumed ? null : window} onPreview={setPreview} />
           {automatic && preview === null && used > compactAt && <p className="context-note" role="status">{!due ? words.littleToWin : busy ? words.dueNow : words.due}</p>}
-          <CompactNow busy={busy} start={(keep) => { close(); void compact(id, keep); }} />
+          <CompactNow busy={busy} start={(keep) => { close(); onCompact(); void compact(id, keep); }} />
           <dl className="context-parts">
-            {[...parts, { name: words.free, tokens: Math.max(0, window - used) }].map((part) => (
+            {[...parts, ...(assumed ? [] : [{ name: words.free, tokens: Math.max(0, window - used) }])].map((part) => (
               <div key={part.name}>
                 <dt>{part.name}</dt>
                 <dd>{formatTokens(part.tokens)}</dd>
@@ -73,7 +73,7 @@ export function ContextMeter({ id, context, busy }: { id: string; context: Conte
   );
 }
 
-/** The box closes at once: the conversation itself shows the work and its result. */
+/** The box closes at once: the conversation itself shows the work and its result, at its end, which `onCompact` brings into view. */
 function CompactNow({ busy, start }: { busy: boolean; start: (keep: string) => void }) {
   const [keep, setKeep] = useState("");
   const button = useRef<HTMLButtonElement>(null);

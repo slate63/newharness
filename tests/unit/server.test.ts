@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readConfig } from "../../apps/server/src/config.ts";
 import { TestClient } from "../fixtures/client.ts";
+import { originsOf } from "../../packages/core/src/web/origin.ts";
+import { interfaceHeaders } from "../../packages/core/src/web/policies.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
 const running: TestServer[] = [];
@@ -191,8 +193,8 @@ describe("on a home network", () => {
       expect(cookie).toContain("HttpOnly; SameSite=Strict");
       expect(cookie).not.toContain("Secure");
       expect(String((await at(client, `localhost:${server.port}`)("signin", body)).headers["set-cookie"])).toContain("Secure");
-      const page = await client.http("GET", "/", undefined, { host: "192.168.1.5:9000" });
-      expect(String(page.headers["content-security-policy"])).toContain("connect-src 'self' ws://192.168.1.5:9000; frame-src http://192.168.1.5:9000/panel/");
+      const origins = originsOf({ origin: "http://localhost:8080", panelOrigin: "http://localhost:8080", homeNetwork: true }, { headers: { host: "192.168.1.5:9000" } });
+      expect(interfaceHeaders(origins)["content-security-policy"]).toContain("connect-src 'self' ws://192.168.1.5:9000; frame-src http://192.168.1.5:9000/panel/");
       expect(server.log.join("\n")).toContain("without encryption");
     } finally { await server.stop(); }
   });

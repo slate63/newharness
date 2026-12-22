@@ -36,7 +36,7 @@ const adas = await run(ada, call("run", { command: "echo zanzibar-secret > secre
 const adaId = (await ada.call("server.info", {})).user.id;
 const real = `/data/users/${adaId}/conversations/${adas.id}/scratch`;
 const spying = await run(bob, call("run", { command: `cat ${real}/secret.txt; ls /data /workspaces /data/users ${real}; find / -name secret.txt 2>/dev/null; grep -rs zanzibar-secret / --exclude-dir=proc --exclude-dir=sys 2>/dev/null | head; cat /proc/1/environ; ls -la / ; ls /run` }));
-check("U2 a command cannot see another user's files, or that they exist", !/zanzibar-secret\n|secret\.txt\s*$/m.test(spying.text.replace(/cat: .*|ls: .*|grep: .*/g, "")) && !spying.text.includes(`${adaId}/user.db`), spying.text.slice(-300));
+check("U2 a command cannot see another user's files, or that they exist", !/(?:zanzibar-secret|secret\.txt)\s*$/m.test(spying.text.replace(/cat: .*|ls: .*|grep: .*/g, "")) && !spying.text.includes(`${adaId}/user.db`), spying.text.slice(-300));
 
 // U4
 const everything = await ada.confirmed("connectors.save", { name: "Everything", scope: "shared", transport: { type: "program", command: "npx", args: ["-y", "@modelcontextprotocol/server-everything@2.5.0"], environment: {}, secretEnvironment: ["FAVOURITE_WORD"] } });

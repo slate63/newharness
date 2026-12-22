@@ -31,6 +31,13 @@ type Live = {
 export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; full: string };
 
 class HostNeeded extends Error { readonly host: string; constructor(host: string) { super(`It needs to reach ${host}.`); this.host = host; } }
+/** Reads the marker itself, so there is no separate check that could go out of date. */
+function isInstalled(marker: string): boolean {
+  try { readFileSync(marker); return true; } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false };
 
@@ -327,7 +334,7 @@ export class Connectors {
   /** Installs a package once, from the registry only, and from then on runs that copy without any network. */
   async #ensureInstalled(userId: string, connector: Defined, folders: ProgramFolders, run: NonNullable<ReturnType<typeof packageRunner>>, log: (line: string) => void, set: (change: Partial<Live>) => void): Promise<string[]> {
     const marker = join(folders.install, "..", `installed-${sha256(run.name).slice(0, 16)}`);
-    if (!existsSync(marker)) {
+    if (!isInstalled(marker)) {
       set({ state: "installing" });
       this.#s.changed(userId);
       rmSync(folders.install, { recursive: true, force: true });

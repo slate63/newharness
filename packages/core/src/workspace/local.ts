@@ -4,6 +4,7 @@ import { dirname, join, matchesGlob, posix, relative } from "node:path";
 import { openInside, runSandboxed, type SandboxPolicy, type SandboxStatus, spawnSandboxed } from "@newharness/sandbox";
 import type { FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
+import { listFiles, mayWrite, mayWriteAll, mayWriteBelow, type WritableFiles } from "../helpers/scope.ts";
 import type { CommandResult, FileText, Root, SearchHits, Workspace } from "./workspace.ts";
 
 const largestText = 20 * 1024 * 1024;
@@ -15,6 +16,14 @@ export const protectedNames = [
   ".mcp.json", ".vscode", ".idea", ".agents", ".claude", ".npmrc", ".yarnrc.yml",
 ];
 
+/** Compared without regard to case, because some disks do not tell `.GIT` from `.git`. */
+function isProtected(inner: string): boolean {
+  const path = inner.toLowerCase();
+  return path.split("/").includes(".git") || protectedNames.some((name) => path === name || path.startsWith(`${name}/`));
+}
+/** The most single files a helper's commands can be given; any beyond that stay read-only for commands. */
+const mostOwnPaths = 200;
+
 type Background = { command: string; child: ChildProcess; outputPath: string; exitCode: number | null; running: boolean };
 
 /** A workspace on this machine. Links are never followed out of a root, by file tools or by mounts. */
@@ -23,15 +32,19 @@ export class LocalWorkspace implements Workspace {
   readonly sandbox: SandboxStatus;
   readonly #roots: () => Root[];
   readonly #spillFolder: string;
+  /** What may be changed in the workspace folder; null for all of it. */
+  readonly #files: WritableFiles;
   readonly #egressSocket: () => Promise<string | undefined>;
   readonly #refused: () => string[];
   readonly #background = new Map<string, Background>();
   #next = 1;
 
   /** `roots` is a function because an activated skill adds one. */
-  constructor(options: { roots: () => Root[]; spillFolder: string; sandbox: SandboxStatus; egressSocket?: () => Promise<string | undefined>; refusedHosts?: () => string[] }) {
+  constructor(options: { roots: () => Root[]; files?: WritableFiles; spillFolder: string; sandbox: SandboxStatus; egressSocket?: () => Promise<string | undefined>; refusedHosts?: () => string[] }) {
     this.#roots = options.roots;
     this.#spillFolder = options.spillFolder;
+    // A list that covers everything is no limit.
+    this.#files = options.files && !mayWriteAll(options.files, "") ? options.files : null;
     this.sandbox = options.sandbox;
     this.#egressSocket = options.egressSocket ?? (async () => undefined);
     this.#refused = options.refusedHosts ?? (() => []);
@@ -43,12 +56,15 @@ export class LocalWorkspace implements Workspace {
     if (!root) throw new UserError("refused", `${full} is outside the folders you can use: ${this.#roots().map((r) => r.inside).join(", ")}.`);
     return { root, path: full, host: join(root.host, posix.relative(root.inside, full)) };
   }
-  resolve(path: string): { path: string; writable: boolean } {
+  resolve(path: string): { path: string; writable: boolean; refusal?: string } {
     const { root, path: full } = this.#locate(path);
     const inner = posix.relative(root.inside, full);
-    const shielded = root.inside === this.folder && protectedNames.some((name) => inner === name || inner.startsWith(`${name}/`) || inner.split("/").includes(".git"));
-    return { path: full, writable: root.writable && !shielded };
+    if (!root.writable || (root.inside === this.folder && isProtected(inner))) return { path: full, writable: false, refusal: `${full} is protected and cannot be changed.` };
+    if (root.inside === this.folder && !mayWrite(this.#files, inner)) return { path: full, writable: false, refusal: `${full} is not yours to change. ${this.#limit()} If it needs a change, say so in your report.` };
+    return { path: full, writable: true };
   }
+
+  #limit(): string { return this.#files?.length ? `You may change only: ${listFiles(this.#files)}.` : "You may change nothing in /workspace."; }
 
   #open(path: string, flags: number, mode?: number): number {
     const { root, host, path: full } = this.#locate(path);
@@ -107,7 +123,7 @@ export class LocalWorkspace implements Workspace {
   }
   async writeText(path: string, text: string): Promise<{ created: boolean }> {
     const target = this.resolve(path);
-    if (!target.writable) throw new UserError("refused", `${target.path} is protected and cannot be changed.`);
+    if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
     const { root, host } = this.#locate(path);
     // Folders are made one at a time, each opened without following links.
     const steps = relative(root.host, dirname(host)).split("/").filter(Boolean);
@@ -137,7 +153,7 @@ export class LocalWorkspace implements Workspace {
     const script = mode === "names"
       ? 'cd "$1" && rg --files --hidden --glob "!.git" --sort path 2>/dev/null'
       : 'cd "$1" && rg --line-number --no-heading --hidden --glob "!.git" --max-columns 300 --max-columns-preview --sort path -e "$2" . 2>&1 | sed "s|^\\./||"';
-    const result = await runSandboxed(await this.#policy(), ["/bin/sh", "-c", script, "sh", full, pattern], { timeoutMs: 30_000, signal, maxBytes: 4 * 1024 * 1024 });
+    const result = await runSandboxed(await this.#policy(undefined, false), ["/bin/sh", "-c", script, "sh", full, pattern], { timeoutMs: 30_000, signal, maxBytes: 4 * 1024 * 1024 });
     let lines = result.output.split("\n").filter(Boolean);
     if (mode === "names") lines = filterNames(lines, pattern);
     else if (/^(rg: )?regex parse error/m.test(result.output)) throw new UserError("invalid", `That pattern is not a valid regular expression. ${lines.at(-1) ?? ""}`);
@@ -166,12 +182,29 @@ export class LocalWorkspace implements Workspace {
 
   refusedHosts(): string[] { return this.#refused(); }
 
-  async #policy(environment?: Record<string, string>): Promise<SandboxPolicy> {
+  async #policy(environment?: Record<string, string>, changing = true): Promise<SandboxPolicy> {
     const egressSocket = await this.#egressSocket();
+    const own = this.#files && (changing ? this.#ownPaths(this.#files) : []);
     return {
-      mounts: this.#roots(), workingDirectory: this.folder, home: "/tmp",
+      mounts: this.#roots().map((root) => (own && root.inside === this.folder ? { ...root, writable: false } : root)), ...(own ? { writablePaths: own } : {}), workingDirectory: this.folder, home: "/tmp",
       protectedPaths: protectedNames.map((name) => posix.join(this.folder, name)), ...(environment ? { environment } : {}), ...(egressSocket ? { egressSocket } : {}),
     };
+  }
+  /** The files and folders a helper's commands may write, as they are now. Links are left out when they are opened. */
+  #ownPaths(files: readonly string[]): string[] {
+    const found: string[] = [];
+    // Looking holds up everyone on the server, so it ends; what was not reached stays read-only.
+    const until = Date.now() + 500;
+    const walk = (folder: string) => {
+      for (const entry of this.#list(posix.join(this.folder, folder))) {
+        const inner = posix.join(folder, entry).replace(/\/$/, "");
+        if (isProtected(inner) || entry === "node_modules/" || found.length >= mostOwnPaths || Date.now() > until) continue;
+        if (entry.endsWith("/") ? mayWriteAll(files, inner) : mayWrite(files, inner)) found.push(posix.join(this.folder, inner));
+        else if (entry.endsWith("/") && mayWriteBelow(files, inner)) walk(inner);
+      }
+    };
+    if (files.length) walk("");
+    return found;
   }
   #refuseWithoutSandbox(): void {
     if (!this.sandbox.available) throw new UserError("unavailable", `Commands cannot run on this server: ${this.sandbox.reason}`);
@@ -194,8 +227,10 @@ export class LocalWorkspace implements Workspace {
     this.#refuseWithoutSandbox();
     const before = this.#protectedNow();
     const result = await runSandboxed(await this.#policy(options.environment), ["/bin/bash", "-c", command], { timeoutMs: options.timeoutMs, signal: options.signal, ...(options.onOutput ? { onOutput: options.onOutput } : {}) });
-    const removed = this.#removeNewProtected(before);
-    const note = removed.length ? `\n[Removed because it is protected: ${removed.join(", ")}]` : "";
+    // A limited helper cannot have made any, and must not remove what someone else just did.
+    const removed = this.#files ? [] : this.#removeNewProtected(before);
+    const blocked = this.#files && result.exitCode !== 0 && /Read-only file system|EROFS|Device or resource busy|EBUSY/i.test(result.output);
+    const note = removed.length ? `\n[Removed because it is protected: ${removed.join(", ")}]` : blocked ? `\n[${this.#limit()} Commands can also write in /tmp.${this.#files?.length ? " Make new files with write, and change single files with edit." : ""}]` : "";
     return { exitCode: result.exitCode, output: result.output + (result.truncated ? "\n[Output stopped being recorded after 8 MB]" : "") + note, timedOut: result.timedOut, stopped: options.signal.aborted };
   }
 

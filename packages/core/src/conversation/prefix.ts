@@ -1,4 +1,5 @@
 import type { ReasoningEffort } from "@newharness/runtime";
+import { helperKinds } from "../helpers/kinds.ts";
 import { type ResolvedModel, windowSizes } from "../models/connections.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { Tool } from "../tools/tool.ts";
@@ -29,7 +30,7 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
   const shell = input.protocol === "shell";
   const definitions = shell ? [] : tools.map(toolDefinition);
   const sections: PrefixPart[] = [
-    { name: "Base instructions", text: baseInstructions(conversation.kind, model.editFormat) },
+    { name: "Base instructions", text: baseInstructions(conversation.kind, model.editFormat, conversation.helper ? (helperKinds[conversation.helper.kind]?.tools ?? []) : undefined) },
     ...(input.userInstructions.trim() ? [{ name: "Your instructions", text: `# The user's standing instructions\n\n${input.userInstructions.trim()}` }] : []),
     ...(conversation.instructions.trim() ? [{ name: "Conversation instructions", text: `# Instructions for this conversation\n\n${conversation.instructions.trim()}` }] : []),
     // Without tool calls a skill cannot be activated by name, so its catalogue would only take up room.

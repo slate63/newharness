@@ -29,18 +29,23 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
   const changed = result?.body.ok ? changeFacts(result.body.detail) : null;
   if (changed) return <><ChangeCard {...changed} /><DraftOffer conversationId={conversationId} use={use} /></>;
   const delegated = call.name === "delegate" ? delegateFacts(result?.body.detail) : null;
+  // While it works there is no result yet, so the kind comes from the call.
+  const helper = call.name === "delegate" ? delegated?.helper || argument(call, "helper") : "";
+  const task = argument(call, "task");
   return (
     <>
       <details className="tool">
         <summary>
           <Icon name={call.name === "activate_skill" ? "skill" : call.name === "call_tool" ? "connector" : "tool"} size={16} />
-          <span className="tool-name">{connector || (words.names[call.name] ?? call.name)}</span>
+          <span className="tool-name">{connector || words.helpers[helper] || (words.names[call.name] ?? call.name)}</span>
           <span className={isRun ? "tool-subject mono" : "tool-subject"} title={subject}>{subject}</span>
           {state ?? (running ? <Badge tone={waiting ? "warn" : "accent"}>{waiting ? words.waiting : words.running}</Badge> : result && <span className="visually-hidden">{words.ok}</span>)}
         </summary>
         <div className="tool-body">
+          {helper && words.helperJobs[helper] && <p className="help">{words.helperJobs[helper]}</p>}
           {delegated && result ? <><p className="tool-label">{words.summary}{delegated.turns !== null && ` (${words.steps(delegated.turns)})`}</p><Markdown text={result.body.text} /></> : null}
-          <Block label={isRun && command ? words.command : words.request} text={isRun && command ? command : pretty} />
+          <Block label={isRun && command ? words.command : task ? words.task : words.request} text={isRun && command ? command : task || pretty} />
+          {delegated && delegated.files.length > 0 && <Block label={words.mayChange} text={delegated.files.join("\n")} />}
           {facts.handle && <p className="help">{words.backgroundHelp(facts.handle, facts.outputPath)}</p>}
           {delegated ? null : result ? <Block label={isRun ? words.printed : words.result} text={result.body.text} /> : !running && <p className="help">{words.noResult}</p>}
           {result?.body.spill && <p className="help">{words.spilled}</p>}

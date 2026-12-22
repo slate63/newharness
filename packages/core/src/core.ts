@@ -8,6 +8,7 @@ import type { CoreConfig } from "./config.ts";
 import { UserError } from "./errors.ts";
 import { Engine } from "./conversation/engine.ts";
 import { writeTitle } from "./conversation/titles.ts";
+import { helperBrief, mayUse } from "./helpers/kinds.ts";
 import { BundledRuntime } from "./models/bundled.ts";
 import { PromptStates } from "./models/prompt-states.ts";
 import { DiskUse, forgetOldCheckpoints, UpdateCheck } from "./server/upkeep.ts";
@@ -193,7 +194,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
   const engine: Engine = new Engine({
     bus, connections, log: config.log, seed: config.seed,
     hooks: {
-      tools: (_space, conversation) => toolset.filter((tool) => tool.kinds.includes(conversation.kind) && (sandbox.available || tool.name !== "run") && !(conversation.parentId && (tool.name === "delegate" || tool.name === "ask_user"))),
+      tools: (_space, conversation) => toolset.filter((tool) => tool.kinds.includes(conversation.kind) && (sandbox.available || tool.name !== "run") && mayUse(conversation, tool.name)),
       work: (space, conversation) => ({ ...work(space, conversation), jobId: conversation.incognito ? null : (jobs.forConversation(space, conversation.id)?.id ?? null) }),
       beforeTurn: async (space, conversation, event) => {
         if (conversation.parentId) return;
@@ -202,10 +203,12 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
         if (snapshot) space.storeFor(conversation.id).db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", event.id, conversation.id, snapshot, event.at);
       },
       prefixParts: async (space, conversation, first) => [
+        ...(conversation.helper ? [{ name: "Helper", text: helperBrief(conversation.helper, sandbox.available) }] : []),
         ...projects.prefixParts(space, conversation.projectId),
         ...(conversation.kind === "agent" && conversation.workspaceId && workspaceManager.trusted(space, conversation.workspaceId)
           ? [{ name: "Instruction files", text: await readInstructionFiles(workspaces.for(space, conversation), 2500) }].filter((part) => part.text) : []),
-        ...(await connectedServices(connectors, space.id)), ...(await alwaysLoaded(connectors, space.id, conversation.kind === "agent" ? 1000 : 500)), ...(await skills.catalogue(space, conversation, first)),
+        ...(mayUse(conversation, "call_tool") ? [...(await connectedServices(connectors, space.id)), ...(await alwaysLoaded(connectors, space.id, conversation.kind === "agent" ? 1000 : 500))] : []),
+        ...(mayUse(conversation, "activate_skill") ? await skills.catalogue(space, conversation, first) : []),
       ],
       background: async (space, conversation, first, compacting) => [
         ...(conversation.seed && !compacting ? [{ name: "Earlier chat", text: `<notice>This work continues a chat. Its summary:\n\n${conversation.seed}</notice>` }] : []),
@@ -220,7 +223,7 @@ export async function startCore(given: CoreConfig): Promise<RunningCore> {
           if (calls.some((call) => ["todo", "run"].includes(call.name))) sendWork(space, conversation.id);
           if (calls.some((call) => ["edit", "write", "run", "delegate"].includes(call.name))) bus.toOpen(space.id, conversation.id, { type: "changes.changed", conversationId: conversation.id });
         }
-        return skills.offerByPath(space, conversation, calls);
+        return mayUse(conversation, "activate_skill") ? skills.offerByPath(space, conversation, calls) : [];
       },
       suggestedSkills: (_space, conversation) => skills.suggestions(conversation.id),
       spill: (space, conversation, name, text) => workspaces.for(space, conversation).spill(name, text),

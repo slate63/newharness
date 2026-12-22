@@ -56,3 +56,14 @@ test("an invited person joins, sees nothing of anyone else, and no administrator
   const again = new TestClient(server.port);
   expect((await again.signIn("invitation", { code, username: "carl", password })).state).toBe("signed-out");
 });
+
+test("a helper's line says which kind it is, what it was asked and what it may change", async ({ admin: page, server, script }) => {
+  await page.goto(`http://localhost:${server.port}/#/agent`);
+  await expect(box(page)).toBeVisible();
+  script((request) => (String(request.messages[0]?.content).includes("# Your part") ? { text: "The header shows the date." } : request.messages.at(-1)?.role === "tool" ? { text: "All done." } : { calls: [{ name: "delegate", args: { helper: "builder", task: "Add the date to the header.", files: ["src/header.ts"] } }] }));
+  await send(page, "add the date");
+  const reply = page.getByRole("article");
+  await expect(reply.getByText("All done.")).toBeVisible();
+  await reply.getByText("Builder", { exact: true }).click();
+  for (const text of ["The header shows the date.", "May change only", "src/header.ts"]) await expect(reply.getByText(text, { exact: true })).toBeVisible();
+});

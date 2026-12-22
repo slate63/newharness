@@ -95,7 +95,7 @@ export const editTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTo
     const space = spaces.get(context.userId);
     const workspace = workspaces.for(space, context.conversation);
     const target = workspace.resolve(path);
-    if (!target.writable) throw new UserError("refused", `${target.path} is protected and cannot be changed.`);
+    if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
     const { text } = await workspace.readText(target.path);
     // Files with Windows line ends are matched and saved as they are.
     const windows = text.includes("\r\n");
@@ -128,7 +128,7 @@ export const writeTool = (spaces: UserSpaces, workspaces: Workspaces) => defineT
     const space = spaces.get(context.userId);
     const workspace = workspaces.for(space, context.conversation);
     const target = workspace.resolve(path);
-    if (!target.writable) throw new UserError("refused", `${target.path} is protected and cannot be changed.`);
+    if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
     const before = (await workspace.exists(target.path)) ? (await workspace.readText(target.path)).text : undefined;
     if (before === content) return { text: `${target.path} already holds exactly that.`, summary: "no change" };
     const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), before ?? "", content), before === undefined);

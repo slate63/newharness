@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { StoredConversation } from "../conversation/store.ts";
+import { writableFiles } from "../helpers/kinds.ts";
 import type { UserSpace } from "../users/space.ts";
 import { LocalWorkspace } from "./local.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
@@ -30,7 +31,7 @@ export class Workspaces {
       { inside: "/spill", host: parts.spill, writable: false },
     ];
     const workspace = new LocalWorkspace({
-      spillFolder: parts.spill, sandbox: this.#sandbox(), egressSocket: () => this.egressSocket(space, conversation), refusedHosts: () => this.refusedHosts(conversation.id),
+      files: writableFiles(conversation), spillFolder: parts.spill, sandbox: this.#sandbox(), egressSocket: () => this.egressSocket(space, conversation), refusedHosts: () => this.refusedHosts(conversation.id),
       roots: () => [...fixed, ...(existsSync(parts.skills) ? readdirSync(parts.skills).map((name) => ({ inside: `/skills/${name}`, host: join(parts.skills, name), writable: false })) : [])],
     });
     this.#open.set(conversation.id, workspace);

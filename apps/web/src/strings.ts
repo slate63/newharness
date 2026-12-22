@@ -221,6 +221,11 @@ export const strings = {
       read: "Read file", run: "Run command", panel: "Side panel", find: "Look up", activate_skill: "Load skill", call_tool: "Use connector", ask_user: "Question for you",
       note: "Propose a memory", search: "Search files", edit: "Edit file", write: "Write file", todo: "Task list", delegate: "Hand off a subtask",
     } as Record<string, string>,
+    helpers: { scout: "Scout", builder: "Builder", checker: "Checker", reviewer: "Reviewer", joiner: "Joiner" } as Record<string, string>,
+    helperJobs: {
+      scout: "Finds and reads. Changes nothing.", builder: "Makes one change.", checker: "Runs checks and reports what they print. Changes nothing in the project.", reviewer: "Looks for mistakes with fresh eyes. Changes nothing.", joiner: "Fits finished pieces together.",
+    } as Record<string, string>,
+    task: "Task", mayChange: "May change only",
   },
   markers: {
     compaction: "Earlier messages were summarised to free up space", compactionSummary: "Read the summary", instructions: "Instructions changed from here on",

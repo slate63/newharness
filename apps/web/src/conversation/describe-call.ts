@@ -24,10 +24,12 @@ export function changeFacts(detail: unknown): { path: string; diff: string; crea
   return { path: detail["path"], diff: detail["diff"], created: detail["created"] === true };
 }
 
-/** What a subtask was asked, and how many steps it took. */
-export function delegateFacts(detail: unknown): { task: string; turns: number | null } | null {
+const textList = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : []);
+
+/** What a subtask was asked, which helper did it, what it could change, and how many steps it took. */
+export function delegateFacts(detail: unknown): { task: string; turns: number | null; helper: string; files: string[] } | null {
   if (!isRecord(detail) || typeof detail["task"] !== "string") return null;
-  return { task: detail["task"], turns: typeof detail["turns"] === "number" ? detail["turns"] : null };
+  return { task: detail["task"], turns: typeof detail["turns"] === "number" ? detail["turns"] : null, helper: typeof detail["helper"] === "string" ? detail["helper"] : "", files: textList(detail["files"]) };
 }
 
 /** Which connector and tool a `call_tool` went to. The core says so in the detail; the call itself names them together. */

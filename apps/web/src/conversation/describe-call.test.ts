@@ -16,7 +16,8 @@ describe("agent results", () => {
   it("need the facts they are drawn from", () => {
     expect(changeFacts({ path: "a", diff: "+x", created: true })).toEqual({ path: "a", diff: "+x", created: true });
     expect(changeFacts({ path: "a" })).toBeNull();
-    expect(delegateFacts({ task: "look", turns: 3 })).toEqual({ task: "look", turns: 3 });
+    expect(delegateFacts({ task: "look", turns: 3 })).toEqual({ task: "look", turns: 3, helper: "", files: [] });
+    expect(delegateFacts({ task: "build", turns: 1, helper: "builder", files: ["src/a.ts", 4] })).toEqual({ task: "build", turns: 1, helper: "builder", files: ["src/a.ts"] });
     expect(delegateFacts(undefined)).toBeNull();
   });
 });

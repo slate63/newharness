@@ -1,7 +1,7 @@
 import type { JobLimits, ModelRef, Params, PermissionMode } from "@newharness/protocol";
 import { ModeChoice } from "../agent/modes.tsx";
 import { choosable } from "../conversation/model-menu.tsx";
-import { models, shortModelName } from "../state/models.ts";
+import { models, nameAmong } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { SelectField, TextArea, TextField } from "../ui/field.tsx";
@@ -38,7 +38,7 @@ export function WorkFields({ work, titleLabel, titleHelp, onChange }: { work: Wo
       <p className="help">{words.modeNote}</p>
       <SelectField label={strings.chat.model} value={encode(work.model)} onChange={(value) => onChange({ model: decode(value) })}>
         <option value="">{words.mainModel}</option>
-        {choices.map(({ connection, models: list }) => <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{shortModelName(model.id)}</option>)}</optgroup>)}
+        {choices.map(({ connection, models: list }) => <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{nameAmong(model.id, connection.models)}</option>)}</optgroup>)}
       </SelectField>
       <div className="grid-two">
         <TextField label={words.turns} help={words.limitHelp} inputMode="numeric" value={work.turns} onChange={(turns) => onChange({ turns })} problem={limitProblem(work.turns, highest.turns)} />

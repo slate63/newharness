@@ -42,6 +42,7 @@ export function requestBody(endpoint: ModelEndpoint, request: ChatRequest): Reco
 }
 
 type Chunk = {
+  model?: unknown;
   choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null;
     tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string | object } }[] }; finish_reason?: string | null }[];
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | null;
@@ -78,6 +79,7 @@ async function* streamCompletions(endpoint: ModelEndpoint, request: ChatRequest)
   let reasoning = "";
   let finish = "";
   let usage: Usage | undefined;
+  let model = "";
   const calls = new Map<number, ToolCall>();
   let latest = -1;
   try {
@@ -89,6 +91,7 @@ async function* streamCompletions(endpoint: ModelEndpoint, request: ChatRequest)
         const message = typeof chunk.error === "string" ? chunk.error : (chunk.error.message ?? "The model backend failed.");
         throw refusal(message, typeof chunk.error === "object" ? chunk.error.n_ctx : undefined);
       }
+      if (typeof chunk.model === "string") model ||= chunk.model;
       if (chunk.usage) {
         const cached = chunk.usage.prompt_tokens_details?.cached_tokens ?? chunk.timings?.cache_n;
         usage = {
@@ -128,7 +131,7 @@ async function* streamCompletions(endpoint: ModelEndpoint, request: ChatRequest)
     throw new ModelError("unreachable", `The model backend stopped mid-reply: ${causeOf(error)}`);
   }
   if (!finish) throw new ModelError("unreachable", "The model backend stopped mid-reply.");
-  yield { type: "done", message: { content, reasoning, toolCalls: [...calls.values()] }, finish, ...(usage ? { usage } : {}) };
+  yield { type: "done", message: { content, reasoning, toolCalls: [...calls.values()] }, finish, ...(usage ? { usage } : {}), ...(model ? { model } : {}) };
 }
 
 /** Collects a whole reply; for titles, summaries, probes and tests. */

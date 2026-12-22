@@ -57,7 +57,7 @@ describe("reading a reply", () => {
     const deltas: ChatDelta[] = [];
     for await (const delta of streamChat(endpoint, { messages: hi })) deltas.push(delta);
     expect(deltas.slice(0, 3)).toEqual(["Hello", " to", " yöu ✅"].map((part) => ({ type: "text", text: part })));
-    expect(deltas.at(-1)).toEqual({ type: "done", message: { content: "Hello to yöu ✅", reasoning: "", toolCalls: [] }, finish: "stop", usage: { promptTokens: 18, completionTokens: 4, cachedTokens: 0 } });
+    expect(deltas.at(-1)).toEqual({ type: "done", message: { content: "Hello to yöu ✅", reasoning: "", toolCalls: [] }, finish: "stop", usage: { promptTokens: 18, completionTokens: 4, cachedTokens: 0 }, model: "m" });
   });
   it("keeps thinking apart when its block is closed after the text began, as llama.cpp does", async () => {
     const { reply } = ask([{ events: [start(), open(0, { type: "thinking", thinking: "" }), thought(0, "Two and"), thought(0, " three."), open(1, { type: "text", text: "" }), text(1, "5"),
@@ -100,7 +100,7 @@ describe("reading a reply", () => {
   });
   it("reads a reply that was not streamed", async () => {
     const { reply } = ask([{ json: { id: "msg_1", type: "message", role: "assistant", content: [{ type: "thinking", thinking: "Hm." }, { type: "text", text: "Looking." }, { type: "tool_use", id: "775", name: "get_weather", input: { city: "Oslo" } }], model: "m", stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 341, output_tokens: 27, cache_read_input_tokens: 256 } } }]);
-    expect(await reply).toMatchObject({ finish: "tool_calls", message: { content: "Looking.", reasoning: "Hm.", toolCalls: [{ id: "775", function: { arguments: '{"city":"Oslo"}' } }] }, usage: { completionTokens: 27, cachedTokens: 256 } });
+    expect(await reply).toMatchObject({ finish: "tool_calls", message: { content: "Looking.", reasoning: "Hm.", toolCalls: [{ id: "775", function: { arguments: '{"city":"Oslo"}' } }] }, usage: { completionTokens: 27, cachedTokens: 256 }, model: "m" });
   });
   it("says so when the answer is in another format", async () => {
     await expect(ask([{ json: { object: "chat.completion", choices: [{ message: { content: "hi" } }] } }]).reply).rejects.toMatchObject({ code: "refused", message: expect.stringContaining("messages format") });

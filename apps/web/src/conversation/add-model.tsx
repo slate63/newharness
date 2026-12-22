@@ -2,7 +2,7 @@ import type { Connection, ConnectionModel } from "@newharness/protocol";
 import { useState } from "react";
 import { ConnectionDialog } from "../settings/connection-dialog.tsx";
 import { attempt, call } from "../state/calls.ts";
-import { models, putConnection, setMainModel, shortModelName } from "../state/models.ts";
+import { models, nameAmong, putConnection, setMainModel } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -50,7 +50,7 @@ function ChooseMain({ connection }: { connection: Connection }) {
       <ul className="rows">
         {chatModels(connection).map((model) => (
           <li key={model.id} className="row-card">
-            <div className="row-main"><p className="download-name">{shortModelName(model.id)}</p>{model.detail && <p className="help">{model.detail}</p>}</div>
+            <div className="row-main"><p className="download-name">{nameAmong(model.id, connection.models)}</p>{model.detail && <p className="help">{model.detail}</p>}</div>
             <ActionButton small look="primary" action={() => attempt(() => setMainModel({ connectionId: connection.id, model: model.id }))}>{words.use}</ActionButton>
           </li>
         ))}

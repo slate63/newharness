@@ -607,7 +607,7 @@ export class Engine {
         this.#tellClosed(space, id);
         const reply = await this.#reply(space, run);
         overflowed = false;
-        void this.#learnAfterReply(space, id);
+        void this.#learnAfterReply(space, id, reply.answered);
         if (reply.toolCalls.length === 0 && looksLikeUnparsedCall(reply.text)) {
           this.append(space, id, "notice", { label: "correction", text: "Your last reply contained a tool call written as text, so nothing ran. Make the call with the tool interface, or answer without tools." });
           if (this.#recentFailures(space, id) >= failuresAllowed && !(await this.#fallBack(space, id))) {
@@ -674,12 +674,12 @@ export class Engine {
     await this.#connections.learnContextSize(space.id, model).catch(() => undefined);
     if (this.#windowSeen(space, id) !== before) this.sendContext(space, id);
   }
-  async #learnAfterReply(space: UserSpace, id: string): Promise<void> {
+  async #learnAfterReply(space: UserSpace, id: string, answered: string | undefined): Promise<void> {
     try {
       const model = await this.#modelOf(space, id);
       if (!model) return;
       const before = this.#windowSeen(space, id);
-      await this.#connections.learnAfterReply(space.id, model);
+      await this.#connections.learnAfterReply(space.id, model, answered);
       if (this.#windowSeen(space, id) !== before) this.sendContext(space, id);
     } catch { /* the conversation or its connection is gone, or the server is closing */ }
   }
@@ -693,7 +693,8 @@ export class Engine {
     return ref && this.#connections.resolve(space.id, ref);
   }
 
-  async #reply(space: UserSpace, run: Run): Promise<{ text: string; toolCalls: unknown[] }> {
+  /** `answered`: what the program calls the model that answered. */
+  async #reply(space: UserSpace, run: Run): Promise<{ text: string; toolCalls: unknown[]; answered?: string | undefined }> {
     const id = run.conversationId;
     const model = (await this.#modelOf(space, id)) as ResolvedModel;
     this.#setActivity(space, run, "queued");
@@ -730,7 +731,7 @@ export class Engine {
             ...(message.toolCalls.length || !message.content ? {} : this.#hooks.describeReply(space, conversation, { text: message.content, background: body.background, path: space.storeFor(id).path(id) })),
           });
           this.sendContext(space, id);
-          return event.body;
+          return { ...event.body, answered: delta.model };
         }
         const piece = delta.type === "tool" ? delta.name : delta.text;
         this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: delta.type, text: piece });

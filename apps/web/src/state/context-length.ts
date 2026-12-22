@@ -8,6 +8,7 @@ const words = strings.models.length;
 export function contextFacts({ contextSize, contextMaximum }: Pick<ConnectionModel, "contextSize" | "contextMaximum">, byHand: boolean): string[] {
   const most = contextMaximum || Number.POSITIVE_INFINITY;
   const [chat, agent] = [usualWindow.chat, usualWindow.agent].map((size) => formatWindow(Math.min(size, most))) as [string, string];
-  const inForce = contextSize ? (byHand ? words.byHand : words.reported)(formatWindow(contextSize)) : chat === agent ? words.unknown(chat) : words.unknownBoth(chat, agent);
+  const assumed = chat === agent ? words.one(chat) : words.both(chat, agent);
+  const inForce = contextSize ? (byHand ? words.byHand : words.reported)(formatWindow(contextSize)) : (contextMaximum ? words.unloaded : words.unstated)(assumed);
   return [inForce, ...(contextMaximum && contextMaximum > (contextSize || usualWindow.chat) ? [words.most(formatWindow(contextMaximum))] : [])];
 }

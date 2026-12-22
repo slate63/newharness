@@ -256,6 +256,97 @@ describe("a model that is not loaded", () => {
   });
 });
 
+describe("a program like LM Studio, which answers to names it does not list", () => {
+  const gemma = "google/gemma-4-12b";
+  const glm = "zai-org/glm-4.7-flash";
+  const custom = (...modelNames: string[]) => ({ apiPath: "", modelNames, contextSize: null, extraBody: {} });
+  /** Its three addresses, and replies that name the model that really answers. */
+  async function lmStudio(kind: "ollama" | "openai" | "lmstudio", names: string[], inUse: Record<string, number>) {
+    const h = await createHarness();
+    const state = { inUse, answers: gemma };
+    const plain = h.model.fetch;
+    const asked = answers(h, (path, body) => {
+      if (path === "/v1/models") return { data: [gemma, glm].map((id) => ({ id, object: "model" })) };
+      if (path === "/api/v1/models") return { models: [gemma, glm].map((key) => ({ type: "llm", key, loaded_instances: state.inUse[key] ? [{ id: key, config: { context_length: state.inUse[key] } }] : [], max_context_length: 262_144 })) };
+      if (path !== "/v1/chat/completions") return { error: "Unexpected endpoint or method." };
+      return plain(`http://fake${path}`, { body }).then(async (reply) => new Response((await reply.text()).replaceAll("data: {", `data: {"model":"${state.answers}",`), { headers: { "content-type": "text/event-stream" } }));
+    });
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind, address: "http://fake:7", enabled: true, custom: custom(...names) });
+    await h.connections.refresh("ada", h.connection.id);
+    const model = (id: string) => h.connections.get("ada", h.connection.id).models.find((each) => each.id === id);
+    const chat = (id: string) => h.create({ model: { connectionId: h.connection.id, model: id } }).id;
+    return { h, state, asked, model, chat };
+  }
+  it.each(["ollama", "openai", "lmstudio"] as const)("has its length found with a short name and a connection that says %s", async (kind) => {
+    const { h, model, chat } = await lmStudio(kind, ["gemma-4-12b"], { [gemma]: 100_000 });
+    expect(model(gemma)).toMatchObject({ contextSize: 100_000, contextMaximum: 262_144, listedAs: null });
+    expect(model("gemma-4-12b")).toMatchObject({ contextSize: 100_000, contextMaximum: 262_144, listedAs: gemma });
+    expect(h.engine.contextUse(h.ada, chat("gemma-4-12b"))).toMatchObject({ window: 100_000, assumed: false });
+  });
+  it("has it found from a reply, when nothing but that says which model answers", async () => {
+    const { h, state, asked, model, chat } = await lmStudio("openai", ["house-model"], { [gemma]: 100_000, [glm]: 8192 });
+    expect(model("house-model")).toMatchObject({ contextSize: null, listedAs: null });
+    const id = chat("house-model");
+    expect(h.engine.contextUse(h.ada, id)).toMatchObject({ window: 32_768, assumed: true });
+    await h.say(id, "one");
+    await expect.poll(() => model("house-model")).toMatchObject({ contextSize: 100_000, listedAs: gemma });
+    await expect.poll(() => h.pushed.findLast((event) => event.type === "conversation.context")).toMatchObject({ context: { window: 100_000, assumed: false } });
+    // It stays known after a test, and nothing is asked about while the same model answers.
+    await h.connections.refresh("ada", h.connection.id);
+    expect(model("house-model")).toMatchObject({ contextSize: 100_000, listedAs: gemma });
+    asked.length = 0;
+    await h.say(id, "two");
+    await h.say(id, "three");
+    expect(asked.filter((path) => path !== "/v1/chat/completions")).toEqual([]);
+    // Another one is loaded in the program, and answers to the same name.
+    state.answers = glm;
+    await h.say(id, "four");
+    await expect.poll(() => model("house-model")).toMatchObject({ contextSize: 8192, listedAs: glm });
+    expect(h.engine.contextUse(h.ada, id).window).toBe(8192);
+  });
+  it("does not give the length of one model to another", async () => {
+    const { h, state, model } = await lmStudio("openai", ["house-model"], { [gemma]: 100_000 });
+    expect(model("house-model")).toMatchObject({ contextSize: 100_000, listedAs: gemma });
+    state.inUse = {};
+    await h.connections.refresh("ada", h.connection.id);
+    // Only unloaded: most likely it is loaded the same way again.
+    expect(model("house-model")).toMatchObject({ contextSize: 100_000, listedAs: gemma });
+    await h.connections.learnAfterReply("ada", await h.connections.resolve("ada", { connectionId: h.connection.id, model: "house-model" }), glm);
+    expect(model("house-model")).toMatchObject({ contextSize: null, contextMaximum: 262_144, listedAs: glm });
+  });
+  it("is not asked again and again when a reply names something that is on no list", async () => {
+    const { h, state, asked, model, chat } = await lmStudio("openai", ["house-model"], { [gemma]: 100_000, [glm]: 8192 });
+    state.answers = "/models/house.gguf";
+    const id = chat("house-model");
+    await h.say(id, "one");
+    await expect.poll(() => asked.filter((path) => path === "/v1/models").length).toBeGreaterThan(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    asked.length = 0;
+    await h.say(id, "two");
+    expect(asked.filter((path) => path !== "/v1/chat/completions")).toEqual([]);
+    expect(model("house-model")).toMatchObject({ contextSize: null, listedAs: null });
+  });
+  it("tells a test the length at once", async () => {
+    const { h, model } = await lmStudio("ollama", ["house-model"], { [gemma]: 100_000, [glm]: 8192 });
+    const tested = await h.connections.probe("ada", { connectionId: h.connection.id, model: "house-model" }, (_model, work) => work());
+    expect(tested).toMatchObject({ tools: true, contextSize: 100_000, listedAs: gemma });
+    expect(model("house-model")).toEqual(tested);
+  });
+  it("is checked for a page too when it cannot list its models", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const h = await createHarness();
+    let size: number | undefined;
+    answers(h, (path) => (path === "/props" && size ? { default_generation_settings: { n_ctx: size } } : new Response("no", { status: 404 })));
+    h.connections.save("ada", "shared", { id: h.connection.id, name: "Fake", kind: "openai", address: "http://fake:8", enabled: true, custom: custom("fake-model") });
+    await h.connections.refresh("ada", h.connection.id);
+    expect(listed(h)?.contextSize).toBeNull();
+    size = 8192;
+    minutes(61);
+    await h.connections.checkLengths("ada", h.connection.id);
+    expect(listed(h)?.contextSize).toBe(8192);
+  });
+});
+
 describe("a refresh of the list", () => {
   const busy = () => new Response("busy", { status: 503 });
   it("keeps what is known when only the addresses for the length do not answer", async () => {

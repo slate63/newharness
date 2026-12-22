@@ -57,6 +57,8 @@ export const ConnectionModel = z.object({
   contextSize: z.number().nullable(),
   /** The most the model could do. Its program may well load it with less. */
   contextMaximum: z.number().nullable().default(null),
+  /** What its program calls it, where that is not the name it is used under here. Its length is that model's. */
+  listedAs: z.string().nullable().default(null),
   sampling: Sampling,
   cache: z.enum(["confirmed", "not confirmed"]),
   detail: z.string(),

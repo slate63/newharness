@@ -1,6 +1,6 @@
 import type { Connection, ConnectionModel, ModelRef, ModelRoles } from "@newharness/protocol";
 import { contextFacts } from "../state/context-length.ts";
-import { models, sameModel, shortModelName } from "../state/models.ts";
+import { models, nameAmong, sameModel } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { MenuItem } from "../ui/popover.tsx";
@@ -30,7 +30,7 @@ export function ModelMenu({ selected, onSelect }: { selected: ModelRef | null; o
       {list.map((model) => {
         const ref = { connectionId: connection.id, model: model.id };
         const facts = [...contextFacts(model, connection.custom.contextSize !== null), model.vision && strings.models.vision].filter(Boolean).join(", ");
-        return <MenuItem key={model.id} checked={sameModel(selected, ref)} onSelect={() => onSelect(ref)}>{shortModelName(model.id)}<small>{facts}</small></MenuItem>;
+        return <MenuItem key={model.id} checked={sameModel(selected, ref)} onSelect={() => onSelect(ref)}>{nameAmong(model.id, connection.models)}<small>{facts}</small></MenuItem>;
       })}
     </div>
   ));

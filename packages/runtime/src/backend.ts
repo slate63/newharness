@@ -71,7 +71,7 @@ export async function embed(endpoint: ModelEndpoint, input: string[]): Promise<n
   return answer.data.sort((a, b) => a.index - b.index).map((entry) => entry.embedding);
 }
 
-export type ProbeResult = { tools: boolean; reasoning: boolean; reportsCache: boolean; detail: string };
+export type ProbeResult = { tools: boolean; reasoning: boolean; reportsCache: boolean; detail: string; /** What the program calls the model that answered. */ model?: string };
 
 const probeTool: ToolDefinition = {
   type: "function",
@@ -93,6 +93,7 @@ export async function probeModel(endpoint: ModelEndpoint, signal?: AbortSignal):
   const tools = call?.function.name === "record_number" && Number(value) === 42;
   return {
     tools, reasoning: reply.message.reasoning.length > 0, reportsCache: reply.usage?.cachedTokens !== undefined,
+    ...(reply.model === undefined ? {} : { model: reply.model }),
     detail: tools ? "The model made a correct tool call." : "The model answered but did not make a correct tool call.",
   };
 }

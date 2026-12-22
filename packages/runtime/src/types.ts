@@ -53,7 +53,7 @@ export type ChatDelta =
   | { type: "text"; text: string }
   | { type: "reasoning"; text: string }
   | { type: "tool"; name: string }
-  | { type: "done"; message: { content: string; reasoning: string; toolCalls: ToolCall[] }; finish: string; usage?: Usage };
+  | { type: "done"; message: { content: string; reasoning: string; toolCalls: ToolCall[] }; finish: string; usage?: Usage; /** What the program calls the model that answered. */ model?: string };
 
 export class ModelError extends Error {
   readonly code: "unreachable" | "overflow" | "refused" | "interrupted";

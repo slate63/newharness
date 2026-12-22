@@ -46,6 +46,12 @@ export const sameModel = (a: ModelRef | null | undefined, b: ModelRef | null | u
 /** File names and repository paths are long; the last part is what people recognise. */
 export const shortModelName = (model: string): string => (model.split("/").at(-1) ?? model).replace(/\.gguf$/i, "");
 
+/** The short name, or the whole one where two models of a connection would look the same. */
+export function nameAmong(model: string, others: readonly { id: string }[]): string {
+  const name = shortModelName(model);
+  return others.some(({ id }) => id !== model && shortModelName(id) === name) ? model : name;
+}
+
 export function findModel(connections: Connection[] | null, ref: ModelRef | null | undefined): { connection: Connection; model: ConnectionModel } | null {
   const connection = connections?.find((each) => each.id === ref?.connectionId);
   const model = connection?.models.find((each) => each.id === ref?.model);

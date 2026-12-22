@@ -90,6 +90,89 @@ describe("what each program states", () => {
   });
 });
 
+const kinds: ConnectionKind[] = ["llamacpp", "ollama", "lmstudio", "vllm", "openai", "anthropic"];
+/** As LM Studio 0.4 answered on 2026-12-22 with one model loaded, shortened. It has all three lists. */
+const lmStudio = (loaded: Record<string, number>) => {
+  const all = ["google/gemma-4-12b", "google/gemma-4-12b-qat", "zai-org/glm-4.7-flash"];
+  return {
+    ...list(...[...all, "text-embedding-nomic-embed-text-v1.5"].map((id) => ({ id, object: "model", owned_by: "organization_owner" }))),
+    "/api/v1/models": { models: [
+      ...all.map((key) => ({ type: "llm", key, loaded_instances: loaded[key] ? [{ id: key, config: { context_length: loaded[key], parallel: 3 } }] : [], max_context_length: 262_144, variants: [`${key}@q6_k`] })),
+      { type: "embedding", key: "text-embedding-nomic-embed-text-v1.5", loaded_instances: [{ id: "text-embedding-nomic-embed-text-v1.5", config: { context_length: 2048 } }], max_context_length: 2048 },
+    ] },
+    "/api/v0/models": { data: all.map((id) => ({ id, type: "vlm", state: loaded[id] ? "loaded" : "not-loaded", max_context_length: 262_144, ...(loaded[id] ? { loaded_context_length: loaded[id] } : {}) })) },
+  };
+};
+
+describe("a connection of the wrong type", () => {
+  it.each(kinds)("still finds the length when it says %s", async (kind) => {
+    const programs: [string, Record<string, Answer>, ContextLength][] = [
+      ["google/gemma-4-12b", lmStudio({ "google/gemma-4-12b": 100_000 }), { size: 100_000, maximum: 262_144 }],
+      ["gemma4", { ...list({ id: "gemma4:latest" }), ...ollamaWith([{ name: "gemma4:latest", context_length: 4096 }], { model_info: gemma }) }, { size: 4096, maximum: 131_072 }],
+      ["a.gguf", { ...list({ id: "a.gguf", meta: { n_ctx_train: 131_072 } }), "/props": { default_generation_settings: { n_ctx: 8192 } } }, { size: 8192, maximum: 131_072 }],
+      ["org/model", list({ id: "org/model", max_model_len: 40_960 }), { size: 40_960 }],
+    ];
+    for (const [model, answers, expected] of programs) for (const polite of [true, false]) {
+      const { endpoint } = await program(answers, { polite });
+      expect(await contextLength(endpoint(kind, model)), model).toEqual(expected);
+    }
+  });
+  it("has nobody else asked while its own program is only busy", async () => {
+    for (const [kind, answers] of [["ollama", { "/api/ps": busy }], ["lmstudio", { "/api/v1/models": busy }], ["llamacpp", { "/props": busy }]] as const) {
+      const { endpoint, paths } = await program({ ...list({ id: "m" }), ...answers });
+      expect(await contextLength(endpoint(kind, "m")), kind).toEqual({ unsure: true });
+      expect(paths(), kind).toEqual([...Object.keys(answers), ...(kind === "lmstudio" ? ["/api/v0/models"] : []), "/v1/models"].toSorted());
+    }
+  });
+  it("does not have the others asked while its own program is there", async () => {
+    const { endpoint, paths } = await program({ ...list({ id: "gemma4" }), ...ollamaWith([], { model_info: gemma }) });
+    expect(await contextLength(endpoint("ollama", "gemma4"))).toEqual({ maximum: 131_072 });
+    expect(paths()).toEqual(["/api/ps", "/api/show", "/v1/models"]);
+  });
+});
+
+describe("a name the program does not list, but answers to", () => {
+  const as = "google/gemma-4-12b";
+  it.each(["gemma-4-12b", "Gemma-4-12B", "gemma-4-12b.gguf", "google/gemma-4-12b@q6_k", "somebody/gemma-4-12b"])("is recognised as %s", async (name) => {
+    for (const kind of kinds) expect(await contextLength((await program(lmStudio({ [as]: 100_000 }), { polite: true })).endpoint(kind, name)), kind).toEqual({ size: 100_000, maximum: 262_144, as });
+    const { "/api/v1/models": _, ...before } = lmStudio({ [as]: 100_000 });
+    expect(await contextLength((await program(before)).endpoint("lmstudio", name)), "before 0.4").toEqual({ size: 100_000, maximum: 262_144, as });
+  });
+  it("is recognised in a list that states the length itself", async () => {
+    const { endpoint } = await program(list({ id: "org/Model-7B", max_model_len: 40_960 }, { id: "org/other", max_model_len: 5 }));
+    expect(await contextLength(endpoint("openai", "model-7b"))).toEqual({ size: 40_960, as: "org/Model-7B" });
+    expect(await contextLength(endpoint("openai", "my-model"))).toEqual({});
+    expect(await contextLength(endpoint("openai", "my-model"), "org/other")).toEqual({ size: 5, as: "org/other" });
+  });
+  it("is not guessed between two that are alike", async () => {
+    const { endpoint } = await program(list({ id: "one/model", max_model_len: 1000 }, { id: "two/model", max_model_len: 2000 }));
+    expect(await contextLength(endpoint("openai", "model"))).toEqual({});
+    expect(await contextLength(endpoint("openai", "model"), "two/model")).toEqual({ size: 2000, as: "two/model" });
+    expect(await contextLength(endpoint("openai", "one/model"), "two/model")).toEqual({ size: 1000 });
+  });
+  it("is what LM Studio has loaded, because that is what answers there", async () => {
+    const at = async (name: string, loaded: Record<string, number>, answered?: string) => contextLength((await program(lmStudio(loaded))).endpoint("openai", name), answered);
+    expect(await at("whatever", { [as]: 100_000 })).toEqual({ size: 100_000, maximum: 262_144, as });
+    // With two of them only a reply tells which.
+    const two = { [as]: 100_000, "zai-org/glm-4.7-flash": 5000 };
+    expect(await at("whatever", two)).toEqual({});
+    expect(await at("whatever", two, "zai-org/glm-4.7-flash")).toEqual({ size: 5000, maximum: 262_144, as: "zai-org/glm-4.7-flash" });
+    // What answered before may have been unloaded since.
+    expect(await at("gemma-4-12b", { [as]: 100_000 }, "zai-org/glm-4.7-flash")).toEqual({ size: 100_000, maximum: 262_144, as });
+    expect(await at("whatever", { [as]: 100_000 }, "zai-org/glm-4.7-flash")).toEqual({ size: 100_000, maximum: 262_144, as });
+    expect(await at("whatever", {})).toEqual({});
+    expect(await at("gemma-4-12b", {})).toEqual({ maximum: 262_144, as });
+    // A name it does list, or nearly, means that model, loaded or not.
+    expect(await at("gemma-4-12b-qat", { [as]: 100_000 })).toEqual({ maximum: 262_144, as: "google/gemma-4-12b-qat" });
+    expect(await at("google/gemma-4-12b-qat", { [as]: 100_000 }, as)).toEqual({ maximum: 262_144 });
+  });
+  it("is found for a whole list at once", async () => {
+    const { endpoint } = await program(lmStudio({ [as]: 100_000 }));
+    const found = await contextLengths(endpoint("ollama", ""), [as, "gemma-4-12b", "glm-4.7-flash"], new Map([[as, {}]]), { answered: new Map([["gemma-4-12b", as]]) });
+    expect(Object.fromEntries(found)).toEqual({ [as]: { size: 100_000, maximum: 262_144 }, "gemma-4-12b": { size: 100_000, maximum: 262_144, as }, "glm-4.7-flash": { maximum: 262_144, as: "zai-org/glm-4.7-flash" } });
+  });
+});
+
 describe("values that cannot be right", () => {
   it.each([0, -1, 4096.5, 1e30, "4096", null, true, [4096], {}])("ignores %j wherever it stands", async (bad) => {
     for (const field of ["max_input_tokens", "max_model_len", "context_length", "context_window", "max_context_length"]) expect(listedLength({ id: "m", [field]: bad }), field).toEqual({});
@@ -119,7 +202,7 @@ describe("asking", () => {
     await contextLength(target);
     expect(paths()).toEqual(["/v1/models"]);
     asked.length = 0;
-    await contextLengths(target, ["m"], new Map(), true);
+    await contextLengths(target, ["m"], new Map(), { again: true });
     expect(paths()).toEqual(guesses);
     asked.length = 0;
     vi.setSystemTime(Date.now() + 3_700_000);
@@ -140,7 +223,7 @@ describe("asking", () => {
     ["found although another address is busy", "openai", { "/info": busy, "/props": { default_generation_settings: { n_ctx: 4096 } } }, { size: 4096 }],
   ])("tells a program that is %s from one that has nothing to say", async (_name, kind, answers, expected) => {
     const { endpoint } = await program(answers);
-    expect((await contextLengths(endpoint(kind, "m"), ["m"], new Map(), true)).get("m")).toEqual(expected);
+    expect((await contextLengths(endpoint(kind, "m"), ["m"], new Map(), { again: true })).get("m")).toEqual(expected);
   });
   it("gives up on an address that hangs, and leaves it alone for a while", async () => {
     const { endpoint } = await program({ ...list({ id: "m" }), "/props": hang, "/api/v1/models": { models: [{ key: "m", loaded_instances: [{ id: "m", config: { context_length: 4096 } }] }] } });

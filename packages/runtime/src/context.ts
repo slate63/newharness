@@ -7,6 +7,8 @@ import type { ModelEndpoint } from "./types.ts";
  */
 export type ContextLength = {
   size?: number; maximum?: number;
+  /** What the program calls the model, where it also answers to the name that was asked about. */
+  as?: string;
   /** An address that may know more did not answer, so what is missing here is not known to be gone. */
   unsure?: true;
 };
@@ -30,12 +32,26 @@ const smallest = (...values: unknown[]): number | undefined => {
 };
 const length = (size: number | undefined, maximum: number | undefined, unsure = false): ContextLength => ({ ...(size ? { size } : {}), ...(maximum ? { maximum } : {}), ...(unsure ? { unsure } : {}) });
 
+/** A name without what people leave out of it and programs add: the publisher, the variant after an @, the file ending, and capitals. */
+const bare = (name: string): string => (name.split("/").at(-1) as string).replace(/@[^@]*$/, "").replace(/\.gguf$/i, "").toLowerCase();
+/**
+ * What a program that lists these names calls the model asked for as `model`: that name, or else the one that stood in a reply, or else the only
+ * one that is alike. Some programs answer to names they do not list, so a short name chats well and yet is not found in the list.
+ */
+function nameIn(names: readonly string[], model: string, answered?: string): string | undefined {
+  if (names.includes(model)) return model;
+  if (answered !== undefined && names.includes(answered)) return answered;
+  const alike = new Set(names.filter((name) => bare(name) === bare(model)));
+  return alike.size === 1 ? [...alike][0] : undefined;
+}
+const called = (name: string, model: string, said: ContextLength): ContextLength => (name === model ? said : { ...said, as: name });
+
 /** What one entry of a `/models` list says. `list` is the whole of it, because an adapter names the model it belongs to. */
 export function listedLength(entry: unknown, list: unknown[] = []): ContextLength {
   const { status, meta, top_provider: provider, parent, id, ...said } = record(entry);
   const { n_ctx: slot, n_ctx_train: trained } = record(meta);
   // OpenRouter gives the model's length and that of the provider it would use, which can be smaller.
-  const size = smallest(said.max_input_tokens, said.max_model_len, said.context_length, said.context_window, slot, record(provider).context_length);
+  const size = smallest(said.max_input_tokens, said.max_model_len, said.context_length, said.context_window, said.loaded_context_length, slot, record(provider).context_length);
   const maximum = smallest(trained) ?? smallest(said.max_context_length);
   if (!size && !maximum && typeof parent === "string" && parent !== id) return listedLength({ ...record(list.find((other) => record(other).id === parent)), parent: null });
   // llama.cpp with several models: until one is loaded, its length is only the most it may get.
@@ -70,14 +86,19 @@ async function ask(endpoint: ModelEndpoint, url: string, understood: (value: Rec
   } catch { forget(silentFor); return { silent: true, unsure: true }; }
 }
 
-type Program = (endpoint: ModelEndpoint, models: string[], how: Question) => Promise<Map<string, ContextLength>>;
+/** `answered` gives for a model the name that stood in a reply of it. */
+type Asking = { guess?: boolean; again?: boolean; answered?: ReadonlyMap<string, string> };
+/** `there`: it showed itself to be this program, or not. Undefined: it gave no answer this time. */
+type Said = { there: boolean | undefined; lengths: Map<string, ContextLength> };
+const absent = (unsure = false): boolean | undefined => (unsure ? undefined : false);
+type Program = (endpoint: ModelEndpoint, models: string[], how: Asking) => Promise<Said>;
 const lengths = (models: string[], of: (model: string) => ContextLength): Map<string, ContextLength> => new Map(models.map((model) => [model, of(model)]));
 
 /** Serves one model. What it gives is already per slot; one that serves several says 0 here and all of it in its list. */
 const llamaCpp: Program = async (endpoint, models, how) => {
   const { value, unsure } = await ask(endpoint, `${endpoint.baseUrl}/props`, (answer) => "default_generation_settings" in answer, how);
   const size = tokens(record(value?.default_generation_settings).n_ctx);
-  return lengths(models, () => length(size, undefined, unsure));
+  return { there: value ? true : absent(unsure), lengths: lengths(models, () => length(size, undefined, unsure)) };
 };
 
 /** No program is known to have more. */
@@ -87,9 +108,8 @@ const mostSlots = 256;
  * no answer. The length it states is that of one slot, so this does not change it. See decision record 0016.
  */
 export async function slotsOffered(endpoint: ModelEndpoint, again = false): Promise<number | null | undefined> {
-  const { programs, guess } = programsFor(endpoint.kind);
-  if (!programs.includes(llamaCpp)) return null;
-  const { value, unsure } = await ask(endpoint, `${endpoint.baseUrl}/props`, (answer) => "default_generation_settings" in answer, { guess, again });
+  if (endpoint.kind === "ollama" || endpoint.kind === "lmstudio") return null;
+  const { value, unsure } = await ask(endpoint, `${endpoint.baseUrl}/props`, (answer) => "default_generation_settings" in answer, { guess: endpoint.kind !== "llamacpp", again });
   const slots = tokens(value?.total_slots);
   return slots && slots <= mostSlots ? slots : unsure ? undefined : null;
 }
@@ -98,7 +118,7 @@ export async function slotsOffered(endpoint: ModelEndpoint, again = false): Prom
 const tagged = (name: unknown): string => (typeof name !== "string" ? "" : /:[^/]*$/.test(name) ? name : `${name}:latest`);
 const ollama: Program = async (endpoint, models, how) => {
   const { value: running, unsure } = await ask(endpoint, `${endpoint.baseUrl}/api/ps`, (answer) => Array.isArray(answer.models), how);
-  if (!running) return lengths(models, () => length(undefined, undefined, unsure));
+  if (!running) return { there: absent(unsure), lengths: lengths(models, () => length(undefined, undefined, unsure)) };
   const found = new Map<string, ContextLength>();
   const waiting = [...models];
   const next = async (): Promise<void> => {
@@ -118,55 +138,69 @@ const ollama: Program = async (endpoint, models, how) => {
     }
   };
   await Promise.all(Array.from({ length: Math.min(together, models.length) }, next));
-  return found;
+  return { there: true, lengths: found };
 };
 
+/** A model in LM Studio: by its own name or by that of a loaded instance, which a person can choose. */
+type Entry = { names: string[]; chats: boolean; loaded: { id: unknown; size: number | undefined }[]; maximum: number | undefined };
+function inLmStudio(entries: Entry[], model: string, answered: string | undefined): ContextLength {
+  const names = entries.flatMap((entry) => entry.names);
+  const entry = (name: string | undefined) => entries.find((each) => name !== undefined && each.names.includes(name));
+  const isLoaded = (name: string | undefined) => Boolean(entry(name)?.loaded.length);
+  const alike = nameIn(names, model);
+  // To a name that it does not list at all it answers with what is loaded.
+  const loaded = entries.filter((each) => each.chats && each.loaded.length);
+  const name = alike === model ? model : [nameIn(names, model, answered), alike].find(isLoaded) ?? alike ?? (loaded.length === 1 ? loaded[0]?.names[0] : undefined) ?? nameIn(names, model, answered);
+  const found = entry(name);
+  if (name === undefined || !found) return {};
+  const named = found.loaded.filter((instance) => instance.id === name);
+  // By the model's name any of its instances may answer, so the smallest counts.
+  return called(name, model, length(smallest(...(named.length ? named : found.loaded).map((instance) => instance.size)), found.maximum));
+}
 const lmStudio: Program = async (endpoint, models, how) => {
   const { value: now, unsure } = await ask(endpoint, `${endpoint.baseUrl}/api/v1/models`, (answer) => Array.isArray(answer.models), how);
-  if (now) {
-    const list = records(now.models);
-    return lengths(models, (model) => {
-      const entry = list.find((each) => each.key === model || records(each.loaded_instances).some((instance) => instance.id === model));
-      const loaded = records(entry?.loaded_instances);
-      const named = loaded.filter((instance) => instance.id === model);
-      // By the model's name any of its instances may answer, so the smallest counts.
-      return length(smallest(...(named.length ? named : loaded).map((instance) => record(instance.config).context_length)), tokens(entry?.max_context_length));
-    });
-  }
   // Before version 0.4.
-  const { value: before, unsure: unsureBefore } = await ask(endpoint, `${endpoint.baseUrl}/api/v0/models`, (answer) => Array.isArray(answer.data), how);
-  const list = records(before?.data);
-  return lengths(models, (model) => {
-    const entry = list.find((each) => each.id === model);
-    return length(entry?.state === "not-loaded" ? undefined : tokens(entry?.loaded_context_length), tokens(entry?.max_context_length), !before && (unsure || unsureBefore));
+  const { value: before, unsure: unsureBefore } = now ? {} : await ask(endpoint, `${endpoint.baseUrl}/api/v0/models`, (answer) => Array.isArray(answer.data), how);
+  if (!now && !before) return { there: absent(unsure || unsureBefore), lengths: lengths(models, () => length(undefined, undefined, unsure || unsureBefore)) };
+  const entries = records(now ? now.models : before?.data).map((entry): Entry => {
+    const loaded = now ? records(entry.loaded_instances).map(({ id, config }) => ({ id, size: tokens(record(config).context_length) }))
+      : entry.state === "not-loaded" ? [] : [{ id: entry.id, size: tokens(entry.loaded_context_length) }];
+    return { names: [now ? entry.key : entry.id, ...loaded.map(({ id }) => id)].filter((name) => typeof name === "string"), chats: !String(entry.type).startsWith("embed"), loaded, maximum: tokens(entry.max_context_length) };
   });
+  return { there: true, lengths: lengths(models, (model) => inLmStudio(entries, model, how.answered?.get(model))) };
 };
 
 /** Text Generation Inference, whose length counts the prompt and the reply together, as a window does. */
 const textGeneration: Program = async (endpoint, models, how) => {
   const { value, unsure } = await ask(endpoint, `${endpoint.baseUrl}/info`, (answer) => "max_total_tokens" in answer && typeof answer.model_id === "string", how);
-  return lengths(models, (model) => (value?.model_id === model ? length(tokens(value.max_total_tokens), undefined) : length(undefined, undefined, unsure)));
+  return { there: value ? true : absent(unsure), lengths: lengths(models, (model) => {
+    const name = typeof value?.model_id === "string" ? nameIn([value.model_id], model, how.answered?.get(model)) : undefined;
+    return name === undefined ? length(undefined, undefined, unsure) : called(name, model, length(tokens(value?.max_total_tokens), undefined));
+  }) };
 };
 
-/** The programs that may be behind a connection, and whether that is known or a guess. */
-function programsFor(kind: ModelEndpoint["kind"]): { programs: Program[]; guess: boolean } {
-  switch (kind) {
-    case "ollama": return { programs: [ollama], guess: false };
-    case "lmstudio": return { programs: [lmStudio], guess: false };
-    case "vllm": case "openai": case "anthropic": return { programs: [llamaCpp, ollama, lmStudio, textGeneration], guess: true };
-    default: return { programs: [llamaCpp], guess: false };
-  }
-}
+const programs = [llamaCpp, ollama, lmStudio, textGeneration];
+const programOf: { [kind in ModelEndpoint["kind"]]?: Program } = { llamacpp: llamaCpp, ollama, lmstudio: lmStudio };
 
-/** What the program states about these models. `listed` is what its model list said; only the rest is asked for. */
-export async function contextLengths(endpoint: ModelEndpoint, models: string[], listed: ReadonlyMap<string, ContextLength>, again = false): Promise<Map<string, ContextLength>> {
-  const found = new Map(models.map((model) => [model, listed.get(model) ?? {}]));
+/**
+ * What the program states about these models. `listed` is what its model list said, or undefined if that did not answer; only the rest is asked
+ * for. The type of a connection is easily left as the form had it, and a format can be served by any program. So when the one that the type
+ * names is not there, the others are tried; one that is only busy is left in peace.
+ */
+export async function contextLengths(endpoint: ModelEndpoint, models: string[], listed: ReadonlyMap<string, ContextLength> | undefined, how: Omit<Asking, "guess"> = {}): Promise<Map<string, ContextLength>> {
+  const names = [...(listed?.keys() ?? [])];
+  const found = lengths(models, (model) => {
+    const name = nameIn(names, model, how.answered?.get(model));
+    const said = name === undefined ? undefined : listed?.get(name);
+    return !listed ? { unsure: true } : name !== undefined && (said?.size ?? said?.maximum) ? called(name, model, said as ContextLength) : (said ?? {});
+  });
   const open = models.filter((model) => !found.get(model)?.size);
   if (!open.length) return found;
-  const { programs, guess } = programsFor(endpoint.kind);
-  const answers = await Promise.all(programs.map((program) => program(endpoint, open, { guess, again })));
+  const own = programOf[endpoint.kind];
+  const answers = own ? [await own(endpoint, open, how)] : [];
+  if (!own || answers[0]?.there === false) answers.push(...(await Promise.all(programs.filter((program) => program !== own).map((program) => program(endpoint, open, { ...how, guess: true })))));
   for (const model of open) {
-    const all = answers.map((answer) => answer.get(model) ?? {});
+    const all = answers.map((answer) => answer.lengths.get(model) ?? {});
     // Once one program has shown itself, it does not matter that the address of another kind did not answer.
     const stated = all.filter((said) => said.size ?? said.maximum);
     found.set(model, (stated.length ? stated : all).reduce((before, said) => ({ ...said, ...before }), found.get(model) ?? {}));
@@ -174,19 +208,18 @@ export async function contextLengths(endpoint: ModelEndpoint, models: string[], 
   return found;
 }
 
-/** The same for the endpoint's own model. Never throws: a program that does not answer has said nothing. */
-export async function contextLength(endpoint: ModelEndpoint): Promise<ContextLength> {
+/**
+ * The same for the endpoint's own model. `answered` is the name that stood in its last reply. Never throws: a program that does not answer has
+ * said nothing.
+ */
+export async function contextLength(endpoint: ModelEndpoint, answered?: string): Promise<ContextLength> {
   const { model } = endpoint;
-  const listed = new Map<string, ContextLength>();
-  // These two say nothing about it in their list.
-  if (endpoint.kind !== "ollama" && endpoint.kind !== "lmstudio") {
-    const { value, silent, unsure } = await ask(endpoint, apiUrl(endpoint, endpoint.kind === "anthropic" ? "/models?limit=1000" : "/models"), (answer) => Array.isArray(answer.data));
-    // Nobody is there, so there is no point in asking for more, nor in remembering that it was missing.
-    if (silent) return { unsure: true };
-    const list = records(value?.data);
-    listed.set(model, unsure ? { unsure } : listedLength(list.find((entry) => entry.id === model), list));
-  }
-  return (await contextLengths(endpoint, [model], listed)).get(model) ?? {};
+  const { value, silent, unsure } = await ask(endpoint, apiUrl(endpoint, endpoint.kind === "anthropic" ? "/models?limit=1000" : "/models"), (answer) => Array.isArray(answer.data));
+  // Nobody is there, so there is no point in asking for more, nor in remembering that it was missing.
+  if (silent) return { unsure: true };
+  const list = records(value?.data);
+  const listed = new Map(list.flatMap((entry): [string, ContextLength][] => (typeof entry.id === "string" ? [[entry.id, listedLength(entry, list)]] : [])));
+  return (await contextLengths(endpoint, [model], unsure ? undefined : listed, answered === undefined ? {} : { answered: new Map([[model, answered]]) })).get(model) ?? {};
 }
 
 const limits = [

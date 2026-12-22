@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { Page } from "@playwright/test";
 import { readServerSettings, writeServerSettings } from "../../packages/core/src/storage/settings.ts";
-import { expect, send, test } from "./helpers.ts";
+import { confirmPassword, expect, send, test } from "./helpers.ts";
 
 /** A program that states its lengths as Ollama does, and loads a model when it is first used. Without `keeps` it unloads it again at once. */
 async function program(keeps = true) {
@@ -64,9 +64,9 @@ test("the settings and the model menu say how much a model takes, and who says s
     const row = (connection: string, model: string) => page.getByRole("article", { name: connection }).getByRole("listitem").filter({ hasText: model });
     await expect(row("Garden", "garden:12b")).toContainText("Context length 16k, reported by the program");
     await expect(row("Garden", "garden:12b")).toContainText("Model maximum 128k");
-    await expect(row("Garden", "meadow:4b")).toContainText("Context length not known yet, so chats assume 32k and agent work 64k");
+    await expect(row("Garden", "meadow:4b")).toContainText("Context length not known until the model is loaded, so chats assume 32k and agent work 64k");
     await expect(row("Garden", "meadow:4b")).toContainText("Model maximum 256k");
-    await expect(row("Garden", "sprout:1b")).toContainText("Context length not known yet, so 8k is assumed");
+    await expect(row("Garden", "sprout:1b")).toContainText("Context length not known until the model is loaded, so 8k is assumed");
     await expect(row("By hand", "garden:12b")).toContainText("Context length 24k, set by hand");
     await looks(page, "settings", () => row("Garden", "meadow:4b").evaluate((element) => { element.scrollIntoView({ block: "center" }); }));
 
@@ -80,7 +80,7 @@ test("the settings and the model menu say how much a model takes, and who says s
     await page.goto(`http://localhost:${server.port}/#/`);
     const item = page.getByRole("menuitemradio", { name: /meadow:4b/ }).first();
     const open = (name: RegExp | string, text: string) => async () => { await page.getByRole("button", { name }).click(); await item.scrollIntoViewIfNeeded(); await expect(item).toContainText(text); };
-    await looks(page, "menu", open(/meadow:4b/, "Context length not known yet, so chats assume 32k and agent work 64k, Model maximum 256k"));
+    await looks(page, "menu", open(/meadow:4b/, "Context length not known until the model is loaded, so chats assume 32k and agent work 64k, Model maximum 256k"));
     await send(page, "hello there");
     await expect(page.getByRole("article").getByText("Hello from the garden.")).toBeVisible();
     await looks(page, "menu-after", open("Answer again with another model", "Context length 8k, reported by the program, Model maximum 256k"));
@@ -118,4 +118,59 @@ test("after an answer from another model, that one's length is shown and noticed
     await expect(panel).not.toContainText("~");
     await expect(panel).toContainText("/ 4.1k");
   } finally { garden.stop(); }
+});
+
+/** Answers as LM Studio 0.4 did on 2026-12-22: also to a name that it does not list, saying which model it was. */
+async function lmStudio() {
+  const listed = ["google/gemma-4-12b", "zai-org/glm-4.7-flash"];
+  const server = createServer((request, response) => {
+    request.resume();
+    const json = (value: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+    switch (request.url) {
+      case "/v1/models": return void json({ data: listed.map((id) => ({ id, object: "model", owned_by: "organization_owner" })) });
+      case "/api/v1/models": return void json({ models: listed.map((key, index) => ({ type: "llm", key, loaded_instances: index ? [] : [{ id: key, config: { context_length: 262_144 } }], max_context_length: 262_144 })) });
+      case "/v1/chat/completions":
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        return void response.end([{ choices: [{ delta: { content: "Hello from the studio." } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }].map((chunk) => `data: ${JSON.stringify({ model: listed[0], ...chunk })}\n\n`).join("") + "data: [DONE]\n\n");
+      default: return void json({ error: `Unexpected endpoint or method. (${request.method} ${request.url})` });
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { address: `http://127.0.0.1:${(server.address() as { port: number }).port}`, stop: () => { server.closeAllConnections(); server.close(); } };
+}
+
+test("the length is found although the type was left as it was and the name is a short one", async ({ admin: page, server }) => {
+  const studio = await lmStudio();
+  try {
+    await page.goto(`http://localhost:${server.port}/#/settings/models`);
+    await page.getByRole("button", { name: "Add a connection" }).click();
+    const form = page.getByRole("dialog", { name: "Add a connection" });
+    await expect(form.getByLabel("Program or format")).toHaveValue("ollama");
+    await form.getByLabel("Name", { exact: true }).fill("Desktop");
+    await form.getByLabel("Address", { exact: true }).fill(`${studio.address}/v1`);
+    await form.getByRole("switch", { name: "Allow this private address" }).click();
+    await form.getByText("Custom settings", { exact: true }).click();
+    await form.getByLabel("Model names").fill("gemma-4-12b");
+    await form.getByRole("button", { name: "Save and test" }).click();
+    // The form has a password field of its own, so wait for the question before answering it.
+    await expect(page.locator("dialog[open]")).toHaveCount(2);
+    await confirmPassword(page);
+    await expect(form).toHaveCount(0);
+    const row = (name: string) => page.getByRole("article", { name: "Desktop" }).getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+    // Both are there under their whole names, so they can be told apart.
+    for (const name of ["google/gemma-4-12b", "gemma-4-12b"]) await expect(row(name)).toContainText("Context length 256k, reported by the program");
+    await expect(row("gemma-4-12b")).toContainText("The program calls it google/gemma-4-12b");
+    await expect(row("zai-org/glm-4.7-flash")).toContainText("Context length not known until the model is loaded, so chats assume 32k and agent work 64k");
+    await expect(page.getByText("You can enter the length yourself")).toBeHidden();
+    await looks(page, "short-name", () => row("gemma-4-12b").evaluate((element) => { element.scrollIntoView({ block: "center" }); }));
+
+    await page.goto(`http://localhost:${server.port}/#/`);
+    await page.getByRole("button", { name: /fake-model/ }).first().click();
+    await page.getByRole("menuitemradio", { name: /^gemma-4-12b/ }).click();
+    await send(page, "hello there");
+    await expect(page.getByRole("article").getByText("Hello from the studio.")).toBeVisible();
+    await page.locator(".meter").click();
+    await expect(page.locator(".context")).toContainText("/ 262.1k");
+    await expect(page.locator(".context")).not.toContainText("~");
+  } finally { studio.stop(); }
 });

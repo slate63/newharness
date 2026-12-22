@@ -352,8 +352,9 @@ export const strings = {
     probe: "Check abilities", probing: "Checking", tools: "Tools", reasoning: "Reasoning", vision: "Images", unknown: "not checked", supports: "yes", lacks: "no", embedding: "Embedding",
     length: {
       byHand: (size: string) => `Context length ${size}, set by hand`, reported: (size: string) => `Context length ${size}, reported by the program`,
-      unknown: (size: string) => `Context length not known yet, so ${size} is assumed`, unknownBoth: (chat: string, agent: string) => `Context length not known yet, so chats assume ${chat} and agent work ${agent}`,
-      most: (size: string) => `Model maximum ${size}`,
+      unloaded: (assumed: string) => `Context length not known until the model is loaded, so ${assumed}`, unstated: (assumed: string) => `The program has given no context length, so ${assumed}`,
+      one: (size: string) => `${size} is assumed`, both: (chat: string, agent: string) => `chats assume ${chat} and agent work ${agent}`,
+      most: (size: string) => `Model maximum ${size}`, listedAs: (name: string) => `The program calls it ${name}`, enter: "You can enter the length yourself: Edit, Custom settings, Window.",
     },
     cache: { confirmed: "Cache works", "not confirmed": "Cache not confirmed" }, cacheHelp: "Not confirmed means replies may start slowly, because the program may read the whole conversation again each time.",
     adjust: "Adjust", sampling: "Sampling", samplingHelp: "Leave a box empty to use the model program's own value.",

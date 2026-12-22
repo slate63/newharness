@@ -114,7 +114,7 @@ function toDrop(message: string, body: Record<string, unknown>, known: ReadonlyS
 type WireUsage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
 type Event = {
   type?: string; index?: number;
-  message?: { usage?: WireUsage };
+  message?: { usage?: WireUsage; model?: unknown };
   content_block?: { type?: string; id?: string; name?: string; input?: unknown; text?: string; thinking?: string };
   delta?: { type?: string; text?: string; thinking?: string; partial_json?: string; stop_reason?: string | null };
   usage?: WireUsage;
@@ -194,6 +194,7 @@ export async function* streamMessages(endpoint: ModelEndpoint, request: ChatRequ
   let stop = "";
   let ended = false;
   let usage: WireUsage | undefined;
+  let model = "";
   const events = response.headers.get("content-type")?.includes("application/json") ? wholeReply(await response.text()) : eventData(response.body as ReadableStream<Uint8Array>);
   for await (const data of events) {
     let event: Event;
@@ -202,6 +203,7 @@ export async function* streamMessages(endpoint: ModelEndpoint, request: ChatRequ
       const message = typeof event.error === "string" ? event.error : (event.error?.message ?? "The model backend failed.");
       throw refusal(message);
     }
+    if (typeof event.message?.model === "string") model ||= event.message.model;
     const counted = event.message?.usage ?? event.usage;
     if (counted) usage = addUsage(usage, counted);
     const index = event.index ?? 0;
@@ -235,14 +237,15 @@ export async function* streamMessages(endpoint: ModelEndpoint, request: ChatRequ
     promptTokens: promptTokensOf(usage, size, pictures ? { ...countingFor(endpoint) } : countingFor(endpoint)), completionTokens: usage.output_tokens ?? 0,
     ...(typeof usage.cache_read_input_tokens === "number" ? { cachedTokens: usage.cache_read_input_tokens } : {}),
   };
-  yield { type: "done", message: { content, reasoning, toolCalls: calls }, finish: cutShort.has(stop) ? "length" : calls.length ? "tool_calls" : "stop", ...(counts ? { usage: counts } : {}) };
+  yield { type: "done", message: { content, reasoning, toolCalls: calls }, finish: cutShort.has(stop) ? "length" : calls.length ? "tool_calls" : "stop", ...(counts ? { usage: counts } : {}), ...(model ? { model } : {}) };
 }
 
 /** A program that ignores `stream` answers in one piece; it is read as if it had come in pieces. */
 async function* wholeReply(text: string): AsyncGenerator<string> {
-  const message = JSON.parse(text) as { type?: string; error?: unknown; content?: Record<string, unknown>[]; stop_reason?: string; usage?: WireUsage };
+  const message = JSON.parse(text) as { type?: string; model?: unknown; error?: unknown; content?: Record<string, unknown>[]; stop_reason?: string; usage?: WireUsage };
   if (message.error) { yield text; return; }
   if (!Array.isArray(message.content)) throw new ModelError("refused", "The answer is not in the Anthropic-style messages format. Check the kind and the API path of this connection.");
+  yield JSON.stringify({ type: "message_start", message: { model: message.model } });
   for (const [index, block] of message.content.entries()) yield JSON.stringify({ type: "content_block_start", index, content_block: block });
   yield JSON.stringify({ type: "message_delta", delta: { stop_reason: message.stop_reason ?? "end_turn" }, usage: message.usage });
 }

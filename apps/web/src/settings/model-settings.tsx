@@ -1,7 +1,7 @@
 import type { Connection, ConnectionModel, ModelRef, ModelRoles, Params } from "@newharness/protocol";
 import { useState } from "react";
 import { attempt, call } from "../state/calls.ts";
-import { dropConnection, findModel, models, putConnection, putModel, shortModelName } from "../state/models.ts";
+import { dropConnection, findModel, models, nameAmong, putConnection, putModel, shortModelName } from "../state/models.ts";
 import { useFeature, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
@@ -79,13 +79,14 @@ const ability = (name: string, value: boolean | null): string => `${name}: ${val
 
 function ModelRow({ connectionId, byHand, model, editable }: { connectionId: string; byHand: boolean; model: ConnectionModel; editable: boolean }) {
   const [adjusting, setAdjusting] = useState(false);
-  const name = shortModelName(model.id);
+  // The whole name, because here it matters what exactly the program is asked for.
+  const name = model.id;
   const ref: ModelRef = { connectionId, model: model.id };
   const probe = (): Promise<unknown> => attempt(async () => putModel(connectionId, await call("models.probe", ref)));
   return (
     <li className="row-card">
       <div className="row-main">
-        <p className="download-name" title={model.id}>{name}</p>
+        <p className="download-name">{name}</p>
         <p className="facts">
           {model.purpose === "embedding" ? <span>{words.embedding}</span> : (
             <>
@@ -94,7 +95,8 @@ function ModelRow({ connectionId, byHand, model, editable }: { connectionId: str
             </>
           )}
         </p>
-        {model.purpose === "chat" && <p className="facts">{contextFacts(model, byHand).map((fact) => <span key={fact}>{fact}</span>)}</p>}
+        {model.purpose === "chat" && <p className="facts">{[...contextFacts(model, byHand), ...(model.listedAs ? [words.length.listedAs(model.listedAs)] : [])].map((fact) => <span key={fact}>{fact}</span>)}</p>}
+        {model.purpose === "chat" && editable && !model.contextSize && !model.contextMaximum && <p className="help">{words.length.enter}</p>}
         {model.detail && <p className="help">{model.detail}</p>}
       </div>
       <div className="row-actions">
@@ -172,7 +174,7 @@ function Roles({ connections, roles }: { connections: Connection[]; roles: Model
       {chosen && !findModel(shared, chosen) && <option value={encode(chosen)}>{shortModelName(chosen.model)}</option>}
       {shared.map((connection) => {
         const list = connection.models.filter((model) => model.purpose === purpose);
-        return list.length > 0 && <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{shortModelName(model.id)}</option>)}</optgroup>;
+        return list.length > 0 && <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{nameAmong(model.id, connection.models)}</option>)}</optgroup>;
       })}
     </>
   );

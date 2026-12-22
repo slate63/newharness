@@ -21,6 +21,7 @@ export const knowledgeHandlers: Handlers = {
         if (!conversations) { space.conversations.update(conversation.id, { projectId: null }); s.engine.announce(space, conversation.id); continue; }
         await s.engine.stop(conversation.id);
         await s.workspaces.close(conversation.id);
+        s.engine.forget(space, conversation.id);
         space.deleteConversation(conversation.id);
         s.bus.toUser(user.id, { type: "conversation.deleted", id: conversation.id });
       }

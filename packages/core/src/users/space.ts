@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { UserSettings } from "@newharness/protocol";
 import { ConversationStore, type StoredConversation } from "../conversation/store.ts";
@@ -6,6 +6,9 @@ import { notFound } from "../errors.ts";
 import type { Database, Store } from "../storage/database.ts";
 import { newId } from "../storage/ids.ts";
 import { readUserSettings, writeUserSettings } from "../storage/settings.ts";
+
+/** Ends the name of a folder whose conversation is still being made. No id holds a point. */
+const unfinished = ".unfinished";
 
 /** Everything on the server that belongs to one person: one set of tables and one folder. */
 export class UserSpace {
@@ -35,13 +38,17 @@ export class UserSpace {
   }
   has(conversationId: string): boolean { return this.#incognito.has(conversationId) || this.conversations.has(conversationId); }
   conversation(id: string): StoredConversation { return this.storeFor(id).get(id); }
-  createConversation(input: Parameters<ConversationStore["create"]>[0]): StoredConversation {
-    if (!input.incognito) return this.conversations.create(input);
+  /** With `fill`, what it begins with is written together with it, so nobody ever sees it without. */
+  createConversation(input: Parameters<ConversationStore["create"]>[0], id = newId(), fill?: (store: ConversationStore) => void): StoredConversation {
+    const make = (store: ConversationStore): StoredConversation => store.db.transaction(() => { const made = store.create(input, id); fill?.(store); return fill ? store.get(id) : made; });
+    if (!input.incognito) return make(this.conversations);
     const key = newId();
     const store = new ConversationStore(this.#tables.incognito(key));
-    const conversation = store.create(input);
-    this.#incognito.set(conversation.id, { store, key });
-    return conversation;
+    try {
+      const conversation = make(store);
+      this.#incognito.set(id, { store, key });
+      return conversation;
+    } catch (error) { this.#tables.endIncognito(key); throw error; }
   }
   incognitoConversations(): StoredConversation[] { return [...this.#incognito].map(([id, { store }]) => store.get(id)); }
   deleteConversation(id: string): void {
@@ -51,6 +58,14 @@ export class UserSpace {
     rmSync(this.conversationFolder(id, incognito !== undefined), { recursive: true, force: true });
   }
   conversationFolder(id: string, incognito = this.#incognito.has(id)): string { return join(incognito ? this.#incognitoFolder : join(this.folder, "conversations"), id); }
+
+  /** Where the files of a conversation gather that does not exist yet. */
+  unfinishedFolder(id: string, incognito: boolean): string { return `${this.conversationFolder(id, incognito)}${unfinished}`; }
+  /** At a start: copies that a stop of the server cut short. */
+  clearUnfinished(): void {
+    const folder = join(this.folder, "conversations");
+    if (existsSync(folder)) for (const name of readdirSync(folder)) if (name.endsWith(unfinished)) rmSync(join(folder, name), { recursive: true, force: true });
+  }
 
   settings(): UserSettings { return readUserSettings(this.db); }
   updateSettings(change: Partial<UserSettings>): UserSettings { return writeUserSettings(this.db, change); }

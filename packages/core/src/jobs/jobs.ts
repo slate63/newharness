@@ -241,7 +241,10 @@ export class Jobs {
       if (this.#stopping.has(id) || this.#leaving.has(space.id)) return;
       this.#clearTimer(id);
       if (error instanceof DatabaseError) { this.#unsettled.set(id, { space }); return; }
-      this.#quietly(space, id, () => this.#end(space, id, "failed", { problem: error instanceof UserError ? error.message : "Something went wrong inside the server." }));
+      this.#quietly(space, id, () => {
+        // Paused or cancelled just before.
+        if (underWay.includes(this.get(space, id).state)) this.#end(space, id, "failed", { problem: error instanceof UserError ? error.message : "Something went wrong inside the server." });
+      });
     });
   }
   #beforeMarker(space: UserSpace, conversationId: string): void {

@@ -1,12 +1,16 @@
 import { constants } from "node:fs";
 import { access, copyFile, type FileHandle, mkdir, open, readdir, readlink, symlink } from "node:fs/promises";
-import { join } from "node:path";
 
 /** Why an entry is passed over: it is gone or something else by now, cannot be read, or is no file, folder or link. */
 const itsOwn = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EINVAL", "EACCES", "EPERM", "ENXIO", "EOPNOTSUPP", "ENOTSUP"]);
 /** Anything else, such as too many open files, is no reason to leave something out in silence. */
 const passOver = (error: NodeJS.ErrnoException, codes = itsOwn): undefined => { if (!codes.has(error.code ?? "")) throw error; return undefined; };
-const goneOrRefused = new Set(["ENOENT", "EACCES"]);
+const goneOrRefused = new Set(["ENOENT", "EACCES", "ENAMETOOLONG"]);
+/** A command can nest folders deeper than a path can say. What lies below that is left out. */
+const tooDeep = new Set(["ENAMETOOLONG"]);
+const made = (making: Promise<unknown>): Promise<boolean> => making.then(() => true, (error) => { passOver(error, tooDeep); return false; });
+/** Names are bytes on Linux, and not always readable as text. */
+const inside = (folder: string | Buffer, name: Buffer): Buffer => Buffer.concat([Buffer.from(folder), Buffer.from("/"), name]);
 
 /** A path to what was opened, whatever has its name by now: the descriptor on Linux, the volume and file number on macOS. */
 async function placeOf(opened: FileHandle): Promise<string> {
@@ -30,14 +34,14 @@ export async function copyInside(from: string, to: string, only?: ReadonlySet<st
   } finally { await folder.close(); }
 }
 
-async function copyFolder(folder: FileHandle, to: string, only?: ReadonlySet<string>): Promise<void> {
-  await mkdir(to, { recursive: true, mode: 0o700 });
+async function copyFolder(folder: FileHandle, to: string | Buffer, only?: ReadonlySet<string>): Promise<void> {
+  if (!(await made(mkdir(to, { recursive: true, mode: 0o700 })))) return;
   const at = await placeOf(folder);
-  for (const name of (await readdir(at).catch((error) => passOver(error))) ?? []) {
-    if (only && !only.has(name)) continue;
-    const [source, target] = [`${at}/${name}`, join(to, name)];
-    const link = await readlink(source).catch((error) => passOver(error));
-    if (link !== undefined) { await symlink(link, target); continue; }
+  for (const name of (await readdir(at, { encoding: "buffer" }).catch((error) => passOver(error))) ?? []) {
+    if (only && !only.has(name.toString())) continue;
+    const [source, target] = [inside(at, name), inside(to, name)];
+    const link = await readlink(source, { encoding: "buffer" }).catch((error) => passOver(error));
+    if (link !== undefined) { await made(symlink(link, target)); continue; }
     // Non-blocking, so a named pipe left by a command cannot hang the server.
     const entry = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error) => passOver(error));
     if (!entry) continue;

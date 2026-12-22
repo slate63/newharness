@@ -50,6 +50,7 @@ export const conversationHandlers: Handlers = {
       if (space.incognitoConversations().some((entry) => entry.id === id) && !s.bus.isOpen(user.id, id)) {
         await s.engine.stop(id);
         await s.workspaces.close(id);
+        s.engine.forget(space, id);
         space.deleteConversation(id);
         s.bus.toUser(user.id, { type: "conversation.deleted", id });
       }
@@ -77,7 +78,7 @@ export const conversationHandlers: Handlers = {
       space.conversation(id);
       await s.engine.stop(id);
       await s.workspaces.close(id);
-      s.engine.forget(id);
+      s.engine.forget(space, id);
       space.deleteConversation(id);
       s.bus.toUser(user.id, { type: "conversation.deleted", id });
       return {};

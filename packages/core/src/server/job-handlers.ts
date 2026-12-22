@@ -21,7 +21,7 @@ export const jobHandlers: Handlers = {
   },
   "jobs.move": { run: ({ id, position }, { space }, s) => s.jobs.move(space, id, position) },
   "jobs.delete": {
-    run: async ({ id }, { space }, s) => { const conversation = s.jobs.delete(space, id); await s.workspaces.close(conversation); space.deleteConversation(conversation); return {}; },
+    run: async ({ id }, { space }, s) => { const conversation = s.jobs.delete(space, id); await s.workspaces.close(conversation); s.engine.forget(space, conversation); space.deleteConversation(conversation); return {}; },
   },
   "jobs.follow": { run: ({ id, afterSeq }, { space }, s) => s.jobs.events(space, id, afterSeq) },
   "schedules.list": { run: (_p, { space }, s) => s.jobs.schedules(space) },

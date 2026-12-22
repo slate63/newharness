@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { changeDraft, draftOf, drafts, newChat, sendDraft, sendToFork, startChat, type DraftFile } from "./drafts.ts";
-import { client, session } from "./session.ts";
+import { changeDraft, draftOf, drafts, newChat, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
+import { RequestError } from "../protocol-client.ts";
+import { client, link, session } from "./session.ts";
 import { toasts } from "./toasts.ts";
 
 const asked: [string, unknown][] = [];
@@ -57,4 +58,38 @@ it("leaves nothing for the next person when somebody signs out meanwhile", async
   answer.reject(new Error("closed"));
   await forking;
   expect(textOf("a")).toBe("");
+});
+
+it("keeps what is written in the fork while the files are on their way there", async () => {
+  changeDraft("a", () => ({ text: "first", files: [file] }));
+  const forking = sendToFork("a");
+  let arrived: (value: unknown) => void = () => undefined;
+  vi.mocked(client.request).mockImplementation(((method: string, params: unknown) => {
+    asked.push([method, params]);
+    return method === "connectors.attachResource" ? new Promise((resolve) => { arrived = resolve; }) : Promise.resolve({});
+  }) as never);
+  answer.resolve({ id: "b", updatedAt: "" });
+  await vi.waitFor(() => expect(asked.map(([method]) => method)).toContain("connectors.attachResource"));
+  const second: DraftFile = { ...file, key: 2, name: "b.txt" };
+  changeDraft("b", (draft) => ({ text: "typed meanwhile", files: [...draft.files, second] }));
+  arrived({ id: "copy" });
+  await forking;
+  expect(asked.filter(([method]) => method === "conversations.send")).toEqual([["conversations.send", { id: "b", text: "first", attachments: ["copy"] }]]);
+  expect(draftOf(drafts.get(), "b")).toEqual({ text: "typed meanwhile", files: [second] });
+});
+
+it.each([[[], [], "taken"], [[], ["m"], ""], [["m"], [], "taken"]])("finds out what became of a message whose taking back was cut off (waiting %j, read %j)", async (waiting, read, text) => {
+  let lost = true;
+  vi.mocked(client.request).mockImplementation(((method: string) => {
+    asked.push([method, {}]);
+    if (method === "conversations.unsend" && lost) { lost = false; link.set((now) => ({ ...now, status: "closed" })); return Promise.reject(new RequestError("disconnected", "")); }
+    return Promise.resolve(method === "conversations.open" ? { queued: waiting.map((id) => ({ id })), events: read.map((id) => ({ id })) } : {});
+  }) as never);
+  const taking = takeBack("a", { id: "m", text: "taken", attachments: [] });
+  await Promise.resolve();
+  expect(textOf("a")).toBe("");
+  link.set((now) => ({ ...now, status: "open" }));
+  await taking;
+  expect(textOf("a")).toBe(text);
+  expect(asked.filter(([method]) => method === "conversations.unsend")).toHaveLength(waiting.length ? 2 : 1);
 });

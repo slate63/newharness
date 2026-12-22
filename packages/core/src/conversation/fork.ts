@@ -1,5 +1,4 @@
-import { existsSync, lstatSync, readdirSync, renameSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { existsSync, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationEvent } from "@newharness/protocol";
 import { filesOf } from "../attachments/attachments.ts";
@@ -63,36 +62,40 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
   const attached = new Set(files.flatMap(filesOf));
   const sizes = await Promise.all(folders.map((name) => folderBytes(join(from, name))));
   const release = await ensureRoom([...attached].reduce((sum, name) => sum + (lstatSync(join(from, "attachments", name), { throwIfNoEntry: false })?.size ?? 0), sizes.reduce((sum, { bytes }) => sum + bytes, 0)));
-  let fork: StoredConversation | undefined;
+  const forkId = newId();
+  // It exists once it is whole. Until then its files gather elsewhere, so nobody can write to half of it or delete it.
+  const to = space.unfinishedFolder(forkId, incognito);
   try {
-    fork = space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title });
-    const { id: forkId } = fork;
-    const to = space.conversationFolder(forkId);
     await copyInside(join(from, "attachments"), join(to, "attachments"), attached);
     // Commands write in scratch while it is copied. The others are only the server's to write, but are treated the same.
     for (const name of folders) await copyInside(join(from, name), join(to, name));
+    // Deleted meanwhile, and its files with it: the copy would have holes.
+    if (!space.has(id)) throw new UserError("not-found", "The conversation was deleted before its copy was ready.");
     const panel = join(to, "panel");
-    if (existsSync(panel)) for (const name of readdirSync(panel)) if (ids.has(name)) renameSync(join(panel, name), join(panel, fresh(name))); else await rm(join(panel, name), { recursive: true, force: true });
-
-    const copy = space.storeFor(forkId);
-    copy.db.transaction(() => {
-      for (const file of files) copy.saveAttachment(forkId, { ...file, id: fresh(file.id) });
-      let parent: string | null = null;
-      for (const [seq, event] of path.entries()) {
-        copy.putCopy({ ...event, id: fresh(event.id), conversationId: forkId, seq, parentId: parent, body: renamed(event.body) } as ConversationEvent);
-        parent = fresh(event.id);
-      }
-      for (const { id: old, body } of prefixes) copy.db.run("INSERT INTO prefixes VALUES (?, ?)", fresh(old), body);
-      for (const row of stands) copy.db.run("INSERT INTO stands VALUES (?, ?, ?, ?)", fresh(row.event_id), forkId, row.place as string, row.move as string);
-      for (const row of items) copy.db.run("INSERT INTO panel_items VALUES (?, ?, ?, ?, ?, ?)", fresh(row.id), forkId, row.type as string, row.title as string, row.language as string, row.updated_at as string);
-      for (const row of versions) copy.db.run("INSERT INTO panel_versions VALUES (?, ?, ?, ?, ?)", fresh(row.item_id), row.number as number, row.at as string, row.made_by as string, row.hash as string);
-      // What is copied was, or will be, looked at for memories in the original.
-      if (path.length) copy.db.run("INSERT INTO memory_reviews VALUES (?, ?)", forkId, path.length - 1);
-      copy.setHead(forkId, parent);
-      // With the title, so that it is found by it.
-      copy.update(forkId, { title, skills, retiredSkills });
-    });
-    return copy.get(forkId);
-  } catch (error) { if (fork) space.deleteConversation(fork.id); throw error; }
-  finally { release(); }
+    if (existsSync(panel)) for (const name of readdirSync(panel)) if (ids.has(name)) renameSync(join(panel, name), join(panel, fresh(name))); else rmSync(join(panel, name), { recursive: true, force: true });
+    const place = space.conversationFolder(forkId, incognito);
+    if (existsSync(to)) renameSync(to, place);
+    try {
+      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title }, forkId, (copy) => {
+        for (const file of files) copy.saveAttachment(forkId, { ...file, id: fresh(file.id) });
+        let parent: string | null = null;
+        for (const [seq, event] of path.entries()) {
+          copy.putCopy({ ...event, id: fresh(event.id), conversationId: forkId, seq, parentId: parent, body: renamed(event.body) } as ConversationEvent);
+          parent = fresh(event.id);
+        }
+        for (const { id: old, body } of prefixes) copy.db.run("INSERT INTO prefixes VALUES (?, ?)", fresh(old), body);
+        for (const row of stands) copy.db.run("INSERT INTO stands VALUES (?, ?, ?, ?)", fresh(row.event_id), forkId, row.place as string, row.move as string);
+        for (const row of items) copy.db.run("INSERT INTO panel_items VALUES (?, ?, ?, ?, ?, ?)", fresh(row.id), forkId, row.type as string, row.title as string, row.language as string, row.updated_at as string);
+        for (const row of versions) copy.db.run("INSERT INTO panel_versions VALUES (?, ?, ?, ?, ?)", fresh(row.item_id), row.number as number, row.at as string, row.made_by as string, row.hash as string);
+        // What is copied was, or will be, looked at for memories in the original.
+        if (path.length) copy.db.run("INSERT INTO memory_reviews VALUES (?, ?)", forkId, path.length - 1);
+        copy.setHead(forkId, parent);
+        // With the title, so that it is found by it.
+        copy.update(forkId, { title, skills, retiredSkills });
+      });
+    } catch (error) { rmSync(place, { recursive: true, force: true }); throw error; }
+  } finally {
+    rmSync(to, { recursive: true, force: true });
+    release();
+  }
 }

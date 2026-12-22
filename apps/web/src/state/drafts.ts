@@ -1,10 +1,10 @@
 import type { Attachment, Conversation, Params, QueuedMessage } from "@newharness/protocol";
-import { uploadFile } from "../protocol-client.ts";
+import { RequestError, uploadFile } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { attempt, call, explain } from "./calls.ts";
 import { putConversation } from "./conversations.ts";
 import { go } from "./route.ts";
-import { onLeft, session } from "./session.ts";
+import { link, onLeft, session } from "./session.ts";
 import { createStore } from "./store.ts";
 import { showToast } from "./toasts.ts";
 
@@ -79,8 +79,21 @@ onLeft(() => sentDrafts.set({}));
 export const canTakeBack = ({ id, attachments }: QueuedMessage, own: Record<string, Draft>): boolean => attachments.length === 0 || own[id] !== undefined;
 /** Takes back a message that the model has not read, and puts it in the message box. */
 export const takeBack = (id: string, message: QueuedMessage): Promise<void | undefined> => attempt(async () => {
-  await call("conversations.unsend", { id, eventId: message.id });
-  putBack(id, sentDrafts.get()[message.id] ?? { text: message.text, files: [] });
+  const back = (): void => putBack(id, sentDrafts.get()[message.id] ?? { text: message.text, files: [] });
+  try { await call("conversations.unsend", { id, eventId: message.id }); } catch (error) {
+    if (!(error instanceof RequestError) || error.code !== "disconnected") throw error;
+    // The answer was lost, and perhaps not the request. What the conversation holds now tells.
+    await connected();
+    const { queued, events } = await call("conversations.open", { id });
+    if (events.some((event) => event.id === message.id)) return;
+    if (queued?.some((each) => each.id === message.id)) await call("conversations.unsend", { id, eventId: message.id });
+  }
+  back();
+});
+const connected = (): Promise<void> => new Promise((resolve) => {
+  const look = (): void => { if (link.get().status !== "open") return; stop(); resolve(); };
+  const stop = link.subscribe(look);
+  look();
 });
 /** Before what was written meanwhile. Not once the person has signed out: the next one at this page must not find it. */
 const putBack = (id: string, draft: Draft): void => {
@@ -92,6 +105,9 @@ const putBack = (id: string, draft: Draft): void => {
 export async function sendDraft(id: string): Promise<void> {
   const draft = draftOf(drafts.get(), id);
   changeDraft(id, () => emptyDraft);
+  await sendNow(id, draft);
+}
+async function sendNow(id: string, draft: Draft): Promise<void> {
   try {
     const attachments = draft.files.flatMap(({ uploaded }) => (uploaded ? [uploaded.id] : []));
     const { eventId } = await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }) });
@@ -118,9 +134,13 @@ async function sendIn(from: string, make: () => Promise<Conversation>): Promise<
     changeDraft(id, () => ({ text: "", files: draft.files.map((entry) => ({ ...entry, uploaded: null, progress: 0 })) }));
     for (const { uploaded } of draft.files) forget(from, uploaded);
     go({ screen: "conversation", id });
+    const own = new Set(draft.files.map(({ key }) => key));
     const results = await Promise.all(draftOf(drafts.get(), id).files.map((entry) => upload(id, entry)));
-    changeDraft(id, (current) => ({ ...current, text: draft.text }));
+    // The person may have gone on writing here meanwhile, and that stays in the box.
+    const files = draftOf(drafts.get(), id).files.filter(({ key }) => own.has(key));
     // When a file was refused, the message waits in the composer so the user can decide what to do.
-    if (!results.includes(null)) await sendDraft(id);
+    if (results.includes(null) || files.some(({ uploaded }) => !uploaded)) return putBack(id, { text: draft.text, files: [] });
+    changeDraft(id, (current) => ({ ...current, files: current.files.filter(({ key }) => !own.has(key)) }));
+    await sendNow(id, { text: draft.text, files });
   });
 }

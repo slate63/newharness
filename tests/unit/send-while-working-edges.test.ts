@@ -94,6 +94,13 @@ it("takes the skill it started along when it is taken back", async () => {
   expect(await skills()).toEqual(["fruit-words"]);
   await ada.call("conversations.unsend", { id, eventId: second.eventId });
   expect(await skills()).toEqual([]);
+  // The other way round as well.
+  const third = await say(id, "/fruit-words now");
+  const fourth = await say(id, "/fruit-words again");
+  await ada.call("conversations.unsend", { id, eventId: fourth.eventId });
+  expect(await skills()).toEqual(["fruit-words"]);
+  await ada.call("conversations.unsend", { id, eventId: third.eventId });
+  expect(await skills()).toEqual([]);
   await expect(say(id, `/fruit-words ${"long ".repeat(40_000)}`)).rejects.toMatchObject({ code: "invalid" });
   expect(await skills()).toEqual([]);
   // One that was read stays, whatever is taken back afterwards.
@@ -101,8 +108,8 @@ it("takes the skill it started along when it is taken back", async () => {
   server.model.script = (request) => (has(request, "quince") ? asks : { text: "Done." });
   await answer(id);
   await asked(id);
-  const third = await say(id, "/fruit-words more");
-  await ada.call("conversations.unsend", { id, eventId: third.eventId });
+  const last = await say(id, "/fruit-words more");
+  await ada.call("conversations.unsend", { id, eventId: last.eventId });
   expect(await skills()).toEqual(["fruit-words"]);
   await ada.call("conversations.stop", { id });
 });
@@ -131,11 +138,11 @@ it("does not set a job going again that is being paused", async () => {
   const made = await ada.call("jobs.create", { prompt: "build it", workspaceId: await workspace(), mode: "ask" });
   await expect.poll(held.reached).toBe(true);
   const paused = ada.call("jobs.pause", { id: made.id });
-  await expect(say(made.conversationId, "quick")).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("being stopped") });
+  await expect(say(made.conversationId, "/fruit-words quick")).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("being stopped") });
   held.release();
   await paused;
   expect(await job(made.id)).toMatchObject({ state: "paused" });
-  expect((await open(made.conversationId)).conversation.activity).toBe("idle");
+  expect((await open(made.conversationId)).conversation).toMatchObject({ activity: "idle", skills: [] });
 });
 
 it("leaves a job paused, not finished, when it is stopped before the message was answered", async () => {
@@ -206,10 +213,17 @@ it("does not take the agent's own change of branch for somebody else's, and mark
   writeFileSync(join(git, "HEAD"), "ref: refs/heads/main\n");
   const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId });
   let turn = 0;
-  // Without a sandbox `run` fails, which is still a round that may have moved git.
+  // Without a sandbox `run` fails, and with one it is refused here: either way a round that may have moved git.
+  const allowed = async (conversation: string) => {
+    await asked(conversation);
+    const [request] = (await open(conversation)).pending;
+    if (request?.kind !== "permission") return;
+    await ada.call("conversations.answer", { id: conversation, requestId: request.id, answer: { kind: "permission", allow: false } });
+    await expect.poll(async () => (await open(conversation)).pending[0]?.kind).toBe("question");
+  };
   server.model.script = () => (turn++ === 0 ? { calls: [{ name: "run", args: { command: "git checkout fix" } }, { name: "ask_user", args: { question: "Which?" } }] } : { text: "Done." });
   await say(id, "start");
-  await asked(id);
+  await allowed(id);
   await say(id, "use blue");
   writeFileSync(join(git, "HEAD"), "ref: refs/heads/fix\n");
   await answer(id);
@@ -219,13 +233,54 @@ it("does not take the agent's own change of branch for somebody else's, and mark
 
   turn = 0;
   await say(id, "again");
-  await asked(id);
+  await allowed(id);
   const { eventId } = await say(id, "kept");
   await ada.call("conversations.stop", { id });
-  const marked = () => space().storeFor(id).db.get("SELECT 1 AS one FROM stands WHERE event_id = ?", eventId) !== undefined;
+  const marked = (event = eventId) => space().storeFor(id).db.get("SELECT 1 AS one FROM stands WHERE event_id = ?", event) !== undefined;
   expect(marked()).toBe(false);
   await ada.call("conversations.regenerate", { id, eventId });
   await ada.settled(id);
   expect(marked()).toBe(true);
+  // Also when another message comes first.
+  turn = 0;
+  await say(id, "once more");
+  await allowed(id);
+  const kept = await say(id, "kept too");
+  await ada.call("conversations.stop", { id });
+  await ada.say(id, "next");
+  expect(marked(kept.eventId)).toBe(true);
   expect(engine.isRunning(id)).toBe(false);
+});
+
+it("puts what was added to a job after the job's own task, also when its start failed", async () => {
+  const { connections } = server.core.services;
+  let fail = (): void => undefined;
+  const spy = vi.spyOn(connections, "learnContextSize").mockImplementation(() => new Promise((_, reject) => { fail = () => reject(new Error("away")); }));
+  const made = await ada.call("jobs.create", { prompt: "THE TASK", workspaceId: await workspace(), mode: "ask" });
+  await expect.poll(() => spy.mock.calls.length).toBeGreaterThan(0);
+  await say(made.conversationId, "ADDITION");
+  fail();
+  await expect.poll(async () => (await job(made.id))?.state).toBe("failed");
+  spy.mockRestore();
+  await ada.call("jobs.resume", { id: made.id });
+  await expect.poll(async () => (await job(made.id))?.state).toBe("finished");
+  expect(kinds(await open(made.conversationId)).slice(0, 2)).toEqual(["user THE TASK", "user ADDITION"]);
+});
+
+it("is forgotten with an incognito chat that is closed", async () => {
+  const { connections, engine } = server.core.services;
+  const { id } = await ada.call("conversations.create", { kind: "chat", incognito: true });
+  await open(id);
+  const file = JSON.parse((await ada.http("POST", `/api/upload?conversation=${id}&name=notes.txt`, "x")).body) as { id: string };
+  let fail = (): void => undefined;
+  const spy = vi.spyOn(connections, "learnContextSize").mockImplementation(() => new Promise((_, reject) => { fail = () => reject(new Error("away")); }));
+  const first = say(id, "FIRST").catch(() => undefined);
+  await expect.poll(() => spy.mock.calls.length).toBeGreaterThan(0);
+  await ada.call("conversations.send", { id, text: "SECOND", attachments: [file.id] });
+  fail();
+  await first;
+  spy.mockRestore();
+  expect(engine.queuedFiles(space(), id)).toEqual([file.id]);
+  await ada.call("conversations.close", { id });
+  expect(engine.queuedFiles(space(), id)).toEqual([]);
 });

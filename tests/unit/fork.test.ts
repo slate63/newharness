@@ -234,3 +234,70 @@ it("is found by its title", async () => {
   const fork = await ada.call("conversations.fork", { id });
   expect((await ada.call("search", { query: "zebra" })).map((hit) => hit.conversationId).sort()).toEqual([id, fork.id].sort());
 });
+
+/** A chat with so many files that copying them takes a while. */
+async function large(files = 1500) {
+  const { id } = await ada.call("conversations.create", { kind: "chat" });
+  await ada.say(id, "one");
+  const folder = join(space().conversationFolder(id), "scratch");
+  for (let part = 0; part < 30; part++) {
+    mkdirSync(join(folder, `d${part}`), { recursive: true });
+    for (let file = 0; file < files / 30; file++) writeFileSync(join(folder, `d${part}`, `${file}.txt`), "x");
+  }
+  return id;
+}
+const kept = () => readdirSync(join(space().folder, "conversations")).sort();
+
+it("is seen by nobody until it is whole", async () => {
+  const id = await large();
+  const before = (await ada.call("conversations.list", {})).length;
+  const forking = ada.call("conversations.fork", { id });
+  await expect.poll(() => kept().some((name) => name.endsWith(".unfinished"))).toBe(true);
+  expect(await ada.call("conversations.list", {})).toHaveLength(before);
+  const fork = await forking;
+  expect(kept().filter((name) => name.endsWith(".unfinished"))).toEqual([]);
+  expect(readdirSync(join(space().conversationFolder(fork.id), "scratch"))).toHaveLength(30);
+  expect(texts(await ada.say(fork.id, "two"))).toEqual(["one", "Hello.", "two", "Hello."]);
+});
+
+it("is refused, and leaves nothing behind, when the original is deleted meanwhile", async () => {
+  const id = await large();
+  const before = kept().filter((name) => name !== id);
+  const forking = ada.call("conversations.fork", { id }).catch((error: unknown) => error);
+  await expect.poll(() => kept().some((name) => name.endsWith(".unfinished"))).toBe(true);
+  await ada.call("conversations.delete", { id });
+  expect(await forking).toMatchObject({ code: "not-found" });
+  expect(kept()).toEqual(before);
+});
+
+it("forgets at a start what a stop of the server cut short", () => {
+  const folder = space().unfinishedFolder("left", false);
+  mkdirSync(join(folder, "scratch"), { recursive: true });
+  const others = kept().filter((name) => name !== "left.unfinished");
+  space().clearUnfinished();
+  expect(kept()).toEqual(others);
+});
+
+it("leaves out what is nested deeper than a path can say, and keeps the rest", async () => {
+  const { id } = await ada.call("conversations.create", { kind: "chat" });
+  await ada.say(id, "one");
+  const folder = join(space().conversationFolder(id), "scratch");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "a.txt"), "a");
+  const child = spawn("python3", ["-c", 'import os\nfor _ in range(100):\n  os.mkdir("n" * 50); os.chdir("n" * 50)\nopen("deep.txt", "w").close()'], { cwd: folder, stdio: "ignore" });
+  expect(await new Promise((done) => { child.on("exit", done); })).toBe(0);
+  const fork = await ada.call("conversations.fork", { id });
+  expect(readdirSync(join(space().conversationFolder(fork.id), "scratch")).sort()).toEqual(["a.txt", "n".repeat(50)]);
+});
+
+it.runIf(process.platform === "linux")("copies files whose names are not readable text", async () => {
+  const { id } = await ada.call("conversations.create", { kind: "chat" });
+  await ada.say(id, "one");
+  const folder = join(space().conversationFolder(id), "scratch");
+  mkdirSync(folder, { recursive: true });
+  const name = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+  const inside = (parent: string) => Buffer.concat([Buffer.from(`${parent}/`), name]);
+  writeFileSync(inside(folder), "coffee");
+  const fork = await ada.call("conversations.fork", { id });
+  expect(readFileSync(inside(join(space().conversationFolder(fork.id), "scratch")), "utf8")).toBe("coffee");
+});

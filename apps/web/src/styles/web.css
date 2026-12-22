@@ -1,0 +1,8 @@
+.web-choices { display: grid; gap: 0.5rem; width: 100%; max-width: 36rem; }
+.web-services { display: flex; flex-wrap: wrap; }
+.web-services .radio-card { flex: 1 1 auto; align-items: center; white-space: nowrap; }
+.web-fields { max-width: 36rem; }
+.web-services .radio-card input { margin: 0; }
+.web-said { display: grid; gap: 0.5rem; width: 100%; max-width: 36rem; }
+/* Empty, it only waits to be read out. Out of the grid it takes no gap of its own. */
+.web-said:empty { position: absolute; width: 0; }

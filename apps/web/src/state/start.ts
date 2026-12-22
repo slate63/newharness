@@ -12,6 +12,7 @@ import { loadConnectors } from "./connectors.ts";
 import { loadProposals } from "./memory.ts";
 import { loadProjects } from "./projects.ts";
 import { loadSkills } from "./skills.ts";
+import { loadWebStatus } from "./web.ts";
 import { refreshInfo } from "./info.ts";
 import { onOpened, onPushed, start } from "./session.ts";
 import { showToast } from "./toasts.ts";
@@ -45,6 +46,7 @@ export async function catchUp(): Promise<void> {
   has("connectors", loadConnectors);
   has("agent", loadWorkspaces);
   has("jobs", loadJobs);
+  has("web", loadWebStatus);
 }
 
 /** Wires the state modules together. After every (re)connection everything is asked for again, so the page catches up. */

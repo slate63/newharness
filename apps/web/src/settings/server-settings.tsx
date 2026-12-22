@@ -5,18 +5,22 @@ import { attempt, call, explain } from "../state/calls.ts";
 import { refreshInfo } from "../state/info.ts";
 import { serverInfo } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
+import { webStatus } from "../state/web.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { useDraft } from "../ui/draft.ts";
 import { Switch, TextArea, TextField } from "../ui/field.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { Part } from "./part.tsx";
+import { WebPart } from "./web-settings.tsx";
 
 const words = strings.server;
 type Update = (change: Params<"server.updateSettings">) => Promise<unknown>;
 
 export function ServerSettingsScreen() {
   const info = useStore(serverInfo, (state) => state.info);
+  // A search server at a private address joins the list of allowed ones.
+  const web = useStore(webStatus);
   const [settings, setSettings] = useState<ServerSettings | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const noSaving = useHostBlock("save-file");
@@ -25,7 +29,7 @@ export function ServerSettingsScreen() {
     let wanted = true;
     call("server.settings", {}).then((found) => { if (wanted) { setSettings(found); setProblem(null); } }, (error: unknown) => { if (wanted) setProblem(explain(error)); });
     return () => { wanted = false; };
-  }, [info]);
+  }, [info, web]);
   const update: Update = (change) => attempt(async () => {
     setSettings(await call("server.updateSettings", change));
     // Requiring a second factor may apply to the person who just switched it on.
@@ -46,6 +50,7 @@ export function ServerSettingsScreen() {
         <p className="help">{words.version(info.version)}</p>
         {settings.updateCheck && <Newest />}
       </Part> : <Part plain title={words.version(info.version)}><p className="help">{words.version(info.version)}</p></Part>}
+      {info.features.includes("web") && <WebPart allowedPrivate={settings.allowedPrivate} />}
       <Part plain title={words.second}><Switch label={words.second} help={words.secondHelp} checked={settings.requireSecondFactor} onChange={(requireSecondFactor) => update({ requireSecondFactor })} /></Part>
       <Part plain title={words.addresses}><Lines label={words.addresses} help={words.addressesHelp} saved={settings.allowedPrivate} most={200} onSave={(allowedPrivate) => update({ allowedPrivate })} /></Part>
       <Part plain title={words.hosts}><Lines label={words.hosts} help={words.hostsHelp} saved={settings.hostList} most={500} onSave={(hostList) => update({ hostList })} /></Part>

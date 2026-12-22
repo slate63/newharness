@@ -153,6 +153,25 @@ describe("a job", () => {
     expect(notices(h, job.conversationId, "go-on")).toEqual([]);
     expect(JSON.stringify(h.model.requests.at(-1))).not.toContain("wants you to go on");
   });
+
+  it("that is resumed while it is being summarised is told so once it runs", async () => {
+    const { h, job, until, jobs } = await setUp(stuck);
+    await until("paused");
+    // Another job has the one place, so this one waits in the queue, and its summary waits for the model.
+    h.model.script = () => ({ text: "word ".repeat(2000), delayMs: 20 });
+    const other = jobs().create(h.ada, { prompt: "something else", workspaceId: "w", mode: "ask" });
+    await expect.poll(() => h.model.requests.length, { timeout: 10_000 }).toBe(51);
+    const summary = h.engine.compactNow(h.ada, job.conversationId).catch(() => undefined);
+    const { length } = path(h, job.conversationId);
+    jobs().resume(h.ada, job.id);
+    expect(path(h, job.conversationId)).toHaveLength(length);
+    await h.engine.stop(job.conversationId);
+    await summary;
+    h.model.script = () => ({ text: "Found it." });
+    await jobs().cancel(h.ada, other.id);
+    await until("finished");
+    expect(notices(h, job.conversationId, "go-on")).toHaveLength(1);
+  });
 });
 
 describe("on the server", () => {

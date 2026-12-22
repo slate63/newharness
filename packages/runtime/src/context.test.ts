@@ -187,6 +187,13 @@ describe("values that cannot be right", () => {
     const { endpoint } = await program({ "/v1/models": answer, "/props": answer, "/api/ps": answer, "/api/show": answer, "/api/v1/models": answer, "/api/v0/models": answer, "/info": answer });
     for (const kind of ["llamacpp", "ollama", "lmstudio", "vllm", "openai", "anthropic"] as const) expect(await contextLength(endpoint(kind, "m")), kind).toEqual({});
   });
+  it.each([":", "@", "/", ".gguf"])("is not held up by a program whose names repeat %j", async (part) => {
+    const name = `${part.repeat(100_000)}/x@`;
+    const { endpoint } = await program({ ...list({ id: name }), ...ollamaWith([{ name, model: name, context_length: 4096 }], { model_info: gemma }), ...lmStudioNow([{ id: name, length: 4096 }]) });
+    const from = performance.now();
+    for (const kind of ["ollama", "lmstudio", "openai"] as const) await contextLength(endpoint(kind, "m"), name);
+    expect(performance.now() - from).toBeLessThan(1500);
+  });
 });
 
 describe("asking", () => {

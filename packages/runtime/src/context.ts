@@ -115,7 +115,7 @@ export async function slotsOffered(endpoint: ModelEndpoint, again = false): Prom
 }
 
 /** Ollama adds the usual tag to a name without one. */
-const tagged = (name: unknown): string => (typeof name !== "string" ? "" : /:[^/]*$/.test(name) ? name : `${name}:latest`);
+const tagged = (name: unknown): string => (typeof name !== "string" ? "" : name.lastIndexOf(":") > name.lastIndexOf("/") ? name : `${name}:latest`);
 const ollama: Program = async (endpoint, models, how) => {
   const { value: running, unsure } = await ask(endpoint, `${endpoint.baseUrl}/api/ps`, (answer) => Array.isArray(answer.models), how);
   if (!running) return { there: absent(unsure), lengths: lengths(models, () => length(undefined, undefined, unsure)) };

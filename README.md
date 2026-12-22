@@ -1,6 +1,6 @@
 # NewHarness
 
-NewHarness is an assistant for open-weight models that you run yourself. It is a server with a web interface: you and the people you let in sign in from a browser, and chat, tools, skills, projects, memory, MCP servers, agent work and scheduled jobs all run on your server. The model runs wherever you choose, normally in a model program on your own hardware.
+NewHarness is an assistant for open-weight models that you run yourself. It is a server with a web interface: you and the people you let in sign in from a browser, and chat, tools, skills, projects, memory, connections to MCP servers, agent work and scheduled jobs all run on your server. The model runs wherever you choose, normally in a model program on your own hardware.
 
 There is no hosted service, no third-party account and no telemetry. NewHarness is a working title; the final name is not chosen yet.
 

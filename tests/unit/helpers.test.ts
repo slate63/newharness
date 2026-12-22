@@ -1,9 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TestClient } from "../fixtures/client.ts";
 import type { FakeReply } from "../fixtures/fake-model.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
+
+/** The same on every machine: without the command sandbox. With it is what `pnpm test:security` tests. */
+vi.mock(import("../../packages/core/src/workspace/sandbox-status.ts"), async (original) => ({ ...await original(), checkSandbox: async () => ({ available: false, reason: "The sandbox is off in this test." }) }));
 
 let server: TestServer;
 let client: TestClient;
@@ -38,7 +41,7 @@ describe("helpers of five kinds", () => {
     ["scout", "find,read,search"], ["reviewer", "find,read,search"], ["checker", "find,read,search"], ["builder", "activate_skill,call_tool,edit,find,read,search,write"], ["joiner", "activate_skill,call_tool,edit,find,read,search,write"],
   ])("%s gets its own brief and tools", async (helper, tools) => {
     const { requests, result } = await play(hand(helper, "The task."), { text: "The report." });
-    // `run` is absent here because this machine has no sandbox.
+    // `run` is absent because there is no sandbox here.
     expect(requests[1]?.tools?.map((tool) => tool.function.name).sort().join()).toBe(tools);
     const system = String(requests[1]?.messages[0]?.content);
     expect(system).toContain(`You are a ${helper}.`);

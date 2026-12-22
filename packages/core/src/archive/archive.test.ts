@@ -158,6 +158,16 @@ it("reads no further than somebody takes it, one file at a time, and closes ever
   await expect.poll(openFiles, { timeout: 1000 }).toBe(before);
 });
 
+it("does not pile up folders while nobody takes it", async () => {
+  let given = 0;
+  async function* many(): AsyncGenerator<ArchiveEntry> { for (; given < 20_000; given++) yield { path: `f${given}`, folder: true }; }
+  const packing = writeArchive(many(), never);
+  let last = -1;
+  await expect.poll(() => { const same = given > 0 && given === last; last = given; return same; }, { interval: 200 }).toBe(true);
+  expect(given).toBeLessThan(5000);
+  packing.destroy();
+});
+
 it("goes on after a file that cannot be read to its end", async () => {
   put("bad", Buffer.alloc(200_000, "x"));
   put("next");

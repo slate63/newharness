@@ -15,6 +15,7 @@ export type TicketContent = {
 const lifetimeMs = 60_000;
 /** A download that takes nothing for so long is ended. */
 const quietMs = 600_000;
+const pieceBytes = 65_536;
 
 /** One-time links for downloads. Each belongs to the person who asked and lasts a minute. */
 export class Tickets {
@@ -45,14 +46,17 @@ export async function sendDownload(content: TicketContent, response: ServerRespo
     const timer = setTimeout(() => response.destroy(), quiet).unref();
     body.once("error", () => { endedBy ??= "server"; });
     response.once("close", () => { endedBy ??= "browser"; body.destroy(); });
-    async function* parts(): AsyncGenerator<Buffer | string> {
+    async function* parts(): AsyncGenerator<Buffer> {
       let left = bytes ?? Number.POSITIVE_INFINITY;
       for await (const chunk of body as AsyncIterable<Buffer | string>) {
-        const part = chunk.length > left ? chunk.slice(0, left) : chunk;
-        left -= part.length;
-        yield part;
-        // It goes on here once the browser has room for more.
-        timer.refresh();
+        const data = (typeof chunk === "string" ? Buffer.from(chunk) : chunk).subarray(0, left);
+        // In pieces, because a whole file can come as one chunk, and a slow browser that is still taking it must not pass for a quiet one.
+        for (let at = 0; at < data.length; at += pieceBytes) {
+          yield data.subarray(at, at + pieceBytes);
+          // It goes on here once the browser has room for more.
+          timer.refresh();
+        }
+        left -= data.length;
         if (left === 0) return;
       }
       // The browser was promised more, so it must not take this for all of it.

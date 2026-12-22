@@ -70,7 +70,7 @@ describe("downloads", () => {
   });
 
   it("closes every file and writes nothing in the log when the browser cancels", async () => {
-    for (let i = 0; i < 30; i++) writeFileSync(join(folder, `random-${i}`), crypto.getRandomValues(Buffer.alloc(65_536 * 16).subarray(0, 65_536)));
+    for (let i = 0; i < 30; i++) writeFileSync(join(folder, `random-${i}`), crypto.getRandomValues(Buffer.alloc(65_536)));
     writeFileSync(join(folder, "much"), Buffer.concat(Array.from({ length: 300 }, () => crypto.getRandomValues(Buffer.alloc(65_536)))));
     const before = openFiles();
     const lines = server.log.length;
@@ -123,6 +123,27 @@ describe("a ticket that nobody opens", () => {
     // Whoever opened it says when it has ended.
     expect(taken).not.toHaveBeenCalled();
   });
+});
+
+it("lets a slow browser take a large file that comes in one piece, and counts its length in bytes", async () => {
+  const large = Buffer.alloc(30_000_000, "x");
+  const server = createServer((asked, response) => {
+    const body = asked.url === "/words" ? { body: Readable.from(["é", "é", "é"]), bytes: 4 } : large;
+    void sendDownload({ ...zip, open: () => body }, response, 400).catch(() => {});
+  });
+  await new Promise<void>((ready) => { server.listen(0, "127.0.0.1", ready); });
+  const get = (path: string) => new Promise<IncomingMessage>((resolve, reject) => { request({ host: "127.0.0.1", port: (server.address() as AddressInfo).port, path, agent: false }, resolve).on("error", reject).end(); });
+  try {
+    let got = 0;
+    let rested = 0;
+    // Takes about a second, and never pauses for as long as the limit.
+    for await (const chunk of await get("/large")) {
+      got += (chunk as Buffer).length;
+      if (got > (rested + 1) * 1_500_000) { rested++; await new Promise((next) => setTimeout(next, 50)); }
+    }
+    expect(got).toBe(large.length);
+    expect(String(await buffer(await get("/words")))).toBe("éé");
+  } finally { server.close(); }
 });
 
 it("ends a download that takes nothing for too long, and not one that is only slow", async () => {

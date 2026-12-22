@@ -4,6 +4,7 @@ import type { SkillBefore } from "../conversation/engine.ts";
 import { forkConversation } from "../conversation/fork.ts";
 import { asSource } from "../conversation/source.ts";
 import { UserError } from "../errors.ts";
+import { webAtFirst, webChosen, webNotice } from "../online/switch.ts";
 import { todoOn } from "../tools/todo.ts";
 import { toolHint } from "../tools/call-tool.ts";
 import type { Handlers } from "./services.ts";
@@ -37,7 +38,7 @@ export const conversationHandlers: Handlers = {
       }
       const conversation = space.createConversation({
         kind, pinned: false, incognito: input.incognito ?? false, projectId: input.projectId ?? null, workspaceId: kind === "agent" ? (input.workspaceId ?? null) : null, model,
-        window: input.window ?? kind, effort: input.effort ?? "medium", mode: input.mode ?? "ask", instructions: input.instructions ?? "",
+        window: input.window ?? kind, effort: input.effort ?? "medium", mode: input.mode ?? "ask", instructions: input.instructions ?? "", ...webAtFirst(s, space, input.incognito ?? false, input.web),
       });
       s.engine.announce(space, conversation.id);
       return s.engine.withActivity(space, conversation);
@@ -60,16 +61,18 @@ export const conversationHandlers: Handlers = {
   },
   "conversations.update": {
     sensitive: ({ id, mode }, { space }) => mode === "auto-run" && space.conversation(id).mode !== "auto-run",
-    run: ({ id, ...change }, { space }, s) => {
+    run: ({ id, web, ...change }, { space }, s) => {
       const store = space.storeFor(id);
       if (change.projectId) s.projects.get(space, change.projectId);
       const before = store.get(id);
-      const wanted = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
+      const wanted = { ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)), ...webChosen(s, web) };
       store.update(id, wanted);
       if (change.mode) s.engine.passOnMode(space, id);
       if (change.mode && change.mode !== before.mode && before.kind === "agent" && store.head(id)) {
         s.engine.append(space, id, "notice", modeNotice(change.mode));
       }
+      const notice = web === undefined ? undefined : webNotice(space, id);
+      if (notice) s.engine.append(space, id, "notice", notice);
       s.engine.announce(space, id);
       return s.engine.withActivity(space, store.get(id));
     },

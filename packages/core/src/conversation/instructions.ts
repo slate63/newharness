@@ -1,11 +1,20 @@
+/** What a conversation can do on the web: nothing, open pages that the person names, or search as well. */
+export type WebUse = "none" | "pages" | "search";
+const citing = "After a statement from a page put its number, like [3]. Never write an address you were not given.";
+const aboutTheWeb: Record<WebUse, string> = {
+  none: "You have no web access unless a tool gives it to you.",
+  pages: `When the user names a web page, open it with read. ${citing}`,
+  search: `Look up recent or uncertain facts with find, kind web. ${citing}`,
+};
+
 /** The app's own base instructions. Kept short: a small model spends its window on them every turn. A helper is not told of tools it lacks. */
-export const baseInstructions = (kind: "chat" | "agent", helperTools?: readonly string[]): string => [
+export const baseInstructions = (kind: "chat" | "agent", helperTools?: readonly string[], web: WebUse = "none"): string => [
   "You are a capable assistant running on the user's own server. Be direct, accurate and useful.",
   "",
   "Answering:",
   "- Lead with the answer. Match length to the question. Use Markdown when structure helps.",
   "- Say when you are unsure or do not know. Never invent facts, files, results or sources.",
-  "- You have no web access unless a tool gives it to you.",
+  `- ${aboutTheWeb[web]}`,
   "",
   "Using tools:",
   "- Use a tool when it gives a better answer than you can from memory, and say briefly what you found. Do not describe a call you could make: make it.",
@@ -36,7 +45,7 @@ export const summaryRequest = [
   "<notice>The conversation is about to be shortened to make room. Write a summary that will replace everything above. Do not call tools. Use these headings:",
   "Goal: what the user wants, including constraints and preferences they stated.",
   "Decisions: what was decided and why.",
-  "State: what has been done, files touched, results and facts found, with exact names, paths, numbers and code that will be needed again.",
+  "State: what has been done, files touched, results and facts found, with exact names, paths, numbers and code that will be needed again, and the numbers of web pages, like [3].",
   "Open: what remains, in order.",
   "Skills: skills in use, if any. Leave out any the user dismissed.",
   "Be complete but brief. Write only the summary.</notice>",

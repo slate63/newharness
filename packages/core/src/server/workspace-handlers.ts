@@ -1,4 +1,5 @@
 import { UserError } from "../errors.ts";
+import { webAtFirst } from "../online/switch.ts";
 import { newId, now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Route } from "./http.ts";
@@ -138,7 +139,7 @@ export const workspaceHandlers: Handlers = {
       const chat = space.conversation(id);
       s.workspaceManager.folder(space, workspaceId);
       const summary = await s.engine.summarise(space, id);
-      const agent = space.createConversation({ kind: "agent", pinned: false, incognito: chat.incognito, projectId: chat.projectId, workspaceId, model: chat.model, window: "agent", effort: chat.effort, mode: "ask", instructions: chat.instructions, title: chat.title, seed: summary });
+      const agent = space.createConversation({ kind: "agent", pinned: false, incognito: chat.incognito, projectId: chat.projectId, workspaceId, model: chat.model, window: "agent", effort: chat.effort, mode: "ask", instructions: chat.instructions, title: chat.title, seed: summary, ...webAtFirst(s, space, chat.incognito) });
       s.engine.announce(space, agent.id);
       return s.engine.withActivity(space, agent);
     },

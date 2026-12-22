@@ -62,7 +62,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
   const skills = original.skills.filter((skill) => inUse.has(skill.name));
   const retiredSkills = original.retiredSkills.filter((name) => inUse.has(name));
 
-  const { kind, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed } = original;
+  const { kind, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, web } = original;
   const title = original.title && `${original.title.slice(0, 190)} (fork)`;
   const from = space.conversationFolder(id);
   // Files that were not sent, or belong to another branch, stay behind.
@@ -83,7 +83,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
     const place = space.conversationFolder(forkId, incognito);
     if (existsSync(to)) renameSync(to, place);
     try {
-      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title }, forkId, (copy) => {
+      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title, web }, forkId, (copy) => {
         for (const file of files) copy.saveAttachment(forkId, { ...file, id: fresh(file.id) });
         let parent: string | null = null;
         for (const [seq, event] of path.entries()) {

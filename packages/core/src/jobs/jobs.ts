@@ -29,7 +29,12 @@ export type JobServices = {
   /** Where a job of this conversation runs, by the model of the object that is handed in. Undefined when its connection is gone. */
   place: (space: UserSpace, conversation: StoredConversation) => Place | undefined; workspaceExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
 };
-export type NewJob = { prompt: string; title?: string | undefined; workspaceId: string; model?: ModelRef | undefined; mode: PermissionMode; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; scheduleId?: string };
+export type NewJob = { prompt: string; title?: string | undefined; workspaceId: string; model?: ModelRef | undefined; mode: PermissionMode; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; scheduleId?: string;
+  /** It may use the web. The person agreed ahead that it searches without asking. */
+  web?: boolean | undefined;
+  /** But not here, because what it was started with is private. */
+  searchesAsk?: boolean;
+};
 
 /** Agent conversations that run by themselves: queued, side by side as far as their model programs allow, people served in turn. */
 export class Jobs {
@@ -202,8 +207,9 @@ export class Jobs {
     const limits: JobLimits = { turns: Math.min(input.limits?.turns ?? defaults.turns, 1000), minutes: Math.min(input.limits?.minutes ?? defaults.minutes, defaults.minutes) };
     const title = input.title?.trim() || (input.prompt.replace(/\s+/g, " ").trim().slice(0, 80) || "Job");
     const conversation = this.#s.createConversation(space, { workspaceId: input.workspaceId, model: input.model, mode: input.mode, title });
+    if (input.web) space.conversations.update(conversation.id, { web: "on", ...(input.searchesAsk ? {} : { consents: [...conversation.consents, "web:searches"] }) });
     const id = newId();
-    const stored: Stored = { title, prompt: input.prompt, workspaceId: input.workspaceId, limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0 };
+    const stored: Stored = { title, prompt: input.prompt, workspaceId: input.workspaceId, limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, ...(input.web === undefined ? {} : { web: input.web }) };
     const place = Number(space.db.get("SELECT coalesce(max(place), 0) + 1 AS next FROM jobs")?.next);
     space.db.run("INSERT INTO jobs VALUES (?, ?, 'queued', ?, ?, ?)", id, conversation.id, place, now(), JSON.stringify(stored));
     this.#record(space, id, "state", { state: "queued" });
@@ -366,7 +372,7 @@ export class Jobs {
     this.#s.push(space.id, { type: "schedules.changed" });
     return this.#schedule(space.db.get("SELECT * FROM schedules WHERE id = ?", id) as Row);
   }
-  saveSchedule(space: UserSpace, input: { id?: string | undefined; name: string; prompt: string; workspaceId: string; mode: PermissionMode; model?: ModelRef | null | undefined; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; enabled: boolean; cron: string; timeZone: string }): Schedule {
+  saveSchedule(space: UserSpace, input: { id?: string | undefined; name: string; prompt: string; workspaceId: string; mode: PermissionMode; model?: ModelRef | null | undefined; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; enabled: boolean; cron: string; timeZone: string; web?: boolean | undefined }): Schedule {
     if (!this.#s.workspaceExists(space, input.workspaceId)) throw notFound("workspace");
     const existing = input.id ? this.schedules(space).find((entry) => entry.id === input.id) : undefined;
     if (input.id && !existing) throw notFound("schedule");
@@ -374,9 +380,10 @@ export class Jobs {
     const next = nextRun(input.cron, input.timeZone, this.#clock());
     if (next === undefined) throw new UserError("invalid", "That schedule never comes round.");
     const { turns, minutes } = this.#s.settings().limits;
+    const web = input.web ?? existing?.web;
     return this.#saveSchedule(space, existing?.id ?? newId(), {
       name: input.name, prompt: input.prompt, workspaceId: input.workspaceId, mode: input.mode, model: input.model ?? null, limits: { turns: input.limits?.turns ?? turns, minutes: input.limits?.minutes ?? minutes },
-      enabled: input.enabled, cron: input.cron.trim(), timeZone: input.timeZone, nextRunAt: input.enabled ? new Date(next).toISOString() : null, lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null,
+      enabled: input.enabled, cron: input.cron.trim(), timeZone: input.timeZone, nextRunAt: input.enabled ? new Date(next).toISOString() : null, lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null, ...(web === undefined ? {} : { web }),
     });
   }
   deleteSchedule(space: UserSpace, id: string): void { if (!space.db.run("DELETE FROM schedules WHERE id = ?", id)) throw notFound("schedule"); this.#s.push(space.id, { type: "schedules.changed" }); }
@@ -387,7 +394,7 @@ export class Jobs {
   runSchedule(space: UserSpace, id: string): Job {
     const schedule = this.schedules(space).find((entry) => entry.id === id);
     if (!schedule) throw notFound("schedule");
-    const job = this.create(space, { prompt: schedule.prompt, title: schedule.name, workspaceId: schedule.workspaceId, model: schedule.model ?? undefined, mode: schedule.mode, limits: schedule.limits, scheduleId: id });
+    const job = this.create(space, { prompt: schedule.prompt, title: schedule.name, workspaceId: schedule.workspaceId, model: schedule.model ?? undefined, mode: schedule.mode, limits: schedule.limits, scheduleId: id, web: schedule.web });
     const { id: _id, version: _version, ...body } = schedule;
     this.#saveSchedule(space, id, { ...body, lastRunAt: now(), lastJobId: job.id });
     return job;

@@ -59,6 +59,7 @@ export function parseSkill(source: string, folderName: string): ParsedSkill {
 const toolNames: Record<string, string> = {
   read: "read", view: "read", edit: "edit", multiedit: "edit", write: "write", create: "write", bash: "run", shell: "run", execute: "run", terminal: "run", run: "run",
   glob: "search", grep: "search", search: "search", ls: "search", todowrite: "todo", todo: "todo", task: "delegate", agent: "delegate", delegate: "delegate", askuserquestion: "ask_user", ask_user: "ask_user", skill: "activate_skill", panel: "panel",
+  websearch: "find", webfetch: "read",
 };
 /** Maps another tool's names to this app's. A name with no equivalent is reported, and simply is not available. */
 export function mapTools(names: readonly string[]): { mapped: string[]; missing: string[] } {

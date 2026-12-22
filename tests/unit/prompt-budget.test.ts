@@ -44,7 +44,7 @@ describe("what the assistant is told before the first word", () => {
   });
   it.each(["chat", "agent"] as const)("keeps the base instructions within their room: %s", (kind) => {
     expect(sent[kind].system.startsWith(baseInstructions(kind))).toBe(true);
-    expect(tokens(baseInstructions(kind))).toBeLessThanOrEqual(base[kind]);
+    for (const web of ["none", "pages", "search"] as const) expect(tokens(baseInstructions(kind, undefined, web)), web).toBeLessThanOrEqual(base[kind]);
   });
   it("names a tool that grew past its share, and one that has none", () => {
     const [read] = sent.chat.tools.filter((definition) => definition.function.name === "read") as [ToolDefinition];

@@ -49,7 +49,7 @@ export type PrefixBody = {
   instructionsHash: string;
 };
 
-type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed">;
+type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills" | "web"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed">;
 type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed"> & { parentId?: string; helper?: Helper | null; seed?: string };
 
 /** How many conversations a store remembers the loaded branch of. Work with its helpers fits. */

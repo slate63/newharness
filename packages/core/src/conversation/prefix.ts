@@ -1,11 +1,11 @@
 import type { CommandStatus } from "@newharness/protocol";
-import type { ReasoningEffort } from "@newharness/runtime";
+import type { ReasoningEffort, ToolDefinition } from "@newharness/runtime";
 import { helperKinds, writableFiles, writesBlocks } from "../helpers/kinds.ts";
 import { type ResolvedModel, windowSizes } from "../models/connections.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { Tool } from "../tools/tool.ts";
 import { toolDefinition } from "../tools/tool.ts";
-import { baseInstructions, shellProtocol } from "./instructions.ts";
+import { baseInstructions, shellProtocol, type WebUse } from "./instructions.ts";
 import type { PrefixBody, StoredConversation } from "./store.ts";
 import { estimateTokens } from "./tokens.ts";
 
@@ -24,6 +24,13 @@ export type PrefixInput = {
 /** Parts that list what happens to be available. A change in them waits for the next prefix. */
 const availability = new Set(["Skill catalogue", "Connector schemas", "Connected services"]);
 
+/** Whether definitions say how to open web pages. */
+export const offersWeb = (definitions: readonly ToolDefinition[]): boolean => definitions.some(({ function: { name, description } }) => name === "read" && description.includes("/web/3"));
+function webUse(definitions: readonly ToolDefinition[]): WebUse {
+  const find = definitions.find((definition) => definition.function.name === "find")?.function.parameters as { properties?: { kind?: { enum?: string[] } } } | undefined;
+  return find?.properties?.kind?.enum?.includes("web") ? "search" : offersWeb(definitions) ? "pages" : "none";
+}
+
 /** Which instructions a prefix was built from. */
 export const instructionsHash = (conversation: StoredConversation, userInstructions: string, parts: readonly PrefixPart[] = []): string =>
   sha256(JSON.stringify([userInstructions, conversation.instructions, parts.filter((part) => !availability.has(part.name)).map((part) => part.text)]));
@@ -35,7 +42,7 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
   // Without tool calls a helper has only commands, so it is not told of edit and the rest.
   const helperTools = conversation.helper ? (shell ? ["run"] : (helperKinds[conversation.helper.kind]?.tools ?? [])) : undefined;
   const sections: PrefixPart[] = [
-    { name: "Base instructions", text: baseInstructions(conversation.kind, helperTools) },
+    { name: "Base instructions", text: baseInstructions(conversation.kind, helperTools, webUse(definitions)) },
     ...(input.userInstructions.trim() ? [{ name: "Your instructions", text: `# The user's standing instructions\n\n${input.userInstructions.trim()}` }] : []),
     ...(conversation.instructions.trim() ? [{ name: "Conversation instructions", text: `# Instructions for this conversation\n\n${conversation.instructions.trim()}` }] : []),
     // Without tool calls a skill cannot be activated by name, so its catalogue would only take up room.

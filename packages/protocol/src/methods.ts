@@ -111,13 +111,15 @@ export const coreMethods = {
   "conversations.create": method(z.object({
     kind: e.ConversationKind, model: e.ModelRef.optional(), projectId: id.nullable().optional(), workspaceId: id.nullable().optional(), incognito: z.boolean().optional(),
     window: e.WindowName.optional(), effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), instructions: z.string().max(20_000).optional(),
+    /** Whether it may use the web. Left out, the person's setting for new chats counts. */
+    web: z.boolean().optional(),
   }), e.Conversation),
   /** Also subscribes this connection to the conversation's live events until `conversations.close`. */
   "conversations.open": method(z.object({ id, afterSeq: z.number().int().optional() }), e.ConversationView),
   "conversations.close": method(z.object({ id }), done),
   "conversations.update": method(z.object({
     id, title: z.string().min(1).max(200).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), projectId: id.nullable().optional(),
-    effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), window: e.WindowName.optional(),
+    effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), window: e.WindowName.optional(), web: z.boolean().optional(),
   }), e.Conversation),
   "conversations.delete": method(z.object({ id }), done),
   /**
@@ -249,7 +251,7 @@ export const coreMethods = {
   "conversations.continueAsAgent": method(z.object({ id, workspaceId: id }), e.Conversation),
 
   "jobs.list": method(none, z.array(e.Job)),
-  "jobs.create": method(z.object({ prompt: z.string().min(1).max(100_000), title: z.string().max(200).optional(), workspaceId: id, model: e.ModelRef.optional(), mode: e.PermissionMode, limits: e.JobLimits.partial().optional() }), e.Job),
+  "jobs.create": method(z.object({ prompt: z.string().min(1).max(100_000), title: z.string().max(200).optional(), workspaceId: id, model: e.ModelRef.optional(), mode: e.PermissionMode, limits: e.JobLimits.partial().optional(), web: z.boolean().optional() }), e.Job),
   "jobs.pause": method(z.object({ id }), e.Job),
   "jobs.resume": method(z.object({ id }), e.Job),
   "jobs.cancel": method(z.object({ id }), e.Job),
@@ -263,6 +265,8 @@ export const coreMethods = {
   "schedules.save": method(z.object({
     id: id.optional(), name: z.string().min(1).max(120), prompt: z.string().min(1).max(100_000), workspaceId: id, mode: e.PermissionMode, model: e.ModelRef.nullable().optional(), limits: e.JobLimits.partial().optional(),
     enabled: z.boolean(), cron: z.string().max(100), timeZone: z.string().max(100),
+    /** Left out, it stays as it is. */
+    web: z.boolean().optional(),
   }), e.Schedule),
   "schedules.delete": method(z.object({ id }), done),
   "schedules.runNow": method(z.object({ id }), e.Job),

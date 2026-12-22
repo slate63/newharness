@@ -11,6 +11,6 @@ export const agent = {
   rewind: "Go back", rewindHere: "Go back to before this message", rewindTitle: "Go back to before this message", rewindWhat: "What should go back?", rewindChoices: { both: "Files and conversation", files: "Files only", conversation: "Conversation only" }, rewindNotes: "Done, except for this:",
   rewindHelp: { both: "The workspace and the conversation are as they were just before this message.", files: "The workspace goes back; the conversation stays.", conversation: "The conversation goes back; files stay as they are now." },
   rewindLimits: "Not covered: files your ignore rules leave out, anything over the 2 GB limit, and effects outside the workspace, such as something that was pushed or sent.",
-  notices: { mode: "The permissions changed", reverted: "You undid the changes to a file", rewound: "You put the files back as they were earlier" } as Record<string, string>,
+  notices: { mode: "The permissions changed", reverted: "You undid the changes to a file", rewound: "You put the files back as they were earlier", "web-off": "You switched the web off", "web-on": "You switched the web on again" } as Record<string, string>,
   planTitle: "Carry out this plan?", planHelp: "Choose how much to approve along the way. To change the plan, write a message instead.", approvePlan: "Approve plan",
 } as const;

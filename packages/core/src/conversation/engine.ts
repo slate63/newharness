@@ -8,6 +8,7 @@ import { writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowOf, windowSizes } from "../models/connections.ts";
 import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { DatabaseError } from "../storage/database.ts";
+import { webOn } from "../online/switch.ts";
 import { newId, sha256 } from "../storage/ids.ts";
 import { isOutsideText } from "../storage/settings.ts";
 import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput } from "../tools/tool.ts";
@@ -16,7 +17,7 @@ import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { atLimit, goOnNotice, isPaused, look, lookDue, looking, progressNotice, standsStill } from "./progress.ts";
-import { buildPrefix, instructionsHash, type PrefixPart } from "./prefix.ts";
+import { buildPrefix, instructionsHash, offersWeb, type PrefixPart } from "./prefix.ts";
 import { blockCall, type ContentOf, nextStep, render, type Rendered, sameModel } from "./render.ts";
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
@@ -968,11 +969,21 @@ export class Engine {
     // What follows is only compared when the user speaks: that is when a re-prefix is allowed to happen.
     if (!files) return;
     if (await this.#seesDifferently(space, id, current.body, files)) return this.#newPrefix(space, id, "vision", { firstMessage });
+    if (await this.#gainsWeb(space, id, current)) return this.#newPrefix(space, id, "tools", { firstMessage });
     if (!firstMessage) return;
     const conversation = space.conversation(id);
     const parts = await this.#hooks.prefixParts(space, conversation, firstMessage);
     if (instructionsHash(conversation, space.settings().instructions, parts) !== current.body.instructionsHash) return this.#newPrefix(space, id, "instructions", { firstMessage });
     if (windowSizes[conversation.window] !== current.body.askedWindow) return this.#newPrefix(space, id, "window", { firstMessage });
+  }
+
+  /** Whether the web was switched on in a conversation that began without it, and beginning anew would bring it. */
+  async #gainsWeb(space: UserSpace, id: string, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }): Promise<boolean> {
+    if (!webOn(space, id) || prefix.body.protocol !== "tools" || !body.tools.length || offersWeb(body.tools)) return false;
+    if (!offersWeb(this.#hooks.tools(space, space.conversation(id)).map((tool) => toolDefinition(tool)))) return false;
+    // A model that was found to make no calls would get no tools at all.
+    const model = await this.#modelOf(space, id).catch(() => undefined);
+    return model !== undefined && model.info.tools !== false;
   }
 
   /** Whether the setting for pictures is another than the beginning was built with, and there is one that it matters for. */

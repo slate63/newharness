@@ -125,6 +125,8 @@ export const Conversation = z.object({
   activity: z.enum(["idle", "queued", "running", "waiting"]),
   /** Where its commands run. A server from before this was told does not send it. */
   commands: CommandStatus.optional(),
+  /** Whether the person lets it use the web. Without a value it does not. It does only as far as the administrator allows, which `web.status` tells. */
+  web: z.enum(["on", "off"]).optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 
@@ -147,7 +149,7 @@ const base = { id, conversationId: id, seq: z.number().int(), parentId: id.nulla
 export const ConversationEvent = z.discriminatedUnion("kind", [
   /** Starts a frozen prefix; everything before it on the branch is no longer sent to the model. */
   z.object({ ...base, kind: z.literal("prefix"), body: z.object({
-    reason: z.enum(["start", "compaction", "instructions", "model", "fallback", "window", "vision"]), model: ModelRef, protocol: z.enum(["tools", "shell"]),
+    reason: z.enum(["start", "compaction", "instructions", "model", "fallback", "window", "vision", "tools"]), model: ModelRef, protocol: z.enum(["tools", "shell"]),
     tokens: z.number(), summary: z.string(),
     /** What the model was sent before and after a compaction, in tokens. */
     room: z.object({ before: z.number(), after: z.number() }).optional(),
@@ -388,6 +390,8 @@ export const Job = z.object({
   id, conversationId: id, title: z.string(), prompt: z.string(), workspaceId: id, state: JobState, mode: PermissionMode, limits: JobLimits, scheduleId: id.nullable(),
   /** Place in the queue, from 1; null when not queued. */
   position: z.number().int().nullable(), createdAt: time, startedAt: time.nullable(), endedAt: time.nullable(), summary: z.string(), problem: z.string(),
+  /** It may use the web, and searches there without asking. */
+  web: z.boolean().optional(),
 });
 export type Job = z.infer<typeof Job>;
 export const JobEvent = z.object({
@@ -399,6 +403,8 @@ export const Schedule = z.object({
   id, version: z.number(), name: z.string(), prompt: z.string(), workspaceId: id, mode: PermissionMode, model: ModelRef.nullable(), limits: JobLimits, enabled: z.boolean(),
   /** Five cron fields: minute hour day month weekday, in `timeZone`. */
   cron: z.string(), timeZone: z.string(), nextRunAt: time.nullable(), lastRunAt: time.nullable(), lastJobId: id.nullable(),
+  /** Its jobs may use the web, and search there without asking. */
+  web: z.boolean().optional(),
 });
 export type Schedule = z.infer<typeof Schedule>;
 
@@ -441,6 +447,8 @@ export const UserSettings = z.object({
   compaction: z.object({ automatic: z.boolean(), at: z.number().min(compactionLevels.lowest).max(compactionLevels.highest) }),
   /** Such as `Europe/Berlin`. It decides which day the model is told it is. Null until a page of this person has said it. */
   timeZone: z.string().max(100).nullable(),
+  /** `inNewChats`: whether a new conversation begins with the web switched on. Null until the person has been told what that means. */
+  web: z.object({ inNewChats: z.boolean().nullable(), askBeforeResearch: z.boolean() }),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

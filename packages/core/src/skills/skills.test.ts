@@ -16,7 +16,9 @@ describe("reading SKILL.md", () => {
   it("reads the optional fields", () => {
     const { header } = parseSkill(source("a", 'allowed-tools: Read Bash(git add *), WebFetch\nwhen_to_use: often\npaths:\n  - "*.ts"\nuser-invocable: false\ndisable-model-invocation: true\ncontext: fork\nmodel: x\n'), "a");
     expect(header).toMatchObject({ allowedTools: ["Read", "Bash(git add *)", "WebFetch"], whenToUse: "often", pathTriggers: ["*.ts"], userMayActivate: false, modelMayActivate: false, separateContext: true, model: "x", unsupported: [] });
-    expect(mapTools(header.allowedTools)).toEqual({ mapped: ["read", "run"], missing: ["WebFetch"] });
+    expect(mapTools(header.allowedTools)).toEqual({ mapped: ["read", "run"], missing: [] });
+    expect(mapTools(["WebSearch", "WebFetch"])).toEqual({ mapped: ["find", "read"], missing: [] });
+    expect(mapTools(["Read", "NotebookEdit"])).toEqual({ mapped: ["read"], missing: ["NotebookEdit"] });
   });
   it("takes the helper, model and effort only from a skill that runs apart", () => {
     const fields = "agent: Explore\nmodel: utility\neffort: max\nhooks: x\n";

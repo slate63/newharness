@@ -47,7 +47,7 @@ async function earlier(options: { otherModel: boolean; neverHadAddress?: boolean
   db.run("UPDATE settings SET value = ? WHERE name = 'roles'", JSON.stringify({ main: engine, utility: engine, embedding: engine }));
   db.run("CREATE TABLE downloads (id TEXT PRIMARY KEY, body TEXT NOT NULL)");
   db.run("INSERT INTO downloads VALUES ('d', '{}')");
-  db.run("DROP TABLE api_keys");
+  for (const later of ["api_keys", "web_use"]) db.run(`DROP TABLE ${later}`);
   db.run("DELETE FROM schema_version WHERE version > 1");
   db.run('INSERT INTO connection_log (at, user_id, "user", purpose, host, port, allowed, reason, bytes_up, bytes_down) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', "2026-01-01T00:00:00.000Z", user.id, "ada", "download", "huggingface.co", 443, 1, "", 1, 1);
   const state = join(folder, "conversations", id, "0123456789abcdef.prompt-state");

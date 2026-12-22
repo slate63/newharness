@@ -467,7 +467,7 @@ export type ServerInfo = z.infer<typeof ServerInfo>;
 
 /** One thing to set up. `where` is a screen's address in the interface, empty when there is none; `tool` is the built-in MCP server's tool that helps, if one does. */
 export const SetupStep = z.object({
-  id: z.enum(["model", "model-roles", "address", "second-factor", "people", "mcp", "project", "memory", "backup"]), title: z.string(),
+  id: z.enum(["model", "model-roles", "address", "second-factor", "people", "mcp", "project", "memory", "web", "backup"]), title: z.string(),
   state: z.enum(["done", "todo", "optional", "not-yours"]), where: z.string(), tool: z.string(),
 });
 export type SetupStep = z.infer<typeof SetupStep>;

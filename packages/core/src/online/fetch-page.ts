@@ -34,7 +34,7 @@ const others: Record<string, string> = { image: "a picture", video: "a video", a
 const siteOf = (url: URL) => url.hostname.replace(/^www\./, "");
 
 /** Ends when the signal does, also when the work itself does not listen to it. */
-function within<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
+export function within<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const stop = () => reject(signal.reason as Error);
     if (signal.aborted) return stop();

@@ -1,4 +1,5 @@
 import type { SetupStatus, SetupStep } from "@newharness/protocol";
+import { webOf } from "../online/web.ts";
 import { readServerSettings } from "../storage/settings.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
 
@@ -13,6 +14,7 @@ export function setupStatus(s: Services, { user, space, origin }: Pick<Caller, "
   const tested = model !== undefined && s.connections.list(user.id).find((connection) => connection.id === model.connectionId)?.models.find((each) => each.id === model.model)?.tools != null;
   const roles = s.connections.roles();
   const servers = s.connectors.list(user.id).filter((server) => server.transport.type !== "built-in" && server.enabled);
+  const web = webOf(s);
   const step = (id: SetupStep["id"], title: string, state: State, where: string, tool = ""): SetupStep => ({ id, title, state, where, tool: state === "not-yours" ? "" : tool });
   const steps: SetupStep[] = [
     step("model", "Connect a model and test it", model && (tested || !administrator) ? "done" : administrator ? "todo" : "not-yours", "#/settings/models", model ? "test_model" : "save_model_connection"),
@@ -23,6 +25,8 @@ export function setupStatus(s: Services, { user, space, origin }: Pick<Caller, "
     step("mcp", "Connect other services with MCP servers", servers.some((server) => server.state === "ready") ? "done" : servers.some((server) => server.state.startsWith("needs-") || server.state === "failed") ? "todo" : "optional", "#/mcp", "add_mcp_server"),
     step("project", "Make a project", s.projects.list(space).length ? "done" : "optional", "", "create_project"),
     step("memory", "Let the assistant remember things", space.settings().memory.enabled ? "done" : "optional", "#/memory", "change_settings"),
+    // Nothing is offered that this version could not do safely.
+    ...(web.guard ? [step("web", "Let the assistant use the web", forAdministrator(() => (web.settings().pages ? "done" : "optional")), "#/settings/server")] : []),
     // The server cannot know about copies made outside it.
     step("backup", "Plan a backup", forAdministrator(() => "optional"), "", "guide"),
   ];

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { methods, type MethodName } from "../../packages/protocol/src/index.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
+import { areas, joinAreas, type IsolationArea, thingsMade } from "./isolation-areas/index.ts";
 
 const running: TestServer[] = [];
 afterEach(async () => { await Promise.all(running.splice(0).map((server) => server.stop())); });
@@ -42,9 +43,14 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     const adasKey = await ada.confirmed("apiKeys.create", { name: "Zanzibar", access: "change" });
     const { ticket } = await ada.call("conversations.export", { id: conversationId, format: "json" });
     const adaId = (await ada.call("server.info", {})).user.id;
+    const made = thingsMade({
+      user: adaId, project: project.id, projectFile: file.id, workspace: workspace.id, conversation: conversationId, attachment: attachment.id, event: eventId, item: item?.id, memory: memory.id,
+      modelConnection: connection.id, connector: connector.id, skill: skill.id, schedule: schedule.id, job: job.id, session: session?.id, apiKey: adasKey.id,
+    });
+    for (const area of Object.values(areas)) await area.own(ada, made);
 
     const id = conversationId;
-    const attacks: Partial<Record<MethodName, object>> = {
+    const coreAttacks: Partial<Record<MethodName, object>> = {
       "account.revokeSession": { id: session?.id }, "apiKeys.remove": { id: adasKey.id }, "models.deleteConnection": { id: connection.id }, "models.refresh": { id: connection.id }, "models.checkLengths": { id: connection.id }, "models.probe": { connectionId: connection.id, model: "x" }, "models.updateModel": { ref: { connectionId: connection.id, model: "x" }, hidden: true },
       "models.saveConnection": { id: connection.id, name: "Z", kind: "openai", address: "http://127.0.0.1:9", scope: "personal", enabled: true },
       "conversations.open": { id }, "conversations.update": { id, title: "x" }, "conversations.delete": { id }, "conversations.send": { id, text: "hi" }, "conversations.unsend": { id, eventId }, "conversations.fork": { id }, "conversations.regenerate": { id, eventId }, "conversations.selectBranch": { id, eventId }, "conversations.stop": { id }, "conversations.openHelper": { id, callId: "x", taskId: "x" }, "conversations.stopHelper": { id, callId: "x", taskId: "x" }, "conversations.compact": { id },
@@ -66,11 +72,12 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
       "users.list": {}, "users.create": { username: "eve", password: "long enough password", role: "administrator" }, "users.invite": { role: "administrator" }, "users.invitations": {}, "users.withdrawInvitation": { id: "x" }, "users.update": { id: adaId, disabled: true }, "users.resetCode": { id: adaId }, "users.removeSecondFactor": { id: adaId }, "users.endSessions": { id: adaId }, "users.delete": { id: adaId, username: "ada" },
     };
     /** Methods that name nothing of anyone's: they answer only about the caller, or about what everyone shares. */
-    const ownOnly: MethodName[] = [
+    const coreOwnOnly: MethodName[] = [
       "server.info", "setup.status", "account.sessions", "account.changePassword", "account.startSecondFactor", "account.finishSecondFactor", "account.removeSecondFactor", "account.export", "account.deleteEverything", "apiKeys.list", "apiKeys.create", "account.storage", "settings.get", "settings.update", "privacy.log", "models.connections", "models.roles",
       "conversations.list", "conversations.close", "conversations.closeHelper", "search", "skills.list", "skills.create", "skills.discard", "permissions.rules", "projects.list", "projects.create", "memory.list", "memory.add", "memory.forgetEverything", "memory.proposals", "connectors.list", "connectors.readConfig",
       "workspaces.list", "workspaces.create", "workspaces.hostChoices", "jobs.list", "schedules.list",
     ];
+    const { attacks, ownOnly } = joinAreas({ core: { own: async () => {}, attacks: () => coreAttacks, ownOnly: coreOwnOnly }, ...areas }, made);
     expect(new Set([...Object.keys(attacks), ...ownOnly])).toEqual(new Set(Object.keys(methods)));
     const seen = bob.events.length;
     for (const [method, params] of Object.entries(attacks)) {
@@ -96,6 +103,28 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     expect(await ada.call("memory.list", {})).toHaveLength(1);
     expect(server.log.filter((line) => /Error/.test(line))).toEqual([]);
   }, 60_000);
+});
+
+describe("the lists of the areas", () => {
+  const area = (part: Partial<IsolationArea>): IsolationArea => ({ own: async () => {}, attacks: () => ({}), ownOnly: [], ...part });
+  it("are joined, and an attack names what the area made", async () => {
+    const made = thingsMade({ project: "p1" });
+    const one = area({ own: async (_ada, things) => { things.page = "g1"; }, attacks: (things) => ({ "projects.delete": { id: things.project, page: things.page } }) });
+    await one.own(undefined as never, made);
+    expect(joinAreas({ one, two: area({ ownOnly: ["projects.list"] }) }, made)).toEqual({ attacks: { "projects.delete": { id: "p1", page: "g1" } }, ownOnly: ["projects.list"] });
+  });
+  it("cannot name a method twice, because one entry would hide the other", () => {
+    const attacks = () => ({ "projects.delete": { id: "x" } });
+    expect(() => joinAreas({ one: area({ attacks }), two: area({ attacks }) }, thingsMade({}))).toThrow(/projects\.delete.*one.*two/);
+    expect(() => joinAreas({ one: area({ attacks }), two: area({ ownOnly: ["projects.delete"] }) }, thingsMade({}))).toThrow(/projects\.delete.*one.*two/);
+  });
+  it("cannot attack a thing nobody made, because a missing id is refused for the wrong reason", async () => {
+    const made = thingsMade({ project: "p1" });
+    expect(() => made.page).toThrow(/page/);
+    expect(() => thingsMade({ item: undefined })).toThrow(/item/);
+    expect(() => { made.project = "p2"; }).toThrow(/project/);
+    expect(made.project).toBe("p1");
+  });
 });
 
 describe("helpers at work", () => {

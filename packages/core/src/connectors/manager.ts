@@ -42,7 +42,7 @@ function isInstalled(marker: string): boolean {
     throw error;
   }
 }
-const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+export const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false };
 
 export type ConnectorServices = {

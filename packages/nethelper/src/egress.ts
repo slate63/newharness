@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { createServer, type Server } from "node:http";
 import { connect, isIP, type Socket } from "node:net";
-import { decide, type EgressPolicy, type EgressRequest, type Purpose } from "./policy.ts";
+import { decide, type EgressPolicy, type EgressRequest, type Purpose, purposes } from "./policy.ts";
 
 export type ConnectionRecord = {
   at: string;
@@ -15,7 +15,7 @@ export type ConnectionRecord = {
   bytesDown: number;
 };
 
-const purposes = new Set<string>(["model", "package", "connector", "sandbox", "git", "update"]);
+const isPurpose = (name: string): name is Purpose => (purposes as readonly string[]).includes(name);
 
 /** Tries each address in turn: a name often has an IPv6 address nobody listens on. All were checked beforehand. */
 export async function connectFirst(addresses: readonly string[], port: number, lastWait = 20_000): Promise<Socket> {
@@ -68,8 +68,8 @@ export function createEgressServer(options: EgressOptions): Server {
     };
     const target = splitAuthority(request.url ?? "");
     const purpose = String(request.headers["x-nh-purpose"] ?? "");
-    if (!target || !purposes.has(purpose)) return refuse("400 Bad Request", "malformed request");
-    const wanted: EgressRequest = { ...target, purpose: purpose as Purpose, user: String(request.headers["x-nh-user"] ?? "") };
+    if (!target || !isPurpose(purpose)) return refuse("400 Bad Request", "malformed request");
+    const wanted: EgressRequest = { ...target, purpose, user: String(request.headers["x-nh-user"] ?? "") };
     void resolve(target.host).catch(() => [] as string[]).then((addresses) => {
       const decision = decide(options.policy(), wanted, addresses);
       if (!decision.allowed) return refuse("403 Forbidden", decision.reason, wanted);

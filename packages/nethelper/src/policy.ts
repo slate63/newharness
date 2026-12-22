@@ -1,18 +1,33 @@
 import { isPrivateAddress } from "./addresses.ts";
 
-/** One value per row of the egress table in the spec. */
-export type Purpose = "model" | "package" | "connector" | "sandbox" | "git" | "update";
+/** Everything the server may open a connection for, one for each way out. A purpose reaches nothing until it is given hosts. */
+export const purposes = [
+  "model", "connector", "git", "sandbox", "package", "update", "search", "web", "certificate", "notify", "hook", "plugin", "feed", "server", "browser",
+] as const;
+export type Purpose = (typeof purposes)[number];
+
+/** Whether listing a private address opens it for a purpose. "never": for these every host is a public one, so a name that leads to a private address is a mistake or a trap. */
+export const reachesPrivate: Record<Purpose, "listed" | "never"> = {
+  model: "listed", connector: "listed", git: "listed", sandbox: "listed", package: "listed", update: "listed", search: "listed", web: "never", certificate: "never",
+  notify: "listed", hook: "listed", plugin: "listed", feed: "listed", server: "listed", browser: "never",
+};
+
+/** How a refusal names a purpose, where its own name would not be understood. */
+const words: Partial<Record<Purpose, string>> = { connector: "an MCP server", web: "a web page", browser: "the browser window" };
+const webPorts = [80, 443];
 
 export type EgressPolicy = {
   /** Stops every route to the internet; listed private model connections keep working. */
   offline: boolean;
   /** Private `host` or `host:port` entries the administrator has listed. */
   allowedPrivate: string[];
-  /** Hosts each purpose may reach: `host`, `host:port` or `*.suffix`. */
+  /** Private entries that count for one purpose alone. */
+  privateFor: Partial<Record<Purpose, string[]>>;
+  /** Hosts each purpose may reach: `host`, `host:port` or `*.suffix`, and for `web` also `*`, any public host. */
   hosts: Partial<Record<Purpose, string[]>>;
 };
 
-export const closedPolicy: EgressPolicy = { offline: true, allowedPrivate: [], hosts: {} };
+export const closedPolicy: EgressPolicy = { offline: true, allowedPrivate: [], privateFor: {}, hosts: {} };
 
 export type EgressRequest = { purpose: Purpose; user: string; host: string; port: number };
 export type Decision = { allowed: true; addresses: readonly string[] } | { allowed: false; reason: string };
@@ -27,15 +42,18 @@ export function hostMatches(entry: string, host: string, port: number): boolean 
 /** Decides one connection from its already-resolved addresses, so the name cannot resolve differently afterwards. */
 export function decide(policy: EgressPolicy, request: EgressRequest, addresses: readonly string[]): Decision {
   const { host, port, purpose } = request;
-  if (!(policy.hosts[purpose] ?? []).some((entry) => hostMatches(entry, host, port))) {
-    return { allowed: false, reason: `${host}:${port} is not an enabled route for ${purpose === "connector" ? "an MCP server" : purpose}` };
+  const word = words[purpose] ?? purpose;
+  if (!(policy.hosts[purpose] ?? []).some((entry) => (entry === "*" && purpose === "web") || hostMatches(entry, host, port))) {
+    return { allowed: false, reason: `${host}:${port} is not an enabled route for ${word}` };
   }
+  if (purpose === "web" && !webPorts.includes(port)) return { allowed: false, reason: `port ${port} is not one that web pages are opened on` };
   if (addresses.length === 0) return { allowed: false, reason: `${host} could not be resolved` };
-  const listed = policy.allowedPrivate.some((entry) => hostMatches(entry, host, port));
+  const never = reachesPrivate[purpose] === "never";
+  const listed = !never && [...policy.allowedPrivate, ...(policy.privateFor[purpose] ?? [])].some((entry) => hostMatches(entry, host, port));
   for (const address of addresses) {
     const isPrivate = isPrivateAddress(address);
     if (isPrivate && !listed) {
-      return { allowed: false, reason: `${host} is a private address the administrator has not listed` };
+      return { allowed: false, reason: `${host} is a private address${never ? `, which is never opened for ${word}` : " the administrator has not listed"}` };
     }
     if (!isPrivate && policy.offline) return { allowed: false, reason: "the server's offline switch is on" };
     if (policy.offline && purpose !== "model") return { allowed: false, reason: "the server's offline switch is on" };

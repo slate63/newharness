@@ -33,7 +33,7 @@ describe("private addresses", () => {
 });
 
 describe("decide", () => {
-  const policy: EgressPolicy = { offline: false, allowedPrivate: ["mac:8080"], hosts: { model: ["mac:8080", "api.example"], sandbox: ["*.example"] } };
+  const policy: EgressPolicy = { offline: false, allowedPrivate: ["mac:8080"], privateFor: {}, hosts: { model: ["mac:8080", "api.example"], sandbox: ["*.example"] } };
   const ask = (purpose: "model" | "sandbox" | "git", host: string, port: number, addresses: string[], p = policy) =>
     decide(p, { purpose, host, port, user: "u" }, addresses).allowed;
   it("allows only listed hosts for the purpose", () => {
@@ -64,7 +64,7 @@ describe("egress proxy", () => {
     await new Promise((r) => target.once("listening", r));
     const port = (target.address() as { port: number }).port;
     const log: ConnectionRecord[] = [];
-    const policy: EgressPolicy = { offline: false, allowedPrivate: [`box:${port}`], hosts: { model: [`box:${port}`], connector: [`other:${port}`] } };
+    const policy: EgressPolicy = { offline: false, allowedPrivate: [`box:${port}`], privateFor: {}, hosts: { model: [`box:${port}`], connector: [`other:${port}`], web: ["*"] } };
     const proxy = createEgressServer({ policy: () => policy, record: (e) => log.push(e), resolve: async () => ["::1", "127.0.0.1"] });
     servers.push(proxy);
     const path = join(dir, "e.sock");
@@ -76,7 +76,9 @@ describe("egress proxy", () => {
     for await (const chunk of socket) text += chunk;
     expect(text).toContain("hello");
     await expect(dial({ host: "other", port, purpose: "connector", user: "u1" })).rejects.toThrow(/private address/);
-    await expect.poll(() => log.length).toBe(2);
+    await expect(dial({ host: "box", port, purpose: "web", user: "u1" })).rejects.toThrow(/not one that web pages are opened on/);
+    await expect(dial({ host: "box", port: 80, purpose: "web", user: "u1" })).rejects.toThrow(/never opened for a web page/);
+    await expect.poll(() => log.length).toBe(4);
     expect(log.find((e) => e.allowed)?.bytesDown).toBeGreaterThan(5);
   });
 });

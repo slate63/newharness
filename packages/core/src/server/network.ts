@@ -11,10 +11,10 @@ export class NetworkPolicy {
   /** `own`: private hosts that count as listed for this purpose alone. */
   addSource(purpose: Purpose, hosts: () => string[], own: () => string[] = () => []): void { this.#sources.push({ purpose, hosts, own }); }
 
-  current(): EgressPolicy & { privateFor: Partial<Record<Purpose, string[]>> } {
+  current(): EgressPolicy {
     const { offline, allowedPrivate } = this.#settings();
     const hosts: EgressPolicy["hosts"] = {};
-    const privateFor: Partial<Record<Purpose, string[]>> = {};
+    const privateFor: EgressPolicy["privateFor"] = {};
     for (const { purpose, hosts: list, own } of this.#sources) {
       hosts[purpose] = [...(hosts[purpose] ?? []), ...list()];
       const listed = own();

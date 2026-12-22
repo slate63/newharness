@@ -106,6 +106,14 @@ describe("jobs on one model program", () => {
     expect(t.all("running")).toEqual(["first", "second", "third"]);
   });
 
+  it("wait for a running one whose connection allows fewer, also when their own allows more", async () => {
+    const t = await setUp();
+    const other = await t.connect("http://fake:1/other", 3);
+    t.create("first");
+    t.create("second", other);
+    expect([t.all("running"), t.all("queued")]).toEqual([["first"], ["second"]]);
+  });
+
   it("give no second place to one person while another waits", async () => {
     const t = await setUp({ atOnce: 2 });
     const first = t.create("ada 1");

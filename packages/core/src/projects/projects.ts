@@ -225,9 +225,9 @@ export class Projects {
     const total = files.reduce((sum, file) => sum + file.tokens, 0);
     if (total < window * wholeShare) {
       const texts = files.map((file) => asSource(file.name, readFileSync(join(this.#folder(space, projectId), "files", file.id, "text"), "utf8")));
-      parts.push({ name: "Reference files", text: `The project's reference files follow. When you use one, name it in your answer in square brackets, like [${example}].\n\n${texts.join("\n\n")}` });
+      parts.push({ name: "Reference files", projectId, text: `The project's reference files follow. When you use one, name it in your answer in square brackets, like [${example}].\n\n${texts.join("\n\n")}` });
     } else {
-      parts.push({ name: "Reference files", text: `This project has ${files.length} reference files, too large to include: ${files.slice(0, 150).map((file) => plainName(file.name)).join(", ")}${files.length > 150 ? ", and more" : ""}.\nBefore answering a question they may cover, search them with find, kind knowledge. Name the file you used in your answer in square brackets, like [${example}].` });
+      parts.push({ name: "Reference files", projectId, text: `This project has ${files.length} reference files, too large to include: ${files.slice(0, 150).map((file) => plainName(file.name)).join(", ")}${files.length > 150 ? ", and more" : ""}.\nBefore answering a question they may cover, search them with find, kind knowledge. Name the file you used in your answer in square brackets, like [${example}].` });
     }
     return parts;
   }

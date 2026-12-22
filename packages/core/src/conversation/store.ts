@@ -37,8 +37,8 @@ export type PrefixBody = {
   window: number;
   askedWindow: number;
   effort: ReasoningEffort;
-  /** `items`: what the part lists by name, such as each memory. Absent on older ones. */
-  parts: { name: string; tokens: number; items?: ContextItem[] }[];
+  /** `items`: what the part lists by name, such as each memory. `projectId`: whose reference files it holds. Absent on older ones. */
+  parts: { name: string; tokens: number; items?: ContextItem[]; projectId?: string }[];
   /** The prefix event whose following history this one keeps. Absent: history starts at this event. */
   since?: string;
   /** The user messages still being answered when everything before was compacted. They are sent again as written, files included. One id on older ones. */

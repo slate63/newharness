@@ -2,6 +2,7 @@ import type { ModelRef, ReasoningEffort } from "@newharness/protocol";
 import type { Engine, Watch } from "../conversation/engine.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { decide } from "../permissions/permissions.ts";
+import { type PrivateSource, type privateSources, unknownSource } from "../permissions/private-material.ts";
 import type { Services } from "../server/services.ts";
 import { DatabaseError } from "../storage/database.ts";
 import type { ToolContext } from "../tools/tool.ts";
@@ -22,6 +23,8 @@ export type OneTask = {
   id: string;
   /** Whether its text holds what other helpers reported, or other text that the person did not write. */
   reports: boolean;
+  /** What the helpers whose reports it gets read of the person's own. */
+  private?: PrivateSource[];
   /** Without these it takes those of the work that asked. */
   model?: ModelRef;
   effort?: ReasoningEffort;
@@ -29,8 +32,14 @@ export type OneTask = {
 /** One task, by a helper with a conversation of its own that is gone afterwards. What stops it is the signal of its place. */
 export type RunOne = (space: UserSpace, context: Pick<ToolContext, "conversation" | "signal" | "outputCap" | "ask">, task: OneTask, place: Place, watch?: Watch) => Promise<Outcome>;
 
+type ReadSources = (space: UserSpace, conversationId: string, without: NonNullable<Parameters<typeof privateSources>[3]>) => PrivateSource[];
+/** Kept for each server, because several can run in one process. */
+const sources = new WeakMap<UserSpaces, ReadSources>();
+/** Gives the helpers of this server the way to say what a conversation holds of the person's own. */
+export function provideSources({ spaces }: Pick<Services, "spaces">, read: ReadSources): void { sources.set(spaces, read); }
+
 /** `sharesTurns` says whether the helper's turns count towards the limit of the conversation that asked, as they do for a job. */
-export function runOneWith(_spaces: UserSpaces, workspaces: Workspaces, engine: () => Engine, sharesTurns?: (space: UserSpace, conversationId: string) => boolean): RunOne {
+export function runOneWith(spaces: UserSpaces, workspaces: Workspaces, engine: () => Engine, sharesTurns?: (space: UserSpace, conversationId: string) => boolean): RunOne {
   return async (space, context, task, { signal, away }, watch) => {
     const stopped = (text = "") => ({ state: "stopped" as const, text: `Stopped before it finished, so its part may be half done.${text ? ` Its last words: ${text}` : ""}` });
     // Read again, because the mode may have changed since the call began.
@@ -39,29 +48,53 @@ export function runOneWith(_spaces: UserSpaces, workspaces: Workspaces, engine: 
     const kind = task.kind as HelperKind;
     const child = space.createConversation({
       kind: "agent", pinned: false, incognito: parent.incognito, projectId: parent.projectId, workspaceId: parent.workspaceId, model: task.model ?? engine().modelInUse(space, parent.id) ?? parent.model, window: parent.window, effort: task.effort ?? parent.effort, mode: parent.mode, instructions: parent.instructions, title: "Subtask", parentId: parent.id,
-      helper: { kind, files: helperKinds[kind]?.writes ? task.files : null, taskId: task.id, reports: task.reports },
+      helper: { kind, files: helperKinds[kind]?.writes ? task.files : null, taskId: task.id, reports: task.reports, ...(task.private?.length ? { private: task.private } : {}) },
     });
     const stop = () => void engine().stop(child.id);
+    /** What it read of the person's own. The workspace and the project are left out as long as those who get the report have them themselves. */
+    const whatItRead = (): PrivateSource[] | undefined => {
+      const read = sources.get(spaces);
+      if (!read) return undefined;
+      try {
+        const [own, asked] = [space.conversation(child.id), space.conversation(parent.id)];
+        return read(space, child.id, {
+          ...(own.workspaceId && own.workspaceId === asked.workspaceId ? { workspaceId: own.workspaceId } : {}),
+          ...(own.projectId && own.projectId === asked.projectId ? { projectId: own.projectId } : {}),
+        });
+      } catch (error) {
+        if (error instanceof DatabaseError) throw error;
+        return [unknownSource];
+      }
+    };
+    const work = async (): Promise<Outcome> => {
+      try {
+        const text = typeof task.text === "string" ? task.text : await task.text(child, (name, whole) => workspaces.for(space, child).spill(name, whole));
+        const turns = sharesTurns?.(space, parent.id) ? engine().turnsOf(parent.id) : undefined;
+        if (signal.aborted) return { ...stopped(), turns: 0 };
+        const { finished } = await engine().send(space, child.id, { text, attachments: [] }, {
+          level: engine().levelOf(parent.id), ...(turns ? { turns } : {}), ask: (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.kind } }, signal)), ...(watch ? { watch } : {}),
+        });
+        await finished;
+        // A call that was started for it is no step of the model.
+        const replies = space.storeFor(child.id).path(child.id).flatMap((event) => (event.kind === "assistant" && !event.body.startedBy ? [event] : []));
+        const last = replies.at(-1)?.body;
+        if (signal.aborted) return { ...stopped(last?.text), turns: replies.length };
+        const problem = last?.problem ? `[It stopped early: ${last.problem}]` : "";
+        return { state: problem ? "failed" : "done", text: [last?.text, problem].filter(Boolean).join("\n") || "(It gave no report.)", turns: replies.length };
+      } catch (error) {
+        // Without the database nothing can be recorded, so the whole call ends.
+        if (error instanceof DatabaseError) throw error;
+        if (signal.aborted) return { ...stopped(), turns: 0 };
+        return { state: "failed", text: `The helper could not work: ${error instanceof Error ? error.message : String(error)}`, turns: 0 };
+      }
+    };
     signal.addEventListener("abort", stop, { once: true });
     try {
-      const text = typeof task.text === "string" ? task.text : await task.text(child, (name, whole) => workspaces.for(space, child).spill(name, whole));
-      const turns = sharesTurns?.(space, parent.id) ? engine().turnsOf(parent.id) : undefined;
-      if (signal.aborted) return { ...stopped(), turns: 0 };
-      const { finished } = await engine().send(space, child.id, { text, attachments: [] }, {
-        level: engine().levelOf(parent.id), ...(turns ? { turns } : {}), ask: (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.kind } }, signal)), ...(watch ? { watch } : {}),
-      });
-      await finished;
-      // A call that was started for it is no step of the model.
-      const replies = space.storeFor(child.id).path(child.id).flatMap((event) => (event.kind === "assistant" && !event.body.startedBy ? [event] : []));
-      const last = replies.at(-1)?.body;
-      if (signal.aborted) return { ...stopped(last?.text), turns: replies.length };
-      const problem = last?.problem ? `[It stopped early: ${last.problem}]` : "";
-      return { state: problem ? "failed" : "done", text: [last?.text, problem].filter(Boolean).join("\n") || "(It gave no report.)", turns: replies.length };
-    } catch (error) {
-      // Without the database nothing can be recorded, so the whole call ends.
-      if (error instanceof DatabaseError) throw error;
-      if (signal.aborted) return { ...stopped(), turns: 0 };
-      return { state: "failed", text: `The helper could not work: ${error instanceof Error ? error.message : String(error)}`, turns: 0 };
+      const outcome = await work();
+      // Once it is at rest and before it is deleted, however it ended.
+      await engine().stop(child.id);
+      const read = whatItRead();
+      return read ? { ...outcome, private: read } : outcome;
     } finally {
       signal.removeEventListener("abort", stop);
       await engine().stop(child.id);

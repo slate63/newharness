@@ -9,6 +9,7 @@ import { type HelperTask, readPlan } from "../helpers/plan.ts";
 import { provideRunOne, runOneWith } from "../helpers/run-one.ts";
 import { type Outcome, type Place, type Report, schedule } from "../helpers/schedule.ts";
 import { decide } from "../permissions/permissions.ts";
+import { readByHelpers } from "../permissions/private-material.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { defineTool, type ToolContext } from "./tool.ts";
@@ -53,7 +54,7 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
   const runOne = runOneWith(spaces, workspaces, engine, options.sharesTurns);
   provideRunOne({ spaces }, runOne);
   const help = (space: UserSpace, context: ToolContext, task: HelperTask, needed: Report[], place: Place, watch: Watch): Promise<Outcome> => runOne(space, context, {
-    kind: task.helper, files: task.files, id: task.id, reports: needed.length > 0,
+    kind: task.helper, files: task.files, id: task.id, reports: needed.length > 0, private: readByHelpers(needed),
     // The whole of a report that is cut belongs in the folder of the helper that gets it.
     text: async (_child, save) => {
       const texts = await shareRoom(needed.map((report) => report.text), context.outputCap * 4, (index, text) => save(`report-${needed[index]?.id}`, text));
@@ -100,14 +101,14 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
 
       const ok = reports.every((report) => report.state === "done");
       const [only] = reports;
-      if (!args.tasks?.length && only) return { ok, text: quoteOutside(only.text), summary: `helper finished after ${only.turns} ${only.turns === 1 ? "step" : "steps"}`, detail: { task: (args.task ?? "").slice(0, 2000), turns: only.turns, state: only.state, ...board.kept(only.id) } };
+      if (!args.tasks?.length && only) return { ok, text: quoteOutside(only.text), summary: `helper finished after ${only.turns} ${only.turns === 1 ? "step" : "steps"}`, detail: { task: (args.task ?? "").slice(0, 2000), turns: only.turns, state: only.state, private: readByHelpers(reports), ...board.kept(only.id) } };
       const frame = ({ id, helper, state }: Report, text: string) => `<report id="${id}" helper="${helper}" state="${state}">\n${quoteTag(quoteOutside(text), "report")}\n</report>`;
       const room = context.outputCap - reports.reduce((sum, report) => sum + estimateTokens(frame(report, "")) + 2, 0);
       const texts = await shareRoom(reports.map((report) => report.text), room, (index, text) => workspaces.for(space, parent).spill(`${context.callId}-${reports[index]?.id}`, text));
       const others = reports.filter((report) => report.state !== "done").map(({ id, state }) => `${id} ${state}`).join(", ");
       return {
         ok, text: reports.map((report, index) => frame(report, texts[index] as string)).join("\n\n"), summary: `${reports.filter((report) => report.state === "done").length} of ${reports.length} helpers done${others && `: ${others}`}`,
-        detail: { reports: reports.map((report) => ({ ...board.kept(report.id), ...report, text: report.text.slice(0, limits.report), ...(report.text.length > limits.report ? { cut: true } : {}) })) },
+        detail: { private: readByHelpers(reports), reports: reports.map(({ private: _private, ...report }) => ({ ...board.kept(report.id), ...report, text: report.text.slice(0, limits.report), ...(report.text.length > limits.report ? { cut: true } : {}) })) },
       };
     },
   });

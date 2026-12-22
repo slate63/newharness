@@ -17,7 +17,7 @@ export const knowledgeSource = (spaces: UserSpaces, projects: Projects): FindSou
     if (!shown.length) return { text: "Nothing in the reference files matches that. Try other words.", summary: `found nothing for "${query.slice(0, 60)}"` };
     return {
       text: shown.map((passage) => passage.text).join("\n\n"),
-      summary: `found ${shown.length} passages for "${query.slice(0, 60)}" in ${[...new Set(shown.map((passage) => plainName(passage.file)))].join(", ")}`, detail: { sources: [...new Set(shown.map((passage) => passage.file))] },
+      summary: `found ${shown.length} passages for "${query.slice(0, 60)}" in ${[...new Set(shown.map((passage) => plainName(passage.file)))].join(", ")}`, detail: { sources: [...new Set(shown.map((passage) => passage.file))], projectId: conversation.projectId },
     };
   },
 });

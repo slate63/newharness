@@ -546,7 +546,12 @@ describe("a tool of an MCP server", () => {
 
     const withFile = await chat();
     await makes(withFile, "create_job", { task: "Post it: from a file", workspace: "W" }, await attach(withFile));
-    expect((await ended("Post it: from a file")).state).toBe("finished");
+    // It asks because of its workspace, and says nothing of the web.
+    const fromFile = await ended("Post it: from a file");
+    const [waits] = (await ada.call("conversations.open", { id: fromFile.conversationId })).pending;
+    expect(waits).toMatchObject({ reason: "This conversation holds private material: workspace W. The tool can send it to Board." });
+    await ada.call("conversations.answer", { id: fromFile.conversationId, requestId: waits?.id as string, answer: { kind: "permission", allow: true } });
+    await expect.poll(async () => (await jobWith("Post it: from a file"))?.state, { timeout: 10_000 }).toBe("finished");
     expect([isOutsideText(space.db, "Post it: from a file"), isWebText(space.db, "Post it: from a file"), mcp.calls]).toEqual([true, false, ["post job"]]);
 
     // Only a helper read the web, and it is gone.
@@ -559,6 +564,7 @@ describe("a tool of an MCP server", () => {
     await makes(withWeb, "create_job", { task: "Post it: from the web", workspace: "W" });
     const job = await ended("Post it: from the web");
     expect([job.state, space.conversation(job.conversationId).webText]).toEqual(["waiting_approval", true]);
+    expect((await ada.call("conversations.open", { id: job.conversationId })).pending).toMatchObject([{ reason: sentence }]);
     await services.jobs.cancel(space, job.id);
     await makes(withWeb, "create_schedule", { name: "Daily", task: "Post it: each day", workspace: "W", cron: "0 4 * * *", time_zone: "Europe/Amsterdam" });
     expect(isWebText(space.db, "Post it: each day")).toBe(true);

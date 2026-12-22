@@ -1,10 +1,11 @@
 import type { PermissionMode } from "@newharness/protocol";
+import type { PrivateSource } from "../permissions/private-material.ts";
 import { listFiles, type WritableFiles } from "./scope.ts";
 
 export const helperNames = ["scout", "builder", "checker", "reviewer", "joiner"] as const;
 export type HelperKind = (typeof helperNames)[number];
-/** What a helper's conversation carries. `files` is null when it was given none. `reports` says that its brief holds what other helpers reported, or other text that the person did not write. */
-export type Helper = { kind: HelperKind; files: string[] | null; taskId: string; reports?: boolean };
+/** What a helper's conversation carries. `files` is null when it was given none. `reports` says that its brief holds what other helpers reported, or other text that the person did not write. `private` is what those helpers read of the person's own. */
+export type Helper = { kind: HelperKind; files: string[] | null; taskId: string; reports?: boolean; private?: PrivateSource[] };
 /** A helper that a person described, as it was when it started. Later changes to it do not reach one that runs. */
 export type OwnCopy = { id: string; hash: string; brief: string; tools: string[]; writes: boolean; mode: PermissionMode | null; skills: string[]; servers: string[]; maxTurns: number; notes: string; keepsNotes: boolean; outside: boolean };
 

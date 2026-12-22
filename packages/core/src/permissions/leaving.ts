@@ -5,9 +5,10 @@ import { webOn } from "../online/switch.ts";
 import type { Services } from "../server/services.ts";
 import { type Ask, switchedOff, type ToolContext } from "../tools/tool.ts";
 import type { UserSpace } from "../users/space.ts";
+import { privateSources } from "./private-material.ts";
 
 /** What is about to happen. */
-export type Leaving = { kind: "tool"; connectorId: string; connector: string; tool: string; full: string; /** Its server says that it changes nothing. */ readOnly: boolean; arguments: unknown };
+export type Leaving = { kind: "tool"; connectorId: string; connector: string; tool: string; full: string; /** Its server says that it changes nothing. */ readOnly: boolean; arguments: unknown; /** It asks each time as it is set, so no tick from before takes the reason off its card. */ asksAnyway?: boolean };
 export type PermissionAsk = Extract<Ask, { kind: "permission" }>;
 /** `consent` is what a tick on the card keeps in the conversation. */
 export type LeaveAnswer = { ok: true } | { ok: false; refuse: string } | { ok: false; ask: PermissionAsk; consent: string | null };
@@ -22,19 +23,22 @@ export function cardLine(text: string, longest = 100): string {
 export const consentsOf = (space: UserSpace, conversationId: string): readonly string[] => space.conversation(rootOf(space, conversationId)).consents;
 
 /** Asked before every tool of an MCP server runs, whatever the tool's setting is. The first rule that wants a card gives it. */
-export function mayLeave(_services: Services, space: UserSpace, conversationId: string, what: Leaving): LeaveAnswer {
-  // A page can have led the assistant to the call, and the call can carry away what the conversation holds.
-  const consent = what.readOnly ? `web:tool:${what.full}` : null;
-  if (!holdsWebText(space, conversationId) || (consent && consentsOf(space, conversationId).includes(consent))) return { ok: true };
-  const tool = cardLine(what.tool);
-  return {
+export function mayLeave(services: Services, space: UserSpace, conversationId: string, what: Leaving): LeaveAnswer {
+  const tool = cardLine(what.tool), server = cardLine(what.connector), consents = what.asksAnyway ? [] : consentsOf(space, conversationId);
+  const card = (reason: string, consent: string | null, remember: string): LeaveAnswer => ({
     ok: false, consent,
     ask: {
-      kind: "permission", tool: "call_tool", title: `Let the assistant use ${tool} from ${cardLine(what.connector)}?`, subject: visible(JSON.stringify(what.arguments, null, 2) ?? ""), subjectKind: "text",
-      reason: "The assistant has read web pages in this conversation, and one of them could have led it to this.", rule: null, destructive: false,
-      remember: consent && `Also further calls of ${tool} in this conversation`,
+      kind: "permission", tool: "call_tool", title: `Let the assistant use ${tool} from ${server}?`, subject: visible(JSON.stringify(what.arguments, null, 2) ?? ""), subjectKind: "text",
+      reason, rule: null, destructive: false, remember: consent && remember,
     },
-  };
+  });
+  // A page can have led the assistant to the call, and the call can carry away what the conversation holds.
+  const forWeb = what.readOnly ? `web:tool:${what.full}` : null;
+  if (holdsWebText(space, conversationId) && !(forWeb && consents.includes(forWeb))) return card("The assistant has read web pages in this conversation, and one of them could have led it to this.", forWeb, `Also further calls of ${tool} in this conversation`);
+  // What a server said itself it may hear again. It is told by its id, because another one can have the same name.
+  const forPrivate = `leaving:mcp:${what.connectorId}`;
+  const names = consents.includes(forPrivate) ? [] : [...new Set(privateSources(services, space, conversationId).filter((source) => source.connectorId !== what.connectorId).map((source) => cardLine(source.name)))];
+  return names.length ? card(`This conversation holds private material: ${names.slice(0, 3).join(", ")}. The tool can send it to ${server}.`, forPrivate, `Do not ask again for ${server} in this conversation`) : { ok: true };
 }
 
 /** Puts the card, keeps what a tick on it stands for, and says how it went. */

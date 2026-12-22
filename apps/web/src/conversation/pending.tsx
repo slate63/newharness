@@ -91,7 +91,8 @@ function Question({ request }: { request: Extract<PendingRequest, { kind: "quest
 
 function Permission({ request }: { request: Extract<PendingRequest, { kind: "permission" }> }) {
   const [feedback, setFeedback] = useState("");
-  const { title, subject, subjectKind, reason, rule, destructive } = request;
+  const [ticked, setTicked] = useState(false);
+  const { title, subject, subjectKind, reason, rule, destructive, remember } = request;
   const deny: Answer = feedback.trim() ? { kind: "permission", allow: false, feedback: feedback.trim() } : { kind: "permission", allow: false };
   return (
     <div className={destructive ? "card card-danger" : "card"} role="group" aria-label={named(request, words.permission)}>
@@ -102,8 +103,9 @@ function Permission({ request }: { request: Extract<PendingRequest, { kind: "per
       {subjectKind === "diff" ? <DiffView diff={subject} label={title} /> : <pre className="subject" tabIndex={0}><code>{subject}</code></pre>}
       <p><span className="card-label">{words.reason}:</span> {reason || words.noReason}</p>
       <TextField label={words.feedback} value={feedback} onChange={setFeedback} maxLength={5000} />
+      {remember && <label className="radio"><input type="checkbox" checked={ticked} onChange={(event) => setTicked(event.target.checked)} />{remember}</label>}
       <div className="card-actions">
-        <ActionButton look="primary" aria-label={named(request, rule === null ? words.allow : words.allowOnce)} action={() => reply(request, { kind: "permission", allow: true })}>{rule === null ? words.allow : words.allowOnce}</ActionButton>
+        <ActionButton look="primary" aria-label={named(request, rule === null ? words.allow : words.allowOnce)} action={() => reply(request, { kind: "permission", allow: true, ...(remember && ticked ? { remember: true } : {}) })}>{rule === null ? words.allow : words.allowOnce}</ActionButton>
         {rule !== null && <ActionButton aria-label={named(request, words.always(rule))} action={() => reply(request, { kind: "permission", allow: true, always: true })}>{words.always(rule)}</ActionButton>}
         <ActionButton aria-label={named(request, words.deny)} action={() => reply(request, deny)}>{words.deny}</ActionButton>
       </div>

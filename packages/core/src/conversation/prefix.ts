@@ -10,7 +10,7 @@ import type { PrefixBody, StoredConversation } from "./store.ts";
 import { estimateTokens } from "./tokens.ts";
 
 /** A named part of the prefix or of the background message, contributed by one feature. `outside` says that it holds text the person did not write. */
-export type PrefixPart = { name: string; text: string; outside?: boolean; /** What it lists, each with its own piece of the text. */ items?: { name: string; text: string }[] };
+export type PrefixPart = { name: string; text: string; outside?: boolean; /** What it lists, each with its own piece of the text. */ items?: { name: string; text: string }[]; /** The project whose files it holds. */ projectId?: string };
 export type PrefixInput = {
   conversation: StoredConversation; model: ResolvedModel; window: number; userInstructions: string; outsideInstructions: boolean; tools: Tool[];
   /** Instruction files, skill catalogue and the like, in order. */
@@ -50,7 +50,7 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
     ...(shell ? [{ name: "Command protocol", text: shellProtocol(writesBlocks(conversation) ? "block" : writableFiles(conversation) ? "none" : "commands") }] : []),
   ];
   const size = (text: string) => estimateTokens(text, model.ref.model);
-  const measure = ({ name, text, items }: PrefixPart) => ({ name, tokens: size(text), ...(items ? { items: items.map((item) => ({ name: item.name, tokens: size(item.text) })) } : {}) });
+  const measure = ({ name, text, items, projectId }: PrefixPart) => ({ name, tokens: size(text), ...(projectId ? { projectId } : {}), ...(items ? { items: items.map((item) => ({ name: item.name, tokens: size(item.text) })) } : {}) });
   const background = input.background.map((part) => part.text).join("\n\n");
   return {
     system: sections.map((section) => section.text).join("\n\n"), tools: definitions, background,

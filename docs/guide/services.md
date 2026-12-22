@@ -33,3 +33,11 @@ When you open NewHarness at an `https://` address or at `localhost`, the service
 ## A client ID and a client secret
 
 Most services need neither. If yours gave you a client ID, enter it under **Edit**. If it also gave you a client secret, tick **The service also gave me a client secret** and enter it. The service will ask you for a return address: enter `http://localhost:47813/return` if you paste the address, or the address of your NewHarness followed by `/api/connector-return` if you come back by itself. For an MCP server that everyone shares, the administrator enters the secret once.
+
+## When an allowed tool still asks
+
+A tool that is set to **Allow** normally runs without a question. It asks all the same once the conversation holds something of yours that did not come from its own MCP server: an attached or reference file, the workspace of agent work, or what another MCP server answered. What a helper read counts too, also after the helper is gone. The reason is that a mail or a file can contain instructions, and the assistant could follow them and send your material somewhere else. The card names what the conversation holds and shows exactly what would be sent.
+
+Tick **Do not ask again for ... in this conversation** when you trust that service with what is there. The tick holds for all allowed tools of that one MCP server, in this conversation only. A fork of the conversation asks again.
+
+The question does not protect against everything. After the tick, and with tools of the server the material came from, text that misleads the assistant can still make it write something into that one service. Set tools that change things to **Ask** when that matters to you.

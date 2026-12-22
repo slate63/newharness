@@ -1,8 +1,9 @@
 import type { HelperProgress } from "@newharness/protocol";
+import type { PrivateSource } from "../permissions/private-material.ts";
 import { clash, type HelperTask } from "./plan.ts";
 
 export type TaskState = HelperProgress["tasks"][number]["state"];
-export type Outcome = { state: Extract<TaskState, "done" | "failed" | "skipped" | "stopped">; text: string; turns: number };
+export type Outcome = { state: Extract<TaskState, "done" | "failed" | "skipped" | "stopped">; text: string; turns: number; /** What the helper read of the person's own, which counts for whoever gets its report. */ private?: PrivateSource[] };
 export type Report = Outcome & Pick<HelperTask, "id" | "helper">;
 export type Place = {
   /** Stops this task, alone or with all the others. */

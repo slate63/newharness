@@ -11,6 +11,7 @@ import { UserError } from "../errors.ts";
 import { chooseEffort, chooseKind, type ModelChoice } from "../helpers/choice.ts";
 import type { RunOne } from "../helpers/run-one.ts";
 import { decide } from "../permissions/permissions.ts";
+import { readByHelpers } from "../permissions/private-material.ts";
 import { lexicalScores, lowestScore, mergeRankings, rankByScore } from "../search/rank.ts";
 import type { FindSource } from "../tools/find.ts";
 import { type Ask, type Answer, defineTool, type ToolContext, type ToolOutput } from "../tools/tool.ts";
@@ -155,7 +156,7 @@ export class Skills {
       ].filter(Boolean).join("\n\n"),
     }, { signal: context.signal, away: (wait) => wait() });
     return {
-      ok: outcome.state === "done", text: quoteOutside([problem, outcome.text].filter(Boolean).join("\n\n")), detail: { skill: skill.name, forked: true },
+      ok: outcome.state === "done", text: quoteOutside([problem, outcome.text].filter(Boolean).join("\n\n")), detail: { skill: skill.name, forked: true, private: readByHelpers([outcome]) },
       summary: `skill ${skill.name} ran apart: ${outcome.state} after ${outcome.turns} ${outcome.turns === 1 ? "step" : "steps"}`,
     };
   }

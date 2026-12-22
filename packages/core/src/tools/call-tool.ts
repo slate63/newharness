@@ -103,16 +103,16 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       const text = resultText(result);
       return { ok: result.isError !== true, text: asSource(found.full, text), summary: summaryOf(found, text), detail: { connector: found.connector, tool: found.tool.name, builtIn: true, ...outcomeOf(result) } };
     }
+    const detail = { connector: found.connector, connectorId: found.connectorId, tool: found.tool.name };
     const problem = validate(found.tool.inputSchema, args);
-    if (problem) return { ok: false, text: `Invalid arguments for ${found.full}. ${problem}\nIts schema: ${JSON.stringify(compact(found.tool.inputSchema))}`, summary: "invalid arguments", detail: { invalid: true, connector: found.connector, tool: found.tool.name } };
+    if (problem) return { ok: false, text: `Invalid arguments for ${found.full}. ${problem}\nIts schema: ${JSON.stringify(compact(found.tool.inputSchema))}`, summary: "invalid arguments", detail: { ...detail, invalid: true } };
     const mode = conversation.kind === "agent" ? spaces.get(userId).conversation(conversation.id).mode : "ask";
     const verdict = decide({ kind: "connector", name: found.full, setting: found.setting }, mode);
-    const detail = { connector: found.connector, tool: found.tool.name };
     if (verdict === "block") return { ok: false, text: mode === "plan" ? "Plan mode is on: MCP servers are not used." : "The user has blocked this tool.", summary: "blocked", detail: { ...detail, notAllowed: true } };
     const space = spaces.get(userId), destructive = found.tool.annotations?.destructiveHint === true;
     // A tick is only for a tool that is allowed. One from before the tool was set to ask does not take the warning off its card.
     const readOnly = verdict === "allow" && found.tool.annotations?.readOnlyHint === true;
-    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args });
+    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args, asksAnyway: verdict === "ask" });
     if (!leaving.ok) {
       // Where the tool asks anyway, this one card stands for both, and a tick would settle nothing.
       const shown = "refuse" in leaving ? leaving
@@ -125,12 +125,16 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
       if (answer.always) connectors.setTool(userId, found.connectorId, found.tool.name, "allow");
     }
-    const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation).catch((error: unknown) => {
-      if (error instanceof PermissionMissing) return error;
+    let result: CallToolResult;
+    try { result = await connectors.call(userId, found, args, context.ask, context.signal, conversation); } catch (error) {
+      if (context.signal.aborted) throw error;
+      if (error instanceof PermissionMissing) return { ok: false, text: error.message, summary: "a permission is missing", detail };
+      // Answered here and not passed on, so that the result says which server it came from.
+      if (error instanceof UserError) return { ok: false, text: error.message, summary: "failed", detail };
+      services.config.log(`Tool ${found.full}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       // The server chooses the words of its errors too.
-      throw error instanceof UserError ? error : new Error(asSource(found.full, error instanceof Error ? error.message : String(error)), { cause: error });
-    });
-    if (result instanceof PermissionMissing) return { ok: false, text: result.message, summary: "a permission is missing", detail };
+      return { ok: false, text: `The tool failed: ${asSource(found.full, error instanceof Error ? error.message : String(error))}`, summary: "failed", detail };
+    }
     const text = resultText(result);
     return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail };
   },

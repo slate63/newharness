@@ -62,7 +62,8 @@ it("is never lost, whenever it arrives", async () => {
     expect(kinds(view).filter((line) => line === `user b${round}`)).toHaveLength(1);
     expect(kinds(view).at(-1)).toBe("model stop");
   }
-});
+  // Fifty messages with their replies: 7 seconds on a fast computer, up to 20 on GitHub's.
+}, 60_000);
 
 it("can be taken back until it is read", async () => {
   const { id, answer } = await atWork();

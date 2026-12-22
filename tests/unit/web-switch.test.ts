@@ -44,7 +44,6 @@ beforeEach(async () => {
   services = server.core.services;
   web = webOf(services);
   web.adapters = [service];
-  web.guard = {};
   space = services.spaces.get((await ada.call("server.info", {})).user.id);
 });
 const level = (change: Params<"web.saveSettings">) => ada.confirmed("web.saveSettings", change);

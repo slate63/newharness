@@ -46,7 +46,8 @@ describe("the settings of the web", () => {
     const bob = await member(server, ada);
     for (const method of ["web.settings", "web.saveSettings", "web.test"]) await expect(bob.raw(method, {}, { password: bob.password }), method).rejects.toMatchObject({ code: "refused" });
     expect(await bob.call("web.status", {})).toMatchObject({ pages: false, provider: "none" });
-    expect(services.features.has("web")).toBe(false);
+    // It is known to this version, and off.
+    expect([services.features.has("web"), services.network.current().hosts.web]).toEqual([true, []]);
   });
 
   it("change only with the password, and everyone is told that they changed", async () => {
@@ -344,12 +345,15 @@ describe("the count of searches", () => {
 });
 
 describe("what everybody may know", () => {
-  /** What asks before anything leaves adds itself while the server is built. */
-  const guarded = [...featureModules, { name: "made", create: (services: Services) => { webOf(services).guard = {}; return {}; } }];
+  /** What asks before anything leaves adds itself while the server is built. Here it is taken away again. */
+  const unguarded = [...featureModules, { name: "made", create: (services: Services) => { webOf(services).guard = undefined; return {}; } }];
   const ready = (web: Web) => [web.ready("pages"), web.ready("search")];
 
   it("is that the web is not there, as long as nothing protects it", async () => {
-    const { ada, web, services } = await withWeb(pretended("wikipedia").adapter);
+    const { server, ada } = await start({ features: unguarded });
+    const { services } = server.core;
+    const web = webOf(services);
+    web.adapters = [pretended("wikipedia").adapter];
     await save(ada, { provider: "wikipedia" });
     expect(await ada.call("web.status", {})).toEqual({ pages: false, provider: "none", service: "", searchesLeftToday: 0, problem: "This version cannot protect web pages yet." });
     expect(ready(web)).toEqual([false, false]);
@@ -358,7 +362,7 @@ describe("what everybody may know", () => {
   });
 
   it("is the level, the service and what is left of the day", async () => {
-    const { server, ada } = await start({ features: guarded });
+    const { server, ada } = await start();
     const { services } = server.core;
     const web = webOf(services);
     web.adapters = [pretended("wikipedia").adapter, pretended("searxng").adapter];

@@ -74,6 +74,14 @@ export class WebPages {
     return row && (JSON.parse(String(row.links)) as string[])[link - 1];
   }
 
+  /** The newest page that was read and has a link to this address. */
+  linkedFrom(space: UserSpace, conversationId: string, address: string): WebPage | undefined {
+    const root = rootOf(space, conversationId), wanted = comparable(address);
+    const row = space.storeFor(root).db.all("SELECT number, links FROM web_pages WHERE conversation_id = ? AND state = 'read' ORDER BY number DESC", root)
+      .find(({ links }) => (JSON.parse(String(links)) as string[]).some((link) => comparable(link) === wanted));
+    return row && this.#known(space, root, Number(row.number));
+  }
+
   /**
    * Gives each result a number, in their order. One with the address of a known page less than an hour old keeps that page's.
    * Without `keeps` the service does not allow its results to be stored: they stay in memory for a day. Where the conversation is full, the rest is left out.

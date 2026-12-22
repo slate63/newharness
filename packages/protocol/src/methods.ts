@@ -148,7 +148,7 @@ export const coreMethods = {
       z.object({ kind: z.literal("question"), text: z.string().max(20_000) }),
       z.object({ kind: z.literal("form"), accept: z.boolean(), values: z.record(z.string(), z.union([z.string().max(20_000), z.number(), z.boolean()])).optional() }),
       z.object({ kind: z.literal("link"), accept: z.boolean() }),
-      z.object({ kind: z.literal("permission"), allow: z.boolean(), always: z.boolean().optional(), feedback: z.string().max(5000).optional() }),
+      z.object({ kind: z.literal("permission"), allow: z.boolean(), always: z.boolean().optional(), /** The tick of the card. It counts only when the card had one. */ remember: z.boolean().optional(), feedback: z.string().max(5000).optional() }),
       /** `values` are the secrets the card asked for. Agreeing needs the password when the card says so. */
       z.object({ kind: z.literal("change"), allow: z.boolean(), values: z.record(z.string(), z.string().max(20_000)).optional(), feedback: z.string().max(5000).optional() }),
     ]),

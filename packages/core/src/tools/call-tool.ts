@@ -9,6 +9,7 @@ import type { EventOf } from "../conversation/store.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { UserError } from "../errors.ts";
 import { lexicalScores, lowestScore } from "../search/rank.ts";
+import { askToLeave, cardLine, mayLeave } from "../permissions/leaving.ts";
 import { decide } from "../permissions/permissions.ts";
 import type { Ranker } from "../skills/service.ts";
 import type { Services } from "../server/services.ts";
@@ -86,7 +87,7 @@ function resultText(result: CallToolResult): string {
   return parts.join("\n");
 }
 
-export const callTool = (spaces: UserSpaces, connectors: Connectors, _services: Services) => defineTool({
+export const callTool = (spaces: UserSpaces, connectors: Connectors, services: Services) => defineTool({
   name: "call_tool",
   description: "Call an MCP server's tool by its full name, as returned by find (kind tools).",
   kinds: ["chat", "agent"],
@@ -108,8 +109,17 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, _services: 
     const verdict = decide({ kind: "connector", name: found.full, setting: found.setting }, mode);
     const detail = { connector: found.connector, tool: found.tool.name };
     if (verdict === "block") return { ok: false, text: mode === "plan" ? "Plan mode is on: MCP servers are not used." : "The user has blocked this tool.", summary: "blocked", detail: { ...detail, notAllowed: true } };
-    if (verdict === "ask") {
-      const answer = await context.ask({ kind: "permission", tool: "call_tool", title: `Let the assistant use ${found.tool.name} from ${found.connector}?`, subject: JSON.stringify(args, null, 2), subjectKind: "text", reason: found.tool.description?.slice(0, 300) ?? "", rule: found.full, destructive: found.tool.annotations?.destructiveHint === true });
+    const space = spaces.get(userId), destructive = found.tool.annotations?.destructiveHint === true;
+    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly: found.tool.annotations?.readOnlyHint === true, arguments: args });
+    if (!leaving.ok) {
+      // Where the tool asks anyway, this one card stands for both, and a tick would settle nothing.
+      const shown = "refuse" in leaving ? leaving
+        : verdict === "ask" ? { ...leaving, ask: { ...leaving.ask, destructive, reason: `${leaving.ask.reason} ${cardLine(found.tool.description ?? "", 300)}`.trim(), remember: null }, consent: null }
+        : { ...leaving, ask: { ...leaving.ask, destructive } };
+      const asked = await askToLeave(space, conversation.id, shown, context);
+      if (!asked.ok) return { ok: false, text: asked.text, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
+    } else if (verdict === "ask") {
+      const answer = await context.ask({ kind: "permission", tool: "call_tool", title: `Let the assistant use ${found.tool.name} from ${found.connector}?`, subject: JSON.stringify(args, null, 2), subjectKind: "text", reason: found.tool.description?.slice(0, 300) ?? "", rule: found.full, destructive });
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
       if (answer.always) connectors.setTool(userId, found.connectorId, found.tool.name, "allow");
     }

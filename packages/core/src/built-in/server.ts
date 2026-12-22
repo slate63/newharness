@@ -2,12 +2,13 @@ import { type CallToolResult, InMemoryTransport, Server, type Transport } from "
 import { methods, type Params, type PendingRequest, type Result, type ToolSetting } from "@newharness/protocol";
 import { z } from "zod";
 import { holdsOutsideText } from "../conversation/outside-text.ts";
+import { holdsWebText } from "../conversation/web-text.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
 import { createDispatch, type Dispatch } from "../server/dispatch.ts";
 import type { AskedBy, Caller, Handler, Handlers, Services } from "../server/services.ts";
 import { newId } from "../storage/ids.ts";
-import { rememberOutsideText } from "../storage/settings.ts";
+import { rememberOutsideText, rememberWebText } from "../storage/settings.ts";
 import type { Answer, Ask } from "../tools/tool.ts";
 import { changeTools } from "./change-tools.ts";
 import { readTools } from "./read-tools.ts";
@@ -153,7 +154,8 @@ export class BuiltInServer {
     if (typeof plan === "string") return answer(`${plan}${note}`);
     const card = this.#card(userId, plan);
     // This is asked in every mode, and there is no setting or rule that answers it.
-    const tainted = holdsOutsideText(this.#services(), this.#services().spaces.get(userId), conversation.id);
+    const fromWeb = holdsWebText(this.#services().spaces.get(userId), conversation.id);
+    const tainted = fromWeb || holdsOutsideText(this.#services(), this.#services().spaces.get(userId), conversation.id);
     const said = await talk.ask({ ...card, tainted });
     if (said.kind !== "change" || !said.allow) return refuse(`The user did not allow this, so nothing was changed.${said.kind === "change" && said.feedback ? ` They said: ${said.feedback}` : ""}`, { notAllowed: true });
     if (signal.aborted) return refuse("Stopped before anything was changed.");
@@ -168,6 +170,8 @@ export class BuiltInServer {
     const caller = this.#caller(userId, { kind: "assistant", confirmed: card.needsPassword });
     // Such a text is read later as if the person wrote it: as a job's task, or as instructions. The warning has to go with it.
     if (tainted) for (const { params } of plan.calls) for (const text of [params.prompt, params.instructions]) if (typeof text === "string" && text.trim()) rememberOutsideText(caller.space.db, text);
+    // A task becomes the first message of work that then holds text from the web. Instructions do not count: they would reach every later conversation, and the person agreed to them here.
+    if (fromWeb) for (const { method, params } of plan.calls) if ((method === "jobs.create" || method === "schedules.save") && typeof params.prompt === "string" && params.prompt.trim()) rememberWebText(caller.space.db, params.prompt);
     const results: unknown[] = [];
     for (const call of plan.calls) {
       try { results.push(await this.#dispatch(caller, allowedChange(call), paramsOf(call, values, results[0]))); } catch (error) {

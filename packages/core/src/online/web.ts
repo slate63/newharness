@@ -4,6 +4,7 @@ import type { Services } from "../server/services.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { withoutHidden } from "./characters.ts";
 import { within } from "./fetch-page.ts";
+import type { Guard } from "./guard.ts";
 import { WebPages } from "./pages.ts";
 import { rootOf } from "./root.ts";
 import { type FoundPage, limitedFetch, type SearchAdapter, unusable, usable } from "./search/adapter.ts";
@@ -53,7 +54,7 @@ export class Web {
   /** The services this version can use. */
   adapters: readonly SearchAdapter[] = adapters;
   /** What asks the person before words leave or a page is opened. It sets itself here while the server is built. Without one the web is offered to nobody. */
-  guard: object | undefined;
+  guard: Guard | undefined;
 
   constructor(services: Services) { this.#services = services; this.#use = new WebUse(services.db); this.pages = new WebPages(services, () => this.settings()); }
 

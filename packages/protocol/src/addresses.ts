@@ -1,4 +1,5 @@
 /** Addresses of web pages in a form to compare, and those a person wrote. Used by the core and by the interface, so nothing here may need Node. */
+import type { ConversationEvent } from "./entities.ts";
 
 const readable = (address: string): URL | undefined => {
   if (!URL.canParse(address)) return undefined;
@@ -51,3 +52,10 @@ export function typedAddresses(text: string): string[] {
   }
   return [...found];
 }
+
+/**
+ * Up to where the messages of a conversation are copies from a chat that somebody shared: the `seq` of the notice `shared-from`, or -1 without one.
+ * Messages before it were not written by this person. Give it all events, not one branch, because a branch can leave before the notice.
+ */
+export const copiedUpTo = (events: readonly ConversationEvent[]): number =>
+  events.reduce((last, event) => (event.kind === "notice" && event.body.label === "shared-from" ? Math.max(last, event.seq) : last), -1);

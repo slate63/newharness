@@ -44,13 +44,13 @@ describe("looking", () => {
   it("the interface gets the same status, and a member learns nothing of the administrator's steps", async () => {
     const { ada, server } = await start();
     const status = await ada.call("setup.status", {});
-    expect(status.steps.map((step) => step.id)).toEqual(["model", "model-roles", "address", "second-factor", "people", "mcp", "project", "memory", "backup"]);
+    expect(status.steps.map((step) => step.id)).toEqual(["model", "model-roles", "address", "second-factor", "people", "mcp", "project", "memory", "web", "backup"]);
     expect(status).toMatchObject({ summary: expect.stringContaining("One thing still needs") });
     await ada.call("projects.create", { name: "P" });
     expect((await ada.call("setup.status", {})).steps.find((step) => step.id === "project")?.state).toBe("done");
     const bob = await member(server, ada);
     const his = (await bob.call("setup.status", {})).steps;
-    expect(his.filter((step) => step.state === "not-yours").map((step) => step.id)).toEqual(["model-roles", "address", "people", "backup"]);
+    expect(his.filter((step) => step.state === "not-yours").map((step) => step.id)).toEqual(["model-roles", "address", "people", "web", "backup"]);
     expect(his.find((step) => step.id === "project")?.state).toBe("optional");
   });
 });

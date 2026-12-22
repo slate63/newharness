@@ -127,6 +127,8 @@ export const Conversation = z.object({
   commands: CommandStatus.optional(),
   /** Whether the person lets it use the web. Without a value it does not. It does only as far as the administrator allows, which `web.status` tells. */
   web: z.enum(["on", "off"]).optional(),
+  /** It holds text from the web, or did once. Never taken back. */
+  webText: z.boolean().optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 
@@ -186,6 +188,8 @@ export const PendingRequest = z.discriminatedUnion("kind", [
     subject: z.string(), subjectKind: z.enum(["command", "diff", "text"]), reason: z.string(),
     /** Offered as an "always allow" rule, which needs the password. */
     rule: z.string().nullable(), destructive: z.boolean(),
+    /** The words of a tick that settles the same question for the rest of the conversation. Without them there is no tick. */
+    remember: z.string().nullable().optional(),
   }),
   /** A connector asks for a few values. */
   z.object({

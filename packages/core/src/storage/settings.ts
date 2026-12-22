@@ -42,6 +42,13 @@ export function rememberOutsideText(db: Database, text: string): void {
 /** Whether a text that stands where the person's own words do, such as a job's task, is such a text. */
 export const isOutsideText = (db: Database, text: string): boolean => text.trim() !== "" && db.get("SELECT 1 AS one FROM settings WHERE name = ?", `outside-text:${sha256(text.trim())}`) !== undefined;
 
+/** The same for a text the assistant wrote after it had read the web. */
+export function rememberWebText(db: Database, text: string): void {
+  const hash = sha256(text.trim());
+  db.run("INSERT INTO settings VALUES (?, 1, ?, ?, 'true') ON CONFLICT(name) DO NOTHING", `web-text:${hash}`, hash, now());
+}
+export const isWebText = (db: Database, text: string): boolean => text.trim() !== "" && db.get("SELECT 1 AS one FROM settings WHERE name = ?", `web-text:${sha256(text.trim())}`) !== undefined;
+
 /** Server-wide values, by name. */
 export function readServerValue<T>(db: Database, name: string, fallback: T): T {
   const row = db.get("SELECT value FROM settings WHERE name = ?", name);

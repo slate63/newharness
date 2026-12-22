@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { ConversationEvent } from "@newharness/protocol";
+import { copiedUpTo, type ConversationEvent } from "@newharness/protocol";
 import { filesOf } from "../attachments/attachments.ts";
 import { UserError } from "../errors.ts";
 import { folderBytes } from "../server/upkeep.ts";
@@ -10,6 +10,7 @@ import { copyInside } from "../workspace/copy-inside.ts";
 import { nextStep } from "./render.ts";
 import { skillTexts } from "./skill-texts.ts";
 import type { StoredConversation } from "./store.ts";
+import { holdsWebText } from "./web-text.ts";
 
 /** What a conversation keeps in its folder that its history speaks of, beside its attachments. Snapshots stay behind, and what is temporary. */
 const folders = ["panel", "scratch", "skills", "spill", "web"];
@@ -36,6 +37,16 @@ export function settledPath(path: readonly ConversationEvent[]): ConversationEve
   });
 }
 
+/** The path with the notice that says up to where its messages come from somebody else's chat, also when the branch left before that notice: the copy has only this branch. */
+function withSharedNotice(path: ConversationEvent[], events: readonly ConversationEvent[]): ConversationEvent[] {
+  const notice = events.find((event) => event.seq === copiedUpTo(events));
+  let at = notice ? path.findLastIndex((event) => event.seq < notice.seq) + 1 : 0;
+  if (!notice || at === 0 || path.some((event) => event.id === notice.id)) return path;
+  // Nothing may stand between a call and its result.
+  while (path[at]?.kind === "tool") at++;
+  return path.toSpliced(at, 0, notice);
+}
+
 /**
  * A second conversation with the same history, files and settings, which goes its own way from here. The original is only read, so it may be at work.
  * Everything gets an id of its own. Ids are long and random, so they are replaced wherever they stand, also in what a tool told the model.
@@ -45,7 +56,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
   const store = space.storeFor(id);
   const original = store.get(id);
   if (original.parentId) throw new UserError("invalid", "A helper's work cannot be continued on its own.");
-  const path = settledPath(store.path(id));
+  const path = withSharedNotice(settledPath(store.path(id)), store.events(id));
   const inPath = new Set(path.map((event) => event.id));
   const files = store.attachments(id).filter((file) => path.some((event) => event.kind === "user" && event.body.attachments.some((sent) => sent.id === file.id)));
   const items = store.db.all("SELECT * FROM panel_items WHERE conversation_id = ?", id);
@@ -83,7 +94,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
     const place = space.conversationFolder(forkId, incognito);
     if (existsSync(to)) renameSync(to, place);
     try {
-      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title, web }, forkId, (copy) => {
+      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title, web, ...(holdsWebText(space, id) ? { webText: true } : {}) }, forkId, (copy) => {
         for (const file of files) copy.saveAttachment(forkId, { ...file, id: fresh(file.id) });
         let parent: string | null = null;
         for (const [seq, event] of path.entries()) {

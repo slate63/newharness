@@ -127,7 +127,7 @@ export function webFind(services: Services, web: Web): OfferedFind {
     if (number === undefined) return ownWords("in takes one page, like /web/3.", "no such web page");
     const page = web.pages.list(space, id).find((each) => each.number === Number(number));
     if (!page) return noPage(number);
-    if (page.state !== "read") return ownWords(`${page.problem || "This page was only found, not read."} Only a page that was read can be searched.`, `web page ${number} was not read`);
+    if (page.state !== "read") return ownWords(`Web page ${page.number} was not read. Only a page that was read can be searched.`, `web page ${page.number} was not read`);
     markWebText(services, space, id);
     return {
       text: await show({ space, id, words, outputCap }, ` in /web/${page.number}`, [{ page, title: page.title, snippet: "" }]),

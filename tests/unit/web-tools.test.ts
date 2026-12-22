@@ -196,6 +196,10 @@ describe("a search", () => {
     const kept = JSON.stringify([space.storeFor(id).events(id), exported, space.db.all("SELECT * FROM web_pages WHERE number IN (1, 6)")]);
     expect(kept).toContain("Own title b");
     expect(kept).not.toMatch(/Zanzibar [a-f]|zanzibar snippet|[af]\.example\/zanzibar/);
+    // A day later its address is gone from memory too. What the site made of it still counts as text from the web.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 25 * 3_600_000 });
+    expect(await read(id, "/web/1")).toMatchObject({ ok: false, text: "There is no page at this address.", detail: { web: "page", pages: [{ number: 1, state: "failed" }] } });
+    expect(await read(id, "/web/6")).toMatchObject({ ok: false, text: "This result is no longer known. Search again.", detail: { web: "page" } });
   });
 
   it("says when nothing was found, or the service does not answer", async () => {
@@ -264,6 +268,10 @@ describe("a search", () => {
     expect(await calls(id, "find", { kind: "web", query: "x", in: "http://example.org/" })).toMatchObject({ ok: false, text: "in takes one page, like /web/3." });
     expect(await calls(id, "find", { kind: "skills", query: "x", in: "/web/1" })).toMatchObject({ ok: false, text: "in is only for the kind web." });
     expect(net.requests.length).toBe(before);
+    // Why a page could not be read can hold a word of the site's, so that is not said as the app's own.
+    site("odd.example", { "/": { headers: { "content-type": "application/obey-me" }, body: "x" } });
+    expect(await read(id, "http://odd.example/", {}, undefined, "Read http://odd.example/")).toMatchObject({ ok: false, text: expect.stringContaining("obey-me"), detail: { web: "page" } });
+    expect(await calls(id, "find", { kind: "web", query: "x", in: "/web/2" })).toMatchObject({ ok: false, text: "Web page 2 was not read. Only a page that was read can be searched.", detail: { builtIn: true } });
   });
 });
 

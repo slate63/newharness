@@ -52,12 +52,15 @@ export function webReads(services: Services, web: Web): ReadAddress[] {
   async function read(path: string, context: ToolContext): Promise<Answer> {
     const space = services.spaces.get(context.userId), { id } = context.conversation, { guard } = web;
     const [, number] = savedPath.exec(path) ?? [], [, page, link] = linkPath.exec(path) ?? [];
+    let known: WebPage | undefined;
     if (number !== undefined) {
-      const known = web.pages.list(space, id).find((each) => each.number === Number(number));
+      known = web.pages.list(space, id).find((each) => each.number === Number(number));
       if (!known) return noPage(number);
       if (known.state === "read") return give(space, id, known);
     }
     if (!guard || !isOn(space, id)) return switchedOff;
+    // Its address is no longer known. What is left is what the site made of it, which is not the app's own words.
+    if (known && !known.address) return give(space, id, known);
     const target: OpenTarget = number !== undefined ? { number: Number(number) } : page !== undefined ? { page: Number(page), link: Number(link) } : { address: path };
 
     let leadsTo: string | undefined;

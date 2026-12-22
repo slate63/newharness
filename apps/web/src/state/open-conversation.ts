@@ -18,6 +18,8 @@ export type OpenConversation = {
   todo: TodoItem[]; background: BackgroundCommand[]; jobId: string | null;
   /** How far the helpers are, while there are any. */
   helpers?: HelperProgress | undefined;
+  /** This browser's clock when that arrived. The times in it go on from there. */
+  helpersAt?: number;
 };
 export const openConversation = createStore<{ current: OpenConversation | null }>({ current: null });
 
@@ -32,7 +34,7 @@ function change(id: string, update: (current: OpenConversation) => OpenConversat
 export function applyView(current: OpenConversation, opened: ConversationView): OpenConversation {
   return {
     ...current, status: "ready", problem: null, events: mergeEvents(current.events, opened.events), head: opened.head, pending: opened.pending, context: opened.context, suggested: opened.suggestedSkills,
-    todo: opened.todo, background: opened.background, jobId: opened.jobId, helpers: opened.helpers,
+    todo: opened.todo, background: opened.background, jobId: opened.jobId, helpers: opened.helpers, helpersAt: Date.now(),
     partial: opened.partial && { ...nothingYet, ...opened.partial },
   };
 }
@@ -95,7 +97,20 @@ export function addDeltas(partial: Partial | null, list: Pick<Delta, "part" | "t
 export function applyEvent(current: OpenConversation, event: ConversationEvent, head: string): OpenConversation {
   // A finished step replaces the text that was streaming; anything else leaves it alone.
   const finished = event.kind === "assistant" || event.kind === "tool";
-  return { ...current, events: mergeEvents(current.events, [event]), head, partial: finished ? null : current.partial };
+  // The helpers of a call are shown until its result, which says how each of them ended, is here to take their place.
+  const over = event.kind === "tool" && event.body.callId === current.helpers?.callId;
+  return { ...current, ...(over ? { helpers: undefined } : {}), events: mergeEvents(current.events, [event]), head, partial: finished ? null : current.partial };
+}
+
+type Pushed<T extends PushedEvent["type"]> = Extract<PushedEvent, { type: T }>;
+export function applyWork(current: OpenConversation, { todo, background, helpers }: Pushed<"conversation.work">): OpenConversation {
+  return { ...current, todo, background, ...(helpers ? { helpers, helpersAt: Date.now() } : {}) };
+}
+export function applyActivity(current: OpenConversation, { callId, tasks }: Pushed<"conversation.helper-activity">): OpenConversation {
+  const { helpers } = current;
+  if (helpers?.callId !== callId) return current;
+  const now = new Map(tasks.map((task) => [task.id, task.now]));
+  return { ...current, helpers: { ...helpers, tasks: helpers.tasks.map((task) => { const next = now.get(task.id); return next ? { ...task, now: next } : task; }) } };
 }
 
 onPushed((event) => {
@@ -114,7 +129,8 @@ onPushed((event) => {
     case "conversation.context": return change(event.id, (current) => ({ ...current, context: event.context }));
     case "conversation.pending": return change(event.id, (current) => ({ ...current, pending: event.pending }));
     case "conversation.suggested-skills": return change(event.id, (current) => ({ ...current, suggested: event.skills }));
-    case "conversation.work": return change(event.id, (current) => ({ ...current, todo: event.todo, background: event.background, helpers: event.helpers }));
+    case "conversation.work": return change(event.id, (current) => applyWork(current, event));
+    case "conversation.helper-activity": return change(event.id, (current) => applyActivity(current, event));
     case "conversation.deleted": return change(event.id, (current) => ({ ...current, status: "gone", problem: strings.chat.gone, partial: null, pending: [] }));
   }
 });

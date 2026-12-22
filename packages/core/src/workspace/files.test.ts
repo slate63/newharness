@@ -71,6 +71,12 @@ describe("writing a file", () => {
     expect(await codeOf(open().writeBytes("new/folder/b.txt", bytes("new")))).toBe("ENOSPC");
     expect(picture()).toEqual(before);
   });
+  it.each([["EROFS", "EROFS"], ["EACCES", "EACCES"], ["EPERM", "EACCES"]])("names the folder's rights when the disk answers %s", async (answer, fileCode) => {
+    put("a.txt", "old");
+    disk.rename = answer;
+    await expect(open().writeBytes("a.txt", bytes("new"))).rejects.toMatchObject({ fileCode, message: "The server may not write here. Check the folder's rights." });
+    expect([text("a.txt"), readdirSync(root)]).toEqual(["old", ["a.txt"]]);
+  });
   it("says why it failed, also when its new folder is gone by then", async () => {
     disk.rename = "ENOSPC";
     disk.meanwhile = () => rmSync(at("new"), { recursive: true });

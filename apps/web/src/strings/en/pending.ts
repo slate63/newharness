@@ -1,0 +1,6 @@
+export const pending = {
+  region: "Waiting for you", question: "The assistant has a question", permission: "The assistant needs your permission", helper: (id: string, kind: string) => `For the helper ${id} (${kind})`, form: (name: string) => `${name} asks for details`, link: (name: string) => `${name} asks you to open a page`, formWarning: "This goes to the MCP server, not to NewHarness. Do not enter a password.", sendForm: "Send", decline: "Decline", openLink: "Open in a new tab", linkHost: (host: string) => `This leads to ${host}.`, notNumber: "Enter a number.", choose: "Choose one", announceQuestion: (text: string) => `The assistant has a question: ${text}`,
+  announcePermission: (text: string) => `The assistant needs your permission: ${text}`, reason: "Why", noReason: "The model gave no reason.",
+  destructive: "This can destroy data", allow: "Allow", allowOnce: "Allow once", always: (rule: string) => `Always allow ${rule}`, alwaysHelp: "Always allowing needs your password. You can undo it in Settings, under Permissions.", deny: "Do not allow",
+  feedback: "Tell the assistant why (optional)", answer: "Your answer", sendAnswer: "Send answer", subjects: { command: "Command", diff: "Change", text: "Details" },
+} as const;

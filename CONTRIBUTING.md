@@ -53,7 +53,8 @@ GitHub Actions runs types, lint, unit tests, the build and the security suite on
 - Write the test first for behaviour. Tests of the agent loop use the scripted fake model, so they give the same result every time.
 - Only `packages/nethelper` opens or accepts network connections. `pnpm lint` checks this.
 - Every request is checked against the signed-in person.
-- Text that people see is plain English, in sentence case. An error says what happened and what to do. Interface text goes in `apps/web/src/strings.ts`.
+- Text that people see is plain English, in sentence case. An error says what happened and what to do. Interface text goes in `apps/web/src/strings/en/`, one file for each part of the interface; `apps/web/src/strings.ts` joins them.
+- A new screen has a style file of its own in `apps/web/src/styles/`, imported by the component that draws it, not by `main.tsx`.
 - A new dependency needs an entry in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Ask first if it uses the network or has a copyleft licence.
 - Never add telemetry, open registration or third-party sign-in, and never run model-written commands outside the sandbox.
 - Never commit secrets, model files or anyone's data.

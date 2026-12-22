@@ -1,0 +1,21 @@
+export const context = {
+  label: (percent: number) => `Context ${percent}% full`, title: "Context", used: (percent: number) => `${percent}% used`, of: (used: string, window: string) => `${used} / ${window}`,
+  // The server's names for the parts, in today's words.
+  partNames: { Conversation: "Messages", "Connector schemas": "MCP tools", "Tool definitions": "Built-in tools", "Base instructions": "System prompt", "Connected services": "MCP servers", "Skill catalogue": "Skill list", Skills: "Skills carried over" } as Record<string, string>,
+  notLoaded: (window: string, most: string) => `The model program says this model can take up to ${most}, but not how much is in use. Usually that means the model is not loaded yet. Until then NewHarness assumes ${window}, and this updates by itself.`,
+  assumed: (window: string) => `The model program does not say how large its window is, so NewHarness assumes ${window}.`,
+  at: "Auto-compact at", off: "Off", level: (tokens: string, percent: number) => `${tokens} (${percent}%)`, percent: (percent: number) => `${percent}%`,
+  atHelp: "Lower makes room sooner. Earlier messages become a summary for the model, and you still see them all. Holds for all your conversations.",
+  offHelp: "Nothing is compacted unless you do it yourself. When the window is full, replies stop.",
+  bar: (parts: string) => `What fills the window: ${parts}`, share: (share: string) => `${share}%`, none: "\u2014", noShare: "takes no room now",
+  buffer: "Kept free for compacting", free: "Free space", mcpOnDemand: "MCP tools (on demand)", skillsOnDemand: "Skills (on demand)",
+  lists: { tools: "Built-in tools", mcpTools: "MCP tools", mcpToolsOnDemand: "MCP tools (on demand)", skills: "Skills", skillsOnDemand: "Skills (on demand)", memories: "Memories", helpers: "Helpers" },
+  soon: "Compacts soon", next: "Compacts next", waits: "Waits for more to win", room: (tokens: string) => `Compacts in ${tokens}`, isOff: "Auto-compact is off", busy: "Compacting",
+  compact: "Compact now", compacting: "Compacting", compactingNow: "Compacting earlier messages to make room",
+  due: "This conversation is past that level, so the next message compacts first.", dueNow: "This conversation is past that level, so it compacts before the next step or your next message, whichever comes first.",
+  littleToWin: "This conversation is past that level, but compacting would free little now. It waits until there is more to win.",
+  left: (percent: number) => (percent <= 0 ? "The next message compacts earlier messages first." : `${percent}% of the window left before earlier messages are compacted.`),
+  leftBusy: "Earlier messages are compacted before the next step or your next message.",
+  leftManual: (percent: number) => `${percent}% of the window left. Auto-compact is off.`,
+  command: "Compact earlier messages now to make room", commandHint: "what to keep", show: "Show what fills the window",
+} as const;

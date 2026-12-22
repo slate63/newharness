@@ -1,421 +1,91 @@
-/** Every string a person can see. Plain language, sentence case; an error says what happened and what to do. */
+/**
+ * Every string a person can see. Plain language, sentence case; an error says what happened and what to do.
+ * The texts stand in `strings/en`, one file for each part of the interface; this file only joins them.
+ */
+import { account } from "./strings/en/account.ts";
+import { addModel } from "./strings/en/addModel.ts";
+import { address } from "./strings/en/address.ts";
+import { agent } from "./strings/en/agent.ts";
+import { api } from "./strings/en/api.ts";
+import { attachments } from "./strings/en/attachments.ts";
+import { audit } from "./strings/en/audit.ts";
+import { builtIn } from "./strings/en/builtIn.ts";
+import { change } from "./strings/en/change.ts";
+import { chat } from "./strings/en/chat.ts";
+import { chats } from "./strings/en/chats.ts";
+import { code } from "./strings/en/code.ts";
+import { commands } from "./strings/en/commands.ts";
+import { comments } from "./strings/en/comments.ts";
+import { common } from "./strings/en/common.ts";
+import { confirm } from "./strings/en/confirm.ts";
+import { connection } from "./strings/en/connection.ts";
+import { connectionCustom } from "./strings/en/connectionCustom.ts";
+import { connectionForm } from "./strings/en/connectionForm.ts";
+import { connectors } from "./strings/en/connectors.ts";
+import { context } from "./strings/en/context.ts";
+import { copies } from "./strings/en/copies.ts";
+import { desktop } from "./strings/en/desktop.ts";
+import { devices } from "./strings/en/devices.ts";
+import { errors } from "./strings/en/errors.ts";
+import { files } from "./strings/en/files.ts";
+import { folders } from "./strings/en/folders.ts";
+import { general } from "./strings/en/general.ts";
+import { helpers } from "./strings/en/helpers.ts";
+import { hooks } from "./strings/en/hooks.ts";
+import { host } from "./strings/en/host.ts";
+import { importing } from "./strings/en/import.ts";
+import { invitation } from "./strings/en/invitation.ts";
+import { items } from "./strings/en/items.ts";
+import { jobs } from "./strings/en/jobs.ts";
+import { languages } from "./strings/en/languages.ts";
+import { markdown } from "./strings/en/markdown.ts";
+import { markers } from "./strings/en/markers.ts";
+import { memory } from "./strings/en/memory.ts";
+import { menu } from "./strings/en/menu.ts";
+import { models } from "./strings/en/models.ts";
+import { mustAdd } from "./strings/en/mustAdd.ts";
+import { notices } from "./strings/en/notices.ts";
+import { offers } from "./strings/en/offers.ts";
+import { panel } from "./strings/en/panel.ts";
+import { passwords } from "./strings/en/passwords.ts";
+import { pending } from "./strings/en/pending.ts";
+import { performance } from "./strings/en/performance.ts";
+import { permissions } from "./strings/en/permissions.ts";
+import { pictures } from "./strings/en/pictures.ts";
+import { place } from "./strings/en/place.ts";
+import { plugins } from "./strings/en/plugins.ts";
+import { previews } from "./strings/en/previews.ts";
+import { privacy } from "./strings/en/privacy.ts";
+import { projects } from "./strings/en/projects.ts";
+import { pulls } from "./strings/en/pulls.ts";
+import { research } from "./strings/en/research.ts";
+import { reset } from "./strings/en/reset.ts";
+import { reviews } from "./strings/en/reviews.ts";
+import { server } from "./strings/en/server.ts";
+import { services } from "./strings/en/services.ts";
+import { settings } from "./strings/en/settings.ts";
+import { setup } from "./strings/en/setup.ts";
+import { setupOffer } from "./strings/en/setupOffer.ts";
+import { shares } from "./strings/en/shares.ts";
+import { signIn } from "./strings/en/signIn.ts";
+import { skills } from "./strings/en/skills.ts";
+import { starts } from "./strings/en/starts.ts";
+import { storage } from "./strings/en/storage.ts";
+import { terminals } from "./strings/en/terminals.ts";
+import { time } from "./strings/en/time.ts";
+import { tools } from "./strings/en/tools.ts";
+import { users } from "./strings/en/users.ts";
+import { voice } from "./strings/en/voice.ts";
+import { web } from "./strings/en/web.ts";
+import { workfiles } from "./strings/en/workfiles.ts";
+import { workspaces } from "./strings/en/workspaces.ts";
+
 export const strings = {
-  app: "NewHarness",
-  close: "Close", cancel: "Cancel", save: "Save", saving: "Saving", saved: "Saved", remove: "Remove", retry: "Try again", copy: "Copy", copied: "Copied",
-  loading: "Loading", loadMore: "Load more", back: "Back", yes: "Yes", no: "No", on: "On", off: "Off", dismiss: "Dismiss", edit: "Edit", open: "Open",
-  skipToContent: "Skip to the conversation",
+  ...common,
+  time, errors, signIn, setup, invitation, reset, passwords, connection, confirm, host, menu, chat, skills, projects, memory, agent, place, workspaces,
+  jobs, users, connectors, builtIn, permissions, tools, markers, context, pending, change, attachments, performance, panel, code, markdown, addModel,
+  setupOffer, settings, general, models, connectionForm, connectionCustom, account, api, mustAdd, storage, privacy, server, audit,
 
-  time: {
-    today: "Today", moment: "under 1 s", span: (parts: [number, string][]) => parts.filter(([count]) => count > 0).map(([count, unit]) => `${count} ${unit}`).join(" "),
-    seconds: (count: number) => (count === 1 ? "1 second" : `${count} seconds`),
-    minutes: (count: number) => (count === 1 ? "1 minute" : `${count} minutes`),
-  },
-
-  errors: {
-    disconnected: "The server cannot be reached. Check that it is running, then try again.",
-    unreadable: "The server sent something this page does not understand. Reload the page; if it happens again, the server and the page may be different versions.",
-    internal: "Something went wrong on the server. Try again; the container log has the details.",
-    unknown: "Something went wrong in the page. Reload it and try again.",
-    copy: "The browser did not allow copying. Select the text and copy it yourself.",
-    render: "This page stopped working. Reload it to carry on; your conversations are kept on the server.",
-    reload: "Reload the page",
-  },
-
-  signIn: {
-    title: "Sign in", username: "Username", password: "Password", code: "Code from your authenticator app", submit: "Sign in",
-    codeNeeded: "Enter the six-digit code from your authenticator app.",
-    honest: "Whoever runs this server can read what is stored on it, including your conversations.",
-    haveInvitation: "I have an invitation code", haveReset: "I have a reset code", backToSignIn: "Back to sign in",
-    forgot: "Forgotten your password? Ask the administrator for a reset code. There is no email.",
-    wait: (time: string) => `Too many attempts. You can try again in ${time}.`,
-    unreachableTitle: "The server is not answering",
-    unreachable: "This page cannot reach its server. Check that the server is running and that you are on the right network.",
-    outdatedTitle: "This page is out of date", outdated: "The server has been updated since this page was opened. Reload the page to get the matching version.",
-    ended: "You have been signed out. Sign in again to carry on.",
-  },
-  setup: {
-    title: "Set up this server", intro: "No one has an account here yet. The first person to enter the setup code becomes the administrator.",
-    code: "Setup code", codeHelp: "The code is in the server's container log. Print it with this command. If it has expired, reload this page and look at the log again.",
-    command: 'docker compose logs server | grep "Setup code"', submit: "Create the administrator account",
-  },
-  invitation: { title: "Accept an invitation", intro: "The administrator gave you a code that works once. Choose your username and password.", code: "Invitation code", submit: "Create my account" },
-  reset: { title: "Set a new password", intro: "The administrator can give you a reset code.", code: "Reset code", submit: "Set the new password", done: "Your password is changed. Sign in with the new one." },
-  passwords: {
-    choose: "Password", again: "Password again", help: "At least 10 characters. A few unrelated words work well.", mismatch: "The two passwords are different. Type the same one twice.",
-    usernameHelp: "Up to 40 letters, digits, dots, dashes or underscores.", required: "This is needed.",
-  },
-
-  connection: {
-    connecting: "Connecting to the server", lost: "The connection to the server is lost. Your conversations are safe on the server, and this page catches up when the connection returns.",
-    retryNow: "Try now", blocked: "Not available while the server cannot be reached.", back: "Connected to the server again.",
-    offline: "Offline mode is on", offlineDetail: "The server connects to nothing but model programs on private addresses the administrator has listed.",
-    network: "Using the network", networkDetail: "The server is carrying your traffic to another machine right now. The connection log in Privacy lists where.",
-  },
-
-  confirm: {
-    title: "Enter your password", intro: "This action needs your password again.", submit: "Continue", checking: "Checking", codeLabel: "Code from your authenticator app",
-  },
-
-  host: {
-    missing: "This server does not offer it.", needsHttps: "Browsers show notifications only from a server with a certificate (https).", notYet: "This version cannot use it yet.", denied: "The browser is blocking notifications for this address. Allow them in the browser's site settings.",
-  },
-
-  menu: {
-    label: "Menu", open: "Open the menu", close: "Close the menu", newChat: "New chat", search: "Search conversations", conversations: "Conversations",
-    pinned: "Pinned", today: "Today", earlier: "Earlier", incognito: "Incognito", archived: "Archived", showArchived: "Show archived", hideArchived: "Hide archived",
-    empty: "No conversations yet.", noArchived: "Nothing is archived.", noHits: "Nothing matches. Try fewer or different words.", hits: (count: number) => (count === 1 ? "1 result" : `${count} results`),
-    skills: "Skills", settings: "Settings", signOut: "Sign out", settingsFor: (name: string, waiting: number) => `Settings, signed in as ${name}${waiting === 0 ? "" : waiting === 1 ? ", 1 thing is waiting for you" : `, ${waiting} things are waiting for you`}`, untitled: "New conversation",
-    more: (title: string) => `More for ${title}`, rename: "Rename", pin: "Pin", unpin: "Unpin", archive: "Archive", unarchive: "Take out of the archive", delete: "Delete",
-    exportMarkdown: "Export as Markdown", exportJson: "Export as JSON", renameTitle: "Rename conversation", renameLabel: "Title",
-    deleteTitle: "Delete this conversation?", deleteText: (title: string) => `"${title}" and its files are deleted from the server. This cannot be undone.`,
-    closeIncognito: "Close and forget", closeIncognitoTitle: "Close this incognito chat?", closeIncognitoText: "It is wiped from the server. This cannot be undone.",
-    activity: { idle: "", queued: "Waiting for the model", running: "Working", waiting: "Waiting for you" },
-  },
-
-  chat: {
-    title: "Conversation", newTitle: "New chat", newLead: "What are you working on?", you: "You", assistant: "Assistant",
-    loading: "Opening the conversation", failed: "This conversation could not be opened.", gone: "This conversation no longer exists. It may have been deleted in another window.",
-    composer: "Message", placeholder: "Write a message", placeholderBusy: "Add to the work under way", send: "Send", sendOptions: "Ways to send", sendWhileBusy: "Read as soon as this step is done.", queuedMessage: "Waiting for the step under way", queuedForNext: "Not read yet. It goes with your next message.", queuedForAnswer: "Waiting for your answer below", takeBack: "Take back", queuedList: "Messages not read yet", sendToFork: "Send in a forked session", sendToForkHelp: "Goes on in a copy. This one stays as it is.", stop: "Stop", sending: "Sending", sendHint: "Enter sends, Shift and Enter starts a new line.",
-    busy: "Wait for the reply to finish, or stop it.", empty: "Write something first.", noModel: "Choose a model first.",
-    notReady: "The model is not ready.", notReadyHelp: "Check its connection in Settings, under Models.", notReadyMember: "Ask your administrator to check the model connection.",
-    takesOver: (name: string, machine: string) => `The model used here was built into an earlier version of the server and is gone. From your next message, ${name} on ${machine} answers instead. It receives the whole conversation so far.`,
-    nothingAnswers: "No model is connected, so nothing can answer here.", nothingAnswersHelp: "Add one in Settings", nothingAnswersMember: "Ask your administrator to add one.",
-    queued: "Waiting for the model to be free", working: "Working", reading: "Reading the conversation", preparingTool: (name: string) => (name ? `Preparing ${name}` : "Preparing a tool call"),
-    jump: "Jump to the latest", details: "Performance", detailsHint: "Show how fast each reply was",
-    copyReply: "Copy reply", regenerate: "Answer again", retryWith: "Answer again with another model", editMessage: "Edit message", editHelp: "Sending the edited message starts a new branch. The old one is kept.",
-    sendEdited: "Send edited message", branch: (index: number, total: number) => `${index} / ${total}`, previousBranch: "Previous version", nextBranch: "Next version",
-    branchLabel: (index: number, total: number) => `Version ${index} of ${total}`,
-    reasoning: "Reasoning", reasoningNow: "Thinking", sources: "Sources",
-    stopped: "You stopped this reply.", length: "The reply was cut off because it reached the length limit.", failedReply: "The reply failed. What arrived is kept.",
-    noReply: "This message has no reply yet.", noReplyRetry: "Get a reply",
-    speed: (rate: string) => `${rate} tokens per second`, tokens: (count: string) => `${count} tokens`,
-    streaming: "The assistant is replying.", finished: "Reply finished.",
-    effort: "Reasoning effort", efforts: { off: "Off", low: "Low", medium: "Medium", high: "High" }, effortShort: (value: string) => `Reasoning: ${value}`,
-    model: "Model", chooseModel: "Choose a model", modelFixed: "The model is fixed once a conversation starts. Use \"Answer again with another model\" on a reply to branch.", modelGone: "Unknown model",
-    runsOn: (machine: string) => `Runs on ${machine}`, noModels: "No model can be chosen yet.",
-    options: "Options for this chat", incognito: "Incognito", incognitoHelp: "Nothing is kept after you close it: no history, no search, no memory.",
-    incognitoOn: "Incognito chat. It is wiped from the server when you close it.", instructions: "Instructions for this chat", instructionsHelp: "Added to your general instructions. They are fixed once the chat starts.",
-    instructionsPlaceholder: "For example: answer in Swedish and keep it short", instructionsShown: "This chat has its own instructions",
-  },
-  skills: {
-    title: "Skills", lead: "A skill holds instructions for one kind of task. The assistant loads one when it fits, or you start it by typing / and its name.", search: "Search skills", noHits: "No skill matches that.",
-    empty: "You have not added any skills yet.", groups: { user: "Yours", project: "From projects", bundled: "Included with NewHarness" }, back: "All skills", gone: "This skill is no longer installed.",
-    uploadFile: "Upload a file", uploadFolder: "Upload a folder", uploadHint: "A .zip or .skill archive, or a single SKILL.md", create: "Write a new skill", scanning: "Checking", noManifest: "That folder has no SKILL.md, so it is not a skill. Choose the folder that contains it.",
-    tooLarge: "That is too large for a skill: at most 50 MB and 2,000 files.",
-    enabled: "Switched on", enable: (name: string) => `Use ${name}`, pin: "Pin", unpin: "Unpin", pinned: "Pinned", pinHelp: "Pinned skills are always listed for the model first.", off: "Off", tokens: (count: string) => `About ${count} tokens`,
-    shadowed: (by: string) => `Hidden by the one with the same name from: ${by}`, warningCount: (count: number) => (count === 1 ? "1 warning" : `${count} warnings`), lacks: (tools: string) => `Asks for tools this app does not have: ${tools}`,
-    uninstall: "Uninstall", uninstallTitle: (name: string) => `Uninstall ${name}?`, uninstallText: "Its files are deleted from the server. Conversations that used it keep what they already loaded.",
-    about: "About", source: "Source", licence: "Licence", noLicence: "Not stated", compatibility: "Compatibility", size: "Size of the instructions", startedBy: "Can be started by", model: "The assistant", person: "You", nobody: "No one", argumentHint: "Extra input it takes",
-    pathTriggers: "Offered for files like", tools: "Tools it asks for", noTools: "None named", missingTools: "Tools this app does not have", unsupported: "Settings this app ignores", separate: "Asks to run apart from the conversation. In a chat it runs in the conversation instead.",
-    warnings: "Warnings", commands: "Commands it runs while loading", commandsHelp: "These run in the sandbox each time the skill loads, and what they print becomes part of its instructions. Exactly as written:", consent: "Let these commands run", consentHelp: "Until you agree, the skill loads without them.",
-    instructions: "Instructions", files: "Files", scripts: "Scripts", noScripts: "No scripts", binary: "This file is not text, or it is too long to show.", toProject: (name: string) => `It is installed only for the project ${name}.`, noSandbox: (reason: string) => `Commands cannot run on this server, so scripts in skills do not run either. ${reason}`,
-    scanTitle: (name: string) => `Install ${name}?`, scanIntro: "Nothing is installed yet. Check what the skill contains; the assistant will follow its instructions.", replaces: "You already have a skill with this name. Installing replaces it.",
-    install: "Install", replace: "Replace", installing: "Installing", installed: (name: string) => `${name} is installed.`, installDraft: "Install skill", draft: "The assistant wrote a skill here.",
-    newTitle: "Write a new skill", name: "Name", nameHelp: "Lowercase letters, digits and single dashes. You start it with this name.", badName: "Use lowercase letters, digits and single dashes, up to 64.", description: "What it does and when to use it", descriptionHelp: "The assistant decides from this when to load the skill.",
-    body: "Instructions", bodyHelp: "Leave empty to begin with a template.", check: "Check and continue",
-    inChat: "Skills in this chat", following: (count: number) => (count === 1 ? "following 1 skill" : `following ${count} skills`), earlier: "Used earlier", notInWindow: "Not in use here. Compacting now would bring it back", closed: (name: string) => `Stopped following ${name}.`,
-    closeHelp: "Closing a skill stops it at once. Its room is freed at the next compact.", closedRoom: (tokens: string) => `Closed skills are no longer followed. About ${tokens} tokens are freed at the next compact.`,
-    dismiss: (name: string) => `Stop following ${name}`, switch: "Switch", switchLabel: (name: string) => `Switch from ${name} to another skill`, switchHelp: "Sends your last message again with", noOthers: "No other skill can be started.",
-    suggested: "These skills may fit your message:", start: (name: string) => `Start ${name} with your last message`, startedWith: (name: string) => `Started ${name}`, menu: "Skills and prompts you can start", noMatch: "Nothing has that name. The message is sent as it is.",
-    loaded: (name: string) => `Instructions of ${name} were loaded`, offered: (name: string) => `${name} was offered to the assistant because of the files it used`, dismissed: (name: string) => `${name} was dismissed`, correction: "The assistant was asked to repeat a tool call that arrived as text",
-  },
-  projects: {
-    title: "Projects", new: "New project", empty: "A project keeps conversations, instructions and files together.", gone: "This project no longer exists. It may have been deleted in another window.", name: "Name", create: "Create project", rename: "Rename", renameTitle: "Rename project",
-    newChat: "New chat in this project", newChatIn: (name: string) => `New chat in ${name}`, in: (name: string) => `In the project ${name}`, conversations: "Conversations", noConversations: "No conversations in this project yet.",
-    instructions: "Instructions", instructionsHelp: "Given to the model at the start of every conversation in this project, after your general instructions.", notes: "Notes", notesHelp: "What this project should remember, in Markdown. The assistant can propose additions; you can change anything.",
-    preview: "Preview", write: "Edit", nothingToPreview: "There are no notes yet.", merged: "Something was added to the notes while you were writing. It is included below; save to keep both.", conflict: "This was changed somewhere else while you were writing. Saving replaces that version.", useNewest: "Use the other version",
-    memory: "Use memory in this project", memoryHelp: "Lets conversations here use what is remembered about you, and propose new things to remember.", memoryOff: "Memory is switched off for all conversations. You can turn it on in Memory.",
-    files: "Reference files", filesHelp: "The assistant can read and search these in every conversation of this project, and names the ones it used.", addFiles: "Add files", dropFiles: "Drop files to add them to the project", noFiles: "No reference files yet.", fileTokens: (count: string) => `About ${count} tokens`,
-    unreadable: "Cannot be read", download: (name: string) => `Download ${name}`, removeFile: (name: string) => `Remove ${name}`, removeFileTitle: "Remove this file?", removeFileText: (name: string) => `"${name}" is deleted from the project on the server. This cannot be undone.`,
-    uploadFailed: (name: string, why: string) => `${name} was not added. ${why}`, skills: "Project skills", skillsHelp: "Only conversations in this project can use these. They come before your own skills with the same name.", noSkills: "No skills of its own yet.",
-    delete: "Delete project", deleteTitle: (name: string) => `Delete ${name}?`, deleteText: "Its instructions, notes, files and skills are deleted from the server. This cannot be undone.", deleteChoice: "What should happen to its conversations?", keepThem: "Keep them, outside any project", deleteThem: "Delete them too",
-    move: "Move to a project", change: "Change project", moveTitle: "Move conversation", moveLabel: "Project", noProject: "No project", moveAction: "Move",
-  },
-  memory: {
-    title: "Memory", lead: "Short facts and preferences that new conversations can use. Nothing is kept without your agreement unless you turn that off.", search: "Search memories", empty: "Nothing is remembered yet.", noHits: "No memory matches that.",
-    add: "Add a memory", addLabel: "Something to remember", addHelp: "One short fact or preference, for example: I prefer metric units.", from: (title: string) => `From ${title}`, fromYou: "Added by you or from a deleted conversation", kept: (when: string) => `Kept ${when}`,
-    edit: (text: string) => `Edit: ${text}`, delete: (text: string) => `Delete: ${text}`, deleteTitle: "Delete this memory?", staysInOld: "A deleted memory is never used again. Its text may remain inside older conversations that were given it; delete those conversations to remove it there too.",
-    forget: "Forget everything", forgetTitle: "Forget everything?", forgetText: "Every memory and every open proposal is deleted. This cannot be undone. Project notes are kept.", settings: "Settings", enabled: "Use memory", enabledHelp: "Off means nothing remembered is given to the model and nothing new is proposed. What is kept stays until you delete it.",
-    approval: "Ask me before keeping anything", approvalHelp: "Off means the assistant keeps things by itself. Anything that came from a file or a web page still asks.", list: "Remembered",
-    proposals: "Waiting for your answer", count: (count: number) => (count === 1 ? "1 proposal" : `${count} proposals`), askEverywhere: "Remember this?", askProject: (name: string) => `Add to the notes of ${name}?`, askThisProject: "Add to this project's notes?",
-    keep: "Keep", editFirst: "Edit", keepEdited: "Keep this", discard: "Discard", announce: (text: string) => `The assistant proposes to remember: ${text}`, used: "Used your memory", usedHint: "Open what is remembered about you",
-  },
-  agent: {
-    kind: "Agent work", newTitle: "New agent work", newShort: "Agent", newLead: "What should be done?", options: "Options for this work", mode: "Permissions",
-    modes: { ask: "Ask", "accept-edits": "Accept edits", "auto-run": "Auto-run", plan: "Plan" },
-    modeHelp: { ask: "You approve every change and command.", "accept-edits": "Files change freely; you approve commands.", "auto-run": "Runs without asking, except for commands that can destroy data. Needs your password.", plan: "Only reads and writes a plan. You approve it before anything changes." },
-    incognitoHelp: "The conversation is wiped when you close it. Files it changed in the workspace stay.",
-    continueItem: "Continue as agent work", continueTitle: "Continue as agent work", continueText: "This makes a new agent conversation that starts from a summary of this chat. The chat stays as it is.", continueAction: "Continue", continuing: "Summarising the chat",
-    mentionMenu: "Files and things you can attach", workspaceFile: "In the workspace", noFile: "No file has that name.",
-    tasks: (done: number, total: number) => `${done} of ${total} tasks done`, taskStates: { open: "not started", doing: "in progress", done: "done" }, running: (count: number) => (count === 1 ? "1 command running" : `${count} commands running`), stopCommand: (command: string) => `Stop ${command}`,
-    diff: "Changes in", lines: (added: number, removed: number) => `${added} lines added, ${removed} removed`, changes: "Changes", noChanges: "Nothing has changed since this conversation began.", files: (count: number) => (count === 1 ? "1 file changed" : `${count} files changed`), statuses: { added: "New", modified: "Changed", deleted: "Deleted" },
-    binary: "This is not a text file, so its changes cannot be shown.", noDiff: "Only the file's settings changed.", revert: "Undo changes", revertTitle: "Undo the changes to this file?", revertText: (path: string, status: "added" | "modified" | "deleted") => status === "added" ? `${path} was made in this conversation, so it is deleted.` : `${path} goes back to what it was when this conversation began.`,
-    rewind: "Go back", rewindHere: "Go back to before this message", rewindTitle: "Go back to before this message", rewindWhat: "What should go back?", rewindChoices: { both: "Files and conversation", files: "Files only", conversation: "Conversation only" }, rewindNotes: "Done, except for this:",
-    rewindHelp: { both: "The workspace and the conversation are as they were just before this message.", files: "The workspace goes back; the conversation stays.", conversation: "The conversation goes back; files stay as they are now." },
-    rewindLimits: "Not covered: files your ignore rules leave out, anything over the 2 GB limit, and effects outside the workspace, such as something that was pushed or sent.",
-    notices: { mode: "The permissions changed", reverted: "You undid the changes to a file", rewound: "You put the files back as they were earlier" } as Record<string, string>,
-    planTitle: "Carry out this plan?", planHelp: "Choose how much to approve along the way. To change the plan, write a message instead.", approvePlan: "Approve plan",
-  },
-  place: {
-    label: "Where this session belongs and works", project: "Project", location: "Location", server: "Server", serverHelp: "Runs on your server, and goes on when you close this page.", computer: "This computer",
-    addWorkspace: "Add a repository or files", branch: "Branch", noBranch: "No branches", noGit: "This workspace has no git repository.", findBranch: "Find or name a branch", onHost: "On the git host",
-    newBranch: (name: string) => `Make the branch ${name}`, newBranchHelp: (from: string) => (from ? `From ${from}. Changes that are not committed come along.` : "Changes that are not committed come along."), switching: "Switching",
-    switchTo: (name: string) => `Switch to ${name}`, moreBranches: "There are more branches than are listed here.",
-    branchHelp: "Everything that works in this workspace is on the same branch.", projectWorkspace: "Workspace for agent work", projectWorkspaceHelp: "Chosen for you when you start agent work in this project.", none: "None",
-  },
-  workspaces: {
-    title: "Workspaces", lead: "A workspace is a folder on the server where agent work happens. Only you can see it.", one: "Workspace", in: (name: string) => `In the workspace ${name}`, newOne: "A new empty workspace", newHelp: "It is made when the work starts.", newName: (day: string) => `Work, ${day}`, none: "You have no workspaces yet.", gone: "This workspace no longer exists.", back: "All workspaces", startHere: "New agent work here",
-    add: "Add a workspace", ways: { clone: "Clone a repository", upload: "Upload", scratch: "Empty" }, waysLabel: "How to add it", name: "Name", url: "Address of the repository", urlHelp: "An https address. Its host must be on the administrator's list.", branch: "Branch", branchHelp: "Leave empty for the usual one.", private: "It needs a sign-in", username: "Username", token: "Password or access token", tokenHelp: "Kept encrypted on the server and used only to clone, fetch, pull and push. Commands never see it.",
-    clone: "Clone", cloning: "Starting", create: "Create", uploadFolder: "Choose a folder", uploadArchive: "Choose a .zip or .tar.gz file", uploadHelp: "Folders that tools can build again, such as node_modules, are left out.", tooLarge: "That folder is too large to pack here: at most 65,000 files and 1 GB. Pack it as a .tar.gz file and upload that.", packing: "Packing", badUrl: "Enter an address that starts with https://.",
-    kinds: { clone: "Cloned", upload: "Uploaded", scratch: "Made here" }, from: (origin: string) => `From ${origin}`, size: (used: string, limit: string) => `${used} of ${limit}`, sizeLabel: "Space used", branchState: (branch: string, changed: number) => (changed === 0 ? `${branch}, nothing uncommitted` : changed === 1 ? `${branch}, 1 file uncommitted` : `${branch}, ${changed} files uncommitted`), aheadBehind: (ahead: number, behind: number) => `${ahead} to push, ${behind} to pull`,
-    needsTrust: "Not trusted yet", trustTitle: "Do you trust what is in this workspace?", trustText: "Until you trust it, its AGENTS.md and MCP server files are not read. Trust it only if you know who wrote them: the assistant follows them like instructions from you.", trustFiles: "Instruction files found", noInstructionFiles: "No instruction files were found.", trust: "Trust this workspace", trusted: "Trusted", trustedHelp: "Its instruction and MCP server files are read when work starts here.",
-    git: "Git", fetch: "Fetch", pull: "Pull", push: "Push", gitBusy: "Wait until this is finished.", newCredential: "Use another sign-in", hosts: "Hosts its commands may reach", hostsHelp: "Commands have no network unless you allow hosts here. The administrator decides which can be chosen.", noHosts: "The administrator has not listed any hosts, so commands here have no network.", saveHosts: "Save hosts",
-    files: "Files", root: "Workspace", emptyHere: "This folder is empty.", folder: "Folder", link: "Link", binary: "This file is not text, or it is too long to show. You can download it.", download: "Download", downloadAll: "Download everything", closeFile: "Close the file", rename: "Rename", renameTitle: "Rename workspace", delete: "Delete", deleteTitle: (name: string) => `Delete ${name}?`, deleteText: "Every file in it is deleted from the server, including changes that were never pushed. Conversations that used it stay, but cannot go on. This cannot be undone.",
-  },
-  jobs: {
-    screen: "Jobs", one: "Job", lead: "A job is agent work that runs on the server without you watching. You can close this page; it goes on, and waits when it needs you.", start: "Start a job", startAction: "Start", none: "You have no jobs yet.",
-    states: { queued: "Queued", running: "Running", waiting_approval: "Needs your permission", waiting_answer: "Has a question for you", waiting_device: "Waiting for a device", paused: "Paused", finished: "Finished", failed: "Failed", cancelled: "Cancelled" }, queuedAt: (position: number) => `Queued, number ${position}`,
-    groups: { waiting: "Waiting for you", running: "Running", queued: "Queue", paused: "Paused", ended: "Ended" }, waitingCount: (count: number) => `${count} waiting`, fromSchedule: "From a schedule", workspaceGone: "Deleted workspace",
-    ended: (when: string) => `Ended ${when}`, started: (when: string) => `Started ${when}`, added: (when: string) => `Added ${when}`, up: (title: string) => `Move ${title} up`, down: (title: string) => `Move ${title} down`, first: "It is already first.", last: "It is already last.",
-    pause: "Pause", resume: "Resume", cancel: "Cancel job", delete: "Delete", cancelTitle: "Cancel this job?", cancelText: (title: string) => `"${title}" stops and cannot be resumed. What it changed in the workspace stays.`, deleteTitle: "Delete this job?", deleteText: (title: string) => `"${title}" and its conversation are deleted. What it changed in the workspace stays. This cannot be undone.`,
-    limits: (turns: number, minutes: number) => `Up to ${turns} steps and ${minutes} minutes`, summary: "Summary", composerBlocked: "The job writes here while it is open. You can write when it has ended.",
-    prompt: "What should be done?", promptHelp: "Say what the result should be. Nobody is there to ask unless the job waits for you.", title: "Title", titleHelp: "Leave empty to use the beginning of the task.", modeNote: "When something needs your approval, the job waits and you are notified.", mainModel: "The main model",
-    turns: "Most steps", minutes: "Most minutes", limitHelp: "Leave empty for the server's usual limits.", schedules: "Schedules", newSchedule: "New schedule", editSchedule: "Edit schedule", noSchedules: "Nothing runs on a schedule.", scheduleName: "Name", enabled: "Switched on", enabledHelp: "A run that was missed while the server was off happens once when it starts again.",
-    every: "How often", rhythms: { day: "Every day", weekday: "Every weekday", week: "On chosen days", hour: "Every hour", custom: "Written as cron" }, time: "Time", minute: "Minute of the hour", cron: "Cron", cronHelp: "Minute, hour, day, month, weekday.", timeZone: "Time zone", days: "Days",
-    planProblems: { days: "Choose at least one day.", time: "Choose a time.", minute: "Enter a minute from 0 to 59.", fields: "Write five parts: minute, hour, day, month and weekday." },
-    saidHour: (minute: string) => `Every hour, ${minute} minutes past`, saidDay: (time: string) => `Every day at ${time}`, saidWeekday: (time: string) => `Monday to Friday at ${time}`, saidWeek: (days: string, time: string) => `${days} at ${time}`, saidCustom: (cron: string) => `Cron: ${cron}`,
-    next: (when: string) => `Next run ${when}`, off: "Switched off", lastRun: (when: string) => `Last run ${when}`, runNow: "Run now", use: (name: string) => `Use ${name}`, deleteSchedule: "Delete this schedule?", deleteScheduleText: (name: string) => `"${name}" does not run again. Jobs it already started stay.`,
-  },
-  users: {
-    people: "Accounts", peopleHelp: "There is no way here to see anyone's conversations, memories or files.", you: "You", disabled: "Disabled", roles: { administrator: "Administrator", member: "Member" }, role: "Role",
-    roleHelp: { administrator: "Manages accounts, shared models and MCP servers, and the settings of NewHarness.", member: "Uses the server. Sees only their own things." }, secondOn: "Second factor on", secondOff: "No second factor", sessionCount: (count: number) => (count === 1 ? "1 session" : `${count} sessions`), storage: (size: string) => `${size} stored`,
-    more: (name: string) => `More for ${name}`, create: "Create an account", createHelp: "Give the person this username and password yourself, and ask them to change the password. An invitation avoids that.", created: (name: string) => `The account ${name} is ready.`,
-    invite: "Invite someone", inviteHelp: "Makes a code that works once. The person enters it on the sign-in page and chooses their own username and password.", inviteCodeTitle: "Invitation code", inviteCodeHelp: "Give this code to the person you are inviting. On the sign-in page they choose \"I have an invitation code\".",
-    code: "Code", copyCode: "Copy the code", shownOnce: "This is the only time the code is shown.", expires: (when: string) => `Expires ${when}`, haveIt: "I have it", makeCode: "Make a code", invitations: "Open invitations", invitationsHelp: "Codes that have not been used yet.", noInvitations: "There are none.", invitationFor: (role: string) => `For a new account, ${role.toLowerCase()}`, withdraw: "Withdraw",
-    makeRole: (role: string) => `Change to ${role.toLowerCase()}`, changeRole: "Change role", roleTitle: (name: string, role: string) => `Change ${name} to ${role.toLowerCase()}?`, toAdministrator: "They will be able to manage accounts and every server setting.", toMember: "They will no longer be able to manage accounts or server settings.",
-    disable: "Disable", enable: "Enable", disableTitle: (name: string) => `Disable ${name}?`, disableText: "They are signed out and cannot sign in, their work stops and their API keys end. Everything else they have is kept.", enableTitle: (name: string) => `Enable ${name}?`, enableText: "They can sign in again.",
-    resetCode: "Make a password reset code", resetTitle: (name: string) => `Reset the password of ${name}?`, resetText: "This makes a code with which they choose a new password. Their old one works until they do.", resetCodeTitle: (name: string) => `Reset code for ${name}`, resetCodeHelp: "Give this code to them yourself. On the sign-in page they choose \"I have a reset code\".",
-    removeFactor: "Remove their second factor", factorTitle: (name: string) => `Remove the second factor of ${name}?`, factorText: "Do this only when you are sure who is asking: until they add a new one, their password alone is enough to sign in. They are signed out everywhere.", factorRemoved: (name: string) => `${name} can now sign in with their password alone.`,
-    endSessions: "End all sessions", sessionsTitle: (name: string) => `Sign ${name} out everywhere?`, sessionsText: "Every browser they are signed in with has to sign in again, and their API keys stop working.", sessionsEnded: (name: string) => `${name} is signed out everywhere.`,
-    delete: "Delete account", deleteTitle: (name: string) => `Delete the account of ${name}?`, deleteText: "Their conversations, projects, memories, workspaces and settings are deleted from the server. This cannot be undone.", typeName: (name: string) => `Type ${name} to confirm`, notTyped: "Type the username exactly.",
-  },
-  connectors: {
-    title: "MCP", lead: "An MCP server is a program or service that gives the assistant tools, using the open Model Context Protocol. NewHarness connects to it for you and keeps its secrets.", add: "Add an MCP server", back: "All MCP servers", gone: "This MCP server no longer exists.",
-    groups: { shared: "Shared", personal: "Yours" }, none: "There are no MCP servers yet.", noneMember: "There are no MCP servers yet. Your administrator can add one.", noSandbox: (reason: string) => `NewHarness cannot run programs here, so MCP servers that are programs do not start. Remote ones still work. ${reason}`,
-    states: { off: "Off", "needs-values": "Needs values", "needs-consent": "Needs your agreement", installing: "Installing", starting: "Starting", ready: "Ready", "needs-sign-in": "Needs sign-in", "needs-host": "Wants another host", failed: "Failed" },
-    steps: { enable: "Switch on", values: "Enter values", consent: "Review and agree", "sign-in": "Sign in", host: "Review the host", restart: "Try again" }, enable: (name: string) => `Use ${name}`, enabled: "Use this MCP server",
-    program: "Program", remote: "Remote", toolCount: (count: number) => (count === 1 ? "1 tool" : `${count} tools`), sharedCredential: "Everyone uses one credential", credentialNote: "Everyone uses the administrator's credential for this MCP server, and each person's calls are recorded.",
-    ways: { remote: "Address", program: "Program", config: "Config file", bundle: "Bundle" }, waysLabel: "How to add it",
-    name: "Name", nameProblem: "Use up to 60 letters, digits, spaces, dots, dashes or underscores.", url: "Address", urlHelp: "The address the service gives for its MCP server.", badUrl: "Enter a full address that starts with https:// or http://.", clientId: "Client ID", clientIdHelp: "Only if the service gave you one for signing in.",
-    command: "Command", commandHelp: "Only the program itself, for example npx, uvx, node or python3.", args: "Arguments", argsHelp: "One on each line. Spaces stay part of the argument.", environment: "Environment", headers: "Headers", pairName: "Name", pairValue: "Value", secret: "Secret", addPair: "Add a value", removePair: (name: string) => `Remove ${name || "this value"}`,
-    savedValue: "Saved", replace: "Replace", replaceLabel: (name: string) => `Replace ${name}`, secretHelp: "Secret values are kept encrypted by NewHarness and never shown again.",
-    scope: "Who can use it", scopeShared: "Everyone who uses NewHarness", scopePersonal: "Only me", credential: "Everyone uses this credential, and each person's calls are recorded", credentialHelp: "Off means each person enters or signs in with their own.",
-    configPick: "Choose a file", configPaste: "Or paste the JSON", configHelp: "The common format with an mcpServers section, as other tools write it. Nothing is saved until you choose.", readConfig: "Read it", bundleHelp: "A .mcpb file. It is unpacked and shown to you first.", bundlePick: "Choose a bundle", reading: "Reading",
-    found: (count: number) => (count === 1 ? "1 MCP server found" : `${count} MCP servers found. Choose which to save.`), include: (name: string) => `Save ${name}`, warnings: "Warnings", required: "needed", saveMany: (count: number) => (count === 1 ? "Save 1 MCP server" : `Save ${count} MCP servers`), chooseOne: "Choose at least one.", saved: (name: string) => `${name} is saved.`, editTitle: (name: string) => `Edit ${name}`,
-    valuesTitle: (name: string) => `Values for ${name}`, valuesOwn: "These are yours. Other people enter their own.", missing: "Not given yet", saveValues: "Save values", nothingTyped: "Enter at least one value.",
-    consentTitle: (name: string) => `Let ${name} run?`, consentProgram: "NewHarness runs this exact command for you:", consentSees: "It sees only its own private folder. It has no network unless you allow hosts below.", consentRemote: "NewHarness will contact this host for you:", consentRemoteSees: "It receives what the assistant sends to its tools, and any values you gave for it.",
-    hosts: "Hosts it may reach", hostsHelp: "Optional, one on each line. Only hosts on the administrator's list are possible.", agree: "Agree and start", hostTitle: "Allow another host?", hostText: (name: string, host: string) => `${name} signs in through ${host}. Allow ${host}?`, allowHost: (host: string) => `Allow ${host}`,
-    signInTitle: (name: string) => `Sign in to ${name}`, signInText: (host: string) => `This opens ${host} in a new tab. Sign in there; that page is not part of NewHarness. You come back to a page that says it worked, and can then close it.`, openPage: "Open the sign-in page", waiting: "Waiting for you to finish signing in. This closes by itself.", address: "Full address", badAddress: "This address is not a web page, so it is not opened.",
-    signIn: "Sign in", signOut: "Sign out", signedIn: "Signed in", restart: "Restart", edit: "Edit", delete: "Delete", deleteTitle: (name: string) => `Delete ${name}?`, deleteShared: "It is removed for everyone, with its saved values and files.", deleteOwn: "Its saved values and files are removed from NewHarness.",
-    tools: "Tools", toolsHelp: "Ask means you see each call first. Allow lets the assistant use the tool without asking; switching to it needs your password.", settings: { ask: "Ask", allow: "Allow", block: "Block" }, toolSetting: (tool: string) => `Permission for ${tool}`, searchTools: "Search tools", noTools: "It has not listed any tools yet.", noToolHits: "No tool matches that.",
-    alwaysLoad: "Always load its tools", alwaysLoadHelp: "The assistant sees every tool from the start instead of looking them up. This takes room in every conversation, and applies to new ones.", prompts: "Prompts", promptsHelp: "Start one in a conversation by typing it.", log: "Log", noLog: "Nothing has been logged.", facts: "About", runs: "Runs", contacts: "Contacts", protocolName: "Protocol", mayReach: "May reach",
-    promptMenu: (name: string) => `From ${name}`, noResources: "No MCP server offers anything to attach.", noResourceHits: "Nothing has that name.", resourcesLoading: "Asking your MCP servers",
-  },
-  builtIn: {
-    group: "Built in", what: "Lets the assistant see how NewHarness is set up and help you with it.", part: "Part of NewHarness",
-    lead: "With this the assistant can look up how NewHarness is set up and help you set up the rest. Before it changes anything it shows you exactly what, and waits for your answer. That is so in every mode and in jobs, and it cannot be turned off.",
-    never: "It never sees passwords or keys, and it cannot manage accounts, sign-ins, permissions or this MCP server.", use: "Use this in my conversations", everyone: "Available on this server", everyoneHelp: "Off means nobody can use it, you included.",
-    looks: "Looks things up", looksHelp: "These run without asking.", changes: "Asks you first", changesHelp: "Each of these shows you the change every time.",
-  },
-  permissions: {
-    title: "Always allowed", help: "Commands that no longer ask for permission, each in one workspace. You add one with \"Always allow\" on a permission request.", empty: "Nothing is always allowed. Every command asks first where the mode says so.", remove: (rule: string) => `Stop always allowing ${rule}`, added: (when: string) => `Added ${when}`,
-  },
-  tools: {
-    running: "Running", waiting: "Waiting for you", ok: "Done", failed: "Failed", noResult: "No result was recorded.", summary: "Summary", steps: (count: number) => (count === 1 ? "1 step" : `${count} steps`), request: "Request", result: "Result", output: "Output so far", printed: "Output", command: "Command", exit: (code: number) => `Exit code ${code}`, timedOut: "Timed out", notAllowed: "Not allowed", background: "In the background",
-    backgroundHelp: (handle: string, path: string) => `Runs as ${handle}. Its output goes to ${path}.`, findKinds: { skills: "in skills", tools: "in MCP tools", knowledge: "in project files", memory: "in memories" } as Record<string, string>,
-    handed: (count: number) => (count === 1 ? "1 task" : `${count} tasks`), taskAsked: "What it was asked", taskCheck: (check: string) => `Done when: ${check}`, reportCut: "This report is too long to show in full. Only the beginning is here.",
-    helpersNow: { done: (done: number, count: number) => `${done} of ${count} done`, atWork: (count: number) => `${count} at work`, asking: (count: number) => (count === 1 ? "1 needs you" : `${count} need you`), notDone: (count: number) => `${count} not done` },
-    helpersOver: (summary: string) => `The helpers are finished. ${summary}.`, helperList: "Tasks", helperLabel: (id: string, kind: string) => `${id} (${kind})`, stopHelper: (id: string) => `Stop ${id}`, stopLone: "Stop this helper",
-    waitsFor: (ids: string) => `Waits for ${ids}`, waitsTurn: "Waits for its turn", asksAbove: "Its request is above the message box", sideBySide: (ids: string) => `At the same time as ${ids}`, workedBeside: (ids: string) => `It worked at the same time as ${ids}.`, others: (count: number) => (count === 1 ? "1 other" : `${count} others`),
-    taskFiles: (files: string) => `May change ${files}`, taskAnyFile: "May change any file in the workspace", taskNoFile: "Changes no files", taskAbout: (files: string) => `About ${files}. Changes no files`, taskNeeds: (ids: string) => `Needs the report of ${ids}`,
-    helperSteps: "What it did", noSteps: "No steps yet.", notStarted: "It has not started yet.", earlierSteps: (count: number) => (count === 1 ? "1 earlier step is not shown." : `${count} earlier steps are not shown.`), helperText: "Latest text", textCut: "Only the end is shown.", helperReport: "Report", openingHelper: "Opening",
-    doing: {
-      queued: "Waiting for the model to be free", thinking: "Thinking", writing: "Writing", next: (name: string) => `Next: ${name}`, other: (name: string, about: string) => (about ? `${name}: ${about}` : name),
-      tools: { read: (about: string) => `Reading ${about}`, run: (about: string) => `Running ${about}`, search: (about: string) => `Searching for ${about}`, find: (about: string) => `Looking up ${about}`, edit: (about: string) => `Editing ${about}`, write: (about: string) => `Writing ${about}`, activate_skill: (about: string) => `Loading the skill ${about}`, call_tool: (about: string) => `Using ${about}` } as Record<string, (about: string) => string>,
-    },
-    helperStates: { interrupted: "Cut short", waiting: "Not started yet", running: "Working", asking: "Waiting for you", done: "Done", failed: "Failed", skipped: "Skipped", stopped: "Stopped" } as Record<string, string>,
-    spilled: "The full output was too long to include. The model can read the rest from a file.",
-    names: {
-      read: "Read file", run: "Run command", panel: "Side panel", find: "Look up", activate_skill: "Load skill", call_tool: "Use an MCP tool", ask_user: "Question for you",
-      note: "Propose a memory", search: "Search files", edit: "Edit file", write: "Write file", todo: "Task list", delegate: "Hand off work",
-    } as Record<string, string>,
-    helpers: { scout: "Scout", builder: "Builder", checker: "Checker", reviewer: "Reviewer", joiner: "Joiner" } as Record<string, string>,
-  },
-  markers: {
-    compaction: "Earlier messages were compacted",
-    compacted: (before: string, after: string, freed: string) => `Earlier messages were compacted: from ${before} to ${after} tokens, ${freed} freed`, compactionSummary: "Read the summary", instructions: "Instructions changed from here on",
-    model: (name: string) => `Answered by ${name} from here on`, fallback: "Switched to simpler tool calls because this model struggled with the usual format", window: "The working window changed from here on",
-    trim: (count: number) => (count === 1 ? "1 older tool result was shortened" : `${count} older tool results were shortened`),
-  },
-  context: {
-    label: (percent: number) => `Context ${percent}% full`, title: "Context", used: (percent: number) => `${percent}% used`, of: (used: string, window: string) => `${used} / ${window}`,
-    // The server's names for the parts, in today's words.
-    partNames: { Conversation: "Messages", "Connector schemas": "MCP tools", "Tool definitions": "Built-in tools", "Base instructions": "System prompt", "Connected services": "MCP servers", "Skill catalogue": "Skill list", Skills: "Skills carried over" } as Record<string, string>,
-    notLoaded: (window: string, most: string) => `The model program says this model can take up to ${most}, but not how much is in use. Usually that means the model is not loaded yet. Until then NewHarness assumes ${window}, and this updates by itself.`,
-    assumed: (window: string) => `The model program does not say how large its window is, so NewHarness assumes ${window}.`,
-    at: "Auto-compact at", off: "Off", level: (tokens: string, percent: number) => `${tokens} (${percent}%)`, percent: (percent: number) => `${percent}%`,
-    atHelp: "Lower makes room sooner. Earlier messages become a summary for the model, and you still see them all. Holds for all your conversations.",
-    offHelp: "Nothing is compacted unless you do it yourself. When the window is full, replies stop.",
-    bar: (parts: string) => `What fills the window: ${parts}`, share: (share: string) => `${share}%`, none: "\u2014", noShare: "takes no room now",
-    buffer: "Kept free for compacting", free: "Free space", mcpOnDemand: "MCP tools (on demand)", skillsOnDemand: "Skills (on demand)",
-    lists: { tools: "Built-in tools", mcpTools: "MCP tools", mcpToolsOnDemand: "MCP tools (on demand)", skills: "Skills", skillsOnDemand: "Skills (on demand)", memories: "Memories", helpers: "Helpers" },
-    soon: "Compacts soon", next: "Compacts next", waits: "Waits for more to win", room: (tokens: string) => `Compacts in ${tokens}`, isOff: "Auto-compact is off", busy: "Compacting",
-    compact: "Compact now", compacting: "Compacting", compactingNow: "Compacting earlier messages to make room",
-    due: "This conversation is past that level, so the next message compacts first.", dueNow: "This conversation is past that level, so it compacts before the next step or your next message, whichever comes first.",
-    littleToWin: "This conversation is past that level, but compacting would free little now. It waits until there is more to win.",
-    left: (percent: number) => (percent <= 0 ? "The next message compacts earlier messages first." : `${percent}% of the window left before earlier messages are compacted.`),
-    leftBusy: "Earlier messages are compacted before the next step or your next message.",
-    leftManual: (percent: number) => `${percent}% of the window left. Auto-compact is off.`,
-    command: "Compact earlier messages now to make room", commandHint: "what to keep", show: "Show what fills the window",
-  },
-  pending: {
-    region: "Waiting for you", question: "The assistant has a question", permission: "The assistant needs your permission", helper: (id: string, kind: string) => `For the helper ${id} (${kind})`, form: (name: string) => `${name} asks for details`, link: (name: string) => `${name} asks you to open a page`, formWarning: "This goes to the MCP server, not to NewHarness. Do not enter a password.", sendForm: "Send", decline: "Decline", openLink: "Open in a new tab", linkHost: (host: string) => `This leads to ${host}.`, notNumber: "Enter a number.", choose: "Choose one", announceQuestion: (text: string) => `The assistant has a question: ${text}`,
-    announcePermission: (text: string) => `The assistant needs your permission: ${text}`, reason: "Why", noReason: "The model gave no reason.",
-    destructive: "This can destroy data", allow: "Allow", allowOnce: "Allow once", always: (rule: string) => `Always allow ${rule}`, alwaysHelp: "Always allowing needs your password. You can undo it in Settings, under Permissions.", deny: "Do not allow",
-    feedback: "Tell the assistant why (optional)", answer: "Your answer", sendAnswer: "Send answer", subjects: { command: "Command", diff: "Change", text: "Details" },
-  },
-  change: {
-    region: "The assistant wants to change something", announce: (title: string) => `The assistant wants to change something: ${title}`, everyone: "For everyone on this server", removes: "This removes something", now: "Now", next: "New", removed: "Removed",
-    tainted: "This conversation contains text you did not write, such as a file or a web page. Text like that can lead the assistant astray. Make sure you want this change yourself.",
-    secretHelp: "The assistant never sees it.", optional: (label: string) => `${label} (optional)`, password: "Your password", allow: "Make this change", deny: "Do not change", working: "Changing",
-  },
-  attachments: {
-    add: "Attach files", unavailable: "Attachments are not part of this server yet.", drop: "Drop files to attach them", remove: (name: string) => `Remove ${name}`, uploading: "Uploading", progress: (percent: number) => `Uploading, ${percent}%`,
-    later: "Fetched when the chat starts", fetching: "Fetching", makePrivate: "Private", privateHelp: "Nothing from this conversation is remembered.", privateLabel: (name: string) => `Keep ${name} private`,
-    failed: (name: string, why: string) => `${name} was not attached. ${why}`, tooMany: "A message can carry up to 20 files. Remove some first.", list: "Attached files",
-    delivery: { text: "Read as text", image: "Shown to the model", stored: "Stored; the model reads parts of it", unreadable: "The model cannot read it" }, private: "Private",
-  },
-  performance: {
-    title: "Performance", empty: "Nothing has been measured in this conversation yet.", when: "When", what: "What", prompt: "Read", cached: "From cache", written: "Written", readTime: "Reading time", speed: "Speed",
-    intro: "How much the model read and wrote, and how much of the reading the cache saved. A long reading time after a change means the model had to read everything again.",
-    perSecond: (rate: string) => `${rate}/s`, seconds: (value: string) => `${value} s`,
-  },
-  panel: {
-    label: "Side panel", close: "Close the side panel", open: (count: number) => (count === 1 ? "1 item" : `${count} items`), openHint: "Show what was made in this conversation", items: "Made in this conversation", choose: (title: string) => `${title}. Choose another item`,
-    resize: "Width of the side panel", resizeHint: "Drag to resize. Double-click for the usual width.", types: { markdown: "Document", code: "Code", html: "Page", svg: "Drawing", diagram: "Diagram" }, untitled: "Untitled",
-    versions: "Versions", version: (index: number, total: number) => `${index} of ${total}`, versionOnly: (number: number) => `version ${number}`, older: "Older version", newer: "Newer version", oldest: "This is the first version.", newest: "This is the newest version.",
-    earlier: (when: string) => `An earlier version, from ${when}.`, restore: "Make this the newest", showSource: "Source", showItem: "Show it", copy: "Copy its text", download: "Download", reload: "Reload",
-    loading: "Opening", gone: "This item is no longer here.", silent: "This item did not finish loading. Reload it, or look at its source.", noScripts: "This page is shown without its scripts.", unreadable: "This item could not be read. Reload it, or look at its source.",
-    noDrawing: "There is no drawing in this item. Its text is shown instead.",
-  },
-  code: { text: "Text", copy: "Copy code", diagram: "Diagram", drawing: "Drawing the diagram", waiting: "The diagram appears when it is complete.", showSource: "Show source", showDiagram: "Show diagram", badDiagram: "This diagram could not be drawn, so its source is shown.", table: "Table" },
-  markdown: { image: (description: string) => `Image: ${description}`, unnamedImage: "not loaded" },
-
-  addModel: {
-    title: "Add a model", lead: "NewHarness gets its answers from a model program that you run yourself, on the server's machine or another. Connect one and everyone here can chat.",
-    steps: [
-      "Install a model program if you have none, for example Ollama or LM Studio. A llama.cpp server, vLLM and any program with an OpenAI-compatible or Anthropic-compatible endpoint work too.",
-      "Get a model in that program, following its own instructions.",
-      "Let the program accept connections from this server. Many answer only their own machine until you change a setting.",
-    ],
-    connect: "Enter its address", connectAnother: "Connect another program",
-    memberTitle: "No model yet", member: "This server has no model yet. Ask your administrator to add one. This page updates by itself when it is ready.",
-    lookAgain: "Look again", looking: "Looking", use: "Use this model",
-    noneFound: "The model program answered but lists no chat model. Load a model there, then look again.", chooseMain: "Models are connected. Choose which one answers by default.",
-  },
-
-  setupOffer: {
-    title: "Finish setting up", help: "The assistant goes through it with you, one step at a time, and asks before it changes anything.", left: (count: number) => (count === 1 ? "1 step is left." : `${count} steps are left.`),
-    action: "Set up with the assistant", starting: "Starting", message: "Help me set up NewHarness.", dismiss: "Hide this",
-    dismissedStart: "Hidden here. You can still start it in Settings, under General.", dismissedSettings: "Hidden. You can still start it by typing /set-up-newharness in a chat.",
-  },
-  settings: {
-    title: "Settings", sections: { general: "General", models: "Models", permissions: "Permissions", account: "Account and sessions", privacy: "Privacy", server: "Server settings", audit: "Audit log", users: "Users", storage: "Storage", api: "API" }, menuGroups: { assistant: "Assistant", yours: "Your settings", administration: "Administration" }, backToMenu: "Settings, back to the menu",
-    unsaved: "Not saved yet", backToChat: "Back to chat", notAllowed: "Only the administrator can see this screen.",
-  },
-  general: {
-    instructions: "Instructions for every conversation", instructionsHelp: "Given to the model at the start of each new conversation. Changing them makes open conversations read everything again once.",
-    theme: "Appearance", themeHelp: "Applies as soon as you choose, and follows you to every device you sign in on.",
-    themes: { system: "Same as this device", light: "White", dark: "Dark" }, deviceNow: (dark: boolean) => `${dark ? "Dark" : "White"} at the moment`, notifications: "Notifications", notificationsHelp: "Tells you when a reply is ready or something needs your decision while you are looking elsewhere.",
-    limit: (used: number) => `${used} of 20,000 characters`,
-    compaction: "Long conversations", automatic: "Auto-compact", automaticHelp: "When the window fills up, earlier messages are replaced by a summary for the model. You still see them all.",
-    at: "Compact when the window is this full", atHelp: "Lower leaves more room for long replies. Higher keeps the exact words longer.", everywhere: "Holds for all your conversations. Jobs always compact.", percent: (value: number) => `${value}%`,
-  },
-  models: {
-    connections: "Connections", connectionsHelp: "Each connection is a program that runs models. Whichever machine runs it receives the text of the conversations that use it.", add: "Add a connection",
-    none: "There are no connections yet. Add the address of a program that runs models, such as Ollama or LM Studio.", shared: "Shared with everyone", personal: "Only you", disabled: "Switched off", hasKey: "Key saved",
-    receives: (machine: string) => `Conversation text goes to ${machine}`,
-    kinds: { llamacpp: "llama.cpp server", ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", openai: "OpenAI-compatible endpoint", anthropic: "Anthropic-compatible endpoint" },
-    test: "Test connection", testing: "Testing", testOk: (count: number) => (count === 1 ? "The connection works and lists 1 model." : `The connection works and lists ${count} models.`),
-    delete: "Delete", deleteTitle: "Delete this connection?", deleteText: (name: string) => `Conversations that used "${name}" stay, but cannot be continued with its models.`,
-    list: (name: string) => `Models on ${name}`, noModels: "This connection lists no models. Load one in the model program, then test the connection.", show: "Show in the picker", showModel: (name: string) => `Show ${name} in the picker`,
-    probe: "Check abilities", probing: "Checking", tools: "Tools", reasoning: "Reasoning", vision: "Images", unknown: "not checked", supports: "yes", lacks: "no", embedding: "Embedding",
-    length: {
-      byHand: (size: string) => `Context length ${size}, set by hand`, reported: (size: string) => `Context length ${size}, reported by the program`,
-      most: (size: string) => `Model maximum ${size}`, listedAs: (name: string) => `The program calls it ${name}`, enter: "You can enter one length for all models of this connection: Edit, Custom settings, Window.",
-    },
-    cache: { confirmed: "Cache works", "not confirmed": "Cache not confirmed" }, cacheHelp: "Not confirmed means replies may start slowly, because the program may read the whole conversation again each time.",
-    adjust: "Adjust", sampling: "Sampling", samplingHelp: "Leave a box empty to use the model program's own value.",
-    samplingNames: { temperature: "Temperature", top_p: "Top P", top_k: "Top K", min_p: "Min P", presence_penalty: "Presence penalty" }, visionFlag: "This model can see images",
-    roles: "Which model does what", rolesHelp: "The main model answers unless you pick another one for a chat.", main: "Main", mainHelp: "Answers in conversations", utility: "Utility", utilityHelp: "Writes titles and summaries", embeddingRole: "Search",
-    embeddingHelp: "Finds related passages in files", unassigned: "None",
-  },
-  connectionForm: {
-    addTitle: "Add a connection", editTitle: "Edit connection", kind: "Program or format", formatHelp: "This is a format that many local programs can serve, not a company's service. Conversations go only to the address below.", name: "Name", address: "Address", addressHelp: "From inside a container, the machine running Docker is usually host.docker.internal, not localhost.",
-    key: "Key", keyHelp: "Only if the program asks for one. Kept encrypted on the server.", keyKept: "A key is saved. Leave this empty to keep it.", keyMoved: "A saved key and saved headers belong to the old address and are removed when you save. Enter them again if the new address needs them.", scope: "Who can use it", scopeShared: "Everyone on this server", scopePersonal: "Only me",
-    allowPrivate: "Allow this private address", allowPrivateHelp: "The server refuses addresses on private networks unless they are listed. This adds it to the list.",
-    enabled: "Switched on", statement: (machine: string) => `The text of every conversation that uses this connection is sent to ${machine}, including attached files.`,
-    statementEmpty: "Enter the address to see which machine will receive conversation text.", submit: "Save and test", badAddress: "Enter a full address that starts with http:// or https://.",
-  },
-  connectionCustom: {
-    title: "Custom settings", help: "For endpoints that differ from the usual. Everyone on this server can see the path, model names, extra fields and header names of a shared connection, so put secrets in the key or in the values of the headers.",
-    path: "API path", pathHelp: "Where the API starts at this address. Empty means /v1.",
-    models: "Model names", modelsHelp: "One per line. Offered besides the models the endpoint lists, for one that lists none or not all.", badModels: "Enter at most 100 names, each at most 300 characters long.",
-    window: "Window, in tokens", windowHelp: "How much text the model can take at once. Leave it empty and the server asks the program, and asks again when the answer may have changed. A number here counts for every model of this connection and always wins.",
-    atOnce: "Requests at once", atOnceHelp: "From 1 to 16. With more than 1, helpers in agent work can run side by side. This is only faster if the model program can really work on several at once. On a llama.cpp server they may have to share the window, so each can get less.",
-    offers: (count: number) => `The model program offers ${count}.`, usesOffered: (count: number) => `The server uses no more than ${count}.`,
-    body: "Extra request fields", bodyHelp: 'JSON, added to every chat request. For example {"chat_template_kwargs": {"enable_thinking": false}} turns off thinking in some programs.', badBody: 'This must be a JSON object, like {"chat_template_kwargs": {"enable_thinking": false}}.',
-    headers: "Extra headers", headersHelp: "One per line, as Name: value. Sent with every request. The values are kept encrypted and are never shown again.",
-    headersKept: (names: string) => `Saved: ${names}. Leave the box empty to keep them. Whatever you enter replaces all of them.`, headersReplaced: (names: string) => `Saving replaces the saved headers: ${names}.`, headersRemove: "Remove the saved headers",
-    badHeader: (line: number) => `Line ${line} is not a usable header. Write it as Name: value.`, twiceHeader: (name: string) => `The header ${name} is there twice.`,
-  },
-  account: {
-    password: "Password", passwordHelp: "Changing it signs you out everywhere else and ends your API keys.", newPassword: "New password", changePassword: "Change password", passwordChanged: "Your password is changed.",
-    second: "Second factor", secondOff: "Off. A code from an authenticator app, asked for along with your password, keeps others out even if they learn it.", secondOn: "On. Signing in needs a code from your authenticator app.",
-    start: "Set up a second factor", beginSecond: "Begin", removeSecond: "Remove the second factor", removeSecondText: "Signing in will need only your password.", secret: "Secret key", uri: "Setup address", secretHelp: "Add this key to your authenticator app by hand, or open the setup address on a device that has one. Then enter the code it shows.",
-    code: "Six-digit code", finish: "Turn it on", secondEnabled: "The second factor is on.", secondRemoved: "The second factor is off.",
-    sessions: "Where you are signed in", current: "This session", revoke: "Sign out", revokeLabel: (browser: string) => `Sign out ${browser}`, lastUsed: (time: string) => `Last used ${time}`, expires: (time: string) => `Expires ${time}`, from: (address: string) => `From ${address}`,
-    export: "Export", exportHelp: "Everything the server stores for you, in one file.", exportAction: "Export everything", exportStarted: "The export is on its way to your downloads.",
-    delete: "Delete everything", deleteHelp: "Deletes every conversation, project, memory, workspace, file and setting you have here. The audit log and the connection log are kept: your username, when and from which address you signed in, and which hosts were contacted for you. They never held what you wrote. This cannot be undone.", deleteAction: "Delete everything", deleteTitle: "Delete all your data?",
-    deleteConfirm: (name: string) => `Type your username, ${name}, to confirm.`, deleteMismatch: "That is not your username.",
-  },
-  api: {
-    keys: "API keys", keysHelp: "With a key, a program of yours can do what you can do here. Give each program its own, so that you can remove one without the others.", make: "Make a key", none: "There are no keys yet.",
-    access: { read: "Reading only", change: "Reading and changing" }, accessHelp: { read: "It can look at everything you can see, and change nothing.", change: "It can also change and delete things, start work and answer permission requests in your name. Never your password, second factor or API keys." },
-    name: "Name", nameHelp: "What will use it, for example Backup script.", needsName: "Give the key a name.", may: "What it may do", end: "Works until (optional)", endHelp: "Empty means until you remove it.", endPast: "Choose today or a later day.",
-    created: (when: string) => `Made ${when}`, lastUsed: (when: string) => `Last used ${when}`, neverUsed: "Never used", endsOn: (when: string) => `Works until ${when}`, endedOn: (when: string) => `Ended ${when}`, noEnd: "No end date", expired: "Ended",
-    removeLabel: (name: string) => `Remove the key ${name}`, removeTitle: (name: string) => `Remove the key ${name}?`, removeText: "Programs that use it are refused from now on. This cannot be undone.", remove: "Remove the key", removed: (name: string) => `The key ${name} is removed.`,
-    madeTitle: (name: string) => `Your key for ${name}`, madeText: "Copy it to the program now. Whoever has it can use this server as you, so keep it like a password.", key: "Key", copyKey: "Copy the key", shownOnce: "This is the only time the key is shown.", haveIt: "I have it",
-    use: "Using a key", useHelp: "Send the key with every request. What needs your password here needs it there too.", example: "Example", copyExample: "Copy the example",
-    describedBefore: "Everything a key can do is listed in the ", described: "API description", describedAfter: ", an OpenAPI file that many tools can read.",
-  },
-  mustAdd: { title: "Add a second factor", text: "This server requires a second factor, and your account has none yet. You need an authenticator app on your phone or computer. Everything else opens when this is done." },
-  storage: {
-    yours: "Your data", yoursHelp: "Conversations, projects, memories, skills, workspaces and settings are kept on this server, in a folder of your own.", movedHelp: "See what is stored, export it, or delete everything.", used: (size: string, most: string) => `It takes ${size} of the ${most} you may use.`,
-    disk: "Encryption of the disk", diskText: "What is stored is protected by the encryption of the disk under it, if there is any. The server cannot check whether the disk is encrypted. Saved keys and passwords are encrypted by the server, with a key that lies on the same disk.",
-    backup: "Backup", backupStop: "Stop the server:", backupCopy: "Copy the volumes data, database and workspaces, or your own folders and database.", backupStart: "Start it again:", backupKeys: "The copy contains the server's keys, so whoever has it can read everything. Protect it as you protect the server.",
-  },
-  privacy: {
-    log: "Connection log", logHelp: "Every connection the server made to another machine, or refused to make. You see your own; the administrator sees everyone's.", empty: "The server has not contacted any other machine for you.",
-    when: "When", who: "Who", purpose: "What for", purposes: { connector: "MCP server" } as Record<string, string>, where: "Where", result: "Result", allowed: "Allowed", refused: "Refused", sent: "Sent", received: "Received", noTelemetry: "NewHarness sends no usage data to anyone.",
-  },
-  server: {
-    offline: "Offline mode", offlineHelp: "Refuses every connection to other machines. Model programs on the private addresses you have listed still work.", updates: "Check for updates", updatesQuestion: "Should this server check for new versions?",
-    updatesHelp: "The version file's host would see this server's address and version, nothing else. Without an answer it stays off.", updatesOn: "This server checks for new versions.", updatesOff: "This server does not check for new versions.", updatesLater: "Close without answering", second: "Require a second factor", secondHelp: "Everyone must set one up. Recommended when the server can be reached from the internet.",
-    addresses: "Allowed private addresses", addressesHelp: "One per line. The server refuses every other address on a private network. For example host.docker.internal:11434.", hosts: "Hosts that can be offered", hostsHelp: "One per line. When a command needs the network, only these can be approved.",
-    limits: "Limits for each person", openChats: "Open chats", runningJobs: "Running jobs", turns: "Steps in one task", minutes: "Minutes in one task", workspace: "Workspace size, in GB", person: "Storage for one person, in GB",
-    checkNow: "Check now", newer: (version: string) => `Version ${version} is available. Pull the new image and restart to upgrade.`, newest: "This is the newest version.", checking: "Looking for a new version", diagnostics: "Diagnostics", diagnosticsHelp: "Saves a file with versions, settings, and when and where recent errors happened. It leaves out what the errors said, because that can quote names, addresses or keys. Nothing is sent anywhere.", diagnosticsSave: "Export diagnostics", version: (version: string) => `Version ${version}`, sandbox: "Command sandbox", sandboxOk: "Working. Commands run isolated from the server and from each other.",
-    sandboxBad: (reason: string) => `Not working, so commands are refused. Chat and file tools still work. ${reason}`, number: (minimum: string, maximum: string) => `Enter a number from ${minimum} to ${maximum}.`,
-  },
-  audit: { title: "Audit log", help: "Sign-ins and administrator actions, newest first.", empty: "Nothing is recorded yet.", when: "When", who: "Who", action: "Action", detail: "Detail" },
+  notices, files, pictures, chats, import: importing, languages, web, research, services, commands, devices, items, shares, address, voice, workfiles,
+  terminals, previews, comments, pulls, reviews, helpers, hooks, plugins, starts, copies, offers, folders, desktop,
 } as const;

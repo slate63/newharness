@@ -1,0 +1,9 @@
+export const memory = {
+  title: "Memory", lead: "Short facts and preferences that new conversations can use. Nothing is kept without your agreement unless you turn that off.", search: "Search memories", empty: "Nothing is remembered yet.", noHits: "No memory matches that.",
+  add: "Add a memory", addLabel: "Something to remember", addHelp: "One short fact or preference, for example: I prefer metric units.", from: (title: string) => `From ${title}`, fromYou: "Added by you or from a deleted conversation", kept: (when: string) => `Kept ${when}`,
+  edit: (text: string) => `Edit: ${text}`, delete: (text: string) => `Delete: ${text}`, deleteTitle: "Delete this memory?", staysInOld: "A deleted memory is never used again. Its text may remain inside older conversations that were given it; delete those conversations to remove it there too.",
+  forget: "Forget everything", forgetTitle: "Forget everything?", forgetText: "Every memory and every open proposal is deleted. This cannot be undone. Project notes are kept.", settings: "Settings", enabled: "Use memory", enabledHelp: "Off means nothing remembered is given to the model and nothing new is proposed. What is kept stays until you delete it.",
+  approval: "Ask me before keeping anything", approvalHelp: "Off means the assistant keeps things by itself. Anything that came from a file or a web page still asks.", list: "Remembered",
+  proposals: "Waiting for your answer", count: (count: number) => (count === 1 ? "1 proposal" : `${count} proposals`), askEverywhere: "Remember this?", askProject: (name: string) => `Add to the notes of ${name}?`, askThisProject: "Add to this project's notes?",
+  keep: "Keep", editFirst: "Edit", keepEdited: "Keep this", discard: "Discard", announce: (text: string) => `The assistant proposes to remember: ${text}`, used: "Used your memory", usedHint: "Open what is remembered about you",
+} as const;

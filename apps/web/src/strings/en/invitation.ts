@@ -1,0 +1,1 @@
+export const invitation = { title: "Accept an invitation", intro: "The administrator gave you a code that works once. Choose your username and password.", code: "Invitation code", submit: "Create my account" } as const;

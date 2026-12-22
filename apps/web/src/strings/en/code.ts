@@ -1,0 +1,1 @@
+export const code = { text: "Text", copy: "Copy code", diagram: "Diagram", drawing: "Drawing the diagram", waiting: "The diagram appears when it is complete.", showSource: "Show source", showDiagram: "Show diagram", badDiagram: "This diagram could not be drawn, so its source is shown.", table: "Table" } as const;

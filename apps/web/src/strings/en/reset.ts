@@ -1,0 +1,1 @@
+export const reset = { title: "Set a new password", intro: "The administrator can give you a reset code.", code: "Reset code", submit: "Set the new password", done: "Your password is changed. Sign in with the new one." } as const;

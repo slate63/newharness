@@ -1,0 +1,1 @@
+export const audit = { title: "Audit log", help: "Sign-ins and administrator actions, newest first.", empty: "Nothing is recorded yet.", when: "When", who: "Who", action: "Action", detail: "Detail" } as const;

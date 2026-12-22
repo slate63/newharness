@@ -1,0 +1,16 @@
+export const agent = {
+  kind: "Agent work", newTitle: "New agent work", newShort: "Agent", newLead: "What should be done?", options: "Options for this work", mode: "Permissions",
+  modes: { ask: "Ask", "accept-edits": "Accept edits", "auto-run": "Auto-run", plan: "Plan" },
+  modeHelp: { ask: "You approve every change and command.", "accept-edits": "Files change freely; you approve commands.", "auto-run": "Runs without asking, except for commands that can destroy data. Needs your password.", plan: "Only reads and writes a plan. You approve it before anything changes." },
+  incognitoHelp: "The conversation is wiped when you close it. Files it changed in the workspace stay.",
+  continueItem: "Continue as agent work", continueTitle: "Continue as agent work", continueText: "This makes a new agent conversation that starts from a summary of this chat. The chat stays as it is.", continueAction: "Continue", continuing: "Summarising the chat",
+  mentionMenu: "Files and things you can attach", workspaceFile: "In the workspace", noFile: "No file has that name.",
+  tasks: (done: number, total: number) => `${done} of ${total} tasks done`, taskStates: { open: "not started", doing: "in progress", done: "done" }, running: (count: number) => (count === 1 ? "1 command running" : `${count} commands running`), stopCommand: (command: string) => `Stop ${command}`,
+  diff: "Changes in", lines: (added: number, removed: number) => `${added} lines added, ${removed} removed`, changes: "Changes", noChanges: "Nothing has changed since this conversation began.", files: (count: number) => (count === 1 ? "1 file changed" : `${count} files changed`), statuses: { added: "New", modified: "Changed", deleted: "Deleted" },
+  binary: "This is not a text file, so its changes cannot be shown.", noDiff: "Only the file's settings changed.", revert: "Undo changes", revertTitle: "Undo the changes to this file?", revertText: (path: string, status: "added" | "modified" | "deleted") => status === "added" ? `${path} was made in this conversation, so it is deleted.` : `${path} goes back to what it was when this conversation began.`,
+  rewind: "Go back", rewindHere: "Go back to before this message", rewindTitle: "Go back to before this message", rewindWhat: "What should go back?", rewindChoices: { both: "Files and conversation", files: "Files only", conversation: "Conversation only" }, rewindNotes: "Done, except for this:",
+  rewindHelp: { both: "The workspace and the conversation are as they were just before this message.", files: "The workspace goes back; the conversation stays.", conversation: "The conversation goes back; files stay as they are now." },
+  rewindLimits: "Not covered: files your ignore rules leave out, anything over the 2 GB limit, and effects outside the workspace, such as something that was pushed or sent.",
+  notices: { mode: "The permissions changed", reverted: "You undid the changes to a file", rewound: "You put the files back as they were earlier" } as Record<string, string>,
+  planTitle: "Carry out this plan?", planHelp: "Choose how much to approve along the way. To change the plan, write a message instead.", approvePlan: "Approve plan",
+} as const;

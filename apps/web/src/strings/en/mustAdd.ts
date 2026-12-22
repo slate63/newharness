@@ -1,0 +1,1 @@
+export const mustAdd = { title: "Add a second factor", text: "This server requires a second factor, and your account has none yet. You need an authenticator app on your phone or computer. Everything else opens when this is done." } as const;

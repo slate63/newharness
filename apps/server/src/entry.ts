@@ -55,8 +55,20 @@ function ensureWritable(folder: string): void {
   }
 }
 if (role !== "network") for (const folder of [core.dataDir, core.workspacesDir, ...(postgres ? [postgres.folder] : [])]) ensureWritable(folder);
+/** Whether this host can run a command confined in this way. */
+function works(confine: typeof withoutNetwork): { ok: boolean; reason: string } {
+  const [program = "", ...args] = confine(["true"]);
+  const { status, stderr, error } = spawnSync(program, args, { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
+  return { ok: status === 0, reason: stderr?.trim() || error?.message || "" };
+}
+const hasNetwork = Object.values(networkInterfaces()).flat().some((entry) => entry && !entry.internal);
+if (role !== "network" && hasNetwork) {
+  const filter = works(withoutNetwork);
+  if (!filter.ok) refuse(`this host cannot keep the part that holds your data off the network inside one container (${filter.reason}). Run it as two containers instead: use the sample Compose file, or the two commands under "On a NAS" in README.md.`);
+}
 if (role !== "network" && postgres) {
-  const prepared = await preparePostgres(postgres);
+  // PostgreSQL can start programs when the core asks it to, so where there is a network it is kept off it too.
+  const prepared = await preparePostgres(postgres, hasNetwork ? withoutNetwork : undefined);
   if (!prepared.ok) refuse(prepared.reason);
   else if (!stopping) {
     const child = startPostgres(prepared);
@@ -68,23 +80,11 @@ if (role !== "network" && postgres) {
 if (role !== "core" && !stopping) start([process.execPath, join(import.meta.dirname, "../../../packages/nethelper/src/main.ts")], { ...keepOut, NH_HELPER_CONFIG: JSON.stringify(helper) });
 if (role !== "network" && !stopping) {
   let command = [process.execPath, "--disable-warning=ExperimentalWarning", join(import.meta.dirname, "core-main.ts")];
-  const hasNetwork = Object.values(networkInterfaces()).flat().some((entry) => entry && !entry.internal);
   if (hasNetwork) {
-    const works = (confine: typeof confinedCommand) => {
-      const [program = "", ...args] = confine(["true"]);
-      const { status, stderr, error } = spawnSync(program, args, { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
-      return { ok: status === 0, reason: stderr?.trim() || error?.message };
-    };
     if (works(confinedCommand).ok) command = confinedCommand(command);
     else {
-      const filter = works(withoutNetwork);
-      if (filter.ok) {
-        command = withoutNetwork(command);
-        console.log("This host gives the container no network namespace, so the core is kept off the network by a system call filter.");
-      } else {
-        console.error(`The server will not start: this host does not let the container keep the core off the network (${filter.reason}). Use the sample Compose file, which runs the core in a container without a network.`);
-        stop(78);
-      }
+      command = withoutNetwork(command);
+      console.log("This host gives the container no network namespace, so the core is kept off the network by a system call filter.");
     }
   }
   if (!stopping) start(command, { NH_CORE_CONFIG: JSON.stringify(core) });

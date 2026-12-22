@@ -45,3 +45,28 @@ jobs:
           docker logs single 2>&1 | grep -q "kept off the network by a system call filter"
           docker logs single 2>&1 | grep -q "Setup code"
           curl -fs http://localhost:8080/api/session >/dev/null
+          docker rm -f single
+      - name: Two containers start where the kernel has no system call filters either, with the commands from README.md
+        run: |
+          jq '.syscalls += [{"names": ["prctl"], "action": "SCMP_ACT_ERRNO", "errnoRet": 22, "args": [{"index": 0, "value": 22, "op": "SCMP_CMP_EQ"}]}]
+            | .syscalls |= map(if .action == "SCMP_ACT_ALLOW" then .names -= ["prctl", "seccomp"] else . end)
+            | .syscalls += [{"names": ["prctl"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 22, "op": "SCMP_CMP_NE"}]}]' apps/server/security/seccomp.json > /tmp/old-kernel.json
+          common="--cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=/tmp/old-kernel.json"
+          if docker run --name alone $common newharness-server; then exit 1; fi
+          docker logs alone 2>&1 | grep -q "Run it as two containers instead"
+          run() { python3 - "$1" <<'X'
+          import re, sys
+          text = open("README.md").read().split("### On a NAS")[1]
+          command = next(b for b in re.findall(r"```bash\n(docker run.*?)```", text, re.S) if f"--name newharness-{sys.argv[1]} " in b)
+          command = command.replace("ghcr.io/slate63/newharness-server:edge", "newharness-server").replace("/volume1/docker/newharness", "/tmp/nas")
+          print(command.replace("docker run -d", "docker run -d --security-opt seccomp=/tmp/old-kernel.json", 1))
+          X
+          }
+          mkdir -p /tmp/nas/data /tmp/nas/database /tmp/nas/models /tmp/nas/workspaces && sudo chown -R 1026:100 /tmp/nas
+          run server | bash
+          run network | bash
+          for i in $(seq 1 60); do curl -fs http://localhost:8080/api/session >/dev/null && break; sleep 1; done
+          docker logs newharness-server
+          docker logs newharness-server 2>&1 | grep -q "Database: ready"
+          docker logs newharness-server 2>&1 | grep -q "Setup code"
+          curl -fs http://localhost:8080/api/session >/dev/null

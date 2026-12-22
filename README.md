@@ -121,7 +121,45 @@ The database can be in a folder of yours too: put `-v /mnt/nas/newharness/databa
 
 **On a host with AppArmor**, such as Ubuntu and Debian, load the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`, or the assistant cannot run commands. Everything else works without it.
 
-**Some NAS systems** have a kernel without user namespaces. The server works there, but the assistant cannot run commands, skill scripts or connector programs. The log then says `Command sandbox: not available`.
+### On a NAS
+
+The kernels of many NAS systems lack what a single container needs to keep your data off the network. Then run two containers, which is also what Compose does: one holds your data and has no network, the other passes on what you do in the browser. This needs no file from this repository. Put your own folders and the user and group number that owns them in both commands:
+
+```bash
+docker run -d \
+  --name newharness-server \
+  --restart unless-stopped \
+  --stop-timeout 30 \
+  --network none \
+  --user 1026:100 \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  -v newharness_run:/run/newharness \
+  -v /volume1/docker/newharness/data:/data \
+  -v /volume1/docker/newharness/database:/database \
+  -v /volume1/docker/newharness/models:/models \
+  -v /volume1/docker/newharness/workspaces:/workspaces \
+  -e NH_ROLE=core \
+  ghcr.io/slate63/newharness-server:edge
+```
+
+```bash
+docker run -d \
+  --name newharness-network \
+  --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 \
+  --add-host host.docker.internal:host-gateway \
+  --user 1026:100 \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  -v newharness_run:/run/newharness \
+  -e NH_ROLE=network \
+  ghcr.io/slate63/newharness-server:edge
+```
+
+The log and the setup code are in `docker logs newharness-server`. If you add settings with `-e`, give them to both containers. On such a NAS the assistant cannot run commands, skill scripts or connector programs, and the log says `Command sandbox: not available`. Everything else works.
+
+### Afterwards
 
 Then get the setup code, and go on as in the quickstart:
 
@@ -135,6 +173,8 @@ docker logs newharness | grep "Setup code"
 | Stop and start | `docker stop newharness` and `docker start newharness` |
 | Get the newest image | `docker pull ghcr.io/slate63/newharness-server:edge`, then the next line |
 | Change a setting or the image | `docker stop newharness && docker rm newharness`, then `docker run` again. Your data stays in the volumes or folders |
+
+With two containers, do the same with `newharness-server` and `newharness-network`.
 
 All settings are in the [administration guide](docs/administration.md#settings-from-the-environment).
 

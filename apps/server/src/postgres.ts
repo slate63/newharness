@@ -3,7 +3,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { PostgresPlace } from "./config.ts";
-import { withoutNetwork } from "./confine.ts";
 
 type Prepared = { ok: true; command: string[]; env: Record<string, string> } | { ok: false; reason: string };
 type Finished = { status: number | null; output: string; errors: string };
@@ -60,7 +59,7 @@ function canBePrivate(folder: string, data: string | undefined): boolean {
 }
 
 /** Makes the database's folder on the first start, and gives the command that runs it. It listens on a private socket only. */
-export async function preparePostgres(place: PostgresPlace): Promise<Prepared> {
+export async function preparePostgres(place: PostgresPlace, confine: (command: readonly string[]) => string[] = (command) => [...command]): Promise<Prepared> {
   const { folder, programs, runDir } = place;
   const refuse = (reason: string): Prepared => ({ ok: false, reason });
   if (!existsSync(join(programs, "postgres"))) return refuse(`PostgreSQL is not in ${programs}. Use the Docker image, or an external database.`);
@@ -101,8 +100,7 @@ export async function preparePostgres(place: PostgresPlace): Promise<Prepared> {
     // Statements can hold what people wrote, so none is ever put in the log.
     log_min_error_statement: "panic", log_min_messages: "warning", log_error_verbosity: "terse", log_checkpoints: "off", cluster_name: "newharness",
   };
-  // PostgreSQL can start programs when the core asks it to, so it gets no network either.
-  return { ok: true, command: [...withoutNetwork([join(programs, "postgres")]), "-D", data, ...Object.entries(settings).flatMap(([name, setting]) => ["-c", `${name}=${setting}`])], env };
+  return { ok: true, command: [...confine([join(programs, "postgres")]), "-D", data, ...Object.entries(settings).flatMap(([name, setting]) => ["-c", `${name}=${setting}`])], env };
 }
 
 export function startPostgres(prepared: Extract<Prepared, { ok: true }>): ChildProcess {

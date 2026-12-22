@@ -30,7 +30,7 @@ jobs:
     needs: test
     # A run by hand from another branch only tests; it has no tag to push under.
     if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read

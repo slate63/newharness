@@ -19,7 +19,7 @@ type Answer = Params<"conversations.answer">["answer"];
  * The assistant wants to change something in this app. The card lists exactly what will change.
  * What is typed here goes to the server with the answer and into nothing else, so the password is asked for on the card itself.
  */
-export function ChangeCard({ request }: { request: Request }) {
+export function ChangeCard({ request, asker }: { request: Request; asker?: string | undefined }) {
   const { title, lines, secrets, note, needsPassword, destructive, everyone, tainted } = request;
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [password, setPassword] = useState("");
@@ -57,6 +57,7 @@ export function ChangeCard({ request }: { request: Request }) {
   return (
     <form className={destructive ? "card card-danger" : "card"} role="group" aria-label={words.region} noValidate onSubmit={(event) => { event.preventDefault(); void allow(); }}>
       <p className="card-kicker"><Icon name="settings" size={16} />{words.region} {destructive && <Badge tone="danger">{words.removes}</Badge>}{everyone && <Badge tone="warn">{words.everyone}</Badge>}</p>
+      {asker && <p className="help">{asker}</p>}
       <p className="card-title">{title}</p>
       <dl className="change-lines">
         {lines.map(({ label, from, to }, index) => (

@@ -12,7 +12,7 @@ export const conversationHandlers: Handlers = {
       const stored = space.conversations.list({ archived, projectId });
       // Jobs have a view of their own.
       const jobs = new Set(space.db.all("SELECT conversation_id FROM jobs").map((row) => String(row.conversation_id)));
-      const incognito = archived || projectId ? [] : space.incognitoConversations();
+      const incognito = archived || projectId ? [] : space.incognitoConversations().filter((conversation) => !conversation.parentId);
       return [...incognito, ...stored.filter((conversation) => !jobs.has(conversation.id))].map((conversation) => s.engine.withActivity(conversation));
     },
   },
@@ -60,6 +60,7 @@ export const conversationHandlers: Handlers = {
       const before = store.get(id);
       const wanted = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
       store.update(id, wanted);
+      if (change.mode) s.engine.passOnMode(space, id);
       if (change.mode && change.mode !== before.mode && before.kind === "agent" && store.head(id)) {
         s.engine.append(space, id, "notice", { label: "mode", text: change.mode === "plan" ? planNotice : `The permission mode is now "${change.mode}".` });
       }
@@ -87,7 +88,7 @@ export const conversationHandlers: Handlers = {
       const planning = conversation.mode === "plan" && !store.path(id).some((event) => event.kind === "user") ? [{ label: "mode", text: planNotice }] : [];
       const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? ""));
-      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from a connector. Its text:\n<source name="${prompt[1]}">\n${prompted}\n</source>` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
+      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n<source name="${prompt[1]}">\n${prompted}\n</source>` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text)]);
       const { event } = await s.engine.send(space, id, { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}) },
         { ...(parentId === undefined ? {} : { parentId }), notices: [...planning, ...notices] });
       if (started) s.engine.announce(space, id);
@@ -112,7 +113,12 @@ export const conversationHandlers: Handlers = {
       // Allowing a host opens a route, so it needs the password like a standing rule does.
       return answer.always === true || (request?.kind === "permission" && request.tool === "network");
     },
-    run: ({ id, requestId, answer }, { space }, s) => { s.engine.answer(space, id, requestId, answer); return {}; },
+    run: ({ id, requestId, answer }, { space, by }, s) => {
+      // These cards are there so that a person looks. A program that holds a key can make the same change itself, within what its key may do.
+      if (answer.kind === "change" && by.kind !== "session") throw new UserError("refused", "Only a person can answer this, in a browser.");
+      s.engine.answer(space, id, requestId, answer);
+      return {};
+    },
   },
   "conversations.performance": {
     run: ({ id }, { space }) => {

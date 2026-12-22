@@ -14,7 +14,7 @@ import { CustomSettings } from "./custom-settings.tsx";
 
 const words = strings.connectionForm;
 const usualAddress: Record<ConnectionKind, string> = {
-  bundled: "", llamacpp: "http://host.docker.internal:8081", ollama: "http://host.docker.internal:11434", lmstudio: "http://host.docker.internal:1234", vllm: "http://host.docker.internal:8000", openai: "http://host.docker.internal:8081", anthropic: "http://host.docker.internal:8081",
+  llamacpp: "http://host.docker.internal:8081", ollama: "http://host.docker.internal:11434", lmstudio: "http://host.docker.internal:1234", vllm: "http://host.docker.internal:8000", openai: "http://host.docker.internal:8081", anthropic: "http://host.docker.internal:8081",
 };
 const kinds: ConnectionKind[] = ["ollama", "lmstudio", "llamacpp", "vllm", "openai", "anthropic"];
 const hostOf = (address: string): string | null => (URL.canParse(address) && /^https?:/.test(address) ? new URL(address).host || null : null);
@@ -31,16 +31,14 @@ export function ConnectionDialog({ connection, onClose, onSaved }: { connection:
   const [address, setAddress] = useState(connection?.address ?? usualAddress.ollama);
   const [key, setKey] = useState("");
   const [scope, setScope] = useState<Connection["scope"]>(connection?.scope ?? (administrator ? "shared" : "personal"));
-  const [memory, setMemory] = useState(connection?.machineMemoryBytes ? String(connection.machineMemoryBytes / 1e9) : "");
   const [allowPrivate, setAllowPrivate] = useState(false);
   const [enabled, setEnabled] = useState(connection?.enabled ?? true);
   // The connection may be changed elsewhere while this is open; what counts as a change is measured from here.
   const [savedCustom] = useState(connection?.custom);
   const [custom, setCustom] = useState<CustomText>(() => writeCustom(savedCustom));
   const [busy, setBusy] = useState(false);
-  const bundled = kind === "bundled";
   const host = hostOf(address.trim());
-  const moved = connection !== null && !bundled && plainAddress(address) !== plainAddress(connection.address);
+  const moved = connection !== null && plainAddress(address) !== plainAddress(connection.address);
   const { problems } = readCustom(custom);
 
   const changeKind = (next: ConnectionKind): void => {
@@ -51,11 +49,10 @@ export function ConnectionDialog({ connection, onClose, onSaved }: { connection:
   };
   const save = async (): Promise<void> => {
     setBusy(true);
-    const bytes = Number(memory.replace(",", ".")) * 1e9;
     const params: Params<"models.saveConnection"> = {
-      ...(connection && { id: connection.id }), name: name.trim(), kind, address: bundled ? "" : address.trim(), scope, enabled,
-      ...(key && { key }), machineMemoryBytes: bytes > 0 ? bytes : null, ...(administrator && allowPrivate && { allowPrivate }),
-      ...(!bundled && customChange(custom, savedCustom)),
+      ...(connection && { id: connection.id }), name: name.trim(), kind, address: address.trim(), scope, enabled,
+      ...(key && { key }), ...(administrator && allowPrivate && { allowPrivate }),
+      ...customChange(custom, savedCustom),
     };
     const saved = await attempt(() => call("models.saveConnection", params));
     if (saved) {
@@ -71,29 +68,23 @@ export function ConnectionDialog({ connection, onClose, onSaved }: { connection:
     setBusy(false);
   };
 
-  const missing = !name.trim() ? strings.passwords.required : bundled ? null : !host ? words.badAddress : (Object.values(problems)[0] ?? null);
+  const missing = !name.trim() ? strings.passwords.required : !host ? words.badAddress : (Object.values(problems)[0] ?? null);
   return (
     <Dialog title={connection ? words.editTitle : words.addTitle} onClose={onClose}>
       <form onSubmit={(event) => { event.preventDefault(); if (!missing && !busy) void save(); }}>
-        {!bundled && <SelectField label={words.kind} value={kind} help={kind === "openai" || kind === "anthropic" ? words.formatHelp : undefined} onChange={(value) => changeKind(value as ConnectionKind)}>{kinds.map((each) => <option key={each} value={each}>{strings.models.kinds[each]}</option>)}</SelectField>}
+        <SelectField label={words.kind} value={kind} help={kind === "openai" || kind === "anthropic" ? words.formatHelp : undefined} onChange={(value) => changeKind(value as ConnectionKind)}>{kinds.map((each) => <option key={each} value={each}>{strings.models.kinds[each]}</option>)}</SelectField>
         <TextField label={words.name} value={name} onChange={setName} maxLength={80} />
-        {!bundled && (
-          <>
-            <TextField label={words.address} type="url" value={address} onChange={setAddress} maxLength={500} spellCheck={false} help={words.addressHelp} problem={address && !host ? words.badAddress : null} />
-            <Notice tone={host ? "warn" : "info"} icon="network">{host ? words.statement(host) : words.statementEmpty}</Notice>
-            <TextField label={words.key} type="password" autoComplete="off" value={key} onChange={setKey} maxLength={500} help={connection?.hasKey ? (moved ? words.keyMoved : words.keyKept) : words.keyHelp} />
-          </>
-        )}
-        {bundled && <Notice>{words.statementBundled}</Notice>}
-        {administrator && personal && !bundled && (
+        <TextField label={words.address} type="url" value={address} onChange={setAddress} maxLength={500} spellCheck={false} help={words.addressHelp} problem={address && !host ? words.badAddress : null} />
+        <Notice tone={host ? "warn" : "info"} icon="network">{host ? words.statement(host) : words.statementEmpty}</Notice>
+        <TextField label={words.key} type="password" autoComplete="off" value={key} onChange={setKey} maxLength={500} help={connection?.hasKey ? (moved ? words.keyMoved : words.keyKept) : words.keyHelp} />
+        {administrator && personal && (
           <SelectField label={words.scope} value={scope} onChange={(value) => setScope(value as Connection["scope"])}>
             <option value="shared">{words.scopeShared}</option>
             <option value="personal">{words.scopePersonal}</option>
           </SelectField>
         )}
-        {kind === "llamacpp" && <TextField label={words.memory} inputMode="decimal" value={memory} onChange={setMemory} help={words.memoryHelp} />}
-        {administrator && !bundled && <Switch label={words.allowPrivate} help={words.allowPrivateHelp} checked={allowPrivate} onChange={setAllowPrivate} />}
-        {!bundled && <CustomSettings text={custom} problems={problems} savedHeaders={moved ? [] : (connection?.headerNames ?? [])} startOpen={hasCustom(connection)} onChange={(change) => setCustom((all) => ({ ...all, ...change }))} />}
+        {administrator && <Switch label={words.allowPrivate} help={words.allowPrivateHelp} checked={allowPrivate} onChange={setAllowPrivate} />}
+        <CustomSettings text={custom} problems={problems} savedHeaders={moved ? [] : (connection?.headerNames ?? [])} startOpen={hasCustom(connection)} onChange={(change) => setCustom((all) => ({ ...all, ...change }))} />
         {connection && <Switch label={words.enabled} checked={enabled} onChange={setEnabled} />}
         <div className="dialog-actions">
           <Button onClick={onClose}>{strings.cancel}</Button>

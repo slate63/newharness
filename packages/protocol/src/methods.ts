@@ -39,11 +39,15 @@ export const methods = {
   "account.export": method(none, z.object({ ticket: z.string() })),
   "account.deleteEverything": method(z.object({ username: z.string() }), done),
 
+  /** Keys for programs. The answer to `create` is the only time the whole key is shown. */
+  "apiKeys.list": method(none, z.array(e.ApiKey)),
+  "apiKeys.create": method(z.object({ name: z.string().trim().min(1).max(80), access: e.KeyAccess, expiresAt: z.iso.datetime().nullable().optional() }), e.ApiKey.extend({ key: z.string() })),
+  "apiKeys.remove": method(z.object({ id }), done),
+
   "settings.get": method(none, e.UserSettings),
   "settings.update": method(e.UserSettings.partial(), e.UserSettings),
-  /** How much disk the caller's data takes. `cacheBytes` is the part that is only saved prompt states. */
-  "account.storage": method(none, z.object({ bytes: z.number(), cacheBytes: z.number(), mostBytes: z.number() })),
-  "account.clearCaches": method(none, done),
+  /** How much disk the caller's data takes. */
+  "account.storage": method(none, z.object({ bytes: z.number(), mostBytes: z.number() })),
   "server.update": method(z.object({ checkNow: z.boolean().optional() }), e.UpdateState),
   "server.diagnostics": method(none, z.object({ ticket: z.string() })),
   "server.settings": method(none, e.ServerSettings),
@@ -54,7 +58,7 @@ export const methods = {
   "models.connections": method(none, z.array(e.Connection)),
   "models.saveConnection": method(z.object({
     id: id.optional(), name: z.string().min(1).max(80), kind: e.ConnectionKind, address: z.string().max(500), key: z.string().max(500).optional(),
-    scope: z.enum(["shared", "personal"]), enabled: z.boolean(), machineMemoryBytes: z.number().positive().nullable().optional(),
+    scope: z.enum(["shared", "personal"]), enabled: z.boolean(),
     /** Left out: unchanged on an existing connection, the usual on a new one. */
     custom: e.ConnectionCustom.optional(),
     /** Replaces all extra headers. Left out: unchanged. Empty: none. */
@@ -68,10 +72,6 @@ export const methods = {
   "models.updateModel": method(z.object({ ref: e.ModelRef, hidden: z.boolean().optional(), vision: z.boolean().optional(), sampling: e.Sampling.optional() }), e.ConnectionModel),
   "models.roles": method(none, e.ModelRoles),
   "models.setRoles": method(e.ModelRoles.partial(), e.ModelRoles),
-  "models.catalogue": method(none, z.array(e.CatalogueModel)),
-  "models.download": method(z.object({ catalogueId: z.string().max(100), token: z.string().max(300).optional() }), e.Download),
-  "models.downloads": method(none, z.array(e.Download)),
-  "models.cancelDownload": method(z.object({ id, remove: z.boolean() }), done),
 
   "conversations.list": method(z.object({ archived: z.boolean().optional(), projectId: id.nullable().optional() }), z.array(e.Conversation)),
   "conversations.create": method(z.object({
@@ -273,12 +273,11 @@ export const PushedEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("schedules.changed") }),
   z.object({ type: z.literal("users.changed") }),
   /** To connections that opened the conversation. */
-  z.object({ type: z.literal("conversation.work"), id, todo: z.array(e.TodoItem), background: z.array(e.BackgroundCommand) }),
+  z.object({ type: z.literal("conversation.work"), id, todo: z.array(e.TodoItem), background: z.array(e.BackgroundCommand), helpers: e.HelperProgress.optional() }),
   z.object({ type: z.literal("changes.changed"), conversationId: id }),
   z.object({ type: z.literal("panel.changed"), item: e.PanelItem }),
   z.object({ type: z.literal("memory.changed"), proposals: z.array(e.MemoryProposal) }),
   z.object({ type: z.literal("models.changed") }),
-  z.object({ type: z.literal("download.changed"), download: e.Download }),
   z.object({ type: z.literal("server.changed"), offline: z.boolean(), modelReady: z.boolean() }),
   /** The helper is or is not carrying this user's traffic to another machine. */
   z.object({ type: z.literal("network.activity"), active: z.boolean() }),

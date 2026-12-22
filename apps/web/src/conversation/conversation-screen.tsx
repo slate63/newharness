@@ -1,4 +1,4 @@
-import type { Conversation, PanelItem } from "@newharness/protocol";
+import { builtInEngine, type Conversation, type ModelRef, type PanelItem } from "@newharness/protocol";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ModePicker } from "../agent/modes.tsx";
 import { PlanCard } from "../agent/plan-card.tsx";
@@ -11,11 +11,11 @@ import { attempt, call } from "../state/calls.ts";
 import { changes, loadChanges } from "../state/changes.ts";
 import { conversations, updateConversation } from "../state/conversations.ts";
 import { addFiles, sendDraft } from "../state/drafts.ts";
-import { modelLabel, models } from "../state/models.ts";
+import { findModel, modelLabel, models } from "../state/models.ts";
 import { open, openConversation, type OpenConversation } from "../state/open-conversation.ts";
 import { loadPanel, openItem, panel } from "../state/panel.ts";
 import { link } from "../state/session.ts";
-import { serverInfo, useFeature } from "../state/server-info.ts";
+import { useFeature, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { useWorkspace } from "../state/workspaces.ts";
 import { closePanel, setMenuOpen, showPanel, view, type PanelKind } from "../state/view.ts";
@@ -30,6 +30,7 @@ import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
 import { EffortPicker } from "./controls.tsx";
 import { buildItems, type EventOf, type Item } from "./history.ts";
 import { LiveReply, MarkerView, Reply, UserMessage } from "./messages.tsx";
+import { choosable, defaultModel } from "./model-menu.tsx";
 import { PendingCards } from "./pending.tsx";
 import { ConversationProposals } from "../memory/proposals.tsx";
 import { useProject } from "../state/projects.ts";
@@ -87,6 +88,9 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
   const { id, events, head, partial, pending, context } = opened;
   const { activity, model } = conversation;
   const busy = activity !== "idle";
+  const { connections, roles } = useStore(models);
+  // The server answers with its default model where a conversation still names the engine of earlier versions.
+  const next = model.connectionId === builtInEngine ? defaultModel(connections, roles) : model;
   const history = useMemo(() => buildItems(events, head), [events, head]);
   const { scroller, content, following, jump } = useFollowing();
   useSpokenReply(partial, events, activity === "running");
@@ -151,16 +155,18 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
         <WorkStrip id={id} todo={opened.todo} background={opened.background} />
         <ConversationProposals id={id} />
         <SkillBar id={id} projectId={conversation.projectId} active={conversation.skills} suggested={opened.suggested} last={lastUser} busy={busy} />
-        <ModelTrouble />
-        {context && <ContextWarning id={id} context={context} busy={busy} />}
+        <ModelTrouble model={next} />
+        {next !== model && <ModelTakesOver next={next} />}
+        <NothingAnswers model={model} />
+        {context && <ContextWarning id={id} context={context} busy={busy} onCompact={jump} />}
         <Composer
-          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={busy ? words.busy : job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onCommand={(command) => runCommand(id, command)} onStop={busy ? stop : undefined}
+          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={busy ? words.busy : job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
           controls={
             <>
               <span className="picker-fixed" title={words.modelFixed}>{modelLabel(model)}</span>
               {isAgent && <ModePicker mode={conversation.mode} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
               <EffortPicker model={model} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
-              {context && <ContextMeter id={id} context={context} busy={busy} />}
+              {context && <ContextMeter id={id} context={context} busy={busy} onCompact={jump} skills={{ active: conversation.skills, projectId: conversation.projectId, last: lastUser }} />}
             </>
           }
         />
@@ -181,13 +187,26 @@ function ItemView({ id, item, busy, live, conversation, onRewind }: { id: string
   return <Reply id={id} item={item} busy={busy} live={live} waiting={conversation.activity === "waiting"} lastModel={conversation.model} />;
 }
 
-/** The main model was chosen but cannot answer now. */
-export function ModelTrouble() {
-  const info = useStore(serverInfo, (state) => state.info);
+/** The connection of the model that answers next is switched off, so the server would refuse. */
+export function ModelTrouble({ model }: { model: ModelRef | null }) {
+  const administrator = useIsAdministrator();
+  const connection = useStore(models, ({ connections }) => connections?.find((each) => each.id === model?.connectionId));
+  if (!connection || connection.enabled) return null;
+  return <Notice tone="warn">{words.notReady} {administrator ? words.notReadyHelp : words.notReadyMember}</Notice>;
+}
+
+/** Said before anything is sent, because the whole conversation then goes to a machine it has not been on. */
+function ModelTakesOver({ next }: { next: ModelRef | null }) {
+  const machine = useStore(models, ({ connections }) => connections?.find((each) => each.id === next?.connectionId)?.machine);
+  return next && machine !== undefined && <Notice>{words.takesOver(modelLabel(next), machine)}</Notice>;
+}
+
+/** The model of this conversation is gone, and there is no other that could take over. */
+function NothingAnswers({ model }: { model: ModelRef }) {
+  const administrator = useIsAdministrator();
   const { roles, connections } = useStore(models);
-  if (!info || info.modelReady || !roles?.main) return null;
-  const problem = connections?.find((connection) => connection.id === roles.main?.connectionId)?.problem;
-  return <Notice tone="warn">{words.notReady} {problem ?? ""} {info.user.role === "administrator" ? words.notReadyHelp : words.notReadyMember}</Notice>;
+  if (!roles || !connections || roles.main || findModel(connections, model) || choosable(connections).length > 0) return null;
+  return <Notice tone="warn">{words.nothingAnswers} {administrator ? <a href={routeAddress({ screen: "settings", section: "models" })}>{words.nothingAnswersHelp}</a> : words.nothingAnswersMember}</Notice>;
 }
 
 /** Files dropped anywhere on the conversation are attached. */

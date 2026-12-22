@@ -5,7 +5,6 @@ import type { PushedEvent } from "@newharness/protocol";
 import { FakeModel, type Script } from "../../../tests/fixtures/fake-model.ts";
 import { Engine, type EngineHooks } from "../src/conversation/engine.ts";
 import type { StoredConversation } from "../src/conversation/store.ts";
-import { BundledRuntime } from "../src/models/bundled.ts";
 import { Connections } from "../src/models/connections.ts";
 import { Store } from "../src/storage/database.ts";
 import { sha256 } from "../src/storage/ids.ts";
@@ -21,9 +20,8 @@ export async function createHarness(script?: Script, hooks: Partial<EngineHooks>
   const tables = new Store({ kind: "embedded", folder: null, prefix: `t${sha256(dir).slice(0, 12)}_` });
   const server = tables.server;
   const spaces = new UserSpaces(dir, tables);
-  const bundled = new BundledRuntime({ program: null, modelsDir: join(dir, "models"), dataDir: dir, log: () => {} });
   const connections = new Connections({
-    server, userDb: (id) => spaces.get(id).db, secrets: new FileSecretStore(dir), bundled, catalogue: [], memoryBytes: 16e9, networkFetch: () => model.fetch, extendedWindow: () => false,
+    server, userDb: (id) => spaces.get(id).db, secrets: new FileSecretStore(dir), networkFetch: () => model.fetch,
   });
   const connection = connections.save("ada", "shared", { name: "Fake", kind: "llamacpp", address: "http://fake:1", enabled: true });
   await connections.refresh("ada", connection.id);

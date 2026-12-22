@@ -12,6 +12,7 @@ export const jobHandlers: Handlers = {
     run: ({ id, mode }, { space }, s) => {
       const { conversationId, mode: before } = s.jobs.get(space, id);
       space.conversations.update(conversationId, { mode });
+      s.engine.passOnMode(space, conversationId);
       if (mode !== before && space.conversations.head(conversationId) && !s.engine.isRunning(conversationId)) s.engine.append(space, conversationId, "notice", { label: "mode", text: mode === "plan" ? planNotice : `The permission mode is now "${mode}".` });
       const job = s.jobs.get(space, id);
       s.bus.toUser(space.id, { type: "job.changed", job });

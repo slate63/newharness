@@ -44,6 +44,24 @@ const allow = (client: TestClient, id: string, request: Card, values?: Record<st
 const chat = async (client: TestClient, extra: { incognito?: boolean } = {}) => (await client.call("conversations.create", { kind: "chat", ...extra })).id;
 const makeProject = { tool: "create_project", args: { name: "Garden" } };
 
+it("only a person answers a card: a program with an API key cannot", async () => {
+  const { ada, play, server } = await start();
+  const { key } = await ada.confirmed("apiKeys.create", { name: "Script", access: "change", expiresAt: null });
+  const id = await chat(ada);
+  play(makeProject);
+  await ada.call("conversations.send", { id, text: "go" });
+  const request = await card(ada, id);
+  for (const allowed of [true, false]) {
+    const response = await fetch(`http://localhost:${server.port}/api/v1/conversations.answer`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ params: { id, requestId: request.id, answer: { kind: "change", allow: allowed } }, confirm: { password: ada.password } }) });
+    expect([response.status, ((await response.json()) as { error: { message: string } }).error.message]).toEqual([403, "Only a person can answer this, in a browser."]);
+  }
+  expect((await ada.call("conversations.open", { id })).pending).toHaveLength(1);
+  expect(await ada.call("projects.list", {})).toEqual([]);
+  await allow(ada, id, request);
+  await ada.settled(id);
+  expect(await ada.call("projects.list", {})).toHaveLength(1);
+});
+
 describe("looking", () => {
   it("needs no permission, finds its tools and says what is left to set up", async () => {
     const { ada, play, server } = await start();
@@ -176,11 +194,11 @@ describe("a change is always shown first", () => {
 describe("what is made is what was shown", () => {
   it("nothing is done when things changed while the card was open", async () => {
     const { ada, play } = await start();
-    play({ tool: "change_settings", args: { summarise_at_percent: 70 } });
+    play({ tool: "change_settings", args: { compact_at_percent: 70 } });
     const id = await chat(ada);
     await ada.call("conversations.send", { id, text: "go" });
     const request = await card(ada, id);
-    expect(request.lines).toEqual([{ label: "Summarise at", from: "80% of the window", to: "70% of the window" }]);
+    expect(request.lines).toEqual([{ label: "Compact at", from: "80% of the window", to: "70% of the window" }]);
     await ada.call("settings.update", { compaction: { automatic: false, at: 0.6 } });
     await allow(ada, id, request);
     expect(results(await ada.settled(id))[0]).toMatchObject({ ok: false, text: expect.stringContaining("Something changed while the card was open") });
@@ -198,7 +216,7 @@ describe("what is made is what was shown", () => {
   });
   it("a value the card would round is rounded before it is applied", async () => {
     const { ada, play } = await start();
-    play({ tool: "change_settings", args: { theme: "dark", summarise_at_percent: 80.4 } });
+    play({ tool: "change_settings", args: { theme: "dark", compact_at_percent: 80.4 } });
     const id = await chat(ada);
     await ada.call("conversations.send", { id, text: "go" });
     const request = await card(ada, id);
@@ -305,7 +323,7 @@ describe("passwords and secrets", () => {
     await expect(ada.confirmed("conversations.answer", answer)).rejects.toMatchObject({ code: "second-factor-required" });
     await ada.raw("conversations.answer", answer, { password: ada.password, secondFactor: totpCode(secret, Math.floor(Date.now() / 30_000)) });
     const said = results(await ada.settled(id))[0];
-    expect(said?.text).toContain("review it and agree on the screen #/connectors/");
+    expect(said?.text).toContain("review it and agree on the screen #/mcp/");
     // It is on, and does nothing before the person agrees to its address.
     expect((await ada.call("connectors.list", {})).find((each) => each.name === "Notes")).toMatchObject({ enabled: true, state: "needs-consent", scope: "personal" });
   });
@@ -541,7 +559,7 @@ it("every change does what its card says", async () => {
     { call: { tool: "test_model" }, check: async () => expect((await ada.call("setup.status", {})).steps[0]?.state).toBe("done") },
     { call: { tool: "set_model_roles", args: { utility: "fake-model", embedding: "fake-embed" } }, check: async () => expect(await ada.call("models.roles", {})).toMatchObject({ utility: { model: "fake-model" }, embedding: { model: "fake-embed" } }) },
     { call: { tool: "change_settings", args: { theme: "Dark", notifications: "on", instructions: "Be brief." } }, check: async () => expect(await ada.call("settings.get", {})).toMatchObject({ theme: "dark", notifications: true, instructions: "Be brief." }) },
-    { call: { tool: "change_server_settings", args: { steps: "60", person_gb: 80, update_check: false, extended_window: true } }, check: async () => expect(await ada.call("server.settings", {})).toMatchObject({ extendedWindow: true, limits: { turns: 60, personBytes: 80e9, openChats: 3 } }) },
+    { call: { tool: "change_server_settings", args: { steps: "60", person_gb: 80, update_check: false } }, check: async () => expect(await ada.call("server.settings", {})).toMatchObject({ limits: { turns: 60, personBytes: 80e9, openChats: 3 } }) },
     { call: { tool: "add_mcp_server", args: { name: "Clock", command: "uvx mcp-server-time --tz UTC" } }, check: async () => expect((await ada.call("connectors.list", {})).find((each) => each.name === "Clock")).toMatchObject({ enabled: true, transport: { command: "uvx", args: ["mcp-server-time", "--tz", "UTC"] } }) },
     { call: { tool: "switch_mcp_server", args: { server: "clock", on: false } }, check: async () => expect((await ada.call("connectors.list", {})).find((each) => each.name === "Clock")?.enabled).toBe(false) },
     { call: { tool: "create_workspace", args: { name: "New" } }, check: async () => expect(await ada.call("workspaces.list", {})).toHaveLength(2) },

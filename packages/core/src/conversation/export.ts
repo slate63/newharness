@@ -24,7 +24,7 @@ export function conversationMarkdown(conversation: StoredConversation, path: Con
       for (const call of event.body.toolCalls) lines.push(`Tool: ${call.name}`, "", fence(call.arguments, "json"), "");
       if (event.body.problem) lines.push(`> ${event.body.problem}`, "");
     } else if (event.kind === "tool") lines.push(`Result of ${event.body.name}:`, "", fence(event.body.text), "");
-    else if (event.kind === "prefix" && event.body.reason === "compaction") lines.push("---", "", "Earlier messages were summarised here to make room.", "");
+    else if (event.kind === "prefix" && event.body.reason === "compaction") lines.push("---", "", "Earlier messages were compacted here to make room.", "");
   }
   return `${lines.join("\n").trim()}\n`;
 }

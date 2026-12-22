@@ -1,4 +1,4 @@
-import { type Connection, ConnectionKind, type ConnectorTransport, type ModelRef, ServerSettings, UserSettings } from "@newharness/protocol";
+import { compactionLevels, type Connection, ConnectionKind, type ConnectorTransport, type ModelRef, ServerSettings, UserSettings } from "@newharness/protocol";
 import { z } from "zod";
 import { UserError } from "../errors.ts";
 import { nextRun, parseCron } from "../jobs/cron.ts";
@@ -15,7 +15,7 @@ const changed = (lines: ChangeLine[]) => lines.filter((line) => line.from !== li
 const who = (everyone: boolean) => (everyone ? "Everyone on this server" : "Only you");
 const flag = (about: string) => z.boolean().optional().describe(about);
 
-const kinds = ConnectionKind.options.filter((kind: string) => kind !== "bundled") as [string, ...string[]];
+const kinds = ConnectionKind.options;
 /** What the card calls them: the same words as on the screens. */
 const kindWords: Record<string, string> = { llamacpp: "llama.cpp server", ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", openai: "OpenAI-compatible endpoint", anthropic: "Anthropic-compatible endpoint" };
 const themeWords = { system: "Same as the device", light: "Light", dark: "Dark" };
@@ -52,7 +52,6 @@ const saveConnection = changeTool({
     const old = args.connection ? pick(await read("models.connections"), args.connection, "model connection") : undefined;
     if (old) ownConnection(desk, old);
     if (!old && !args.address) throw new UserError("invalid", "Give the address of the model program, like http://192.168.1.20:11434. Ask the user where their model runs.");
-    if (old && !kinds.includes(old.kind)) throw new UserError("refused", "This one cannot be changed here.");
     const shared = old ? old.scope === "shared" : administrator && args.for_everyone !== false;
     if (args.for_everyone && !administrator) throw new UserError("refused", "Only an administrator can add a shared connection.");
     const url = normaliseAddress(args.address ?? old?.address ?? "");
@@ -73,7 +72,7 @@ const saveConnection = changeTool({
       title: old ? `Change the model connection “${old.name}”?` : `Add the model connection “${next.name}”?`, lines, everyone: shared,
       secrets: [{ name: "key", label: "Key", help: `${old?.hasKey && !keyGoes ? "One is saved. Leave this empty to keep it." : args.needs_key ? "" : "Only if this address asks for one."} ${sentTo(url.host)}`.trim(), required: args.needs_key === true && !(old?.hasKey && !keyGoes) }],
       note: `Whoever runs the model at this address can read the conversations that use it.${shared && !(await read("models.roles")).main ? " Its first model becomes the main model for everyone." : ""}`,
-      calls: [{ method: "models.saveConnection", params: { ...(old ? { id: old.id, machineMemoryBytes: old.machineMemoryBytes } : {}), ...next, scope: shared ? "shared" : "personal", ...(opens ? { allowPrivate: true } : {}) }, withSecrets: ({ key }) => (key ? { key } : {}) }],
+      calls: [{ method: "models.saveConnection", params: { ...(old ? { id: old.id } : {}), ...next, scope: shared ? "shared" : "personal", ...(opens ? { allowPrivate: true } : {}) }, withSecrets: ({ key }) => (key ? { key } : {}) }],
       done: ([result]) => {
         const saved = result as Connection;
         return `Saved. ${saved.problem ? `It does not work yet. What it reported: ${quoted(saved.problem, 300)}` : `It offers: ${saved.models.slice(0, 20).map((model) => quoted(model.id)).join(", ") || "no models"}. Test one with test_model.`}`;
@@ -132,16 +131,16 @@ const changeSettings = changeTool({
   name: "change_settings", description: "Changes the user's own settings.",
   parameters: z.object({
     instructions: z.string().max(20_000).optional().describe("Standing instructions for every conversation. Replaces the old ones"), theme: UserSettings.shape.theme.optional(), memory: flag("Whether the assistant may remember things"), notifications: flag("Browser notifications"),
-    summarise_automatically: flag("Shorten long conversations by itself"), summarise_at_percent: z.number().min(50).max(90).optional(),
+    auto_compact: flag("Replace earlier messages by a summary for the model when a conversation gets long"), compact_at_percent: z.number().min(compactionLevels.lowest * 100).max(compactionLevels.highest * 100).optional().describe("How full the model's window is then"),
   }),
   plan: async (args, { read }): Promise<Plan | string> => {
     const old = await read("settings.get");
-    const compaction = { automatic: args.summarise_automatically ?? old.compaction.automatic, at: args.summarise_at_percent === undefined ? old.compaction.at : Math.round(args.summarise_at_percent) / 100 };
+    const compaction = { automatic: args.auto_compact ?? old.compaction.automatic, at: args.compact_at_percent === undefined ? old.compaction.at : Math.round(args.compact_at_percent) / 100 };
     const percent = (at: number) => `${Math.round(at * 100)}% of the window`;
     const lines = changed([
       ...(args.instructions === undefined ? [] : [{ label: "Standing instructions", from: old.instructions || "None", to: args.instructions || "None" }]), ...(args.theme === undefined ? [] : [{ label: "Theme", from: themeWords[old.theme], to: themeWords[args.theme] }]),
       ...(args.memory === undefined ? [] : [{ label: "Memory", from: onOff(old.memory.enabled), to: onOff(args.memory) }]), ...(args.notifications === undefined ? [] : [{ label: "Notifications", from: onOff(old.notifications), to: onOff(args.notifications) }]),
-      { label: "Automatic summaries", from: onOff(old.compaction.automatic), to: onOff(compaction.automatic) }, { label: "Summarise at", from: percent(old.compaction.at), to: percent(compaction.at) },
+      { label: "Auto-compact", from: onOff(old.compaction.automatic), to: onOff(compaction.automatic) }, { label: "Compact at", from: percent(old.compaction.at), to: percent(compaction.at) },
     ]);
     if (!lines.length) return same;
     const params = {
@@ -159,16 +158,15 @@ const changeServer = changeTool({
   name: "change_server_settings", description: "Changes the server's settings: offline mode, reachable addresses, hosts, limits.", administrator: true,
   parameters: z.object({
     offline: flag("Contact nothing but listed private addresses"), allow_private_addresses: z.array(z.string().max(300)).max(20).optional().describe("Adds these, like 192.168.1.20:11434"), stop_private_addresses: z.array(z.string().max(300)).max(20).optional(),
-    offer_hosts: z.array(z.string().max(300)).max(20).optional().describe("Adds hosts members may use, like github.com"), stop_hosts: z.array(z.string().max(300)).max(20).optional(), update_check: flag("Look for new versions"), extended_window: flag("Allow 128k windows"),
+    offer_hosts: z.array(z.string().max(300)).max(20).optional().describe("Adds hosts members may use, like github.com"), stop_hosts: z.array(z.string().max(300)).max(20).optional(), update_check: flag("Look for new versions"),
     open_chats: limit("openChats"), running_jobs: limit("runningJobs"), steps: limit("turns"), minutes: limit("minutes"), workspace_gb: limit("workspaceBytes", 1e9), person_gb: limit("personBytes", 1e9),
   }),
   plan: async (args, { read }): Promise<Plan | string> => {
     const old = await read("server.settings");
     const params: Partial<ServerSettings> = {};
     const lines: ChangeLine[] = [];
-    const toggle = (name: "offline" | "extendedWindow" | "updateCheck", label: string, value: boolean | undefined) => { if (value === undefined || value === (old[name] ?? false)) return; params[name] = value; lines.push({ label, from: onOff(old[name] ?? false), to: onOff(value) }); };
+    const toggle = (name: "offline" | "updateCheck", label: string, value: boolean | undefined) => { if (value === undefined || value === (old[name] ?? false)) return; params[name] = value; lines.push({ label, from: onOff(old[name] ?? false), to: onOff(value) }); };
     toggle("offline", "Offline mode", args.offline);
-    toggle("extendedWindow", "Extended window", args.extended_window);
     toggle("updateCheck", "Update check", args.update_check);
     const list = (name: "allowedPrivate" | "hostList", label: string, more: string[] = [], less: string[] = []) => {
       const next = [...new Set([...old[name].filter((entry) => !less.includes(entry)), ...more.map((entry) => entry.trim()).filter(Boolean)])];
@@ -240,7 +238,7 @@ const addServer = changeTool({
         { method: "connectors.save", params: { name: args.name.trim(), scope: shared ? "shared" : "personal", transport }, withSecrets: (values) => ({ values: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== "")) }) },
         { method: "connectors.enable", params: { enabled: true }, aboutFirst: true },
       ],
-      done: ([saved]) => `Added. Before it runs, the user must review it and agree on the screen #/connectors/${(saved as { id: string }).id}. You cannot do that for them. Tell them where it is.`,
+      done: ([saved]) => `Added. Before it runs, the user must review it and agree on the screen #/mcp/${(saved as { id: string }).id}. You cannot do that for them. Tell them where it is.`,
     };
   },
 });
@@ -255,7 +253,7 @@ const switchServer = changeTool({
       title: `Switch ${on ? "on" : "off"} the MCP server “${found.name}”?`,
       lines: [...(transport.type === "remote" ? [added("Address", plainAddress(transport.url))] : transport.type === "program" ? [added("Runs on the server", [transport.command, ...transport.args].map(part).join(" "))] : []), { label: "In use", from: onOff(found.enabled), to: onOff(on) }],
       calls: [{ method: "connectors.enable", params: { id: found.id, enabled: on } }],
-      done: ([result]) => { const { state, id } = result as { state: string; id: string }; return `Switched ${on ? "on" : "off"}.${state.startsWith("needs-") ? ` It still needs the user on the screen #/connectors/${id}.` : ""}`; },
+      done: ([result]) => { const { state, id } = result as { state: string; id: string }; return `Switched ${on ? "on" : "off"}.${state.startsWith("needs-") ? ` It still needs the user on the screen #/mcp/${id}.` : ""}`; },
     };
   },
 });

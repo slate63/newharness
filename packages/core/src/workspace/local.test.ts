@@ -62,3 +62,41 @@ describe("file tools", () => {
     await expect(workspace.runInBackground("id")).rejects.toThrow(/cannot run/);
   });
 });
+
+describe("a helper's limits", () => {
+  const limited = (files: string[] | null) => new LocalWorkspace({
+    files, spillFolder: join(base, "spill"), sandbox: { available: false, reason: "test" },
+    roots: () => [{ inside: "/workspace", host: join(base, "ws"), writable: true }, { inside: "/tmp", host: join(base, "spill"), writable: true }],
+  });
+  it("refuse a file that is not its own, and say which are", async () => {
+    const helper = limited(["src/mine.ts", "pages/**"]);
+    expect(await helper.writeText("src/mine.ts", "x")).toEqual({ created: true });
+    expect(await helper.writeText("pages/new/a.ts", "x")).toEqual({ created: true });
+    expect(await helper.writeText("/tmp/scratch", "x")).toEqual({ created: true });
+    for (const path of ["src/other.ts", "src/Mine.ts", "pages/../src/other.ts", "/workspace/pages2/a", "readme.md"]) {
+      await expect(helper.writeText(path, "x"), path).rejects.toThrow(/may change only: \/workspace\/src\/mine\.ts, \/workspace\/pages/);
+      expect(helper.resolve(path).writable).toBe(false);
+    }
+  });
+  it("point to the brief when the list is too long to repeat", async () => {
+    await expect(limited(Array.from({ length: 25 }, (_, i) => `f${i}`)).writeText("x", "x")).rejects.toThrow(/f19, and 5 more that your instructions name\./);
+  });
+  it("change nothing without files, and everything with a list that covers all", async () => {
+    await expect(limited([]).writeText("a", "x")).rejects.toThrow(/may change nothing/);
+    expect(await limited(["**"]).writeText("a", "x")).toEqual({ created: true });
+    expect(await limited(null).writeText("b", "x")).toEqual({ created: true });
+  });
+  it("never reach protected files, in any case", async () => {
+    for (const path of [".git/config", ".GIT/config", ".Git/hooks/x", ".mcp.json", ".MCP.json", ".Claude/x"]) await expect(limited([path, ".git/**", "**"]).writeText(path, "x"), path).rejects.toThrow(/protected/);
+  });
+  it("do not follow a link out of its files, or one that took a file's place", async () => {
+    const helper = limited(["pages/**", "mine.ts"]);
+    mkdirSync(join(base, "ws/pages"));
+    writeFileSync(join(base, "ws/other.ts"), "other");
+    symlinkSync("../other.ts", join(base, "ws/pages/link.ts"));
+    symlinkSync("..", join(base, "ws/pages/up"));
+    symlinkSync("other.ts", join(base, "ws/mine.ts"));
+    for (const path of ["pages/link.ts", "pages/up/other.ts", "mine.ts"]) await expect(helper.writeText(path, "changed"), path).rejects.toThrow();
+    expect(readFileSync(join(base, "ws/other.ts"), "utf8")).toBe("other");
+  });
+});

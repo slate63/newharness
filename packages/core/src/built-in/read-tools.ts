@@ -34,7 +34,7 @@ export const readTools: BuiltInTool[] = [
       const [own, storage, info] = [await read("settings.get"), await read("account.storage"), await read("server.info")];
       const lines = [
         `Version ${info.version}. The user is ${info.user.role === "administrator" ? "an administrator" : "a member"}. Commands ${info.sandbox.available ? "can run" : "cannot run on this server"}.`,
-        `Theme: ${own.theme}`, `Memory: ${onOff(own.memory.enabled)}`, `Notifications: ${onOff(own.notifications)}`, `Summaries of long conversations: ${own.compaction.automatic ? `automatic, at ${Math.round(own.compaction.at * 100)}% of the window` : "only by hand"}`,
+        `Theme: ${own.theme}`, `Memory: ${onOff(own.memory.enabled)}`, `Notifications: ${onOff(own.notifications)}`, `Auto-compact: ${own.compaction.automatic ? `on, at ${Math.round(own.compaction.at * 100)}% of the window` : "off"}`,
         `Standing instructions: ${own.instructions ? quoted(own.instructions, 1000) : "none"}`, `Storage used: ${gigabytes(storage.bytes)} of ${gigabytes(storage.mostBytes)}`,
       ];
       if (caller.user.role === "administrator") {
@@ -42,7 +42,7 @@ export const readTools: BuiltInTool[] = [
         const { limits } = server;
         lines.push(
           "Server settings:", `Offline mode: ${onOff(server.offline)}`, `Private addresses it may reach: ${server.allowedPrivate.join(", ") || "none"}`, `Hosts offered to members: ${server.hostList.join(", ") || "none"}`,
-          `Second factor required: ${server.requireSecondFactor ? "yes" : "no"}`, `Update check: ${onOff(server.updateCheck === true)}`, `Extended window: ${onOff(server.extendedWindow)}`,
+          `Second factor required: ${server.requireSecondFactor ? "yes" : "no"}`, `Update check: ${onOff(server.updateCheck === true)}`,
           `Limits for each person: ${limits.openChats} open chats, ${limits.runningJobs} running jobs, ${limits.turns} steps, ${limits.minutes} minutes, ${gigabytes(limits.workspaceBytes)} for a workspace, ${gigabytes(limits.personBytes)} in all`,
         );
       }
@@ -75,7 +75,7 @@ export const readTools: BuiltInTool[] = [
         const { transport } = each;
         const problem = services.connectors.withoutSecrets(caller.user.id, each.id, each.problem);
         const place = transport.type === "remote" ? quoted(plainAddress(transport.url)) : transport.type === "program" ? `program ${quoted(transport.command)}` : "";
-        return `- ${quoted(each.name)}, ${place}, ${each.scope}, ${each.state.replaceAll("-", " ")}, ${each.tools.length} tools, screen #/connectors/${each.id}${problem ? `. Problem it reported: ${quoted(problem, 300)}` : ""}${next[each.state] ? `. ${next[each.state]}` : ""}`;
+        return `- ${quoted(each.name)}, ${place}, ${each.scope}, ${each.state.replaceAll("-", " ")}, ${each.tools.length} tools, screen #/mcp/${each.id}${problem ? `. Problem it reported: ${quoted(problem, 300)}` : ""}${next[each.state] ? `. ${next[each.state]}` : ""}`;
       });
       return { text: lines.length ? `${lines.join("\n")}\n${problemNote}` : "There are no MCP servers yet. Add one with add_mcp_server.", foreign: servers.some((each) => each.problem !== "") };
     },

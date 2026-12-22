@@ -59,10 +59,9 @@ services:
       - seccomp:./security/seccomp.json
     pids_limit: 2048
     volumes:
-      # Each is a Docker volume unless you name a folder of your own, for example NH_MODELS_FOLDER=/mnt/nas/models
+      # Each is a Docker volume unless you name a folder of your own, for example NH_WORKSPACES_FOLDER=/mnt/nas/workspaces
       - ${NH_DATA_FOLDER:-data}:/data
       - ${NH_DATABASE_FOLDER:-database}:/database
-      - ${NH_MODELS_FOLDER:-models}:/models
       - ${NH_WORKSPACES_FOLDER:-workspaces}:/workspaces
       # For a private certificate authority or a password file, which the settings above then name, such as /database-files/ca.pem
       - ${NH_DATABASE_FILES:-./database-files}:/database-files:ro
@@ -90,6 +89,5 @@ services:
 volumes:
   data:
   database:
-  models:
   workspaces:
   run:

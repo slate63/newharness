@@ -20,5 +20,7 @@ export class Bus {
     for (const l of this.#listeners) if (l.userId === userId && l.open.has(conversationId)) deliver(l, event);
   }
   toEveryone(event: PushedEvent): void { for (const l of this.#listeners) deliver(l, event); }
+  /** The conversations a person has open in any browser. */
+  openFor(userId: string): Set<string> { return new Set([...this.#listeners].flatMap((l) => (l.userId === userId ? [...l.open] : []))); }
   isOpen(userId: string, conversationId: string): boolean { return [...this.#listeners].some((l) => l.userId === userId && l.open.has(conversationId)); }
 }

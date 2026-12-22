@@ -39,12 +39,13 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     const schedule = await ada.call("schedules.save", { name: "Z", prompt: "zanzibar", workspaceId: workspace.id, mode: "ask", enabled: false, cron: "0 0 1 1 *", timeZone: "UTC" });
     const job = await ada.call("jobs.create", { prompt: "zanzibar job", workspaceId: workspace.id, mode: "ask" });
     const [session] = await ada.call("account.sessions", {});
+    const adasKey = await ada.confirmed("apiKeys.create", { name: "Zanzibar", access: "change" });
     const { ticket } = await ada.call("conversations.export", { id: conversationId, format: "json" });
     const adaId = (await ada.call("server.info", {})).user.id;
 
     const id = conversationId;
     const attacks: Partial<Record<MethodName, object>> = {
-      "account.revokeSession": { id: session?.id }, "models.deleteConnection": { id: connection.id }, "models.refresh": { id: connection.id }, "models.probe": { connectionId: connection.id, model: "x" }, "models.updateModel": { ref: { connectionId: connection.id, model: "x" }, hidden: true },
+      "account.revokeSession": { id: session?.id }, "apiKeys.remove": { id: adasKey.id }, "models.deleteConnection": { id: connection.id }, "models.refresh": { id: connection.id }, "models.probe": { connectionId: connection.id, model: "x" }, "models.updateModel": { ref: { connectionId: connection.id, model: "x" }, hidden: true },
       "models.saveConnection": { id: connection.id, name: "Z", kind: "openai", address: "http://127.0.0.1:9", scope: "personal", enabled: true },
       "conversations.open": { id }, "conversations.update": { id, title: "x" }, "conversations.delete": { id }, "conversations.send": { id, text: "hi" }, "conversations.regenerate": { id, eventId }, "conversations.selectBranch": { id, eventId }, "conversations.stop": { id }, "conversations.compact": { id },
       "conversations.answer": { id, requestId: "x", answer: { kind: "question", text: "x" } }, "conversations.export": { id, format: "json" }, "conversations.performance": { id }, "conversations.dismissSkill": { id, skillId: skill.id }, "conversations.stopBackground": { id, handle: "bg1" }, "conversations.approvePlan": { id, mode: "ask" },
@@ -61,12 +62,12 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
       "jobs.create": { prompt: "x", workspaceId: workspace.id, mode: "ask" }, "jobs.pause": { id: job.id }, "jobs.resume": { id: job.id }, "jobs.cancel": { id: job.id }, "jobs.setMode": { id: job.id, mode: "plan" }, "jobs.move": { id: job.id, position: 1 }, "jobs.delete": { id: job.id }, "jobs.follow": { id: job.id, afterSeq: -1 },
       "schedules.save": { name: "x", prompt: "x", workspaceId: workspace.id, mode: "ask", enabled: false, cron: "0 0 * * *", timeZone: "UTC" }, "schedules.delete": { id: schedule.id }, "schedules.runNow": { id: schedule.id },
       // Administration, refused to a member whatever the parameters.
-      "server.update": { checkNow: true }, "server.diagnostics": {}, "server.settings": {}, "server.updateSettings": { offline: true }, "server.audit": {}, "models.setRoles": { main: null }, "models.download": { catalogueId: "gemma-4-e4b" }, "models.downloads": {}, "models.cancelDownload": { id: "x", remove: true },
+      "server.update": { checkNow: true }, "server.diagnostics": {}, "server.settings": {}, "server.updateSettings": { offline: true }, "server.audit": {}, "models.setRoles": { main: null },
       "users.list": {}, "users.create": { username: "eve", password: "long enough password", role: "administrator" }, "users.invite": { role: "administrator" }, "users.invitations": {}, "users.withdrawInvitation": { id: "x" }, "users.update": { id: adaId, disabled: true }, "users.resetCode": { id: adaId }, "users.removeSecondFactor": { id: adaId }, "users.endSessions": { id: adaId }, "users.delete": { id: adaId, username: "ada" },
     };
-    /** Methods that name nothing of anyone's: they answer only about the caller, or about the shared catalogue. */
+    /** Methods that name nothing of anyone's: they answer only about the caller, or about what everyone shares. */
     const ownOnly: MethodName[] = [
-      "server.info", "setup.status", "account.sessions", "account.changePassword", "account.startSecondFactor", "account.finishSecondFactor", "account.removeSecondFactor", "account.export", "account.deleteEverything", "account.storage", "account.clearCaches", "settings.get", "settings.update", "privacy.log", "models.connections", "models.roles", "models.catalogue",
+      "server.info", "setup.status", "account.sessions", "account.changePassword", "account.startSecondFactor", "account.finishSecondFactor", "account.removeSecondFactor", "account.export", "account.deleteEverything", "apiKeys.list", "apiKeys.create", "account.storage", "settings.get", "settings.update", "privacy.log", "models.connections", "models.roles",
       "conversations.list", "conversations.close", "search", "skills.list", "skills.create", "skills.discard", "permissions.rules", "projects.list", "projects.create", "memory.list", "memory.add", "memory.forgetEverything", "memory.proposals", "connectors.list", "connectors.readConfig",
       "workspaces.list", "workspaces.create", "workspaces.hostChoices", "jobs.list", "schedules.list",
     ];
@@ -78,6 +79,12 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     }
     for (const method of ownOnly.filter((name) => /list$|^search$|proposals|rules|connections|privacy|sessions/.test(name))) {
       expect(JSON.stringify(await bob.raw(method, method === "search" ? { query: "zanzibar" } : {})), method).not.toMatch(/zanzibar/i);
+    }
+    // The same with an API key of Bob's.
+    const { key } = await bob.confirmed("apiKeys.create", { name: "k", access: "change" });
+    for (const [method, params] of Object.entries(attacks)) {
+      const answer = await fetch(`http://localhost:${server.port}/api/v1/${method}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ params, confirm: { password: bob.password } }) });
+      expect([400, 403, 404, 409], `${method}: ${await answer.text()}`).toContain(answer.status);
     }
     for (const path of [`/api/upload?conversation=${id}&name=x`, `/api/project-file?project=${project.id}&name=x`]) expect((await bob.http("POST", path, "x")).status, path).toBe(400);
     expect((await bob.http("GET", `/api/download/${ticket}`)).status).toBe(404);

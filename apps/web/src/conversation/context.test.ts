@@ -2,20 +2,23 @@ import { describe, expect, it } from "vitest";
 import { chatCommand } from "./chat-command.ts";
 import { warning } from "./context-warning.ts";
 
-const use = { window: 1000, used: 0, trimAt: 600, compactAt: 800, parts: [], automatic: true, compacting: false };
+const use = { window: 1000, used: 0, trimAt: 600, compactAt: 800, parts: [], automatic: true, compacting: false, due: false, assumed: false };
 
 describe("the warning about the window", () => {
-  it("comes shortly before the summary, and not while it is made", () => {
-    expect(warning({ ...use, used: 690 })).toBeNull();
-    expect(warning({ ...use, used: 750 })).toMatch(/^5% of the window left before/);
-    expect(warning({ ...use, used: 900 })).toMatch(/next reply/);
-    expect(warning({ ...use, used: 900, compacting: true })).toBeNull();
-    expect(warning({ ...use, window: 0 })).toBeNull();
+  it("comes shortly before compacting, and not while it is made", () => {
+    expect(warning({ ...use, used: 690 }, false)).toBeNull();
+    expect(warning({ ...use, used: 750 }, false)).toMatch(/^5% of the window left before/);
+    expect(warning({ ...use, used: 900, due: true }, false)).toMatch(/next message compacts/);
+    // Whether a reply under way has another step is not known, so neither is promised.
+    expect(warning({ ...use, used: 900, due: true }, true)).toMatch(/next step or your next message/);
+    expect(warning({ ...use, used: 900 }, false)).toBeNull();
+    expect(warning({ ...use, used: 900, due: true, compacting: true }, false)).toBeNull();
+    expect(warning({ ...use, window: 0 }, false)).toBeNull();
   });
-  it("comes earlier when nothing is summarised by itself", () => {
-    expect(warning({ ...use, automatic: false, used: 690 })).toBeNull();
-    expect(warning({ ...use, automatic: false, used: 800 })).toMatch(/^20% .*off/);
-    expect(warning({ ...use, automatic: false, used: 1200 })).toMatch(/^0%/);
+  it("comes earlier when nothing is compacted by itself", () => {
+    expect(warning({ ...use, automatic: false, used: 690 }, false)).toBeNull();
+    expect(warning({ ...use, automatic: false, used: 800 }, false)).toMatch(/^20% .*off/);
+    expect(warning({ ...use, automatic: false, used: 1200 }, false)).toMatch(/^0%/);
   });
 });
 

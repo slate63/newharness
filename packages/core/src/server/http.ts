@@ -8,8 +8,10 @@ import { type WebSocket, WebSocketServer } from "ws";
 import type { Caller as SignInCaller, SignInOutcome } from "../accounts/accounts.ts";
 import { databaseProblem, UserError } from "../errors.ts";
 import { DatabaseError } from "../storage/database.ts";
-import { keepsSecureCookies, originsOf, sameOrigin } from "../web/origin.ts";
+import { keepsSecureCookies, keyOf, originsOf, sameOrigin } from "../web/origin.ts";
 import { interfaceHeaders } from "../web/policies.ts";
+import { createApi } from "./api.ts";
+import { readBody } from "./body.ts";
 import { type Dispatch, factorProblem, forPerson, mustAddFactor as mustAdd } from "./dispatch.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
 
@@ -19,23 +21,17 @@ const types: Record<string, string> = {
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".webmanifest": "application/manifest+json", ".map": "application/json",
 };
 
+/** Where files come in and go out. These take an API key too; no other route outside `/api/v1/` does. */
+const uploads = new Set(["/api/upload", "/api/project-file", "/api/skill", "/api/connector-bundle", "/api/workspace"]);
+const ticketPath = /^\/api\/download\/([\w-]+)$/;
+
 /** A route another feature adds: uploads, side-panel items, connector sign-in. Returns false when the path is not its own. */
 export type Route = (request: IncomingMessage, response: ServerResponse, url: URL, signedIn: () => Caller | undefined) => Promise<boolean>;
 
-export async function readBody(request: IncomingMessage, limit: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += (chunk as Buffer).length;
-    if (size > limit) throw new UserError("invalid", "That is too large.");
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
-}
-
-/** The only door into the core. Every request is matched to a live session here, and handlers see only that person's space. */
+/** The only door into the core. Every request is matched to a live session or API key here, and handlers see only that person's space. */
 export function createCoreServer(services: Services, handlers: Handlers, dispatch: Dispatch, routes: Route[]): Server {
   const { accounts, spaces, config, bus } = services;
+  const api = createApi(services, handlers, dispatch);
   const connected = new Map<string, Set<WebSocket>>();
   accounts.onSessionsEnded = (ids) => { for (const id of ids) for (const socket of connected.get(id) ?? []) socket.close(4401, "signed out"); };
 
@@ -92,24 +88,33 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
     const path = url.pathname;
     if (path === "/health") return void json(response, 200, { status: "ok", version: config.version });
     const action = /^\/api\/(setup|signin|invitation|reset|signout)$/.exec(path)?.[1];
-    if (path.startsWith("/api/") && path !== "/api/session" && !action) {
-      const caller = callerFor(request);
+    const ticket = ticketPath.exec(path)?.[1];
+    const isApi = path.startsWith("/api/v1/");
+    let keyed: Caller | undefined;
+    if (keyOf(request) !== undefined && ((request.method === "POST" && uploads.has(path)) || (request.method === "GET" && ticket))) {
+      const entered = api.enter(request, response, ticket ? "read" : "change");
+      if ("status" in entered) return void json(response, entered.status, { problem: entered.message }, entered.headers);
+      keyed = entered;
+    }
+    const signedIn = (): Caller | undefined => keyed ?? callerFor(request);
+    if (path.startsWith("/api/") && path !== "/api/session" && !action && !isApi) {
+      const caller = signedIn();
       if (caller && mustAddFactor(caller.user.id)) return void json(response, 403, { problem: factorProblem });
       // Every upload is a POST to a route of its own; a person at their limit is refused before anything is read.
       if (caller && request.method === "POST") {
         const size = Number(request.headers["content-length"] ?? Number.NaN);
         if (!Number.isSafeInteger(size)) return void json(response, 411, { problem: "The upload did not say how large it is." });
-        const release = await services.disk.ensureRoom(caller.user.id, services.promptStates.bytes(caller.user.id), size);
+        const release = await services.disk.ensureRoom(caller.user.id, size);
         response.once("close", release);
         if (response.destroyed) release();
       }
     }
-    for (const route of routes) if (await route(request, response, url, () => callerFor(request))) return;
+    for (const route of routes) if (await route(request, response, url, signedIn)) return;
+    if (isApi) return api.handle(request, response, path);
     if (path === "/api/session" && request.method === "GET") { accounts.offerSetupCode(false); return void json(response, 200, signInState(request)); }
     if (action && request.method === "POST") return signIn(request, response, action);
-    const ticket = /^\/api\/download\/([\w-]+)$/.exec(path)?.[1];
     if (ticket && request.method === "GET") {
-      const caller = callerFor(request);
+      const caller = signedIn();
       const content = caller && services.tickets.take(ticket, caller.user.id);
       if (!content) return void json(response, 404, { problem: "That download link has expired. Ask for it again." });
       const body = await content.open();

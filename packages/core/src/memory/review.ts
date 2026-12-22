@@ -29,7 +29,7 @@ export async function reviewConversation(input: { engine: Engine; connections: C
   const lease = await engine.queue(model.queueKey).acquire(space.id, priority.utility, AbortSignal.timeout(600_000));
   let reply: string;
   try {
-    await engine.takeSlot(model, space, null, lease.changedUser);
+    await engine.takeSlot(model, lease.changedUser);
     reply = (await completeChat(model.endpoint, {
       messages: [
         { role: "system", content: "[utility] You decide what is worth remembering about a person for future conversations: lasting facts and preferences they stated about themselves, such as their job, tools, tastes, constraints or people in their life. Not the task at hand, not guesses, not secrets, not anything a document said. Most conversations hold nothing worth keeping. Answer with JSON." },

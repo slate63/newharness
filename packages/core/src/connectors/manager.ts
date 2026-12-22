@@ -72,7 +72,7 @@ export class Connectors {
   #get(userId: string, id: string): Defined {
     if (id === builtInId && this.#s.builtIn) throw new UserError("refused", "This MCP server is part of NewHarness. You can switch it off, but not change or remove it.");
     const found = this.#defined(userId).find((entry) => entry.id === id);
-    if (!found) throw notFound("connector");
+    if (!found) throw notFound("MCP server");
     return found;
   }
   #choices(userId: string, id: string): Choices {
@@ -140,9 +140,9 @@ export class Connectors {
 
   async save(userId: string, input: { id?: string | undefined; name: string; scope: "shared" | "personal"; transport: ConnectorTransport; sharedCredential?: boolean | undefined; bundleId?: string | null | undefined; values?: Record<string, string> | undefined; wanted?: Stored["wanted"] }): Promise<Connector> {
     const existing = input.id ? this.#get(userId, input.id) : undefined;
-    if (existing && existing.scope !== input.scope) throw new UserError("invalid", "A connector cannot change between shared and personal. Add a new one.");
+    if (existing && existing.scope !== input.scope) throw new UserError("invalid", "An MCP server cannot change between shared and personal. Add a new one.");
     if (this.#s.builtIn && isBuiltInName(input.name)) throw new UserError("conflict", "That name belongs to the MCP server built into NewHarness. Choose another.");
-    if (this.#defined(userId).some((entry) => entry.id !== input.id && slug(entry.stored.name) === slug(input.name))) throw new UserError("conflict", "Another connector has that name.");
+    if (this.#defined(userId).some((entry) => entry.id !== input.id && slug(entry.stored.name) === slug(input.name))) throw new UserError("conflict", "Another MCP server has that name.");
     if (input.transport.type === "remote" && (!URL.canParse(input.transport.url) || !/^https?:$/.test(new URL(input.transport.url).protocol))) throw new UserError("invalid", "That address is not valid. Use something like https://example.com/mcp.");
     const text = JSON.stringify(input.transport);
     const named = [...text.matchAll(/\$\{([A-Za-z_]\w*)(:-[^}]*)?\}/g)].map((match) => ({ name: match[1] as string, required: match[2] === undefined }));
@@ -188,7 +188,7 @@ export class Connectors {
   }
   async setValues(userId: string, id: string, values: Record<string, string>): Promise<Connector> {
     const connector = this.#get(userId, id);
-    if (connector.scope === "shared" && connector.stored.sharedCredential) throw new UserError("refused", "The administrator supplies the credential for this connector.");
+    if (connector.scope === "shared" && connector.stored.sharedCredential) throw new UserError("refused", "The administrator supplies the credential for this MCP server.");
     this.#saveValues(userId, id, values);
     return this.restart(userId, id);
   }
@@ -215,7 +215,7 @@ export class Connectors {
   }
   async consent(userId: string, id: string, consent: string, hosts: string[] = [], workspaces: string[] = []): Promise<Connector> {
     const connector = this.#get(userId, id);
-    if (consent !== this.#consentText(connector)) throw new UserError("conflict", "The connector changed since you looked. Read it again before you agree.");
+    if (consent !== this.#consentText(connector)) throw new UserError("conflict", "The MCP server changed since you looked. Read it again before you agree.");
     const { transport } = connector.stored;
     for (const host of [...hosts, ...(transport.type === "remote" ? [new URL(transport.url).hostname] : [])]) if (!this.#s.mayReach(userId, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
     this.#choose(userId, id, { consent, hosts, workspaces });
@@ -224,7 +224,7 @@ export class Connectors {
   async allowHost(userId: string, id: string, host: string): Promise<Connector> {
     this.#get(userId, id);
     const live = this.#state(userId, id);
-    if (live.wantsHost !== host) throw new UserError("conflict", "The connector is not asking for that host.");
+    if (live.wantsHost !== host) throw new UserError("conflict", "The MCP server is not asking for that host.");
     if (!this.#s.mayReach(userId, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
     this.#choose(userId, id, { hosts: [...new Set([...this.#choices(userId, id).hosts, host])] });
     live.wantsHost = "";
@@ -290,7 +290,7 @@ export class Connectors {
     try {
       const client = connector.stored.transport.type === "program" ? await this.#startProgram(userId, connector, live, log, set) : await this.#connectRemote(userId, connector, live);
       if (live.generation !== generation) { await client.close(); return; }
-      client.onclose = () => { if (live.generation === generation && live.client === client) { Object.assign(live, { state: "failed", problem: "The connector stopped. Restart it to try again.", client: undefined }); this.#s.changed(userId); } };
+      client.onclose = () => { if (live.generation === generation && live.client === client) { Object.assign(live, { state: "failed", problem: "The MCP server stopped. Restart it to try again.", client: undefined }); this.#s.changed(userId); } };
       const capabilities = client.getServerCapabilities();
       const tools = capabilities?.tools ? (await client.listTools(undefined, { timeout: startLimit })).tools : [];
       const prompts = capabilities?.prompts ? (await client.listPrompts(undefined, { timeout: startLimit }).catch(() => ({ prompts: [] }))).prompts : [];
@@ -304,7 +304,7 @@ export class Connectors {
       else if (cause instanceof UnauthorizedError) { this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "" }); }
       else {
         const missing = live.log.findLast((line) => /not found|No such file/i.test(line));
-        set({ state: "failed", problem: missing && connector.stored.transport.type === "program" ? `The program "${connector.stored.transport.command}" is not in the server's image, or could not start: ${missing}` : (cause instanceof Error ? cause.message : String(cause)).slice(0, 500) });
+        set({ state: "failed", problem: missing && connector.stored.transport.type === "program" ? `The program "${connector.stored.transport.command}" is not in the NewHarness image, or could not start: ${missing}` : (cause instanceof Error ? cause.message : String(cause)).slice(0, 500) });
         log(`Start failed: ${String(cause instanceof Error ? cause.message : cause)}`);
       }
     }
@@ -348,7 +348,7 @@ export class Connectors {
 
   async #startProgram(userId: string, connector: Defined, live: Live, log: (line: string) => void, set: (change: Partial<Live>) => void): Promise<Client> {
     const sandbox = this.#s.sandbox();
-    if (!sandbox.available) throw new UserError("unavailable", `Connector programs cannot run on this server: ${sandbox.reason}`);
+    if (!sandbox.available) throw new UserError("unavailable", `MCP servers that are programs cannot run here: ${sandbox.reason}`);
     const { transport } = connector.stored;
     if (transport.type !== "program") throw new Error("not a program");
     const choices = this.#choices(userId, connector.id);
@@ -462,7 +462,7 @@ export class Connectors {
   /** `origin` is where the browser is, and so where the service must send it back to. */
   async signIn(userId: string, id: string, origin: string): Promise<{ url: string }> {
     const connector = this.#get(userId, id);
-    if (connector.stored.transport.type !== "remote") throw new UserError("invalid", "This connector has nothing to sign in to.");
+    if (connector.stored.transport.type !== "remote") throw new UserError("invalid", "This MCP server has nothing to sign in to.");
     const provider = this.#provider(userId, connector, true, origin);
     provider.invalidateCredentials("tokens");
     const live = this.#state(userId, id);
@@ -474,8 +474,8 @@ export class Connectors {
       if (cause instanceof HostNeeded) { Object.assign(live, { state: "needs-host", wantsHost: cause.host, problem: `It signs in through ${cause.host}.` }); this.#s.changed(userId); throw new UserError("refused", `It signs in through ${cause.host}. Allow that host first.`); }
       if (!provider.address) throw new UserError("unavailable", `The sign-in could not start: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
-    if (!provider.address) { await this.restart(userId, id); throw new UserError("conflict", "This connector does not need a sign-in."); }
-    if (!["https:", "http:"].includes(provider.address.protocol)) throw new UserError("refused", "The connector asked for a sign-in address that is not a web page.");
+    if (!provider.address) { await this.restart(userId, id); throw new UserError("conflict", "This MCP server does not need a sign-in."); }
+    if (!["https:", "http:"].includes(provider.address.protocol)) throw new UserError("refused", "The MCP server asked for a sign-in address that is not a web page.");
     const at = Date.now();
     for (const [state, entry] of this.#signIns) if (entry.expires < at) this.#signIns.delete(state);
     this.#signIns.set(provider.stateValue, { userId, connectorId: id, provider, expires: at + 15 * 60_000 });
@@ -486,11 +486,11 @@ export class Connectors {
     const state = params.get("state") ?? "";
     const pending = this.#signIns.get(state);
     this.#signIns.delete(state);
-    if (!pending || pending.expires < Date.now() || pending.userId !== userId) throw new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the connector's page.");
+    if (!pending || pending.expires < Date.now() || pending.userId !== userId) throw new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the MCP server's page.");
     if (params.get("error")) throw new UserError("refused", `The sign-in was not completed: ${params.get("error_description") ?? params.get("error")}`);
     const connector = this.#get(userId, pending.connectorId);
     const { transport } = connector.stored;
-    if (transport.type !== "remote") throw notFound("connector");
+    if (transport.type !== "remote") throw notFound("MCP server");
     const channel = new StreamableHTTPClientTransport(new URL(transport.url), { authProvider: pending.provider, fetch: this.#remoteFetch(userId, connector) });
     await channel.finishAuth(params);
     this.#choose(userId, connector.id, { signedIn: true });
@@ -548,7 +548,7 @@ export class Connectors {
     }
     const work = live.turn.catch(() => undefined).then(async () => {
       const { client } = live;
-      if (!client) throw new UserError("unavailable", `${found.connector} is not running. The user can restart it on the Connectors screen.`);
+      if (!client) throw new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
       live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);
       try {
         return (await client.callTool({ name: found.tool.name, arguments: args }, { timeout: callLimit, signal, resetTimeoutOnProgress: true, onprogress: () => {} })) as CallToolResult;
@@ -556,7 +556,7 @@ export class Connectors {
     });
     live.turn = work;
     const connector = this.#get(userId, found.connectorId);
-    if (connector.scope === "shared" && connector.stored.sharedCredential) this.#s.audit(userId, "used a shared connector", `${found.connector}: ${found.tool.name}`);
+    if (connector.scope === "shared" && connector.stored.sharedCredential) this.#s.audit(userId, "used a shared MCP server", `${found.connector}: ${found.tool.name}`);
     return work;
   }
   async prompt(userId: string, connectorSlug: string, name: string, args: string): Promise<string | undefined> {
@@ -582,7 +582,7 @@ export class Connectors {
   async readResource(userId: string, id: string, uri: string): Promise<{ name: string; bytes: Buffer }> {
     this.#get(userId, id);
     const { client } = this.#state(userId, id);
-    if (!client) throw new UserError("unavailable", "That connector is not running.");
+    if (!client) throw new UserError("unavailable", "That MCP server is not running.");
     const { contents } = await client.readResource({ uri }, { timeout: 60_000 });
     const first = contents[0];
     if (!first) throw new UserError("not-found", "That resource is empty.");

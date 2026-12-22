@@ -1,0 +1,204 @@
+import { createServer, type Server } from "node:http";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { contextLength, contextLengths, type ContextLength, listedLength, statedLimit } from "./context.ts";
+import { readFailure } from "./http.ts";
+import type { ConnectionKind, ModelEndpoint } from "./types.ts";
+
+type Answer = unknown | ((body: Record<string, unknown>) => unknown);
+type Asked = { method: string; path: string; key: string | undefined };
+const running: Server[] = [];
+afterEach(() => { vi.useRealTimers(); for (const server of running.splice(0)) { server.closeAllConnections(); server.close(); } });
+const hang = Symbol("hang");
+const busy = Symbol("busy");
+let connections = 0;
+
+/** A scripted program over real HTTP. What it does not know is 404, or 200 with an error in words, as LM Studio answers. */
+async function program(answers: Record<string, Answer>, options: { polite?: boolean } = {}) {
+  const asked: Asked[] = [];
+  const known = new Map(Object.entries(answers));
+  const server = createServer((request, response) => {
+    void (async () => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      const path = request.url?.split("?")[0] ?? "";
+      asked.push({ method: request.method ?? "", path, key: request.headers.authorization ?? (request.headers["x-api-key"] as string | undefined) });
+      const given = known.get(path);
+      const answer = typeof given === "function" ? (given as (body: unknown) => unknown)(JSON.parse(body || "{}")) : given;
+      if (answer === hang) return;
+      if (answer === busy) { response.writeHead(503).end(JSON.stringify({ error: { message: "Loading model" } })); return; }
+      if (answer === undefined) response.writeHead(options.polite ? 200 : 404).end(JSON.stringify({ error: "Unexpected endpoint or method." }));
+      else response.writeHead(200, { "content-type": "application/json" }).end(typeof answer === "string" ? answer : JSON.stringify(answer));
+    })();
+  });
+  running.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const connection = `c${connections++}`;
+  const endpoint = (kind: ConnectionKind, model: string, more: Partial<ModelEndpoint> = {}): ModelEndpoint => ({ connection, kind, model, baseUrl, fetch: (url, init) => fetch(url, init), ...more });
+  return { asked, endpoint, server, paths: () => asked.map((each) => each.path).toSorted() };
+}
+const list = (...data: unknown[]) => ({ "/v1/models": { object: "list", data } });
+
+const lmStudioNow = (loaded: { id: string; length: unknown }[], more: object = {}) => ({ "/api/v1/models": { models: [
+  { type: "llm", key: "other/model", loaded_instances: [], max_context_length: 1000 },
+  { type: "llm", key: "google/gemma-4-12b", loaded_instances: loaded.map(({ id, length }) => ({ id, config: { context_length: length, parallel: 4 } })), max_context_length: 262_144, ...more },
+] } });
+const ollamaWith = (running: unknown[], shown: object) => ({ "/api/ps": { models: running }, "/api/show": shown });
+const gemma = { "general.architecture": "gemma4", "gemma4.context_length": 131_072 };
+
+describe("what each program states", () => {
+  const cases: [string, ConnectionKind, string, Record<string, Answer>, ContextLength][] = [
+    ["llama.cpp's list, per slot", "llamacpp", "a.gguf", list({ id: "a.gguf", meta: { n_ctx: 8192, n_ctx_train: 131_072 } }), { size: 8192, maximum: 131_072 }],
+    ["llama.cpp's properties", "llamacpp", "a.gguf", { ...list({ id: "a.gguf", meta: { n_ctx_train: 131_072 } }), "/props": { default_generation_settings: { n_ctx: 4096 }, total_slots: 4 } }, { size: 4096, maximum: 131_072 }],
+    ["llama.cpp without a list", "llamacpp", "a.gguf", { "/props": { default_generation_settings: { n_ctx: 4096 } } }, { size: 4096 }],
+    ["llama.cpp with several models, loaded", "llamacpp", "org/m-GGUF:Q4_K_M", list({ id: "x", context_length: 1 }, { id: "org/m-GGUF:Q4_K_M", status: { value: "loaded" }, context_length: 16_384, meta: { n_ctx: 16_384, n_ctx_train: 32_768 } }), { size: 16_384, maximum: 32_768 }],
+    ["llama.cpp with several models, not loaded", "llamacpp", "org/m-GGUF:Q4_K_M", { ...list({ id: "org/m-GGUF:Q4_K_M", status: { value: "unloaded" }, context_length: 16_384 }), "/props": { role: "router", default_generation_settings: { n_ctx: 0 } } }, { maximum: 16_384 }],
+    ["Ollama, loaded", "ollama", "gemma4", ollamaWith([{ name: "gemma4:latest", model: "gemma4:latest", context_length: 4096 }], { model_info: gemma }), { size: 4096, maximum: 131_072 }],
+    ["Ollama, not loaded", "ollama", "gemma4:latest", ollamaWith([{ name: "other:latest", context_length: 9 }], { model_info: gemma }), { maximum: 131_072 }],
+    ["Ollama, a tag that is not the loaded one", "ollama", "gemma4:12b", ollamaWith([{ name: "gemma4:latest", context_length: 4096 }], { model_info: gemma }), { maximum: 131_072 }],
+    ["Ollama, a length set for the whole program", "ollama", "gemma4", ollamaWith([], { model_info: gemma, serving_context_length: 64_000 }), { size: 64_000, maximum: 131_072 }],
+    ["Ollama, a length set for the model", "ollama", "hf.co/org/m:Q4", ollamaWith([], { model_info: gemma, parameters: 'stop                           "x"\nnum_ctx                        8192' }), { size: 8192, maximum: 131_072 }],
+    ["Ollama, loaded longer for somebody else", "ollama", "gemma4", ollamaWith([{ name: "gemma4:latest", context_length: 65_536 }], { model_info: gemma, serving_context_length: 8192 }), { size: 8192, maximum: 131_072 }],
+    ["Ollama, a model that runs elsewhere", "ollama", "big:cloud", ollamaWith([], { model_info: gemma, remote_host: "https://example.com" }), { size: 131_072, maximum: 131_072 }],
+    ["LM Studio, loaded", "lmstudio", "google/gemma-4-12b", lmStudioNow([{ id: "google/gemma-4-12b", length: 4096 }]), { size: 4096, maximum: 262_144 }],
+    ["LM Studio, not loaded", "lmstudio", "google/gemma-4-12b", lmStudioNow([]), { maximum: 262_144 }],
+    ["LM Studio, one of two instances", "lmstudio", "google/gemma-4-12b:2", lmStudioNow([{ id: "google/gemma-4-12b", length: 4096 }, { id: "google/gemma-4-12b:2", length: 32_768 }]), { size: 32_768, maximum: 262_144 }],
+    ["LM Studio, instances with names of their own", "lmstudio", "google/gemma-4-12b", lmStudioNow([{ id: "one", length: 32_768 }, { id: "two", length: 8192 }]), { size: 8192, maximum: 262_144 }],
+    ["LM Studio before 0.4, loaded", "lmstudio", "m", { "/api/v0/models": { data: [{ id: "m", state: "loaded", max_context_length: 32_768, loaded_context_length: 4096 }] } }, { size: 4096, maximum: 32_768 }],
+    ["LM Studio before 0.4, not loaded", "lmstudio", "m", { "/api/v0/models": { data: [{ id: "m", state: "not-loaded", max_context_length: 32_768 }] } }, { maximum: 32_768 }],
+    ["vLLM", "vllm", "org/model", list({ id: "org/model", max_model_len: 40_960 }), { size: 40_960 }],
+    ["an adapter in vLLM", "vllm", "sql-lora", list({ id: "org/model", max_model_len: 40_960 }, { id: "sql-lora", parent: "org/model", max_model_len: null }), { size: 40_960 }],
+    ["OpenRouter, where the provider gives less", "openai", "org/m:free", list({ id: "org/m:free", context_length: 131_072, top_provider: { context_length: 32_768 } }), { size: 32_768 }],
+    ["a list with a context window", "openai", "m", list({ id: "m", context_window: 8192 }), { size: 8192 }],
+    ["a list with only a maximum", "openai", "m", list({ id: "m", max_context_length: 32_768 }), { maximum: 32_768 }],
+    ["the Anthropic-style list", "anthropic", "claw", list({ id: "claw", type: "model", max_input_tokens: 200_000, max_tokens: 64_000 }), { size: 200_000 }],
+    ["Text Generation Inference", "openai", "org/m", { ...list({ id: "org/m" }), "/info": { model_id: "org/m", max_input_tokens: 1024, max_total_tokens: 2048 } }, { size: 2048 }],
+  ];
+  it.each(cases)("%s", async (_name, kind, model, answers, expected) => {
+    const { endpoint } = await program(answers);
+    expect(await contextLength(endpoint(kind, model))).toEqual(expected);
+  });
+  it.each(cases.filter(([, kind]) => ["llamacpp", "ollama", "lmstudio"].includes(kind)))("%s, behind an OpenAI-style and an Anthropic-style connection", async (_name, _kind, model, answers, expected) => {
+    const { endpoint } = await program({ ...list({ id: model }), ...answers }, { polite: true });
+    for (const kind of ["openai", "anthropic"] as const) expect(await contextLength(endpoint(kind, model))).toEqual(expected);
+  });
+  it("gives a whole list at once, with one question for each model that needs it", async () => {
+    const { endpoint, asked } = await program(ollamaWith([{ name: "b:latest", context_length: 4096 }], (body: { model: string }) => ({ model_info: { "general.architecture": "x", "x.context_length": body.model === "a:1" ? 10_000 : 20_000 } })) as never);
+    const found = await contextLengths(endpoint("ollama", ""), ["a:1", "b", "c", "d", "e", "f"], new Map([["c", { size: 5 }]]));
+    expect(Object.fromEntries(found)).toMatchObject({ "a:1": { maximum: 10_000 }, b: { size: 4096, maximum: 20_000 }, c: { size: 5 }, f: { maximum: 20_000 } });
+    expect(asked.filter((each) => each.path === "/api/show")).toHaveLength(5);
+  });
+});
+
+describe("values that cannot be right", () => {
+  it.each([0, -1, 4096.5, 1e30, "4096", null, true, [4096], {}])("ignores %j wherever it stands", async (bad) => {
+    for (const field of ["max_input_tokens", "max_model_len", "context_length", "context_window", "max_context_length"]) expect(listedLength({ id: "m", [field]: bad }), field).toEqual({});
+    expect(listedLength({ id: "m", meta: { n_ctx: bad, n_ctx_train: bad }, top_provider: { context_length: bad } })).toEqual({});
+    const at = async (kind: ConnectionKind, model: string, answers: Record<string, Answer>) => contextLength((await program(answers)).endpoint(kind, model));
+    expect(await at("llamacpp", "m", { "/props": { default_generation_settings: { n_ctx: bad } } })).toEqual({});
+    expect(await at("ollama", "m", ollamaWith([{ name: "m:latest", context_length: bad }], { model_info: { "general.architecture": "x", "x.context_length": bad }, serving_context_length: bad }))).toEqual({});
+    expect(await at("lmstudio", "google/gemma-4-12b", lmStudioNow([{ id: "x", length: bad }], { max_context_length: bad }))).toEqual({});
+    expect(await at("lmstudio", "m", { "/api/v0/models": { data: [{ id: "m", state: "loaded", loaded_context_length: bad, max_context_length: bad }] } })).toEqual({});
+  });
+  it.each([null, "words", 5, [], { data: "x" }, { data: [null, 5, "x", { id: 7 }] }, { models: [null, 5] }, { models: {} }, "<html>hello</html>"])("survives %j as an answer", async (answer) => {
+    const { endpoint } = await program({ "/v1/models": answer, "/props": answer, "/api/ps": answer, "/api/show": answer, "/api/v1/models": answer, "/api/v0/models": answer, "/info": answer });
+    for (const kind of ["llamacpp", "ollama", "lmstudio", "vllm", "openai", "anthropic"] as const) expect(await contextLength(endpoint(kind, "m")), kind).toEqual({});
+  });
+});
+
+describe("asking", () => {
+  const guesses = ["/api/ps", "/api/v0/models", "/api/v1/models", "/info", "/props"];
+  it("remembers for an hour what is not there, and asks at once when a person tests the connection", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { endpoint, asked, paths } = await program(list({ id: "m" }), { polite: true });
+    const target = endpoint("openai", "m");
+    expect(await contextLength(target)).toEqual({});
+    expect(paths()).toEqual([...guesses, "/v1/models"]);
+    asked.length = 0;
+    vi.setSystemTime(Date.now() + 3_500_000);
+    await contextLength(target);
+    expect(paths()).toEqual(["/v1/models"]);
+    asked.length = 0;
+    await contextLengths(target, ["m"], new Map(), true);
+    expect(paths()).toEqual(guesses);
+    asked.length = 0;
+    vi.setSystemTime(Date.now() + 3_700_000);
+    await contextLength(target);
+    expect(paths()).toEqual([...guesses, "/v1/models"]);
+  });
+  it("asks nothing more when the list says it", async () => {
+    const { endpoint, paths } = await program(list({ id: "m", max_model_len: 4096 }));
+    await contextLength(endpoint("openai", "m"));
+    expect(paths()).toEqual(["/v1/models"]);
+  });
+  it.each<[string, ConnectionKind, Record<string, Answer>, ContextLength]>([
+    ["busy", "ollama", { "/api/ps": busy, "/api/show": busy }, { unsure: true }],
+    ["busy with one of its two addresses", "ollama", { "/api/ps": { models: [{ name: "m:latest", context_length: 4096 }] }, "/api/show": busy }, { size: 4096, unsure: true }],
+    ["still loading", "llamacpp", { "/props": busy }, { unsure: true }],
+    ["busy, behind an OpenAI-style connection", "openai", { "/api/ps": busy }, { unsure: true }],
+    ["there without a length", "openai", {}, {}],
+    ["found although another address is busy", "openai", { "/info": busy, "/props": { default_generation_settings: { n_ctx: 4096 } } }, { size: 4096 }],
+  ])("tells a program that is %s from one that has nothing to say", async (_name, kind, answers, expected) => {
+    const { endpoint } = await program(answers);
+    expect((await contextLengths(endpoint(kind, "m"), ["m"], new Map(), true)).get("m")).toEqual(expected);
+  });
+  it("gives up on an address that hangs, and leaves it alone for a while", async () => {
+    const { endpoint } = await program({ ...list({ id: "m" }), "/props": hang, "/api/v1/models": { models: [{ key: "m", loaded_instances: [{ id: "m", config: { context_length: 4096 } }] }] } });
+    const from = performance.now();
+    expect(await contextLength(endpoint("openai", "m"))).toEqual({ size: 4096 });
+    expect(performance.now() - from).toBeLessThan(4500);
+    const then = performance.now();
+    expect(await contextLength(endpoint("openai", "m"))).toEqual({ size: 4096 });
+    expect(performance.now() - then).toBeLessThan(1000);
+  });
+  it("does not mark a program that is not running as one without these addresses", async () => {
+    const { endpoint, server } = await program({ ...list({ id: "m" }), "/props": { default_generation_settings: { n_ctx: 4096 } } });
+    const target = endpoint("openai", "m");
+    const { port } = server.address() as { port: number };
+    await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
+    expect(await contextLength(target)).toEqual({});
+    await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+    expect(await contextLength(target)).toEqual({ size: 4096 });
+  });
+  it("goes only to the connection's own address, with its key", async () => {
+    const { endpoint, asked } = await program(list({ id: "m" }));
+    const urls: string[] = [];
+    const target = endpoint("openai", "m", { key: "k-1", apiPath: "/api/v3", fetch: (url, init) => { urls.push(url); return fetch(url, init); } });
+    await contextLength(target);
+    expect(urls.every((url) => url.startsWith(`${target.baseUrl}/`))).toBe(true);
+    expect(urls).toContain(`${target.baseUrl}/api/v3/models`);
+    expect(asked.every((each) => each.key === "Bearer k-1")).toBe(true);
+  });
+});
+
+describe("the limit in a refusal", () => {
+  it.each([
+    ["request (70012 tokens) exceeds the available context size (65536 tokens), try increasing it", 65_536],
+    ["input (5000 tokens) is larger than the max context size (4096 tokens). skipping", 4096],
+    ["This model's maximum context length is 4096 tokens. However, you requested 5000 tokens (3976 in the messages, 1024 in the completion).", 4096],
+    ["This endpoint's maximum context length is 131,072 tokens. However, you requested about 200000 tokens", 131_072],
+    ["Input length (5000) exceeds model's maximum context length (4096).", 4096],
+    ["The decoder prompt (length 5000) is longer than the maximum model length of 4096. Make sure that `max_model_len` is no smaller", 4096],
+    ["The input (5000 tokens) is longer than the model's context length (4096 tokens).", 4096],
+    ["prompt is too long: 210000 tokens > 200000 maximum", 200_000],
+    ["input length and `max_tokens` exceed context limit: 188240 + 21333 > 200000, decrease input length or `max_tokens` and try again", 200_000],
+    ["The number of tokens to keep from the initial prompt is greater than the context length (n_keep: 5000>= n_ctx: 4096). Try to load the model with a larger context length", 4096],
+    ["The number of tokens to keep from the initial prompt is greater than the context length. Try to load the model with a larger context length", undefined],
+    ["prompt too long; exceeded max context length by 512 tokens", undefined],
+    ["maximum context length is 0 tokens", undefined],
+    ["Input validation error: `inputs` tokens + `max_new_tokens` must be <= 4096. Given: 4000 `inputs` tokens and 1024 `max_new_tokens`", 4096],
+    ["Input validation error: `inputs` must have less than 4095 tokens. Given: 5000", 4095],
+  ])("%s", async (message, limit) => {
+    expect(statedLimit(message)).toBe(limit);
+    expect(await readFailure(Response.json({ error: { message } }, { status: 400 }))).toMatchObject({ code: "overflow", limit });
+  });
+  it("is not seen in other refusals of the same program", async () => {
+    for (const error of ["Input validation error: `max_new_tokens` must be <= 512. Given: 1024", "Input validation error: `inputs` cannot be empty"]) {
+      expect(await readFailure(Response.json({ error, error_type: "validation" }, { status: 422 }))).toMatchObject({ code: "refused", limit: undefined });
+    }
+  });
+  it("is taken from llama.cpp's own field first, and only from an overflow", async () => {
+    expect(await readFailure(Response.json({ error: { message: "exceeds the available context size", n_ctx: 8192 } }, { status: 400 }))).toMatchObject({ code: "overflow", limit: 8192 });
+    expect(await readFailure(Response.json({ error: { message: "No such thing.", n_ctx: 8192 } }, { status: 400 }))).toMatchObject({ code: "refused", limit: undefined });
+  });
+});

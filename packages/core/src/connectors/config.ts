@@ -7,7 +7,7 @@ import { UserError } from "../errors.ts";
 type Wanted = ConnectorDraft["wanted"][number];
 const looksSecret = (name: string) => /key|token|secret|pass|auth|credential|cookie|bearer/i.test(name);
 const want = (name: string, over: Partial<Wanted> = {}): Wanted => ({ name, title: name, help: "", secret: looksSecret(name), required: true, initial: "", ...over });
-const cleanName = (name: string) => name.replace(/[^A-Za-z0-9 _.-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 60) || "connector";
+const cleanName = (name: string) => name.replace(/[^A-Za-z0-9 _.-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 60) || "MCP server";
 
 /** Finds `${NAME}` and `${NAME:-default}`, which stand for values the user gives here. */
 function variables(text: string): Wanted[] {
@@ -38,7 +38,7 @@ export function readConfig(text: string): ConnectorDraft[] {
   try { parsed = JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")); } catch { throw new UserError("invalid", "That is not valid JSON."); }
   const root = parsed as { mcpServers?: Record<string, Entry>; servers?: Record<string, Entry> };
   const servers = root.mcpServers ?? root.servers ?? (Object.values(parsed as object).every((entry) => entry && typeof entry === "object" && ("command" in entry || "url" in entry)) ? (parsed as Record<string, Entry>) : undefined);
-  if (!servers || typeof servers !== "object" || !Object.keys(servers).length) throw new UserError("invalid", 'There are no connectors in that file. It should have an "mcpServers" section.');
+  if (!servers || typeof servers !== "object" || !Object.keys(servers).length) throw new UserError("invalid", 'There are no MCP servers in that file. It should have an "mcpServers" section.');
   return Object.entries(servers).map(([name, entry]) => {
     const address = entry.url ?? entry.serverUrl;
     if (typeof address === "string") {
@@ -46,7 +46,7 @@ export function readConfig(text: string): ConnectorDraft[] {
       const transport: ConnectorTransport = { type: "remote", url: address, headers: headers.plain, secretHeaders: headers.secret, clientId: "" };
       return { name: cleanName(name), transport, wanted: [...variables(address), ...headers.wanted], bundleId: null, description: "", warnings: [] };
     }
-    if (typeof entry.command !== "string") throw new UserError("invalid", `The connector "${name}" has neither a command nor a url.`);
+    if (typeof entry.command !== "string") throw new UserError("invalid", `The MCP server "${name}" has neither a command nor a url.`);
     const args = Array.isArray(entry.args) ? entry.args.map(String) : [];
     const environment = lift(record(entry.env));
     const transport: ConnectorTransport = { type: "program", command: entry.command, args, environment: environment.plain, secretEnvironment: environment.secret };
@@ -67,13 +67,13 @@ export function readBundle(bytes: Uint8Array, folder: string, bundleId: string):
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(bytes, { filter: (file) => { total += file.originalSize; if (total > 500_000_000) throw new UserError("invalid", "That bundle is too large."); return !file.name.endsWith("/"); } });
-  } catch (error) { throw error instanceof UserError ? error : new UserError("invalid", "That is not a connector bundle."); }
+  } catch (error) { throw error instanceof UserError ? error : new UserError("invalid", "That is not an MCP server bundle."); }
   const source = files["manifest.json"];
   if (!source) throw new UserError("invalid", "The bundle has no manifest.json.");
   let manifest: Manifest;
   try { manifest = JSON.parse(strFromU8(source)) as Manifest; } catch { throw new UserError("invalid", "The bundle's manifest.json is not valid."); }
   const config = { ...manifest.server?.mcp_config, ...manifest.server?.mcp_config?.platform_overrides?.linux };
-  if (!config.command) throw new UserError("invalid", "The bundle does not say how to start its connector.");
+  if (!config.command) throw new UserError("invalid", "The bundle does not say how to start its MCP server.");
   for (const [name, content] of Object.entries(files)) {
     const target = resolve(folder, name);
     if (!target.startsWith(folder + sep)) throw new UserError("invalid", `The bundle holds an unsafe path: ${name}`);
@@ -84,8 +84,8 @@ export function readBundle(bytes: Uint8Array, folder: string, bundleId: string):
   const adapt = (text: string) => text.replace(/\$\{__dirname\}/g, "/bundle").replace(/\$\{user_config\.(\w+)\}/g, "$${$1}").replace(/\$\{HOME\}/g, "/home/user").replace(/\$\{(?:pathSeparator|\/)\}/g, "/");
   const platforms = manifest.compatibility?.platforms;
   return {
-    name: cleanName(manifest.display_name ?? manifest.name ?? "connector"), description: manifest.description ?? "", bundleId,
-    warnings: [...(platforms && !platforms.includes("linux") ? [`This bundle says it is for ${platforms.join(", ")}, and this server runs Linux. It may not start.`] : []), ...(manifest.server?.type === "binary" ? ["This bundle runs a ready-made program, whose source you cannot read here."] : [])],
+    name: cleanName(manifest.display_name ?? manifest.name ?? "MCP server"), description: manifest.description ?? "", bundleId,
+    warnings: [...(platforms && !platforms.includes("linux") ? [`This bundle says it is for ${platforms.join(", ")}, and NewHarness runs on Linux. It may not start.`] : []), ...(manifest.server?.type === "binary" ? ["This bundle runs a ready-made program, whose source you cannot read here."] : [])],
     transport: { type: "program", command: adapt(config.command), args: (config.args ?? []).map(adapt), environment: Object.fromEntries(Object.entries(config.env ?? {}).map(([key, value]) => [key, adapt(value)])), secretEnvironment: [] },
     wanted: Object.entries(manifest.user_config ?? {}).map(([name, field]) => want(name, { title: field.title ?? name, help: field.description ?? "", secret: field.sensitive === true, required: field.required === true, initial: field.default === undefined ? "" : adapt(Array.isArray(field.default) ? field.default.join(",") : String(field.default)) })),
   };

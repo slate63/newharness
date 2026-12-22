@@ -53,10 +53,15 @@ export const accountHandlers: Handlers = {
     },
   },
   "settings.get": { run: (_p, { space }) => space.settings() },
-  "settings.update": { run: (change, { space }) => space.updateSettings(Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))) },
+  "settings.update": {
+    run: (change, { space }, s) => {
+      const settings = space.updateSettings(Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)));
+      if (change.compaction) s.engine.sendOpenContexts(space);
+      return settings;
+    },
+  },
 
-  "account.storage": { run: async (_p, { user }, s) => ({ bytes: await s.disk.bytes(user.id, 5000), cacheBytes: s.promptStates.bytes(user.id), mostBytes: s.settings().limits.personBytes }) },
-  "account.clearCaches": { run: (_p, { user }, s) => { s.promptStates.clear(user.id); return {}; } },
+  "account.storage": { run: async (_p, { user }, s) => ({ bytes: await s.disk.bytes(user.id, 5000), mostBytes: s.settings().limits.personBytes }) },
   "server.update": { administrator: true, run: ({ checkNow }, _c, s) => (checkNow && s.settings().updateCheck ? s.updates.check() : s.updates.state) },
   "server.diagnostics": {
     administrator: true, sensitive: true,

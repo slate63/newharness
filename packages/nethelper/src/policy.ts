@@ -1,7 +1,7 @@
 import { isPrivateAddress } from "./addresses.ts";
 
 /** One value per row of the egress table in the spec. */
-export type Purpose = "model" | "download" | "package" | "connector" | "sandbox" | "git" | "update";
+export type Purpose = "model" | "package" | "connector" | "sandbox" | "git" | "update";
 
 export type EgressPolicy = {
   /** Stops every route to the internet; listed private model connections keep working. */
@@ -28,7 +28,7 @@ export function hostMatches(entry: string, host: string, port: number): boolean 
 export function decide(policy: EgressPolicy, request: EgressRequest, addresses: readonly string[]): Decision {
   const { host, port, purpose } = request;
   if (!(policy.hosts[purpose] ?? []).some((entry) => hostMatches(entry, host, port))) {
-    return { allowed: false, reason: `${host}:${port} is not an enabled route for ${purpose}` };
+    return { allowed: false, reason: `${host}:${port} is not an enabled route for ${purpose === "connector" ? "an MCP server" : purpose}` };
   }
   if (addresses.length === 0) return { allowed: false, reason: `${host} could not be resolved` };
   const listed = policy.allowedPrivate.some((entry) => hostMatches(entry, host, port));

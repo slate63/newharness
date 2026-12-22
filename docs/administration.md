@@ -37,24 +37,19 @@ NH_MODEL_KIND=ollama
 
 `COMPOSE_FILE` names the Compose files to use, so you do not have to repeat `-f` on every command. After a change to `.env`, run `docker compose up -d` again.
 
-Data is in four Docker volumes:
+Data is in three Docker volumes:
 
 | Volume | Holds |
 |---|---|
 | `newharness_database` | The PostgreSQL database: accounts, conversations, memories, settings, logs. Not used with a database of your own |
-| `newharness_data` | Files, skills, saved prompt states and keys |
+| `newharness_data` | Files, skills and keys |
 | `newharness_workspaces` | The folders agent work happens in |
-| `newharness_models` | Model files for the built-in runtime |
 
 To keep them in folders of your own or on a NAS, see [Folders and network storage](#folders-and-network-storage). To use your own PostgreSQL server, see [The database](#the-database).
 
 One more volume, `newharness_run`, holds only the private sockets between the two containers.
 
-To use a model file you already have, copy it in, then choose **Look for files** on the first screen, or **Test connection** on the built-in runtime under **Settings**, **Models**. Everyone on the machine must be allowed to read the file (`chmod a+r`).
-
-```bash
-docker compose cp my-model.gguf server:/models/
-```
+Models are not kept here. They belong to the model program you [connect](../README.md#connect-a-model).
 
 ## AppArmor (Ubuntu, Debian and others)
 
@@ -113,7 +108,7 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_DATABASE_TLS` | `on`: encrypted, and the certificate must be valid for the host. `unverified`: encrypted, whoever answers. `off`: not encrypted | `on` |
 | `NH_DATABASE_CA_FILE` | A certificate authority to trust for it, such as `/database-files/ca.pem` | the usual public ones |
 | `NH_DATABASE_FILES` | The folder on this machine that the container sees as `/database-files` | `./database-files` |
-| `NH_DATA_FOLDER`, `NH_DATABASE_FOLDER`, `NH_MODELS_FOLDER`, `NH_WORKSPACES_FOLDER` | Folders on this machine to use in place of Docker volumes. See [Folders and network storage](#folders-and-network-storage) | Docker volumes |
+| `NH_DATA_FOLDER`, `NH_DATABASE_FOLDER`, `NH_WORKSPACES_FOLDER` | Folders on this machine to use in place of Docker volumes. See [Folders and network storage](#folders-and-network-storage) | Docker volumes |
 | `NH_USER` | The user and group number everything runs as | `10001:10001`. With `docker run`, whoever owns the `data` folder |
 | `NH_SEED` | A number that makes a model's replies repeatable. For tests | none |
 
@@ -127,7 +122,7 @@ With `compose.proxy.yaml` there are also:
 | `NH_HTTP_PORT`, `NH_HTTPS_PORT` | The ports opened on this machine | `80`, `443` |
 | `NH_TLS` | One line for the proxy's configuration. `tls internal` makes a certificate of its own, which browsers warn about, so it is for tests | none |
 
-The image reads a few more that the Compose file sets or that suit only a different setup: `NH_ROLE` (`core`, `network`, or both when unset), `NH_BIND`, `NH_DATA_DIR`, `NH_DATABASE_DIR`, `NH_POSTGRES_PROGRAMS`, `NH_MODELS_DIR`, `NH_WORKSPACES_DIR`, `NH_RUN_DIR` and `NH_LLAMA_SERVER`.
+The image reads a few more that the Compose file sets or that suit only a different setup: `NH_ROLE` (`core`, `network`, or both when unset), `NH_BIND`, `NH_DATA_DIR`, `NH_DATABASE_DIR`, `NH_POSTGRES_PROGRAMS`, `NH_WORKSPACES_DIR` and `NH_RUN_DIR`.
 
 ## The database
 
@@ -190,9 +185,8 @@ Each kind of data has its own folder in the container, so each can be kept where
 
 | In the container | Setting | Holds | On a NAS |
 |---|---|---|---|
-| `/data` | `NH_DATA_FOLDER` | One folder for each person with attachments, side-panel items, skills, snapshots and saved prompt states; also the server's keys | NFS |
+| `/data` | `NH_DATA_FOLDER` | One folder for each person with attachments, side-panel items, skills and snapshots; also the server's keys | NFS |
 | `/workspaces` | `NH_WORKSPACES_FOLDER` | One folder for each person with the workspaces agent work happens in | NFS |
-| `/models` | `NH_MODELS_FOLDER` | Model files | NFS or a Windows share (SMB) |
 | `/database` | `NH_DATABASE_FOLDER` | The database inside the container | Better on a local disk, or on [your own PostgreSQL server](#on-your-own-postgresql-server). A folder on the NAS itself works when Docker runs there, and NFS works if it is mounted with `hard` |
 
 ### Folders of your own
@@ -202,7 +196,6 @@ Name them in `.env`. A path that starts with `/` is a folder on the machine that
 ```
 NH_DATA_FOLDER=/mnt/nas/newharness/data
 NH_WORKSPACES_FOLDER=/mnt/nas/newharness/workspaces
-NH_MODELS_FOLDER=/mnt/nas/newharness/models
 NH_USER=1026:100
 ```
 
@@ -212,7 +205,7 @@ If the share is not mounted when Docker starts, Docker uses an empty folder in i
 
 ### Straight from a NAS over NFS
 
-With `compose.nfs.yaml`, Docker mounts the share itself. Make the folders `data`, `workspaces` and `models` in the share, let the user in `NH_USER` write to them, and put this in `.env`:
+With `compose.nfs.yaml`, Docker mounts the share itself. Make the folders `data` and `workspaces` in the share, let the user in `NH_USER` write to them, and put this in `.env`:
 
 ```
 COMPOSE_FILE=compose.yaml:compose.nfs.yaml
@@ -230,14 +223,14 @@ Docker remembers a volume's address. To change it later, remove the volume first
 If you set `NH_USER` on a server that already has data, change the owner of what is there as well, or the server cannot use it. For Docker volumes, with the server stopped and your own numbers in place of `1026:100`:
 
 ```bash
-docker run --rm --user 0 --entrypoint chown -v newharness_data:/data -v newharness_database:/database -v newharness_models:/models -v newharness_workspaces:/workspaces -v newharness_run:/run/newharness newharness-server -R 1026:100 /data /database /models /workspaces /run/newharness
+docker run --rm --user 0 --entrypoint chown -v newharness_data:/data -v newharness_database:/database -v newharness_workspaces:/workspaces -v newharness_run:/run/newharness newharness-server -R 1026:100 /data /database /workspaces /run/newharness
 ```
 
 Leave out what is on a NAS that decides about owners itself.
 
 ### What to know about network storage
 
-- **Windows shares (SMB) are for model files only.** They have no real Unix owners, permissions or links, which PostgreSQL, git and many programs need.
+- **Windows shares (SMB) are not suitable.** They have no real Unix owners, permissions or links, which PostgreSQL, git and many programs need.
 - **NAS systems with access lists of their own** show `rwxrwxrwx`, often with a `+`, whatever is set. The server works there, the database included, and says in the log that it cannot make the database private. Who can open the folders is then up to the NAS, so allow only the right accounts: `data` holds the server's keys and `database` everything people wrote.
 - **When the NAS goes away,** work waits for it and goes on when it is back.
 - **Agent work with very many small files,** such as installing packages, is slower than on a local disk. Then keep `workspaces` local.
@@ -254,7 +247,7 @@ With `NH_PUBLIC_URL` set it answers only to that address, which needs a certific
 
 Nothing to do. Open `http://<address of the machine>:8080`. With `docker run`, `-p 9000:8080` opens it at port 9000 instead.
 
-The connection is not encrypted. Someone on the same network who listens in could read passwords and conversations, so use this only on a network you trust, and never forward the port from the internet. Browsers also show notifications only from an address with a certificate, and many services that connectors sign in to send people back only to such an address or to `localhost`.
+The connection is not encrypted. Someone on the same network who listens in could read passwords and conversations, so use this only on a network you trust, and never forward the port from the internet. Browsers also show notifications only from an address with a certificate, and many MCP servers that need a sign-in send people back only to such an address or to `localhost`.
 
 To open it to this machine only, use `-p 127.0.0.1:8080:8080`, or `NH_PUBLISH=127.0.0.1` with Compose.
 
@@ -311,7 +304,7 @@ The server then takes plain HTTP from the proxy, so nobody else may be able to r
 
 ## Wrong passwords and the proxy
 
-After five wrong passwords in a row the server makes people wait: 5 seconds, then twice as long after each further failure, up to 15 minutes. There is no permanent lock, because a stranger could use it to lock someone out. The count is forgotten after 24 hours without a failure, or when the person signs in. The same applies to setup, invitation and reset codes.
+After five wrong passwords in a row the server makes people wait: 5 seconds, then twice as long after each further failure, up to 15 minutes. There is no permanent lock, because a stranger could use it to lock someone out. The count is forgotten after 24 hours without a failure, or when the person signs in. The same applies to setup, invitation and reset codes, and to wrong API keys, whose count ends when the right key is used.
 
 Without a trusted proxy the waits count per account only, because Docker can make every caller look the same. A stranger who keeps guessing can then make the real person wait too. With a trusted proxy they also count per address.
 
@@ -332,7 +325,7 @@ docker compose logs server | grep "Setup code"
 
 Nobody can register without one of these.
 
-**Roles.** Administrators manage accounts, shared models and connectors, and the server's settings. The interface gives them no view of anyone else's conversations, memories or files. Members have their own things only. There is always at least one administrator.
+**Roles.** Administrators manage accounts, shared models and MCP servers, and the settings of NewHarness. The interface gives them no view of anyone else's conversations, memories or files. Members have their own things only. There is always at least one administrator.
 
 **Leaving.** **Disable** signs a person out and keeps their data. **Delete account** removes their data, including from the copies the server keeps from before an upgrade. Log entries with their username stay, and so do backups you made yourself.
 
@@ -354,6 +347,8 @@ docker compose exec server node apps/server/src/reset-password.ts <username> --r
 
 **Sessions** end after 7 days without use, and after 30 days in any case. People see and end their own under **Account and sessions**. You can end all of someone's under Users.
 
+**API keys** let a person's own programs use the server as them, with their role and nothing more. Each person makes and removes their own under **Settings**, **API**; see [The HTTP API](api.md). You cannot see them, but the audit log says when one is made or removed. Ending all of someone's sessions, or disabling their account, ends their keys too.
+
 **The audit log** lists sign-ins, failed sign-ins and administrator actions.
 
 ## Letting the assistant help with setup
@@ -372,7 +367,7 @@ Each person can switch it off for themselves. To switch it off for everyone, ope
 The server contacts another machine only by the routes in [privacy.md](privacy.md). Three settings under Server settings control them:
 
 - **Allowed private addresses.** The server refuses loopback, private and link-local addresses unless they are listed, so nobody can use it to look around your network. One per line, such as `host.docker.internal:11434`. When you add a connection, ticking **Allow this private address** adds it here. Members cannot do that.
-- **Hosts that can be offered.** The hosts that members may use for their own model connections, connectors, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one.
+- **Hosts that can be offered.** The hosts that members may use for their own model connections, MCP servers, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one.
 - **Offline mode.** Stops every route except connections to models at listed private addresses. A model program on your own network therefore keeps working.
 
 Everything the server sent, or refused to send, is in the connection log under **Privacy**. Members see their own entries, administrators all of them.
@@ -392,18 +387,15 @@ Under **Limits for each person** in Server settings:
 | Size of one workspace | 5 GB |
 | Storage for one person | 50 GB |
 
-At the storage limit, new files and workspaces are refused until the person deletes something. Two things are cleared without being asked:
-
-- Saved prompt states, which let the built-in runtime go on without reading a conversation again. All of them together take at most 20 GB; the least recently used go first. They do not count towards a person's 50 GB.
-- Snapshots of a workspace, 30 days after they were made.
+At the storage limit, new files and workspaces are refused until the person deletes something. Only snapshots of a workspace are cleared without being asked, 30 days after they were made.
 
 The audit log and connection log are never shortened.
 
-Docker sets no memory limit on the containers unless you do. The built-in runtime plans with the memory the `server` container may use.
+Docker sets no memory limit on the containers unless you do.
 
 ## Backup and restore
 
-A backup is a copy of the `data`, `database` and `workspaces` volumes, made together while the server is stopped. Model files can be downloaded again. If your image has another name, use it in place of `newharness-server`.
+A backup is a copy of the `data`, `database` and `workspaces` volumes, made together while the server is stopped. Models are not in it; they are kept by your model program. If your image has another name, use it in place of `newharness-server`.
 
 ```bash
 docker compose stop
@@ -415,7 +407,7 @@ With folders of your own, put their paths in place of the volume names. With `NH
 
 **The copy contains the server's keys.** Whoever has it can read everything, including saved passwords for other services. Keep it as safe as the server, and encrypt it if it leaves the machine.
 
-To restore, begin with empty volumes. **The first command deletes everything the server has now, including model files:**
+To restore, begin with empty volumes. **The first command deletes everything the server has now:**
 
 ```bash
 docker compose down -v
@@ -438,6 +430,26 @@ People can also export their own things under **Account and sessions**. That is 
 The server brings its database up to date by itself, each step whole or not at all. Older versions may not be able to use the new one, so to go back, restore the backup and use the old image.
 
 The image now has PostgreSQL 18. If a later image has a newer one, it does not start on the old files, and says so. Before that upgrade, save the database inside the container with `docker compose exec -T server pg_dump -h /tmp/newharness-database -U newharness newharness > newharness.sql`. A database of your own is not affected.
+
+### From a version with a built-in engine
+
+Earlier builds could download a model and run it inside the server. That engine is gone, and the server now only connects to model programs. An upgraded server starts as usual and does the following by itself:
+
+- It removes the engine's connection and what the engine had stored in the `data` volume. Other connections stay as they are.
+- If the engine ran the server's main model, a model from another connection takes its place if there is one. Otherwise [connect a model program](../README.md#connect-a-model).
+- Conversations and jobs that used the engine keep their history and go on with the server's main model. Without one, the server asks for a model to be chosen.
+
+Your model files are left alone, but nothing uses the `models` volume or folder any more. You can leave its `-v` option and `NH_MODELS_FOLDER` out; the server also starts with them. To use the files in a model program, copy them out first. This writes them to `models.tar`:
+
+```bash
+docker run --rm --user 0 --entrypoint tar -v newharness_models:/models:ro newharness-server -cf - -C / models > models.tar
+```
+
+To free the space, delete the volume. **This deletes the model files in it:**
+
+```bash
+docker volume rm newharness_models
+```
 
 ## Update check
 
@@ -471,7 +483,7 @@ Common problems:
 
 What is stored is protected by the encryption of the disk under Docker, if there is any. The server cannot check it. Turn on full-disk encryption on the host, such as LUKS on Linux.
 
-The server encrypts saved keys, tokens and header values itself, with a key kept in the `data` volume. That helps when one file leaks. It does not help when the whole disk does. Conversations, files and saved prompt states are stored as they are. Whoever runs the server can read them.
+The server encrypts saved keys, tokens and header values itself, with a key kept in the `data` volume. That helps when one file leaks. It does not help when the whole disk does. Conversations and files are stored as they are. Whoever runs the server can read them.
 
 ## The command sandbox
 
@@ -483,7 +495,7 @@ Commands the model writes run in a sandbox inside the `server` container. A comm
 
 The container is a second wall: it runs without root, extra capabilities or access to Docker, and its own files are read-only. The sandbox is a strong guard rail, not a guarantee against a determined attack.
 
-**When it is not available,** the server refuses commands, scripts in skills and connectors that are programs. In workspaces it also refuses cloning and other git actions, uploads, and downloading everything at once. Nothing runs unprotected instead. Chat, the file tools and remote connectors keep working, but workspaces get no snapshots, so changes cannot be undone. Server settings shows the reason, and so does the log. The usual causes:
+**When it is not available,** the server refuses commands, skill scripts, and MCP servers that are programs. In workspaces it also refuses cloning and other git actions, uploads, and downloading everything at once. Nothing runs unprotected instead. Chat, the file tools and remote MCP servers keep working, but workspaces get no snapshots, so changes cannot be undone. Server settings shows the reason, and so does the log. The usual causes:
 
 - The [AppArmor profile](#apparmor-ubuntu-debian-and-others) is not loaded, or `compose.apparmor.yaml` is not in use. The log then says something like `bwrap: Failed to make / slave: Permission denied`.
 - The host does not let ordinary programs make user namespaces.
@@ -501,7 +513,7 @@ This is for the owner of a copy of the repository on GitHub. The workflow in `.g
 | Nothing: it runs every Monday | `edge`, with the newest system updates |
 | A tag such as `v1.2.3` | `1.2.3`, `1.2` and `latest` |
 
-Every build starts afresh with the newest base images and Ubuntu packages. What the code depends on is pinned, so that an update cannot break the server unnoticed: Dependabot proposes newer versions each week as pull requests, and the tests run on them before you merge. The model server, llama.cpp, stays at the build the models were tested with until somebody changes it.
+Every build starts afresh with the newest base images and Ubuntu packages. What the code depends on is pinned, so that an update cannot break the server unnoticed: Dependabot proposes newer versions each week as pull requests, and the tests run on them before you merge.
 
 A running server does not update itself. To take a new image, see [Upgrade](#upgrade). GitHub stops the weekly run when a public repository has had no activity for 60 days, and tells the owner first.
 
@@ -536,4 +548,4 @@ docker compose pull
 docker compose up -d
 ```
 
-Name a full version rather than `latest`, so that the image and the Compose file match and an upgrade happens when you choose. Published images are for x86-64 only. On an Apple silicon Mac such an image starts, but commands and local connector programs are refused, because the translation layer cannot run the sandbox. Build the image on the Mac instead.
+Name a full version rather than `latest`, so that the image and the Compose file match and an upgrade happens when you choose. Published images are for x86-64 only. On an Apple silicon Mac such an image starts, but commands and MCP servers that are programs are refused, because the translation layer cannot run the sandbox. Build the image on the Mac instead.

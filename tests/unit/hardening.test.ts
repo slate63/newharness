@@ -1,5 +1,5 @@
 import { writeServerSettings } from "../../packages/core/src/storage/settings.ts";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,58 +67,25 @@ describe("a required second factor", () => {
   });
 });
 
-describe("the bundled runtime with several people", () => {
-  const withRuntime = async () => {
-    const dir = mkdtempSync(join(tmpdir(), "nh-srv-"));
-    const program = join(dir, "fake-llama.mjs");
-    copyFileSync(join(import.meta.dirname, "../fixtures/fake-llama.mjs"), program);
-    chmodSync(program, 0o755);
-    mkdirSync(join(dir, "models"), { recursive: true });
-    for (const name of ["alpha.gguf", "beta.gguf"]) writeFileSync(join(dir, "models", name), "x");
-    const server = await start({ dir, env: { NH_LLAMA_SERVER: program } });
-    const ada = await server.administrator();
-    await expect.poll(async () => (await ada.call("models.connections", {})).find((entry) => entry.id === "bundled")?.models.length, { timeout: 10_000 }).toBe(2);
-    const talk = (client: TestClient, model: string) => client.call("conversations.create", { kind: "chat", model: { connectionId: "bundled", model } });
-    return { server, ada, talk };
+it("empties a shared model program between people, and then stops showing what it remembered", async () => {
+  const server = await start({ script: () => ({ text: "Hello." }) });
+  const ada = await server.administrator();
+  const bob = await member(ada, server.port);
+  let emptied = 0;
+  const { fetch } = server.model;
+  Object.assign(server.model, { fetch: (...[url, init]: Parameters<typeof fetch>) => { if (url.includes("/slots/0?action=erase")) emptied++; return fetch(url, init); } });
+  const talk = async (client: TestClient) => {
+    const { id } = await client.call("conversations.create", { kind: "chat" });
+    await client.say(id, "hello");
+    const last = (await client.say(id, "again")).events.at(-1);
+    return last?.kind === "assistant" ? last.body.usage : undefined;
   };
-  const answer = (view: { events: { kind: string; body: unknown }[] }) => view.events.filter((event) => event.kind === "assistant").map((event) => (event.body as { text: string; problem?: string }).problem ?? (event.body as { text: string }).text.trim());
-
-  it("lets one reply finish before another person's model is loaded", async () => {
-    const { server, ada, talk } = await withRuntime();
-    const bob = await member(ada, server.port);
-    const [first, second] = [await talk(ada, "alpha.gguf"), await talk(bob, "beta.gguf")];
-    const adas = ada.say(first.id, "hello");
-    await wait(900);
-    const bobs = bob.say(second.id, "hello");
-    expect([answer(await adas), answer(await bobs)]).toEqual([[Array(10).fill("alpha.gguf").join(" ")], [Array(10).fill("beta.gguf").join(" ")]]);
-  }, 40_000);
-  it("says so plainly when a first message is stopped while it waits for the model", async () => {
-    const { server, ada, talk } = await withRuntime();
-    const bob = await member(ada, server.port);
-    const adas = ada.say((await talk(ada, "alpha.gguf")).id, "hello");
-    await wait(600);
-    const { id } = await talk(bob, "beta.gguf");
-    const sent = bob.call("conversations.send", { id, text: "hello" }).then(() => "sent", (error: Error) => error.message);
-    await wait(100);
-    await bob.call("conversations.stop", { id });
-    expect(await sent).toMatch(/not sent/);
-    await adas;
-  }, 40_000);
-  it("still answers after the person whose conversation it held is deleted", async () => {
-    const { server, ada, talk } = await withRuntime();
-    const bob = await member(ada, server.port);
-    await bob.say((await talk(bob, "alpha.gguf")).id, "hello");
-    const { id } = (await bob.call("server.info", {})).user;
-    await ada.confirmed("users.delete", { id, username: "bob" });
-    expect(answer(await ada.say((await talk(ada, "alpha.gguf")).id, "hello"))).toEqual([Array(10).fill("alpha.gguf").join(" ")]);
-  }, 40_000);
-  it("uses the larger window once the administrator turns it on", async () => {
-    const { ada, talk } = await withRuntime();
-    await ada.say((await talk(ada, "alpha.gguf")).id, "hello");
-    await ada.confirmed("server.updateSettings", { extendedWindow: true });
-    const { id } = await ada.call("conversations.create", { kind: "chat", model: { connectionId: "bundled", model: "alpha.gguf" }, window: "extended" });
-    expect((await ada.say(id, "hello")).context.window).toBe(131_072);
-  }, 40_000);
+  expect((await talk(ada))?.cachedTokens).toBeGreaterThan(0);
+  expect(emptied).toBe(0);
+  const bobs = await talk(bob);
+  expect(emptied).toBeGreaterThan(0);
+  expect(bobs?.promptTokens).toBeGreaterThan(0);
+  expect(bobs).not.toHaveProperty("cachedTokens");
 });
 
 describe("saved connections", () => {
@@ -215,21 +182,21 @@ describe("the disk limit", () => {
       chmodSync(join(dir, "in"), mode);
       expect(await folderBytes(dir)).toEqual({ bytes: 4000, whole: true });
     }
-    await expect(disk.ensureRoom("ada", 0, 2000)).rejects.toThrow(/may use/);
+    await expect(disk.ensureRoom("ada", 2000)).rejects.toThrow(/may use/);
     writeFileSync(join(dir, "in/b"), "");
     // Room that is spoken for stays so through a new count, until it is given back.
-    const release = await disk.ensureRoom("ada", 0, 2000);
+    const release = await disk.ensureRoom("ada", 2000);
     await disk.bytes("ada", 0);
-    await expect(disk.ensureRoom("ada", 0, 2500)).rejects.toThrow(/may use/);
+    await expect(disk.ensureRoom("ada", 2500)).rejects.toThrow(/may use/);
     release();
     await disk.bytes("ada", 0);
-    await disk.ensureRoom("ada", 0, 2500);
+    await disk.ensureRoom("ada", 2500);
   });
 });
 
 it("exports diagnostics lines without anything a person or another program wrote", () => {
   const at = "2026-12-21T10:00:00.000Z";
-  expect(plainLine(`${at} Loading alpha.gguf as main with a window of 65536`)).toBe(`${at} Loading alpha.gguf as main with a window of 65536`);
+  expect(plainLine(`${at} Listening on port 8080`)).toBe(`${at} Listening on port 8080`);
   const line = plainLine(`${at} models.probe: ModelError: carols-nas.private.lan could not be resolved [2001:db8::1] sk-SECRET\n    at resolve (/Users/carol/x/packages/runtime/src/backend.ts:15:11)\n    at /data/users/abc/secret.txt`);
   expect(line).toBe(`${at} models.probe | ModelError | packages/runtime/src/backend.ts:15:11`);
   expect(plainLine(`${at} Setup code: ABCD-1234 Open http://home.lan`)).toBe(`${at} Other`);

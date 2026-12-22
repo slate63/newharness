@@ -20,7 +20,7 @@ export function setupStatus(s: Services, { user, space, origin }: Pick<Caller, "
     step("address", "Reach the server with a certificate", forAdministrator(() => (s.config.homeNetwork && !origin.startsWith("https:") ? "optional" : "done")), "", "guide"),
     step("second-factor", "Protect your account with a second factor", user.secondFactor ? "done" : readServerSettings(s.db).requireSecondFactor ? "todo" : "optional", "#/settings/account"),
     step("people", "Invite other people", forAdministrator(() => (s.accounts.users().length > 1 ? "done" : "optional")), "#/settings/users"),
-    step("mcp", "Connect other services with MCP servers", servers.some((server) => server.state === "ready") ? "done" : servers.some((server) => server.state.startsWith("needs-") || server.state === "failed") ? "todo" : "optional", "#/connectors", "add_mcp_server"),
+    step("mcp", "Connect other services with MCP servers", servers.some((server) => server.state === "ready") ? "done" : servers.some((server) => server.state.startsWith("needs-") || server.state === "failed") ? "todo" : "optional", "#/mcp", "add_mcp_server"),
     step("project", "Make a project", s.projects.list(space).length ? "done" : "optional", "", "create_project"),
     step("memory", "Let the assistant remember things", space.settings().memory.enabled ? "done" : "optional", "#/memory", "change_settings"),
     // The server cannot know about copies made outside it.

@@ -39,7 +39,7 @@ test("the assistant asks on a card, takes the key and password there, and makes 
 });
 
 test("a change shows the old and the new value, and saying no changes nothing", async ({ admin: page, script }) => {
-  script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "Left as it was." } : { calls: [{ name: "call_tool", args: { name: "newharness.change_settings", arguments: { theme: "dark", instructions: "Answer briefly.\nUse plain words.\nSay when you are not sure.", summarise_at_percent: 70 } } }] }));
+  script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "Left as it was." } : { calls: [{ name: "call_tool", args: { name: "newharness.change_settings", arguments: { theme: "dark", instructions: "Answer briefly.\nUse plain words.\nSay when you are not sure.", compact_at_percent: 70 } } }] }));
   await send(page, "change my settings");
   await expect(card(page)).toContainText("80% of the window");
   await expect(card(page)).toContainText("70% of the window");
@@ -64,7 +64,7 @@ test("a removal in a conversation with a file carries both warnings", async ({ a
 });
 
 test("it is listed under MCP as built in, and the administrator can switch it off for all", async ({ admin: page, server }) => {
-  await page.goto(`http://localhost:${server.port}/#/connectors`);
+  await page.goto(`http://localhost:${server.port}/#/mcp`);
   await expect(page.getByRole("heading", { name: "Built in" })).toBeVisible();
   await pictures(page, "list");
   await page.getByRole("link", { name: "NewHarness", exact: true }).last().click();
@@ -82,6 +82,6 @@ test("it is listed under MCP as built in, and the administrator can switch it of
   await expect(own).toHaveAttribute("aria-disabled", "true");
   await own.click({ force: true });
   await expect(page.locator("dialog[open]")).toHaveCount(0);
-  await page.goto(`http://localhost:${server.port}/#/connectors`);
+  await page.goto(`http://localhost:${server.port}/#/mcp`);
   await expect(page.getByRole("region", { name: "Built in" }).getByRole("switch")).toHaveAttribute("aria-disabled", "true");
 });

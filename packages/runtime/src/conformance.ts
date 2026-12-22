@@ -1,10 +1,10 @@
 import { clearSlot, probeModel } from "./backend.ts";
 import { completeChat } from "./chat.ts";
 import { checkToolCall } from "./repair.ts";
-import type { ChatMessage, ModelEndpoint, Sampling, ToolDefinition } from "./types.ts";
+import type { ChatMessage, ModelEndpoint, ToolDefinition } from "./types.ts";
 
 export type ConformanceRow = { test: string; passed: number; of: number; floor: number; ok: boolean; note?: string };
-export type ConformanceOptions = { sampling: Sampling; report?: (row: ConformanceRow) => void };
+export type ConformanceOptions = { report?: (row: ConformanceRow) => void };
 
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): ToolDefinition =>
   ({ type: "function", function: { name, description, parameters: { type: "object", properties, required } } });
@@ -31,7 +31,7 @@ export async function runChatTier(endpoint: ModelEndpoint, options: ConformanceO
     rows.push(row);
     options.report?.(row);
   };
-  const base = { sampling: options.sampling, maxTokens: 4000 };
+  const base = { maxTokens: 4000 };
 
   const probe = await probeModel(endpoint);
   add("Capability probe round trip", probe.tools ? 1 : 0, 1, 1, probe.detail);
@@ -68,13 +68,13 @@ export async function runChatTier(endpoint: ModelEndpoint, options: ConformanceO
   }).length;
   add("Malformed output is repaired or returns a clean error", handled, malformed.length, malformed.length);
 
-  const cache = await cacheReuse(endpoint, options.sampling);
+  const cache = await cacheReuse(endpoint);
   add("Cache reuse across 12 turns with 10 tool turns", cache.passed, cache.of, cache.of, cache.note);
   return rows;
 }
 
 /** History is append-only here, exactly as the core builds it. */
-async function cacheReuse(endpoint: ModelEndpoint, sampling: Sampling): Promise<{ passed: number; of: number; note: string }> {
+async function cacheReuse(endpoint: ModelEndpoint): Promise<{ passed: number; of: number; note: string }> {
   await clearSlot(endpoint);
   const rules = Array.from({ length: 420 }, (_, i) => `Rule ${i}: keep answers short and check record ${i * 7} before replying.`).join("\n");
   const messages: ChatMessage[] = [{ role: "system", content: rules }, { role: "user", content: "Say hello." }];
@@ -82,7 +82,7 @@ async function cacheReuse(endpoint: ModelEndpoint, sampling: Sampling): Promise<
   const shares: number[] = [];
   const of = 11;
   for (let turn = 0; turn < 12; turn++) {
-    const reply = await completeChat(endpoint, { messages, tools, sampling, seed: 1, maxTokens: 16, reasoning: "off" });
+    const reply = await completeChat(endpoint, { messages, tools, seed: 1, maxTokens: 16, reasoning: "off" });
     if (turn > 0) {
       if (reply.usage?.cachedTokens === undefined) return { passed: 0, of, note: "the backend does not report cached tokens" };
       const share = reply.usage.cachedTokens / reply.usage.promptTokens;

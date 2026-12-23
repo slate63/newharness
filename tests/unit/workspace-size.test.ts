@@ -121,7 +121,7 @@ describe("counting a folder that a command is changing", () => {
       rmSync(base, { recursive: true, force: true });
     }
   });
-  it("says that the count is not whole when folders are nested too deep, and closes what it opened", async () => {
+  it("says that the count is not whole when folders are nested too deep", async () => {
     const root = mkdtempSync(join(tmpdir(), "nh-deep-"));
     writeFileSync(join(root, "a"), "own");
     // Deeper than a path can say, as a command does it: step by step.

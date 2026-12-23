@@ -382,11 +382,11 @@ export class WorkspaceManager {
   measureAfterWork(space: UserSpace, id: string): void {
     const counting = this.#counting.get(id);
     if (counting) { counting.again = true; return; }
-    const now = { again: true };
-    this.#counting.set(id, now);
+    const work = { again: true };
+    this.#counting.set(id, work);
     void (async () => {
-      while (now.again) {
-        now.again = false;
+      while (work.again) {
+        work.again = false;
         // Deleted meanwhile, or the server is closing: there is nothing to count.
         try { await this.measure(space, id); this.#s.changed(space.id); } catch { break; }
         await new Promise<void>((resolve) => { setTimeout(resolve, 60_000).unref(); });

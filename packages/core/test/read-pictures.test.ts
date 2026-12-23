@@ -39,8 +39,8 @@ async function make({ vision = true, answer }: { vision?: boolean; answer?: (req
     run: async ({ names }, { conversation, signal }) => {
       const answers = [];
       const toModel: string[] = [];
-      for (const [index, name] of names.entries()) {
-        const { id } = await h.spaces.made.keep(h.ada, conversation.id, { name, bytes: png(10 + index, 10), eventId: null, place: "tool" });
+      for (const name of names) {
+        const { id } = await h.spaces.made.keep(h.ada, conversation.id, { name, bytes: png(10 + names.indexOf(name), 10), eventId: null, place: "tool" });
         const said = await h.spaces.pictures.forModel(h.ada, conversation.id, id, signal);
         if (said.ok && !toModel.includes(id)) toModel.push(id);
         answers.push(said.ok ? `${name}: yes` : said.text);
@@ -112,9 +112,9 @@ describe("a picture that the model reads", () => {
   it("shares the four of a step with the pictures of other tools, and asked twice it gets the same answer", async () => {
     const h = await make();
     const id = h.chat({ "a.png": png(1, 1), "b.png": png(2, 2), "c.png": png(3, 3) });
-    await h.go(id, [read("a.png"), read("b.png"), read("c.png"), { name: "give", args: { names: ["1.png", "2.png", "3.png", "4.png"] } }]);
+    await h.go(id, [read("a.png"), read("b.png"), read("c.png"), { name: "give", args: { names: ["1.png", "2.png", "3.png", "4.png", "1.png"] } }]);
     const no = (name: string) => `4 pictures are shown at once already. Look at ${name} in your next step.`;
-    expect(h.texts(id)[3]).toBe(["1.png: yes", no("2.png"), no("3.png"), no("4.png")].join("\n"));
+    expect(h.texts(id)[3]).toBe(["1.png: yes", no("2.png"), no("3.png"), no("4.png"), "1.png: yes"].join("\n"));
     expect(picturesIn(h.last())).toHaveLength(4);
 
     const again = h.chat({ "a.png": png(1, 1) });
@@ -288,6 +288,15 @@ describe("a picture that is too large or of another kind", () => {
       "cat.gif cannot be shown to you: it is neither PNG nor JPEG.", "a.webp cannot be shown to you: it is neither PNG nor JPEG.",
     ]);
     expect(picturesIn(h.last())).toEqual([]);
+
+    // A copy that comes later changes nothing of what was said, and is there when the model looks again.
+    const [event] = h.wanted();
+    h.spaces.pictures.keepView(h.ada, id, event?.type === "picture.wanted" ? event.fileId : "", copy, { mediaType: "image/jpeg", width: 1024, height: 768, moving: false });
+    await h.go(id);
+    expect(picturesIn(h.last())).toEqual([]);
+    await h.go(id, [read("photo.jpg")]);
+    expect(picturesIn(h.last())).toEqual([asSent("image/jpeg", copy)]);
+    growsOnly(h.model.requests);
   });
   it("is not waited for once the person stops the reply", async () => {
     const h = await make();

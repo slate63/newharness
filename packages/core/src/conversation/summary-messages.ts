@@ -14,7 +14,9 @@ export function summaryMessages(history: readonly RenderedMessage[], request: st
   const tokens = (messages: readonly RenderedMessage[]) => messageTokens(messages, tools, model);
   const ask = (messages: readonly RenderedMessage[]): RenderedMessage[] => {
     const last = messages.at(-1);
-    return last?.role === "user" && typeof last.content === "string" ? [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n${request}` }] : [...messages, { role: "user", content: request }];
+    if (last?.role !== "user") return [...messages, { role: "user", content: request }];
+    // One message, also behind pictures, because some chat templates insist on turns.
+    return [...messages.slice(0, -1), { ...last, content: typeof last.content === "string" ? `${last.content}\n\n${request}` : [...last.content, { type: "text", text: request }] }];
   };
   let messages = ask(history);
   if (tokens(messages) <= room) return { messages, tokens: tokens(messages), cut: false };

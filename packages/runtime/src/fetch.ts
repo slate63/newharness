@@ -1,4 +1,4 @@
-import type { Socket } from "node:net";
+import { isIP, type Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { Agent, fetch as undiciFetch } from "undici";
 import type { Fetch } from "./types.ts";
@@ -14,10 +14,12 @@ export function fetchThrough(connect: Connect): Fetch & { close: () => Promise<v
       const host = options.hostname.replace(/^\[|\]$/g, "");
       connect({ host, port: Number(options.port) || (secure ? 443 : 80) }).then((socket) => {
         if (!secure) return callback(null, socket);
-        const encrypted = tlsConnect({ socket, servername: options.servername ?? host, ALPNProtocols: ["http/1.1"] });
+        const name = options.servername || host;
+        // A number is no server name, and asking for one throws. The certificate is then compared with `host`.
+        const encrypted = tlsConnect({ socket, host, ...(!isIP(name) && { servername: name }), ALPNProtocols: ["http/1.1"] });
         encrypted.once("secureConnect", () => callback(null, encrypted));
         encrypted.once("error", (error) => callback(error, null));
-      }, (error: Error) => callback(error, null));
+      }).catch((error: Error) => callback(error, null));
     },
   });
   const run = (async (url, init) => (await undiciFetch(url, { redirect: "manual", ...init, dispatcher: agent })) as unknown as Response) as Fetch;

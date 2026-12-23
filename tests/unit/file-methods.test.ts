@@ -101,11 +101,24 @@ describe("the files of a conversation", () => {
     await list(open);
     expect(told()).toEqual([open]);
     await services.spaces.made.look(space, open);
-    expect(told()).toEqual([open]);
-    put(open, "c.txt");
-    await services.spaces.made.look(space, open);
     await expect.poll(told).toEqual([open, open]);
+    await services.spaces.made.look(space, open);
+    expect(told()).toEqual([open, open]);
     expect(bob.events.some((event) => event.type === "files.changed")).toBe(false);
+  });
+});
+
+describe("a list asked for while a command runs", () => {
+  it("takes no file from the step that made it", async () => {
+    const id = await chat();
+    const look = async () => (await services.spaces.made.look(space, id)).map(({ name }) => name).sort();
+    put(id, "early.csv");
+    const passing = put(id, "passing.csv");
+    expect((await list(id)).files).toHaveLength(2);
+    rmSync(passing);
+    put(id, "late.csv");
+    expect(await look()).toEqual(["early.csv", "late.csv"]);
+    expect(await look()).toEqual([]);
   });
 });
 

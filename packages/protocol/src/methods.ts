@@ -247,8 +247,7 @@ export const coreMethods = {
   "conversations.stopBackground": method(z.object({ id, handle: z.string().max(20) }), done),
   /** Leaves plan mode for the chosen one and tells the model to carry the plan out. */
   "conversations.approvePlan": method(z.object({ id, mode: z.enum(["ask", "accept-edits", "auto-run"]) }), done),
-  /** Makes an agent conversation that starts from a summary of a chat. */
-  /** `files`: whether the files made in the chat are copied into the folder `from-chat` of the workspace. */
+  /** Makes an agent conversation that starts from a summary of a chat. `files`: whether the files made in the chat are copied into the folder `from-chat` of the workspace. */
   "conversations.continueAsAgent": method(z.object({ id, workspaceId: id, files: z.boolean().optional() }), e.Conversation),
 
   "jobs.list": method(none, z.array(e.Job)),

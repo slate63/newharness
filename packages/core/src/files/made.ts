@@ -22,7 +22,7 @@ const mostListed = 500;
 /** One look at a chat's folder ends after this. The rest waits for the next one. */
 const lookEntries = 5000;
 const lookMs = 500;
-/** So many conversations can be in the middle of a round. The others begin theirs again. */
+/** So many conversations are remembered that are in the middle of a round, and so many with files that only a list found. The others begin again. */
 const roundsKept = 100;
 
 /** Where the model finds the files of a place, and the folder of the conversation that holds them. An agent's workspace lies elsewhere. */
@@ -49,6 +49,8 @@ export class MadeFiles {
   readonly #turns = new Map<string, Promise<unknown>>();
   /** Files and whole folders that were seen in a round that has not ended. */
   readonly #rounds = new Map<string, Set<string>>();
+  /** Files that a request for the list found first. The next look gives them too, or the step that made them would not name them. */
+  readonly #listed = new Map<string, Set<string>>();
 
   connect(services: Pick<Services, "disk" | "bus" | "workspaces" | "workspaceManager">): void { this.#services = services; }
   get #connected() { if (!this.#services) throw new Error("The store of files is not connected."); return this.#services; }
@@ -84,11 +86,11 @@ export class MadeFiles {
 
   /** Compares the chat's folder with what is known of it, and answers what is new or changed. In agent work there is nothing to look at. */
   async look(space: UserSpace, conversationId: string): Promise<MadeFile[]> {
-    const changed = await this.#look(space, conversationId);
+    const changed = await this.#look(space, conversationId, true);
     if (changed.length) this.#tell(space, rootOf(space, conversationId));
     return changed;
   }
-  async #look(space: UserSpace, conversationId: string): Promise<MadeFile[]> {
+  async #look(space: UserSpace, conversationId: string, forStep: boolean): Promise<MadeFile[]> {
     const root = rootOf(space, conversationId);
     if (space.conversation(root).kind !== "chat") return [];
     const folder = join(space.conversationFolder(root), folders.chat);
@@ -96,7 +98,19 @@ export class MadeFiles {
       const found = await this.#walked(root, folder);
       const known = new Map(space.storeFor(root).db.all("SELECT path, bytes, changed_at FROM made_files WHERE conversation_id = ? AND place = 'chat'", root).map((row) => [String(row.path), row]));
       const changed = found.filter(({ path, bytes, modified }) => { const row = known.get(path); return !row || Number(row.bytes) !== bytes || row.changed_at !== timeOf(modified); });
-      return this.#save(space, root, "chat", changed).map((row) => this.#shown(space, row, true));
+      const files = this.#save(space, root, "chat", changed).map((row) => this.#shown(space, row, true));
+      const listed = this.#listed.get(root) ?? new Set<string>();
+      if (!forStep) {
+        for (const { id } of files) listed.add(id);
+        if (listed.size) this.#listed.set(root, listed);
+        for (const oldest of this.#listed.keys()) if (this.#listed.size > roundsKept) this.#listed.delete(oldest);
+        return files;
+      }
+      this.#listed.delete(root);
+      for (const { id } of files) listed.delete(id);
+      if (!listed.size) return files;
+      const rows = space.storeFor(root).db.all("SELECT * FROM made_files WHERE conversation_id = ? AND id IN (SELECT json_array_elements_text(?::json))", root, JSON.stringify([...listed]));
+      return [...files, ...rows.map((row) => this.#shown(space, row)).filter((file) => !file.gone)];
     });
   }
   /** The files of one look. Commands may be changing the folder. */
@@ -147,7 +161,7 @@ export class MadeFiles {
    * keeps writing to would never let that end. `bytes` is what those take that are still there.
    */
   async list(space: UserSpace, conversationId: string): Promise<{ files: MadeFile[]; bytes: number; more: boolean }> {
-    await this.#look(space, conversationId);
+    await this.#look(space, conversationId, false);
     const root = rootOf(space, conversationId);
     const rows = space.storeFor(root).db.all(`SELECT * FROM made_files WHERE conversation_id = ? ORDER BY changed_at DESC, id DESC LIMIT ${mostListed + 1}`, root);
     const files = rows.slice(0, mostListed).map((row) => this.#shown(space, row));

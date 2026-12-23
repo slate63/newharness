@@ -12,7 +12,7 @@ export const groups: Record<string, { about: string; sources: string[] }> = {
   web: { about: "Searching the web, reading pages, and what may leave the server", sources: core("online") },
   "hostile-pages": { about: "Pages that try to misuse the assistant, brought in by every way there is", sources: [] },
   server: { about: "Accounts, the HTTP interface, storage, upgrades, archives, notifications and the network helper", sources: [...core("accounts", "archive", "notices", "storage"), "packages/nethelper", "packages/protocol", "apps/server"] },
-  interface: { about: "The web interface's own logic, without a browser", sources: ["apps/web"] },
+  interface: { about: "The web interface's own logic and the reading of documents, without a browser", sources: ["apps/web", "packages/documents"] },
 };
 
 export const filesOf = (group: string): string[] => [`tests/unit/${group}`, ...(groups[group]?.sources ?? [])].map((folder) => `${folder}/**/*.test.{ts,tsx}`);

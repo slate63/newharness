@@ -60,7 +60,7 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | @modelcontextprotocol/client, @modelcontextprotocol/core, @modelcontextprotocol/server | Apache-2.0 |
 | @cfworker/json-schema | MIT |
 | diff | BSD-3-Clause |
-| fflate, robots-parser, undici, ws, yazl, zod | MIT |
+| fflate, marked, robots-parser, undici, ws, yazl, zod | MIT |
 | buffer-crc32 (used by yazl) | MIT |
 | pdfjs-dist | Apache-2.0; see below for its parts |
 | yaml | ISC |

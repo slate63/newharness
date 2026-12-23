@@ -4,8 +4,9 @@ import { globSync, readFileSync } from "node:fs";
 type Rule = { files: string; except?: RegExp; forbid: RegExp; why: string };
 const rules: Rule[] = [
   { files: "apps/web/src/**/*.{ts,tsx}", except: /protocol-client\.ts$/, forbid: /\b(fetch|WebSocket|XMLHttpRequest|EventSource|sendBeacon)\s*\(/, why: "the interface reaches a core only through the protocol client" },
-  { files: "apps/web/src/**/*.{ts,tsx}", forbid: /from "(@newharness\/(?!protocol)|node:)/, why: "the interface imports only the protocol package" },
+  { files: "apps/web/src/**/*.{ts,tsx}", forbid: /from "(@newharness\/(?!protocol|documents)|node:)/, why: "the interface imports only the protocol and documents packages" },
   { files: "packages/{core,runtime,sandbox,protocol}/src/**/*.ts", except: /\.test\.ts$/, forbid: /from "node:(net|tls|dgram|dns|https)[/"]/, why: "only the network helper touches the network" },
+  { files: "packages/documents/src/**/*.ts", except: /\.test\.ts$/, forbid: /(from |import\(?\s*)"(?!marked"|\.\/)/, why: "the documents package imports only marked and its own files" },
   { files: "packages/core/src/**/*.ts", except: /\.test\.ts$|\/workspace\//, forbid: /from "@newharness\/sandbox"/, why: "the core reaches workspaces only through the workspace interface" },
   { files: "packages/core/src/**/*.ts", forbid: /from "(react|electron|.*apps\/)/, why: "the core has no window" },
 ];

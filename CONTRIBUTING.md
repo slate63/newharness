@@ -74,7 +74,7 @@ GitHub Actions runs types, lint, unit tests, the build and the security suite on
 | `web` | Searching the web, reading pages, and what may leave the server |
 | `hostile-pages` | Pages that try to misuse the assistant |
 | `server` | Accounts, the HTTP interface, storage, upgrades, archives, notifications and the network helper |
-| `interface` | The web interface's own logic, without a browser |
+| `interface` | The web interface's own logic and the reading of documents, without a browser |
 
 A group has the same name as a folder, in `pnpm test --project <group>` and as a job on GitHub. The first place to look for a home is a file that already covers the subject: add to it before you start another. Name a new file after what it covers, not after a number or a task.
 

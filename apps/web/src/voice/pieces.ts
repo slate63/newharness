@@ -1,5 +1,4 @@
-import type { MarkedToken, Token, Tokens } from "marked";
-import type { PlainToken } from "../markdown/careful-lexer.ts";
+import type { MarkedToken, PlainToken, Token, Tokens } from "@newharness/documents";
 import { tokensOf } from "../markdown/parse.ts";
 import { strings } from "../strings.ts";
 

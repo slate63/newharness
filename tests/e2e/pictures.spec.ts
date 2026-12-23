@@ -223,3 +223,21 @@ test("pictures of a workspace are shown, a newer one replaces the old, and nothi
   await panel(page).getByRole("button", { name: "wave.gif", exact: true }).last().click();
   await fits(page);
 });
+
+test("a picture that the model program refuses is said between the message and the reply", async ({ admin: page, server }) => {
+  const { ada, space, chat } = await setup(page, server);
+  const id = await chat();
+  await ada.call("models.updateModel", { ref: space.conversation(id).model, vision: true });
+  server.model.script = (request) => (JSON.stringify(request.messages).includes('"image_url"') ? { error: { status: 415, message: "unsupported image" } } : { text: "I cannot see it." });
+  await attach(page, { ...plan, name: "photo.png" });
+  await uploaded(page);
+  await send(page, "what is this?");
+  await expect(reply(page)).toContainText("I cannot see it.");
+  const said = page.getByText("The model program did not accept photo.png, so the model has not seen it.", { exact: true });
+  await expect(said).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await wideLetters(page);
+  await fits(page);
+  await page.reload();
+  await expect(said).toBeVisible();
+});

@@ -1,5 +1,6 @@
 import type { ConversationEvent } from "@newharness/protocol";
 import { ModelError } from "@newharness/runtime";
+import { modelName } from "../files/made.ts";
 import { isStep } from "./progress.ts";
 import { type PicturePart, type Rendered, sameModel } from "./render.ts";
 import type { EventOf } from "./store.ts";
@@ -35,7 +36,7 @@ export function newPictures(path: readonly ConversationEvent[], rendered: Render
 
 /** The person and the model read the same words. */
 export function refusedNotice(pictures: readonly PicturePart[]): EventOf<"notice">["body"] {
-  const names = pictures.map(({ name }) => name);
+  const names = pictures.map(({ name }) => modelName(name));
   const said = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
   return { label: pictureRefused, text: `The model program did not accept ${said}, so the model has not seen ${names.length > 1 ? "them" : "it"}.`, pictures: pictures.map(({ id }) => id) };
 }

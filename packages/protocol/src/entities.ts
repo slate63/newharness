@@ -375,6 +375,8 @@ export const ConnectorDraft = z.object({
   /** Values the user must give, with what the bundle or config says about them. */
   wanted: z.array(z.object({ name: z.string(), title: z.string(), help: z.string(), secret: z.boolean(), required: z.boolean(), initial: z.string() })),
   bundleId: z.string().nullable(), description: z.string(), warnings: z.array(z.string()),
+  /** Only where programs cannot run: what does the work of a known one. `serviceId` is an entry of the list of services that this person can see. */
+  instead: z.object({ serviceId: z.string().nullable(), text: z.string() }).nullable().optional(),
 });
 export type ConnectorDraft = z.infer<typeof ConnectorDraft>;
 

@@ -4,6 +4,7 @@ import { ConnectorDraft, type ConnectorTransport } from "@newharness/protocol";
 import { strFromU8, unzipSync } from "fflate";
 import { UserError } from "../errors.ts";
 import { sha256 } from "../storage/ids.ts";
+import { insteadOf, packageName } from "./instead.ts";
 
 type Wanted = ConnectorDraft["wanted"][number];
 export const looksSecret = (name: string) => /key|token|secret|pass|auth|credential|cookie|bearer/i.test(name);
@@ -68,8 +69,56 @@ function onceEach(wanted: Wanted[]): Wanted[] {
   return wanted.filter(({ name }) => !seen.has(name) && seen.add(name));
 }
 
+/** Options of `mcp-remote` that change nothing here, and how many words follow each. */
+const bridgeOptions: Record<string, number> = { "--allow-http": 0, "--debug": 0, "--silent": 0, "--enable-proxy": 0, "--transport": 1, "--host": 1, "--auth-timeout": 1 };
+/** `mcp-remote` only passes calls on to an address, which needs no program here. Undefined for every other program. `environment` is all that the file gives it, also what is secret. */
+function withoutBridge(draft: ConnectorDraft, environment: Record<string, string>): ConnectorDraft | undefined {
+  const { transport } = draft;
+  if (transport.type !== "program") return undefined;
+  const run = packageRunner(transport.command, transport.args) ?? { name: programName(transport.command), program: "", rest: transport.args };
+  if (packageName(run.name) !== "mcp-remote" || !["", "mcp-remote"].includes(run.program)) return undefined;
+  const words = [...run.rest];
+  const given: Record<string, string> = {};
+  const left: string[] = [];
+  let address: string | undefined;
+  while (words.length) {
+    const word = words.shift() as string;
+    if (!word.startsWith("--")) { address ??= word; continue; }
+    if (word === "--header") {
+      const [, name, value] = /^([^:]+?)\s*:\s*([^]*)$/.exec(words.shift() ?? "") ?? [];
+      if (name !== undefined && headerName.test(name)) { given[name] = value ?? ""; continue; }
+    } else if (Object.hasOwn(bridgeOptions, word)) { words.splice(0, bridgeOptions[word]); continue; } else if (words[0] !== undefined && !words[0].startsWith("--")) words.shift();
+    left.push(word);
+  }
+  if (address === undefined || !URL.canParse(address) || !/^https?:$/.test(new URL(address).protocol)) return undefined;
+  // What the program would have taken from its environment. The rest of that is of no use to a server elsewhere.
+  const filled = Object.fromEntries(Object.entries(given).map(([name, value]) => [name, value.replace(/\$\{([A-Za-z_]\w*)\}/g, (whole, variable: string) => (Object.hasOwn(transport.environment, variable) ? transport.environment[variable] as string : whole))]));
+  const headers = lift(filled);
+  const inSecrets = new Set(Object.entries(headers.plain).filter(([name]) => looksSecret(name)).flatMap(([, value]) => variables(value).map(({ name }) => name)));
+  const wanted = [...variables(address), ...headers.wanted].map((each) => {
+    const known = headers.secret.includes(each.name) ? undefined : draft.wanted.find(({ name }) => name === each.name);
+    const value = known ?? each;
+    return { ...value, secret: value.secret || inSecrets.has(value.name), initial: value.initial || (Object.hasOwn(environment, value.name) ? environment[value.name] as string : "") };
+  });
+  return {
+    ...draft, bundleId: null, wanted: onceEach(wanted), transport: { type: "remote", url: address, headers: headers.plain, secretHeaders: headers.secret, clientId: "" },
+    warnings: [...draft.warnings, `This program only passes calls on to ${new URL(address).host}. NewHarness connects to it directly.`, ...(left.length ? [`Left out, because they mean nothing here: ${[...new Set(left)].join(", ")}.`] : [])],
+  };
+}
+const programName = (command: string): string => command.split("/").at(-1) ?? "";
+/** A draft as a person gets it: without a program where none is needed, and with what does its work where none can run. */
+function adviseOn(draft: ConnectorDraft, { runsPrograms }: Here, environment: Record<string, string> = {}): ConnectorDraft {
+  const direct = withoutBridge(draft, environment);
+  if (direct) return direct;
+  const { transport } = draft;
+  const instead = transport.type === "program" && !runsPrograms ? insteadOf(packageRunner(transport.command, transport.args) ?? { name: programName(transport.command) }) : null;
+  return instead ? { ...draft, instead } : draft;
+}
+/** What this server can do. */
+export type Here = { runsPrograms: boolean };
+
 /** Reads a file a person picked. */
-export function readConfig(text: string): ConnectorDraft[] {
+export function readConfig(text: string, here: Here = { runsPrograms: true }): ConnectorDraft[] {
   let parsed: unknown;
   try { parsed = JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")); } catch { throw new UserError("invalid", "That is not valid JSON."); }
   const servers = serversIn(parsed);
@@ -77,7 +126,7 @@ export function readConfig(text: string): ConnectorDraft[] {
   return Object.entries(servers).map(([name, entry]) => {
     const draft = readServer(name, entry as Entry);
     if (!draft) throw new UserError("invalid", `The MCP server "${name}" has neither a command nor a url.`);
-    return draft;
+    return adviseOn(draft, here, record((entry as Entry).env));
   });
 }
 
@@ -157,7 +206,7 @@ type Manifest = {
   compatibility?: { platforms?: string[] };
 };
 /** Unpacks an `.mcpb` bundle into `folder` and turns its manifest into a draft. */
-export function readBundle(bytes: Uint8Array, folder: string, bundleId: string): ConnectorDraft {
+export function readBundle(bytes: Uint8Array, folder: string, bundleId: string, here: Here = { runsPrograms: true }): ConnectorDraft {
   let total = 0;
   let files: Record<string, Uint8Array>;
   try {
@@ -178,12 +227,12 @@ export function readBundle(bytes: Uint8Array, folder: string, bundleId: string):
   // `${user_config.key}` becomes one of our own values; `${__dirname}` is where the bundle is mounted.
   const adapt = (text: string) => text.replace(/\$\{__dirname\}/g, "/bundle").replace(/\$\{user_config\.(\w+)\}/g, "$${$1}").replace(/\$\{HOME\}/g, "/home/user").replace(/\$\{(?:pathSeparator|\/)\}/g, "/");
   const platforms = manifest.compatibility?.platforms;
-  return {
+  return adviseOn({
     name: cleanName(manifest.display_name ?? manifest.name ?? "MCP server"), description: manifest.description ?? "", bundleId,
     warnings: [...(platforms && !platforms.includes("linux") ? [`This bundle says it is for ${platforms.join(", ")}, and NewHarness runs on Linux. It may not start.`] : []), ...(manifest.server?.type === "binary" ? ["This bundle runs a ready-made program, whose source you cannot read here."] : [])],
     transport: { type: "program", command: adapt(config.command), args: (config.args ?? []).map(adapt), environment: Object.fromEntries(Object.entries(config.env ?? {}).map(([key, value]) => [key, adapt(value)])), secretEnvironment: [] },
     wanted: Object.entries(manifest.user_config ?? {}).map(([name, field]) => want(name, { title: field.title ?? name, help: field.description ?? "", secret: field.sensitive === true, required: field.required === true, initial: field.default === undefined ? "" : adapt(Array.isArray(field.default) ? field.default.join(",") : String(field.default)) })),
-  };
+  }, here);
 }
 
 export type PackageRun = { kind: "npm" | "python"; name: string; program: string; rest: string[] };

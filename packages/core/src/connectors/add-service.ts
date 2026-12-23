@@ -1,4 +1,4 @@
-import { type AddedService, type Connector, type ConnectorTransport, type Params, type Service, serviceAddress, ServerSettings } from "@newharness/protocol";
+import { type AddedService, type Connector, type ConnectorDraft, type ConnectorTransport, type Params, type Service, serviceAddress, ServerSettings } from "@newharness/protocol";
 import { hostMatches } from "@newharness/nethelper";
 import { isPrivateHost } from "../address/reach.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -31,6 +31,12 @@ function blockedFor(s: Services, caller: Caller, { kind, hosts }: ServiceEntry):
   if (s.settings().offline) return offline;
   const host = unlisted(s, caller, hosts.filter((each) => each !== asked));
   return host === undefined ? "" : mustAllow(host);
+}
+/** Names an entry only to those who find it in their list. Others are told how it goes without one. */
+export function withListed(s: Services, draft: ConnectorDraft): ConnectorDraft {
+  const { instead } = draft;
+  if (!instead?.serviceId || offered(s).some(({ id }) => id === instead.serviceId)) return draft;
+  return { ...draft, instead: { serviceId: null, text: `${instead.text} Add it by the address for MCP that stands in the help pages of the service.` } };
 }
 /** The list as this person sees it. What is only for the server, such as headers and permissions, stays here. Nothing is contacted. */
 export function servicesFor(s: Services, caller: Caller): Service[] {

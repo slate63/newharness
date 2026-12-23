@@ -1,4 +1,4 @@
-import type { Connector } from "@newharness/protocol";
+import type { Connector, ConnectorDraft, Service } from "@newharness/protocol";
 import { useState } from "react";
 import { call } from "../state/calls.ts";
 import { putConnector } from "../state/connectors.ts";
@@ -6,24 +6,44 @@ import { strings } from "../strings.ts";
 import { useAttemptHere } from "../ui/attempt-here.tsx";
 import { Button } from "../ui/button.tsx";
 import { TextArea, TextField } from "../ui/field.tsx";
-import { appSecret, emptyForm, formOf, type AddedConnector, isWebAddress, nameIsValid, readForm, type ConnectorForm } from "./form.ts";
+import { type Instead, InsteadNotice } from "./instead.tsx";
+import { appSecret, commandAsConfig, emptyForm, withFormValues, formOf, type AddedConnector, isWebAddress, nameIsValid, readForm, type ConnectorForm } from "./form.ts";
 import { NamedValues, SecretField } from "./named-values.tsx";
 import { SharingFields, useSharing } from "./scope.tsx";
 
 const words = strings.connectors;
 
+type Props = {
+  type: ConnectorForm["type"]; connector?: AddedConnector | null; onClose: () => void; onSaved: (connector: Connector) => void;
+  /** For a new one: the command needs no program here, and what a program does that cannot run here. */
+  onDraft?: (draft: ConnectorDraft) => void; onService?: (service: Service) => void;
+};
 /** Fills in one connector by hand, new or saved before. */
-export function DefinitionForm({ type, connector = null, onClose, onSaved }: { type: ConnectorForm["type"]; connector?: AddedConnector | null; onClose: () => void; onSaved: (connector: Connector) => void }) {
+export function DefinitionForm({ type, connector = null, onClose, onSaved, onDraft, onService }: Props) {
   const [form, setForm] = useState<ConnectorForm>(() => (connector ? formOf(connector.name, connector.transport) : emptyForm(type)));
   const [sharing, setSharing] = useSharing(connector);
   const [busy, setBusy] = useState(false);
   const [problem, attempt] = useAttemptHere();
+  /** What was said about this command. Saving it once more goes on. */
+  const [advice, setAdvice] = useState<{ command: string; instead: Instead } | null>(null);
+  const command = `${form.command.trim()}\n${form.args}`;
+  const instead = advice?.command === command ? advice.instead : null;
   const change = (next: Partial<ConnectorForm>): void => setForm((previous) => ({ ...previous, ...next }));
   const badName = form.name !== "" && !nameIsValid(form.name.trim());
   const badUrl = type === "remote" && !isWebAddress(form.url.trim());
   const reason = busy ? strings.saving : badName ? words.nameProblem : !form.name.trim() || (type === "program" && !form.command.trim()) ? strings.passwords.required : badUrl ? words.badUrl : form.hasSecret && !form.clientId.trim() ? strings.services.secretNeedsId : null;
+  /** Whether there is nothing better than to save it as it is. */
+  const isBest = async (): Promise<boolean> => {
+    if (type !== "program" || !onDraft || instead) return true;
+    const [draft] = await attempt(() => call("connectors.readConfig", { text: commandAsConfig(form) })) ?? [];
+    if (draft?.transport.type === "remote") onDraft(withFormValues(draft, form));
+    else if (draft?.instead) setAdvice({ command, instead: draft.instead });
+    else return draft !== undefined;
+    return false;
+  };
   const save = async (): Promise<void> => {
     setBusy(true);
+    if (!await isBest()) return setBusy(false);
     const { transport, values } = readForm(form);
     const saved = await attempt(() => call("connectors.save", {
       ...(connector && { id: connector.id }), name: form.name.trim(), scope: sharing.scope, transport, ...(sharing.scope === "shared" && { sharedCredential: sharing.sharedCredential }), ...(Object.keys(values).length > 0 && { values }),
@@ -53,9 +73,10 @@ export function DefinitionForm({ type, connector = null, onClose, onSaved }: { t
       )}
       <SharingFields sharing={sharing} onChange={setSharing} fixed={connector !== null} />
       {problem}
+      {instead && onService && <div role="status"><InsteadNotice instead={instead} onService={onService} /></div>}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
-        <Button type="submit" look="primary" needsServer blocked={reason}>{strings.save}</Button>
+        <Button type="submit" look="primary" needsServer blocked={reason}>{instead ? strings.services.saveAnyway : strings.save}</Button>
       </div>
     </form>
   );

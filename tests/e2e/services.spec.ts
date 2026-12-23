@@ -678,3 +678,90 @@ test("a tool that is only for pages of its server is shown, and there is nothing
     await shots(page, "tool-for-pages");
   } finally { mcp.close(); await h.end(); }
 });
+
+const noPrograms = (server: TestServer): void => { server.core.services.sandbox = () => ({ available: false, reason: "This computer cannot confine programs." }); };
+const useWay = (page: Page, name: string) => dialogOf(page).getByRole("group", { name: "How to add it" }).getByRole("button", { name, exact: true }).click();
+
+untried("a config file with programs that cannot run here leads to what does their work", async ({ admin: page, server }) => {
+  noPrograms(server);
+  offer({ id: "github", name: "Test tickets" });
+  // The entry of the test takes the place of the real one.
+  const real = services.splice(services.findIndex(({ id }) => id === "github"), 1);
+  try {
+    await openList(page);
+    await useWay(page, "Config file");
+    await dialogOf(page).getByLabel("Or paste the JSON").fill(JSON.stringify({ mcpServers: { tickets: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] }, pages: { command: "npx", args: ["mcp-server-fetch"] }, notes: { command: "npx", args: ["mcp-remote", "https://notes.example/mcp", "--header", "Authorization: Bearer abc"] } } }));
+    await dialogOf(page).getByRole("button", { name: "Read it", exact: true }).click();
+    const draft = (name: string) => dialogOf(page).getByRole("article", { name, exact: true });
+    await expect(draft("pages")).toContainText("Programs cannot run on this server. NewHarness can open and search web pages itself. Ask the administrator to switch it on.");
+    await expect(draft("pages").getByRole("button")).toHaveCount(0);
+    await expect(draft("notes")).toContainText("This program only passes calls on to notes.example. NewHarness connects to it directly.");
+    await expect(draft("notes").getByLabel("Authorization (needed)", { exact: true })).toHaveAttribute("type", "password");
+    await shots(page, "programs-instead");
+    await draft("notes").scrollIntoViewIfNeeded();
+    await shots(page, "programs-direct");
+    await draft("pages").getByRole("checkbox", { name: "Save pages" }).uncheck();
+    await draft("tickets").getByRole("button", { name: "Use the ready-made service" }).click();
+    await expect(dialogOf(page).getByRole("heading", { name: "Test tickets", exact: true })).toBeVisible();
+    // Going back keeps what was chosen. The program that is replaced is not saved as well.
+    await dialogOf(page).getByRole("button", { name: "Back", exact: true }).click();
+    await expect(dialogOf(page).getByRole("checkbox", { name: "Save tickets" })).not.toBeChecked();
+    await expect(dialogOf(page).getByRole("checkbox", { name: "Save pages" })).not.toBeChecked();
+    await dialogOf(page).getByRole("button", { name: "Save 1 MCP server", exact: true }).click();
+    await confirm(page);
+    await expect(page.getByRole("link", { name: "notes", exact: true })).toBeVisible();
+    const saved = server.core.services.connectors.list(server.core.services.accounts.users()[0]?.id ?? "").find((each) => each.name === "notes");
+    expect(saved).toMatchObject({ transport: { type: "remote", url: "https://notes.example/mcp", secretHeaders: ["Authorization"] }, missingValues: [] });
+  } finally { services.push(...real); }
+});
+
+untried("a service that replaces a program is connected, and what else the file named can still be saved", async ({ admin: page, server }) => {
+  noPrograms(server);
+  offer({ id: "github", name: "Test tickets" });
+  const real = services.splice(services.findIndex(({ id }) => id === "github"), 1);
+  try {
+    await openList(page);
+    await useWay(page, "Config file");
+    await dialogOf(page).getByLabel("Or paste the JSON").fill(JSON.stringify({ mcpServers: { tickets: { command: "npx", args: ["@modelcontextprotocol/server-github"] }, notes: { url: "https://notes.example/mcp" } } }));
+    await dialogOf(page).getByRole("button", { name: "Read it", exact: true }).click();
+    await dialogOf(page).getByRole("button", { name: "Use the ready-made service" }).click();
+    await connect(page).click();
+    await confirm(page);
+    const failed = page.getByRole("dialog", { name: "Test tickets could not be connected" });
+    await failed.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(dialogOf(page).getByRole("checkbox", { name: "Save notes" })).toBeChecked();
+    await dialogOf(page).getByRole("button", { name: "Save 1 MCP server", exact: true }).click();
+    await confirm(page);
+    await expect(page.getByRole("link", { name: "notes", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Test tickets", exact: true })).toBeVisible();
+  } finally { services.push(...real); }
+});
+
+test("a command that is typed is looked at the same way before it is saved", async ({ admin: page, server }) => {
+  noPrograms(server);
+  await openList(page);
+  await useWay(page, "Program");
+  const field = (name: string) => dialogOf(page).getByLabel(name, { exact: true });
+  const save = (name = "Save") => dialogOf(page).getByRole("button", { name, exact: true });
+  await field("Name").fill("Pages");
+  await field("Command").fill("npx");
+  await field("Arguments").fill("-y\nmcp-server-fetch");
+  await save().click();
+  await expect(dialogOf(page).getByRole("status")).toContainText("NewHarness can open and search web pages itself.");
+  await shots(page, "program-typed");
+  // Another command is asked about anew, and one that is needed all the same can be saved.
+  await field("Arguments").fill("-y\nmcp-remote\nhttps://notes.example/mcp");
+  await expect(dialogOf(page).getByRole("status")).toHaveCount(0);
+  await save().click();
+  await expect(dialogOf(page).getByText("This program only passes calls on to notes.example. NewHarness connects to it directly.")).toBeVisible();
+  await expect(field("Name")).toHaveValue("Pages");
+  await dialogOf(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await openList(page);
+  await useWay(page, "Program");
+  await field("Name").fill("Pages");
+  await field("Command").fill("mcp-server-fetch");
+  await save().click();
+  await save("Save it anyway").click();
+  await confirm(page);
+  await expect(page.getByRole("link", { name: "Pages", exact: true })).toBeVisible();
+});

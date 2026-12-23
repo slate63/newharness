@@ -12,6 +12,7 @@ import { Dialog } from "../ui/dialog.tsx";
 import { TextArea, TextField } from "../ui/field.tsx";
 import { ActionButton, Notice } from "../ui/parts.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
+import { InsteadNotice } from "./instead.tsx";
 import { draftParams, nameIsValid, whereItRuns } from "./form.ts";
 import { SharingFields, useSharing } from "./scope.tsx";
 import { ServicePage, ServiceStart } from "./service-page.tsx";
@@ -28,6 +29,8 @@ export function AddConnectorDialog({ onClose }: { onClose: () => void }) {
   const [picked, setPicked] = useState<Service | null>(null);
   const [added, setAdded] = useState<{ id: string; service: Service } | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  // Those that were found beside the one a service replaced can still be saved.
+  const more = drafts !== null && drafts.length > 1;
   const finish = (saved: Connector[]): void => {
     for (const each of saved) showToast("info", words.saved(each.name));
     onClose();
@@ -38,16 +41,18 @@ export function AddConnectorDialog({ onClose }: { onClose: () => void }) {
     setPicked(null);
     requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-service="${id}"]`)?.focus());
   };
-  if (added) return <ServiceStart id={added.id} service={added.service} onClose={onClose} />;
+  const start = added && <ServiceStart id={added.id} service={added.service} onClose={more ? () => { setAdded(null); setPicked(null); } : onClose} />;
+  const page = picked && <ServicePage service={picked} onBack={back} backLabel={drafts ? strings.back : undefined} onClose={onClose} onSaved={({ id }) => setAdded({ id, service: picked })} />;
+  if (start && !more) return start;
   return (
     <Dialog wide title={words.add} onClose={onClose}>
-      {drafts ? <Drafts drafts={drafts} onClose={onClose} onSaved={finish} /> : (
+      {drafts ? <><div className="service-list" hidden={picked !== null}><Drafts drafts={drafts} onService={setPicked} onClose={onClose} onSaved={finish} /></div>{!added && page}{start}</> : (
         <>
           {!picked && <div className="segments" role="group" aria-label={words.waysLabel}>{ways.map((each) => <Button key={each} small aria-pressed={each === way} onClick={() => setWay(each)}>{wayNames[each]}</Button>)}</div>}
           {/* Kept while one of its services is shown, with what was searched for. */}
           {way === "service" && <div ref={list} className="service-list" hidden={picked !== null}><ServicePicker onPick={setPicked} onAddress={() => setWay("remote")} /></div>}
-          {picked && <ServicePage service={picked} onBack={back} onClose={onClose} onSaved={({ id }) => setAdded({ id, service: picked })} />}
-          {(way === "remote" || way === "program") && <DefinitionForm key={way} type={way} onClose={onClose} onSaved={(saved) => finish([saved])} />}
+          {page}
+          {(way === "remote" || way === "program") && <div className="service-list" hidden={picked !== null}><DefinitionForm key={way} type={way} onClose={onClose} onSaved={(saved) => finish([saved])} onDraft={(draft) => setDrafts([draft])} onService={setPicked} /></div>}
           {way === "config" && <ReadConfig onFound={setDrafts} onClose={onClose} />}
           {way === "bundle" && <ReadBundle onFound={(draft) => setDrafts([draft])} onClose={onClose} />}
         </>
@@ -101,7 +106,7 @@ function ReadBundle({ onFound, onClose }: { onFound: (draft: ConnectorDraft) => 
 type Chosen = { draft: ConnectorDraft; include: boolean; name: string; values: Record<string, string> };
 
 /** What a config file or bundle holds, before anything is saved. */
-function Drafts({ drafts, onClose, onSaved }: { drafts: ConnectorDraft[]; onClose: () => void; onSaved: (saved: Connector[]) => void }) {
+function Drafts({ drafts, onService, onClose, onSaved }: { drafts: ConnectorDraft[]; onService: (service: Service) => void; onClose: () => void; onSaved: (saved: Connector[]) => void }) {
   const [list, setList] = useState<Chosen[]>(() => drafts.map((draft) => ({ draft, include: true, name: draft.name, values: Object.fromEntries(draft.wanted.map((want) => [want.name, want.initial])) })));
   const [sharing, setSharing] = useSharing(null);
   const [saved, setSaved] = useState<Connector[]>([]);
@@ -132,6 +137,8 @@ function Drafts({ drafts, onClose, onSaved }: { drafts: ConnectorDraft[]; onClos
               {each.draft.description && <p>{each.draft.description}</p>}
               <pre className="subject" tabIndex={0}><code>{each.draft.transport.type === "remote" ? each.draft.transport.url : whereItRuns(each.draft.transport)}</code></pre>
               {each.draft.warnings.length > 0 && <Notice tone="warn"><strong>{words.warnings}</strong><ul className="plain-list">{each.draft.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></Notice>}
+              {/* What replaces one of several takes its place, so that one is not saved too. */}
+              {each.draft.instead && <InsteadNotice instead={each.draft.instead} onService={(service) => { if (drafts.length > 1) change(index, { include: false }); onService(service); }} />}
               <TextField label={words.name} value={each.name} onChange={(name) => change(index, { name })} maxLength={60} problem={nameIsValid(each.name.trim()) ? null : words.nameProblem} />
               {each.draft.wanted.map((want) => (
                 <TextField

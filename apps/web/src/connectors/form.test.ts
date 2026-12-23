@@ -1,6 +1,6 @@
 import type { ConnectorTransport } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { argumentHint, draftParams, emptyForm, formOf, isWebAddress, newPair, nextStep, promptCommand, readForm, signInEnd, valueNames, whereItRuns } from "./form.ts";
+import { argumentHint, commandAsConfig, draftParams, emptyForm, formOf, isWebAddress, newPair, nextStep, promptCommand, readForm, signInEnd, valueNames, whereItRuns, withFormValues } from "./form.ts";
 import { readEntered, startValues, type FormField } from "./request-form.ts";
 
 const program: ConnectorTransport = { type: "program", command: "npx", args: ["-y", "files", "${ROOT}"], environment: { MODE: "${MODE:-read}" }, secretEnvironment: ["TOKEN"] };
@@ -70,4 +70,12 @@ it("does not ask for the path of the workspace that named a server, only of one 
   const transport = { type: "program" as const, command: "db", args: ["${workspaceFolder}", "${MY_PROJECT_DIR}", "${LEVEL}"], environment: {}, secretEnvironment: [] };
   expect(valueNames({ transport, missingValues: [], workspaceId: "w" })).toEqual(["LEVEL"]);
   expect(valueNames({ transport, missingValues: [] })).toEqual(["workspaceFolder", "MY_PROJECT_DIR", "LEVEL"]);
+});
+
+it("hands a command over to be read without its secret values, and puts those back into what came of it", () => {
+  const form = { ...emptyForm("program"), name: "Notes", command: "npx", args: "mcp-remote\nhttps://x.example/mcp", pairs: [newPair({ name: "TEAM", value: "garden" }), newPair({ name: "HDR", value: "Bearer abc", secret: true })] };
+  expect(JSON.parse(commandAsConfig(form))).toEqual({ mcpServers: { Notes: { command: "npx", args: ["mcp-remote", "https://x.example/mcp"], env: { TEAM: "garden", HDR: "" } } } });
+  const want = (name: string) => ({ name, title: name, help: "", secret: false, required: true, initial: "" });
+  const draft = { name: "Notes", transport: { type: "remote" as const, url: "https://x.example/mcp", headers: { "X-Note": "${HDR}" }, secretHeaders: [], clientId: "" }, wanted: [want("HDR"), want("constructor")], bundleId: null, description: "", warnings: [] };
+  expect(withFormValues(draft, form).wanted).toEqual([{ ...want("HDR"), secret: true, initial: "Bearer abc" }, want("constructor")]);
 });

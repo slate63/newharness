@@ -94,6 +94,26 @@ describe("safety", () => {
   });
 });
 
+describe("a program that cannot run here", () => {
+  const text = JSON.stringify({ mcpServers: { tickets: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] }, pages: { command: "npx", args: ["mcp-server-fetch"] } } });
+  const hints = async (client: TestClient) => (await client.call("connectors.readConfig", { text })).map((draft) => draft.instead);
+  const web = { serviceId: null, text: "NewHarness can open and search web pages itself. Ask the administrator to switch it on." };
+  it("has a replacement named, which leads to the list only when the person finds it there", async () => {
+    const [without, withUntried] = [await start(), await start({ env: { NH_UNTRIED_SERVICES: "1" } })];
+    expect(await hints(without.client)).toEqual([{ serviceId: null, text: "GitHub can be connected without a program. Add it by the address for MCP that stands in the help pages of the service." }, web]);
+    expect(await hints(withUntried.client)).toEqual([{ serviceId: "github", text: "GitHub can be connected without a program." }, web]);
+    expect((await without.client.call("connectors.list", {})).filter((each) => each.id !== "newharness" && each.transport.type !== "built-in")).toEqual([]);
+    without.server.core.services.sandbox = () => ({ available: true });
+    expect(await hints(without.client)).toEqual([undefined, undefined]);
+  });
+  it("has one named for a bundle too", async () => {
+    const { client } = await start();
+    const manifest = { name: "Git", server: { type: "node", mcp_config: { command: "uvx", args: ["mcp-server-git"] } } };
+    const answer = await client.http("POST", "/api/connector-bundle", Buffer.from(zipSync({ "manifest.json": strToU8(JSON.stringify(manifest)) })));
+    expect(JSON.parse(answer.body)).toMatchObject({ instead: { serviceId: null, text: "Agent work can use git in a workspace." } });
+  });
+});
+
 describe("tools that are not meant for the model", () => {
   const tools = [
     { name: "draw_page", description: "Draws the garden page.", visibility: ["app"] }, { name: "hide_garden", description: "Hides the garden.", visibility: [] },

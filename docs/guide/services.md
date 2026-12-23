@@ -26,6 +26,12 @@ Every tool asks you first. Where **Let the assistant read without asking** is of
 | "The server's offline switch is on" | Nothing outside can be reached until an administrator switches it off. |
 | "... could not be connected" | It is saved. Press **Try again**, or open its page to change the address or the key. |
 
+## When programs cannot run here
+
+Many instructions for MCP servers name a program, such as `npx` with the name of a package. Such a program runs only where the server has a command sandbox. Where it has none, **Add an MCP server** says under **Programs cannot run on this server** what does the same work, if NewHarness knows the program. **Use the ready-made service** opens the page of a service that needs no program. This is said for a config file, a bundle and a command you type. You can still save the program.
+
+One program is never needed. `mcp-remote` only passes calls on to an address, so NewHarness connects to that address itself, on every server. The headers it was given come along, and those that are secret are kept encrypted. A `.mcp.json` file in a workspace is not changed like this.
+
 ## What a tool gives you
 
 What a tool of an MCP server returns stands below its line in the chat:

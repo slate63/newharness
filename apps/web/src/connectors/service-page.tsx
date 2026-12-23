@@ -27,7 +27,7 @@ type ServiceWay = Service["ways"][number];
 type Problem = { text: string; refused: string | null };
 
 /** One service of the list: what it can do and whom it contacts, before anybody is contacted. `onBack` leads to the list. */
-export function ServicePage({ service, onBack, onClose, onSaved }: { service: Service; onBack?: () => void; onClose: () => void; onSaved: (connector: Connector) => void }) {
+export function ServicePage({ service, onBack, backLabel = words.all, onClose, onSaved }: { service: Service; onBack?: () => void; backLabel?: string | undefined; onClose: () => void; onSaved: (connector: Connector) => void }) {
   const { name: title, summary, asksAddress, shareable, ways, access, reads, changes, sees, checked, quiet, blocked } = service;
   const administrator = useIsAdministrator();
   const lists = useAdministratorLists(administrator);
@@ -89,7 +89,7 @@ export function ServicePage({ service, onBack, onClose, onSaved }: { service: Se
 
   return (
     <form className="service-page" onSubmit={(event) => { event.preventDefault(); if (!reason) void connect(); }}>
-      {onBack && <div><Button look="quiet" small icon="chevronLeft" onClick={onBack}>{words.all}</Button></div>}
+      {onBack && <div><Button look="quiet" small icon="chevronLeft" onClick={onBack}>{backLabel}</Button></div>}
       <div className="service-title">
         <h3 ref={heading} tabIndex={-1}>{title}</h3>
         <span className="help">{checked === "" ? words.untried : words.checked(formatPlainDay(checked))}</span>

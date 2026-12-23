@@ -35,6 +35,8 @@
   .service-row { grid-template-columns: minmax(0, 1fr); }
   .service-needs { max-width: none; text-align: start; }
   .service-choice { grid-template-columns: minmax(0, 1fr); }
+  .service-list .notice-info { flex-wrap: wrap; }
+  .service-list .notice-info .notice-text { flex-basis: 100%; }
 }
 .step-alone .button { margin-top: 0.5rem; }
 .tool-gave { display: grid; gap: 0.6rem; font-size: var(--small); }

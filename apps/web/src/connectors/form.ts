@@ -38,6 +38,19 @@ export function readForm(form: ConnectorForm): { transport: ConnectorTransport; 
   return { transport: { type: "program", command: form.command.trim(), args, environment: plain, secretEnvironment: names }, values };
 }
 
+/** A command as a config file would name it, so that it is read the same way. Secret values stay in the browser. */
+export function commandAsConfig(form: ConnectorForm): string {
+  const { transport } = readForm(form);
+  if (transport.type !== "program") return "{}";
+  const { command, args, environment, secretEnvironment } = transport;
+  return JSON.stringify({ mcpServers: { [form.name.trim()]: { command, args, env: { ...environment, ...Object.fromEntries(secretEnvironment.map((name) => [name, ""])) } } } });
+}
+/** What came of it, with the secret values that were typed. */
+export function withFormValues(draft: ConnectorDraft, form: ConnectorForm): ConnectorDraft {
+  const { values } = readForm(form);
+  return { ...draft, wanted: draft.wanted.map((want) => (Object.hasOwn(values, want.name) ? { ...want, secret: true, initial: values[want.name] ?? "" } : want)) };
+}
+
 const signInTime = 15 * 60_000;
 /** When a sign-in ends by this browser's clock. A clock that differs a lot from the server's must neither end it at once nor promise more time than there is. */
 export function signInEnd(expiresAt: string, now: number): number {

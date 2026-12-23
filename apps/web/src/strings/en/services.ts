@@ -26,6 +26,7 @@ export const services = {
   nameChanged: (name: string) => `It is now called "${name}" here. Change that if you like, and press Connect again.`,
   connect: "Connect", connecting: "Connecting", connectingTo: (name: string) => `Connecting ${name}`, goesOn: "You can close this. It goes on, and the list shows how far it is.", connected: (name: string) => `${name} is connected.`,
   failed: (name: string) => `${name} could not be connected`, mayHaveChanged: "This service may have changed since this list was made. You can enter its address yourself.", failedAtHome: "It is saved. Check that it is running and that its address and key are right. You can change them on its page.", openItsPage: "Open its page",
+  noPrograms: "Programs cannot run on this server.", useService: "Use the ready-made service", saveAnyway: "Save it anyway",
   pictures: "Show pictures to the model", picturesHelp: "Pictures take room in the conversation. Off means the model reads only that a picture came.",
   gave: {
     links: (name: string) => `Links from ${name}`, moreLinks: (count: number) => (count === 1 ? "1 more link" : `${count} more links`),

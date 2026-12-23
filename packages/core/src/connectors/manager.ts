@@ -70,6 +70,11 @@ type Live = {
 export type CallNote = { conversationId: string | null; asked: boolean };
 export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; /** It was allowed, and is another tool since. */ changed: boolean; /** It cannot be allowed. */ alwaysAsks: boolean; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
 
+/** A server can say that a tool is only for pages it brings along, which this app does not show. Such a tool is not for the model. */
+export function forModel({ _meta: meta }: McpTool): boolean {
+  const visibility = (meta?.ui as { visibility?: unknown } | null | undefined)?.visibility;
+  return !Array.isArray(visibility) || visibility.includes("model");
+}
 /** Its tools may be others than those that were read last, also while it is being asked for them: how long that takes is up to the server. */
 const isUnsure = ({ stale, rereading }: Live): boolean => stale || rereading !== undefined;
 
@@ -291,7 +296,7 @@ export class Connectors {
       state, problem: held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
       tools: held === undefined ? live.tools.map((tool) => {
         const { setting, changed, alwaysAsks } = this.#settingOf(userId, connector, choices, tool);
-        return { name: tool.name, description: tool.description ?? "", setting, looks: quiet.includes(tool.name), asks: alwaysAsks ? "always" as const : "setting" as const, changed };
+        return { name: tool.name, description: tool.description ?? "", setting, looks: quiet.includes(tool.name), asks: alwaysAsks ? "always" as const : "setting" as const, changed, ...(!forModel(tool) && { forModel: false }) };
       }) : [], prompts: held === undefined ? live.prompts : [], protocol: live.protocol, log: live.log.slice(-200),
     };
   }
@@ -653,7 +658,8 @@ export class Connectors {
         const { tools } = await this.#asked(live, (signal) => client.listTools(undefined, { timeout: startLimit, cacheMode: "refresh", signal }));
         tools.forEach(toolHash);
         if (live.client !== client) return;
-        const isSame = tools.map(toolHash).join() === live.tools.map(toolHash).join();
+        const asShown = (list: McpTool[]) => list.map((tool) => `${toolHash(tool)} ${forModel(tool)}`).join();
+        const isSame = asShown(tools) === asShown(live.tools);
         live.tools = tools;
         // Pages answer this by asking for the list, so it is said only when there is something new.
         if (!isSame) this.#s.changed(userId);
@@ -1039,7 +1045,7 @@ export class Connectors {
         // The server may have changed it, and it was not read again yet.
         return isUnsure(live) && known.setting === "allow" ? { ...known, setting: "ask" as const } : known;
       };
-      return live.tools.map((tool) => ({ connector: shown, connectorId: connector.id, tool, ...settingOf(tool), full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
+      return live.tools.filter(forModel).map((tool) => ({ connector: shown, connectorId: connector.id, tool, ...settingOf(tool), full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
     });
     const { builtIn } = this.#s;
     const live = this.#state(userId, builtInId);
@@ -1083,7 +1089,7 @@ export class Connectors {
       if (live.client !== client) throw stopped();
       signal.throwIfAborted();
       // The card, or the call before this one, can have taken days.
-      if ((isUnsure(live) && !how.asked) || !live.tools.some((tool) => tool.name === found.tool.name && toolHash(tool) === toolHash(found.tool))) throw new ToolChanged(found.full);
+      if ((isUnsure(live) && !how.asked) || !live.tools.some((tool) => forModel(tool) && tool.name === found.tool.name && toolHash(tool) === toolHash(found.tool))) throw new ToolChanged(found.full);
       const at = now();
       let ok = false;
       live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);

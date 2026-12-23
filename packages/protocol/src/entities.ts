@@ -356,6 +356,8 @@ export const Connector = z.object({
     asks: z.enum(["setting", "always"]).optional(),
     /** It was allowed, and has become another tool since. */
     changed: z.boolean().optional(),
+    /** False for one that its server made only for pages of its own. The assistant neither sees nor calls it. */
+    forModel: z.boolean().optional(),
   })),
   prompts: z.array(z.object({ name: z.string(), description: z.string(), arguments: z.array(z.object({ name: z.string(), required: z.boolean() })) })),
   protocol: z.string(), log: z.array(z.string()),

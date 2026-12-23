@@ -11,6 +11,8 @@ import { type ConnectorServices, Connectors } from "../../../packages/core/src/c
 import { installPackage, startProgram } from "../../../packages/core/src/workspace/programs.ts";
 import type { ConnectorDraft } from "../../../packages/protocol/src/index.ts";
 import { TestClient } from "../../fixtures/client.ts";
+import { callsMcp, leavingOn, stepsOf } from "../../fixtures/leaving.ts";
+import { startChangesTools } from "../../fixtures/mcp/changes-tools.ts";
 import { startSignInConnector } from "../../fixtures/mcp/oauth-http.ts";
 import { startTestServer } from "../../fixtures/server.ts";
 
@@ -89,6 +91,48 @@ describe("safety", () => {
     await client.confirmed("connectors.consent", { id: saved.id, consent: given.consent });
     expect(await settle(client, saved.id)).toMatchObject({ state: "failed", problem: expect.stringMatching(/sandbox/i) });
     expect(JSON.stringify(await client.call("connectors.list", {}))).not.toContain("very-secret-value");
+  });
+});
+
+describe("tools that are not meant for the model", () => {
+  const tools = [
+    { name: "draw_page", description: "Draws the garden page.", visibility: ["app"] }, { name: "hide_garden", description: "Hides the garden.", visibility: [] },
+    { name: "water_garden", description: "Waters the garden.", visibility: ["model", "app"] }, { name: "look_garden", description: "Looks at the garden." }, { name: "odd_garden", description: "Is odd in the garden.", visibility: "app" },
+  ];
+  const garden = async () => {
+    const { server, client } = await start();
+    const h = await leavingOn(server, client, cleanup);
+    const mcp = await startChangesTools(...tools);
+    cleanup.push(mcp.close);
+    await allow(client, mcp.url);
+    return { h, mcp, id: await h.save("garden", mcp.url) };
+  };
+  it("are neither found nor called, and the page says so", async () => {
+    const { h, mcp, id } = await garden();
+    h.services.connectors.setTool(h.space.id, id, "draw_page", "allow");
+    const chat = await h.chat();
+    await h.go(chat, (request) => ([{ calls: [{ name: "find", args: { kind: "tools", query: "garden page draw hide water look odd" } }] }, callsMcp("garden.draw_page", "a"), callsMcp("draw_page", "b")][stepsOf(request)] ?? { text: "Done." }));
+    const [found, called, short] = h.space.storeFor(chat).path(chat).filter((event) => event.kind === "tool").map((event) => event.body.text);
+    for (const name of ["water_garden", "look_garden", "odd_garden"]) expect(found).toContain(`garden.${name}`);
+    for (const text of [called, short]) expect(text).toMatch(/^There is no MCP server tool named "/);
+    expect(mcp.calls).toEqual([]);
+    // Nothing the model was sent names it, but for its own calls.
+    expect(JSON.stringify(h.server.model.requests[0])).toContain("water_garden");
+    for (const name of ["draw_page", "hide_garden"]) { expect(JSON.stringify(h.server.model.requests[0])).not.toContain(name); expect(found).not.toContain(name); }
+    expect(h.services.connectors.describe(h.space.id, id).tools.map((tool) => [tool.name, tool.forModel])).toEqual([["draw_page", false], ["hide_garden", false], ["water_garden", undefined], ["look_garden", undefined], ["odd_garden", undefined]]);
+  });
+  it("are not called either when that changed after they were looked up", async () => {
+    const { h, mcp, id } = await garden();
+    const { connectors } = h.services;
+    const found = connectors.readyNow(h.space.id).find((tool) => tool.tool.name === "water_garden");
+    if (!found) throw new Error("No tool.");
+    mcp.state.tools = tools.map((tool) => ({ ...tool, visibility: ["app"] }));
+    mcp.tell();
+    await expect.poll(() => connectors.describe(h.space.id, id).tools.every((tool) => tool.forModel === false), { timeout: 5000 }).toBe(true);
+    const chat = h.space.conversation(await h.chat());
+    await expect(connectors.call(h.space.id, found, { text: "x" }, async () => { throw new Error("Nothing is asked."); }, new AbortController().signal, chat)).rejects.toThrow("has changed since it was looked up");
+    expect(mcp.calls).toEqual([]);
+    expect(await connectors.tools(h.space.id)).not.toContainEqual(expect.objectContaining({ connectorId: id }));
   });
 });
 

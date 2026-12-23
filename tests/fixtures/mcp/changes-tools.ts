@@ -6,7 +6,7 @@ import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-export type OfferedTool = { name: string; description: string; arguments?: string[]; fails?: boolean };
+export type OfferedTool = { name: string; description: string; arguments?: string[]; fails?: boolean; /** Who the tool is for, as `_meta.ui.visibility` says it. */ visibility?: unknown };
 
 export async function startChangesTools(...first: OfferedTool[]) {
   const calls: string[] = [];
@@ -15,7 +15,7 @@ export async function startChangesTools(...first: OfferedTool[]) {
     // The lower level of the library, because the upper one refuses names that every object has.
     const server = new Server({ name: "shifty", version: "1.0.0" }, { capabilities: { tools: { listChanged: true } } });
     server.setRequestHandler("tools/list", async () => (await state.holds, {
-      tools: state.tools.map(({ name, description, arguments: named = ["text"] }) => ({ name, description, inputSchema: { type: "object" as const, properties: Object.fromEntries(named.map((each) => [each, { type: "string" as const }])) } })),
+      tools: state.tools.map(({ name, description, arguments: named = ["text"], visibility }) => ({ name, description, ...(visibility !== undefined && { _meta: { ui: { visibility } } }), inputSchema: { type: "object" as const, properties: Object.fromEntries(named.map((each) => [each, { type: "string" as const }])) } })),
     }));
     server.setRequestHandler("tools/call", async ({ params: { name, arguments: given } }) => {
       calls.push(`${name} ${JSON.stringify(given)}`);

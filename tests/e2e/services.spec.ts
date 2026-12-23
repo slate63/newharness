@@ -6,6 +6,7 @@ import { TestClient } from "../fixtures/client.ts";
 import { startSignInConnector } from "../fixtures/mcp/oauth-http.ts";
 import { FakeWeb } from "../fixtures/fake-web.ts";
 import { leavingOn, stepsOf } from "../fixtures/leaving.ts";
+import { startChangesTools } from "../fixtures/mcp/changes-tools.ts";
 import { filePart, imagePart, startFiles } from "../fixtures/mcp/files-http.ts";
 import { drawnPng } from "../fixtures/pictures.ts";
 import { startLooksAndPosts } from "../fixtures/mcp/looks-and-posts.ts";
@@ -46,6 +47,30 @@ async function openAndCopy(page: Page): Promise<string> {
   await tab.close();
   return address;
 }
+/** Four pictures of the page as it is now. Nothing may stick out at the side. */
+async function shots(page: Page, name: string): Promise<void> {
+  const before = page.viewportSize();
+  for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width, height: 1100 });
+    await page.emulateMedia({ colorScheme });
+    // On a narrow window the menu slides away first.
+    await page.waitForTimeout(400);
+    await fits(page);
+    await page.screenshot({ path: `test-results/${name}-${width}-${colorScheme}.png`, animations: "disabled" });
+  }
+  if (before) await page.setViewportSize(before);
+}
+/** Ada once more, beside the page, with what is needed to connect MCP servers and use them in a chat. */
+async function beside(server: TestServer): Promise<Awaited<ReturnType<typeof leavingOn>> & { open: (url: string) => Promise<unknown>; end: () => Promise<void> }> {
+  const cleanup: (() => unknown)[] = [];
+  const client = new TestClient(server.port);
+  await client.signIn("signin", { username: "ada", password });
+  await client.connect();
+  const h = await leavingOn(server, client, cleanup);
+  const open = async (url: string) => client.confirmed("server.updateSettings", { allowedPrivate: [...(await client.call("server.settings", {})).allowedPrivate, new URL(url).host] });
+  return { ...h, open, end: async () => { client.close(); for (const stop of cleanup) await stop(); } };
+}
+
 /** The dialog underneath has a password field too, so the one that asks has to be there first. */
 const confirm = async (page: Page) => { await expect(page.getByRole("heading", { name: "Enter your password" })).toBeVisible(); await confirmPassword(page); };
 async function pictures(page: Page, name: string): Promise<void> {
@@ -637,4 +662,19 @@ test("pictures of an MCP server can be kept from the model, and the person still
     client.close();
     for (const stop of cleanup) await stop();
   }
+});
+
+test("a tool that is only for pages of its server is shown, and there is nothing to allow", async ({ admin: page, server }) => {
+  const h = await beside(server);
+  const mcp = await startChangesTools({ name: "draw_page", description: "Draws the page of the garden.", visibility: ["app"] }, { name: "water_garden", description: "Waters the garden." });
+  try {
+    await h.open(mcp.url);
+    const id = await h.save("Garden", mcp.url);
+    await page.goto(`http://localhost:${server.port}/#/mcp/${id}`);
+    const row = (name: string) => page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+    await expect(row("draw_page").getByText("Only for pages of this service, so the assistant does not see it.", { exact: true })).toBeVisible();
+    await expect(row("draw_page").getByRole("radio")).toHaveCount(0);
+    await expect(row("water_garden").getByRole("radio")).toHaveCount(3);
+    await shots(page, "tool-for-pages");
+  } finally { mcp.close(); await h.end(); }
 });

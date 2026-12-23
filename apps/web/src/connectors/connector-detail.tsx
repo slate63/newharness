@@ -113,11 +113,13 @@ function ToolRow({ connectorId, tool }: { connectorId: string; tool: Connector["
   return (
     <li className="row-card tool-row">
       <div className="row-main"><p className="download-name"><code>{tool.name}</code></p>{tool.description && <p className="help skill-text">{tool.description}</p>}</div>
-      <div className="segments" role="radiogroup" aria-label={words.toolSetting(tool.name)}>
-        {settings.map((each) => (
-          <label key={each} className="segment"><input type="radio" name={`${connectorId}-${tool.name}`} checked={(pending ?? tool.setting) === each} disabled={pending !== null} onChange={() => set(each)} /><span>{words.settings[each]}</span></label>
-        ))}
-      </div>
+      {tool.forModel === false ? <p className="help">{words.onlyForPages}</p> : (
+        <div className="segments" role="radiogroup" aria-label={words.toolSetting(tool.name)}>
+          {settings.map((each) => (
+            <label key={each} className="segment"><input type="radio" name={`${connectorId}-${tool.name}`} checked={(pending ?? tool.setting) === each} disabled={pending !== null} onChange={() => set(each)} /><span>{words.settings[each]}</span></label>
+          ))}
+        </div>
+      )}
     </li>
   );
 }

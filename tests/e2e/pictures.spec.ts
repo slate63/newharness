@@ -12,7 +12,7 @@ const composer = (page: Page) => page.locator(".composer");
 type File = { name: string; mimeType: string; buffer: Buffer };
 const plan: File = { name: "plan.png", mimeType: "image/png", buffer: drawnPng(1000, 600) };
 const wave = drawnGif(160, 100, [[200, 30, 30], [30, 160, 60], [40, 60, 200]]);
-const hostile = svg('width="300" height="200"', '<script>top.document.title = "taken"; document.title = "taken";</script><image href="https://elsewhere.example/p.png" width="9" height="9"/><rect width="300" height="200" fill="teal" onload="top.taken = true"/>');
+const hostile = svg('width="300" height="600"', '<script>top.document.title = "taken"; document.title = "taken";</script><image href="https://elsewhere.example/p.png" width="9" height="9"/><rect width="300" height="200" fill="teal" onload="top.taken = true"/>');
 
 async function attach(page: Page, ...files: File[]) {
   const chooser = page.waitForEvent("filechooser");
@@ -125,9 +125,16 @@ test("a file that is no picture to draw is said to be so, and a drawing runs not
   const made = reply(page).last().getByRole("list", { name: "Files" });
   await drawn(made.getByRole("img", { name: "drawing.svg" }));
   await expect(made.getByRole("listitem").filter({ hasText: "torn.png" })).toContainText("This picture cannot be shown. Download it.");
+  // Its source arrives after it and must not make it smaller.
+  await page.evaluate(() => {
+    const seen = new Set<string>();
+    Object.assign(window, { widthsSeen: seen });
+    new MutationObserver(() => { const width = document.querySelector<HTMLElement>(".picture-place .picture")?.style.width; if (width) seen.add(width); }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
   await made.getByRole("button", { name: "Open: drawing.svg" }).click();
   await drawn(panel(page).getByRole("img", { name: "drawing.svg" }));
   await expect(panel(page).getByRole("region", { name: "drawing.svg" })).toContainText("<script>");
+  expect(await page.evaluate(() => [...(window as unknown as { widthsSeen: Set<string> }).widthsSeen])).toEqual(["120px"]);
   expect(await page.title()).not.toContain("taken");
   expect(await page.evaluate(() => "taken" in window)).toBe(false);
   await made.getByRole("button", { name: "Open: odd.png" }).click();

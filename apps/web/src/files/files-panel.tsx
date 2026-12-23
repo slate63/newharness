@@ -119,7 +119,7 @@ function OneFile({ file, onKeep }: { file: MadeFile; onKeep: () => void }) {
           </span>
         </div>
       )}
-      {!gone && !problem && isPicture && <div className="picture-place"><PictureView of={{ conversationId, fileId: id }} name={name} picture={picture} bytes={bytes} version={changedAt} height={content?.text == null ? 480 : 240} /></div>}
+      {!gone && !problem && isPicture && <div className="picture-place"><PictureView of={{ conversationId, fileId: id }} name={name} picture={picture} bytes={bytes} version={changedAt} height={picture?.mediaType === "image/svg+xml" ? 240 : 480} /></div>}
       {gone || problem ? <div className="panel-body"><Notice tone={gone ? "warn" : "error"}>{gone ? words.gone : problem}</Notice></div>
         : !content ? <div className="panel-body"><Loading /></div>
           : content.text === null ? !isPicture && <div className="panel-body"><p className="empty">{words.notShown}</p></div>

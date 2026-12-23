@@ -105,6 +105,7 @@ Files go in as the plain body of a `POST` to an address of their own, with the s
 | `/api/connector-bundle?name=<file name>` | A `.mcpb` bundle. It is read, and `connectors.save` saves it |
 | `/api/memory-import?name=<file name>` | A list of memories: `.txt`, `.md`, `.json` or `.zip`, up to 5 MB. It answers with up to 500 lines, and nothing is kept before `memory.import`. For the next lines add `skip=<number>` |
 | `/api/workspace?name=<file name>` | A `.zip`, `.tar` or `.tar.gz` that becomes a workspace. The answer comes when everything is unpacked, and `leftOut` in it counts links that lead out, devices and the like, which no workspace gets |
+| `/api/workspace-file?workspace=<id>&path=<path>` | One file for a workspace, up to 200 MB. It answers with `act`, the change that `workspaces.undoFile` takes back. Over a file that is there it needs `replace=1`, and while a helper works on that file `evenIfHelper=1`; without them the answer is 409, and `reason` in it says which one is missing. A key cannot change files that make programs run, such as `.envrc` |
 
 ```bash
 curl "http://localhost:8080/api/project-file?project=$PROJECT&name=plan.md" \

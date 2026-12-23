@@ -3,14 +3,13 @@ import { type FileHandle, rm } from "node:fs/promises";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type { Branches, CommandStatus, FileEntry, Picture, Workspace as WorkspaceInfo } from "@newharness/protocol";
+import type { Branches, CommandStatus, FileEntry, Workspace as WorkspaceInfo } from "@newharness/protocol";
 import { Agreements } from "../agreements/agreements.ts";
 import { Turns } from "../archive/turns.ts";
 import { type ArchiveKind, archiveKind, stopped, unpack } from "../archive/unpack.ts";
 import { openBelow, passOver } from "../archive/walk.ts";
 import { notFound, UserError } from "../errors.ts";
 import type { OfferedFolders, OfferedPlace } from "../folders/offered.ts";
-import { pictureIn, pictureOf } from "../pictures/header.ts";
 import { folderBytes } from "../server/upkeep.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -648,16 +647,6 @@ export class WorkspaceManager {
   }
 
   async browse(space: UserSpace, id: string, path: string): Promise<FileEntry[]> { return this.files(space, id).list(path || "/workspace"); }
-  async file(space: UserSpace, id: string, path: string): Promise<{ text: string | null; bytes: number; picture: Picture | null }> {
-    const file = await this.open(space, id, path);
-    if (file) {
-      // The size of a picture is all that is asked here, so it may be larger than a text.
-      try { const { picture } = await pictureIn(file); if (picture && picture.mediaType !== "image/svg+xml") return { bytes: (await file.stat()).size, text: null, picture }; }
-      finally { await file.close(); }
-    }
-    const bytes = await this.files(space, id).readBytes(path, 5_000_000);
-    return { bytes: bytes.length, text: bytes.subarray(0, 8000).includes(0) ? null : bytes.toString("utf8"), picture: pictureOf(bytes) ?? null };
-  }
   /** Where a path stands below the workspace's folder, which itself is "". Undefined for one that leads elsewhere. */
   #below(path: string): string | undefined {
     const full = posix.resolve("/workspace", path);

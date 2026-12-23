@@ -5,7 +5,7 @@ import { UserError } from "../errors.ts";
 const discardFor = 10_000;
 
 /** Throws the rest of a body away. Cutting the connection at once would often lose the answer that says why it was refused. */
-function discard(request: IncomingMessage): void {
+export function discard(request: IncomingMessage): void {
   const timer = setTimeout(() => request.destroy(), discardFor).unref();
   request.once("close", () => clearTimeout(timer));
   request.resume();

@@ -17,6 +17,7 @@ import type { Handlers, Services } from "./services.ts";
 import { checkpointsOf } from "./checkpoints.ts";
 import { baseline, inUse, misplaced, rememberPlaces } from "./session-place.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
+import { workFiles } from "../workfiles/workfiles.ts";
 
 /** Puts files back while the workspace can neither change branch nor get an agent of this conversation. `refusal` is asked once that is so. */
 function alone(s: Services, space: UserSpace, conversationId: string, refusal: () => string | undefined, work: () => Promise<void>): Promise<void> {
@@ -24,6 +25,8 @@ function alone(s: Services, space: UserSpace, conversationId: string, refusal: (
   if (!workspaceId) return work();
   return s.workspaceManager.alone(workspaceId, "putting files back", () => (s.engine.isRunning(conversationId) ? "Stop the agent first." : refusal()), work);
 }
+/** So many entries of one folder are shown. One more is sent, which says that there are others. */
+const mostEntries = 10_000;
 const notCovered = ["Files the workspace ignores (such as installed packages) were left as they are.", "Anything commands did outside the workspace is not undone."];
 
 export const workspaceHandlers: Handlers = {
@@ -62,8 +65,8 @@ export const workspaceHandlers: Handlers = {
       });
     },
   },
-  "workspaces.files": { run: ({ id, path }, { space }, s) => s.workspaceManager.browse(space, id, path) },
-  "workspaces.file": { run: ({ id, path }, { space }, s) => s.workspaceManager.file(space, id, path) },
+  "workspaces.files": { run: async ({ id, path }, { space }, s) => (await s.workspaceManager.browse(space, id, path)).slice(0, mostEntries + 1) },
+  "workspaces.file": { run: ({ id, path }, { space }, s) => workFiles(s).look(space, id, path) },
   "workspaces.findFiles": { run: async ({ id, query }, { space }, s) => (await s.workspaceManager.files(space, id).search("names", query || "*", undefined, 50, AbortSignal.timeout(15_000))).hits },
   "workspaces.download": {
     run: async ({ id, path = "", leaveOut }, { space }, s) => {

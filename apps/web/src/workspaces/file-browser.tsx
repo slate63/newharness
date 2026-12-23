@@ -93,7 +93,7 @@ function FileView({ id, path, version, blocked, onDownload, onClose }: { id: str
         </span>
       </header>
       {!state.problem && file?.picture && <div className="picture-place"><PictureView of={{ workspaceId: id, path }} name={path.split("/").at(-1) ?? path} picture={file.picture} bytes={file.bytes} version={String(state.looked)} height={file.text === null ? 480 : 240} /></div>}
-      {state.problem ? <Notice tone="error">{state.problem}</Notice> : !file ? <Loading /> : file.text !== null ? <pre className="subject" tabIndex={0}><code><Code text={file.text} language={languageOf(path)} /></code></pre> : !file.picture && <p className="empty">{words.binary}</p>}
+      {state.problem ? <Notice tone="error">{state.problem}</Notice> : !file ? <Loading /> : file.text !== null ? <pre className="subject" tabIndex={0}><code><Code text={file.text} language={languageOf(path)} /></code></pre> : !file.picture && <p className="empty">{file.why ?? words.binary}</p>}
     </section>
   );
 }

@@ -222,8 +222,8 @@ describe("what is known of a picture", () => {
     const { id, folder } = await workspace({ "a.png": png(30, 20), "logo.svg": svg('width="5" height="6"'), "a.txt": "hello" });
     const file = (path: string) => ada.call("workspaces.file", { id, path });
     truncateSync(join(folder, "a.png"), 6_000_000);
-    expect(await file("a.png")).toEqual({ text: null, bytes: 6_000_000, picture: { mediaType: "image/png", width: 30, height: 20, moving: false } });
+    expect(await file("a.png")).toMatchObject({ text: null, bytes: 6_000_000, picture: { mediaType: "image/png", width: 30, height: 20, moving: false } });
     expect(await file("logo.svg")).toMatchObject({ text: expect.stringContaining("<svg"), picture: { width: 5, height: 6 } });
-    expect(await file("a.txt")).toEqual({ text: "hello", bytes: 5, picture: null });
+    expect(await file("a.txt")).toMatchObject({ text: "hello", bytes: 5, picture: null });
   });
 });

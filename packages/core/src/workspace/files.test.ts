@@ -145,6 +145,13 @@ describe("writing a file", () => {
     expect(await codeOf(files.writeBytes("a.txt", bytes("longer than before")))).toBe("ENOSPC");
     expect(text("a.txt")).toBe("short");
     disk.flush = "";
+    const breaks = (async function* () { yield bytes("half of it"); throw new FileError("EFBIG", "Too much."); })();
+    expect(await codeOf(files.writeBytes("a.txt", breaks))).toBe("EFBIG");
+    expect(text("a.txt")).toBe("short");
+    const parts = (async function* () { yield bytes("in "); yield bytes(""); yield bytes("parts"); })();
+    expect(await files.writeBytes("a.txt", parts)).toEqual({ created: false, hash: sha("in parts") });
+    expect(text("a.txt")).toBe("in parts");
+    disk.flush = "";
     truncateSync(at("a.txt"), 101 * 1024 * 1024);
     expect(await codeOf(files.writeBytes("a.txt", bytes("x")))).toBe("EFBIG");
     expect(statSync(at("a.txt")).size).toBe(101 * 1024 * 1024);

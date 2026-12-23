@@ -182,6 +182,9 @@ export class Kept {
   byPerson(space: UserSpace, workspaceId: string, since: string): string[] {
     return space.db.all("SELECT path, MAX(at) AS last FROM kept_files WHERE workspace_id = ? AND made_by = 'person' AND at > ? GROUP BY path ORDER BY last, path", workspaceId, since).map((row) => String(row.path));
   }
+  lastByPerson(space: UserSpace, workspaceId: string): string | undefined {
+    return (space.db.get("SELECT MAX(at) AS last FROM kept_files WHERE workspace_id = ? AND made_by = 'person'", workspaceId)?.last ?? undefined) as string | undefined;
+  }
   /** Forgets all rows of a workspace. The contents that nothing else names go when the store is cleaned. */
   forget(space: UserSpace, workspaceId: string): void { space.db.run("DELETE FROM kept_files WHERE workspace_id = ?", workspaceId); }
   /** Forgets what is over 30 days old, and says whether there was any. */

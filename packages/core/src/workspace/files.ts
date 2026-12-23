@@ -17,6 +17,8 @@ export class FileError extends UserError {
   readonly fileCode: FileCode;
   constructor(fileCode: FileCode, message: string) { super(errorCodes[fileCode], message); this.fileCode = fileCode; }
 }
+/** What a file is to hold. What comes in parts has to come quickly, because every other change to the workspace waits until it is written. */
+export type Content = Uint8Array | AsyncIterable<Uint8Array>;
 export type FileStat = { kind: "file" | "folder" | "link" | "other"; bytes: number; modifiedMs: number; changedMs: number; inode: number; executable: boolean };
 
 /** Paths are relative to the root, with `/`. "" is the root itself. Every function answers EINVAL for a path that is not plain, and ENOTDIR for one that leads through a link. */
@@ -35,7 +37,7 @@ export interface WorkspaceFiles {
    * Makes the folders above it. `base` is the hash the file must still have, or null when there may be none; left out, any regular file is replaced.
    * EISDIR for a folder, EINVAL for a link or a special file. `executable` left out: as it was.
    */
-  writeBytes(path: string, bytes: Uint8Array, options?: { base?: string | null; executable?: boolean }): Promise<{ created: boolean; hash: string }>;
+  writeBytes(path: string, content: Content, options?: { base?: string | null; executable?: boolean }): Promise<{ created: boolean; hash: string }>;
   /** Makes the folders above it too. One that is there already is fine. */
   makeFolder(path: string): Promise<void>;
   /**
@@ -262,10 +264,13 @@ async function hashOf(descriptor: number): Promise<string> {
   for (let from = 0; ;) { const { bytesRead } = await readFrom(descriptor, bytes, 0, piece, from); if (!bytesRead) return hash.digest("hex"); hash.update(bytes.subarray(0, bytesRead)); from += bytesRead; }
 }
 /** Writes everything from the start of the file, flushes it, and gives its hash. */
-async function fill(descriptor: number, bytes: Uint8Array): Promise<string> {
+async function fill(descriptor: number, content: Content): Promise<string> {
   const hash = createHash("sha256");
-  for (let from = 0; from < bytes.length;) { const { bytesWritten } = await writeTo(descriptor, bytes, from, Math.min(piece, bytes.length - from), from); hash.update(bytes.subarray(from, from + bytesWritten)); from += bytesWritten; }
-  ftruncateSync(descriptor, bytes.length);
+  let at = 0;
+  for await (const bytes of content instanceof Uint8Array ? [content] : content) {
+    for (let from = 0; from < bytes.length;) { const { bytesWritten } = await writeTo(descriptor, bytes, from, Math.min(piece, bytes.length - from), at); hash.update(bytes.subarray(from, from + bytesWritten)); from += bytesWritten; at += bytesWritten; }
+  }
+  ftruncateSync(descriptor, at);
   await flush(descriptor);
   return hash.digest("hex");
 }
@@ -404,17 +409,17 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
   };
 
   /** The old bytes are put back when the new ones do not fit. */
-  const writeInPlace = (path: string, bytes: Uint8Array, base: string | null | undefined, executable: boolean | undefined) => inFile(path, constants.O_RDWR, async (descriptor, stat) => {
+  const writeInPlace = (path: string, content: Content, base: string | null | undefined, executable: boolean | undefined) => inFile(path, constants.O_RDWR, async (descriptor, stat) => {
     if (stat.size > largestInPlace) throw new FileError("EFBIG", `${path} is ${(stat.size / 1048576).toFixed(1)} MB, too large to change while a command uses it.`);
     const old = await readAt(descriptor, 0, stat.size);
     if (base !== undefined && base !== createHash("sha256").update(old).digest("hex")) throw changedSince(path);
     try {
-      const hash = await fill(descriptor, bytes);
+      const hash = await fill(descriptor, content);
       if (executable !== undefined) setMode(descriptor, runnable(stat.mode & 0o777, executable));
       return { created: false, hash };
     } catch (error) { await fill(descriptor, old).catch(() => undefined); throw error; }
   });
-  const writeAndRename = async (path: string, bytes: Uint8Array, base: string | null | undefined, executable: boolean | undefined) => {
+  const writeAndRename = async (path: string, content: Content, base: string | null | undefined, executable: boolean | undefined) => {
     const before = await statOf(path);
     if (before) mustBeFile(before, path);
     if (base !== undefined && base !== (before ? await hashAt(path) : null)) throw changedSince(path);
@@ -432,7 +437,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
         if (descriptor === undefined) throw missing(path);
         try {
           let hash: string;
-          try { setMode(descriptor, executable === undefined ? mode : runnable(mode, executable)); hash = await fill(descriptor, bytes); } finally { await closeFile(descriptor); }
+          try { setMode(descriptor, executable === undefined ? mode : runnable(mode, executable)); hash = await fill(descriptor, content); } finally { await closeFile(descriptor); }
           const now = look(folder, name);
           if (now) mustBeFile(now, path);
           if (base !== undefined && stampOf(now) !== stampOf(before)) throw changedSince(path);
@@ -465,9 +470,9 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       return readAt(descriptor, from, Math.max(0, Math.min(length, size - from)));
     })),
     hash: (path) => reading(path, () => hashAt(path)),
-    writeBytes: (path, bytes, { base, executable } = {}) => changing([path], async () => {
+    writeBytes: (path, content, { base, executable } = {}) => changing([path], async () => {
       permitNoFolder(path);
-      return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, bytes, base, executable) : writeAndRename(path, bytes, base, executable);
+      return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, content, base, executable) : writeAndRename(path, content, base, executable);
     }),
     makeFolder: (path) => changing([path], () => within(reach(path === "" ? [] : path.split("/"), path, []), () => undefined)),
     remove: (path, { everything = false, expected } = {}) => changing([path], () => {

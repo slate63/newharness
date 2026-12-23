@@ -1,19 +1,20 @@
 import { posix } from "node:path";
-import type { FileAct } from "@newharness/protocol";
+import type { FileAct, Result } from "@newharness/protocol";
 import type { StoredConversation } from "../conversation/store.ts";
 import { notFound, UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
 import { DamagedContent } from "../snapshots/snapshots.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
-import { changedSince, FileError, type FileStat, isProtected, missing, repositoryOf, type WorkspaceFiles } from "../workspace/files.ts";
+import { changedSince, type Content, FileError, type FileStat, isProtected, missing, repositoryOf, type WorkspaceFiles } from "../workspace/files.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import type { BeforeChange, FileAction } from "../workspace/registry.ts";
+import { look } from "./look.ts";
+import { takenIn } from "./taken-in.ts";
 import { type By, isSame, type Kept, keptRow, type KeptRow, largestKeptFile, noRoom, NotKept, stateAt, type Tree, treeAt } from "./kept.ts";
 
 export type { By } from "./kept.ts";
-export type Content = Uint8Array | AsyncIterable<Uint8Array>;
+export type { Content } from "../workspace/files.ts";
 
-const largestContent = 200 * 1024 * 1024;
 /** How often a write is tried anew when whatever stands there may be replaced and it changes meanwhile. */
 const mostTries = 5;
 const person: By = { who: "person", conversationId: null };
@@ -30,20 +31,13 @@ export class NotRemoved extends FileError {
 }
 
 /** A path as it is stored and shown: from the top of the workspace. */
-const inside = (path: string): string => (path === "/workspace" ? "" : path.replace(/^\/workspace\//, ""));
+export const inside = (path: string): string => (path === "/workspace" ? "" : path.replace(/^\/workspace\//, ""));
 const isFolderPath = (path: string) => path.endsWith("/");
 const withoutSlash = (path: string) => path.replace(/\/$/, "");
 const undoLoses = () => new FileError("ECHANGED", "This file has changed since. Undo would lose that.");
 /** What stands in the way of an undo is a change made since. */
 function asUndo(error: unknown): unknown {
   return error instanceof FileError && ["ECHANGED", "EEXIST", "ENOENT", "ENOTDIR", "EISDIR"].includes(error.fileCode) ? undoLoses() : error;
-}
-async function collected(content: Content): Promise<Uint8Array> {
-  if (content instanceof Uint8Array) return content;
-  const parts: Uint8Array[] = [];
-  let bytes = 0;
-  for await (const part of content) { bytes += part.length; if (bytes > largestContent) throw new FileError("EFBIG", "A file may have at most 200 MB."); parts.push(part); }
-  return Buffer.concat(parts);
 }
 
 /** Changes to the files of a workspace that can be undone. What a change replaces is in the store before the change, and its row is written after it. */
@@ -72,6 +66,8 @@ export class WorkFiles {
   #checkTree(tree: Tree | undefined): void {
     if (tree?.repository !== undefined) throw new FileError("EACCES", `There is a Git repository in ${tree.repository || "the top folder"}. Git keeps its own data there, so this folder cannot be deleted or moved here.`);
   }
+  /** What a file holds, for the person who looks at it. */
+  look(space: UserSpace, workspaceId: string, path: string): Promise<Result<"workspaces.file">> { return look(this.#manager, space, workspaceId, path); }
   /** The model is held to its own limits by the files themselves. */
   #files(space: UserSpace, workspaceId: string, by: By): WorkspaceFiles { return this.#manager.filesFor(space, workspaceId, by.who === "person" ? "person" : "model"); }
 
@@ -83,14 +79,15 @@ export class WorkFiles {
     const at = inside(path);
     const files = this.#files(space, workspaceId, by);
     this.#checkName(workspaceId, at, by);
-    const bytes = await collected(content);
-    for (let tried = 1; ; tried++) {
-      try { return await this.#saveOnce(space, workspaceId, files, at, bytes, by, base); } catch (error) {
-        if (base !== undefined || tried === mostTries || !(error instanceof FileError) || !["ECHANGED", "ENOENT"].includes(error.fileCode)) throw error;
+    return takenIn(space, content, async (whole, bytes) => {
+      for (let tried = 1; ; tried++) {
+        try { return await this.#saveOnce(space, workspaceId, files, at, whole, bytes, by, base); } catch (error) {
+          if (base !== undefined || tried === mostTries || !(error instanceof FileError) || !["ECHANGED", "ENOENT"].includes(error.fileCode)) throw error;
+        }
       }
-    }
+    });
   }
-  #saveOnce(space: UserSpace, workspaceId: string, files: WorkspaceFiles, path: string, bytes: Uint8Array, by: By, base: string | null | undefined): Promise<{ act: string; hash: string; bytes: number }> {
+  #saveOnce(space: UserSpace, workspaceId: string, files: WorkspaceFiles, path: string, content: Content, bytes: number, by: By, base: string | null | undefined): Promise<{ act: string; hash: string; bytes: number }> {
     return this.#kept.whileKeeping(space, async (hashes) => {
       const there = await files.stat(path);
       // Says what it is instead of a file.
@@ -108,13 +105,13 @@ export class WorkFiles {
       }
       // It can have changed since it was compared.
       if (base !== undefined && base !== before) throw changedSince(path);
-      const release = await this.#kept.room(space, bytes.length);
+      const release = await this.#kept.room(space, bytes);
       try {
         // Only what was kept is replaced.
-        const { hash } = await files.writeBytes(path, bytes, { base: before });
+        const { hash } = await files.writeBytes(path, content, { base: before });
         const act = this.#kept.write(space, workspaceId, by, [keptRow({ path, before, after: hash, what: before === null ? "made" : "changed", executable: old?.stat.executable ?? false })]);
         this.#manager.measureAfterWork(space, workspaceId);
-        return { act, hash, bytes: bytes.length };
+        return { act, hash, bytes };
       } finally { release(); }
     });
   }
@@ -158,10 +155,10 @@ export class WorkFiles {
   }
 
   /**
-   * Keeps everything first. Without `everything` it fails with `NotRemoved` for a folder that holds files and for what cannot be kept. With it, what
-   * cannot be kept is gone for good, and `act` is null.
+   * Keeps everything first. Without `everything` it fails with `NotRemoved` for a folder that holds files, and without `forGood` for what cannot be
+   * kept. Neither stands for the other. With `forGood`, what cannot be kept is gone for good, and `act` is null; what can be is kept all the same.
    */
-  async remove(space: UserSpace, workspaceId: string, path: string, { by, everything = false }: { by: By; everything?: boolean }): Promise<{ act: string | null }> {
+  async remove(space: UserSpace, workspaceId: string, path: string, { by, everything = false, forGood = false }: { by: By; everything?: boolean; forGood?: boolean }): Promise<{ act: string | null }> {
     const at = inside(path);
     const files = this.#files(space, workspaceId, by);
     this.#checkName(workspaceId, at, by);
@@ -169,15 +166,15 @@ export class WorkFiles {
     if (!tree) throw missing(at);
     this.#checkTree(tree);
     if (tree.isFolder && tree.count && !everything) {
-      // That it could not be undone is said rather than how much it is, because `everything` stands for both.
-      try { (await this.#kept.roomFor(space, tree))(); } catch (error) { throw error instanceof NotKept ? new NotRemoved(error.reason, tree.count) : error; }
+      // That it could not be undone is said first, so that one question can ask for both.
+      if (!forGood) try { (await this.#kept.roomFor(space, tree))(); } catch (error) { throw error instanceof NotKept ? new NotRemoved(error.reason, tree.count) : error; }
       throw new NotRemoved("holds-files", tree.count);
     }
     const act = await this.#kept.whileKeeping(space, async (hashes) => {
       let kept: Map<string, string>;
       try { kept = await this.#kept.keep(space, files, tree, hashes); } catch (error) {
         if (!(error instanceof NotKept)) throw error;
-        if (!everything) throw new NotRemoved(error.reason, tree.count);
+        if (!forGood) throw new NotRemoved(error.reason, tree.count);
         await files.remove(at, { everything });
         this.#kept.write(space, workspaceId, by, [keptRow({ path: tree.isFolder ? `${at}/` : at, what: "removed", undoable: false })]);
         return null;
@@ -240,8 +237,8 @@ export class WorkFiles {
     });
   }
 
-  /** Puts back what one action changed, if everything still is as the action left it. What is there now is kept in its turn, so an undo can be undone. */
-  async undo(space: UserSpace, workspaceId: string, act: string): Promise<void> {
+  /** Puts back what one action changed, if everything still is as the action left it. What is there now is kept in its turn, so an undo can be undone. Without `forGood` it fails with `NotRemoved` when that cannot be kept. */
+  async undo(space: UserSpace, workspaceId: string, act: string, { forGood = false }: { forGood?: boolean } = {}): Promise<void> {
     if (!this.#manager.has(space, workspaceId)) throw notFound("workspace");
     const rows = this.#kept.rows(space, workspaceId, act);
     if (!rows.length) throw notFound("change");
@@ -254,10 +251,10 @@ export class WorkFiles {
       try { await this.#move(space, workspaceId, withoutSlash(moved.path), withoutSlash(moved.from as string), person, wanted); } catch (error) { throw asUndo(error); }
       return;
     }
-    await this.#kept.whileKeeping(space, (hashes) => this.#putBack(space, workspaceId, rows, hashes));
+    await this.#kept.whileKeeping(space, (hashes) => this.#putBack(space, workspaceId, rows, hashes, forGood));
     this.#manager.measureAfterWork(space, workspaceId);
   }
-  async #putBack(space: UserSpace, workspaceId: string, rows: readonly KeptRow[], hashes: Set<string>): Promise<void> {
+  async #putBack(space: UserSpace, workspaceId: string, rows: readonly KeptRow[], hashes: Set<string>, forGood: boolean): Promise<void> {
     const files = this.#files(space, workspaceId, person);
     const open: KeptRow[] = [];
     for (const row of rows) {
@@ -281,7 +278,7 @@ export class WorkFiles {
     const order = open.toSorted((a, b) => Number(isFolderPath(a.path)) - Number(isFolderPath(b.path)) || b.path.length - a.path.length);
     try {
       for (const row of order) {
-        const back = isFolderPath(row.path) ? await this.#folderBack(files, row) : await this.#fileBack(space, files, row, hashes);
+        const back = isFolderPath(row.path) ? await this.#folderBack(files, row) : await this.#fileBack(space, files, row, hashes, forGood);
         if (back) done.push(back);
       }
     } catch (error) {
@@ -298,12 +295,15 @@ export class WorkFiles {
     }
     return keptRow({ path, what: "removed" });
   }
-  async #fileBack(space: UserSpace, files: WorkspaceFiles, row: KeptRow, hashes: Set<string>): Promise<KeptRow> {
+  async #fileBack(space: UserSpace, files: WorkspaceFiles, row: KeptRow, hashes: Set<string>, forGood: boolean): Promise<KeptRow> {
     const { path, before, after, link } = row;
     const tree = after === null ? undefined : await treeAt(files, path);
     let undoable = true;
-    // The person asked for exactly this to go, so it does also when it cannot be kept.
-    if (tree) try { if ((await this.#kept.keep(space, files, tree, hashes)).get(path) !== after) throw undoLoses(); } catch (error) { if (!(error instanceof NotKept)) throw error; undoable = false; }
+    if (tree) try { if ((await this.#kept.keep(space, files, tree, hashes)).get(path) !== after) throw undoLoses(); } catch (error) {
+      if (!(error instanceof NotKept)) throw error;
+      if (!forGood) throw new NotRemoved(error.reason, 1);
+      undoable = false;
+    }
     const now = tree?.files[0]?.stat;
     const done = { path, before: undoable ? after : null, after: before, executable: now?.executable ?? false, undoable, link };
     if (before === null) {
@@ -322,6 +322,8 @@ export class WorkFiles {
     return keptRow({ ...done, what: after === null ? "made" : "changed" });
   }
 
+  /** The paths that one action changed. */
+  changedBy(space: UserSpace, workspaceId: string, act: string): string[] { return this.#kept.rows(space, workspaceId, act).map((row) => row.path); }
   /** Newest first, at most 100. */
   history(space: UserSpace, workspaceId: string, path: string): FileAct[] {
     if (!this.#manager.has(space, workspaceId)) throw notFound("workspace");
@@ -332,6 +334,8 @@ export class WorkFiles {
     if (!this.#manager.has(space, workspaceId)) throw notFound("workspace");
     return this.#kept.byPerson(space, workspaceId, since);
   }
+  /** When the person last changed a file here. */
+  lastByPerson(space: UserSpace, workspaceId: string): string | undefined { return this.#kept.lastByPerson(space, workspaceId); }
 }
 
 function removedRows(tree: Tree, kept: Map<string, string>): KeptRow[] {

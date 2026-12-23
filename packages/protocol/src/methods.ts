@@ -242,7 +242,14 @@ export const coreMethods = {
   /** With `create`, a new branch from where the workspace is now, which takes changes that are not committed along. */
   "workspaces.switchBranch": method(z.object({ id, branch: z.string().min(1).max(200), create: z.boolean().optional() }), e.Workspace),
   "workspaces.files": method(z.object({ id, path: z.string().max(4000) }), z.array(e.FileEntry)),
-  "workspaces.file": method(z.object({ id, path: z.string().max(4000) }), z.object({ text: z.string().nullable(), bytes: z.number(), picture: Picture.nullable().optional() })),
+  "workspaces.file": method(z.object({ id, path: z.string().max(4000) }), z.object({
+    text: z.string().nullable(), bytes: z.number(), picture: Picture.nullable().optional(),
+    /** Over the whole file, for `workspaces.saveFile`. Not there for a picture or for what is not shown. */
+    hash: z.string().optional(), kind: z.enum(["text", "picture", "binary"]).optional(), lineEnds: z.enum(["lf", "crlf", "mixed"]).optional(), byteOrderMark: z.boolean().optional(),
+    editable: z.boolean().optional(), /** Why it cannot be edited. */ why: z.string().optional(),
+    /** It can make programs run or change what the assistant is told: ask before the first change. */
+    actsLater: z.boolean().optional(),
+  })),
   /** One file, or without a path the whole workspace as a zip. */
   "workspaces.download": method(z.object({ id, path: z.string().max(4000).optional(), leaveOut: LeaveOut.optional() }), z.object({ ticket: z.string() })),
   "workspaces.delete": method(z.object({ id }), done),

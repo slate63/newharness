@@ -33,7 +33,7 @@ async function setUp() {
   const text = (path: string) => readFileSync(at(path), "utf8");
   const rows = () => ada.db.all("SELECT * FROM kept_files ORDER BY at, path");
   const save = (path: string, content: string, base?: string | null) => work.save(ada, id, path, Buffer.from(content), { by, ...(base === undefined ? {} : { base }) });
-  const remove = (path: string, everything?: boolean) => work.remove(ada, id, path, { by, ...(everything ? { everything } : {}) });
+  const remove = (path: string, everything = false, forGood = false) => work.remove(ada, id, path, { by, everything, forGood });
   const undo = (act: string | null) => work.undo(ada, id, act as string);
   /** Everything in the workspace, with kinds, the right to run and contents. */
   const picture = (inner = ""): string[] => readdirSync(at(inner), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((entry) => {
@@ -116,6 +116,15 @@ describe("a saved file", () => {
     const { work, ada, id, text } = await setUp();
     await work.save(ada, id, "a.txt", (async function* () { yield Buffer.from("one "); yield Buffer.from("two"); })(), { by });
     expect(text("a.txt")).toBe("one two");
+  });
+  it("in parts is whole also when it has to be written a second time", async () => {
+    const { work, ada, id, text, put, disk } = await setUp();
+    put("a.txt", "one");
+    const real = disk.ensureRoom;
+    let asked = 0;
+    disk.ensureRoom = async (...given) => { if (++asked === 2) put("a.txt", "by a command"); return real(...given); };
+    await work.save(ada, id, "a.txt", (async function* () { yield Buffer.from("mi"); yield Buffer.from("ne"); })(), { by });
+    expect([text("a.txt"), asked > 2]).toEqual(["mine", true]);
   });
 });
 
@@ -249,8 +258,11 @@ describe("what cannot be kept", () => {
     execFileSync("mkfifo", [at("f/pipe")]);
     for (const [path, files] of [["large", 1], ["f", 2]] as const) await expect(remove(path)).rejects.toMatchObject({ reason: "too-large", files });
     expect([existsSync(at("large")), existsSync(at("f/small")), rows()]).toEqual([true, true, []]);
-    expect(await remove("large", true)).toEqual({ act: null });
-    expect(await remove("f", true)).toEqual({ act: null });
+    // Neither answer stands for the other.
+    for (const [path, everything, forGood, reason] of [["large", true, false, "too-large"], ["f", true, false, "too-large"], ["f", false, true, "holds-files"]] as const) await expect(remove(path, everything, forGood)).rejects.toMatchObject({ reason });
+    expect(rows()).toEqual([]);
+    expect(await remove("large", false, true)).toEqual({ act: null });
+    expect(await remove("f", true, true)).toEqual({ act: null });
     expect([existsSync(at("large")), existsSync(at("f")), contents()]).toEqual([false, false, []]);
     const [entry] = work.history(ada, id, "large");
     expect(entry).toMatchObject({ what: "removed", undoable: false });
@@ -265,8 +277,25 @@ describe("what cannot be kept", () => {
     await expect(remove("a.txt")).rejects.toMatchObject({ reason: "no-room", files: 1 });
     await expect(remove("f")).rejects.toMatchObject({ reason: "no-room", files: 2 });
     expect(existsSync(at("a.txt"))).toBe(true);
-    expect(await remove("a.txt", true)).toEqual({ act: null });
+    await expect(remove("a.txt", true)).rejects.toMatchObject({ reason: "no-room" });
+    expect(await remove("a.txt", false, true)).toEqual({ act: null });
     expect(existsSync(at("a.txt"))).toBe(false);
+  });
+  it("is not lost to an undo either, unless the person says so", async () => {
+    const { save, undo, work, ada, id, at, text, disk, rows } = await setUp();
+    const { act } = await save("a.txt", "new");
+    disk.full = true;
+    await expect(undo(act)).rejects.toMatchObject({ reason: "no-room", files: 1 });
+    expect([text("a.txt"), rows().length]).toEqual(["new", 1]);
+    await work.undo(ada, id, act as string, { forGood: true });
+    expect(existsSync(at("a.txt"))).toBe(false);
+  });
+  it("is still kept when it can be, whatever the person allowed", async () => {
+    const { remove, undo, put, text } = await setUp();
+    put("a.txt");
+    const { act } = await remove("a.txt", true, true);
+    await undo(act);
+    expect(text("a.txt")).toBe("a.txt");
   });
 });
 

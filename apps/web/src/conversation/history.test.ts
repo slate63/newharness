@@ -68,6 +68,16 @@ describe("grouping", () => {
   });
 });
 
+describe("a picture that the model program refused", () => {
+  it("is known to the messages of the branch on which that was said, and to no other", () => {
+    const refusal: ConversationEvent = { ...base("n", "a"), kind: "notice", body: { label: "picture-refused", text: "x", pictures: ["photo"] } };
+    const events = [user("a", null), refusal, assistant("b", "n"), assistant("b2", "a")];
+    const refusedOn = (head: string) => buildItems(events, head).flatMap((item) => (item.type === "user" ? [...item.refused] : []));
+    expect(refusedOn("b")).toEqual(["photo"]);
+    expect(refusedOn("b2")).toEqual([]);
+  });
+});
+
 describe("markers", () => {
   it("never shows hints", () => {
     const hint: ConversationEvent = { ...base("h", "a"), kind: "notice", body: { label: "hint", text: "x" } };

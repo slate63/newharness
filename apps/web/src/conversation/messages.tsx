@@ -45,7 +45,7 @@ export function Switcher({ id, versions, busy }: { id: string; versions: Version
 }
 
 export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind }: { id: string; item: Of<"user">; busy: boolean; onRewind: ((event: EventOf<"user">) => void) | null }) {
-  const { event, versions } = item;
+  const { event, versions, refused } = item;
   const [editing, setEditing] = useState(false);
   const { text, attachments } = event.body;
   return (
@@ -56,7 +56,7 @@ export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind 
       <MessagePictures id={id} files={attachments} />
       {attachments.length > 0 && (
         <ul className="chips" aria-label={strings.attachments.list}>
-          {attachments.map((file) => <li key={file.id} className="chip" title={file.note}><Icon name="clip" size={14} /><span className="chip-name">{file.name}</span><small>{strings.attachments.delivery[file.delivery]}{file.private && `, ${strings.attachments.makePrivate.toLowerCase()}`}</small></li>)}
+          {attachments.map((file) => <li key={file.id} className="chip" title={file.note}><Icon name="clip" size={14} /><span className="chip-name">{file.name}</span><small>{refused.has(file.id) ? strings.attachments.refused : strings.attachments.delivery[file.delivery]}{file.private && `, ${strings.attachments.makePrivate.toLowerCase()}`}</small></li>)}
         </ul>
       )}
       {!editing && (

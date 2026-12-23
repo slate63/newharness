@@ -42,7 +42,8 @@ export type Marker = EventOf<"prefix"> | EventOf<"trim"> | EventOf<"notice">;
 export type ToolUse = { call: ToolCall; result: EventOf<"tool"> | null };
 export type Step = { type: "assistant"; event: EventOf<"assistant">; tools: ToolUse[] } | { type: "marker"; event: Marker };
 export type Item =
-  | { type: "user"; key: string; event: EventOf<"user">; versions: Versions | null }
+  /** `refused` holds the attachments that the model program did not take on this branch. */
+  | { type: "user"; key: string; event: EventOf<"user">; versions: Versions | null; refused: ReadonlySet<string> }
   /** Everything the model did for one user message. `last` is the reply that ended it, if one has arrived. */
   | { type: "reply"; key: string; steps: Step[]; last: EventOf<"assistant"> | null; userEventId: string | null; versions: Versions | null }
   | { type: "marker"; key: string; event: Marker };
@@ -57,11 +58,13 @@ export function buildItems(events: ConversationEvent[], head: string | null): It
   let userEventId: string | null = null;
   // A branch may start with a prefix the user does not see, so its switcher moves to the next message.
   let versions: Versions | null = null;
-  for (const event of visiblePath(events, head)) {
+  const path = visiblePath(events, head);
+  const refused = new Set(path.flatMap((event) => (event.kind === "notice" ? (event.body.pictures ?? []) : [])));
+  for (const event of path) {
     versions = versionsOf(event, children) ?? versions;
     switch (event.kind) {
       case "user":
-        items.push({ type: "user", key: event.id, event, versions });
+        items.push({ type: "user", key: event.id, event, versions, refused });
         reply = null;
         versions = null;
         userEventId = event.id;

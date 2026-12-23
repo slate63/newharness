@@ -235,6 +235,8 @@ test("a picture that the model program refuses is said between the message and t
   await expect(reply(page)).toContainText("I cannot see it.");
   const said = page.getByText("The model program did not accept photo.png, so the model has not seen it.", { exact: true });
   await expect(said).toBeVisible();
+  await expect(mine(page).getByRole("list", { name: "Attached files" })).toContainText("Not seen by the model");
+  await expect(mine(page)).not.toContainText("Shown to the model");
   await page.setViewportSize({ width: 320, height: 720 });
   await wideLetters(page);
   await fits(page);

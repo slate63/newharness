@@ -344,9 +344,11 @@ describe("nobody is locked out", () => {
   });
   it("when several changes are made at once and one of them is refused", async () => {
     refuseOnce("No.");
-    const [one, two] = await Promise.allSettled([propose("https://one.example"), propose("https://two.example")]);
-    expect([one?.status, two?.status]).toEqual(["rejected", "fulfilled"]);
-    expect(saved().proposed?.url).toBe("https://two.example");
+    const urls = ["https://one.example", "https://two.example"];
+    const outcomes = await Promise.allSettled(urls.map((url) => propose(url)));
+    // The password of each is looked at first, so either may come first and be refused. The other one counts.
+    expect(outcomes.map(({ status }) => status).toSorted()).toEqual(["fulfilled", "rejected"]);
+    expect(saved().proposed?.url).toBe(urls[outcomes.findIndex(({ status }) => status === "fulfilled")]);
   });
   it("by switching off the plain address, which only a page at the safe one can do", async () => {
     await expect(ada.confirmed("address.setPlain", { allowed: false })).rejects.toThrow(/no address with encryption/i);

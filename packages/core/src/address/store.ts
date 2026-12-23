@@ -1,7 +1,18 @@
-import type { AddressCheck, AddressStatus, AddressWay } from "@newharness/protocol";
+import type { AddressCheck, AddressStatus, AddressWay, NameService } from "@newharness/protocol";
 import type { Database } from "../storage/database.ts";
 import { readServerValue, writeServerValue } from "../storage/settings.ts";
+import type { Order } from "./acme.ts";
 
+/** How far the work for a certificate has come. It is saved after every step, so that it goes on after a restart. */
+export type CertificateWork = {
+  order?: Order;
+  /** What stands at the name service now as a proof. */
+  written?: string;
+  /** How often the authority looked for the present proof in vain. */
+  looks: number;
+  /** Since when the authority has been looking, while it has not decided. */
+  askedAt?: number;
+};
 export type SavedAddress = {
   /** Such as `https://ada.duckdns.org:8080`. */
   url: string;
@@ -18,6 +29,14 @@ export type SavedAddress = {
   terms?: string;
   /** SHA-256 of the certificate of one's own authority. */
   fingerprint?: string;
+  /** Who keeps the name, and the private address it was last told. */
+  service?: NameService;
+  pointed?: string;
+  work?: CertificateWork;
+  /** Before this time, in milliseconds, nobody is asked anything. */
+  next?: number;
+  /** When administrators were last told that the certificate could not be renewed, in milliseconds. */
+  toldAt?: number;
 };
 export type ProposedAddress = SavedAddress & {
   /** When it was proposed, in milliseconds. */

@@ -3,6 +3,7 @@ import { addressOf } from "./address.ts";
 import { Checks, checkRoute, checkUpgrade } from "./check.ts";
 import { addressHandlers, frontWay, type Ways } from "./handlers.ts";
 import { shareRoute } from "./share-route.ts";
+import { NameWay } from "./way-name.ts";
 
 export const addressFeature: FeatureModule = {
   name: "address",
@@ -12,14 +13,17 @@ export const addressFeature: FeatureModule = {
     config.fronts = () => address.fronts();
     const checks = new Checks();
     const ways: Ways = { front: frontWay(address) };
+    const name = new NameWay(services, address);
+    ways.name = name;
     return {
       handlers: addressHandlers(address, checks, ways),
       routes: [checkRoute(services, address, checks), shareRoute],
       upgrades: [checkUpgrade(services, address, checks)],
+      hosts: [{ purpose: "certificate", list: () => name.hosts() }],
       start: () => address.start(),
       // It also runs once after the start.
       upkeep: async () => { if (config.homeNetwork) for (const way of Object.values(ways)) await way.look(); },
-      close: () => address.close(),
+      close: () => { name.close(); address.close(); },
     };
   },
 };

@@ -77,4 +77,22 @@ export const address = {
     ],
     command: (port: string) => `tailscale serve --bg --https=443 http://127.0.0.1:${port}`, copyCommand: "Copy the command", portHelp: "Put the port of this server in place of 8080.",
   },
+  /** The way with a name and a certificate the server gets itself. */
+  name: {
+    service: "Who keeps the name", services: { duckdns: "DuckDNS", cloudflare: "Cloudflare" }, about: { duckdns: "Free. The name ends in duckdns.org.", cloudflare: "For a domain of your own that Cloudflare looks after." },
+    steps: {
+      duckdns: ["Sign in at www.duckdns.org and add a name there. Any name that is free will do.", "Copy the token from the top of that page."],
+      cloudflare: ["In your profile at Cloudflare, under API Tokens, create a token with the permissions Zone Read and DNS Write.", "Limit it to the one domain that the name is in. Then it can do nothing to your other domains."],
+    },
+    name: "Name", nameHelp: { duckdns: "As it stands in your DuckDNS account.", cloudflare: "A name below your domain that nothing uses yet. The domain itself stays as it is." }, example: { duckdns: "ada.duckdns.org", cloudflare: "home.example.com" },
+    token: "Token", tokenHelp: "It is kept encrypted on this server, for renewing the certificate, and never shown again.",
+    duckdnsToken: "This token can change every name in your DuckDNS account. Use an account only for this.",
+    home: "Address of this server at home", homeHelp: "Give the NAS a fixed address in your router, or the name will lead nowhere one day.",
+    terms: "I accept the terms of Let's Encrypt", termsLink: "Read the terms", termsAddress: "https://letsencrypt.org/repository/",
+    start: "Get the certificate", starting: "Beginning", missing: "Fill in the name, the token and the address first.", missingTerms: "Accept the terms of Let's Encrypt first.",
+    progress: "Progress", done: "Done", now: "In progress", later: "Not yet", lines: { name: "Name set", proof: "Proof written", certificate: "Certificate received" },
+    takes: "This takes a few minutes and goes on by itself. You can leave this page.", failed: "Nothing you entered was kept. Give this up, then enter it again.",
+    renews: "Will be renewed", renew: "Renew now", renewing: "Beginning", removeText: "The name stays at the name service until you delete it there. This server forgets its token.",
+    moved: (home: string) => `The server seems to have moved to ${home}. Point the name there?`, move: "Point the name there", moving: "Changing the name",
+  },
 } as const;

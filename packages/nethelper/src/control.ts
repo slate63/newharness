@@ -23,6 +23,8 @@ export type AddressSetting = {
   /** Whose word counts for where a request came from. */
   proxies: string[];
   tls: { cert: string; key: string } | null;
+  /** The certificate of an address that is being tried. Only connections that ask for a name of its own get it, unless there is no other. */
+  tried?: { cert: string; key: string } | null;
   /** Whether it also answers without encryption while the certificate is valid. */
   plain: boolean;
 };

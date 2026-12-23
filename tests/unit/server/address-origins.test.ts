@@ -252,3 +252,19 @@ it("tells the administrator and the assistant of the safe address once it is in 
   await assistant.close();
   client.close();
 });
+
+it("opens the way to the authority and the name service only while a name is tried or used", async () => {
+  const server = await startTestServer();
+  try {
+    const { db, network } = server.core.services;
+    const open = () => network.current().hosts.certificate;
+    expect(open()).toEqual([]);
+    const name = { url: "https://home.example.com:8080", way: "name", service: "cloudflare", home: "192.168.1.20", pointed: "192.168.1.20" } as const;
+    writeAddress(db, { proposed: { ...name, at: Date.now(), step: "check", checks: [] } });
+    expect(open()).toEqual(["acme-v02.api.letsencrypt.org:443", "api.cloudflare.com:443"]);
+    writeAddress(db, { proposed: { ...name, at: Date.now(), step: "failed", checks: [] } });
+    expect(open()).toEqual([]);
+    writeAddress(db, { proposed: null, current: { ...name, service: "duckdns" } });
+    expect(open()).toEqual(["acme-v02.api.letsencrypt.org:443", "www.duckdns.org:443"]);
+  } finally { await server.stop(); }
+});

@@ -30,7 +30,7 @@ describe("an address of a way that works by itself", () => {
     secrets = new FileSecretStore(h.dir);
     const services = {
       config: { homeNetwork: true, log: (line: string) => h.log.push(line) }, db: h.server, spaces: h.spaces, secrets, bus: { toUser: () => undefined },
-      accounts: { users: () => [], sessions: () => [], audit: (_user: string, ...rest: string[]) => { done.push(rest.join(": ")); } }, network: { useAddress: async () => { told++; } },
+      accounts: { users: () => [], sessions: () => [], audit: (_user: string, ...rest: string[]) => { done.push(rest.join(": ")); } }, network: { useAddress: async () => { told++; }, apply: async () => undefined },
     } as unknown as Services;
     address = new Address(services);
     const name: WayWork<"name"> = {

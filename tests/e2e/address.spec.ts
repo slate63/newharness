@@ -5,10 +5,14 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:tls";
 import type { Locator, Page } from "@playwright/test";
+import { addressOf } from "../../packages/core/src/address/address.ts";
 import { readAddress, writeAddress } from "../../packages/core/src/address/store.ts";
+import { NameWay } from "../../packages/core/src/address/way-name.ts";
 import type { FeatureModule } from "../../packages/core/src/feature.ts";
 import { featureModules } from "../../packages/core/src/features.ts";
 import { TestClient } from "../fixtures/client.ts";
+import { FakeAuthority } from "../fixtures/fake-authority.ts";
+import { FakeNameService } from "../fixtures/fake-name-service.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 import { box, confirmPassword, expect, password, test as base } from "./helpers.ts";
 import { fits, wideLetters } from "./making.ts";
@@ -66,7 +70,7 @@ test("a proxy in front goes from the entered address to a link for the phone", a
   withoutLookup(server);
   await open(page, server);
   // What this version cannot do is shown, but nobody can choose it.
-  for (const name of ["A name and a certificate, made by this server", "A certificate authority of your own"]) {
+  for (const name of ["A certificate authority of your own"]) {
     const way = page.getByRole("radio", { name });
     await expect(way).toBeDisabled();
     await expect(page.locator("label").filter({ has: way })).toContainText("This version cannot do this yet.");
@@ -215,6 +219,128 @@ test("an address behind a real proxy is checked on the phone, used, and removed 
     await Promise.all(browsers.map((each) => each.close()));
     proxy.close();
   }
+});
+
+/** In place of Let's Encrypt and the name services, for whatever this server asks. */
+function standIns(server: TestServer): FakeNameService {
+  const names = new FakeNameService(new FakeAuthority("https://acme-v02.api.letsencrypt.org"));
+  const { services } = server.core, usual = services.fetchFor;
+  services.fetchFor = (purpose, userId) => (purpose === "certificate" ? names.fetch : usual(purpose, userId));
+  return names;
+}
+/** As if somebody had waited: the time that was saved to go on has come. */
+async function waited({ core: { services } }: TestServer): Promise<void> {
+  const { proposed } = readAddress(services.db);
+  writeAddress(services.db, { proposed: { ...proposed!, next: 0 } });
+  const way = new NameWay(services, addressOf(services));
+  await way.look();
+  way.close();
+}
+
+test("a name with a certificate is entered, watched, tried on a phone and used", async ({ admin: page, server, playwright, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium can be told where a name leads.");
+  withoutLookup(server);
+  const names = standIns(server);
+  await open(page, server);
+  await page.getByRole("radio", { name: "A name and a certificate, made by this server" }).check();
+  await expect(page.getByText("which stays in public lists for ever")).toBeVisible();
+  await button(page, "Continue").click();
+  const form = part(page, "A name and a certificate, made by this server"), start = button(page, "Get the certificate");
+  await expect(form).toContainText("This token can change every name in your DuckDNS account.");
+  await form.getByLabel("Name", { exact: true }).fill("ada");
+  await form.getByLabel("Token", { exact: true }).fill(names.token);
+  await form.getByLabel("Address of this server at home").fill("8.8.8.8");
+  await expect(start).toHaveAttribute("aria-description", "Accept the terms of Let's Encrypt first.");
+  await expect(form.getByRole("link", { name: "Read the terms" })).toHaveAttribute("href", "https://letsencrypt.org/repository/");
+  await form.getByRole("checkbox", { name: "I accept the terms of Let's Encrypt" }).check();
+  await start.click();
+  await confirm(page);
+  await expect(form.getByRole("alert")).toContainText("Enter the private address of this server at home");
+  await form.getByLabel("Address of this server at home").fill("192.168.1.20");
+  await start.click();
+  await confirm(page);
+
+  const check = part(page, "Check the new address"), url = `https://ada.duckdns.org:${server.port}`;
+  await expect(check).toContainText(`${url} is being tried for a day.`);
+  await expect(check.getByRole("listitem").filter({ hasText: "Name set" })).toContainText("Done");
+  await expect(check.getByRole("listitem").filter({ hasText: "Proof written" })).toContainText("In progress");
+  await expect(button(page, "Make a link")).toHaveCount(0);
+  await expect.poll(() => names.done.at(-1)).toBe("txt written");
+  await waited(server);
+  await waited(server);
+  // The page hears of it by itself.
+  await button(page, "Make a link").click();
+  await confirm(page);
+  const phone = await playwright.chromium.launch({ args: ["--host-resolver-rules=MAP ada.duckdns.org 127.0.0.1", "--ignore-certificate-errors"] });
+  try {
+    const tab = await (await phone.newContext({ serviceWorkers: "allow" })).newPage();
+    await tab.goto(await check.locator("code").innerText());
+    await expect(tab.getByText("This address works.")).toBeVisible();
+    await button(page, "Use this address").click();
+    await confirm(page);
+    const used = part(page, "Address in use");
+    await expect(used).toContainText("Leads to192.168.1.20");
+    await expect(used).toContainText("Will be renewed");
+    const first = readAddress(db(server)).current?.certificate;
+    await used.getByRole("button", { name: "Renew now" }).click();
+    await confirm(page);
+    // The authority still knows the name, so nothing has to be proved again.
+    await expect.poll(() => readAddress(db(server)).current?.certificate).not.toBe(first);
+    await tab.goto(`${url}/#/settings/address`);
+    await expect(tab.getByLabel(/^username/i)).toBeVisible();
+    await used.getByRole("button", { name: "Remove" }).click();
+    await expect(page.locator("dialog[open]")).toContainText("The name stays at the name service until you delete it there.");
+  } finally { await phone.close(); }
+});
+
+test("a refused token is said, and the server's move to another address is asked about", async ({ page }) => {
+  test.skip(!homeAddress, "this machine has no network");
+  const server = await startTestServer({ env: { NH_BIND: "0.0.0.0" } });
+  try {
+    withoutLookup(server);
+    const names = standIns(server);
+    await server.administrator();
+    await page.goto(`http://${homeAddress}:${server.port}/#/settings/address`);
+    await page.getByLabel(/^username/i).fill("ada");
+    await page.locator("input[type=password]").fill(password);
+    await page.keyboard.press("Enter");
+    await page.getByRole("radio", { name: "A name and a certificate, made by this server" }).check();
+    await button(page, "Continue").click();
+    const service = page.getByLabel("Who keeps the name"), body = page.locator(".settings-body");
+    await service.selectOption("cloudflare");
+    await expect(page.getByText("Limit it to the one domain that the name is in.")).toBeVisible();
+    await expect(page.getByText("This token can change every name")).toHaveCount(0);
+    await wideLetters(page);
+    await pictures(page, "name-cloudflare", body);
+    await service.selectOption("duckdns");
+    await page.getByLabel("Name", { exact: true }).fill("ada.duckdns.org");
+    await page.getByLabel("Token", { exact: true }).fill("wrong-token");
+    await page.getByLabel("Address of this server at home").fill("192.168.1.20");
+    await page.getByRole("checkbox", { name: "I accept the terms of Let's Encrypt" }).check();
+    await pictures(page, "name-duckdns", body);
+    await button(page, "Get the certificate").click();
+    await confirm(page);
+    await expect(page.getByText("DuckDNS did not accept the token. Copy it again from its page.")).toBeVisible();
+    await pictures(page, "name-failed", body);
+
+    const { proposed } = readAddress(db(server));
+    writeAddress(db(server), { proposed: { ...proposed!, step: "proof", problem: "The certificate authority asks us to wait until 14:20. This goes on by itself.", next: Date.now() + 3_600_000 } });
+    await page.reload();
+    await expect(page.getByText("In progress")).toBeVisible();
+    await wideLetters(page);
+    await pictures(page, "name-progress", body);
+
+    server.core.services.secrets.set("server", "address-token", names.token);
+    writeAddress(db(server), { proposed: null, current: { url: `https://ada.duckdns.org:${server.port}`, way: "name", service: "duckdns", home: "192.168.250.250", pointed: "192.168.250.250", renewsAt: "2027-03-01T00:00:00Z", problem: "The certificate authority cannot be reached. It is tried again at 14:20." } });
+    await page.reload();
+    await expect(page.getByText(`The server seems to have moved to ${homeAddress}. Point the name there?`)).toBeVisible();
+    await wideLetters(page);
+    await pictures(page, "name-in-use", body);
+    await button(page, "Point the name there").click();
+    await confirm(page);
+    await expect(page.getByText("The server seems to have moved")).toHaveCount(0);
+    expect(names.done).toEqual([`leads to ${homeAddress}`]);
+  } finally { await server.stop(); }
 });
 
 test("a proxy with an address of its own is believed only after a tick", async ({ admin: page, server }) => {

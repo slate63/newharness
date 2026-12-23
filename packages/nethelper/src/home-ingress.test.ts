@@ -14,18 +14,20 @@ import { createIngressServer } from "./ingress.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "nh-home-"));
 type Pair = { cert: string; key: string };
-let first: Pair, second: Pair;
+let first: Pair, second: Pair, tried: Pair, number: Pair;
 beforeAll(() => {
-  const make = (name: string): Pair => {
+  const make = (name: string, holdsFor = "DNS:ada.example"): Pair => {
     const [key, cert] = [join(folder, `${name}.key`), join(folder, `${name}.pem`)];
-    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", `/CN=${name}`, "-addext", "subjectAltName=DNS:ada.example", "-keyout", key, "-out", cert], { stdio: "ignore" });
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", `/CN=${name}`, "-addext", `subjectAltName=${holdsFor}`, "-keyout", key, "-out", cert], { stdio: "ignore" });
     return { key: readFileSync(key, "utf8"), cert: readFileSync(cert, "utf8") };
   };
   first = make("first");
   second = make("second");
+  tried = make("tried", "DNS:new.example,DNS:*.new.example");
+  number = make("number", "IP:192.168.1.20");
 });
 /** Takes the certificates made here and no others. Which name was asked for is what the tests are about, so the name in them does not count. */
-const trusting = () => ({ ca: [first.cert, second.cert], checkServerIdentity: () => undefined });
+const trusting = () => ({ ca: [first, second, tried, number].map(({ cert }) => cert), checkServerIdentity: () => undefined });
 const ends: (() => void)[] = [];
 afterEach(() => { vi.useRealTimers(); for (const end of ends.splice(0).reverse()) end(); });
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -124,6 +126,27 @@ describe("one port for http and https", () => {
     expect(await ask(port, "https", { host: "ada.example" })).toMatchObject({ status: 200, certificate: "second" });
     for (const scheme of both) expect((await ask(port, scheme, { host: "evil.example" })).status).toBe(421);
     for (const line of lines) await line.echoes("after");
+  });
+
+  it("shows the certificate of an address being tried only to those who ask for that address", async () => {
+    const { port, use } = await home();
+    const shownFor = async (servername: string) => new Promise<string>((resolve, reject) => {
+      const socket = connectTls({ host: "127.0.0.1", port, ...trusting(), ...(servername && { servername }) }, () => { resolve(String(socket.getPeerCertificate().subject.CN)); socket.destroy(); });
+      socket.on("error", reject);
+    });
+    // The first certificate for an address: a phone has to see it before it is used, and nobody is sent there yet.
+    use(setting({ tls: null, tried, plain: false }));
+    expect(await shownFor("new.example")).toBe("tried");
+    expect((await ask(port, "http")).status).toBe(200);
+    use(setting({ tried }));
+    expect([await shownFor("ada.example"), await shownFor("new.example"), await shownFor("other.example")]).toEqual(["first", "tried", "first"]);
+    // Whoever enters a number names nobody.
+    expect(await shownFor("")).toBe("first");
+    use(setting({ tried: number }));
+    expect([await shownFor("ada.example"), await shownFor("")]).toEqual(["first", "number"]);
+    expect(() => use(setting({ tried: { cert: tried.cert, key: first.key } }))).toThrow("The key does not belong");
+    use(setting());
+    expect([await shownFor("new.example"), await shownFor("")]).toEqual(["first", "first"]);
   });
 
   it("answers to exactly the name that was set, besides those of the home network", async () => {

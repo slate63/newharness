@@ -70,8 +70,9 @@ const strict = (value: unknown): Buffer => {
  * and address of every request, looks for the proofs in `records`, and makes real certificates.
  */
 export class FakeAuthority {
-  readonly origin = "https://authority.example";
-  readonly directory = `${this.origin}/directory`;
+  readonly origin: string;
+  constructor(origin = "https://authority.example") { this.origin = origin; }
+  get directory(): string { return `${this.origin}/directory`; }
   readonly terms = "https://authority.example/terms/2026";
   readonly requests: AuthorityRequest[] = [];
   /** The TXT records of the pretended name service: every value that stands under a name. */

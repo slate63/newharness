@@ -13,6 +13,9 @@ type Parts = Pick<Services, "spaces" | "config" | "db" | "secrets" | "network" |
 const nameOf = ({ url }: SavedAddress): string => new URL(url).hostname.replace(/^\[|\]$/g, "");
 const originOf = ({ url }: SavedAddress): string => new URL(url).origin;
 
+/** Whether it is still the one that was read before some work, with the same certificate. */
+export const isSame = (now: SavedAddress, was: SavedAddress): boolean => now.url === was.url && now.way === was.way && now.certificate === was.certificate;
+
 /** What the server keeps for an address it has a certificate for. Those of a proposal end in `-next`. */
 export const addressSecrets = ["address-key", "address-acme", "address-token"] as const;
 export type AddressSecret = (typeof addressSecrets)[number];
@@ -98,16 +101,26 @@ export class Address {
     const { secrets } = this.#parts;
     const { current, proposed, plain } = this.saved();
     const wide = this.#wide();
-    const key = current?.certificate === undefined ? undefined : secrets.get(SERVER_OWNER, "address-key");
+    const pairOf = (one: SavedAddress | null, name: string) => {
+      const key = one?.certificate === undefined ? undefined : secrets.get(SERVER_OWNER, name);
+      return one?.certificate !== undefined && key !== undefined ? { cert: one.certificate, key } : null;
+    };
+    const tried = pairOf(proposed, "address-key-next");
     return {
       // The first is the one people are sent to.
       hosts: [...new Set([...[current, proposed].flatMap((one) => (one ? [nameOf(one)] : [])), ...(wide ? [...this.#routes.keys()].map((label) => `${label}.${nameOf(wide)}`) : [])])],
-      proxies: current?.proxy ? [current.proxy] : [], tls: current?.certificate !== undefined && key !== undefined ? { cert: current.certificate, key } : null, plain,
+      proxies: current?.proxy ? [current.proxy] : [], tls: pairOf(current, "address-key"), ...(tried && { tried }), plain,
     };
   }
-  /** Tells the network helper which names it answers to and with which certificate. It keeps what it heard last, so it is told at every start, also that there is nothing. */
+  /**
+   * Tells the network helper which names it answers to and with which certificate, and whom the server may ask for one. It keeps what it heard last,
+   * so it is told at every start, also that there is nothing.
+   */
   async apply(): Promise<void> {
-    if (this.#parts.config.homeNetwork) await this.#parts.network.useAddress(this.#setting());
+    const { config, network } = this.#parts;
+    if (!config.homeNetwork) return;
+    await network.useAddress(this.#setting());
+    await network.apply();
   }
 
   #log(error: unknown): void { this.#parts.config.log(`Address: ${String(error)}`); }
@@ -161,6 +174,13 @@ export class Address {
     const { proposed } = this.saved();
     if (proposed?.at !== at) return;
     writeAddress(this.#parts.db, { proposed: { ...proposed, ...change(proposed) } });
+    this.tell();
+  }
+  /** The same for the address in use. Nothing happens when it has another certificate by now, or is gone. */
+  noteCurrent(was: SavedAddress, change: Partial<SavedAddress>): void {
+    const { current } = this.saved();
+    if (!current || !isSame(current, was)) return;
+    writeAddress(this.#parts.db, { current: { ...current, ...change } });
     this.tell();
   }
 

@@ -14,8 +14,8 @@ type Input<W extends AddressWay> = Extract<Params<"address.propose">, { way: W }
 export type WayWork<W extends AddressWay = AddressWay> = {
   /** Looks at what was entered and says what is to be tried, with its secrets. It saves nothing itself, so that all of it can be put back. */
   propose: (input: Input<W>, caller: Caller) => Promise<{ proposed: Omit<ProposedAddress, "at">; secrets?: Partial<Record<AddressSecret, string>> }>;
-  /** Goes on with what is still to be done for the address in use and the one that is being tried. Asked after a proposal, at the start, every day, and by hand. */
-  look: () => Promise<void>;
+  /** Goes on with what is still to be done for the address in use and the one that is being tried. Asked after a proposal, at the start, every day, and by hand. `renew`: a new certificate is wanted now for the address in use. */
+  look: (renew?: boolean) => Promise<void>;
   /** After an address of this way is not in use any more. */
   remove: () => Promise<void>;
 };
@@ -168,7 +168,7 @@ export function addressHandlers(address: Address, checks: Checks, ways: Ways): H
       if (current?.way !== "name") throw new UserError("conflict", "Only a name that this server looks after can be pointed somewhere else.");
       const work = workOf("name");
       const home = homeAddress(text);
-      await address.change((state) => (state.current?.url === current.url ? { current: { ...state.current, home } } : {}));
+      await address.change((state) => (state.current?.url === current.url ? { current: { ...state.current, home, next: 0 } } : {}));
       audit(s, caller, "pointed the address somewhere else", `${current.url} to ${home}`);
       await work.look();
       return statusOf(s, address, caller);
@@ -178,7 +178,7 @@ export function addressHandlers(address: Address, checks: Checks, ways: Ways): H
       if (!current || current.way === "front") throw new UserError("conflict", "This server has no certificate of its own that could be renewed.");
       const work = workOf(current.way);
       audit(s, caller, "asked for a new certificate for the address", current.url);
-      await work.look();
+      await work.look(true);
       return statusOf(s, address, caller);
     }),
     "address.remove": change(async (_p, caller, s) => {

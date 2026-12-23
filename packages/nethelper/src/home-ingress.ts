@@ -2,6 +2,7 @@ import { createPrivateKey, X509Certificate } from "node:crypto";
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { createServer, isIP, isIPv6, type Server, type Socket } from "node:net";
+import { createSecureContext, type SecureContext } from "node:tls";
 import { addressInRanges } from "./addresses.ts";
 import type { AddressSetting } from "./control.ts";
 import { hostOf, type IngressOptions, isEncrypted, notHere, oneOf, passToCore } from "./ingress.ts";
@@ -16,6 +17,16 @@ export type HomeIngressOptions = Pick<IngressOptions, "coreSocket" | "hosts" | "
 
 /** The first byte of every TLS connection. No HTTP request can begin with it. */
 const tlsHandshake = 0x16;
+
+type Pair = NonNullable<AddressSetting["tls"]>;
+type Shown = { pair: Pair; certificate: X509Certificate; context: SecureContext };
+/** Throws when the two do not work together. */
+function read(pair: Pair): Shown {
+  const certificate = new X509Certificate(pair.cert);
+  // Without this a certificate with no key would be taken, and then answer nobody.
+  if (!certificate.checkPrivateKey(createPrivateKey(pair.key))) throw new Error("The key does not belong to the certificate.");
+  return { pair, certificate, context: createSecureContext(pair) };
+}
 
 function checkProxies(proxies: readonly string[]): void {
   for (const proxy of proxies) {
@@ -35,6 +46,8 @@ export function createHomeIngress(options: HomeIngressOptions): { server: Server
   let setting: AddressSetting = { hosts: [], proxies: [], tls: null, plain: true };
   let isOwn = oneOf(options.hosts);
   let valid: { from: number; to: number } | undefined;
+  /** The certificate in use, and then the one that is being tried. */
+  let shown: Shown[] = [];
 
   /** Nobody is locked out by a certificate that ended: plain requests are refused only while an encrypted one would work. */
   const answersPlain = () => setting.plain || !valid || Date.now() < valid.from || Date.now() > valid.to;
@@ -53,7 +66,7 @@ export function createHomeIngress(options: HomeIngressOptions): { server: Server
 
   const slow = { headersTimeout: limits.headers, requestTimeout: limits.request, connectionsCheckingInterval: limits.look };
   const plain = createHttpServer(slow, handler);
-  const safe = createHttpsServer({ ...slow, handshakeTimeout: limits.greeting }, handler);
+  const safe = createHttpsServer({ ...slow, handshakeTimeout: limits.greeting, SNICallback: (name, done) => done(null, shown.find(({ certificate }) => certificate.checkHost(name) !== undefined)?.context) }, handler);
   for (const inner of [plain, safe]) {
     inner.on("upgrade", upgrade);
     // Node watches for slow clients only from this event on, and a server that never listens would not have it.
@@ -76,7 +89,7 @@ export function createHomeIngress(options: HomeIngressOptions): { server: Server
       if (start[0] !== tlsHandshake) {
         plain.emit("connection", socket);
         socket.resume();
-      } else if (setting.tls) {
+      } else if (shown.length) {
         socket.allowHalfOpen = false;
         safe.emit("connection", socket);
       } else drop();
@@ -90,17 +103,15 @@ export function createHomeIngress(options: HomeIngressOptions): { server: Server
       // All of it is tried before any of it counts.
       checkProxies(next.proxies);
       const own = oneOf([...options.hosts, ...next.hosts]);
-      let life: typeof valid;
-      if (next.tls) {
-        const certificate = new X509Certificate(next.tls.cert);
-        // Without this a certificate with no key would be taken, and then answer nobody.
-        if (!certificate.checkPrivateKey(createPrivateKey(next.tls.key))) throw new Error("The key does not belong to the certificate.");
-        life = { from: certificate.validFromDate.getTime(), to: certificate.validToDate.getTime() };
-        safe.setSecureContext(next.tls);
-      }
+      const inUse = next.tls && read(next.tls), tried = next.tried ? read(next.tried) : null;
+      const all = [inUse, tried].filter((one) => one !== null);
+      // A browser that was given a number names no host. Then the certificate that holds for numbers is meant.
+      const usual = all.find(({ certificate }) => certificate.subjectAltName?.includes("IP Address:")) ?? all[0];
+      if (usual) safe.setSecureContext(usual.pair);
+      shown = all;
       setting = next;
       isOwn = own;
-      valid = life;
+      valid = inUse ? { from: inUse.certificate.validFromDate.getTime(), to: inUse.certificate.validToDate.getTime() } : undefined;
     },
   };
 }

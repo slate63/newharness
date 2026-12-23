@@ -21,7 +21,7 @@ describe("the address for others", () => {
   beforeEach(async () => {
     h = await createHarness();
     [told, heard] = [[], []];
-    services = { config: config(), db: h.server, spaces: h.spaces, secrets: new FileSecretStore(h.dir), accounts: { users: () => [{ id: "a", role: "administrator" }, { id: "b", role: "member" }] }, bus: { toUser: (id: string) => { heard.push(id); } }, network: { useAddress: async (setting: AddressSetting) => { told.push(setting); } } } as unknown as Services;
+    services = { config: config(), db: h.server, spaces: h.spaces, secrets: new FileSecretStore(h.dir), accounts: { users: () => [{ id: "a", role: "administrator" }, { id: "b", role: "member" }] }, bus: { toUser: (id: string) => { heard.push(id); } }, network: { useAddress: async (setting: AddressSetting) => { told.push(setting); }, apply: async () => undefined } } as unknown as Services;
     address = addressOf(services);
   });
   afterEach(() => { h.spaces.close(); h.tables.close(); });
@@ -122,6 +122,14 @@ describe("the address for others", () => {
     services.secrets.set(SERVER_OWNER, "address-key", "KEY");
     await address.apply();
     expect(told.map(({ tls }) => tls)).toEqual([null, { cert: "CERT", key: "KEY" }]);
+  });
+  it("goes with the certificate of an address that is being tried, beside the one in use", async () => {
+    writeAddress(h.server, { current: { ...ada, certificate: "CERT" }, proposed: { ...tried({ url: "https://nas.lan:8080", way: "own" }), certificate: "NEW" } });
+    services.secrets.set(SERVER_OWNER, "address-key", "KEY");
+    await address.apply();
+    services.secrets.set(SERVER_OWNER, "address-key-next", "NEW KEY");
+    await address.apply();
+    expect(told.map(({ tls, tried: next }) => [tls, next])).toEqual([[{ cert: "CERT", key: "KEY" }, undefined], [{ cert: "CERT", key: "KEY" }, { cert: "NEW", key: "NEW KEY" }]]);
   });
   it("tells the helper of labels as they come and go, and logs a refusal", async () => {
     address.serve("early", route);

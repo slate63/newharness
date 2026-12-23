@@ -5,7 +5,7 @@ import { outcomeOf } from "../built-in/server.ts";
 import { type Connectors, type FoundTool, PermissionMissing, ServerHeld, ToolChanged } from "../connectors/manager.ts";
 import { fileInWords, findMarkers, type GivenFile, giveFiles, lookAt, readAgain, standIns, takesFile } from "../connectors/give-files.ts";
 import { toolHash } from "../connectors/history.ts";
-import { readResult } from "../connectors/results.ts";
+import { placesOf, readResult } from "../connectors/results.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import { asSource, quoteOutside } from "../conversation/source.ts";
 import type { EventOf } from "../conversation/store.ts";
@@ -183,7 +183,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     const how = { conversationId: root.incognito ? null : root.id, asked: files !== undefined || !leaving.ok || verdict === "ask" };
     try {
       const result = await connectors.call(userId, target, sent, context.ask, context.signal, conversation, how);
-      const { text, links, ...files } = await readResult(result, found.tool.name, { show: null, failed: (error) => services.config.log(`Tool ${found.full}, a file it returned: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`), keep: (name, bytes) => spaces.made.keep(space, conversation.id, { name, bytes, eventId: null, place: "tool" }) });
+      const { text, links, ...files } = await readResult(result, found.tool.name, placesOf(services, space, { conversationId: conversation.id, connectorId: found.connectorId, from: `Tool ${found.full}`, signal: context.signal }));
       const from = links && { links: links.map((link) => ({ ...link, connectorId: found.connectorId })) };
       return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail: { ...detail, ...files, ...from } };
     } catch (error) {

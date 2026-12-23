@@ -47,7 +47,7 @@ export type ConnectorSource = { kind: "workspace"; id: string; key: string; show
 /** Saved once, by whoever added it. `wanted` names the values each user must give. */
 type Stored = { name: string; transport: ConnectorTransport; sharedCredential: boolean; bundleId: string | null; wanted: { name: string; required: boolean }[]; source?: ConnectorSource | null; /** The entry of the list of services it was added from. */ serviceId?: string };
 /** One person's choices. */
-type Choices = { enabled: boolean; alwaysLoad: boolean; consent: string; hosts: string[]; workspaces: string[]; tools: Record<string, ToolSetting>; signedIn: boolean;
+type Choices = { enabled: boolean; alwaysLoad: boolean; /** Whether the model is shown the pictures that its tools return. */ pictures: boolean; consent: string; hosts: string[]; workspaces: string[]; tools: Record<string, ToolSetting>; signedIn: boolean;
   /** The permissions chosen at the last sign-in. */
   scopes: string[];
   /** Those among them that the service asked for only later, by refusing something. */
@@ -95,7 +95,7 @@ function basic(header: string, values: Record<string, string>): string | undefin
   return pair && `Basic ${Buffer.from(expand(pair, values)).toString("base64")}`;
 }
 export { slug };
-const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [], waiting: [] };
+const noChoices: Choices = { enabled: false, alwaysLoad: false, pictures: true, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [], waiting: [] };
 
 /** How a server is reached or started, as a person may read it. Of one they did not write themselves, without the secrets its file holds. */
 const shownTransport = ({ source, transport }: Stored): ConnectorTransport => (source ? safeTransport(transport) : transport);
@@ -287,7 +287,7 @@ export class Connectors {
     const quiet = services.find(({ id }) => id === connector.stored.serviceId)?.quietTools ?? [];
     const state = !enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
-      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }),
+      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, pictures: choices.pictures, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }),
       state, problem: held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
       tools: held === undefined ? live.tools.map((tool) => {
         const { setting, changed, alwaysAsks } = this.#settingOf(userId, connector, choices, tool);
@@ -507,6 +507,16 @@ export class Connectors {
   }
 
   setAlwaysLoad(userId: string, id: string, alwaysLoad: boolean): Connector { this.describe(userId, id); this.#choose(userId, id, { alwaysLoad }); this.#s.changed(userId); return this.describe(userId, id); }
+
+  setPictures(userId: string, id: string, pictures: boolean): Connector {
+    if (id === builtInId) throw new UserError("invalid", "This app's own MCP server returns no pictures.");
+    this.describe(userId, id);
+    this.#choose(userId, id, { pictures });
+    this.#s.changed(userId);
+    return this.describe(userId, id);
+  }
+  /** Whether the model may be shown pictures that this server gave. Not those of a server that was removed, because what was chosen for it is gone too. */
+  showsPictures(userId: string, id: string): boolean { return this.#defined(userId).some((each) => each.id === id) && this.#choices(userId, id).pictures; }
 
   /** Remote hosts each switched-on connector may contact, for the network helper. */
   remoteHosts(userIds: string[]): string[] {

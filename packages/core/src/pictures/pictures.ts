@@ -82,20 +82,34 @@ const sizeOf = ({ width, height }: Picture): string => `${width} × ${height}`;
 /** Pictures that a conversation made or was given by a tool, as the model is shown them. */
 export class Pictures {
   readonly #made: MadeFiles;
-  #services: Pick<Services, "bus"> | undefined;
+  #services: Pick<Services, "bus" | "connectors"> | undefined;
   /** What was asked for in the newest step of a conversation, by the id of the file. Only what the model is shown stays. */
   readonly #steps = new Map<string, { step: string; asked: Map<string, Promise<ForModel>> }>();
   /** Who waits for the copy of a file. */
   readonly #waiting = new Map<string, Set<() => void>>();
   constructor(made: MadeFiles) { this.#made = made; }
 
-  connect(services: Pick<Services, "bus">): void { this.#services = services; }
+  connect(services: Pick<Services, "bus" | "connectors">): void { this.#services = services; }
+  get #connected() { if (!this.#services) throw new Error("The store of pictures is not connected."); return this.#services; }
 
   /**
    * Whether the model is shown this kept file in this step. A tool that gets a yes writes the id into `detail.toModel` of its result.
    * `conversationId` is the one at work, also when it is a helper. Asked twice in a step, a file gets the same answer.
    */
   async forModel(space: UserSpace, conversationId: string, fileId: string, signal: AbortSignal): Promise<ForModel> {
+    const held = this.#held(space, conversationId, fileId);
+    if (held) return held;
+    const said = await this.#offer(space, conversationId, fileId, signal);
+    // A smaller copy can take a while, and the person can switch it off meanwhile.
+    return (said.ok && this.#held(space, conversationId, fileId)) || said;
+  }
+  /** What is said of a picture from an MCP server whose pictures the person keeps from the model. Asked here, so that no tool can get past it. */
+  #held(space: UserSpace, conversationId: string, fileId: string): ForModel | undefined {
+    const { name = "", from = [] } = keptPicture(space, conversationId, fileId) ?? {};
+    if (from.every((id) => this.#connected.connectors.showsPictures(space.id, id))) return undefined;
+    return { ok: false, text: `${modelName(name)} came from an MCP server whose pictures are not shown to you. The user can see it in the chat, and can attach it to a message.` };
+  }
+  async #offer(space: UserSpace, conversationId: string, fileId: string, signal: AbortSignal): Promise<ForModel> {
     const kept = keptPicture(space, conversationId, fileId);
     if (!kept) throw notFound("file");
     const name = modelName(kept.name);
@@ -153,8 +167,7 @@ export class Pictures {
   }
   /** Asks the pages that have the conversation open for a smaller copy. Ends when there is one, or after a while without. */
   #copyMade(space: UserSpace, root: string, fileId: string, side: number, signal: AbortSignal): Promise<void> {
-    const { bus } = this.#services ?? {};
-    if (!bus) throw new Error("The store of pictures is not connected.");
+    const { bus } = this.#connected;
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     const stopped = () => reject(new Error("Stopped."));
     if (signal.aborted) stopped();

@@ -9,7 +9,7 @@ import type { Services } from "../server/services.ts";
 import type { ToolContext, ToolOutput } from "../tools/tool.ts";
 import type { UserSpace } from "../users/space.ts";
 import { PermissionMissing, ServerHeld } from "./manager.ts";
-import { readResult } from "./results.ts";
+import { placesOf, readResult } from "./results.ts";
 
 type Answer = Awaited<ReturnType<ReadAddress["read"]>>;
 /** A link as the result that brought it keeps it. `connector` is what its server was called there. */
@@ -32,7 +32,8 @@ function linkOf(space: UserSpace, conversationId: string, key: string): Given | 
 }
 
 /** Links that tools returned, as addresses of `read`. The MCP server that gave one is asked for it. Nothing is ever fetched from the link's own address. */
-export function linkReads({ config, connectors, spaces }: Pick<Services, "config" | "connectors" | "spaces">): ReadAddress {
+export function linkReads(services: Pick<Services, "config" | "connectors" | "spaces">): ReadAddress {
+  const { config, connectors, spaces } = services;
   /** Why the server of a link is not asked now. */
   async function problemOf(userId: string, conversation: StoredConversation, { connectorId }: Given): Promise<string | undefined> {
     // One that is on and not running, such as after a restart, is started by this.
@@ -59,10 +60,9 @@ export function linkReads({ config, connectors, spaces }: Pick<Services, "config
     const failed = (text: string): ToolOutput => ({ ok: false, text, summary: "failed", detail: { connector, connectorId } });
     try {
       const contents = await connectors.resourceContents(userId, connectorId, uri, { signal, given: link.at });
-      const { text, made } = await readResult({ content: contents.map((resource) => ({ type: "resource", resource })) }, "link", {
-        show: null, failed: log, keep: (name, bytes) => spaces.made.keep(space, conversation.id, { name, bytes, eventId: null, place: "tool" }),
-      });
-      return { text, summary: `read the link ${quoteOutside(modelName(link.title))} from ${connector}`, detail: { connector, connectorId, ...(made && { made }) }, source };
+      const places = placesOf(services, space, { conversationId: conversation.id, connectorId, from: `A link of the MCP server ${connector}`, signal });
+      const { text, made, toModel } = await readResult({ content: contents.map((resource) => ({ type: "resource", resource })) }, "link", places);
+      return { text, summary: `read the link ${quoteOutside(modelName(link.title))} from ${connector}`, detail: { connector, connectorId, ...(made && { made }), ...(toModel && { toModel }) }, source };
     } catch (error) {
       if (signal.aborted) throw error;
       if (error instanceof ServerHeld) return refused(error.message);

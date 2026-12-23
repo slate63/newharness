@@ -19,10 +19,10 @@ import { cleanName, fittingName, numbered } from "./names.ts";
 type Place = MadeFile["place"];
 type Found = { path: string; bytes: number; modified: Date; picture?: Picture | undefined };
 type Known = Map<string, Row>;
-/** As a row holds it. The smaller copy is of this very content, so it is forgotten together with it when the file changes. `given`: the model was given the file as it is. */
-type Noted = Partial<Picture> & { view?: Picture; given?: true };
+/** As a row holds it. The smaller copy is of this very content, so it is forgotten together with it when the file changes. `given`: the model was given the file as it is. `from`: ids of the MCP servers that gave it. */
+type Noted = Partial<Picture> & { view?: Picture; given?: true; from?: string[] };
 const notedIn = ({ picture }: Row): Noted => (picture === null ? {} : (JSON.parse(String(picture)) as Noted));
-export type Kept = { name: string; bytes: Buffer; /** Null while the step's event is not written yet, which is usual for a tool. */ eventId: string | null; place: "tool" };
+export type Kept = { name: string; bytes: Buffer; /** Null while the step's event is not written yet, which is usual for a tool. */ eventId: string | null; place: "tool"; /** The id of the MCP server that gave it. */ from?: string };
 
 const largestKept = 100 * 1024 * 1024;
 const mostListed = 500;
@@ -50,20 +50,20 @@ export function modelName(name: string): string {
 
 /** The part of a row that says what the picture is. */
 function pictureNoted(row: Row): Picture | null {
-  const { view: _view, given: _given, ...picture } = notedIn(row);
+  const { view: _view, given: _given, from: _from, ...picture } = notedIn(row);
   return picture.mediaType === undefined ? null : (picture as Picture);
 }
 
 /** What is known of a file as a picture, without a look at the disk. `root`: the conversation that has it. `path` is where a file that a tool gave lies, `view` the smaller copy that the model is shown in its place. */
-export type KeptPicture = { id: string; root: string; name: string; path: string; bytes: number; picture: Picture | null; view?: { path: string; picture: Picture } | undefined; given: boolean };
+export type KeptPicture = { id: string; root: string; name: string; path: string; bytes: number; picture: Picture | null; view?: { path: string; picture: Picture } | undefined; given: boolean; /** The MCP servers that gave it. */ from: readonly string[] };
 export function keptPicture(space: UserSpace, conversationId: string, id: string): KeptPicture | undefined {
   const root = rootOf(space, conversationId);
   const row = space.storeFor(root).db.get("SELECT * FROM made_files WHERE id = ? AND conversation_id = ?", id, root);
   if (!row) return undefined;
-  const { view, given = false } = notedIn(row);
+  const { view, given = false, from = [] } = notedIn(row);
   const path = String(row.path);
   return {
-    id, root, name: basename(path), path: join(space.conversationFolder(root), folders.tool, path), bytes: Number(row.bytes), picture: pictureNoted(row), given,
+    id, root, name: basename(path), path: join(space.conversationFolder(root), folders.tool, path), bytes: Number(row.bytes), picture: pictureNoted(row), given, from,
     view: view && { path: viewPath(space, root, id, view), picture: view },
   };
 }
@@ -85,7 +85,7 @@ export class MadeFiles {
   get #connected() { if (!this.#services) throw new Error("The store of files is not connected."); return this.#services; }
 
   /** Stores a file that a tool gives, where the model reads it at `/received`. It never replaces another: an equal one of the same name is used again. */
-  async keep(space: UserSpace, conversationId: string, { name, bytes, eventId, place }: Kept): Promise<MadeFile> {
+  async keep(space: UserSpace, conversationId: string, { name, bytes, eventId, place, from }: Kept): Promise<MadeFile> {
     if (bytes.length > largestKept) throw new UserError("invalid", "That file is larger than 100 MB, so it was not kept.");
     const root = rootOf(space, conversationId);
     const own = space.conversationFolder(root);
@@ -101,6 +101,9 @@ export class MadeFiles {
         const known = db.get("SELECT * FROM made_files WHERE conversation_id = ? AND place = ? AND path = ?", root, place, path);
         const row = known
           ?? this.#save(space, root, place, [{ path, bytes: bytes.length, modified: sizeInside(folder, join(folder, path))?.modified ?? new Date(), picture: pictureOf(bytes) }])[0] as Row;
+        const { from: earlier = [], mediaType: isPicture } = notedIn(row);
+        // The same file can come from several, and each of them can be switched off.
+        if (from !== undefined && isPicture && !earlier.includes(from)) this.#noteMore(space, root, String(row.id), { from: [...earlier, from] });
         if (!known) this.#tell(space, root);
         // A helper's event is in another store, or goes with the helper.
         if (eventId === null || root !== conversationId) return this.#shown(space, row);

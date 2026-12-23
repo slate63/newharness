@@ -323,6 +323,8 @@ export const Connector = z.object({
   transport: z.union([ConnectorTransport, z.object({ type: z.literal("built-in") })]),
   /** Shared connectors: everyone uses the administrator's credential, and calls are recorded per person. */
   sharedCredential: z.boolean(), enabled: z.boolean(), alwaysLoad: z.boolean(),
+  /** Whether the model is shown the pictures that its tools return. Not there for the app's own, which returns none. */
+  pictures: z.boolean().optional(),
   state: z.enum(["off", "needs-values", "needs-consent", "installing", "starting", "ready", "needs-sign-in", "needs-host", "failed"]),
   problem: z.string(),
   /** What the person is being asked to agree to: the exact command, or the host. */

@@ -581,3 +581,60 @@ test("what a tool gave stands under its call: files, links with their whole addr
     for (const stop of cleanup) await stop();
   }
 });
+
+test("pictures of an MCP server can be kept from the model, and the person still sees them", async ({ admin: page, server }) => {
+  const cleanup: (() => unknown)[] = [];
+  const client = new TestClient(server.port);
+  await client.signIn("signin", { username: "ada", password });
+  await client.connect();
+  try {
+    const h = await leavingOn(server, client, cleanup);
+    const files = await startFiles();
+    cleanup.push(files.close);
+    await client.confirmed("server.updateSettings", { allowedPrivate: [...(await client.call("server.settings", {})).allowedPrivate, new URL(files.url).host] });
+    const connectorId = await h.save("Files", files.url);
+    h.services.connectors.setTool(h.space.id, connectorId, "chart", "allow");
+    const id = await h.chat();
+    const { conversation } = await client.call("conversations.open", { id });
+    await client.call("models.updateModel", { ref: conversation.model, vision: true });
+    files.answers.tool = { content: [imagePart(drawnPng(400, 240))] };
+    server.model.script = (request) => (stepsOf(request) || JSON.stringify(request.messages.at(-1)).includes("Pictures from the results above") ? { text: "Here is the plan." } : { calls: [{ name: "call_tool", args: { name: "files.chart", arguments: {} } }] });
+    const pictures = () => JSON.stringify(server.model.requests.at(-1)).split("data:image/png;base64,").length - 1;
+
+    await page.goto(`http://localhost:${server.port}/#/connectors/${connectorId}`);
+    const shows = page.getByRole("switch", { name: "Show pictures to the model" });
+    await expect(shows).toBeChecked();
+    for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 1100 });
+      await page.emulateMedia({ colorScheme });
+      // On a narrow window the menu slides away first.
+      await page.waitForTimeout(400);
+      await fits(page);
+      await page.screenshot({ path: `test-results/show-pictures-${width}-${colorScheme}.png`, animations: "disabled" });
+    }
+    await page.setViewportSize({ width: 1280, height: 1100 });
+
+    await page.goto(`http://localhost:${server.port}/#/c/${id}`);
+    await send(page, "Draw the garden");
+    await expect(page.getByText("Here is the plan.")).toHaveCount(1);
+    await expect(page.getByRole("img", { name: "chart.png" })).toHaveCount(1);
+    expect(pictures()).toBe(1);
+
+    await page.goto(`http://localhost:${server.port}/#/connectors/${connectorId}`);
+    await shows.click();
+    await expect(shows).not.toBeChecked();
+    await page.reload();
+    await expect(shows).not.toBeChecked();
+    await page.goto(`http://localhost:${server.port}/#/c/${id}`);
+    files.answers.tool = { content: [imagePart(drawnPng(300, 200))] };
+    await send(page, "Draw it smaller");
+    await expect(page.getByText("Here is the plan.")).toHaveCount(2);
+    await expect(page.getByRole("img", { name: "chart (2).png" })).toBeVisible();
+    // Only the one from before, which the model has seen.
+    expect(pictures()).toBe(1);
+    expect(JSON.stringify(server.model.requests.at(-1))).toContain("Not shown to you.");
+  } finally {
+    client.close();
+    for (const stop of cleanup) await stop();
+  }
+});

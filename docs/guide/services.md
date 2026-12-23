@@ -74,6 +74,14 @@ Most services need neither. If yours gave you a client ID, enter it under **Edit
 
 A picture or a file in the answer of a tool is kept with the conversation and stands on a card below the step, like any [file made in a chat](files.md#files-made-in-a-chat). You can open it, download it or attach it to your next message. The assistant is told its name and size, and can read it.
 
+A model that can see is shown the first four pictures of an answer. A large one is shown as a smaller copy that your browser makes, as described under [Pictures](pictures.md#when-the-assistant-looks-at-a-picture-itself). Pictures take room in the conversation, and words in one can try to steer the assistant. To keep the pictures of an MCP server from the model, open its page and switch off **Show pictures to the model**:
+
+- The pictures are still kept, and you still see them. The model reads only that one came.
+- It cannot look at the kept file by itself either. You can attach a picture to a message, and then it is shown.
+- Pictures that the model has seen before stay in their conversation. A new conversation does not have them.
+- A copy that a command makes under another name counts as a file of the workspace.
+- The switch is yours alone, also for an MCP server that everyone shares.
+
 Of one answer at most 10 files are kept, each up to 25 MB and together up to 50 MB. The assistant is told which were left out, and that also when you have no storage left. An answer larger than 64 MB is cut off, and the call fails with "The answer was too large."
 
 A tool can also answer with a link, for example to a document it found. The assistant can read what is behind it by asking the MCP server that gave the link. The address of the link itself is never opened. The assistant cannot read it in plan mode, while that MCP server is switched off, or after you gave the MCP server the address of another service.

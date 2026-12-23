@@ -5,9 +5,14 @@ import type { MadeFile } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { modelName } from "../files/made.ts";
 import { pictureOf } from "../pictures/header.ts";
+import type { ForModel } from "../pictures/pictures.ts";
+import type { Services } from "../server/services.ts";
 import { newKey } from "../storage/ids.ts";
+import type { UserSpace } from "../users/space.ts";
 
 const mostFiles = 10;
+/** Pictures of one result that the model may be shown. */
+const mostShown = 4;
 const largestFile = 25_000_000;
 const largestTogether = 50_000_000;
 /** These go to the page with the result, in one message that has a limit of its own. */
@@ -18,21 +23,35 @@ const longestForUser = 100_000;
 const longestName = 100;
 
 type Part = CallToolResult["content"][number];
+/** What stands in the text for a part. For a picture it is known only once all files are kept. */
+type Said = string | (() => Promise<string>);
 /** A link that `read` can follow, by its key. */
 type Link = { key: string; uri: string; title: string };
-/** What a result holds beside its words: ids of files that were kept, links, and what only the user is shown. */
-export type ToolFiles = { made?: string[]; links?: Link[]; forUser?: string };
-export type ResultPlaces = { keep: (name: string, bytes: Buffer) => Promise<MadeFile>; /** Nothing shows a picture to the model yet. */ show: null; /** Told why a file could not be stored. */ failed?: (error: unknown) => void };
+/** What a result holds beside its words: ids of files that were kept, those of them that the model is shown as pictures, links, and what only the user is shown. */
+export type ToolFiles = { made?: string[]; /** Empty when a picture came and none is shown. */ toModel?: string[]; links?: Link[]; forUser?: string };
+export type ResultPlaces = { keep: (name: string, bytes: Buffer) => Promise<MadeFile>; /** Whether the model is shown this picture. Null when the person has switched that off. */ show: ((fileId: string) => Promise<ForModel>) | null; /** Told why a file could not be stored. */ failed?: (error: unknown) => void };
+
+/** Where the files of an answer go that this MCP server gave in this conversation. */
+export function placesOf({ config, connectors, spaces }: Pick<Services, "config" | "connectors" | "spaces">, space: UserSpace, { conversationId, connectorId, from, signal }: { conversationId: string; connectorId: string; /** For the log. */ from: string; signal: AbortSignal }): ResultPlaces {
+  return {
+    keep: (name, bytes) => spaces.made.keep(space, conversationId, { name, bytes, eventId: null, place: "tool", from: connectorId }),
+    show: connectors.showsPictures(space.id, connectorId) ? (fileId) => spaces.pictures.forModel(space, conversationId, fileId, signal) : null,
+    failed: (error) => config.log(`${from}, a file it returned: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`),
+  };
+}
 
 /** The words of a result for the model. Files are kept, and a line stands where each of them was. */
 export async function readResult(result: CallToolResult, tool: string, places: ResultPlaces): Promise<{ text: string } & ToolFiles> {
   const made = new Set<string>();
+  /** The pictures that are not for the user alone, each with what is said of it. They are asked about together once all is kept, because each can take a while. */
+  const pictures = new Map<string, Promise<ForModel> | undefined>();
+  const toModel: string[] = [];
   const links: Link[] = [];
   const forUser: string[] = [];
   let tried = 0;
   let together = 0;
 
-  const keep = async (givenName: string, base64: string): Promise<string> => {
+  const keep = async (givenName: string, base64: string, forModel: boolean): Promise<Said> => {
     const name = shortName(givenName);
     // Told from the length, so that nothing is unpacked that will not be kept.
     const size = Buffer.byteLength(base64, "base64");
@@ -46,7 +65,10 @@ export async function readResult(result: CallToolResult, tool: string, places: R
       made.add(file.id);
       // A drawing in SVG is a text that can hold anything, so it is a file like any other.
       const isPicture = file.picture !== null && file.picture.mediaType !== "image/svg+xml";
-      return `[${isPicture ? "Picture" : "File"} kept: ${modelName(file.path)}, ${sizeInWords(file.bytes)}]`;
+      const line = `${isPicture ? "Picture" : "File"} kept: ${modelName(file.path)}, ${sizeInWords(file.bytes)}`;
+      if (!isPicture || !forModel) return `[${line}]`;
+      pictures.set(file.id, undefined);
+      return async () => { const why = await notShown(file.id); return `[${line}${why && `. ${why}`}]`; };
     } catch (error) {
       if (isFull(error)) return notKept("no room left");
       if (error instanceof UserError) throw error;
@@ -54,6 +76,15 @@ export async function readResult(result: CallToolResult, tool: string, places: R
       places.failed?.(error);
       return notKept("it could not be stored");
     }
+  };
+  /** Why the model is not shown a picture, or nothing. */
+  const notShown = async (id: string): Promise<string> => {
+    if (!places.show) return "Not shown to you.";
+    if ([...pictures.keys()].indexOf(id) >= mostShown) return `Not shown to you, because only the first ${mostShown} pictures of a result can be.`;
+    const asked = pictures.get(id) ?? places.show(id);
+    pictures.set(id, asked);
+    const said = await asked;
+    return said.ok ? "" : said.text;
   };
   const link = (uri: string, givenTitle: string): string => {
     // Cut first, because it can be as long as the whole answer.
@@ -65,29 +96,32 @@ export async function readResult(result: CallToolResult, tool: string, places: R
     links.push({ key, uri, title });
     return `[Link: ${modelName(title)}. To see it, use read with /links/${key}]`;
   };
-  const words = async (part: Part): Promise<string> => {
+  const words = async (part: Part, forModel: boolean): Promise<Said> => {
     if (part.type === "text") return part.text;
     if (part.type === "resource_link") return link(part.uri, part.title ?? part.name);
-    if (part.type !== "resource") return keep(`${tool}${endingOf(part.data, part.mimeType)}`, part.data);
+    if (part.type !== "resource") return keep(`${tool}${endingOf(part.data, part.mimeType)}`, part.data, forModel);
     const { resource } = part;
     if ("text" in resource) return resource.text;
     const name = resourceName(resource.uri);
-    return keep(extname(name) ? name : `${name}${endingOf(resource.blob, resource.mimeType)}`, resource.blob);
+    return keep(extname(name) ? name : `${name}${endingOf(resource.blob, resource.mimeType)}`, resource.blob, forModel);
   };
 
-  const parts: string[] = [];
+  const given: Said[] = [];
   for (const part of result.content ?? []) {
-    const said = await words(part);
     const { audience } = part.annotations ?? {};
-    if (!audience?.length || audience.includes("assistant")) { parts.push(said); continue; }
-    parts.push("[Shown to the user only]");
+    const forModel = !audience?.length || audience.includes("assistant");
+    const said = await words(part, forModel);
+    if (forModel) { given.push(said); continue; }
+    given.push("[Shown to the user only]");
     // Files and links are shown as such. Only one that was left out has to be named.
-    if (part.type === "text" || (part.type === "resource" && "text" in part.resource) || /^\[(Link n|N)ot kept/.test(said)) forUser.push(said);
+    if (part.type === "text" || (part.type === "resource" && "text" in part.resource) || /^\[(Link n|N)ot kept/.test(String(said))) forUser.push(String(said));
   }
+  const parts = await Promise.all(given.map((said) => (typeof said === "string" ? said : said())));
+  for (const [id, asked] of pictures) if ((await asked)?.ok) toModel.push(id);
   if (!parts.some((part) => part.trim()) && result.structuredContent !== undefined) parts.push(JSON.stringify(result.structuredContent));
   const shown = forUser.join("\n\n");
   return {
-    text: parts.join("\n"), ...(made.size && { made: [...made] }), ...(links.length && { links }),
+    text: parts.join("\n"), ...(made.size && { made: [...made] }), ...(pictures.size && { toModel }), ...(links.length && { links }),
     ...(shown && { forUser: shown.length > longestForUser ? `${shown.slice(0, longestForUser).toWellFormed()}\n…` : shown }),
   };
 }

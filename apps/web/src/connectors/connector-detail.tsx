@@ -25,7 +25,7 @@ const manyTools = 8;
 export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
   const [dialog, setDialog] = useState<"edit" | "values" | "delete" | "sign-in" | null>(null);
   const administrator = useIsAdministrator();
-  const { id, name, scope, transport, enabled, signedIn, sharedCredential, alwaysLoad, prompts, log, hosts, protocol, problem, state, wantsScope, workspaceId } = connector;
+  const { id, name, scope, transport, enabled, signedIn, sharedCredential, alwaysLoad, pictures, prompts, log, hosts, protocol, problem, state, wantsScope, workspaceId } = connector;
   const list = useStore(connectors, (each) => each.list);
   // In its workspace it can go by another name, so that one of the person's own keeps its name.
   const promptsAs = (workspaceId && serverNames(list ?? [], workspaceId).get(id)) || name;
@@ -61,6 +61,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
       </div>
       <Tools connector={connector} />
       {!workspaceId && <Switch label={words.alwaysLoad} help={words.alwaysLoadHelp} checked={alwaysLoad} onChange={(on) => change(call("connectors.setAlwaysLoad", { id, alwaysLoad: on }))} />}
+      {pictures !== undefined && <Switch label={strings.services.pictures} help={strings.services.picturesHelp} checked={pictures} onChange={(on) => change(call("connectors.setPictures", { id, pictures: on }))} />}
       {prompts.length > 0 && (
         <section aria-label={words.prompts}>
           <h2 className="group-title">{words.prompts}</h2>

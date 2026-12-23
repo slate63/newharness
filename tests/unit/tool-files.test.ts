@@ -39,7 +39,7 @@ describe("files that a tool of an MCP server returns", () => {
     const id = await h.chat();
     const bytes = Buffer.concat([png(20, 10), Buffer.alloc(1234 - png(20, 10).length, 7)]);
     const { body, detail, text } = await called(id, [{ type: "text", text: "Here it is." }, imagePart(bytes)]);
-    expect(text).toBe('<source name="files.chart">\nHere it is.\n[Picture kept: /received/chart.png, 1 KB]\n</source>');
+    expect(text).toBe('<source name="files.chart">\nHere it is.\n[Picture kept: /received/chart.png, 1 KB. chart.png is a picture (20 × 10). You cannot see pictures. The user can see it in the chat.]\n</source>');
     const [file] = await madeIn(id);
     expect(file).toMatchObject({ id: detail.made?.[0], place: "tool", path: "/received/chart.png", bytes: 1234, picture: { width: 20, height: 10 }, gone: false });
     expect(file?.eventId).toBe(h.space.storeFor(id).path(id).find((event) => event.kind === "tool")?.id);

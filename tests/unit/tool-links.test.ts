@@ -85,7 +85,7 @@ describe("a link that a tool returned", () => {
     const key = await linked(id);
     notes.answers.resource = { contents: [{ uri: "files://all/one.txt", text: "one" }, { uri: "files://all/two.png", blob: png(2, 2).toString("base64") }] };
     const { text, detail } = await read(id, key);
-    expect(text).toMatch(/1\tone\n2\t\[Picture kept: \/received\/two\.png, \d+ bytes\]/);
+    expect(text).toMatch(/1\tone\n2\t\[Picture kept: \/received\/two\.png, \d+ bytes\. two\.png is a picture \(2 × 2\)\. You cannot see pictures\. The user can see it in the chat\.\]/);
     const { files } = await h.services.spaces.made.list(h.space, id);
     expect(files.map((file) => file.id)).toEqual(detail.made);
   });

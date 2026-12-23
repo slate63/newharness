@@ -41,6 +41,8 @@ export type ConnectorCall = z.infer<typeof ConnectorCall>;
 export const servicesMethods = {
   /** What this person's tools of one MCP server were called for, the newest first. `before` is the time of the last one shown. */
   "connectors.history": method(z.object({ id, before: z.string().max(40).optional(), limit: z.number().int().min(1).max(100).default(50) }), z.array(ConnectorCall)),
+  /** Whether the model is shown the pictures that the tools of one MCP server return. This person's own choice, on until they change it. */
+  "connectors.setPictures": method(z.object({ id, pictures: z.boolean() }), Connector),
   /** Ends a sign-in with the address the browser could not open: all of it, or what follows the question mark. It counts once, for the person who started, within 15 minutes. */
   "connectors.finishSignIn": method(z.object({ id, address: z.string().max(8000) }), Connector),
   /** Ready-made services this person can add. */
@@ -58,5 +60,5 @@ export const servicesMethods = {
     allowPrivate: z.boolean().optional(), offerToMembers: z.boolean().optional(),
   }), AddedService),
 };
-export const servicesAccess = { "connectors.history": "read", "connectors.finishSignIn": "browser", "connectors.services": "read", "connectors.addService": "change" } as const satisfies AccessOf<typeof servicesMethods>;
+export const servicesAccess = { "connectors.history": "read", "connectors.setPictures": "change", "connectors.finishSignIn": "browser", "connectors.services": "read", "connectors.addService": "change" } as const satisfies AccessOf<typeof servicesMethods>;
 export const servicesEvents = [] as const;

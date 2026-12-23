@@ -5,7 +5,7 @@ import { png, svg } from "../../../../tests/fixtures/pictures.ts";
 import { UserError } from "../errors.ts";
 import { cleanName } from "../files/names.ts";
 import { pictureOf } from "../pictures/header.ts";
-import { readResult } from "./results.ts";
+import { type ResultPlaces, readResult } from "./results.ts";
 
 type Part = CallToolResult["content"][number];
 const image = (bytes: Buffer, mimeType = "image/png"): Part => ({ type: "image", data: bytes.toString("base64"), mimeType });
@@ -13,10 +13,10 @@ const file = (uri: string, bytes: Buffer | string): Part => ({ type: "resource",
 const text = (words: string): Part => ({ type: "text", text: words });
 
 /** Reads a result with a store that keeps everything, or fails with `problem`. */
-async function read(content: Part[], { problem, more = {} }: { problem?: Error; more?: Partial<CallToolResult> } = {}) {
+async function read(content: Part[], { problem, more = {}, show = null }: { problem?: Error; more?: Partial<CallToolResult>; show?: ResultPlaces["show"] } = {}) {
   const kept: { name: string; bytes: Buffer }[] = [];
   const result = await readResult({ content, ...more } as CallToolResult, "draw", {
-    show: null,
+    show,
     keep: async (name, bytes) => {
       if (problem) throw problem;
       kept.push({ name, bytes });
@@ -29,7 +29,7 @@ async function read(content: Part[], { problem, more = {} }: { problem?: Error; 
 describe("what a tool returned", () => {
   it("names a file where it stood, with its size", async () => {
     const { text: words, made, kept } = await read([text("Before."), image(Buffer.concat([png(2, 2), Buffer.alloc(1234 - png(2, 2).length)])), file("files://x/report.pdf?v=2", Buffer.alloc(84_000, 1)), text("After.")]);
-    expect(words).toBe("Before.\n[Picture kept: /received/draw.png, 1 KB]\n[File kept: /received/report.pdf, 84 KB]\nAfter.");
+    expect(words).toBe("Before.\n[Picture kept: /received/draw.png, 1 KB. Not shown to you.]\n[File kept: /received/report.pdf, 84 KB]\nAfter.");
     expect(made).toEqual(["f1", "f2"]);
     expect(kept.map(({ bytes }) => bytes.length)).toEqual([1234, 84_000]);
   });
@@ -112,6 +112,40 @@ describe("what a tool returned", () => {
     expect(words).toBe("[Shown to the user only]\n[Shown to the user only]\n[Shown to the user only]\nFor both.");
     expect(shown).toBe("Secret one.");
     expect([made?.length, links?.length]).toEqual([1, 1]);
+  });
+
+  it("offers the model the first four pictures, all of them at once, and says why one is not shown", async () => {
+    const asked: string[] = [];
+    let waiting = 0, most = 0;
+    const show = async (id: string) => {
+      asked.push(id);
+      most = Math.max(most, ++waiting);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      waiting--;
+      return id === "f3" ? { ok: false as const, text: "draw.png is too large to look at." } : { ok: true as const, width: 1, height: 1 };
+    };
+    const { lines, made, toModel } = await read([file("files://a.txt", "x"), ...Array.from({ length: 5 }, (_, index) => image(png(index + 1, 1)))], { show });
+    expect(asked).toEqual(["f2", "f3", "f4", "f5"]);
+    expect(most).toBe(4);
+    expect(toModel).toEqual(["f2", "f4", "f5"]);
+    expect(made).toHaveLength(6);
+    expect(lines.slice(1).map((line) => /bytes(.*)\]$/.exec(line)?.[1])).toEqual(["", ". draw.png is too large to look at.", "", "", ". Not shown to you, because only the first 4 pictures of a result can be."]);
+  });
+
+  it("offers no picture that is for the user alone, and none twice", async () => {
+    const asked: string[] = [];
+    const show = async (id: string) => { asked.push(id); return { ok: true as const, width: 1, height: 1 }; };
+    const { toModel, lines } = await read([{ ...image(png(1, 1)), annotations: { audience: ["user"] } }, image(png(2, 2))], { show });
+    expect([asked, toModel]).toEqual([["f2"], ["f2"]]);
+    expect(lines[0]).toBe("[Shown to the user only]");
+    const same = { id: "one", name: "draw.png", path: "/received/draw.png", bytes: 9, picture: pictureOf(png(1, 1)) } as MadeFile;
+    const twice = await readResult({ content: [image(png(1, 1)), image(png(1, 1))] } as CallToolResult, "draw", { show, keep: async () => same });
+    expect([asked, twice.toModel]).toEqual([["f2", "one"], ["one"]]);
+  });
+
+  it("notes that a picture came and was not shown, and nothing where none came", async () => {
+    expect((await read([image(png(1, 1))])).toModel).toEqual([]);
+    expect(await read([file("files://a.txt", "x")])).not.toHaveProperty("toModel");
   });
 
   it("reads structured content only when there are no words", async () => {

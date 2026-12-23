@@ -12,8 +12,15 @@ export const choosable = (connections: Connection[] | null): Choice[] =>
     .map((connection) => ({ connection, models: connection.models.filter((model) => model.purpose === "chat" && !model.hidden) }))
     .filter((choice) => choice.models.length > 0);
 
-/** What answers when nobody chose: the main model, else the first that can chat. The server decides it the same way. */
-export function defaultModel(connections: Connection[] | null, roles: ModelRoles | null): ModelRef | null {
+/** Whether a model can be chosen now. */
+export const isChoosable = (connections: Connection[] | null, ref: ModelRef): boolean => choosable(connections).some(({ connection, models: list }) => list.some(({ id }) => sameModel(ref, { connectionId: connection.id, model: id })));
+
+/**
+ * What answers when nobody chose: the person's `own` for new chats while it can be chosen, then the main model, else the first that can chat.
+ * The server decides it the same way.
+ */
+export function defaultModel(connections: Connection[] | null, roles: ModelRoles | null, own: ModelRef | null = null): ModelRef | null {
+  if (own && isChoosable(connections, own)) return own;
   if (roles?.main) return roles.main;
   const first = choosable(connections)[0];
   return first?.models[0] ? { connectionId: first.connection.id, model: first.models[0].id } : null;

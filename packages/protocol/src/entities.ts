@@ -478,6 +478,8 @@ export const UserSettings = z.object({
   timeZone: z.string().max(100).nullable(),
   /** `inNewChats`: whether a new conversation begins with the web switched on. Null until the person has been told what that means. */
   web: z.object({ inNewChats: z.boolean().nullable(), askBeforeResearch: z.boolean() }),
+  /** For new chats and new agent work that name none. Null: the server's main model, and medium effort. A model that cannot be chosen now is passed over and kept. */
+  newChat: z.object({ model: ModelRef.nullable(), effort: ReasoningEffort.nullable() }),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

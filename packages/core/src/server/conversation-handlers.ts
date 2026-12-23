@@ -1,4 +1,4 @@
-import { Attachment, type PermissionMode } from "@newharness/protocol";
+import { Attachment, type ModelRef, type PermissionMode } from "@newharness/protocol";
 import { contextLists } from "../conversation/context-lists.ts";
 import type { SkillBefore } from "../conversation/engine.ts";
 import { forkConversation } from "../conversation/fork.ts";
@@ -7,10 +7,19 @@ import { UserError } from "../errors.ts";
 import { webAtFirst, webChosen, webNotice } from "../online/switch.ts";
 import { todoOn } from "../tools/todo.ts";
 import { toolHint } from "../tools/call-tool.ts";
-import type { Handlers } from "./services.ts";
+import type { UserSpace } from "../users/space.ts";
+import type { Handlers, Services } from "./services.ts";
 
 const planNotice = "Plan mode is on. Look and think, but change nothing: no edits and no commands. When you know enough, reply with a plan: what you will change, file by file, and how you will check it. The user will then approve it or ask for changes.";
 export const modeNotice = (mode: PermissionMode) => ({ label: "mode", text: mode === "plan" ? planNotice : `The permission mode is now "${mode}".` });
+
+/** What something new uses when it names no model: the person's own choice while it can be chosen, else what counts for everyone. */
+export function newChatModel(s: Pick<Services, "connections">, space: UserSpace): ModelRef | undefined {
+  const own = space.settings().newChat.model;
+  // Only what this person may use is on the list.
+  const listed = own && s.connections.list(space.id).find((each) => each.id === own.connectionId && each.enabled)?.models.find((each) => each.id === own.model);
+  return listed && listed.purpose === "chat" && !listed.hidden ? own : s.connections.defaultModel(space.id);
+}
 
 export const conversationHandlers: Handlers = {
   "conversations.list": {
@@ -25,7 +34,7 @@ export const conversationHandlers: Handlers = {
   "conversations.create": {
     sensitive: ({ mode, kind }) => kind === "agent" && mode === "auto-run",
     run: (input, { user, space }, s) => {
-      const model = input.model ?? s.connections.defaultModel(user.id);
+      const model = input.model ?? newChatModel(s, space);
       if (!model) throw new UserError("unavailable", user.role === "administrator" ? "There is no model yet. Add one in Settings, under Models." : "There is no model yet. Ask your administrator to add one.");
       s.connections.get(user.id, model.connectionId);
       const kind = input.kind;
@@ -38,7 +47,7 @@ export const conversationHandlers: Handlers = {
       }
       const conversation = space.createConversation({
         kind, pinned: false, incognito: input.incognito ?? false, projectId: input.projectId ?? null, workspaceId: kind === "agent" ? (input.workspaceId ?? null) : null, model,
-        window: input.window ?? kind, effort: input.effort ?? "medium", mode: input.mode ?? "ask", instructions: input.instructions ?? "", ...webAtFirst(s, space, input.incognito ?? false, input.web),
+        window: input.window ?? kind, effort: input.effort ?? space.settings().newChat.effort ?? "medium", mode: input.mode ?? "ask", instructions: input.instructions ?? "", ...webAtFirst(s, space, input.incognito ?? false, input.web),
       });
       s.engine.announce(space, conversation.id);
       return s.engine.withActivity(space, conversation);

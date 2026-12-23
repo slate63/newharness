@@ -1,9 +1,10 @@
-import type { ModelRef, Params, ReasoningEffort } from "@newharness/protocol";
+import type { ModelRef, Params } from "@newharness/protocol";
 import { useState } from "react";
 import { SetupOffer } from "../setup/setup-offer.tsx";
 import { useLengthCheck } from "../state/check-lengths.ts";
 import { newChat, startChat } from "../state/drafts.ts";
-import { findModel, models } from "../state/models.ts";
+import { findModel, models, sameModel } from "../state/models.ts";
+import { preferences } from "../state/preferences.ts";
 import { useProject } from "../state/projects.ts";
 import { go } from "../state/route.ts";
 import { serverInfo } from "../state/server-info.ts";
@@ -17,6 +18,7 @@ import { Composer } from "./composer.tsx";
 import { EffortPicker, ModelPicker } from "./controls.tsx";
 import { DropArea, ModelTrouble, ScreenHead } from "./conversation-screen.tsx";
 import { defaultModel } from "./model-menu.tsx";
+import { OwnModelAway, useNewChatChoice } from "./own-default.tsx";
 import { useWebChoice, WebSwitch } from "./web-switch.tsx";
 
 const words = strings.chat;
@@ -24,20 +26,19 @@ const words = strings.chat;
 export function NewChat({ projectId }: { projectId: string | null }) {
   const info = useStore(serverInfo, (state) => state.info);
   const { connections, roles } = useStore(models);
-  if (!info || !connections || !roles) return <><ScreenHead title={words.newTitle} /><div className="screen-body"><Loading /></div></>;
-  const model = defaultModel(connections, roles);
-  // Without a main model nothing can answer, unless this person has a connection of their own.
-  if (!roles.main && (info.user.role === "administrator" || !model)) return info.user.role === "administrator" ? <AddModel /> : <NoModelForMember />;
+  const own = useStore(preferences, ({ settings }) => settings?.newChat);
+  if (!info || !connections || !roles || !own) return <><ScreenHead title={words.newTitle} /><div className="screen-body"><Loading /></div></>;
+  const model = defaultModel(connections, roles, own.model);
+  // Without a main model nothing can answer, unless this person has a connection or a choice of their own.
+  if (!roles.main && !sameModel(model, own.model) && (info.user.role === "administrator" || !model)) return info.user.role === "administrator" ? <AddModel /> : <NoModelForMember />;
   return <NewChatForm projectId={projectId} main={model} />;
 }
 
 function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: string | null }) {
   const project = useProject(projectId);
-  const [chosen, setChosen] = useState<ModelRef | null>(null);
-  const model = chosen ?? main;
+  const { model, effort, picked, pickModel, pickEffort } = useNewChatChoice(main);
   const connections = useStore(models, (state) => state.connections);
   useLengthCheck(model?.connectionId, model?.model, !findModel(connections, model)?.model.contextSize);
-  const [effort, setEffort] = useState<ReasoningEffort>("medium");
   const [incognito, setIncognito] = useState(false);
   const web = useWebChoice(incognito);
   const [instructions, setInstructions] = useState("");
@@ -57,10 +58,11 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
         <div className="new-chat-inner">
           <p className="new-chat-lead">{project ? strings.projects.newChatIn(project.name) : words.newLead}</p>
           <ModelTrouble model={model} />
+          {!picked && <OwnModelAway />}
           <Composer
             draftId={newChat} projectId={projectId} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
             beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
-            controls={<><ModelPicker selected={model} onSelect={setChosen} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}
+            controls={<><ModelPicker selected={model} onSelect={pickModel} /><EffortPicker model={model} value={effort} onSelect={pickEffort} /></>}
           />
           <div className="place" role="group" aria-label={strings.place.label}>
             <ProjectPicker value={project?.id ?? null} onChange={(id) => go({ screen: "new", ...(id && { projectId: id }) })} />

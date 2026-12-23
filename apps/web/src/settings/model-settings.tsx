@@ -170,8 +170,8 @@ function AdjustDialog({ modelRef, model, onClose }: { modelRef: ModelRef; model:
   );
 }
 
-const encode = (ref: ModelRef | null): string => (ref ? JSON.stringify([ref.connectionId, ref.model]) : "");
-function decode(value: string): ModelRef | null {
+export const encode = (ref: ModelRef | null): string => (ref ? JSON.stringify([ref.connectionId, ref.model]) : "");
+export function decode(value: string): ModelRef | null {
   if (!value) return null;
   const [connectionId, model] = JSON.parse(value) as [string, string];
   return { connectionId, model };

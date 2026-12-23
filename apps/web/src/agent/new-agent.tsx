@@ -1,16 +1,19 @@
-import type { ModelRef, PermissionMode, ReasoningEffort } from "@newharness/protocol";
+import type { ModelRef, PermissionMode } from "@newharness/protocol";
 import { useState } from "react";
 import { AddModel, NoModelForMember } from "../conversation/add-model.tsx";
 import { Composer } from "../conversation/composer.tsx";
 import { EffortPicker, ModelPicker } from "../conversation/controls.tsx";
 import { DropArea, ModelTrouble, ScreenHead } from "../conversation/conversation-screen.tsx";
+import { defaultModel } from "../conversation/model-menu.tsx";
+import { OwnModelAway, useNewChatChoice } from "../conversation/own-default.tsx";
 import { useWebChoice, WebSwitch } from "../conversation/web-switch.tsx";
 import { useSandboxProblem } from "../skills/facts.tsx";
 import { attempt } from "../state/calls.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
 import { newAgent, startChat } from "../state/drafts.ts";
 import { aboutFolder, openFolder } from "../state/folders.ts";
-import { findModel, models } from "../state/models.ts";
+import { findModel, models, sameModel } from "../state/models.ts";
+import { preferences } from "../state/preferences.ts";
 import { projects, useProject } from "../state/projects.ts";
 import { serverInfo } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
@@ -27,14 +30,16 @@ const words = strings.agent;
 
 export function NewAgent({ workspaceId, projectId }: { workspaceId: string | null; projectId: string | null }) {
   const role = useStore(serverInfo, (state) => state.info?.user.role);
-  const roles = useStore(models, (state) => state.roles);
+  const { connections, roles } = useStore(models);
+  const own = useStore(preferences, ({ settings }) => settings?.newChat);
   const list = useStore(workspaces, (state) => state.list);
   const projectList = useStore(projects, (state) => state.list);
-  if (!role || !roles || !list || !projectList) return <><ScreenHead title={words.newTitle} /><div className="screen-body"><Loading /></div></>;
-  if (!roles.main) return role === "administrator" ? <AddModel /> : <NoModelForMember />;
+  if (!role || !connections || !roles || !own || !list || !projectList) return <><ScreenHead title={words.newTitle} /><div className="screen-body"><Loading /></div></>;
+  const model = defaultModel(connections, roles, own.model);
+  if (!model || (!roles.main && !sameModel(model, own.model))) return role === "administrator" ? <AddModel /> : <NoModelForMember />;
   const project = projectList.find((each) => each.id === projectId);
   const known = (id: string | null | undefined): string | undefined => list.find((each) => each.id === id)?.id;
-  return <NewAgentForm main={roles.main} firstProject={project?.id ?? null} asked={workspaceId} first={known(workspaceId) ?? known(project?.workspaceId) ?? usualWorkspace(list)} />;
+  return <NewAgentForm main={model} firstProject={project?.id ?? null} asked={workspaceId} first={known(workspaceId) ?? known(project?.workspaceId) ?? usualWorkspace(list)} />;
 }
 
 function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; first: string; firstProject: string | null; asked: string | null }) {
@@ -70,10 +75,9 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
     if (own) setWorkspace(own);
   };
   const [mode, setMode] = useState<PermissionMode>("ask");
-  const [model, setModel] = useState<ModelRef>(main);
+  const { model, effort, picked, pickModel, pickEffort } = useNewChatChoice(main);
   const connections = useStore(models, (state) => state.connections);
   useLengthCheck(model.connectionId, model.model, !findModel(connections, model)?.model.contextSize);
-  const [effort, setEffort] = useState<ReasoningEffort>("medium");
   const [starting, setStarting] = useState(false);
   const noSandbox = useSandboxProblem();
   const start = async (): Promise<void> => {
@@ -92,11 +96,12 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
         <div className="new-chat-inner">
           <p className="new-chat-lead">{words.newLead}</p>
           <ModelTrouble model={model} />
+          {!picked && <OwnModelAway />}
           {noSandbox && <p className="help">{noSandbox}</p>}
           <Composer
             draftId={newAgent} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : null} onSend={() => void start()}
             beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
-            controls={<><ModelPicker selected={model} onSelect={setModel} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}
+            controls={<><ModelPicker selected={model} onSelect={pickModel} /><EffortPicker model={model} value={effort} onSelect={pickEffort} /></>}
           />
           <div className="place" role="group" aria-label={strings.place.label}>
             <ProjectPicker value={project} onChange={chooseProject} />

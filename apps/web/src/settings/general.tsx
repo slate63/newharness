@@ -12,6 +12,7 @@ import { Switch, TextArea } from "../ui/field.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { ThemeChoice } from "../ui/theme-choice.tsx";
 import { AutoCompact } from "./auto-compact.tsx";
+import { NewChats } from "./new-chats.tsx";
 import { Part } from "./part.tsx";
 
 const words = strings.general;
@@ -44,6 +45,9 @@ function GeneralForm({ settings }: { settings: UserSettings }) {
           <ActionButton look="primary" blocked={changed ? null : strings.saved} action={() => attempt(() => updatePreferences({ instructions }))}>{strings.save}</ActionButton>
           {changed && <span className="help">{strings.settings.unsaved}</span>}
         </div>
+      </Part>
+      <Part plain title={strings.chats.newChats}>
+        <NewChats />
       </Part>
       <Part plain title={words.compaction}>
         <AutoCompact />

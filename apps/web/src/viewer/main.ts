@@ -3,19 +3,22 @@ import "../styles/markdown.css";
 import "../styles/code.css";
 import "./viewer.css";
 import "./print.css";
-import type { FrameMessage } from "../panel/frame-message.ts";
+import { type FrameMessage, type Made, readFrameRequest } from "../panel/frame-message.ts";
 import { strings } from "../strings.ts";
 import { code, colour, diagram, make, markdown, plainCode, svg } from "./draw.ts";
 import { readItem, type ViewerItem } from "./item.ts";
+import { picturesOf } from "./pictures.ts";
 import { present } from "./present.ts";
 import { printItem, showPage } from "./print.ts";
 import { sheets } from "./sheet.ts";
 import { fitSlides, slides } from "./slides.ts";
+import { webPageOf } from "./web-page.ts";
 
 /**
  * Draws one side-panel item inside its isolated frame, or in a tab of its own under the same rules: slides that are presented, and any item that is printed.
  * The frame has no origin, no session and no connections;
  * all it ever says to the page around it is that it is ready, what went wrong, which link was clicked, or how far it was scrolled.
+ * When it is asked, it also hands out files of what it draws.
  */
 const tell = (message: FrameMessage): void => { if (parent !== window) parent.postMessage(message, "*"); };
 
@@ -37,6 +40,23 @@ const draw: Record<Exclude<ViewerItem["type"], "html">, (item: ViewerItem) => HT
   markdown, code, svg, slides, sheet: ({ content }) => sheets(content), diagram: ({ content, dark }) => diagram(content, dark),
 };
 
+async function filesOf(item: ViewerItem, what: Made): Promise<ArrayBuffer[]> {
+  if (what !== "page") return picturesOf(item, what);
+  const page = await markdown({ ...item, dark: false });
+  await colour().catch(() => undefined);
+  return [webPageOf(page, item.title)];
+}
+
+/** Only the page around this frame is answered. */
+function makeWhenAsked(item: ViewerItem): void {
+  addEventListener("message", ({ source, data }) => {
+    const asked = source === parent ? readFrameRequest(data) : null;
+    if (!asked) return;
+    const { request, what } = asked;
+    filesOf(item, what).then((files) => parent.postMessage({ type: "made", request, files } satisfies FrameMessage, "*", files), (error: unknown) => tell({ type: "problem", message: String(error), request }));
+  });
+}
+
 async function show(): Promise<void> {
   const item = readItem(document.getElementById("item")?.textContent ?? "");
   if (!item) return tell({ type: "problem", message: strings.panel.unreadable });
@@ -46,6 +66,9 @@ async function show(): Promise<void> {
     showPage(item.content);
     return printItem(item);
   }
+  makeWhenAsked(item);
+  // This frame is not seen, so nothing is drawn before it is asked for.
+  if (location.hash === "#make") return tell({ type: "ready" });
   const target = make("main", "viewer");
   target.addEventListener("click", tellLink);
   document.body.append(target);

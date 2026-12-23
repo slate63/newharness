@@ -46,7 +46,15 @@ Unsaved text is kept for a reload in the same tab only. It is gone when you clos
 
 **Download** offers the kinds of file that fit the item. Its text as it is stands there always: Markdown for a document or slides, SVG for a drawing, the web page for a page, and **Source** for the rest. What you typed a moment ago is saved first, so it is in the file. If you look at an earlier version, you get that one.
 
-The server makes the file itself, without a model and without asking another service. If something could not be put into the file as you see it, a message says what.
+Some kinds are made by your browser from what it draws:
+
+- **PNG** of a drawing or a diagram is a picture on white, in twice its size and at most 4,000 points wide or high.
+- **SVG** of a diagram can be made larger without getting blurred, and changed in a drawing program.
+- **Web page** of a document is one file that opens in every browser, with its formulas and diagrams in it. It loads nothing from elsewhere, so a picture that the text names by its address stays a link.
+
+They always have the light colours. If one cannot be made, a message says so; choose another kind then.
+
+The other files are made by the server itself, without a model and without asking another service. If something could not be put into the file as you see it, a message says what.
 
 ### A document as Word
 

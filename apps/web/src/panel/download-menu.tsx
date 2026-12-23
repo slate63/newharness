@@ -10,6 +10,8 @@ import { strings } from "../strings.ts";
 import { useServerBlock } from "../ui/button.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
 import { type BrowserFormat, isServerFormat, waysOf } from "./download-ways.ts";
+import { picturesFor } from "./hidden-frame.ts";
+import { PageEntry, PngEntry, SvgEntry } from "./made-entries.tsx";
 import { paperFor } from "./paper.ts";
 import { TabLink } from "./tab-link.tsx";
 
@@ -22,13 +24,16 @@ export type EntryProps = { item: PanelItem; params: ItemParams; name: string; cl
 /** One line for each format that the browser makes. What stands here is in the menu. */
 const inBrowser: Partial<Record<BrowserFormat, ComponentType<EntryProps>>> = {
   pdf: ({ params, name, close }) => <TabLink params={params} mode="print" hint={words.pdfHint} onOpen={close}>{name}</TabLink>,
+  page: PageEntry,
+  png: PngEntry,
+  svg: SvgEntry,
 };
 
 async function saveSource(params: ItemParams): Promise<void> {
   saveTicket((await call("panel.download", params)).ticket);
 }
 async function saveExport(params: ItemParams, format: ExportFormat): Promise<void> {
-  const { ticket, lost } = await call("panel.export", { ...params, format, paper: paperFor(navigator.language) });
+  const { ticket, lost } = await call("panel.export", { ...params, format, paper: paperFor(navigator.language), ...await picturesFor(params, format) });
   saveTicket(ticket);
   if (lost.length) showToast("info", lost.join(" "));
 }

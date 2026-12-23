@@ -3,7 +3,7 @@ import { type ExportFormat, exportsOf, type PanelType } from "@newharness/protoc
 import { apart, atOnce } from "../../apart.ts";
 import { UserError } from "../../errors.ts";
 
-/** `pictures`: its diagrams as PNG, in the order of `blocksOf`, empty for one that could not be drawn. `today` is the day where the person is, for formulas. */
+/** `pictures`: its diagrams as PNG, in the order of `blocksOf`, for slides those of each slide without its notes, empty for one that could not be drawn. `today` is the day where the person is, for formulas. */
 export type ExportInput = { type: PanelType; title: string; language: string; content: string; format: ExportFormat; paper: "a4" | "letter"; pictures: Uint8Array[]; today: string };
 /** `lost` says in whole sentences what is not in the file as it is on the screen. */
 export type Exported = { name: string; mediaType: string; bytes: Uint8Array; lost: string[] };

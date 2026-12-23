@@ -48,6 +48,7 @@ export const items = {
   },
   download: {
     making: "Making the file", pdfHint: "Opens a tab that prints. Choose “Save as PDF” there.",
+    notMade: "This could not be made. Choose another kind of file.",
     formats: { docx: "Word", pptx: "PowerPoint", xlsx: "Excel", csv: "CSV", md: "Markdown", pdf: "PDF", page: "Web page", png: "PNG", svg: "SVG", source: "Source" },
   },
   keep: {

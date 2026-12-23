@@ -84,7 +84,7 @@ export function ItemFrame({ params, type, title, hash }: { params: { conversatio
         if (document.querySelector("dialog[open]")) return;
         // In this same turn, because the browser takes the click in the frame for one here only for a moment.
         if (!wasRead.current(message.address) || !opensInBrowser(message.address)) setAsked((now) => now ?? message.address);
-      } else if (from === newest.url) {
+      } else if (message.type !== "made" && !("request" in message) && from === newest.url) {
         clearTimeout(timer);
         settled.current(message.type, message.type === "problem" ? message.message : null);
       }

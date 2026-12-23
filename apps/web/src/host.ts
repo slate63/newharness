@@ -43,9 +43,23 @@ export function pickFiles(options: { accept?: string; folder?: boolean; camera?:
 export function saveTicket(ticket: string): void {
   const ability = hostAbility("save-file");
   if (!ability.available) throw new Error(ability.reason ?? strings.host.missing);
+  save(downloadAddress(ticket), "");
+}
+
+/** Saves bytes that this page holds. */
+export function saveBytes(name: string, mediaType: string, bytes: ArrayBuffer): void {
+  const ability = hostAbility("save-file");
+  if (!ability.available) throw new Error(ability.reason ?? strings.host.missing);
+  const address = URL.createObjectURL(new Blob([bytes], { type: mediaType }));
+  save(address, name);
+  // The browser reads it after the click, and does not say when it is done.
+  setTimeout(() => URL.revokeObjectURL(address), 60_000);
+}
+
+function save(address: string, name: string): void {
   const anchor = document.createElement("a");
-  anchor.href = downloadAddress(ticket);
-  anchor.download = "";
+  anchor.href = address;
+  anchor.download = name;
   document.body.append(anchor);
   anchor.click();
   anchor.remove();

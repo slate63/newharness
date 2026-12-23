@@ -146,6 +146,8 @@ test("a file that the server makes is saved from the menu, with what was just ty
   script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "Here it is." } : make("markdown", "One.", "Plan")));
   await send(page, "make it");
   await expect(page.getByRole("article").getByText("Here it is.")).toBeVisible();
+  // In a new chat the item can arrive before the chat itself is open, and then it waits in its card.
+  await page.getByRole("article").getByRole("button", { name: /^Plan / }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Text of Plan" });
   await editor.click();
@@ -153,7 +155,7 @@ test("a file that the server makes is saved from the menu, with what was just ty
   await page.keyboard.type(" Two.");
   const button = page.getByRole("button", { name: "Download", exact: true });
   await button.click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Word", /^PDF/, "Markdown"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Word", /^PDF/, "Web page", "Markdown"]);
   for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ colorScheme });

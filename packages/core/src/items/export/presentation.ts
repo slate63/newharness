@@ -1,5 +1,6 @@
-import { blocksOf, markdownReader, readSlides, type ReadSlide, Work } from "@newharness/documents";
+import { markdownReader, readSlides, type ReadSlide, Work } from "@newharness/documents";
 import { pictureOf } from "../../pictures/header.ts";
+import { drawnAt } from "./drawn-at.ts";
 import { packContainer } from "./container.ts";
 import { fileName } from "./file-name.ts";
 import { bodyBox, type Box, columnBoxes, firstTitleBox, fit, type Placed, sizeOf, sizes, spaceBefore, stack, step, subtitleBox, tableSize, textHeight, titleBox } from "./presentation-fit.ts";
@@ -131,13 +132,13 @@ const notesOf = (parts: Part[]): Paragraph[] => parts.flatMap((part) => {
   return part.kind === "table" ? part.rows.map((cells) => ({ level: 0, indent: 0, runs: cells.flatMap(({ runs }, index) => (index ? [{ text: " | " }, ...runs] : runs)) })) : [];
 });
 
-/** The drawn diagrams by the place of their block. They come in the order of the whole text, so those in the notes count too. */
-function drawnIn(content: string, pictures: Uint8Array[]): Map<number, Picture> {
+/** The drawn diagrams by the place of their block. Those in the notes stay text, so nobody draws them. */
+function drawnIn(slides: readonly ReadSlide[], pictures: Uint8Array[]): Map<number, Picture> {
   const drawn = new Map<number, Picture>();
   if (pictures.length === 0) return drawn;
-  blocksOf(content).filter(({ language }) => language === "mermaid").forEach(({ from }, index) => {
+  slides.flatMap(({ slide }) => slide.blocks).filter(({ language }) => language === "mermaid").forEach(({ from }, index) => {
     const bytes = pictures[index], size = bytes && pictureOf(bytes);
-    if (size) drawn.set(from, { bytes, width: size.width, height: size.height });
+    if (size) drawn.set(from, { bytes, width: size.width / drawnAt, height: size.height / drawnAt });
   });
   return drawn;
 }
@@ -152,10 +153,11 @@ export const presentation: Writer = async ({ title, content, pictures, today }) 
     media.push({ name: `ppt/media/${name}`, bytes });
     return `../media/${name}`;
   };
-  const shared: Shared = { sources, pictures: drawnIn(content, pictures), addPicture };
+  const slides = [...readSlides(content)];
+  const shared: Shared = { sources, pictures: drawnIn(slides, pictures), addPicture };
   const reader = markdownReader({ image: () => "" }), work = new Work();
   let number = 0;
-  for (const read of readSlides(content)) {
+  for (const read of slides) {
     number++;
     const names = new Relations(), { xml, layout, full: tooFull } = slideOf(read, number, names, shared);
     names.add("slideLayout", `../slideLayouts/${layoutFile(layout)}`);

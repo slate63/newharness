@@ -13,6 +13,7 @@ import { Dialog } from "../ui/dialog.tsx";
 import { SelectField } from "../ui/field.tsx";
 import { ActionButton, Notice } from "../ui/parts.tsx";
 import { isServerFormat, waysOf } from "./download-ways.ts";
+import { picturesFor } from "./hidden-frame.ts";
 import { paperFor } from "./paper.ts";
 
 const words = strings.items.keep;
@@ -29,7 +30,7 @@ export function KeepItemDialog({ item: { id, conversationId, title, type }, onCl
     if (!target || !way) return;
     await saveNow(id);
     const format = isServerFormat(way.way) ? way.way : "source";
-    const { name, lost } = await call("panel.keep", { conversationId, id, format, paper: paperFor(navigator.language), to: target.to });
+    const { name, lost } = await call("panel.keep", { conversationId, id, format, paper: paperFor(navigator.language), to: target.to, ...await picturesFor({ conversationId, id }, format) });
     onClose();
     showToast("info", [words.kept(name, target.called), ...lost].join(" "));
   });

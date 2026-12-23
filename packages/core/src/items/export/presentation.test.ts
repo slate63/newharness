@@ -140,8 +140,8 @@ describe("making a presentation", () => {
     expect(lost).toEqual(["1 diagram is shown as its source."]);
   });
 
-  it("counts the pictures in the order of the whole text, with those in the notes", async () => {
-    const { slide } = await make(`# A\n\nNotes:\n${diagram}\n---\n# B\n\n${diagram}`, [new Uint8Array(0), png]);
+  it("counts the pictures of the slides alone, because nobody draws those in the notes", async () => {
+    const { slide } = await make(`# A\n\nNotes:\n${diagram}\n---\n# B\n\n${diagram}`, [png]);
     expect(slide(2)).toContain("<p:pic>");
   });
 

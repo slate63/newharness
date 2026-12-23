@@ -3,6 +3,7 @@ import { AlignmentType, Document, Footer, type IBaseParagraphStyleOptions, LineR
 import { htmlToContent } from "docx/html";
 import { latexToMath } from "docx/math";
 import { pictureOf } from "../../pictures/header.ts";
+import { drawnAt } from "./drawn-at.ts";
 import { fileName } from "./file-name.ts";
 import type { ExportInput, Writer } from "./run-export.ts";
 
@@ -10,8 +11,6 @@ import type { ExportInput, Writer } from "./run-export.ts";
 const papers = { a4: { width: 11_906, height: 16_838 }, letter: { width: 12_240, height: 15_840 } };
 const margin = 1440;
 const twipsInPixel = 15;
-/** A browser draws diagrams at twice their size, so that they are sharp on paper. */
-const drawnAt = 2;
 /** Word calls a file with a wider table damaged. */
 const mostColumns = 63;
 /** Objects inside each other in a formula, about two for each element in the file. Programs give up on files that are nested too deep. */

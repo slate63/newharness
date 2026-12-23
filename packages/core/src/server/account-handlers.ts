@@ -2,6 +2,7 @@ import { atMost, writeArchive } from "../archive/archive.ts";
 import { archivesOf } from "../archive/places.ts";
 import { mostFiles, needFewer } from "../archive/sizes.ts";
 import { UserError } from "../errors.ts";
+import { madeFormats } from "../items/export/writers.ts";
 import { conversationJson, conversationMarkdown } from "../conversation/export.ts";
 import { readServerSettings, writeServerSettings } from "../storage/settings.ts";
 import { enginesOf } from "../workspace/engines/engines.ts";
@@ -19,7 +20,7 @@ export const accountHandlers: Handlers = {
       const sandbox = s.sandbox();
       return {
         version: s.config.version, protocolVersion: PROTOCOL_VERSION, user, hostFunctions, sandbox: { available: sandbox.available, reason: sandbox.available ? "" : sandbox.reason }, commands: enginesOf(s).status(space, null),
-        offline: readServerSettings(s.db).offline, panelOrigin, modelReady: s.connections.defaultModel(user.id) !== undefined, features: [...s.features], mustAddSecondFactor: readServerSettings(s.db).requireSecondFactor && !user.secondFactor,
+        offline: readServerSettings(s.db).offline, panelOrigin, modelReady: s.connections.defaultModel(user.id) !== undefined, features: [...s.features], exports: madeFormats, mustAddSecondFactor: readServerSettings(s.db).requireSecondFactor && !user.secondFactor,
       };
     },
   },

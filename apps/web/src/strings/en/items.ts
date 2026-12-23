@@ -29,6 +29,10 @@ export const items = {
     leftSignedOut: "Text that is not saved yet is kept on this page. Sign in again to save it.",
     signOutTitle: "Sign out and lose text?", signOutText: (titles: string[]) => `This is not saved and is deleted when you sign out: ${titles.map((title) => `“${title}”`).join(", ")}.`,
   },
+  download: {
+    making: "Making the file",
+    formats: { docx: "Word", pptx: "PowerPoint", xlsx: "Excel", csv: "CSV", md: "Markdown", pdf: "PDF", page: "Web page", png: "PNG", svg: "SVG", source: "Source" },
+  },
   menu: {
     more: (title: string) => `More for ${title}`, rename: "Rename", renameTitle: "Rename this item", name: "Name", asText: "Edit as text", plain: "Plain text field", copyTo: "Copy to a chat", delete: "Delete",
     deleteTitle: "Delete this item?", deleteText: (title: string, versions: number) => (versions === 1 ? `Delete “${title}”? This cannot be undone.` : `Delete “${title}” and its ${versions} versions? This cannot be undone.`),

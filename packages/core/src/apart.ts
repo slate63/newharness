@@ -1,6 +1,7 @@
 import { type ChildProcess, fork } from "node:child_process";
 
-const atOnce = 2;
+/** So many processes for each kind of work. */
+export const atOnce = 2;
 
 /** What became of the work: "late" when its time ran out, "failed" when the process ended without an answer. */
 export type Outcome<Result> = { ended: "answered"; result: Result } | { ended: "late" | "failed" };

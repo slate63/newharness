@@ -312,6 +312,9 @@ export type MemoryProposal = z.infer<typeof MemoryProposal>;
 
 export const PanelType = z.enum(["markdown", "code", "html", "svg", "diagram", "sheet", "slides"]);
 export type PanelType = z.infer<typeof PanelType>;
+/** Files that a server can make of an item. */
+export const ExportFormat = z.enum(["docx", "pptx", "xlsx", "csv", "md"]);
+export type ExportFormat = z.infer<typeof ExportFormat>;
 /** Something that is shown beside the conversation, with its versions. The person's own changes gather in one until the model knows of it. */
 export const PanelItem = z.object({
   id, conversationId: id, type: PanelType, title: z.string(), language: z.string(), versions: z.array(z.object({ number: z.number().int(), at: time, by: z.enum(["model", "user"]), /** SHA-256 of its text. */ hash: z.string() })), updatedAt: time,
@@ -602,6 +605,8 @@ export const ServerInfo = z.object({
   mustAddSecondFactor: z.boolean(),
   /** Parts of the product this build has; the interface shows only these. */
   features: z.array(z.string()),
+  /** The formats this build can make of an item. `exportsOf` says which suit which kind. */
+  exports: z.array(ExportFormat).optional(),
 });
 export type ServerInfo = z.infer<typeof ServerInfo>;
 

@@ -1,11 +1,16 @@
 import { UserError } from "../errors.ts";
 import { newConversation } from "../server/conversation-handlers.ts";
 import type { Caller, Handlers, Services } from "../server/services.ts";
+import { exportItem } from "./export/export-item.ts";
+import { busyConverting } from "./export/run-export.ts";
 import { listLibrary } from "./library.ts";
 import { shelfOf } from "./shelf.ts";
 
 /** While somebody types, a save every second or two must not count all their files again. */
 const whileTyping = 60_000;
+/** Files that were made and wait in memory to be downloaded, together. */
+const mostHeld = 200 * 1024 * 1024;
+let held = 0;
 const languageOf = (type: string, language = ""): string => (type === "code" ? language.trim() : "");
 
 /** `write` does not wait for anything, so what it compares cannot change before it has written. */
@@ -67,6 +72,14 @@ export const itemHandlers: Handlers = {
       const item = await withRoom(s, user.id, bytes, () => (to.place === "new-chat" ? intoNewChat(s, caller, from) : s.panel.copy(space, from, to.place === "chat" ? to.id : shelfOf(space))));
       s.bus.toUser(user.id, { type: "panel.changed", item });
       return item;
+    },
+  },
+  "panel.export": {
+    run: async (params, { user, space }, s) => {
+      if (held >= mostHeld) throw busyConverting();
+      const { name, mediaType, bytes, lost } = await exportItem(s, space, params);
+      held += bytes.length;
+      return { ...s.tickets.issue(user.id, { name, mediaType, open: () => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length), done: () => { held -= bytes.length; } }), lost };
     },
   },
   "library.list": { run: (params, { space }, s) => listLibrary(s, space, params) },

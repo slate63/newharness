@@ -2,9 +2,8 @@ import type { PanelItem, Result } from "@newharness/protocol";
 import { useEffect, useRef, useState } from "react";
 import { Code } from "../code/code.tsx";
 import { languageOfItem } from "../code/languages.ts";
-import { saveTicket, useHostBlock } from "../host.ts";
 import { attempt, call, explain } from "../state/calls.ts";
-import { draftOf, isTooLong, itemEdits, longestEdited, saveNow, textOf } from "../state/item-edits.ts";
+import { draftOf, isTooLong, itemEdits, longestEdited, textOf } from "../state/item-edits.ts";
 import { openItem, panel, restoreVersion, showVersion } from "../state/panel.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
@@ -13,6 +12,7 @@ import { formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, CopyButton, CopyLaterButton, Loading, Notice } from "../ui/parts.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
+import { DownloadMenu } from "./download-menu.tsx";
 import { DraftOffer, ItemEditor } from "./item-editor.tsx";
 import { ItemFrame } from "./item-frame.tsx";
 import { ItemMenu } from "./item-menu.tsx";
@@ -46,7 +46,6 @@ function Gone({ item }: { item: PanelItem }) {
 function Item({ conversationId, item, items, version }: { conversationId: string; item: PanelItem; items: PanelItem[]; version: number | null }) {
   const [source, setSource] = useState(false);
   const [reloads, setReloads] = useState(0);
-  const noSaving = useHostBlock("save-file");
   // Text that was left unsaved goes on in the editor.
   const isHeld = useStore(itemEdits, (all) => all[item.id] !== undefined);
   const [isEditing, setIsEditing] = useState(isHeld);
@@ -96,7 +95,7 @@ function Item({ conversationId, item, items, version }: { conversationId: string
             </>
           )}
           <CopyLaterButton label={words.copy} load={async () => (isOpen ? textOf(id) : (await call("panel.content", params)).content)} />
-          <IconButton small icon="down" label={words.download} needsServer blocked={noSaving} onClick={() => void attempt(async () => { await saveNow(id); saveTicket((await call("panel.download", params)).ticket); })} />
+          <DownloadMenu item={item} params={{ conversationId, id, ...(!isNewest && number !== undefined && { version: number }) }} />
           <IconButton small icon="retry" label={words.reload} needsServer onClick={() => setReloads(reloads + 1)} />
           <ItemMenu item={item} onEditAsText={type === "sheet" && !isOpen ? edit : undefined} editBlock={editBlock} />
         </span>

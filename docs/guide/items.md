@@ -27,6 +27,12 @@ If the assistant or another window of yours changes the item while you write, bo
 
 Unsaved text is kept for a reload in the same tab only. It is gone when you close the tab, so the browser asks you first. In an incognito chat nothing is kept in the browser, and a reload loses what was not saved.
 
+## Download it
+
+**Download** offers the kinds of file that fit the item. Its text as it is stands there always: Markdown for a document or slides, SVG for a drawing, the web page for a page, and **Source** for the rest. What you typed a moment ago is saved first, so it is in the file. If you look at an earlier version, you get that one.
+
+The server makes the file itself, without a model and without asking another service. If something could not be put into the file as you see it, a message says what.
+
 ## The menu of an item
 
 - **Rename** gives it another name.

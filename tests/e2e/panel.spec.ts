@@ -1,4 +1,5 @@
 import { createSocket } from "node:dgram";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import type { Page } from "@playwright/test";
@@ -27,7 +28,8 @@ for (const [type, content, seen] of [
     await page.getByRole("button", { name: "Make this the newest" }).click();
     await expect(page.getByText(/3 of 3/)).toBeVisible();
     const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: /^download/i }).click();
+    await page.getByRole("button", { name: "Download", exact: true }).click();
+    await page.getByRole("menuitem", { name: { markdown: "Markdown", code: "Source", svg: "SVG", diagram: "Source", html: "Web page" }[type], exact: true }).click();
     expect((await download).suggestedFilename()).toMatch(/^Item\./);
   });
 }
@@ -90,4 +92,56 @@ test("the history says in one line what the assistant was told of an item", asyn
     await expect(line).toBeVisible();
     if (process.env.NH_SCREENSHOTS) await page.screenshot({ path: `test-results/item-news/line-${width}-${colorScheme}.png`, animations: "disabled" });
   }
+});
+
+test("a file that the server makes is saved from the menu, with what was just typed and with a word about what is missing in it", async ({ admin: page, script }) => {
+  const asked: object[] = [];
+  let answer = (): void => undefined;
+  // Pretends that the server can make Word files, so that this says nothing about how good they are. What is saved is Markdown.
+  await page.routeWebSocket(/\/api\/protocol/, (socket) => {
+    const core = socket.connectToServer();
+    const exporting = new Set<number>();
+    socket.onMessage((message) => {
+      const request = JSON.parse(String(message)) as { id: number; method: string; params: object };
+      if (request.method !== "panel.export") return core.send(message);
+      asked.push(request.params);
+      exporting.add(request.id);
+      answer = () => core.send(JSON.stringify({ ...request, params: { ...request.params, format: "md" } }));
+    });
+    core.onMessage((message) => {
+      const reply = JSON.parse(String(message)) as { id?: number; result?: { exports?: string[]; lost?: string[] } };
+      if (reply.result?.exports) reply.result.exports = ["md", "docx"];
+      if (reply.result && exporting.has(reply.id ?? -1)) reply.result.lost = ["1 formula is shown as its source."];
+      socket.send(JSON.stringify(reply));
+    });
+  });
+  await page.reload();
+  script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "Here it is." } : make("markdown", "One.", "Plan")));
+  await send(page, "make it");
+  await expect(page.getByRole("article").getByText("Here it is.")).toBeVisible();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "Text of Plan" });
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(" Two.");
+  const button = page.getByRole("button", { name: "Download", exact: true });
+  await button.click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Word", "Markdown"]);
+  for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme });
+    await expect(page.getByRole("menuitem", { name: "Word", exact: true })).toBeInViewport({ ratio: 1 });
+    if (process.env.NH_SCREENSHOTS) await page.screenshot({ path: `test-results/download-menu/open-${width}-${colorScheme}.png`, animations: "disabled" });
+  }
+  const download = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Word", exact: true }).click();
+  await expect(button).toHaveAccessibleDescription("Making the file");
+  await expect.poll(() => asked).toEqual([{ conversationId: expect.any(String), id: expect.any(String), format: "docx", paper: "letter" }]);
+  if (process.env.NH_SCREENSHOTS) await page.screenshot({ path: "test-results/download-menu/busy.png", animations: "disabled" });
+  answer();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Plan.md");
+  expect(await readFile(await file.path(), "utf8")).toBe("One. Two.");
+  await expect(page.getByText("1 formula is shown as its source.", { exact: true })).toBeVisible();
+  await expect(button).not.toHaveAttribute("aria-disabled");
 });

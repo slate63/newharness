@@ -7,7 +7,7 @@ import { ZipFile } from "yazl";
 import type { Entry } from "./walk.ts";
 
 /** `path`: parts joined by "/". `file` goes in up to `bytes` and must stay open until the next entry is asked for; of its `mode` the rights are kept, so that a script can still be run. `leftOut` is the reason why something is not in the archive. */
-export type ArchiveEntry = { path: string; modified?: Date } & ({ text: string } | { file: FileHandle; bytes: number; mode?: number } | { link: string } | { folder: true } | { leftOut: string });
+export type ArchiveEntry = { path: string; modified?: Date } & ({ text: string } | { bytes: Uint8Array } | { file: FileHandle; bytes: number; mode?: number } | { link: string } | { folder: true } | { leftOut: string });
 
 const linkMode = 0o120777;
 const plainFile = 0o100000;
@@ -104,7 +104,7 @@ export function writeArchive(entries: AsyncIterable<ArchiveEntry>, signal: Abort
       yield part.buffer.subarray(0, part.bytesRead);
     }
   }
-  async function* only(text: string): AsyncGenerator<Buffer> { yield Buffer.from(text); }
+  async function* only(content: string | Uint8Array): AsyncGenerator<Buffer> { yield typeof content === "string" ? Buffer.from(content) : Buffer.from(content.buffer, content.byteOffset, content.length); }
 
   async function pack(): Promise<void> {
     ended.throwIfAborted();
@@ -118,7 +118,10 @@ export function writeArchive(entries: AsyncIterable<ArchiveEntry>, signal: Abort
       if ("folder" in entry) zip.addEmptyDirectory(path, { mtime });
       else if ("file" in entry) await add(partsOf(entry.file, entry.bytes, path), path, entry.bytes, { mtime, ...(entry.mode !== undefined && { mode: plainFile | (entry.mode & 0o777) }) });
       else if ("link" in entry) await add(only(entry.link), path, entry.link.length, { mtime, mode: linkMode });
-      else await add(only(entry.text), path, entry.text.length, { mtime });
+      else {
+        const content = "text" in entry ? entry.text : entry.bytes;
+        await add(only(content), path, content.length, { mtime });
+      }
       setAside();
       // Entries that need nothing from the disk would otherwise follow each other without a turn for anybody else.
       if (list.count % 50 === 0) await setImmediate();

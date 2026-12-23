@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { applyChanges, type TextChange } from "@newharness/documents";
 import type { PanelItem, PanelType } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
+import { fileName } from "../items/export/file-name.ts";
 import type { Database, Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -218,8 +219,7 @@ export class Panel {
 }
 
 export function downloadName(item: PanelItem): string {
-  const name = item.title.replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, 80) || "item";
   const known: Record<string, string> = { python: "py", javascript: "js", typescript: "ts", bash: "sh", shell: "sh", rust: "rs", go: "go", java: "java", c: "c", "c++": "cpp", ruby: "rb", sql: "sql", json: "json", yaml: "yaml", css: "css", html: "html", csv: "csv", text: "txt" };
   const extension = extensions[item.type] ?? known[item.language.toLowerCase()] ?? (/^[a-z0-9]{1,8}$/i.test(item.language) ? item.language.toLowerCase() : "txt");
-  return new RegExp(`\\.${extension}$`, "i").test(name) ? name : `${name}.${extension}`;
+  return fileName(item.title, extension);
 }

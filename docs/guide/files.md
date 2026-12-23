@@ -28,9 +28,27 @@ Commands need the command sandbox. On a server without it, chats make no files t
 
 ## Files in agent work
 
-A new file that the assistant writes with its own tool is listed too. It lies in the workspace, so it stays there when the conversation is deleted. What commands make in a workspace is not listed here. Where the server can take snapshots, **Changes** shows it.
+A new file that the assistant writes with its own tool is listed too. It lies in the workspace, so it stays there when the conversation is deleted. What commands make in a workspace is not listed here. Where the server can take snapshots, [**Changes**](#what-the-assistant-changed) shows it.
 
 Agent work can also happen in a folder that is already on the server's machine or your NAS. That has [a guide of its own](folders.md).
+
+## What the assistant changed
+
+In agent work the button **Changes** at the top counts the files that were changed, and opens a list of them with the lines that were added and removed.
+
+Where the server takes snapshots of the workspace, the list also holds what commands changed, and **Undo changes** below a file puts it back. **Go back to before this message**, under a message of yours, can put back all files, the conversation, or both.
+
+Snapshots need the command sandbox, which many NAS systems do not have. Without them the list holds what the assistant and its helpers wrote with their own file tools, and nothing in it can be undone. **Go back to before this message** then offers only the conversation, and the files stay as they are. A sentence above the list says why:
+
+| What you see | What it means |
+|---|---|
+| "This server cannot take snapshots." | The command sandbox does not work here. [The command sandbox](../administration.md#the-command-sandbox) says what would change that |
+| "There is no undo in this folder yet." | The work happens in [a folder of the server's machine](folders.md). Snapshots are not taken there |
+| "The workspace is larger than 2 GB, so there are no snapshots." | Commands may have changed more than the list shows |
+| "No snapshot could be taken:" and a reason | The same. The reason is what the server knows |
+| "The snapshots of this conversation are over 30 days old and gone." | Snapshots are kept for 30 days. The list stays |
+| "Since" and a day | An undo goes back to how the files were on that day, not to the beginning of the conversation |
+| "Too large to show here." | The changes to this file are too much to send to the page. The counts are right |
 
 ## MCP servers that a workspace names
 

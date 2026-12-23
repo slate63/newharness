@@ -35,6 +35,13 @@ export function formatWhen(iso: string, now = new Date()): string {
   return date.toDateString() === now.toDateString() ? `${strings.time.today}, ${clock.format(date)}` : day.format(date);
 }
 
+/** A day in words, as in a sentence. The year is said only when it is another one. */
+export function formatDay(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString(locale, { day: "numeric", month: "long", ...(date.getFullYear() !== now.getFullYear() && { year: "numeric" }) });
+}
+
 export function formatFull(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : full.format(date);

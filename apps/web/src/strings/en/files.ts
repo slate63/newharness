@@ -11,6 +11,11 @@ export const files = {
   project: "Project", folder: "Folder", folderHelp: "Leave it empty for the top. A folder that does not exist is made.", nowhere: "You have no project and no workspace yet. Make one, and you can keep files in it.",
   kept: (name: string, place: string) => `Kept in ${place} as ${name}.`, inPanel: "the side panel",
   copyToWorkspace: (count: number) => (count === 1 ? "Copy the file into the workspace" : `Copy the ${count} files into the workspace`), copyHelp: "The copies go into the folder from-chat.",
+  changes: {
+    notHere: "This server cannot take snapshots. This is what the assistant wrote with its own tools. It cannot be undone here.", workspaceTooLarge: "The workspace is larger than 2 GB, so there are no snapshots. Changes by commands are not in this list.",
+    failed: (reason: string) => `No snapshot could be taken: ${reason}`, expired: "The snapshots of this conversation are over 30 days old and gone.", nothingYet: "Nothing yet. What the assistant changes appears here.",
+    since: (day: string) => `Since ${day}.`, tooLarge: "Too large to show here.", noLines: "No lines were added or removed.", nothingToGoBackTo: "No earlier files are kept here, so only the conversation can go back.",
+  },
   servers: {
     title: "MCP servers in this workspace", lead: "From its file .mcp.json. None of them runs until you add it.", add: "Add", addNamed: (name: string) => `Add ${name}`, notNow: "Not now", notNowNamed: (name: string) => `Not now: ${name}`, declined: (count: number) => `Not now (${count})`,
     remove: "Remove", removeNamed: (name: string) => `Remove ${name}`, states: { added: "Added", changed: "Changed" }, before: "Before", now: "Now", hiddenChange: "Something changed that is not shown here: a value that looks secret, or a setting NewHarness does not use.",

@@ -120,7 +120,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
   }, [online, id]);
   const made = useStore(files, (state) => (state.conversationId === id ? state.list : null));
   const present = made?.filter((file) => !file.gone).length ?? 0;
-  const changed = useStore(changes, (state) => (state.conversationId === id ? (state.list?.length ?? 0) : 0));
+  const changed = useStore(changes, (state) => (state.conversationId === id ? (state.overview?.changes.length ?? 0) : 0));
   useEffect(() => closePanel, []);
   const toggle = (kind: PanelKind) => (): void => {
     if (open === kind) return closePanel();

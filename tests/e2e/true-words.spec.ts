@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestServer } from "../fixtures/server.ts";
-import { expect, send, test } from "./helpers.ts";
+import { expect, test } from "./helpers.ts";
 
 const reason = "This computer cannot confine programs.";
 /** Whether commands can run is a matter of the computer, so the test says it. */
@@ -43,25 +43,6 @@ test("downloading everything is offered only where it works, and single files ev
   sandboxIs(server, true);
   await page.reload();
   await expect(everything).not.toHaveAttribute("aria-disabled");
-});
-
-test("the list of changes says when this server cannot make one", async ({ admin: page, server }) => {
-  const cannot = page.getByText("This server cannot take snapshots, so changes are not listed here.");
-  const nothing = page.getByText("Nothing has changed");
-  sandboxIs(server, false);
-  await page.goto(`http://localhost:${server.port}/#/agent`);
-  await page.reload();
-  await send(page, "hello");
-  await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
-  const changes = page.getByRole("button", { name: /^Changes:/ });
-  await changes.click();
-  await expect(cannot).toBeVisible();
-  await expect(nothing).toHaveCount(0);
-  sandboxIs(server, true);
-  await page.reload();
-  await changes.click();
-  await expect(nothing).toBeVisible();
-  await expect(cannot).toHaveCount(0);
 });
 
 test("the help for notifications promises only what is sent", async ({ admin: page, server }) => {

@@ -1,10 +1,9 @@
 import type { Result, Workspace } from "@newharness/protocol";
 import { strings } from "../strings.ts";
 import { attempt, call } from "./calls.ts";
-import { conversations } from "./conversations.ts";
 import { onLeft, onPushed } from "./session.ts";
-import { createStore, useStore } from "./store.ts";
-import { loadWorkspaces, putWorkspace, useWorkspace } from "./workspaces.ts";
+import { createStore } from "./store.ts";
+import { loadWorkspaces, putWorkspace } from "./workspaces.ts";
 
 const words = strings.folders;
 type Folder = NonNullable<Workspace["offered"]>;
@@ -29,8 +28,3 @@ export async function openFolder(name: string): Promise<true> {
 }
 /** What to know before work changes anything in such a folder. */
 export const aboutFolder = ({ writable, undo }: Folder): string => `${writable ? words.whereTheyAre : words.readOnly}${undo ? "" : ` ${words.noUndo}`}`;
-/** Whether the files that a conversation changed stay as they are, because it works in a folder where nothing can be put back. */
-export function useNoUndo(conversationId: string): boolean {
-  const folder = useWorkspace(useStore(conversations, ({ byId }) => byId[conversationId]?.workspaceId))?.offered;
-  return folder !== undefined && !folder.undo;
-}

@@ -125,7 +125,10 @@ test("the administrator offers a folder, works in it, and the file on the machin
 
   // What cannot be put back is not offered.
   await page.getByRole("button", { name: /^Changes:/ }).click();
-  await expect(page.getByRole("complementary", { name: "Side panel" }).or(page.locator(".panel"))).toContainText(noUndo);
+  const panel = page.getByRole("complementary", { name: "Side panel" });
+  await expect(panel).toContainText(noUndo);
+  await expect(panel.locator("details.change")).toContainText("+see you on Tuesday.");
+  await expect(panel.getByRole("button", { name: "Undo changes" })).toHaveCount(0);
   await page.getByRole("button", { name: "Go back to before this message" }).click();
   const dialog = page.locator("dialog[open]");
   await expect(dialog.getByRole("radio")).toHaveCount(1);

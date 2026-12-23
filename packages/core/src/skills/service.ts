@@ -35,9 +35,12 @@ const short = (text: string) => { const line = text.replace(/\s+/g, " "); return
 /** The argument hint is shown because the model fills the arguments in. */
 export const catalogueLine = (skill: LoadedSkill) => `- ${skill.name}: ${short(skill.description)}${skill.argumentHint ? ` Arguments: ${skill.argumentHint.slice(0, 80)}` : ""}`;
 
+const startedByPerson = "The user started a skill. Follow it now.";
 const cannotRunApart = "This skill asks to run apart, which only agent work can do. It runs here.";
 /** What the arguments of a call in a message may take, as they are written down. */
 const longestStart = 100_000;
+/** Tokens that the skills which a helper's file names may take together. */
+const helperSkills = 5000;
 
 /** The message that a call was made for: the one that asked for it, or the last. */
 function messageFor(path: readonly ConversationEvent[], { callId, startedBy }: Pick<ToolContext, "callId" | "startedBy">): EventOf<"user"> | undefined {
@@ -136,7 +139,10 @@ export class Skills {
   }
   /** Loads a skill into a conversation, which follows it from then on. */
   async activate(space: UserSpace, conversation: StoredConversation, skill: LoadedSkill, args: string, by: "model" | "user", ask?: (request: Ask) => Promise<Answer>, carried = false): Promise<string> {
-    const text = await this.#load(space, conversation, skill, args, ask);
+    return this.#follow(space, conversation, skill, await this.#load(space, conversation, skill, args, ask), by, carried);
+  }
+  /** From now on the conversation follows a skill that was loaded for it. */
+  #follow(space: UserSpace, conversation: StoredConversation, skill: LoadedSkill, text: string, by: "model" | "user", carried = false): string {
     const store = space.storeFor(conversation.id);
     const current = store.get(conversation.id);
     // Closed while its commands ran: carrying it on would bring it back.
@@ -144,6 +150,24 @@ export class Skills {
     store.update(conversation.id, { skills: [...current.skills.filter((entry) => entry.name !== skill.name), { id: skill.id, name: skill.name, by }], retiredSkills: current.retiredSkills.filter((name) => name !== skill.name) });
     this.#suggested.delete(conversation.id);
     return skill.separateContext ? `${cannotRunApart}\n${text}` : text;
+  }
+
+  /** Loads the skills that a helper's file names, as if the person had started them. `problems` says for its report which it does not have. */
+  async forHelper(space: UserSpace, conversation: StoredConversation, names: readonly string[], ask: (request: Ask) => Promise<Answer>): Promise<{ notices: EventOf<"notice">["body"][]; problems: string[] }> {
+    const notices: EventOf<"notice">["body"][] = [];
+    const problems: string[] = [];
+    let room = helperSkills;
+    for (const name of new Set(names)) {
+      const skill = this.library(space).find(conversation.projectId, name);
+      if (!skill?.userMayActivate) { problems.push(`The skill ${short(name)} was not available.`); continue; }
+      // Looked at before its commands run as well, because one that is too long needs none.
+      const text = estimateTokens(skill.parsed.instructions) > room ? undefined : await this.#load(space, conversation, skill, "", ask);
+      const size = text === undefined ? Infinity : estimateTokens(text);
+      if (text === undefined || size > room) { problems.push(`The skill ${skill.name} was left out, because the skills of one helper may take at most ${helperSkills.toLocaleString("en")} tokens together.`); continue; }
+      room -= size;
+      notices.push({ label: `skill:${skill.name}`, text: `${startedByPerson}\n${this.#follow(space, conversation, skill, text, "user")}` });
+    }
+    return { notices, problems };
   }
 
   /** Whether a helper does this skill. The conversation is read again, because its mode may have changed. */
@@ -209,7 +233,7 @@ export class Skills {
       if (start.arguments.length > longestStart) throw new UserError("invalid", "That is too long to start a skill with. Put it in a file in the workspace and name the file.");
       return { skill: skill.name, notices: [], start };
     }
-    return { skill: skill.name, notices: [{ label: `skill:${skill.name}`, text: `The user started a skill. Follow it now.\n${await this.activate(space, conversation, skill, args, "user")}` }] };
+    return { skill: skill.name, notices: [{ label: `skill:${skill.name}`, text: `${startedByPerson}\n${await this.activate(space, conversation, skill, args, "user")}` }] };
   }
 
   /**

@@ -4,6 +4,7 @@ import type { StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
 import type { ReadAddress } from "../feature.ts";
 import { modelName } from "../files/made.ts";
+import { limitsServers, mayReach } from "../helpers/kinds.ts";
 import { decide } from "../permissions/permissions.ts";
 import type { Services } from "../server/services.ts";
 import type { ToolContext, ToolOutput } from "../tools/tool.ts";
@@ -49,7 +50,10 @@ export function linkReads(services: Pick<Services, "config" | "connectors" | "sp
   async function read(path: string, { userId, conversation, signal }: ToolContext): Promise<Answer> {
     const space = spaces.get(userId);
     const link = linkOf(space, conversation.id, path.slice("/links/".length));
-    if (!link) return refused(`There is no link ${path} in this conversation.`);
+    const missing = refused(`There is no link ${path} in this conversation.`);
+    if (!link) return missing;
+    // A link of the conversation it works for can be from a server that a helper does not reach.
+    if (limitsServers(conversation) && !(await connectors.tools(userId, conversation.workspaceId)).some((tool) => tool.connectorId === link.connectorId && mayReach(conversation, tool))) return missing;
     const mode = conversation.kind === "agent" ? space.conversation(conversation.id).mode : "ask";
     if (decide({ kind: "connector", name: link.connector, setting: "allow" }, mode) === "block") return refused("Plan mode is on: MCP servers are not used.");
     const problem = await problemOf(userId, conversation, link);

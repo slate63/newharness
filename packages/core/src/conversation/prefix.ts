@@ -1,6 +1,6 @@
 import type { CommandStatus } from "@newharness/protocol";
 import type { ReasoningEffort, ToolDefinition } from "@newharness/runtime";
-import { helperKinds, writableFiles, writesBlocks } from "../helpers/kinds.ts";
+import { kindOf, limitsServers, writableFiles, writesBlocks } from "../helpers/kinds.ts";
 import { type ResolvedModel, windowSizes } from "../models/connections.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { Tool } from "../tools/tool.ts";
@@ -22,7 +22,8 @@ export type PrefixInput = {
 };
 
 /** Parts that list what happens to be available. A change in them waits for the next prefix. */
-const availability = new Set(["Skill catalogue", "Connector schemas", "Connected services", "MCP servers of this workspace"]);
+const serverParts = ["Connector schemas", "Connected services", "MCP servers of this workspace"];
+const availability = new Set(["Skill catalogue", ...serverParts]);
 
 /** Whether definitions say how to open web pages. */
 export const offersWeb = (definitions: readonly ToolDefinition[]): boolean => definitions.some(({ function: { name, description } }) => name === "read" && description.includes("/web/3"));
@@ -40,13 +41,15 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
   const shell = input.protocol === "shell";
   const definitions = shell ? [] : tools.map((tool) => toolDefinition(tool, conversation));
   // Without tool calls a helper has only commands, so it is not told of edit and the rest.
-  const helperTools = conversation.helper ? (shell ? ["run"] : (helperKinds[conversation.helper.kind]?.tools ?? [])) : undefined;
+  const helperTools = conversation.helper ? (shell ? ["run"] : (kindOf(conversation.helper)?.tools ?? [])) : undefined;
+  // The instructions of a helper that reaches only some MCP servers name those. The others are not there for it.
+  const parts = limitsServers(conversation) ? input.parts.filter((part) => !serverParts.includes(part.name)) : input.parts;
   const sections: PrefixPart[] = [
     { name: "Base instructions", text: baseInstructions(conversation.kind, helperTools, webUse(definitions)) },
     ...(input.userInstructions.trim() ? [{ name: "Your instructions", text: `# The user's standing instructions\n\n${input.userInstructions.trim()}` }] : []),
     ...(conversation.instructions.trim() ? [{ name: "Conversation instructions", text: `# Instructions for this conversation\n\n${conversation.instructions.trim()}` }] : []),
     // Without tool calls a skill cannot be activated by name, so its catalogue would only take up room.
-    ...input.parts.filter((part) => !shell || part.name !== "Skill catalogue"),
+    ...parts.filter((part) => !shell || part.name !== "Skill catalogue"),
     ...(shell ? [{ name: "Command protocol", text: shellProtocol(writesBlocks(conversation) ? "block" : writableFiles(conversation) ? "none" : "commands") }] : []),
   ];
   const size = (text: string) => estimateTokens(text, model.ref.model);
@@ -62,6 +65,6 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
       { name: "Tool definitions", tokens: definitions.length ? estimateTokens(JSON.stringify(definitions), model.ref.model) : 0 },
       ...input.background.map(measure),
     ].filter((part) => part.tokens > 0),
-    ...(input.outsideInstructions || [...input.parts, ...input.background].some((part) => part.outside) ? { outside: true } : {}),
+    ...(input.outsideInstructions || [...parts, ...input.background].some((part) => part.outside) ? { outside: true } : {}),
   };
 }

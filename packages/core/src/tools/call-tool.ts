@@ -14,6 +14,7 @@ import { estimateTokens } from "../conversation/tokens.ts";
 import { UserError } from "../errors.ts";
 import { visible } from "../built-in/words.ts";
 import { lexicalScores, lowestScore } from "../search/rank.ts";
+import { mayReach } from "../helpers/kinds.ts";
 import { askToLeave, cardLine, type LeaveAnswer, mayLeave, type PermissionAsk } from "../permissions/leaving.ts";
 import { decide } from "../permissions/permissions.ts";
 import type { Ranker } from "../skills/service.ts";
@@ -37,7 +38,7 @@ const searchText = (found: FoundTool) => `${found.full.replace(/[._-]/g, " ")} $
 export const toolSource = (connectors: Connectors, ranker: () => Ranker): FindSource => ({
   kind: "tools", describe: "tools of the user's MCP servers, which reach other services, called with call_tool.",
   search: async (query, { userId, outputCap, conversation }) => {
-    const tools = await connectors.tools(userId, conversation.workspaceId);
+    const tools = (await connectors.tools(userId, conversation.workspaceId)).filter((tool) => mayReach(conversation, tool));
     if (!tools.length) return { text: "No MCP servers are ready. The user can add one on the MCP screen.", summary: "no MCP servers" };
     const best = (await ranker()(userId, query, tools.map(searchText))).slice(0, schemasReturned).map((index) => tools[index] as FoundTool);
     if (!best.length) return { text: `No MCP server tool matches that. There are tools from: ${[...new Set(tools.map((tool) => tool.connector))].join(", ")}.`, summary: `no tool for "${query.slice(0, 60)}"` };
@@ -125,14 +126,15 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
   parameters: z.object({ name: z.string().min(1).describe("Full name, like github.create_issue"), arguments: z.record(z.string(), z.unknown()).optional().describe('Arguments that match the tool\'s schema. For a file give {"file": "<path>"}') }),
   run: async ({ name, arguments: args = {} }, context) => {
     const { userId, conversation } = context;
-    const tools = await connectors.tools(userId, conversation.workspaceId);
+    // What a helper may not reach is answered as if it were not there, also where a server is only held or signed out.
+    const tools = (await connectors.tools(userId, conversation.workspaceId)).filter((tool) => mayReach(conversation, tool));
     const found = tools.find((tool) => tool.full === name) ?? (tools.filter((tool) => tool.tool.name === name).length === 1 ? tools.find((tool) => tool.tool.name === name) : undefined);
     // It said nothing, so what it is asked about must not count as something it brought.
     const refused = (problem: string, detail: Record<string, unknown>) => ({ ok: false, text: problem, summary: "not used", detail: { ...detail, notAllowed: true } });
     const held = found ? undefined : connectors.heldTool(userId, name, conversation.workspaceId);
-    if (held) return refused(held.problem, { connector: held.connector, connectorId: held.connectorId, tool: name.slice(name.indexOf(".") + 1) });
+    if (held && mayReach(conversation, { full: name, connector: held.connector })) return refused(held.problem, { connector: held.connector, connectorId: held.connectorId, tool: name.slice(name.indexOf(".") + 1) });
     const waits = found ? undefined : connectors.lapsedTool(userId, name, conversation.workspaceId);
-    if (waits) return refused(waits.lapsed.forModel, { connector: waits.connector, connectorId: waits.connectorId, tool: name.slice(name.indexOf(".") + 1), ...signInAt(waits.lapsed, waits.connectorId) });
+    if (waits && mayReach(conversation, { full: name, connector: waits.connector })) return refused(waits.lapsed.forModel, { connector: waits.connector, connectorId: waits.connectorId, tool: name.slice(name.indexOf(".") + 1), ...signInAt(waits.lapsed, waits.connectorId) });
     if (!found) return { ok: false, text: tools.length ? `There is no MCP server tool named "${name}". The nearest are: ${nearestNames(name, tools.map((tool) => tool.full)).join(", ")}. Search with find, kind tools.` : "No MCP servers are ready.", summary: `no tool "${name}"`, detail: { invalid: true } };
     if (found.builtIn) {
       // Looking is free, and each change puts its own card to the user, so there is nothing to allow here.

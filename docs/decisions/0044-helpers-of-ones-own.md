@@ -32,3 +32,17 @@ A person can keep helpers of their own, each one file with its instructions. The
 - **There are limits:** 50 helpers in each place, and 20 at work in one conversation, pinned ones first.
 
 Checked by `tests/unit/agents/own-helpers.test.ts`.
+
+## Helpers that are not one of the five
+
+Added 2026-12-23. A helper can have instructions, tools, a model and limits of its own. How it is kept and chosen is built separately; these are the rules for one that runs.
+
+- **It never has more rights than the work.** Its mode is the stricter of its own and that of the work, worked out again when the work changes its mode. It gets no tool that a builder does not have, whatever its description names, and it never gets `delegate` or `ask_user`.
+- **It runs by a copy.** Its conversation holds what it was when it started, so an edit or a deletion does not reach it.
+- **What it names and cannot have does not stop it.** A model that is not available is replaced by that of the work. A skill that is missing or too long, and an MCP server that is not ready, are left out. Its report begins by saying so. Its skills may take 5,000 tokens together.
+- **Naming MCP servers is a limit.** Others are not in its instructions, cannot be found or called, and are answered as if they were not there. That holds for the app's own MCP server and for links that another server gave the conversation.
+- **Instructions from a workspace, a plugin, an offer or the administrator are a stranger's text.** They mark the helper's conversation from its first step, and cannot pass for the app's own notices.
+- **It has a number of steps of its own,** besides the limit of the work.
+- **Places are counted for each host.** A helper whose model runs on another computer works beside those on the main one, as many on each as "Requests at once" of its connection. In all, at most four of one conversation work at a time, or as many as the work's own connection takes when that is more.
+
+Checked by `tests/unit/agents/skill-apart.test.ts`, `tests/unit/agents/own-helper.test.ts`, `packages/core/src/helpers/*.test.ts`, `tests/unit/agents/run-one.test.ts` and `packages/core/src/skills/skills.test.ts`.

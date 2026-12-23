@@ -1,10 +1,12 @@
 import type { FeatureModule } from "../feature.ts";
+import { placeOn } from "../jobs/jobs.ts";
 import { privateSources } from "../permissions/private-material.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
 import { chooseModel } from "./choice.ts";
+import { isServerNamed } from "./kinds.ts";
 import { helpersOf, OwnHelpers, provideHelpers } from "./own.ts";
-import { provideSources, runOneOf } from "./run-one.ts";
+import { provideParts, provideSources, runOneOf } from "./run-one.ts";
 
 const changed = (s: Services, space: UserSpace) => s.bus.toUser(space.id, { type: "helpers.changed" });
 const handlers: Handlers = {
@@ -20,6 +22,15 @@ export const helpersFeature: FeatureModule = {
   create: (services) => {
     provideSources(services, (space, conversationId, without) => privateSources(services, space, conversationId, without));
     provideHelpers(services, new OwnHelpers(services));
+    provideParts(services, {
+      chooseModel: (userId, named) => chooseModel(services.connections, userId, named),
+      place: placeOn(services.connections),
+      loadSkills: (...asked) => services.skills.forHelper(...asked),
+      absentServers: async (space, conversation) => {
+        const tools = await services.connectors.tools(space.id, conversation.workspaceId);
+        return (conversation.helper?.own?.servers ?? []).filter((name) => !tools.some((tool) => isServerNamed(name, tool)));
+      },
+    });
     services.skills.apart = runOneOf(services);
     services.skills.chooseModel = (userId, named) => chooseModel(services.connections, userId, named);
     return { handlers };

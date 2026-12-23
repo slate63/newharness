@@ -5,7 +5,7 @@ import { type Attachment, type CommandStatus, type ConnectionModel, type Context
 import { checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, sameModelName, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
-import { writesBlocks } from "../helpers/kinds.ts";
+import { modeUnder, writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowOf, windowSizes } from "../models/connections.ts";
 import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { partsOf, toModelOf } from "../pictures/pictures.ts";
@@ -486,10 +486,14 @@ export class Engine {
   levelOf(id: string): Priority { return this.#runs.get(id)?.level ?? priority.interactive; }
   turnsOf(id: string): { count: number } | undefined { return this.#runs.get(id)?.turns; }
   helpersAtOnce(space: UserSpace, conversation: StoredConversation): number { return this.#hooks.helpersAtOnce(space, conversation); }
-  /** Helpers at work follow a change of their conversation's mode, so they never have more rights than it has. */
+  /** Helpers at work follow a change of their conversation's mode, so they never have more rights than it has. One with a stricter mode of its own keeps that. */
   passOnMode(space: UserSpace, id: string): void {
     const { mode } = space.conversation(id);
-    for (const { userId, conversationId } of this.#runs.values()) if (userId === space.id && space.conversation(conversationId).parentId === id) space.storeFor(conversationId).update(conversationId, { mode });
+    for (const { userId, conversationId } of this.#runs.values()) {
+      if (userId !== space.id) continue;
+      const { parentId, helper } = space.conversation(conversationId);
+      if (parentId === id) space.storeFor(conversationId).update(conversationId, { mode: modeUnder(mode, helper) });
+    }
   }
   modelInUse(space: UserSpace, id: string): ModelRef | undefined { return this.#prefixOnPath(space, id)?.prefix.body.model; }
   /** The model shown beside the message box: the one that answers the next message. */
@@ -730,6 +734,7 @@ export class Engine {
     run.limit = null;
     let overflowed = false;
     let own = false;
+    let steps = 0;
     /** Another model takes over only before the first request of a run and after a message was read, never between other steps. */
     let mayChange = true;
     await this.#hooks.still(store.get(id), signal);
@@ -773,6 +778,9 @@ export class Engine {
       }
       const limit = this.#hooks.turnLimit(space, store.get(id));
       if (run.turns.count >= limit) { run.limit = limit; return this.#fail(space, run, atLimit(limit), "stopped"); }
+      // A helper with a limit of its own has that one as well, however few steps the others took.
+      const most = store.get(id).helper?.own?.maxTurns;
+      if (most !== undefined && steps >= most) { run.limit = most; return this.#fail(space, run, atLimit(most), "stopped"); }
       const due = next.step === "model" ? lookDue(path) : undefined;
       if (due !== undefined) {
         const { steps, still } = look(path, due);
@@ -780,7 +788,7 @@ export class Engine {
         if (still) this.append(space, id, "notice", progressNotice);
       }
       // Counted before anything is awaited, because the helpers of a job count together. A call that the person started is no step of the model.
-      if (next.step === "model") run.turns.count++;
+      if (next.step === "model") { run.turns.count++; steps++; }
       const held = await this.#hooks.heldBack(space, store.get(id));
       if (held) return this.#fail(space, run, held, "stopped");
       await this.#hooks.atTurn(space, store.get(id), own, (notice) => this.append(space, id, "notice", notice));

@@ -1,1 +1,1 @@
-{"name":"@newharness/runtime","version":"0.1.0","private":true,"type":"module","license":"Apache-2.0","exports":"./src/index.ts","dependencies":{"@cfworker/json-schema":"^4.1.9","@newharness/protocol":"workspace:*","undici":"^8.14.1","zod":"^4.6.7"}}
+{"name":"@newharness/runtime","version":"0.1.0","private":true,"type":"module","license":"Apache-2.0","exports":"./src/index.ts","dependencies":{"@cfworker/json-schema":"^4.1.9","@newharness/protocol":"workspace:*","imapflow":"2.15.1","nodemailer":"11.1.0","tsdav":"2.5.3","undici":"^8.14.1","zod":"^4.6.7"}}

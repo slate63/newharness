@@ -5,8 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  checkPublicAddress, isHomeHost, clientAddress, type ConnectionRecord, createDialer, createEgressServer, createHomeIngress, createIngressServer, decide,
-  type EgressPolicy, isPrivateAddress,
+  checkPublicAddress, isHomeHost, clientAddress, type ConnectionRecord, createDialer, createEgressServer, createHomeIngress, createIngressServer, decide, type EgressPolicy, isPrivateAddress, hostMatches,
 } from "./index.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "nh-"));
@@ -32,6 +31,15 @@ describe("private addresses", () => {
     expect(isPrivateAddress("9".repeat(100_000))).toBe(true);
     expect(isPrivateAddress(`::ffff:${"9".repeat(100_000)}.1.1.1`)).toBe(true);
   });
+});
+
+describe("entries of a list of hosts", () => {
+  it.each([
+    ["*.icloud.com:443", "p42-caldav.icloud.com", 443, true], ["*.icloud.com:443", "P42-Caldav.iCloud.com.", 443, true], ["*.icloud.com:443", "p42-caldav.icloud.com", 80, false],
+    ["*.icloud.com:443", "icloud.com.example", 443, false], ["*.icloud.com:443", "p42.icloud.com.example", 443, false], ["*.icloud.com:443", "icloud.com", 443, false], ["*.icloud.com:443", "evilicloud.com", 443, false],
+    ["*.icloud.com:44", "p42-caldav.icloud.com", 443, false], ["*.icloud.com", "p42-caldav.icloud.com", 443, true], ["*.icloud.com", "p42-caldav.icloud.com", 80, true],
+    ["mail.example:993", "mail.example", 993, true], ["mail.example:993", "mail.example", 143, false], ["[fd00::1]:993", "fd00::1", 993, true],
+  ])("%s and %s at port %i: %s", (entry, host, port, matches) => { expect(hostMatches(entry, host, port)).toBe(matches); });
 });
 
 describe("decide", () => {

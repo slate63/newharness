@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:https";
 import { type AddressInfo, connect as openSocket, type Socket } from "node:net";
@@ -12,7 +13,7 @@ const cleanup: (() => unknown)[] = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
 
 /** A server with a certificate for these names, made anew each time so that no key lies in the repository. */
-async function secureServer(names: string, trusted = true): Promise<{ port: number; asked: (string | undefined)[] }> {
+async function secureServer(names: string, trusted = true): Promise<{ port: number; asked: (string | undefined)[]; fingerprint: string }> {
   const folder = mkdtempSync(join(tmpdir(), "nh-certificate-"));
   cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
   const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
@@ -26,11 +27,11 @@ async function secureServer(names: string, trusted = true): Promise<{ port: numb
   const server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (request, response) => { asked.push(request.headers.host); response.end("here"); });
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
   cleanup.push(() => { server.closeAllConnections(); server.close(); });
-  return { port: (server.address() as AddressInfo).port, asked };
+  return { port: (server.address() as AddressInfo).port, asked, fingerprint: new X509Certificate(readFileSync(cert)).fingerprint256 };
 }
 /** Every name leads to this computer, as the network helper would connect it. */
-function throughHere() {
-  const fetch = fetchThrough(({ port }) => new Promise<Socket>((resolve, reject) => { const socket = openSocket({ host: "127.0.0.1", port }, () => resolve(socket)); socket.once("error", reject); }));
+function throughHere(certificate?: string) {
+  const fetch = fetchThrough(({ port }) => new Promise<Socket>((resolve, reject) => { const socket = openSocket({ host: "127.0.0.1", port }, () => resolve(socket)); socket.once("error", reject); }), certificate);
   cleanup.push(() => fetch.close());
   return fetch;
 }
@@ -52,4 +53,14 @@ it("refuses a certificate that nobody vouches for, also at a number", async () =
   const { port, asked } = await secureServer("IP:127.0.0.1", false);
   await expect(throughHere()(`https://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(5000) })).rejects.toMatchObject({ cause: { code: "DEPTH_ZERO_SELF_SIGNED_CERT" } });
   expect(asked).toEqual([]);
+});
+
+it.each(["models.home", "127.0.0.1", "[::1]"])("takes the one agreed certificate at %s, whoever signed it, and gives any other no request", async (host) => {
+  const [own, trusted] = [await secureServer("DNS:other.home", false), await secureServer("DNS:models.home,IP:127.0.0.1,IP:::1")];
+  const agreed = throughHere(own.fingerprint);
+  expect(await (await agreed(`https://${host}:${own.port}/`, { signal: AbortSignal.timeout(5000) })).text()).toBe("here");
+  await expect(agreed(`https://${host}:${trusted.port}/`, { signal: AbortSignal.timeout(5000) })).rejects.toMatchObject({ cause: { code: "certificate", offered: trusted.fingerprint } });
+  // Nothing at all is not an agreement.
+  await expect(throughHere("")(`https://${host}:${own.port}/`, { signal: AbortSignal.timeout(5000) })).rejects.toMatchObject({ cause: { code: "certificate", offered: own.fingerprint } });
+  expect([own.asked.length, trusted.asked.length]).toEqual([1, 0]);
 });

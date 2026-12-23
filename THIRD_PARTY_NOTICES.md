@@ -72,6 +72,13 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | linkedom, boolbase, uhyphen | ISC |
 | turndown, @joplin/turndown-plugin-gfm, dom-serializer, html-escaper, htmlparser2 | MIT |
 | @mixmark-io/domino (used by turndown) | BSD-2-Clause and MIT |
+| nodemailer | MIT-0 |
+| imapflow, tsdav | MIT |
+| @zone-eu/mailsplit (used by imapflow) | MIT or EUPL-1.1 and later; used here under MIT |
+| encoding-japanese, iconv-lite, ip-address, libbase64, libmime, libqp, safer-buffer, smart-buffer, socks (used by imapflow) | MIT |
+| pino and its parts (@pinojs/redact, atomic-sleep, on-exit-leak-free, pino-abstract-transport, pino-std-serializers, process-warning, quick-format-unescaped, real-require, safe-stable-stringify, sonic-boom, thread-stream; used by imapflow, whose log is switched off) | MIT |
+| debug, ms, xml-js (used by tsdav) | MIT |
+| sax (used by xml-js) | BlueOak-1.0.0 |
 | css-select, css-what, domelementtype, domhandler, domutils, entities, nth-check | BSD-2-Clause |
 
 Parts inside pdfjs-dist:

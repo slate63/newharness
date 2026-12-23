@@ -8,10 +8,12 @@ const rules: Rule[] = [
   { files: "packages/{core,runtime,sandbox,protocol}/src/**/*.ts", except: /\.test\.ts$/, forbid: /from "node:(net|tls|dgram|dns|https)[/"]/, why: "only the network helper touches the network" },
   { files: "packages/documents/src/**/*.ts", except: /\.test\.ts$/, forbid: /(from |import\(?\s*)"(?!marked"|\.\/)/, why: "the documents package imports only marked and its own files" },
   { files: "packages/core/src/**/*.ts", except: /\.test\.ts$|\/workspace\//, forbid: /from "@newharness\/sandbox"/, why: "the core reaches workspaces only through the workspace interface" },
+  { files: "{packages,apps,tests}/**/*.{ts,tsx}", except: /^packages\/runtime\/src\/(mail|dav)(\.test)?\.ts$/, forbid: /(from|import|import\(|require\()\s*"(imapflow|nodemailer|tsdav)["/]/, why: "only mail.ts and dav.ts use the mail libraries, on connections they are given" },
+  { files: "{packages,apps}/**/*.{ts,tsx}", forbid: /\bfromURL\b/, why: "a calendar is fetched through the network helper, never by the library that reads it" },
   { files: "packages/core/src/**/*.ts", forbid: /from "(react|electron|.*apps\/)/, why: "the core has no window" },
 ];
-// The adapter only wraps sockets the helper gives it.
-const allowed: Record<string, RegExp> = { "packages/runtime/src/fetch.ts": /node:(net|tls)/ };
+// The adapter only wraps sockets the helper gives it, and mail.ts only names their type.
+const allowed: Record<string, RegExp> = { "packages/runtime/src/fetch.ts": /node:(net|tls)/, "packages/runtime/src/mail.ts": /^import type .*"node:net"/ };
 
 let failures = 0;
 for (const rule of rules) {

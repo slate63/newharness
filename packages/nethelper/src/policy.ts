@@ -23,7 +23,7 @@ export type EgressPolicy = {
   allowedPrivate: string[];
   /** Private entries that count for one purpose alone. */
   privateFor: Partial<Record<Purpose, string[]>>;
-  /** Hosts each purpose may reach: `host`, `host:port` or `*.suffix`, and for `web` also `*`, any public host. */
+  /** Hosts each purpose may reach: `host`, `host:port`, `*.suffix` or `*.suffix:port`, and for `web` also `*`, any public host. */
   hosts: Partial<Record<Purpose, string[]>>;
 };
 
@@ -35,7 +35,10 @@ export type Decision = { allowed: true; addresses: readonly string[] } | { allow
 export function hostMatches(entry: string, host: string, port: number): boolean {
   const wanted = entry.toLowerCase();
   const name = host.toLowerCase().replace(/\.$/, "");
-  if (wanted.startsWith("*.")) return name.endsWith(wanted.slice(1));
+  if (wanted.startsWith("*.")) {
+    const [suffix = "", only] = wanted.slice(1).split(":");
+    return name.endsWith(suffix) && (only === undefined || only === String(port));
+  }
   return wanted === name || wanted === `${name}:${port}` || wanted === `[${name}]:${port}`;
 }
 

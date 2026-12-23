@@ -1,9 +1,10 @@
+import { isServerOf } from "@newharness/protocol";
 import { reach } from "../address/reach.ts";
 import { clientMetadata, documentAddress, returnAddress } from "../connectors/sign-in.ts";
 import { mkdirSync, rmSync } from "node:fs";
 import { readBundle, readConfig } from "../connectors/config.ts";
 import { appSecret } from "../connectors/manager.ts";
-import { UserError } from "../errors.ts";
+import { notFound, UserError } from "../errors.ts";
 import { newId } from "../storage/ids.ts";
 import { readBody } from "./body.ts";
 import type { Route } from "./http.ts";
@@ -12,6 +13,10 @@ import { fromOwnPageOrKey } from "../web/origin.ts";
 
 function mayChange(s: Services, { user }: Caller, id: string): void {
   if (s.connectors.describe(user.id, id).scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can change a shared MCP server.");
+}
+/** One that the file of a workspace named is agreed to as that file says it, on the workspace's page. */
+function isEditable(s: Services, { user }: Caller, id: string): void {
+  if (s.connectors.describe(user.id, id).workspaceId) throw new UserError("refused", "This MCP server comes from a workspace's file. Change it there.");
 }
 /** One credential for everyone is the server's own, so a member can neither replace nor end that sign-in. */
 export function maySignIn(s: Services, { user }: Caller, id: string): void {
@@ -31,7 +36,7 @@ export const connectorHandlers: Handlers = {
       const { user } = caller;
       if (input.scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can add a shared MCP server.");
       if (input.scope === "personal" && user.role !== "administrator" && !s.features.has("personal-connectors")) throw new UserError("unavailable", "Personal MCP servers are not available yet.");
-      if (input.id) mayChange(s, caller, input.id);
+      if (input.id) { mayChange(s, caller, input.id); isEditable(s, caller, input.id); }
       const saved = await s.connectors.save(user.id, input);
       if (input.scope === "shared") s.accounts.audit(user.username, input.id ? "changed a shared MCP server" : "added a shared MCP server", saved.name);
       return saved;
@@ -43,16 +48,26 @@ export const connectorHandlers: Handlers = {
   },
   "connectors.setValues": { sensitive: true, run: ({ id, values }, caller, s) => { mayGive(s, caller, id, values); return s.connectors.setValues(caller.user.id, id, values); } },
   "connectors.enable": { sensitive: ({ enabled }) => enabled, run: ({ id, enabled }, { user }, s) => s.connectors.enable(user.id, id, enabled) },
-  "connectors.consent": { sensitive: true, run: ({ id, consent, hosts, workspaces }, { user }, s) => s.connectors.consent(user.id, id, consent, hosts, workspaces) },
+  "connectors.consent": { sensitive: true, run: ({ id, consent, hosts, workspaces }, caller, s) => { isEditable(s, caller, id); return s.connectors.consent(caller.user.id, id, consent, hosts, workspaces); } },
   "connectors.allowHost": { sensitive: true, run: ({ id, host }, { user }, s) => s.connectors.allowHost(user.id, id, host) },
   "connectors.restart": { run: ({ id }, { user }, s) => s.connectors.restart(user.id, id) },
   "connectors.setTool": { sensitive: ({ setting }) => setting === "allow", run: ({ id, tool, setting }, { user }, s) => s.connectors.setTool(user.id, id, tool, setting) },
-  "connectors.setAlwaysLoad": { run: ({ id, alwaysLoad }, { user }, s) => s.connectors.setAlwaysLoad(user.id, id, alwaysLoad) },
+  "connectors.setAlwaysLoad": {
+    run: ({ id, alwaysLoad }, { user }, s) => {
+      if (s.connectors.describe(user.id, id).workspaceId) throw new UserError("refused", "An MCP server of a workspace cannot be loaded always. It is named in every conversation of its workspace.");
+      return s.connectors.setAlwaysLoad(user.id, id, alwaysLoad);
+    },
+  },
   "connectors.signIn": { run: ({ id, scopes, return: back }, caller, s) => { maySignIn(s, caller, id); return s.connectors.signIn(caller.user.id, id, caller.origin, scopes, back); } },
   "connectors.signOut": { run: ({ id }, caller, s) => { maySignIn(s, caller, id); return s.connectors.signOut(caller.user.id, id); } },
   "connectors.resources": { run: ({ id }, { user }, s) => s.connectors.resources(user.id, id) },
   "connectors.attachResource": {
-    run: async ({ id, uri, conversationId }, { user, space }, s) => { const { name, bytes } = await s.connectors.readResource(user.id, id, uri); return s.attachments.add(space, conversationId, name, false, bytes); },
+    run: async ({ id, uri, conversationId }, { user, space }, s) => {
+      const { workspaceId } = s.connectors.describe(user.id, id);
+      if (!isServerOf({ workspaceId }, space.conversation(conversationId).workspaceId)) throw notFound("MCP server");
+      const { name, bytes } = await s.connectors.readResource(user.id, id, uri);
+      return s.attachments.add(space, conversationId, name, false, bytes);
+    },
   },
 };
 

@@ -8,7 +8,7 @@ import type { UserSpace } from "../users/space.ts";
 import { privateSources } from "./private-material.ts";
 
 /** What is about to happen. */
-export type Leaving = { kind: "tool"; connectorId: string; connector: string; tool: string; full: string; /** Its server says that it changes nothing. */ readOnly: boolean; arguments: unknown; /** It asks each time as it is set, so no tick from before takes the reason off its card. */ asksAnyway?: boolean };
+export type Leaving = { kind: "tool"; connectorId: string; connector: string; tool: string; full: string; /** Its server says that it changes nothing. */ readOnly: boolean; arguments: unknown; /** It asks each time as it is set, so no tick from before takes the reason off its card. */ asksAnyway?: boolean; /** Its server is one that the file of a workspace named, so another can take over its name. */ ofWorkspace?: boolean };
 export type PermissionAsk = Extract<Ask, { kind: "permission" }>;
 /** `consent` is what a tick on the card keeps in the conversation. */
 export type LeaveAnswer = { ok: true } | { ok: false; refuse: string } | { ok: false; ask: PermissionAsk; consent: string | null };
@@ -33,7 +33,7 @@ export function mayLeave(services: Services, space: UserSpace, conversationId: s
     },
   });
   // A page can have led the assistant to the call, and the call can carry away what the conversation holds.
-  const forWeb = what.readOnly ? `web:tool:${what.full}` : null;
+  const forWeb = what.readOnly ? `web:tool:${what.ofWorkspace ? `${what.connectorId}:${what.tool}` : what.full}` : null;
   if (holdsWebText(space, conversationId) && !(forWeb && consents.includes(forWeb))) return card("The assistant has read web pages in this conversation, and one of them could have led it to this.", forWeb, `Also further calls of ${tool} in this conversation`);
   // What a server said itself it may hear again. It is told by its id, because another one can have the same name.
   const forPrivate = `leaving:mcp:${what.connectorId}`;

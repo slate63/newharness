@@ -112,6 +112,23 @@ describe("installing a package", () => {
     expect(await restart()).toBe("started");
     expect(installPackage).toHaveBeenCalledTimes(2);
   });
+  it("installs a package again when another took its place meanwhile, because both can bring a program of one name", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "nh-connector-"));
+    cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
+    mkdirSync(join(folder, "connectors", "c1"), { recursive: true });
+    let from = "one";
+    const command = () => ["--from", from, "tool-x"];
+    const connectors = new Connectors({
+      server: { all: () => [{ id: "c1", version: 1, body: JSON.stringify({ name: "X", transport: { type: "program", command: "uvx", args: command(), environment: {}, secretEnvironment: [] }, sharedCredential: false, bundleId: null, wanted: [] }) }] },
+      userDb: () => ({ all: () => [], get: () => ({ body: JSON.stringify({ enabled: true, consent: `uvx ${command().join(" ")}` }) }) }),
+      userFolder: () => folder, dataDir: folder, secrets: { get: () => undefined }, sandbox: () => ({ available: true }),
+      egress: { socket: async () => "socket", close: () => undefined }, applyNetwork: async () => undefined, changed: () => undefined,
+    } as unknown as ConnectorServices);
+    vi.mocked(startProgram).mockImplementation(() => { throw new Error("started"); });
+    vi.mocked(installPackage).mockReset().mockResolvedValue({ exitCode: 0, output: "" } as never);
+    for (from of ["one", "two", "one"]) { await connectors.restart("u1", "c1"); await expect.poll(() => connectors.describe("u1", "c1").state).toBe("failed"); }
+    expect(vi.mocked(installPackage).mock.calls.map(([, line]) => line.at(-1))).toEqual(["one", "two", "one"]);
+  });
 });
 
 describe("signing in to a third party", () => {

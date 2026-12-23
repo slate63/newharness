@@ -316,6 +316,8 @@ export const Connector = z.object({
   tools: z.array(z.object({ name: z.string(), description: z.string(), setting: ToolSetting })),
   prompts: z.array(z.object({ name: z.string(), description: z.string(), arguments: z.array(z.object({ name: z.string(), required: z.boolean() })) })),
   protocol: z.string(), log: z.array(z.string()),
+  /** The workspace whose file named it. Only conversations of that workspace have it. */
+  workspaceId: id.nullable().optional(),
 });
 export type Connector = z.infer<typeof Connector>;
 /** A connector found in an imported config or bundle, not saved yet. */

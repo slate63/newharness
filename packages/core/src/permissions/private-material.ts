@@ -75,7 +75,7 @@ export function privateSources(services: Services, space: UserSpace, conversatio
       // The call broke off, and what the server said about it is in the result. Only the call itself still says which server it was.
       // It can be the tool's name alone, as call_tool takes it.
       const asked = toolAsked(path, event.body.callId);
-      const tool = services.connectors.readyNow(space.id).find((each) => each.full === asked || each.tool.name === asked);
+      const tool = services.connectors.readyNow(space.id, workspaceId).find((each) => each.full === asked || each.tool.name === asked);
       const from = tool ? tool.full.slice(0, tool.full.indexOf(".")) : (asked.split(".")[0] ?? "");
       if (from && from !== builtInId) called(from);
     }

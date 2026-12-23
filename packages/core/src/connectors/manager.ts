@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type CallToolResult, Client, discoverOAuthServerInfo, extractWWWAuthenticateParams, InsufficientScopeError, LATEST_PROTOCOL_VERSION, OAuthError, OAuthErrorCode, type OAuthDiscoveryState, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
-import type { Connector, ConnectorTransport, ToolSetting } from "@newharness/protocol";
+import { type Connector, type ConnectorTransport, isServerOf, serverNames, serverSlug as slug, type ToolSetting } from "@newharness/protocol";
 import type { Fetch } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
 import type { Database, Row } from "../storage/database.ts";
@@ -14,7 +14,7 @@ import { type BuiltInServer, builtInId, builtInName, isBuiltInName } from "../bu
 import type { SandboxEgress } from "../workspace/egress.ts";
 import { installPackage, type ProgramFolders, startProgram } from "../workspace/programs.ts";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
-import { expand, packageRunner } from "./config.ts";
+import { expand, namesWorkspace, packageRunner } from "./config.ts";
 import { ConnectorSignIn, documentAddress, returnAddress, scopeNames, sendsCodeInTheClear, type SignInStart, type WayBack, wayBack } from "./sign-in.ts";
 import { ProgramTransport } from "./transport.ts";
 
@@ -29,8 +29,10 @@ const signInUnknown = () => new UserError("refused", "This sign-in was not start
 export const appSecret = "client_secret";
 export const packageHosts = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"];
 
+/** What named a server, when the person did not add it themselves. `shown` is what they read when they agreed to it. */
+export type ConnectorSource = { kind: "workspace"; id: string; key: string; shown: string };
 /** Saved once, by whoever added it. `wanted` names the values each user must give. */
-type Stored = { name: string; transport: ConnectorTransport; sharedCredential: boolean; bundleId: string | null; wanted: { name: string; required: boolean }[] };
+type Stored = { name: string; transport: ConnectorTransport; sharedCredential: boolean; bundleId: string | null; wanted: { name: string; required: boolean }[]; source?: ConnectorSource | null };
 /** One person's choices. */
 type Choices = { enabled: boolean; alwaysLoad: boolean; consent: string; hosts: string[]; workspaces: string[]; tools: Record<string, ToolSetting>; signedIn: boolean;
   /** The permissions chosen at the last sign-in. */
@@ -43,10 +45,12 @@ type Live = {
   state: Connector["state"]; problem: string; log: string[]; wantsHost: string; wantsScope: string | undefined; client?: Client; tools: McpTool[]; prompts: Connector["prompts"]; protocol: string; hasResources: boolean;
   starting?: Promise<void>; ask?: ((request: Ask) => Promise<Answer>) | undefined; turn: Promise<unknown>; generation: number;
 };
-export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean };
+export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
 
 /** The service refused a call because the sign-in lacks a permission. The words are for the model. */
 export class PermissionMissing extends Error {}
+/** Something speaks against using this server now. The words are for the person and for the model. */
+export class ServerHeld extends UserError { constructor(problem: string) { super("refused", problem); } }
 class HostNeeded extends Error { readonly host: string; constructor(host: string) { super(`It needs to reach ${host}.`); this.host = host; } }
 /** Reads the marker itself, so there is no separate check that could go out of date. */
 function isInstalled(marker: string): boolean {
@@ -55,8 +59,11 @@ function isInstalled(marker: string): boolean {
     throw error;
   }
 }
-export const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+export { slug };
 const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [] };
+
+/** The workspace a server belongs to, if it does. */
+const workspaceOf = ({ source }: Stored): string | null => (source?.kind === "workspace" ? source.id : null);
 
 /** What stands for values in an address. */
 const placeholder = /\$\{([A-Za-z_][\w.]*)(?::-([^}]*))?\}/g;
@@ -101,6 +108,13 @@ export class Connectors {
   readonly #signIns = new Map<string, { userId: string; connectorId: string; provider: ConnectorSignIn; scopes: string[] | undefined; added: string[]; expires: number }>();
   readonly #moves = new Map<string, number>();
   readonly #parts: ConnectorParts = { reach: () => "home", isAdministrator: () => false };
+  /** Servers that were left out of the open hosts because something spoke against them. */
+  readonly #closed = new Set<string>();
+  /**
+   * Why a server that has a source must not be used now, or undefined. Asked wherever one is described or used. Until a feature sets it,
+   * none is used.
+   */
+  sourceProblem: (userId: string, source: ConnectorSource) => string | undefined = () => "It cannot be checked yet.";
   constructor(services: ConnectorServices) { this.#s = services; }
   equip(parts: Partial<ConnectorParts>): void { Object.assign(this.#parts, parts); }
 
@@ -124,6 +138,31 @@ export class Connectors {
   #choose(userId: string, id: string, change: Partial<Choices>): void {
     this.#s.userDb(userId).run("INSERT INTO connector_choices VALUES (?, ?) ON CONFLICT(connector_id) DO UPDATE SET body = excluded.body", id, JSON.stringify({ ...this.#choices(userId, id), ...change }));
   }
+  /** Why it must not be used now. What cannot be checked is not used. */
+  #held(userId: string, { stored: { source } }: Definition): string | undefined {
+    if (!source) return undefined;
+    try { return this.sourceProblem(userId, source); } catch (error) {
+      this.#s.log(`Check of an MCP server: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      return "It cannot be checked now.";
+    }
+  }
+  /** Before every use: refuses one that is held, and stops it if it still runs. */
+  async #mayUse(userId: string, connector: Definition): Promise<void> {
+    const problem = this.#held(userId, connector);
+    if (problem !== undefined) { await this.#stopHeld(userId, [connector]); throw new ServerHeld(problem); }
+    if (this.#closed.delete(`${userId}:${connector.id}`)) await this.#s.applyNetwork();
+  }
+  async #stopHeld(userId: string, connectors: readonly Definition[]): Promise<void> {
+    const running = connectors.filter(({ id }) => { const { state, starting } = this.#state(userId, id); return state !== "off" || starting !== undefined; });
+    if (!running.length) return;
+    for (const { id } of running) await this.#stop(`${userId}:${id}`);
+    await this.#s.applyNetwork();
+    this.#s.changed(userId);
+  }
+  /** What the servers are called that a conversation of this workspace has. */
+  #names(userId: string, defined: readonly Defined[], workspaceId: string | null | undefined): Map<string, string> {
+    return serverNames([...defined.map(({ id, stored }) => ({ id, name: stored.name, workspaceId: workspaceOf(stored) })), ...(this.#s.builtIn ? [{ id: builtInId, name: builtInName }] : [])], workspaceId);
+  }
   /** A shared credential is the server's; every other value is the person's own. */
   #owner(userId: string, connector: Definition): string { return connector.scope === "shared" && connector.stored.sharedCredential ? SERVER_OWNER : userId; }
   #values(userId: string, connector: Definition): Record<string, string> {
@@ -137,7 +176,8 @@ export class Connectors {
   #needed(stored: Stored): { name: string; required: boolean }[] {
     const named = stored.transport.type === "program" ? stored.transport.secretEnvironment : stored.transport.secretHeaders;
     const own = [...new Set([...named, ...(this.#hasAppSecret(stored) ? [appSecret] : [])])];
-    return [...own.map((name) => ({ name, required: true })), ...stored.wanted.filter((entry) => !own.includes(entry.name))];
+    // The path of its workspace is filled in at each start, so nobody is asked for it.
+    return [...own.map((name) => ({ name, required: true })), ...stored.wanted.filter((entry) => !own.includes(entry.name))].filter(({ name }) => workspaceOf(stored) === null || !namesWorkspace(name));
   }
   #missing(userId: string, connector: Defined): string[] {
     const values = this.#values(userId, connector);
@@ -147,7 +187,8 @@ export class Connectors {
   }
   /** The exact thing agreed to. Any change to it means asking again. */
   #consentText({ stored }: Defined): string {
-    if (stored.transport.type === "remote") return new URL(stored.transport.url).host;
+    // The person did not write this address, so all of it counts.
+    if (stored.transport.type === "remote") return stored.source ? stored.transport.url : new URL(stored.transport.url).host;
     const { command, args, environment } = stored.transport;
     return [...Object.entries(environment).map(([name, value]) => `${name}=${value}`), command, ...args].map((part) => (/^[\w@%+=:,./${}-]+$/.test(part) ? part : JSON.stringify(part))).join(" ");
   }
@@ -176,27 +217,34 @@ export class Connectors {
     const live = this.#state(userId, connector.id);
     const missing = this.#missing(userId, connector);
     const consent = this.#consentText(connector);
-    const state = !choices.enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
+    const held = this.#held(userId, connector);
+    const enabled = choices.enabled && held === undefined;
+    const workspaceId = workspaceOf(connector.stored);
+    const state = !enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
-      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: connector.stored.transport, sharedCredential: connector.stored.sharedCredential, enabled: choices.enabled, alwaysLoad: choices.alwaysLoad,
-      state, problem: live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
-      tools: live.tools.map((tool) => ({ name: tool.name, description: tool.description ?? "", setting: choices.tools[tool.name] ?? "ask" })), prompts: live.prompts, protocol: live.protocol, log: live.log.slice(-200),
+      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: connector.stored.transport, sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, ...(workspaceId !== null && { workspaceId }),
+      state, problem: held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
+      tools: held === undefined ? live.tools.map((tool) => ({ name: tool.name, description: tool.description ?? "", setting: choices.tools[tool.name] ?? "ask" })) : [], prompts: held === undefined ? live.prompts : [], protocol: live.protocol, log: live.log.slice(-200),
     };
   }
   list(userId: string): Connector[] { return [...this.#defined(userId).map((connector) => this.#describe(userId, connector)), ...(this.#s.builtIn ? [this.#describeBuiltIn(userId, this.#s.builtIn)] : [])]; }
   /** What a server reported, without this person's saved values should they be quoted in it. */
   withoutSecrets(userId: string, id: string, text: string): string { return Object.values(this.#values(userId, this.#get(userId, id))).reduce((clean, value) => (value.length > 3 ? clean.replaceAll(value, "[hidden]") : clean), text); }
 
-  async save(userId: string, input: { id?: string | undefined; name: string; scope: "shared" | "personal"; transport: ConnectorTransport; sharedCredential?: boolean | undefined; bundleId?: string | null | undefined; values?: Record<string, string> | undefined; wanted?: Stored["wanted"] }): Promise<Connector> {
+  async save(userId: string, input: { id?: string | undefined; name: string; scope: "shared" | "personal"; transport: ConnectorTransport; sharedCredential?: boolean | undefined; bundleId?: string | null | undefined; values?: Record<string, string> | undefined; wanted?: Stored["wanted"]; /** Never from outside: only the server itself says that something else named this one. */ source?: Stored["source"] }): Promise<Connector> {
     const existing = input.id ? this.#get(userId, input.id) : undefined;
     if (existing && existing.scope !== input.scope) throw new UserError("invalid", "An MCP server cannot change between shared and personal. Add a new one.");
     if (this.#s.builtIn && isBuiltInName(input.name)) throw new UserError("conflict", "That name belongs to the MCP server built into NewHarness. Choose another.");
-    if (this.#defined(userId).some((entry) => entry.id !== input.id && slug(entry.stored.name) === slug(input.name))) throw new UserError("conflict", "Another MCP server has that name.");
+    const source = input.source ?? existing?.stored.source ?? null;
+    if (source && input.scope === "shared") throw new UserError("invalid", "An MCP server from a workspace's file belongs to one person.");
+    // One that something else named gives way to a name of the person's own, so only its siblings count.
+    const isSibling = ({ stored }: Defined) => stored.source?.kind === source?.kind && stored.source?.id === source?.id;
+    if (this.#defined(userId).some((entry) => entry.id !== input.id && isSibling(entry) && slug(entry.stored.name) === slug(input.name))) throw new UserError("conflict", "Another MCP server has that name.");
     if (input.transport.type === "remote" && (!URL.canParse(input.transport.url) || !/^https?:$/.test(new URL(input.transport.url).protocol))) throw new UserError("invalid", "That address is not valid. Use something like https://example.com/mcp.");
     const text = JSON.stringify(input.transport);
-    const named = [...text.matchAll(/\$\{([A-Za-z_]\w*)(:-[^}]*)?\}/g)].map((match) => ({ name: match[1] as string, required: match[2] === undefined }));
+    const named = [...text.matchAll(/\$\{([A-Za-z_]\w*)(:-[^}]*)?\}/g)].map((match) => ({ name: match[1] as string, required: match[2] === undefined })).filter(({ name }) => source?.kind !== "workspace" || !namesWorkspace(name));
     const wanted = [...(existing?.stored.wanted ?? []).filter((entry) => named.some((other) => other.name === entry.name)), ...named].filter((entry, index, all) => all.findIndex((other) => other.name === entry.name) === index);
-    const stored: Stored = { name: input.name, transport: input.transport, sharedCredential: input.scope === "shared" && input.sharedCredential === true, bundleId: input.bundleId ?? existing?.stored.bundleId ?? null, wanted };
+    const stored: Stored = { name: input.name, transport: input.transport, sharedCredential: input.scope === "shared" && input.sharedCredential === true, bundleId: input.bundleId ?? existing?.stored.bundleId ?? null, wanted, ...(source && { source }) };
     const id = existing?.id ?? newId();
     const connector: Definition = { id, version: 1, scope: input.scope, stored };
     if (existing) this.#leaveOldAddress(userId, existing, connector, input.values);
@@ -292,6 +340,17 @@ export class Connectors {
     await this.#s.applyNetwork();
     this.#s.changed(connector.scope === "shared" ? null : userId);
   }
+  #ofWorkspace(userId: string, workspaceId: string): Defined[] { return this.#defined(userId).filter(({ stored }) => workspaceOf(stored) === workspaceId); }
+  /** Stops the servers of a workspace. They start again when nothing speaks against them. */
+  async stopOfWorkspace(userId: string, workspaceId: string): Promise<void> {
+    for (const { id } of this.#ofWorkspace(userId, workspaceId)) await this.#stop(`${userId}:${id}`);
+    this.#s.changed(userId);
+    await this.#s.applyNetwork();
+  }
+  /** Removes the servers of a workspace, with their secrets. */
+  async deleteOfWorkspace(userId: string, workspaceId: string): Promise<void> {
+    for (const { id } of this.#ofWorkspace(userId, workspaceId)) await this.delete(userId, id);
+  }
   async enable(userId: string, id: string, enabled: boolean): Promise<Connector> {
     if (enabled && id === builtInId && this.#s.builtIn?.allowed() === false) throw new UserError("refused", "The administrator has switched this off for everyone.");
     this.describe(userId, id);
@@ -333,6 +392,7 @@ export class Connectors {
     const hosts = new Set<string>();
     for (const userId of userIds) {
       for (const connector of this.#defined(userId)) {
+        if (this.#held(userId, connector) !== undefined) { this.#closed.add(`${userId}:${connector.id}`); continue; }
         const { transport } = connector.stored;
         const choices = this.#choices(userId, connector.id);
         if (transport.type !== "remote" || !choices.enabled || choices.consent !== this.#consentText(connector)) continue;
@@ -377,8 +437,16 @@ export class Connectors {
     const log = (line: string) => { live.log.push(line.slice(0, 2000)); if (live.log.length > 400) live.log.splice(0, 200); };
     const set = (change: Partial<Live>) => { if (live.generation === generation) Object.assign(live, change); };
     set({ state: "starting", problem: "", wantsHost: "", wantsScope: undefined });
+    /** Asked again right before anything runs, because an installation takes minutes. */
+    const refuse = () => {
+      if (live.generation !== generation) throw new Error("It was stopped while it was starting.");
+      const problem = this.#held(userId, connector);
+      if (problem !== undefined) throw new ServerHeld(problem);
+    };
     try {
-      const client = connector.stored.transport.type === "program" ? await this.#startProgram(userId, connector, live, log, set) : await this.#connectRemote(userId, connector, live);
+      // While it was held, its hosts were left out.
+      if (connector.stored.source) { await this.#s.applyNetwork(); refuse(); }
+      const client = connector.stored.transport.type === "program" ? await this.#startProgram(userId, connector, live, log, set, refuse) : await this.#connectRemote(userId, connector, live);
       if (live.generation !== generation) { await client.close(); return; }
       client.onclose = () => { if (live.generation === generation && live.client === client) { Object.assign(live, { state: "failed", problem: "The MCP server stopped. Restart it to try again.", client: undefined }); this.#s.changed(userId); } };
       const capabilities = client.getServerCapabilities();
@@ -390,7 +458,9 @@ export class Connectors {
       });
     } catch (error) {
       const cause = findCause(error);
-      if (cause instanceof HostNeeded) set({ state: "needs-host", wantsHost: cause.host, problem: `It signs in through ${cause.host}.` });
+      // Off and not failed, so that it goes on by itself once nothing speaks against it.
+      if (cause instanceof ServerHeld) { if (live.generation === generation) await this.#stopHeld(userId, [connector]); }
+      else if (cause instanceof HostNeeded) set({ state: "needs-host", wantsHost: cause.host, problem: `It signs in through ${cause.host}.` });
       // Whatever reason the service gives for not renewing a sign-in, a new one is what helps.
       else if (cause instanceof UnauthorizedError || cause instanceof OAuthError) { this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "" }); }
       else if (cause instanceof InsufficientScopeError && !this.#ownKey(connector)) { const wantsScope = this.#missingScopes(userId, connector, cause).join(" "); this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "", wantsScope }); }
@@ -438,23 +508,30 @@ export class Connectors {
     return client;
   }
 
-  async #startProgram(userId: string, connector: Defined, live: Live, log: (line: string) => void, set: (change: Partial<Live>) => void): Promise<Client> {
+  async #startProgram(userId: string, connector: Defined, live: Live, log: (line: string) => void, set: (change: Partial<Live>) => void, refuse: () => void): Promise<Client> {
     const sandbox = this.#s.sandbox();
     if (!sandbox.available) throw new UserError("unavailable", `MCP servers that are programs cannot run here: ${sandbox.reason}`);
     const { transport } = connector.stored;
     if (transport.type !== "program") throw new Error("not a program");
     const choices = this.#choices(userId, connector.id);
-    const values = this.#values(userId, connector);
+    const own = workspaceOf(connector.stored);
+    // One of a workspace works in that folder and in no other.
+    const mounts = (own === null ? choices.workspaces : [own]).flatMap((id) => this.#s.workspaceMount(userId, id) ?? []);
+    if (own !== null && !mounts[0]) throw new UserError("unavailable", "The workspace of this MCP server no longer exists.");
+    const texts = [transport.command, ...transport.args, ...Object.values(transport.environment)].join("\n");
+    const paths = own === null ? [] : [...transport.secretEnvironment, ...[...texts.matchAll(placeholder)].map((match) => match[1] as string)].filter(namesWorkspace);
+    const values = { ...this.#values(userId, connector), ...Object.fromEntries(paths.map((name) => [name, mounts[0]?.inside ?? ""])) };
     const base = join(this.#s.userFolder(userId), "connectors", connector.id);
     const bundle = join(this.#s.dataDir, "bundles", connector.id);
-    const extra = choices.workspaces.flatMap((id) => { const mount = this.#s.workspaceMount(userId, id); return mount ? [{ ...mount, writable: true }] : []; });
+    const extra = mounts.map((mount) => ({ ...mount, writable: true }));
     const folders: ProgramFolders = { home: join(base, "home"), install: join(base, "install"), bundle: existsSync(bundle) ? bundle : null, extra };
     const environment = Object.fromEntries([...Object.entries(transport.environment).map(([name, value]) => [name, expand(value, values)]), ...transport.secretEnvironment.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
     let command = [transport.command, ...transport.args].map((part) => expand(part, values));
     const run = packageRunner(command[0] ?? "", command.slice(1));
-    if (run) command = await this.#ensureInstalled(userId, connector, folders, run, log, set);
+    if (run) command = await this.#ensureInstalled(userId, connector, folders, run, log, set, refuse);
     const key = `connector:${userId}:${connector.id}`;
-    const socket = await this.#s.egress.socket(key, { user: userId, purpose: "sandbox", hosts: () => this.#choices(userId, connector.id).hosts });
+    const socket = await this.#s.egress.socket(key, { user: userId, purpose: "sandbox", hosts: () => (this.#held(userId, connector) === undefined ? this.#choices(userId, connector.id).hosts : []) });
+    refuse();
     const client = this.#newClient(live);
     log(`Starting: ${this.#consentText(connector)}`);
     const child = startProgram(folders, command, environment, socket);
@@ -463,11 +540,14 @@ export class Connectors {
   }
 
   /** Installs a package once, from the registry only, and from then on runs that copy without any network. */
-  async #ensureInstalled(userId: string, connector: Defined, folders: ProgramFolders, run: NonNullable<ReturnType<typeof packageRunner>>, log: (line: string) => void, set: (change: Partial<Live>) => void): Promise<string[]> {
+  async #ensureInstalled(userId: string, connector: Defined, folders: ProgramFolders, run: NonNullable<ReturnType<typeof packageRunner>>, log: (line: string) => void, set: (change: Partial<Live>) => void, refuse: () => void): Promise<string[]> {
     const marker = join(folders.install, "..", `installed-${sha256(run.name).slice(0, 16)}`);
     if (!isInstalled(marker)) {
       set({ state: "installing" });
       this.#s.changed(userId);
+      // The folder holds one package at a time, so what was there before no longer counts as installed.
+      const base = join(folders.install, "..");
+      for (const name of existsSync(base) ? readdirSync(base) : []) if (name.startsWith("installed-")) rmSync(join(base, name));
       rmSync(folders.install, { recursive: true, force: true });
       const key = `install:${userId}:${connector.id}`;
       const socket = await this.#s.egress.socket(key, { user: userId, purpose: "package", hosts: () => packageHosts });
@@ -477,6 +557,7 @@ export class Connectors {
       try {
         this.#installing.add(key);
         await this.#s.applyNetwork();
+        refuse();
         const result = await installPackage(folders, command, socket as string, AbortSignal.timeout(310_000));
         result.output.split("\n").filter(Boolean).slice(-40).forEach(log);
         if (result.exitCode !== 0) throw new UserError("unavailable", `${run.name} could not be installed. The log says why.`);
@@ -510,6 +591,8 @@ export class Connectors {
     return async (input: string | URL, init?: RequestInit): Promise<Response> => {
       let url = new URL(String(input));
       for (let hop = 0; hop < 5; hop++) {
+        const held = this.#held(userId, connector);
+        if (held !== undefined) throw new ServerHeld(held);
         if (url.hostname !== home && !this.#choices(userId, connector.id).hosts.includes(url.hostname)) throw new HostNeeded(url.hostname);
         const headers = Object.fromEntries(new Headers(init?.headers));
         const response = await fetch(url.href, { method: init?.method ?? "GET", headers, ...(init?.body ? { body: String(init.body) } : {}), ...(init?.signal ? { signal: init.signal } : {}) });
@@ -588,6 +671,7 @@ export class Connectors {
   async signIn(userId: string, id: string, origin: string, chosen?: string[], back?: WayBack): Promise<{ url: string; return: WayBack; expiresAt: string; choose: { offered: string[]; before: string[] } | null }> {
     const connector = this.#get(userId, id);
     if (connector.stored.transport.type !== "remote") throw new UserError("invalid", "This MCP server has nothing to sign in to.");
+    await this.#mayUse(userId, connector);
     if (this.#hasAppSecret(connector.stored) && !this.#values(userId, connector)[appSecret]) throw new UserError("unavailable", "The client secret of this MCP server is missing. Whoever added it has to give it first.");
     const live = this.#state(userId, id);
     let provider: ConnectorSignIn | undefined;
@@ -677,6 +761,7 @@ export class Connectors {
     this.#signIns.delete(state);
     if (params.get("error")) throw new UserError("refused", `The sign-in was not completed: ${params.get("error_description") ?? params.get("error")}`);
     const connector = this.#get(userId, pending.connectorId);
+    await this.#mayUse(userId, connector);
     const { url, fetch } = this.#remote(userId, connector);
     const channel = new StreamableHTTPClientTransport(url, { authProvider: pending.provider, fetch });
     try { await channel.finishAuth(params); } catch (error) {
@@ -702,33 +787,54 @@ export class Connectors {
 
   // What conversations use
 
-  /** Starts what is switched on but not running, and waits a little for it. */
-  async #ready(userId: string): Promise<void> {
+  /** Starts what is switched on but not running, and waits a little for it. What is held stops, wherever it belongs. */
+  async #ready(userId: string, fits: (connector: Defined) => boolean): Promise<void> {
+    const defined = this.#defined(userId);
+    await this.#stopHeld(userId, defined.filter((connector) => this.#held(userId, connector) !== undefined));
     const waiting: Promise<void>[] = [];
-    for (const connector of this.list(userId)) {
+    for (const connector of [...defined.filter(fits).map((each) => this.#describe(userId, each)), ...(this.#s.builtIn ? [this.#describeBuiltIn(userId, this.#s.builtIn)] : [])]) {
       if (connector.state === "starting" && this.#state(userId, connector.id).state === "off") this.#begin(userId, connector.id);
       const { starting } = this.#state(userId, connector.id);
       if (starting) waiting.push(starting);
     }
     if (waiting.length) await Promise.race([Promise.all(waiting), new Promise((resolve) => setTimeout(resolve, 20_000))]);
   }
-  wake(userId: string): void { void this.#ready(userId); }
-  async tools(userId: string): Promise<FoundTool[]> { await this.#ready(userId); return this.readyNow(userId); }
+  /** For the MCP screen, which shows the servers of all workspaces. */
+  wake(userId: string): void { this.#ready(userId, () => true).catch((error: unknown) => this.#s.log(`MCP servers: ${String(error)}`)); }
+  /** `workspaceId` is the conversation's. Left out, only what belongs to the person as a whole is meant, and nothing of a workspace is started. */
+  async tools(userId: string, workspaceId?: string | null): Promise<FoundTool[]> {
+    await this.#ready(userId, ({ stored }) => isServerOf({ workspaceId: workspaceOf(stored) }, workspaceId));
+    return this.readyNow(userId, workspaceId);
+  }
   /** What is ready now, without waiting for anything to start. */
-  readyNow(userId: string): FoundTool[] {
-    const added = this.#defined(userId).flatMap((connector) => {
+  readyNow(userId: string, workspaceId?: string | null): FoundTool[] {
+    const defined = this.#defined(userId);
+    const names = this.#names(userId, defined, workspaceId);
+    const added = defined.flatMap((connector) => {
       const live = this.#state(userId, connector.id);
-      if (live.state !== "ready") return [];
+      const called = names.get(connector.id);
+      if (called === undefined || live.state !== "ready" || this.#held(userId, connector) !== undefined) return [];
       const choices = this.#choices(userId, connector.id);
       const { name } = connector.stored;
+      const ofWorkspace = workspaceOf(connector.stored) !== null;
       // One that was saved under the built-in server's name before there was one, or put there by hand, does not pass for it.
-      const taken = this.#s.builtIn !== undefined && isBuiltInName(name);
-      return live.tools.map((tool) => ({ connector: taken ? `${name} (added)` : name, connectorId: connector.id, tool, setting: choices.tools[tool.name] ?? "ask" as const, full: `${slug(name)}${taken ? "-added" : ""}.${tool.name}`, builtIn: false })).filter((entry) => entry.setting !== "block");
+      const taken = !ofWorkspace && this.#s.builtIn !== undefined && isBuiltInName(name);
+      // On a card too it is told apart from the person's own of the same name.
+      const shown = taken ? `${name} (added)` : called === slug(name) ? name : `${name} (${called.slice(slug(name).length + 1)})`;
+      return live.tools.map((tool) => ({ connector: shown, connectorId: connector.id, tool, setting: choices.tools[tool.name] ?? "ask" as const, full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
     });
     const { builtIn } = this.#s;
     const live = this.#state(userId, builtInId);
     if (!builtIn || live.state !== "ready" || !this.#describeBuiltIn(userId, builtIn).enabled) return added;
-    return [...added, ...this.#builtInTools(userId, builtIn, live).map((tool) => ({ connector: builtInName, connectorId: builtInId, tool, setting: builtIn.setting(tool.name), full: `${builtInId}.${tool.name}`, builtIn: true }))];
+    return [...added, ...this.#builtInTools(userId, builtIn, live).map((tool) => ({ connector: builtInName, connectorId: builtInId, tool, setting: builtIn.setting(tool.name), full: `${builtInId}.${tool.name}`, builtIn: true, ofWorkspace: false }))];
+  }
+  /** Why a tool with this full name cannot be called now, when its server is held. */
+  heldTool(userId: string, full: string, workspaceId: string | null): { connector: string; connectorId: string; problem: string } | undefined {
+    const defined = this.#defined(userId);
+    const names = this.#names(userId, defined, workspaceId);
+    const connector = defined.find(({ id }) => { const name = names.get(id); return name !== undefined && full.startsWith(`${name}.`); });
+    const problem = connector && this.#choices(userId, connector.id).enabled ? this.#held(userId, connector) : undefined;
+    return connector && problem !== undefined ? { connector: connector.stored.name, connectorId: connector.id, problem } : undefined;
   }
   alwaysLoaded(userId: string): string[] { return this.#defined(userId).filter((connector) => { const choices = this.#choices(userId, connector.id); return choices.enabled && choices.alwaysLoad; }).map((connector) => connector.id).concat(this.#s.builtIn && this.#describeBuiltIn(userId, this.#s.builtIn).enabled && this.#choices(userId, builtInId).alwaysLoad ? [builtInId] : []); }
 
@@ -745,6 +851,7 @@ export class Connectors {
     }
     const connector = this.#get(userId, found.connectorId);
     const work = live.turn.catch(() => undefined).then(async () => {
+      await this.#mayUse(userId, connector);
       const { client } = live;
       if (!client) throw new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
       live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);
@@ -759,9 +866,12 @@ export class Connectors {
     if (connector.scope === "shared" && connector.stored.sharedCredential) this.#s.audit(userId, "used a shared MCP server", `${found.connector}: ${found.tool.name}`);
     return work;
   }
-  async prompt(userId: string, connectorSlug: string, name: string, args: string): Promise<string | undefined> {
-    await this.#ready(userId);
-    const connector = this.#defined(userId).find((entry) => slug(entry.stored.name) === slug(connectorSlug));
+  async prompt(userId: string, connectorSlug: string, name: string, args: string, workspaceId?: string | null): Promise<string | undefined> {
+    await this.#ready(userId, ({ stored }) => isServerOf({ workspaceId: workspaceOf(stored) }, workspaceId));
+    const defined = this.#defined(userId);
+    const names = this.#names(userId, defined, workspaceId);
+    const connector = defined.find((entry) => names.get(entry.id) === slug(connectorSlug));
+    if (connector) await this.#mayUse(userId, connector);
     const live = connector && this.#state(userId, connector.id);
     const prompt = live?.prompts.find((entry) => entry.name === name);
     if (!live?.client || !prompt) return undefined;
@@ -774,13 +884,13 @@ export class Connectors {
     return result.messages.map((message) => (message.content.type === "text" ? message.content.text : message.content.type === "resource" && "text" in message.content.resource ? String(message.content.resource.text) : "")).filter(Boolean).join("\n\n");
   }
   async resources(userId: string, id: string): Promise<{ uri: string; name: string; description: string }[]> {
-    this.#get(userId, id);
+    await this.#mayUse(userId, this.#get(userId, id));
     const live = this.#state(userId, id);
     if (!live.client || !live.hasResources) return [];
     return (await live.client.listResources(undefined, { timeout: startLimit })).resources.slice(0, 1000).map((resource) => ({ uri: resource.uri, name: resource.title ?? resource.name, description: resource.description ?? "" }));
   }
   async readResource(userId: string, id: string, uri: string): Promise<{ name: string; bytes: Buffer }> {
-    this.#get(userId, id);
+    await this.#mayUse(userId, this.#get(userId, id));
     const { client } = this.#state(userId, id);
     if (!client) throw new UserError("unavailable", "That MCP server is not running.");
     const { contents } = await client.readResource({ uri }, { timeout: 60_000 });

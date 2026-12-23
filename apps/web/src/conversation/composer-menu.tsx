@@ -1,4 +1,4 @@
-import type { Connector, Skill } from "@newharness/protocol";
+import { type Connector, isServerOf, serverNames, type Skill } from "@newharness/protocol";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { argumentHint, promptCommand } from "../connectors/form.ts";
 import { useSandboxProblem } from "../skills/facts.tsx";
@@ -28,7 +28,9 @@ export type ComposerMenu = { open: boolean; mark: "/" | "@"; found: Entry[]; ind
 export function useComposerMenu({ draftId, projectId, workspaceId, text, caret, mayAttach, inConversation = false }: { inConversation?: boolean; draftId: string; projectId: string | null; workspaceId: string | null; text: string; caret: number; mayAttach: boolean }): ComposerMenu {
   const skills = useSkillList(projectId) ?? noSkills;
   const list = useStore(connectors, (state) => state.list) ?? noConnectors;
-  const ready = useMemo(() => list.filter((each) => each.enabled && each.state === "ready"), [list]);
+  // The server says what a conversation has, so this shows no more and under the same names.
+  const ready = useMemo(() => list.filter((each) => each.enabled && each.state === "ready" && isServerOf(each, workspaceId)), [list, workspaceId]);
+  const names = useMemo(() => serverNames(list, workspaceId), [list, workspaceId]);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [position, setPosition] = useState({ token: "", index: 0 });
 
@@ -36,6 +38,7 @@ export function useComposerMenu({ draftId, projectId, workspaceId, text, caret, 
   const offersResources = mayAttach && ready.length > 0;
   const mention = command === null && (offersResources || workspaceId !== null) ? mentionAt(text, caret) : null;
   const resources = useResources(mention !== null && offersResources);
+  const attachable = offersResources ? (resources ?? noResources).filter(({ connectorId }) => ready.some(({ id }) => id === connectorId)) : noResources;
   const files = useWorkspaceFiles(workspaceId, mention?.query ?? null);
   const mark = mention ? "@" : "/";
   const token = `${mark}${command ?? mention?.query ?? ""}`;
@@ -45,14 +48,14 @@ export function useComposerMenu({ draftId, projectId, workspaceId, text, caret, 
     const offered = [
       ...startable(skills).map((skill) => ({ key: skill.id, name: skill.name, description: skill.description, hint: skill.argumentHint, choose: write(skill.name) })),
       ...ready.flatMap((connector) => connector.prompts.map((prompt) => {
-        const name = promptCommand(connector.name, prompt.name);
+        const name = promptCommand((connector.workspaceId && names.get(connector.id)) || connector.name, prompt.name);
         return { key: `${connector.id}:${prompt.name}`, name, description: prompt.description || strings.connectors.promptMenu(connector.name), hint: argumentHint(prompt.arguments), choose: write(name) };
       })),
     ];
     if (!inConversation) return offered;
     const about = { compact: { description: strings.context.command, hint: strings.context.commandHint }, context: { description: strings.context.show, hint: "" } };
     return [...offered, ...chatCommands.filter((name) => !offered.some((entry) => entry.name === name)).map((name) => ({ key: `chat ${name}`, name, ...about[name], choose: write(name) }))];
-  }, [skills, ready, draftId, inConversation]);
+  }, [skills, ready, names, draftId, inConversation]);
 
   let found: Entry[] = [];
   if (command !== null) found = rankByName(commands, command);
@@ -62,7 +65,7 @@ export function useComposerMenu({ draftId, projectId, workspaceId, text, caret, 
       // A path is enough: the assistant reads the file itself when it needs it.
       choose: () => changeDraft(draftId, (draft) => ({ ...draft, text: replaceMention(draft.text, mention, path) })),
     }));
-    found = [...paths, ...rankByName(offersResources ? (resources ?? noResources) : noResources, mention.query).slice(0, 50).map((resource) => ({
+    found = [...paths, ...rankByName(attachable, mention.query).slice(0, 50).map((resource) => ({
       key: `${resource.connectorId} ${resource.uri}`, name: resource.name || resource.uri, hint: resource.connector, description: resource.description || resource.uri,
       choose: () => {
         changeDraft(draftId, (draft) => ({ ...draft, text: withoutMention(draft.text, mention) }));
@@ -89,7 +92,7 @@ export function useComposerMenu({ draftId, projectId, workspaceId, text, caret, 
     return true;
   };
   const words = strings.connectors;
-  const empty = mark === "/" ? strings.skills.noMatch : !offersResources ? strings.agent.noFile : resources === null ? words.resourcesLoading : resources.length === 0 ? words.noResources : words.noResourceHits;
+  const empty = mark === "/" ? strings.skills.noMatch : !offersResources ? strings.agent.noFile : resources === null ? words.resourcesLoading : attachable.length === 0 ? words.noResources : words.noResourceHits;
   return { open, mark, found, index, empty, onKey, pickedHint: hintFor(text, skills, commands), command: inConversation ? chatCommand(text, commands.filter((entry) => !entry.key.startsWith("chat ")).map((entry) => entry.name)) : null };
 }
 

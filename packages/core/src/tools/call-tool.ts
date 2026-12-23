@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
 import { outcomeOf } from "../built-in/server.ts";
-import { type Connectors, type FoundTool, PermissionMissing } from "../connectors/manager.ts";
+import { type Connectors, type FoundTool, PermissionMissing, ServerHeld } from "../connectors/manager.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import { asSource, quoteOutside } from "../conversation/source.ts";
 import type { EventOf } from "../conversation/store.ts";
@@ -30,8 +30,8 @@ const searchText = (found: FoundTool) => `${found.full.replace(/[._-]/g, " ")} $
 
 export const toolSource = (connectors: Connectors, ranker: () => Ranker): FindSource => ({
   kind: "tools", describe: "tools of the user's MCP servers, which reach other services, called with call_tool.",
-  search: async (query, { userId, outputCap }) => {
-    const tools = await connectors.tools(userId);
+  search: async (query, { userId, outputCap, conversation }) => {
+    const tools = await connectors.tools(userId, conversation.workspaceId);
     if (!tools.length) return { text: "No MCP servers are ready. The user can add one on the MCP screen.", summary: "no MCP servers" };
     const best = (await ranker()(userId, query, tools.map(searchText))).slice(0, schemasReturned).map((index) => tools[index] as FoundTool);
     if (!best.length) return { text: `No MCP server tool matches that. There are tools from: ${[...new Set(tools.map((tool) => tool.connector))].join(", ")}.`, summary: `no tool for "${query.slice(0, 60)}"` };
@@ -65,8 +65,8 @@ export async function connectedServices(connectors: Connectors, userId: string):
   return [{ name: "Connected services", text: `# Connected services\n\nThe user has connected these services, each an MCP server, and you can act in them. When a request is about something kept there, use the service instead of saying you cannot: search with find, kind tools, to get a tool's arguments, then use call_tool with its full name, like ${tools[0]?.full}. The user is asked before anything happens.\n\n${lines.join("\n")}` }];
 }
 /** Names the connector tools nearest to a message, for the same reason skills are named. */
-export function toolHint(connectors: Connectors, userId: string, text: string): EventOf<"notice">["body"][] {
-  const tools = connectors.readyNow(userId);
+export function toolHint(connectors: Connectors, userId: string, text: string, workspaceId: string | null): EventOf<"notice">["body"][] {
+  const tools = connectors.readyNow(userId, workspaceId);
   if (text.trim().length < 10 || !tools.length) return [];
   const scores = lexicalScores(text, tools.map(searchText));
   const near = scores.map((score, index) => ({ score, name: tools[index]?.full as string })).filter((entry) => entry.score > lowestScore(1.5, tools.length)).sort((a, b) => b.score - a.score).slice(0, 4);
@@ -94,8 +94,12 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
   parameters: z.object({ name: z.string().min(1).describe("Full name, like github.create_issue"), arguments: z.record(z.string(), z.unknown()).optional().describe("Arguments that match the tool's schema") }),
   run: async ({ name, arguments: args = {} }, context) => {
     const { userId, conversation } = context;
-    const tools = await connectors.tools(userId);
+    const tools = await connectors.tools(userId, conversation.workspaceId);
     const found = tools.find((tool) => tool.full === name) ?? (tools.filter((tool) => tool.tool.name === name).length === 1 ? tools.find((tool) => tool.tool.name === name) : undefined);
+    // It said nothing, so what it is asked about must not count as something it brought.
+    const refused = (problem: string, detail: Record<string, unknown>) => ({ ok: false, text: problem, summary: "not used", detail: { ...detail, notAllowed: true } });
+    const held = found ? undefined : connectors.heldTool(userId, name, conversation.workspaceId);
+    if (held) return refused(held.problem, { connector: held.connector, connectorId: held.connectorId, tool: name.slice(name.indexOf(".") + 1) });
     if (!found) return { ok: false, text: tools.length ? `There is no MCP server tool named "${name}". The nearest are: ${nearestNames(name, tools.map((tool) => tool.full)).join(", ")}. Search with find, kind tools.` : "No MCP servers are ready.", summary: `no tool "${name}"`, detail: { invalid: true } };
     if (found.builtIn) {
       // Looking is free, and each change puts its own card to the user, so there is nothing to allow here.
@@ -112,7 +116,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     const space = spaces.get(userId), destructive = found.tool.annotations?.destructiveHint === true;
     // A tick is only for a tool that is allowed. One from before the tool was set to ask does not take the warning off its card.
     const readOnly = verdict === "allow" && found.tool.annotations?.readOnlyHint === true;
-    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args, asksAnyway: verdict === "ask" });
+    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args, asksAnyway: verdict === "ask", ofWorkspace: found.ofWorkspace });
     if (!leaving.ok) {
       // Where the tool asks anyway, this one card stands for both, and a tick would settle nothing.
       const shown = "refuse" in leaving ? leaving
@@ -128,6 +132,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     let result: CallToolResult;
     try { result = await connectors.call(userId, found, args, context.ask, context.signal, conversation); } catch (error) {
       if (context.signal.aborted) throw error;
+      if (error instanceof ServerHeld) return refused(error.message, detail);
       if (error instanceof PermissionMissing) return { ok: false, text: error.message, summary: "a permission is missing", detail };
       // Answered here and not passed on, so that the result says which server it came from.
       if (error instanceof UserError) return { ok: false, text: error.message, summary: "failed", detail };

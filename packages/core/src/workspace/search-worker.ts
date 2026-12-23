@@ -47,12 +47,13 @@ function textOf(root: string, path: string): string | undefined {
 /** Calls `each` for every file, in the order of the names, until it has had enough. */
 function walk(top: string, root: string, each: (name: string, path: string) => void): SearchCut {
   let files = 0;
+  const passedOver = new Set([".git", "node_modules", ...("passedOver" in ask ? (ask.passedOver ?? []) : [])].map((name) => `${name}/`));
   // A stack of its own, because folders can lie deeper than calls may.
   const left = [{ path: top, prefix: "", names: entries(root, top), at: 0 }];
   for (let folder = left.at(-1); folder; folder = left.at(-1)) {
     const name = folder.names[folder.at++];
     if (name === undefined) { left.pop(); continue; }
-    if (name === ".git/" || name === "node_modules/") continue;
+    if (passedOver.has(name)) continue;
     const path = join(folder.path, name);
     if (name.endsWith("/")) { left.push({ path, prefix: folder.prefix + name, names: entries(root, path), at: 0 }); continue; }
     if (++files > mostFiles) return "files";

@@ -27,6 +27,13 @@ function mayGive(s: Services, { user }: Caller, id: string, values: Record<strin
   const { scope, transport } = s.connectors.describe(user.id, id);
   if (user.role !== "administrator" && scope === "shared" && transport.type === "remote" && transport.clientSecret && appSecret in values) throw new UserError("refused", "Only an administrator can set the client secret of a shared MCP server.");
 }
+/** A program writes where it likes in a folder it is given, which is right only for one that the server made. */
+function mayMount(s: Services, { space }: Caller, workspaces: readonly string[]): void {
+  for (const id of workspaces) {
+    const refusal = s.workspaceManager.has(space, id) ? s.workspaceManager.programRefusal(space, id) : undefined;
+    if (refusal) throw new UserError("refused", refusal);
+  }
+}
 export const connectorHandlers: Handlers = {
   "connectors.list": { run: (_p, { user, by }, s) => { if (by.kind !== "key" || by.access === "change") s.connectors.wake(user.id); return s.connectors.list(user.id); } },
   "connectors.readConfig": { run: ({ text }) => readConfig(text) },
@@ -48,7 +55,7 @@ export const connectorHandlers: Handlers = {
   },
   "connectors.setValues": { sensitive: true, run: ({ id, values }, caller, s) => { mayGive(s, caller, id, values); return s.connectors.setValues(caller.user.id, id, values); } },
   "connectors.enable": { sensitive: ({ enabled }) => enabled, run: ({ id, enabled }, { user }, s) => s.connectors.enable(user.id, id, enabled) },
-  "connectors.consent": { sensitive: true, run: ({ id, consent, hosts, workspaces }, caller, s) => { isEditable(s, caller, id); return s.connectors.consent(caller.user.id, id, consent, hosts, workspaces); } },
+  "connectors.consent": { sensitive: true, run: ({ id, consent, hosts, workspaces }, caller, s) => { isEditable(s, caller, id); mayMount(s, caller, workspaces ?? []); return s.connectors.consent(caller.user.id, id, consent, hosts, workspaces); } },
   "connectors.allowHost": { sensitive: true, run: ({ id, host }, { user }, s) => s.connectors.allowHost(user.id, id, host) },
   "connectors.restart": { run: ({ id }, { user }, s) => s.connectors.restart(user.id, id) },
   "connectors.setTool": { sensitive: ({ setting }) => setting === "allow", run: ({ id, tool, setting }, { user }, s) => s.connectors.setTool(user.id, id, tool, setting) },

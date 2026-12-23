@@ -3,7 +3,11 @@ import { dirname, join, normalize, relative } from "node:path";
 import { openInside } from "./open-inside.ts";
 
 /** One folder a command can see. `inside` is the path the command knows it by. */
-export type Mount = { host: string; inside: string; writable: boolean };
+export type Mount = {
+  host: string; inside: string; writable: boolean;
+  /** For a folder whose place others can put something else in. It is opened once, without following a link, and what was opened is mounted. Nothing starts when that fails. */
+  noLink?: true;
+};
 
 export type SandboxPolicy = {
   mounts: Mount[];
@@ -57,13 +61,32 @@ export function openProtectedMounts(policy: SandboxPolicy): ProtectedMount[] {
   return [...mounts.values()].sort((a, b) => a.path.length - b.path.length);
 }
 
+/** Opens the folders that must be no link. Fails for one that is, or that is not there: a command must not run without it, or with something else in its place. */
+function openFolders(policy: SandboxPolicy): ProtectedMount[] {
+  const opened: ProtectedMount[] = [];
+  try {
+    for (const { host, inside, writable, noLink } of policy.mounts) {
+      if (!noLink) continue;
+      const descriptor = openInside(host, host);
+      if (descriptor === undefined) throw new Error(`The folder for ${inside} is not there, or is a link.`);
+      opened.push({ path: inside, writable, descriptor });
+    }
+    return opened;
+  } catch (error) { closeMounts(opened); throw error; }
+}
+/** Everything that is mounted by its descriptor. The caller closes them. */
+export function openMounts(policy: SandboxPolicy): ProtectedMount[] {
+  const folders = openFolders(policy);
+  try { return [...folders, ...openProtectedMounts(policy)]; } catch (error) { closeMounts(folders); throw error; }
+}
+
 export function closeMounts(mounts: readonly ProtectedMount[]): void {
   for (const mount of mounts) closeSync(mount.descriptor);
 }
 
-/** Everything is unshared; only what the policy names is mounted. There is no `/proc`: see decision record 0002. */
+/** Everything is unshared; only what the policy names is mounted. There is no `/proc`: see decision record 0002. `opened` is what `openMounts` gave, in the order in which the child gets the descriptors. */
 export function bubblewrapArguments(
-  policy: SandboxPolicy, command: readonly string[], protectedMounts: readonly ProtectedMount[] = [],
+  policy: SandboxPolicy, command: readonly string[], opened: readonly ProtectedMount[] = [],
 ): string[] {
   const args = [
     "--unshare-all", "--unshare-user", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
@@ -74,10 +97,15 @@ export function bubblewrapArguments(
     if (existsSync(`/${name}`)) args.push("--symlink", `usr/${name}`, `/${name}`);
   }
   args.push("--dev", "/dev", "--tmpfs", "/dev/shm", "--tmpfs", "/tmp", "--tmpfs", "/run", "--dir", "/proc");
-  for (const mount of policy.mounts) args.push(mount.writable ? "--bind" : "--ro-bind", mount.host, mount.inside);
-  protectedMounts.forEach(({ path, writable }, index) => {
-    args.push(writable ? "--bind-fd" : "--ro-bind-fd", String(filterDescriptor + 1 + index), path);
-  });
+  const left = new Map(opened.map((mount, index) => [mount.path, { ...mount, at: String(filterDescriptor + 1 + index) }]));
+  for (const { host, inside, writable, noLink } of policy.mounts) {
+    if (!noLink) { args.push(writable ? "--bind" : "--ro-bind", host, inside); continue; }
+    const folder = left.get(inside);
+    if (!folder) throw new Error(`The folder for ${inside} was not opened.`);
+    args.push(writable ? "--bind-fd" : "--ro-bind-fd", folder.at, inside);
+    left.delete(inside);
+  }
+  for (const { path, writable, at } of left.values()) args.push(writable ? "--bind-fd" : "--ro-bind-fd", at, path);
   const environment: Record<string, string> = {
     PATH: "/usr/local/bin:/usr/bin:/bin", HOME: policy.home, LANG: "C.UTF-8", TMPDIR: "/tmp", TERM: "dumb",
     USER: "user", PYTHONDONTWRITEBYTECODE: "1", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1",

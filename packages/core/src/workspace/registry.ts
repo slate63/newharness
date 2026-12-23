@@ -15,6 +15,8 @@ export class Workspaces {
   readonly #engines: Pick<Engines, "status" | "open">;
   /** Where an agent conversation's own folder is; set by the workspaces feature. */
   agentFolder: (space: UserSpace, conversation: StoredConversation) => string = () => { throw new Error("Agent workspaces are not available."); };
+  /** The folder of an agent conversation where that is not one of the server's own; undefined for all others. Asked at every call, and throws when the person may not use it now. */
+  agentRoot: (space: UserSpace, conversation: StoredConversation) => Root | undefined = () => undefined;
   egressSocket: (space: UserSpace, conversation: StoredConversation) => Promise<string | undefined> = async () => undefined;
   /** The hosts its commands can reach now. */
   hosts: (space: UserSpace, conversation: StoredConversation) => string[] = () => [];
@@ -35,17 +37,20 @@ export class Workspaces {
     for (const path of Object.values(parts)) mkdirSync(path, { recursive: true, mode: 0o700 });
     const fixed: Root[] = [
       { inside: "/tmp", host: parts.temp, writable: true },
-      { inside: "/workspace", host: conversation.kind === "agent" ? this.agentFolder(space, conversation) : parts.scratch, writable: true },
       { inside: "/attachments", host: parts.attachments, writable: false },
       { inside: "/spill", host: parts.spill, writable: false },
       { inside: "/received", host: parts.received, writable: false },
     ];
+    let own: Root | undefined = conversation.kind === "agent" ? undefined : { inside: "/workspace", host: parts.scratch, writable: true };
+    const workspaceRoot = (): Root => own ?? this.agentRoot(space, conversation) ?? (own = { inside: "/workspace", host: this.agentFolder(space, conversation), writable: true });
+    /** Whether a path needs that root. The others stay within reach while it is away. */
+    const isElsewhere = (path: string) => /^\/(?!workspace(\/|$))./.test(path);
     const workspace = new LocalWorkspace({
       files: writableFiles(conversation), spillFolder: parts.spill, refusedHosts: () => this.refusedHosts(conversation.id),
       egressSocket: () => this.egressSocket(space, conversation), hosts: () => this.hosts(space, conversation),
       of: { userId: space.id, conversationId: conversation.id, workspaceId: conversation.kind === "agent" ? conversation.workspaceId : null },
       commands: { status: () => this.#engines.status(space, conversation), open: (place) => this.#engines.open(space, conversation, place) },
-      roots: () => [...fixed, ...(existsSync(parts.skills) ? readdirSync(parts.skills).map((name) => ({ inside: `/skills/${name}`, host: join(parts.skills, name), writable: false })) : [])],
+      roots: (path) => [...(path !== undefined && isElsewhere(path) ? [] : [workspaceRoot()]), ...fixed, ...(existsSync(parts.skills) ? readdirSync(parts.skills).map((name) => ({ inside: `/skills/${name}`, host: join(parts.skills, name), writable: false })) : [])],
     });
     this.#open.set(conversation.id, workspace);
     return workspace;

@@ -143,9 +143,10 @@ export function readServerFile(folder: string): string | undefined {
 export const mountOf = (s: Pick<Services, "workspaceManager">, space: UserSpace, id: string): Mount => ({ host: s.workspaceManager.folder(space, id), inside: `/folders/${s.workspaceManager.name(space, id).replace(/[^\w.-]+/g, "-")}` });
 
 /** Why an entry cannot be used here, as the page of the workspace says it, or "". */
-function blockedHere(s: Services, draft: ConnectorDraft, mount: Mount): string {
+function blockedHere(s: Services, space: UserSpace, id: string, draft: ConnectorDraft, mount: Mount): string {
   const sandbox = s.sandbox();
-  return draft.transport.type === "program" && !sandbox.available ? `Programs cannot run on this server: ${sandbox.reason}` : problemOf(draft, mount);
+  if (draft.transport.type === "program" && !sandbox.available) return `Programs cannot run on this server: ${sandbox.reason}`;
+  return (draft.transport.type === "program" && s.workspaceManager.programRefusal(space, id)) || problemOf(draft, mount);
 }
 
 /** What the file of a workspace offers this person, and what became of it. Nothing is read before they trust the workspace, and nothing starts or is asked by listing it. */
@@ -165,7 +166,7 @@ export function workspaceServers(s: Services, space: UserSpace, id: string): { p
     const known = { key, hash, agreed: before?.source.shown ?? "", connectorId: before?.id ?? null };
     if (!draft) return { ...known, state: "invalid", problem, draft, consent: "" };
     const shown = { ...known, draft: withoutSecrets(draft), consent: shownEntry(draft) };
-    const blocked = blockedHere(s, draft, mount);
+    const blocked = blockedHere(s, space, id, draft, mount);
     if (blocked) return { ...shown, state: "blocked", problem: blocked };
     const subject = subjectOf(id, key);
     if (before && agreements.agreed(agreedServer, subject, hash)) return { ...shown, state: "added", problem: "" };
@@ -189,7 +190,7 @@ export async function addServer(s: Services, space: UserSpace, shown: Shown & { 
   const { id, key, hash, values: given } = shown;
   // Never what the page sends back: that has no secret values, and could be something else.
   const { draft, problem } = entryShown(s, space, shown);
-  const refusal = draft ? blockedHere(s, draft, mountOf(s, space, id)) : problem;
+  const refusal = draft ? blockedHere(s, space, id, draft, mountOf(s, space, id)) : problem;
   if (!draft || refusal) throw new UserError("refused", refusal);
   const { name, transport, wanted } = draft;
   const host = transport.type === "remote" ? new URL(transport.url).hostname : undefined;
@@ -251,7 +252,9 @@ export function checkOfSources(s: Services): (userId: string, source: ConnectorS
     const name = `The MCP server ${cleanName(key)}`;
     if (!s.workspaceExists(space, id)) { known.delete(id); return `${name} belongs to a workspace that no longer exists.`; }
     if (!s.workspaceManager.trusted(space, id)) return `${name} belongs to a workspace that the user does not trust. It can be used again once they trust the workspace on its page.`;
-    const mount = mountOf(s, space, id);
+    let mount: Mount;
+    // An offered folder can be away, or not be offered to this person any more.
+    try { mount = mountOf(s, space, id); } catch (error) { if (error instanceof UserError) return `${name} cannot be used now. ${error.message}`; throw error; }
     const entry = entriesOf(id, mount.host).find((each) => each.key === key);
     if (entry?.draft && new Agreements(space.db).agreed(agreedServer, subjectOf(id, key), entry.hash) && !problemOf(entry.draft, mount)) return undefined;
     return `${name} changed in this workspace. The user has to look at it on the workspace's page before it can be used again.`;

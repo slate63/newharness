@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Branches, CommandStatus, FileEntry, Workspace as WorkspaceInfo } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
+import type { OfferedFolders, OfferedPlace } from "../folders/offered.ts";
 import { folderBytes } from "../server/upkeep.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -15,9 +16,16 @@ import { isMounted, sandboxSource } from "./engines/sandbox.ts";
 import { LocalWorkspace, readInside } from "./local.ts";
 import { runConfined, streamConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
+import type { Root } from "./workspace.ts";
 
 type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trusted: boolean; bytes: number; hosts: string[]; problem: string; configHash: string };
 type Credential = { username: string; password: string };
+/** The kinds whose folder the server made for the workspace. Only these are ever removed, copied or given to a program. */
+const ownKinds: readonly WorkspaceInfo["kind"][] = ["clone", "upload", "scratch"];
+const onlyRead = "this folder is offered for reading only";
+const keptAll = "Nothing is deleted in this folder, because there is no undo yet.";
+/** One file that the server has no right to does not hide the rest of a workspace. */
+const cannotRead = (error: unknown): false => { if (error instanceof UserError && error.code === "refused") return false; throw error; };
 const isOverLimit = /^This workspace holds [\d.]+ GB, over its limit of /;
 const gitLimit = 600_000;
 /** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
@@ -61,11 +69,37 @@ export class WorkspaceManager {
   readonly #counting = new Map<string, { again: boolean }>();
   /** Whether a command runs in the sandbox on this workspace now, in any conversation. */
   commandRuns: (workspaceId: string) => boolean = () => false;
+  /** The folders of the server's machine, and whom they are offered to; set by their feature. Without it none can be reached. */
+  offered: OfferedFolders | undefined;
+  /** Told of each temporary file in such a folder before it is made and when it is gone. */
+  temporaryIn: (folder: string, path: string, there: boolean) => void = () => {};
   constructor(services: WorkspaceServices) { this.#s = services; }
 
   /** Hosts a clone, fetch or push is using right now, for the network helper. */
   gitHosts(): string[] { return [...new Set(this.#gitHosts.values())]; }
-  folder(space: UserSpace, id: string): string { this.#row(space, id); return join(this.#s.root, space.id, id); }
+  /** Where its files are. For an offered folder it is checked anew that this person may use it, and it throws when not. */
+  folder(space: UserSpace, id: string): string { return this.#place(space, id)?.host ?? join(this.#s.root, space.id, id); }
+  /** Whether there is such a workspace, also while the disk with its files is away. */
+  has(space: UserSpace, id: string): boolean { return space.db.get("SELECT 1 AS one FROM workspaces WHERE id = ?", id) !== undefined; }
+  /** The name of the offered folder that this workspace stands for; undefined for one of the server's own. */
+  offeredName(space: UserSpace, id: string): string | undefined { const { kind, origin } = this.#stored(space, id); return kind === "offered" ? origin : undefined; }
+  /** The offered folder, when this person may use it now. */
+  #place(space: UserSpace, id: string): OfferedPlace | undefined {
+    const name = this.offeredName(space, id);
+    if (name === undefined) return undefined;
+    if (!this.offered) throw notFound("folder");
+    return this.offered.place(space.id, name);
+  }
+  /** The only way to a path for whatever opens or mounts a workspace. Checked anew at every call. */
+  rootFor(space: UserSpace, id: string): Root {
+    const place = this.#place(space, id);
+    if (!place) return { inside: "/workspace", host: join(this.#s.root, space.id, id), writable: true };
+    return { inside: "/workspace", host: place.host, writable: place.writable, commands: "read", ...(place.writable ? {} : { refusal: onlyRead }), temporary: (path, there) => this.temporaryIn(place.name, path, there) };
+  }
+  /** Why no copy may be made of it, or undefined. A copy of an offered folder would lead to the real one. */
+  copyRefusal(space: UserSpace, id: string): string | undefined { return this.offeredName(space, id) === undefined ? undefined : "A folder of the server's machine cannot be copied here."; }
+  /** Why it cannot be given to an MCP server that is a program, or undefined. */
+  programRefusal(space: UserSpace, id: string): string | undefined { return ownKinds.includes(this.kind(space, id)) ? undefined : "A folder of the server's machine cannot be given to an MCP server."; }
   #row(space: UserSpace, id: string): Row {
     const row = space.db.get("SELECT * FROM workspaces WHERE id = ?", id);
     if (!row) throw notFound("workspace");
@@ -77,20 +111,31 @@ export class WorkspaceManager {
     space.db.run("UPDATE workspaces SET version = version + 1, hash = ?, updated_at = ?, body = ? WHERE id = ?", sha256(body), now(), body, id);
   }
   files(space: UserSpace, id: string): LocalWorkspace {
-    const host = this.folder(space, id);
-    return new LocalWorkspace({ roots: () => [{ inside: "/workspace", host, writable: false }], spillFolder: host, commands: sandboxSource(this.#s.sandbox) });
+    this.folder(space, id);
+    return new LocalWorkspace({ roots: () => [{ ...this.rootFor(space, id), writable: false }], spillFolder: join(space.folder, "tmp"), commands: sandboxSource(this.#s.sandbox) });
   }
 
   /** The files of a workspace for changes by this caller. Meanwhile somebody may replace all of them: then a person is told, and the work of a model waits. */
   filesFor(space: UserSpace, id: string, caller: FilesCaller): WorkspaceFiles {
-    const host = this.folder(space, id);
+    const root = this.rootFor(space, id);
+    const { host } = root;
     this.#changed.set(id, host);
     const before = {
       person: async () => { const doing = this.#busy.get(id); if (this.#moving.has(id) || doing === "pulling") throw new FileError("EBUSY", `This workspace is busy: ${doing ?? "cloning"}.`); },
       waits: () => this.still(id),
     };
     const waits = caller === "model" || caller === "copy" || caller === "runner";
-    return openFiles(host, { caller, commandRuns: () => this.commandRuns(id), inPlace: (path) => isMounted(join(host, path)), ...(caller === "person" ? { before: before.person } : waits ? { before: before.waits } : {}) });
+    const ready = caller === "person" ? before.person : waits ? before.waits : async () => {};
+    return openFiles(host, {
+      caller, writable: root.writable, commandRuns: () => this.commandRuns(id), inPlace: (path) => isMounted(join(host, path)),
+      before: async () => {
+        await ready();
+        // The right to an offered folder can have ended since these files were opened.
+        const now = root.commands === "read" ? this.rootFor(space, id) : root;
+        if (!now.writable) throw new FileError("EROFS", `This cannot be changed: ${onlyRead}.`);
+      },
+      ...(root.refusal ? { refusal: root.refusal } : {}), ...(root.temporary ? { temporary: root.temporary } : {}), ...(root.commands === "read" && caller !== "person" ? { keepsAll: keptAll } : {}),
+    });
   }
 
   async describe(space: UserSpace, id: string): Promise<WorkspaceInfo> {
@@ -98,10 +143,24 @@ export class WorkspaceManager {
     const stored = JSON.parse(String(row.body)) as Stored;
     const { configHash: _hash, ...shown } = stored;
     const busy = this.#busy.get(id) ?? "";
-    const files = this.files(space, id);
-    const instructionFiles: string[] = [];
-    for (const name of ["AGENTS.md", "CLAUDE.md", ".mcp.json"]) if (!busy && (await files.exists(name))) instructionFiles.push(name);
-    return { id, version: Number(row.version), createdAt: String(row.created_at), lastUsedAt: String(row.last_used_at), ...shown, limitBytes: this.#s.limitBytes(), busy, instructionFiles, commands: this.#s.commands(space, id), git: busy ? null : await this.#gitState(space, id) };
+    const offered = stored.kind === "offered" ? this.#describeOffered(space, stored.origin) : undefined;
+    const looked = { instructionFiles: [] as string[], git: null as WorkspaceInfo["git"] };
+    try {
+      const files = this.files(space, id);
+      for (const name of ["AGENTS.md", "CLAUDE.md", ".mcp.json"]) if (!busy && (await files.exists(name).catch(cannotRead))) looked.instructionFiles.push(name);
+      looked.git = busy ? null : await this.#gitState(space, id);
+    } catch (error) {
+      if (!offered) throw error;
+      // It went away, or was taken from this person. The entry stays and says so, and the other workspaces are listed all the same.
+      if (!offered.problem) offered.problem = error instanceof UserError ? error.message : "The folder cannot be read now.";
+    }
+    return {
+      id, version: Number(row.version), createdAt: String(row.created_at), lastUsedAt: String(row.last_used_at), ...shown, limitBytes: offered ? 0 : this.#s.limitBytes(), busy, commands: this.#s.commands(space, id), ...looked, ...(offered ? { offered } : {}),
+    };
+  }
+  #describeOffered(space: UserSpace, name: string): NonNullable<WorkspaceInfo["offered"]> {
+    const mine = this.offered?.mine(space.id).find((folder) => folder.name === name);
+    return { name, writable: mine?.writable ?? false, problem: mine ? mine.problem : notFound("folder").message, undo: false };
   }
   async list(space: UserSpace): Promise<WorkspaceInfo[]> { return Promise.all(space.db.all("SELECT id FROM workspaces ORDER BY last_used_at DESC").map((row) => this.describe(space, String(row.id)))); }
   name(space: UserSpace, id: string): string { return this.#stored(space, id).name; }
@@ -118,8 +177,23 @@ export class WorkspaceManager {
     const id = newId();
     const body = JSON.stringify({ ...stored, bytes: 0, hosts: [], problem: "", configHash: "" });
     space.db.run("INSERT INTO workspaces VALUES (?, 1, ?, ?, ?, ?, ?)", id, sha256(body), now(), now(), now(), body);
-    mkdirSync(this.folder(space, id), { recursive: true, mode: 0o700 });
+    if (stored.kind !== "offered") mkdirSync(this.folder(space, id), { recursive: true, mode: 0o700 });
     return id;
+  }
+  /** The workspace that stands for an offered folder. A person has one for each, however often it is asked for. Nothing is made in the folder. */
+  async createOffered(space: UserSpace, folder: string, name: string): Promise<WorkspaceInfo> {
+    if (!this.offered) throw notFound("folder");
+    this.offered.place(space.id, folder);
+    let id = this.offeredId(space, folder);
+    if (id === undefined) {
+      id = this.#create(space, { name, kind: "offered", origin: folder, trusted: false });
+      this.#s.changed(space.id);
+    }
+    return this.describe(space, id);
+  }
+  offeredId(space: UserSpace, folder: string): string | undefined {
+    const row = space.db.all("SELECT id, body FROM workspaces").find(({ body }) => { const { kind, origin } = JSON.parse(String(body)) as Stored; return kind === "offered" && origin === folder; });
+    return row && String(row.id);
   }
   async createScratch(space: UserSpace, name: string): Promise<WorkspaceInfo> {
     const id = this.#create(space, { name, kind: "scratch", origin: "", trusted: true });
@@ -191,6 +265,7 @@ export class WorkspaceManager {
   }
   async gitAction(space: UserSpace, id: string, action: "fetch" | "pull" | "push", credential?: Credential): Promise<WorkspaceInfo> {
     const stored = this.#stored(space, id);
+    this.#needOwn(space, id);
     this.#needSandbox();
     if (stored.kind !== "clone") throw new UserError("invalid", "Only a cloned workspace has a git host to talk to.");
     // The repository's own config decides where credentials go, so it must be the one the server wrote.
@@ -206,8 +281,9 @@ export class WorkspaceManager {
   }
   /** Read from its files, so that it costs nothing to ask. Undefined when it cannot be told. */
   stand(space: UserSpace, id: string): Stand | undefined {
-    const root = this.folder(space, id);
+    this.#row(space, id);
     try {
+      const root = this.folder(space, id);
       if (!lstatSync(join(root, ".git"), { throwIfNoEntry: false })) return { place: "", move: "" };
       const head = Buffer.from(this.#small(root, ".git/HEAD", 1000) ?? "").toString("utf8").trim();
       // Git writes `.invalid` where the branch is kept in another format, which says nothing.
@@ -253,7 +329,14 @@ export class WorkspaceManager {
 
   /** The server's own git on the files alone, without any network. */
   async #gitHere(space: UserSpace, id: string, script: string, writable = false): Promise<{ exitCode: number | null; output: string }> {
-    return runConfined([{ host: this.folder(space, id), inside: "/workspace", writable }], ["/bin/bash", "-c", `g() { git ${gitOptions} "$@"; }; ${script}`], { timeoutMs: 120_000, environment: ownRepository });
+    const { host, commands } = this.rootFor(space, id);
+    if (writable) this.#needOwn(space, id);
+    // An offered folder can be a whole disk, and nobody waits minutes for the name of its branch.
+    return runConfined([{ host, inside: "/workspace", writable, ...(commands === "read" ? { noLink: true } : {}) }], ["/bin/bash", "-c", `g() { git ${gitOptions} "$@"; }; ${script}`], { timeoutMs: commands === "read" ? 10_000 : 120_000, environment: ownRepository });
+  }
+  /** Git of the server changes only what is the server's own. */
+  #needOwn(space: UserSpace, id: string): void {
+    if (this.#place(space, id)) throw new UserError("refused", "Use git on the machine where this folder is kept.");
   }
   /** What git answers, without its warnings, which are only for the message when it fails. */
   async #gitSays(space: UserSpace, id: string, command: string, writable = false): Promise<string> {
@@ -281,6 +364,7 @@ export class WorkspaceManager {
   }
   /** Moves the workspace to another branch, or to a new one made where it is now. Nothing that is only in this workspace is lost by it. */
   async switchBranch(space: UserSpace, id: string, branch: string, create: boolean, inUse: () => string | undefined): Promise<WorkspaceInfo> {
+    this.#needOwn(space, id);
     this.#needGit(space, id);
     if (!(create ? isPlainName(branch) : isBranchName(branch))) throw new UserError("invalid", "That is not a name a branch can have.");
     try {
@@ -369,6 +453,8 @@ export class WorkspaceManager {
 
   /** Counts what a workspace holds; the limit is checked at upload and clone, and after agent work. */
   async measure(space: UserSpace, id: string): Promise<number> {
+    // What lies in an offered folder is not the server's to count, and counting changes the rights of folders that cannot be read.
+    if (this.offeredName(space, id) !== undefined) return 0;
     const counted = await folderBytes(this.folder(space, id), { once: true });
     const stored = this.#stored(space, id);
     // Hiding a folder from the count does not make the workspace smaller.
@@ -380,6 +466,7 @@ export class WorkspaceManager {
   }
   /** Counts it now, or a minute after the last count, so that a busy agent does not keep the disk at work and its last change is still counted. */
   measureAfterWork(space: UserSpace, id: string): void {
+    if (!this.has(space, id) || this.offeredName(space, id) !== undefined) return;
     const counting = this.#counting.get(id);
     if (counting) { counting.again = true; return; }
     const work = { again: true };
@@ -401,14 +488,17 @@ export class WorkspaceManager {
     this.#s.changed(space.id);
     return this.describe(space, id);
   }
+  /** Removes the entry, and the files only when the server made their folder itself, in this person's own place. An offered folder stays as it is. */
   async delete(space: UserSpace, id: string): Promise<void> {
-    const folder = this.folder(space, id);
+    const kind = this.kind(space, id);
     if (this.#busy.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id)}.`);
     space.db.run("DELETE FROM workspaces WHERE id = ?", id);
     space.db.run("DELETE FROM approval_rules WHERE workspace_id = ?", id);
     this.#s.secrets.delete(space.id, `workspace:${id}:git`);
     this.#changed.delete(id);
-    rmSync(folder, { recursive: true, force: true });
+    const own = resolve(this.#s.root, space.id);
+    const folder = resolve(own, id);
+    if (ownKinds.includes(kind) && dirname(folder) === own) rmSync(folder, { recursive: true, force: true });
     this.#s.changed(space.id);
   }
   removeAll(userId: string): void { rmSync(join(this.#s.root, userId), { recursive: true, force: true }); }
@@ -420,10 +510,15 @@ export class WorkspaceManager {
   }
   /** The whole workspace as a zip, made as it is sent. */
   archive(space: UserSpace, id: string) {
+    this.needArchive(space, id);
     this.#needSandbox();
     const child = streamConfined([{ host: this.folder(space, id), inside: "/workspace", writable: false }], ["zip", "-r", "-q", "-y", "-1", "-", "."]);
     child.stderr?.resume();
     return child.stdout as NonNullable<typeof child.stdout>;
+  }
+  /** An offered folder can be a whole disk, so only its single files are given out. */
+  needArchive(space: UserSpace, id: string): void {
+    if (this.#place(space, id)) throw new UserError("refused", "A folder of the server's machine cannot be downloaded as a whole. Download single files.");
   }
   hostChoices(): string[] { return this.#s.hostList(); }
 }

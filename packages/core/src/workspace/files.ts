@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { close, closeSync, constants, fchmodSync, fstatSync, fsync, ftruncateSync, lstatSync, mkdirSync, openSync, read, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, type Stats, symlinkSync, unlinkSync, write } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { openInside } from "@newharness/sandbox";
 import { UserError } from "../errors.ts";
@@ -49,6 +49,12 @@ export type FilesOptions = {
   caller: FilesCaller;
   /** False: every change answers EROFS. */
   writable?: boolean;
+  /** Why, for the end of a sentence. */
+  refusal?: string;
+  /** Why this caller removes nothing here, as a sentence. */
+  keepsAll?: string;
+  /** Told before a temporary file is made (true) and when it is gone (false), so that one that a crash leaves behind can be found. Throwing before keeps it from being made. */
+  temporary?: (path: string, there: boolean) => void;
   /** A helper's limit. */
   mayWrite?: (path: string) => boolean;
   /** Files that a running command has mounted one by one. A rename would detach the mount, so these are written in place. */
@@ -166,6 +172,24 @@ export function namesInside(root: string, host: string): string[] {
   if (descriptor === undefined) return [];
   try { return readdirSync(placed(descriptor, host).at, { withFileTypes: true }).filter((entry) => !isTemporary(entry.name)).map((entry) => entry.name + (entry.isDirectory() ? "/" : "")).sort(); }
   finally { closeSync(descriptor); }
+}
+
+/**
+ * Removes a file that a write left behind when the server stopped, and nothing that has another kind of name, is a link or is reached through one.
+ * False when the root is not there, so that it can be tried again.
+ */
+export function removeTemporary(root: string, path: string): boolean {
+  const steps = path.split("/");
+  const name = steps.pop() as string;
+  if (!isTemporary(name)) return true;
+  const top = openInside(root, root, constants.O_RDONLY | constants.O_DIRECTORY);
+  if (top === undefined) return false;
+  closeSync(top);
+  const above = join(root, ...steps);
+  const descriptor = openInside(root, above, constants.O_RDONLY | constants.O_DIRECTORY);
+  if (descriptor === undefined) return true;
+  const folder = placed(descriptor, above);
+  try { if (look(folder, name)?.isFile()) unlinkSync(pathIn(folder, name)); return true; } finally { closeSync(descriptor); }
 }
 
 const missing = (path: string) => new FileError("ENOENT", `${shown(path)} does not exist.`);
@@ -298,7 +322,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
   const changing = async <T>(paths: readonly string[], work: () => Promise<T>): Promise<T> => {
     const path = paths.at(-1) as string;
     paths.forEach(check);
-    if (options.writable === false) throw new FileError("EROFS", `${shown(path)} is protected and cannot be changed.`);
+    if (options.writable === false) throw new FileError("EROFS", options.refusal ? `${shown(path)} cannot be changed: ${options.refusal}.` : `${shown(path)} is protected and cannot be changed.`);
     paths.forEach(permit);
     await options.before?.();
     return inTurn(root, async () => {
@@ -364,8 +388,13 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     try {
       return await inFolderOf(path, async (folder, name) => {
         const mode = before ? before.mode & 0o777 : 0o644;
-        const temporary = `${folder.at}/.nh-${randomBytes(6).toString("hex")}.tmp`;
-        const descriptor = openInside(folder.at, temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+        const own = `.nh-${randomBytes(6).toString("hex")}.tmp`;
+        const temporary = `${folder.at}/${own}`;
+        const isThere = (there: boolean) => options.temporary?.([...split(path).above, own].join("/"), there);
+        isThere(true);
+        let descriptor: number | undefined;
+        try { descriptor = openInside(folder.at, temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600); }
+        finally { if (descriptor === undefined) isThere(false); }
         if (descriptor === undefined) throw missing(path);
         try {
           let hash: string;
@@ -374,8 +403,9 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
           if (now) mustBeFile(now, path);
           if (base !== undefined && stampOf(now) !== stampOf(before)) throw changedSince(path);
           renameSync(temporary, `${folder.at}/${name}`);
+          isThere(false);
           return { created: !now, hash };
-        } catch (error) { try { unlinkSync(temporary); } catch { /* The first failure is the one to tell. */ } throw error; }
+        } catch (error) { try { unlinkSync(temporary); isThere(false); } catch { /* The first failure is the one to tell. */ } throw error; }
       }, made);
     } catch (error) {
       for (const folder of made.toReversed()) await inFolderOf(folder, (above, name) => rmdirSync(`${above.at}/${name}`)).catch(() => undefined);
@@ -404,6 +434,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     }),
     makeFolder: (path) => changing([path], () => within(reach(path === "" ? [] : path.split("/"), path, []), () => undefined)),
     remove: (path, { everything = false } = {}) => changing([path], () => {
+      if (options.keepsAll) throw new FileError("EACCES", options.keepsAll);
       if (path === "") throw unusable(path);
       return inFolderOf(path, async (folder, name) => {
         const there = look(folder, name);

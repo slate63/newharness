@@ -12,8 +12,8 @@ export type EnginePlace = {
   /** Null for a chat, which has only a folder of its own. */
   workspaceId: string | null;
   folder: "/workspace";
-  /** A function, because an activated skill adds one. */
-  roots: () => Root[];
+  /** Asked at each use, because an activated skill adds one and a right can end. With a path, only the root that holds it is needed. */
+  roots: (path?: string) => Root[];
   /** What may be changed in the workspace folder; null for all of it. */
   files: WritableFiles;
   spillFolder: string;

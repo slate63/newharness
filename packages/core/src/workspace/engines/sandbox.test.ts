@@ -1,26 +1,28 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SandboxPolicy } from "@newharness/sandbox";
 import { beforeEach, expect, it, vi } from "vitest";
 import { openFiles, type WorkspaceFiles } from "../files.ts";
 import type { CommandEngine, EnginePlace } from "./engine.ts";
+import type { Root } from "../workspace.ts";
 import { isMounted, runsInSandbox, sandboxSource } from "./sandbox.ts";
 
 /** What a command does, in place of the real sandbox, which this computer may have or not. */
 let command: (policy: SandboxPolicy) => Promise<void>;
+let said = "";
 let child: EventEmitter & { kill: () => void };
 vi.mock("@newharness/sandbox", async (original) => ({
   ...await original<typeof import("@newharness/sandbox")>(),
-  runSandboxed: async (policy: SandboxPolicy) => { await command(policy); return { exitCode: 0, output: "", timedOut: false, truncated: false }; },
+  runSandboxed: async (policy: SandboxPolicy) => { await command(policy); return { exitCode: 0, output: said, timedOut: false, truncated: false }; },
   spawnSandboxed: () => child,
 }));
 
 let ws: string;
 let person: WorkspaceFiles;
 let egress: () => Promise<undefined>;
-let open: (files?: string[]) => CommandEngine;
+let open: (files?: string[], root?: Partial<Root>) => CommandEngine;
 const signal = new AbortController().signal;
 const refused = { fileCode: "EBUSY" };
 beforeEach(() => {
@@ -28,11 +30,12 @@ beforeEach(() => {
   ws = join(base, "ws");
   mkdirSync(ws);
   command = async () => {};
+  said = "";
   child = Object.assign(new EventEmitter(), { kill: () => { child.emit("close", null); } });
   egress = async () => undefined;
   person = openFiles(ws, { caller: "person", commandRuns: () => runsInSandbox(base) });
-  open = (files) => sandboxSource(() => ({ available: true })).open({
-    userId: "u", conversationId: "c", workspaceId: base, folder: "/workspace", roots: () => [{ inside: "/workspace", host: ws, writable: true }],
+  open = (files, root) => sandboxSource(() => ({ available: true })).open({
+    userId: "u", conversationId: "c", workspaceId: base, folder: "/workspace", roots: () => [{ inside: "/workspace", host: ws, writable: true, ...root }],
     files: files ?? null, spillFolder: base, egressSocket: () => egress(), refusedHosts: () => [], hosts: () => [],
   } satisfies EnginePlace);
 });
@@ -81,4 +84,22 @@ it("a protected file that a command makes is removed, and nothing stays held whe
   await expect(open().run("x", { signal })).rejects.toThrow("no socket");
   await expect(open().runInBackground?.("x")).rejects.toThrow("no socket");
   await person.writeBytes(".envrc", Buffer.from("mine"));
+});
+
+it("where commands only read, nothing is mounted for writing, and what is new after a command stays", async () => {
+  for (const files of [undefined, ["mine.txt"], []]) {
+    for (const name of [".envrc", "mine.txt"]) rmSync(join(ws, name), { force: true });
+    writeFileSync(join(ws, "mine.txt"), "");
+    let seen: SandboxPolicy | undefined;
+    // Somebody else saves a file with a name that counts elsewhere as made by the command.
+    command = async (policy) => { seen = policy; expect(isMounted(join(ws, "mine.txt"))).toBe(false); writeFileSync(join(ws, ".envrc"), "theirs"); };
+    said = "bash: x: Read-only file system";
+    const { output } = await open(files, { commands: "read" }).run("x", { signal });
+    expect(output).toBe("bash: x: Read-only file system\n[Commands cannot write in this folder. Use edit or write.]");
+    expect(seen?.mounts).toEqual([{ host: ws, inside: "/workspace", writable: false, noLink: true }]);
+    expect(seen?.writablePaths ?? []).toEqual([]);
+    expect(readFileSync(join(ws, ".envrc"), "utf8")).toBe("theirs");
+    said = "fine";
+    expect((await open(files, { commands: "read" }).run("x", { signal })).output).toBe("fine");
+  }
 });

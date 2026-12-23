@@ -22,7 +22,12 @@ const notCovered = ["Files the workspace ignores (such as installed packages) we
 export const workspaceHandlers: Handlers = {
   "workspaces.list": { run: (_p, { space }, s) => s.workspaceManager.list(space) },
   "workspaces.create": {
-    run: async ({ name, kind, url, branch, credential }, { space }, s) => {
+    run: async ({ name, kind, url, branch, credential, offered }, { space }, s) => {
+      // Its files take none of the person's room.
+      if (kind === "offered") {
+        if (!offered) throw new UserError("invalid", "Say which folder of the server's machine.");
+        return s.workspaceManager.createOffered(space, offered, name);
+      }
       await s.disk.ensureRoom(space.id);
       if (kind === "scratch") return s.workspaceManager.createScratch(space, name);
       if (!url) throw new UserError("invalid", "Give the repository's address.");
@@ -55,6 +60,7 @@ export const workspaceHandlers: Handlers = {
   "workspaces.download": {
     run: async ({ id, path }, { user, space }, s) => {
       const name = s.workspaceManager.name(space, id).replace(/[^\p{L}\p{N} ._-]/gu, "") || "workspace";
+      if (!path) s.workspaceManager.needArchive(space, id);
       if (!path) return s.tickets.issue(user.id, { name: `${name}.zip`, mediaType: "application/zip", open: () => s.workspaceManager.archive(space, id) });
       const bytes = await s.workspaceManager.files(space, id).readBytes(path, 500_000_000);
       return s.tickets.issue(user.id, { name: path.split("/").at(-1) ?? "file", mediaType: "application/octet-stream", open: () => bytes });

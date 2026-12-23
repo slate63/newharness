@@ -1,8 +1,17 @@
 import type { CommandStatus, FileEntry } from "@newharness/protocol";
 import type { BackgroundState, CommandOptions } from "./engines/engine.ts";
+import type { FilesOptions } from "./files.ts";
 
 /** A folder the model can name. Paths are the ones the model sees, never the server's own layout. */
-export type Root = { inside: string; host: string; writable: boolean };
+export type Root = {
+  inside: string; host: string; writable: boolean;
+  /** Why nothing here can be changed, for the end of a sentence. */
+  refusal?: string;
+  /** Commands only read here, whatever `writable` says, and nothing is ever removed after one. Such a folder is not the server's own. */
+  commands?: "read";
+  /** Told of each temporary file here before it is made and when it is gone. */
+  temporary?: FilesOptions["temporary"];
+};
 
 /** `hash` is over all bytes of the file. Without `utf8`, `text` is not all the file holds, so writing it back would damage the file. */
 export type FileText = { path: string; text: string; lines: number; bytes: number; hash: string; utf8: boolean };

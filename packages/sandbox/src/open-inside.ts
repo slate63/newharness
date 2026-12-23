@@ -2,10 +2,12 @@ import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 const pathOnly = process.platform === "linux" ? 0o10000000 : 0; // O_PATH
+const isDescriptor = /^\/proc\/self\/fd\/\d+$/;
 
 /**
  * Opens something below `root` without following a link at any step, so a link planted by a command
- * (or swapped in while we look) cannot lead outside. Returns undefined when it is absent or a link.
+ * (or swapped in while we look) cannot lead outside. The root itself may be no link either: somebody else can put one
+ * in the place of a folder that belongs to them. Returns undefined when it is absent or a link.
  */
 export function openInside(root: string, path: string, flags: number = pathOnly || constants.O_RDONLY, mode?: number): number | undefined {
   const steps = relative(root, path).split(sep).filter(Boolean);
@@ -13,7 +15,8 @@ export function openInside(root: string, path: string, flags: number = pathOnly 
   if (process.platform !== "linux") return openOnDevelopmentMachine(root, steps, flags, mode);
   let current: number | undefined;
   try {
-    current = openSync(root, pathOnly | constants.O_DIRECTORY);
+    // What is open already is named by its descriptor, which counts as a link.
+    current = openSync(root, pathOnly | constants.O_DIRECTORY | (isDescriptor.test(root) ? 0 : constants.O_NOFOLLOW));
     for (const [index, step] of steps.entries()) {
       const last = index === steps.length - 1;
       const at: string = `/proc/self/fd/${current}/${step}`;
@@ -39,7 +42,7 @@ export function openInside(root: string, path: string, flags: number = pathOnly 
 /** Without `/proc` there is no race-free walk; good enough for a developer's own machine. */
 function openOnDevelopmentMachine(root: string, steps: string[], flags: number, mode?: number): number | undefined {
   let path = root;
-  for (const step of steps) {
+  for (const step of ["", ...steps]) {
     path = join(path, step);
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) return undefined;
   }

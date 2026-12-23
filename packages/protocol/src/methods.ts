@@ -221,7 +221,9 @@ export const coreMethods = {
   /** An uploaded folder or archive becomes a workspace: `POST /api/workspace?name=<file name>` (.zip, .tar, .tar.gz), which returns a `Workspace`. */
   "workspaces.list": method(none, z.array(e.Workspace)),
   "workspaces.create": method(z.object({
-    name: z.string().min(1).max(120), kind: z.enum(["scratch", "clone"]), url: z.string().max(2000).optional(), branch: z.string().max(200).optional(),
+    name: z.string().min(1).max(120), kind: z.enum(["scratch", "clone", "offered"]), url: z.string().max(2000).optional(), branch: z.string().max(200).optional(),
+    /** For the kind `offered`: which folder of the server's machine. Asked for again, it gives the workspace that is there already. */
+    offered: z.string().max(100).optional(),
     /** For a private repository. Kept in the secret store and used only by clone, fetch and push. */
     credential: z.object({ username: z.string().max(200), password: z.string().max(2000) }).optional(),
   }), e.Workspace),

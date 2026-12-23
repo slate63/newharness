@@ -2,12 +2,12 @@ import type { ChildProcess } from "node:child_process";
 import { createWriteStream, lstatSync, mkdirSync, rmSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { CommandStatus } from "@newharness/protocol";
-import { runSandboxed, type SandboxPolicy, type SandboxStatus, spawnSandboxed } from "@newharness/sandbox";
+import { type Mount, runSandboxed, type SandboxPolicy, type SandboxStatus, spawnSandboxed } from "@newharness/sandbox";
 import { UserError } from "../../errors.ts";
 import { limitOf, mayWrite, mayWriteAll, mayWriteBelow } from "../../helpers/scope.ts";
 import { now } from "../../storage/ids.ts";
 import { isProtected, namesInside, protectedNames, quiet } from "../files.ts";
-import type { CommandResult } from "../workspace.ts";
+import type { CommandResult, Root } from "../workspace.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type CommandsOf, type EnginePlace } from "./engine.ts";
 
 const largestBackgroundOutput = 200 * 1024 * 1024;
@@ -29,11 +29,13 @@ export const isMounted = (host: string): boolean => mounted.has(host);
 const busy = new Held();
 export const runsInSandbox = (workspaceId: string): boolean => busy.has(workspaceId);
 
-const workspaceRoot = (place: EnginePlace) => place.roots().find((entry) => entry.inside === place.folder);
+const rootIn = (place: EnginePlace, roots: readonly Root[]) => roots.find((entry) => entry.inside === place.folder);
+/** What a command gets in place of the system's words, when it tried to write where commands only read. */
+const onlyReads = "[Commands cannot write in this folder. Use edit or write.]";
+const refusedWrite = /Read-only file system|EROFS/i;
 
 /** The files and folders a helper's commands may write, as they are now. Links are left out when they are opened. */
-function ownPaths(place: EnginePlace, files: readonly string[]): string[] {
-  const root = workspaceRoot(place);
+function ownPaths(place: EnginePlace, root: Root | undefined, files: readonly string[]): string[] {
   const found: string[] = [];
   // Looking holds up everyone on the server, so it ends; what was not reached stays read-only.
   const until = Date.now() + 500;
@@ -48,11 +50,15 @@ function ownPaths(place: EnginePlace, files: readonly string[]): string[] {
   if (root && files.length) walk(root.host, "");
   return found;
 }
+/** A folder where commands only read is opened once and mounted by what was opened, because others can put a link in its place. */
+const mountOf = ({ host, inside, writable, commands }: Root, limited: boolean): Mount => (commands === "read" ? { host, inside, writable: false, noLink: true } : { host, inside, writable: writable && !limited });
 async function policyFor(place: EnginePlace, environment?: Record<string, string>, changing = true): Promise<SandboxPolicy> {
   const egressSocket = await place.egressSocket();
-  const own = place.files && (changing ? ownPaths(place, place.files) : []);
+  const roots = place.roots();
+  const root = rootIn(place, roots);
+  const own = root?.commands === "read" || !place.files ? undefined : changing ? ownPaths(place, root, place.files) : [];
   return {
-    mounts: place.roots().map((root) => (own && root.inside === place.folder ? { ...root, writable: false } : root)), ...(own ? { writablePaths: own } : {}), workingDirectory: place.folder, home: "/tmp",
+    mounts: roots.map((each) => mountOf(each, own !== undefined && each === root)), ...(own ? { writablePaths: own } : {}), workingDirectory: place.folder, home: "/tmp",
     protectedPaths: protectedNames.map((name) => posix.join(place.folder, name)), ...(environment ? { environment } : {}), ...(egressSocket ? { egressSocket } : {}),
   };
 }
@@ -78,8 +84,8 @@ class SandboxEngine implements CommandEngine {
    * Until `release` is called, the workspace counts as one in which a command runs, and the files the command has mounted by name are written
    * in place: a new file in their place would not be the one it sees. `before` are the protected files that were there already.
    */
-  async #prepare(environment?: Record<string, string>): Promise<{ policy: SandboxPolicy; before: Set<string>; release: () => void }> {
-    const root = workspaceRoot(this.#place);
+  async #prepare(environment?: Record<string, string>): Promise<{ policy: SandboxPolicy; root: Root | undefined; before: Set<string>; release: () => void }> {
+    const root = rootIn(this.#place, this.#place.roots());
     const held: (() => void)[] = [];
     const hold = (what: Held, name: string) => { what.add(name); held.push(() => what.drop(name)); };
     const release = () => { for (const drop of held.splice(0)) drop(); };
@@ -87,22 +93,21 @@ class SandboxEngine implements CommandEngine {
       if (this.#place.workspaceId !== null) hold(busy, this.#place.workspaceId);
       // What a person was still allowed to save is on the disk first. Otherwise it could take the place of a mounted file, or count as made by the command.
       if (root) await quiet(root.host);
-      const before = this.#protectedNow();
+      const before = this.#protectedNow(root);
       const policy = await policyFor(this.#place, environment);
       if (root) for (const path of policy.writablePaths ?? []) hold(mounted, join(root.host, posix.relative(this.#place.folder, path)));
-      return { policy, before, release };
+      return { policy, root, before, release };
     } catch (error) { release(); throw error; }
   }
   /** Protected files that do not exist cannot be mounted over, so any a command makes are removed. */
-  #protectedNow(): Set<string> {
-    const root = workspaceRoot(this.#place);
+  #protectedNow(root: Root | undefined): Set<string> {
     return new Set(protectedNames.filter((name) => root && lstatSync(join(root.host, name), { throwIfNoEntry: false })));
   }
-  #removeNewProtected(before: Set<string>): string[] {
-    const root = workspaceRoot(this.#place);
-    if (!root) return [];
+  #removeNewProtected(root: Root | undefined, before: Set<string>): string[] {
+    // Where commands only read, whatever is new was made by somebody else.
+    if (!root || root.commands === "read") return [];
     // A repository the command itself created is ordinary; its hooks and config are never used by the server.
-    const made = [...this.#protectedNow()].filter((name) => !before.has(name) && !name.startsWith(".git/"));
+    const made = [...this.#protectedNow(root)].filter((name) => !before.has(name) && !name.startsWith(".git/"));
     for (const name of made) rmSync(join(root.host, name), { recursive: true, force: true });
     return made;
   }
@@ -110,13 +115,14 @@ class SandboxEngine implements CommandEngine {
   async run(command: string, options: CommandOptions): Promise<CommandResult> {
     this.#refuseWithoutSandbox();
     const { files } = this.#place;
-    const { policy, before, release } = await this.#prepare(options.environment);
+    const { policy, root, before, release } = await this.#prepare(options.environment);
     try {
       const result = await runSandboxed(policy, ["/bin/bash", "-c", command], { timeoutMs: options.timeoutMs ?? this.longestMs, signal: options.signal, ...(options.onOutput ? { onOutput: options.onOutput } : {}) });
       // A limited helper cannot have made any, and must not remove what someone else just did.
-      const removed = files ? [] : this.#removeNewProtected(before);
-      const blocked = files && result.exitCode !== 0 && /Read-only file system|EROFS|Device or resource busy|EBUSY/i.test(result.output);
-      const note = removed.length ? `\n[Removed because it is protected: ${removed.join(", ")}]` : blocked ? `\n[${limitOf(files)} Commands can also write in /tmp.${files.length ? " Use write to make a file or to replace one." : ""}]` : "";
+      const removed = files ? [] : this.#removeNewProtected(root, before);
+      const isRead = root?.commands === "read" && refusedWrite.test(result.output);
+      const blocked = root?.commands !== "read" && files && result.exitCode !== 0 && /Read-only file system|EROFS|Device or resource busy|EBUSY/i.test(result.output);
+      const note = isRead ? `\n${onlyReads}` : removed.length ? `\n[Removed because it is protected: ${removed.join(", ")}]` : blocked ? `\n[${limitOf(files)} Commands can also write in /tmp.${files.length ? " Use write to make a file or to replace one." : ""}]` : "";
       return { exitCode: result.exitCode, output: result.output + (result.truncated ? "\n[Output stopped being recorded after 8 MB]" : "") + note, timedOut: result.timedOut, stopped: options.signal.aborted };
     } finally { release(); }
   }

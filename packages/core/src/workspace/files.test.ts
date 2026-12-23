@@ -350,7 +350,7 @@ describe("what may be changed depends on who asks", () => {
 });
 
 describe("the files of a workspace", () => {
-  const space = { id: "ada", db: { get: () => ({}) } } as unknown as UserSpace;
+  const space = { id: "ada", db: { get: () => ({ body: JSON.stringify({ kind: "scratch" }) }) } } as unknown as UserSpace;
   const manager = () => new WorkspaceManager({ root: base } as WorkspaceServices);
   beforeEach(() => { root = join(base, "ada", "w1"); mkdirSync(root, { recursive: true }); });
   it("while they are put back, refuse a person and let the model wait", async () => {

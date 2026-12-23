@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bubblewrapArguments, closeMounts, openProtectedMounts, type SandboxPolicy } from "./bubblewrap.ts";
+import { bubblewrapArguments, closeMounts, openMounts, type ProtectedMount, type SandboxPolicy } from "./bubblewrap.ts";
 import { syscallFilter } from "./syscall-filter.ts";
 
 let filterFile: string | undefined;
@@ -19,8 +19,9 @@ export type SandboxStatus = { available: true } | { available: false; reason: st
 /** Starts a confined child with its own input and output. Every process it starts dies with it. */
 export function spawnSandboxed(policy: SandboxPolicy, command: readonly string[], stdin: "pipe" | "ignore" = "ignore"): ChildProcess {
   const filter = openFilter();
-  const mounts = openProtectedMounts(policy);
+  let mounts: ProtectedMount[] = [];
   try {
+    mounts = openMounts(policy);
     return spawn("bwrap", bubblewrapArguments(policy, command, mounts), {
       stdio: [stdin, "pipe", "pipe", filter, ...mounts.map((mount) => mount.descriptor)],
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },

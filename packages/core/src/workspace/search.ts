@@ -3,8 +3,10 @@ import { Worker } from "node:worker_threads";
 import { UserError } from "../errors.ts";
 import type { SearchHits } from "./workspace.ts";
 
-/** `folder` is relative to `root`, a folder on this machine; "" is the root itself. Or the names are known already. */
-export type SearchAsk = { mode: "names" | "content"; pattern: string; limit: number } & ({ root: string; folder: string } | { names: string[] });
+/** Folders that some storage systems make beside a person's own: small pictures, deleted files and older versions. */
+export const madeByStorage: readonly string[] = ["@eaDir", "#recycle", "#snapshot"];
+/** `folder` is relative to `root`, a folder on this machine; "" is the root itself. `passedOver` names folders that are not looked into. Or the names are known already. */
+export type SearchAsk = { mode: "names" | "content"; pattern: string; limit: number } & ({ root: string; folder: string; passedOver?: readonly string[] } | { names: string[] });
 export type SearchCut = "" | "time" | "files";
 /** What the thread sends: each hit as soon as it is found, then one of the others. */
 export type SearchMessage = { hit: string } | { done: SearchCut } | { wrong: true };

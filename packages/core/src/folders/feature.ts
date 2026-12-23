@@ -1,12 +1,29 @@
 import { notFound } from "../errors.ts";
 import type { FeatureModule } from "../feature.ts";
 import type { Handlers } from "../server/services.ts";
+import type { UserSpace } from "../users/space.ts";
 import { OfferedFolders } from "./offered.ts";
+import { TemporaryNotes } from "./temporary.ts";
+
+/** What the model is told of such a folder, once, at the beginning. */
+const aboutFolder = "The workspace is a folder the user also uses with other programs. Files can change between your calls. There is no undo here, so change only what was asked for.";
 
 export const foldersFeature: FeatureModule = {
   name: "folders",
-  create: ({ accounts, bus, config, db }) => {
+  create: ({ accounts, bus, config, db, spaces, workspaceManager, workspaces }) => {
     const offered = new OfferedFolders({ db, root: config.offeredDir, ownPlaces: config.ownPlaces });
+    const notes = new TemporaryNotes(config.dataDir, config.offeredDir);
+    workspaceManager.offered = offered;
+    workspaceManager.temporaryIn = (folder, path, there) => notes.note(folder, path, there);
+    const isOffered = (space: UserSpace, id: string | null): id is string => id !== null && workspaceManager.has(space, id) && workspaceManager.offeredName(space, id) !== undefined;
+    workspaces.agentRoot = (space, { workspaceId }) => (isOffered(space, workspaceId) ? workspaceManager.rootFor(space, workspaceId) : undefined);
+    /** Ends what a person's conversations still have running in a folder, or in all of them. */
+    const endWork = async (userId: string, name?: string): Promise<void> => {
+      if (!accounts.user(userId)) return;
+      const space = spaces.get(userId);
+      const theirs = [...space.conversations.all(), ...space.incognitoConversations()].filter(({ workspaceId }) => isOffered(space, workspaceId) && (name === undefined || workspaceManager.offeredName(space, workspaceId) === name));
+      await Promise.all(theirs.map(({ id }) => workspaces.close(id)));
+    };
     /** Members hear of it only when it concerns them. */
     const changed = (people: readonly string[]) => {
       const administrators = accounts.users().filter((user) => user.role === "administrator").map((user) => user.id);
@@ -16,22 +33,30 @@ export const foldersFeature: FeatureModule = {
       "folders.list": { administrator: true, run: () => ({ place: config.offeredDir, ...offered.list() }) },
       "folders.save": {
         administrator: true, sensitive: true,
-        run: (input, { user }) => {
+        run: async (input, { user }) => {
           for (const id of input.people) if (!accounts.user(id)) throw notFound("account");
           const before = offered.people(input.name);
           const saved = offered.save(input);
           if (saved.people.length) accounts.audit(user.username, "offered a folder", `${saved.name}, ${saved.writable ? "may change" : "read only"}, ${saved.people.length} people`);
           else if (before.length) accounts.audit(user.username, "stopped offering a folder", saved.name);
           if (before.length || saved.people.length) changed([...before, ...saved.people]);
+          await Promise.all(before.filter((id) => !saved.people.includes(id)).map((id) => endWork(id, saved.name)));
           return saved;
         },
       },
-      "folders.mine": { run: (_params, { user }) => offered.mine(user.id).map(({ name, writable, problem }) => ({ name, writable, problem, workspaceId: null })) },
+      "folders.mine": { run: (_params, { user, space }) => offered.mine(user.id).map(({ name, writable, problem }) => ({ name, writable, problem, workspaceId: workspaceManager.offeredId(space, name) ?? null })) },
     };
     return {
       handlers,
-      start: () => { for (const name of offered.stopOwn()) config.log(`Offered folder ${name}: switched off, because it overlaps the server's own data`); },
-      remove: (userId) => { if (offered.removePerson(userId)) changed([]); },
+      hooks: { prefixParts: async (space, { workspaceId }) => (isOffered(space, workspaceId) ? [{ name: "Folder", text: aboutFolder }] : []) },
+      start: () => {
+        for (const name of offered.stopOwn()) config.log(`Offered folder ${name}: switched off, because it overlaps the server's own data`);
+        notes.clear();
+      },
+      remove: async (userId) => {
+        await endWork(userId);
+        if (offered.removePerson(userId)) changed([]);
+      },
     };
   },
 };

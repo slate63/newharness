@@ -9,10 +9,18 @@ import { sha256 } from "../storage/ids.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type EnginePlace } from "./engines/engine.ts";
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
 import { FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob } from "./files.ts";
-import { isGlob, nameTest, type SearchCut, searchInWorker } from "./search.ts";
+import { isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
 import type { ChangeOptions, CommandResult, FileText, Root, SearchHits, Workspace } from "./workspace.ts";
 
 const largestText = 20 * 1024 * 1024;
+
+/** A person's own folder can hold files that the server has no right to, which is nothing that went wrong in it. */
+function openHere(root: string, host: string, path: string, flags: number, mode?: number): number | undefined {
+  try { return openInside(root, host, flags, mode); } catch (error) {
+    if (["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw new UserError("refused", `The server has no right to read ${path}.`);
+    throw error;
+  }
+}
 
 /** Where the commands of one conversation run: asked at each command, and opened when one comes. */
 export type Commands = { status: () => CommandStatus; open: (place: EnginePlace) => CommandEngine };
@@ -27,7 +35,6 @@ export class LocalWorkspace implements Workspace {
   /** Resolves once the places before that one have ended. */
   #ended: Promise<void> = Promise.resolve();
 
-  /** `roots` is a function because an activated skill adds one. */
   constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts">> & { commands: Commands; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
     this.#commands = options.commands;
     this.#place = {
@@ -39,18 +46,17 @@ export class LocalWorkspace implements Workspace {
   }
   get commands(): CommandStatus { return this.#commands.status(); }
   get #files(): WritableFiles { return this.#place.files; }
-  #roots(): Root[] { return this.#place.roots(); }
 
   #locate(path: string): { root: Root; host: string; path: string } {
     const full = posix.resolve(this.folder, path.replace(/^~(?=\/|$)/, this.folder));
-    const root = this.#roots().filter((candidate) => full === candidate.inside || full.startsWith(`${candidate.inside}/`)).sort((a, b) => b.inside.length - a.inside.length)[0];
-    if (!root) throw new UserError("refused", `${full} is outside the folders you can use: ${this.#roots().map((r) => r.inside).join(", ")}.`);
+    const root = this.#place.roots(full).filter((candidate) => full === candidate.inside || full.startsWith(`${candidate.inside}/`)).sort((a, b) => b.inside.length - a.inside.length)[0];
+    if (!root) throw new UserError("refused", `${full} is outside the folders you can use: ${this.#place.roots().map((r) => r.inside).join(", ")}.`);
     return { root, path: full, host: join(root.host, posix.relative(root.inside, full)) };
   }
   resolve(path: string): { path: string; writable: boolean; refusal?: string } {
     const { root, path: full } = this.#locate(path);
     const inner = posix.relative(root.inside, full);
-    if (!root.writable) return { path: full, writable: false, refusal: `${full} is protected and cannot be changed.` };
+    if (!root.writable) return { path: full, writable: false, refusal: root.refusal ? `${full} cannot be changed: ${root.refusal}.` : `${full} is protected and cannot be changed.` };
     const refusal = root.inside === this.folder ? refusalFor(inner, "model") : undefined;
     if (refusal) return { path: full, writable: false, refusal: this.#inFull(refusal, inner, full) };
     if (root.inside === this.folder && !mayWrite(this.#files, inner)) return { path: full, writable: false, refusal: `${full} is not yours to change. ${limitOf(this.#files)} If it needs a change, say so in your report.` };
@@ -60,7 +66,7 @@ export class LocalWorkspace implements Workspace {
   #openFile(path: string, flags: number, mode?: number): number {
     const { root, host, path: full } = this.#locate(path);
     // Non-blocking, so a named pipe left by a command cannot hang the server.
-    const descriptor = openInside(root.host, host, flags | constants.O_NONBLOCK, mode);
+    const descriptor = openHere(root.host, host, full, flags | constants.O_NONBLOCK, mode);
     if (descriptor === undefined) throw new UserError("not-found", `${full} does not exist, or is a link, which is not followed.`);
     return descriptor;
   }
@@ -80,7 +86,7 @@ export class LocalWorkspace implements Workspace {
   #list(path: string): string[] { const { root, host } = this.#locate(path); return namesInside(root.host, host); }
   async list(path: string): Promise<FileEntry[]> {
     const { path: full, root, host } = this.#locate(path);
-    const descriptor = openInside(root.host, host, constants.O_RDONLY | constants.O_DIRECTORY);
+    const descriptor = openHere(root.host, host, full, constants.O_RDONLY | constants.O_DIRECTORY);
     if (descriptor === undefined) throw new UserError("not-found", `${full} is not a folder.`);
     try {
       const at = process.platform === "linux" ? `/proc/self/fd/${descriptor}` : host;
@@ -98,8 +104,8 @@ export class LocalWorkspace implements Workspace {
     return { path: full, text, bytes: bytes.length, lines: text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0), hash: sha256(bytes), utf8: isUtf8(bytes) };
   }
   async exists(path: string): Promise<boolean> {
-    const { root, host } = this.#locate(path);
-    const descriptor = openInside(root.host, host, constants.O_RDONLY | constants.O_NONBLOCK);
+    const { root, host, path: full } = this.#locate(path);
+    const descriptor = openHere(root.host, host, full, constants.O_RDONLY | constants.O_NONBLOCK);
     if (descriptor === undefined) return false;
     closeSync(descriptor);
     return true;
@@ -110,7 +116,9 @@ export class LocalWorkspace implements Workspace {
     const { root } = this.#locate(path);
     const inner = posix.relative(root.inside, target.path);
     // Outside the workspace folder no name acts later: nobody else works there, and the server's git never does.
-    const files = openFiles(root.host, { caller: root.inside === this.folder ? "model" : "unpack", inPlace: (file) => isMounted(join(root.host, file)) });
+    const files = openFiles(root.host, { caller: root.inside === this.folder ? "model" : "unpack", inPlace: (file) => isMounted(join(root.host, file)), ...(root.temporary ? { temporary: root.temporary } : {}),
+      // The right to it can end while the change waits for its turn.
+      ...(root.commands === "read" ? { before: async () => { const now = this.resolve(path); if (!now.writable) throw new UserError("refused", now.refusal ?? `${now.path} cannot be changed.`); } } : {}) });
     try { return { created: (await files.writeBytes(inner, Buffer.from(text), options)).created }; }
     catch (error) { throw error instanceof FileError ? new FileError(error.fileCode, this.#inFull(error.message, inner, target.path)) : error; }
   }
@@ -118,10 +126,9 @@ export class LocalWorkspace implements Workspace {
   #inFull(message: string, inner: string, full: string): string { return inner && message.startsWith(`${inner} `) ? full + message.slice(inner.length) : message; }
 
   async search(mode: "names" | "content", pattern: string, path: string | undefined, limit: number, signal: AbortSignal): Promise<SearchHits> {
-    const { path: full } = this.#locate(path ?? this.folder);
-    if (this.commands.engine !== "sandbox") {
-      const { root } = this.#locate(full);
-      return this.#withNote(await searchInWorker({ mode, pattern, limit, root: root.host, folder: posix.relative(root.inside, full) }, signal), signal);
+    const { path: full, root } = this.#locate(path ?? this.folder);
+    if (root.commands === "read" || this.commands.engine !== "sandbox") {
+      return this.#withNote(await searchInWorker({ mode, pattern, limit, root: root.host, folder: posix.relative(root.inside, full), ...(root.commands === "read" ? { passedOver: madeByStorage } : {}) }, signal), signal);
     }
     const script = mode === "names"
       ? 'cd "$1" && rg --files --hidden --glob "!.git" --glob "$3" --sort path 2>/dev/null'

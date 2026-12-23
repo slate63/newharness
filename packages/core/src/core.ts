@@ -164,7 +164,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   const connectors: Connectors = new Connectors({
     builtIn,
     server: db, userDb: (id) => spaces.get(id).db, userFolder: (id) => spaces.get(id).folder, dataDir: config.dataDir, secrets, origin: config.origin, egress, sandbox: () => sandbox,
-    fetchFor: (userId) => fetchFor("connector", userId), applyNetwork: () => network.apply(), mayReach, workspaceMount: (userId, id) => { try { return { host: workspaceManager.folder(spaces.get(userId), id), inside: `/folders/${workspaceManager.name(spaces.get(userId), id).replace(/[^\w.-]+/g, "-")}` }; } catch { return undefined; } }, log: config.log,
+    fetchFor: (userId) => fetchFor("connector", userId), applyNetwork: () => network.apply(), mayReach, workspaceMount: (userId, id) => { try { const space = spaces.get(userId); return workspaceManager.programRefusal(space, id) ? undefined : { host: workspaceManager.rootFor(space, id).host, inside: `/folders/${workspaceManager.name(space, id).replace(/[^\w.-]+/g, "-")}` }; } catch { return undefined; } }, log: config.log,
     changed: (userId) => { if (userId) bus.toUser(userId, { type: "connectors.changed" }); else bus.toEveryone({ type: "connectors.changed" }); },
     audit: (userId, action, detail) => accounts.audit(accounts.user(userId)?.username ?? "", action, detail),
   });
@@ -178,7 +178,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
     changed: (userId) => bus.toUser(userId, { type: "workspaces.changed" }),
   });
   workspaceManager.commandRuns = (id) => workspaces.commandRuns(id);
-  const workspaceExists = (space: UserSpace, id: string) => { try { workspaceManager.folder(space, id); return true; } catch { return false; } };
+  const workspaceExists = (space: UserSpace, id: string) => workspaceManager.has(space, id);
   network.addSource("git", () => workspaceManager.gitHosts());
   network.addSource("sandbox", () => activeUsers().flatMap((id) => workspaceManager.allHosts(spaces.get(id))));
   workspaces.agentFolder = (space, conversation) => workspaceManager.folder(space, conversation.workspaceId ?? "");

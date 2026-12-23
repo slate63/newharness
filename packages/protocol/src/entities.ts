@@ -331,7 +331,7 @@ export type ConnectorDraft = z.infer<typeof ConnectorDraft>;
 
 /** A folder on the server where an agent works. It belongs to one person. */
 export const Workspace = z.object({
-  id, version: z.number(), name: z.string(), kind: z.enum(["clone", "upload", "scratch"]), origin: z.string(),
+  id, version: z.number(), name: z.string(), kind: z.enum(["clone", "upload", "scratch", "offered"]), origin: z.string(),
   /** Until trusted, its instruction files and connector configs are not read. */
   trusted: z.boolean(), bytes: z.number(), limitBytes: z.number(), createdAt: time, lastUsedAt: time,
   /** Hosts its commands may reach, from the administrator's list. */
@@ -341,6 +341,11 @@ export const Workspace = z.object({
   git: z.object({ branch: z.string(), changed: z.number(), ahead: z.number(), behind: z.number() }).nullable(), instructionFiles: z.array(z.string()),
   /** Where the commands of agents that work in it run. */
   commands: CommandStatus.optional(),
+  /**
+   * Only for the kind `offered`: a folder of the server's machine that the administrator offers to this person. The files lie where they always were,
+   * so their size is not counted. `problem` says why it cannot be used now, `undo` whether a change here can be put back.
+   */
+  offered: z.object({ name: z.string(), writable: z.boolean(), problem: z.string(), undo: z.boolean() }).optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 /** Newest work first; `more` when there are others that are not in the list. `local` is false for a branch that so far is only on the git host, as of the last fetch. */

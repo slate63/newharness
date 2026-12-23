@@ -143,11 +143,11 @@ describe("devices for notifications", () => {
     expect(refused).not.toContain("zanzibar");
     expect((await bob.call("notices.devices", {})).devices).toEqual([]);
 
-    const { device: made, topic } = await bob.confirmed("notices.addDevice", webhook({ header: { name: "X-Gotify-Key", value: " k1 " } }));
+    const { device: made, topic } = await bob.confirmed("notices.addDevice", webhook({ header: { name: "X-Gotify-Key", value: " zanzibar-key " } }));
     expect(topic).toBeNull();
     expect(made.address).toBe(nasHost);
     expect(s().secrets.get(bobId, `notice-${made.id}`)).toContain("zanzibar-secret");
-    expect(JSON.stringify([await bob.call("notices.devices", {}), s().db.all("SELECT * FROM notice_devices")])).not.toMatch(/zanzibar|k1/);
+    expect(JSON.stringify([await bob.call("notices.devices", {}), s().db.all("SELECT * FROM notice_devices")])).not.toContain("zanzibar");
     await clear();
     expect(s().secrets.get(bobId, `notice-${made.id}`)).toBeUndefined();
   });

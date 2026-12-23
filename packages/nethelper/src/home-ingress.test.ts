@@ -24,6 +24,8 @@ beforeAll(() => {
   first = make("first");
   second = make("second");
 });
+/** Takes the certificates made here and no others. Which name was asked for is what the tests are about, so the name in them does not count. */
+const trusting = () => ({ ca: [first.cert, second.cert], checkServerIdentity: () => undefined });
 const ends: (() => void)[] = [];
 afterEach(() => { vi.useRealTimers(); for (const end of ends.splice(0).reverse()) end(); });
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -62,7 +64,7 @@ type Scheme = "http" | "https";
 type Answer = { status: number; text: string; certificate: string };
 const ask = (port: number, scheme: Scheme, { host = "localhost", path = "/", headers = {}, size = 0 }: { host?: string; path?: string; headers?: Record<string, string>; size?: number } = {}): Promise<Answer> =>
   new Promise((resolve, reject) => {
-    const sent = (scheme === "https" ? httpsRequest : httpRequest)({ agent: false, host: "127.0.0.1", port, path, method: "POST", rejectUnauthorized: false, headers: { host, "content-length": size, ...headers } }, async (answer) => {
+    const sent = (scheme === "https" ? httpsRequest : httpRequest)({ agent: false, host: "127.0.0.1", port, path, method: "POST", ...(scheme === "https" && trusting()), headers: { host, "content-length": size, ...headers } }, async (answer) => {
       const certificate = scheme === "https" ? String((answer.socket as TLSSocket).getPeerCertificate().subject.CN) : "";
       let text = "";
       try { for await (const part of answer) text += String(part); } catch (error) { return reject(error as Error); }
@@ -75,7 +77,7 @@ const seen = (answer: Answer): IncomingHttpHeaders => (JSON.parse(answer.text) a
 
 /** A raw connection, over TLS or not, with all it hears. */
 async function open(port: number, scheme: Scheme) {
-  const socket: Socket = scheme === "https" ? connectTls({ host: "127.0.0.1", port, rejectUnauthorized: false }) : connect(port, "127.0.0.1");
+  const socket: Socket = scheme === "https" ? connectTls({ host: "127.0.0.1", port, ...trusting() }) : connect(port, "127.0.0.1");
   const heard = { text: "", closed: false };
   ends.push(() => socket.destroy());
   socket.on("data", (part) => { heard.text += String(part); });

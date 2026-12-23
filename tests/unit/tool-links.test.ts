@@ -152,6 +152,39 @@ describe("a server that gave a link", () => {
     expect((await read(id, key)).text).toContain("The words of Notes.");
   });
 
+  it("is started when it is not running, and not asked when it cannot be", async () => {
+    const lost = await startFiles();
+    cleanup.push(lost.close);
+    await add("Lost", lost);
+    const id = await h.chat();
+    const key = await linked(id, "files://all", "Old", lost, "lost");
+    lost.answers.resource = { contents: [{ uri: "files://all", text: "Found again." }] };
+    await h.services.connectors.closeAll(h.space.id);
+    expect((await read(id, key)).text).toContain("Found again.");
+    lost.close();
+    await h.services.connectors.closeAll(h.space.id);
+    const { ok, text, detail } = await read(id, key);
+    expect([ok, text, detail.notAllowed]).toEqual([false, "The MCP server Lost is not running, so its link cannot be read. The user can look at it on the MCP screen.", true]);
+  });
+
+  it("is noted for the administrator when all use one credential, without the link's address", async () => {
+    const shared = await startFiles();
+    cleanup.push(shared.close);
+    await listen(shared.url);
+    const { id: connectorId } = await h.ada.confirmed("connectors.save", { name: "Common", scope: "shared", sharedCredential: true, transport: { type: "remote", url: shared.url, headers: {}, secretHeaders: [], clientId: "" } });
+    await h.ada.confirmed("connectors.enable", { id: connectorId, enabled: true });
+    const state = async () => (await h.ada.call("connectors.list", {})).find((each) => each.id === connectorId);
+    await h.ada.confirmed("connectors.consent", { id: connectorId, consent: (await state())?.consent as string });
+    await expect.poll(async () => (await state())?.state, { timeout: 10_000 }).toBe("ready");
+    h.services.connectors.setTool(h.space.id, connectorId, "chart", "allow");
+    const id = await h.chat();
+    const key = await linked(id, "files://all", "Theirs", shared, "common");
+    shared.answers.resource = { contents: [{ uri: "files://all", text: "Common words." }] };
+    expect((await read(id, key)).text).toContain("Common words.");
+    const noted = (await h.ada.call("server.audit", {})).filter((entry) => entry.action === "used a shared MCP server").map((entry) => entry.detail);
+    expect(noted.toSorted()).toEqual(["Common: a resource", "Common: chart"]);
+  });
+
   it("says itself why it does not give it", async () => {
     const id = await h.chat();
     const { ok, text, detail } = await read(id, await linked(id, "files://gone"));

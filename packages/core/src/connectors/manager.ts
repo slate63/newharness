@@ -980,6 +980,8 @@ export class Connectors {
     const live = this.#state(userId, id);
     const { client } = live;
     if (!client) throw new UserError("unavailable", "That MCP server is not running.");
+    // The address can say something about the person, so it is left out.
+    if (connector.scope === "shared" && connector.stored.sharedCredential) this.#s.audit(userId, "used a shared MCP server", `${connector.stored.name}: a resource`);
     try {
       return (await this.#asked(live, (either) => client.readResource({ uri }, { timeout: 60_000, signal: either }), signal)).contents;
     } catch (error) {

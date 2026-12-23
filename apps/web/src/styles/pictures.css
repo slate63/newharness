@@ -9,7 +9,7 @@
 .picture-small > .picture > * { object-fit: cover; }
 .picture-none { overflow-wrap: anywhere; }
 .picture-large { display: grid; justify-items: center; gap: 0.6rem; }
-.dialog:has(> .picture-large) { width: max-content; min-width: min(20rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); }
+.dialog:has(> .picture-large) { width: max-content; min-width: min(20rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem - var(--bar-left) - var(--bar-right)); }
 .dialog:has(> .picture-large) .dialog-head { contain: inline-size; }
 
 .message-pictures { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }

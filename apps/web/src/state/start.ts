@@ -5,6 +5,7 @@ import { loadConversations } from "./conversations.ts";
 import { loadModels } from "./models.ts";
 import { leaveConversation, reopen } from "./open-conversation.ts";
 import { loadPreferences, preferences, updatePreferences } from "./preferences.ts";
+import { watchInstall } from "./install.ts";
 import { pageUsed, reportPresence, watchPresence } from "./presence.ts";
 import { followAddress, go, route } from "./route.ts";
 import { loadFolders } from "./folders.ts";
@@ -76,6 +77,7 @@ function untell(conversationId?: string): void {
 
 /** Wires the state modules together. After every (re)connection everything is asked for again, so the page catches up. */
 export function startInterface(): void {
+  watchInstall();
   onOpened(() => void attempt(catchUp));
   onPushed((event) => {
     if (event.type === "notification") tell(event);

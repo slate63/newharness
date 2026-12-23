@@ -63,6 +63,8 @@ To find a host, the server's machine looks up its name, as every program does. W
 
 Pages come only from your server. The interface loads nothing from other hosts, and pages the model writes are shown in a frame that may not contact any. If you follow a link, or sign in to an MCP server, your browser goes there itself.
 
+**Installing the app on Android** is done by the browser. Chrome sends the name, the icons and the address of your NewHarness server to Google for it, and other browsers may send them to their makers. The page says so beside the button **Install**. Putting it on the home screen of an iPhone, or only a shortcut on Android, needs none of that. The [guide](guide/phone.md) says more.
+
 **Read aloud** uses only voices that the browser says work on your device, so the text of the reply is sent to nobody. Voices that a browser marks as its maker's online ones are never used. The [guide](guide/voice.md#voices) says more.
 
 ## What comes in

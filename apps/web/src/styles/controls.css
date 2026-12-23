@@ -51,11 +51,11 @@
 .level-ends { display: flex; justify-content: space-between; margin-bottom: 0.2rem; color: var(--muted); font-size: var(--tiny); font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { .level input { height: 2.75rem; } }
 
-.dialog { width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: var(--text); box-shadow: var(--shadow); overflow: auto; }
+.dialog { inset: var(--bar-top) var(--bar-right) var(--bar-bottom) var(--bar-left); width: min(30rem, calc(100vw - 2rem - var(--bar-left) - var(--bar-right))); max-height: calc(100dvh - 2rem - var(--bar-top) - var(--bar-bottom)); padding: 1.25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: var(--text); box-shadow: var(--shadow); overflow: auto; }
 /* Controls that get the focus must not end up behind the buttons that stay at the bottom. */
 .dialog { scroll-padding-block: 1rem 5rem; }
 .dialog::backdrop { background: rgb(0 0 0 / 50%); }
-.dialog-wide { width: min(46rem, calc(100vw - 2rem)); }
+.dialog-wide { width: min(46rem, calc(100vw - 2rem - var(--bar-left) - var(--bar-right))); }
 .dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin: -0.25rem -0.25rem 0.75rem 0; }
 .dialog-head .button { flex: none; }
 .dialog-head h2 { font-size: 1.125rem; padding-top: 0.35rem; }
@@ -96,7 +96,7 @@
 .empty { padding: 0.5rem 0.6rem; color: var(--muted); font-size: var(--small); }
 
 .toasts { flex: none; }
-.toasts-floating { position: fixed; inset: 1rem 1rem auto; z-index: 20; max-width: 26rem; margin-inline: auto; }
+.toasts-floating { position: fixed; inset: calc(1rem + var(--bar-top)) calc(1rem + var(--bar-right)) auto calc(1rem + var(--bar-left)); z-index: 20; max-width: 26rem; margin-inline: auto; }
 .toast { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.4rem 0.75rem 0.4rem 1.1rem; border-inline-start: 3px solid var(--accent); border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: var(--small); overflow-wrap: anywhere; }
 .toast > span { flex: 1; min-width: 0; align-self: center; }
 .toast-error { border-inline-start-color: var(--danger); background: var(--danger-soft); }

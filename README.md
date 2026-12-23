@@ -178,6 +178,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
 - Jobs that go on when the browser is closed, by hand or on a schedule.
 - [Notifications on a phone](docs/guide/notifications.md) through ntfy, or in a program of yours through a webhook, when no page is open. Off until the administrator allows a server for them.
+- An icon on the [home screen of a phone](docs/guide/phone.md). An iPhone opens it as an app of its own. Android installs it only from an address with https, and otherwise keeps a shortcut.
 - Replies [read aloud](docs/guide/voice.md) with the voices of your own phone or computer. The text does not leave the device for it.
 - Memory across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
@@ -202,6 +203,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Chats](docs/guide/chats.md): choosing a model of your own for new chats, and what happens when it is not there.
 - [Folders you already have](docs/guide/folders.md): letting the assistant work in a folder of your NAS, step by step.
 - [Notifications](docs/guide/notices.md): what you are told, and where. [On a phone](docs/guide/notifications.md): setting up ntfy or a webhook, and who reads the text.
+- [On the home screen of a phone](docs/guide/phone.md): iPhone, Android, and what needs an address with https.
 - [Pictures](docs/guide/pictures.md): where they are shown, and what to do when one is not.
 - [Reading aloud](docs/guide/voice.md): what is read, choosing a voice, and what to do when nothing is heard.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.

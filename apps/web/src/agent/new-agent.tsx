@@ -99,7 +99,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
           {!picked && <OwnModelAway />}
           {noSandbox && <p className="help">{noSandbox}</p>}
           <Composer
-            draftId={newAgent} incognito={incognito} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : null} onSend={() => void start()}
+            agent draftId={newAgent} incognito={incognito} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : null} onSend={() => void start()}
             beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
             controls={<><ModelPicker selected={model} onSelect={pickModel} /><EffortPicker model={model} value={effort} onSelect={pickEffort} /></>}
           />

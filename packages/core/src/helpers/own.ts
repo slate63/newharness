@@ -24,7 +24,7 @@ export type FoundFile = { placeId: string; file: string; bytes?: Uint8Array; pro
  */
 export type HelperSource = { source: "workspace" | "plugin" | "everyone"; list: (space: UserSpace, place: HelperPlace) => FoundFile[]; prefix?: (space: UserSpace, placeId: string) => string };
 /** What a helper starts with. The model and the effort are as the file names them, and are chosen when it starts. */
-export type FoundHelper = OwnCopy & { name: string; model: string; effort: ReasoningEffort | null };
+export type FoundHelper = OwnCopy & { name: string; description: string; pinned: boolean; model: string; effort: ReasoningEffort | null };
 
 /** The kind of agreement to a helper the person did not write. Its subject is the place, a slash and the name. */
 const agreedHelper = "helper";
@@ -200,7 +200,7 @@ export class OwnHelpers {
     const remembers = this.#s.memories.enabled(space, conversation.projectId ?? null, conversation.incognito ?? false);
     return this.#all(space, conversation).filter(({ shown }) => shown.enabled && !shown.shadowedBy).sort((a, b) => Number(b.shown.pinned) - Number(a.shown.pinned)).slice(0, mostAtOnce)
       .flatMap(({ shown, file, raw }) => (file ? [structuredClone({
-        id: shown.id, name: shown.name, hash: shown.hash, brief: file.instructions, tools: file.tools, writes: file.writes, mode: file.mode, skills: file.skills, servers: file.servers, maxTurns: file.steps,
+        id: shown.id, name: shown.name, description: file.description, pinned: shown.pinned, hash: shown.hash, brief: file.instructions, tools: file.tools, writes: file.writes, mode: file.mode, skills: file.skills, servers: file.servers, maxTurns: file.steps,
         notes: remembers ? shown.notes : "", ...(remembers && raw.notesFrom ? { notesFrom: raw.notesFrom as NotesFrom } : {}), keepsNotes: remembers && file.keepsNotes, outside: shown.source !== "user" && shown.source !== "project", model: file.model, effort: file.effort,
       })] : []));
   }

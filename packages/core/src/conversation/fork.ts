@@ -102,7 +102,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
 
   // Without a message of its own yet, the person writes the first one.
   const fromJob = (original.fromJob || store.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ?", id) !== undefined) && path.some((event) => event.kind === "user");
-  const { kind, incognito, projectId, workspaceId, model, nextModel, window, effort, mode, instructions, seed, web } = original;
+  const { kind, incognito, projectId, workspaceId, model, nextModel, window, effort, mode, instructions, seed, web, helper } = original;
   const title = original.title && `${original.title.slice(0, 190)} (fork)`;
   const from = space.conversationFolder(id);
   // Files that were not sent, or belong to another branch, stay behind.
@@ -130,7 +130,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
     const place = space.conversationFolder(forkId, incognito);
     if (existsSync(to)) renameSync(to, place);
     try {
-      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, nextModel, window, effort, mode, instructions, seed, title, web, ...(holdsWebText(space, id) ? { webText: true } : {}), ...(fromJob ? { fromJob } : {}), ...(filesRead.length ? { filesRead } : {}), ...(hostsClosed(space, original) ? { hostsClosed: true } : {}) }, forkId, (copy) => {
+      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, nextModel, window, effort, mode, instructions, seed, title, web, helper, ...(holdsWebText(space, id) ? { webText: true } : {}), ...(fromJob ? { fromJob } : {}), ...(filesRead.length ? { filesRead } : {}), ...(hostsClosed(space, original) ? { hostsClosed: true } : {}) }, forkId, (copy) => {
         for (const file of files) copy.saveAttachment(forkId, { ...file, id: fresh(file.id) });
         let parent: string | null = null;
         for (const [seq, event] of path.entries()) {

@@ -1,4 +1,5 @@
-import { kindOf, type OwnCopy } from "./kinds.ts";
+import { nearestNames } from "@newharness/runtime";
+import { helperNames, kindOf, type OwnCopy } from "./kinds.ts";
 import { filesProblem, overlap } from "./scope.ts";
 
 export const mostTasks = 12;
@@ -8,8 +9,12 @@ type Given = { task?: string | undefined; tasks?: { id: string; helper: string; 
 
 const example = '{"tasks": [{"id": "find-forms", "helper": "scout", "task": "..."}, {"id": "fix-forms", "helper": "builder", "task": "...", "needs": ["find-forms"], "files": ["src/forms/**"]}]}';
 
-/** Reads what the model asked for. `find` knows the helpers that are not one of the five. What is wrong with it is said so that a small model can put it right in one go. */
-export function readPlan(given: Given, find: (name: string) => OwnCopy | undefined = () => undefined): { tasks: HelperTask[]; problem?: undefined } | { problem: string; tasks?: undefined } {
+/** What is said of a name that no helper has. `names` are those of the helpers beside the five. */
+export const noHelper = (name: string, names: readonly string[]): string =>
+  `There is no helper named "${name.slice(0, 60)}". Did you mean: ${nearestNames(name, [...names, ...helperNames]).join(", ")}?`;
+
+/** Reads what the model asked for. `find` knows the helpers that are not one of the five, and `names` lists them. What is wrong with it is said so that a small model can put it right in one go. */
+export function readPlan(given: Given, find: (name: string) => OwnCopy | undefined = () => undefined, names: () => readonly string[] = () => []): { tasks: HelperTask[]; problem?: undefined } | { problem: string; tasks?: undefined } {
   const wrong = (problems: string[]) => ({ problem: `Nothing was started. ${problems.slice(0, 6).join(" ")} Correct the list and call delegate again.` });
   if (!given.tasks?.length) {
     // One task without a list: the form from before there were lists.
@@ -35,7 +40,9 @@ export function readPlan(given: Given, find: (name: string) => OwnCopy | undefin
     const files = task.files?.length ? task.files : null;
     const badFiles = files && filesProblem(files);
     if (badFiles) problems.push(`Task "${task.id}": ${badFiles}`);
-    const own = kindOf({ kind: task.helper }) ? undefined : find(task.helper);
+    const isKind = kindOf({ kind: task.helper }) !== undefined;
+    const own = isKind ? undefined : find(task.helper);
+    if (!isKind && !own) problems.push(noHelper(task.helper, names()));
     return { id: task.id, helper: task.helper, ...(own ? { own } : {}), task: task.task, needs, files, check: task.check?.trim() ?? "" };
   });
   if (problems.length) return wrong(problems);

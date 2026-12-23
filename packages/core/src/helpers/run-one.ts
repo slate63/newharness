@@ -47,6 +47,12 @@ export function provideSources({ spaces }: Pick<Services, "spaces">, read: ReadS
 export type Parts = {
   /** The helper with this name, as it is now, for one conversation. */
   own?: (space: UserSpace, conversation: StoredConversation, name: string) => OwnCopy | undefined;
+  /** Comes before `own` and `names`, which hold nobody up after it. */
+  prepare?: (space: UserSpace, conversation: StoredConversation) => Promise<void>;
+  /** All that `own` finds there. */
+  names?: (space: UserSpace, conversation: StoredConversation) => string[];
+  /** Those that a beginning built now for this first message names. */
+  offered?: (space: UserSpace, conversation: StoredConversation, firstMessage: string) => string[];
   chooseModel: (userId: string, named: string) => ModelChoice;
   /** Where a model runs, and how many may work there together. */
   place: JobServices["place"];

@@ -30,6 +30,25 @@ export async function shareRoom(texts: readonly string[], room: number, save: (i
   return result;
 }
 
+const kinds = "scout finds out, builder changes files, checker runs checks, reviewer judges, joiner puts parts together";
+/** `limits`: whether it says how long a text may be. */
+const shapeOf = <H extends z.ZodType<string>>(helper: H, limits = true) => {
+  const text = (most: number) => (limits ? z.string().max(most) : z.string());
+  return z.object({
+    tasks: z.array(z.object({
+      id: z.string().describe("Short name: lowercase letters, digits, dashes"),
+      helper,
+      task: text(20_000),
+      needs: z.array(z.string()).optional().describe("Ids of tasks that must be done first"),
+      files: z.array(z.string()).optional().describe("Files or globs a builder or joiner may change. Without it, it works with no other builder"),
+      check: text(2000).optional().describe("How to tell that it is done"),
+    })).optional().describe("1 to 12 tasks"),
+    task: text(20_000).optional().describe("Instead of tasks: one task for one builder"),
+  });
+};
+/** What the model is shown. The names need the room of the limits, which count all the same. */
+const shownWith = (names: readonly string[]) => (names.length ? shapeOf(z.enum([...helperNames, ...names]).describe(`${kinds}. Others are listed under Helpers`), false) : shapeOf(z.enum(helperNames).describe(kinds)));
+
 /** What the helper is and may do is in its instructions; this is its part of the work. */
 function brief(task: HelperTask, reports: readonly { id: string; helper: string; text: string }[]): string {
   return [
@@ -88,23 +107,17 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
     name: "delegate",
     description: "Give self-contained parts of the work to helpers with a fresh memory. Put all of them in one call: each starts as soon as the tasks it needs are done. A helper sees only its task and the reports it needs, so say everything it must know. You get back one report for each.",
     kinds: ["agent"],
-    parameters: z.object({
-      tasks: z.array(z.object({
-        id: z.string().describe("Short name: lowercase letters, digits, dashes"),
-        helper: z.enum(helperNames).describe("scout finds out, builder changes files, checker runs checks, reviewer judges, joiner puts parts together"),
-        task: z.string().max(20_000),
-        needs: z.array(z.string()).optional().describe("Ids of tasks that must be done first"),
-        files: z.array(z.string()).optional().describe("Files or globs a builder or joiner may change. Without it, it works with no other builder"),
-        check: z.string().max(2000).optional().describe("How to tell that it is done"),
-      })).optional().describe("1 to 12 tasks"),
-      task: z.string().max(20_000).optional().describe("Instead of tasks: one task for one builder"),
-    }),
+    // Any name, because helpers come and go while a conversation keeps what it began with. The tool itself answers one that nobody has.
+    parameters: shapeOf(z.string().describe(kinds)),
+    shown: (space, conversation, firstMessage) => shownWith(partsOf({ spaces })?.offered?.(space, conversation, firstMessage) ?? []),
     run: async (args, context) => {
       const space = spaces.get(context.userId);
       const parent = space.conversation(context.conversation.id);
       if (decide({ kind: "delegate" }, parent.mode) === "block") return { ok: false, text: "Plan mode is on, so work is not handed on. Look for yourself.", summary: "not in plan mode" };
       if (parent.parentId) return { ok: false, text: "You are already a helper. Do this part yourself.", summary: "already a helper" };
-      const { tasks, problem } = readPlan(args, (name) => partsOf({ spaces })?.own?.(space, parent, name));
+      const parts = partsOf({ spaces });
+      await parts?.prepare?.(space, parent);
+      const { tasks, problem } = readPlan(args, (name) => parts?.own?.(space, parent, name), () => parts?.names?.(space, parent) ?? []);
       if (!tasks) return { ok: false, text: problem, summary: "the list of tasks was refused" };
 
       /** What is shown never decides how the work goes. */

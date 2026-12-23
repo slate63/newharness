@@ -65,6 +65,9 @@ export class Skills {
   /** Finds the model that a skill which runs apart names. */
   chooseModel: (userId: string, named: string) => ModelChoice = () => ({});
 
+  /** Tokens that another part of the instructions takes from the room of the list of skills in agent work. */
+  taken: ((space: UserSpace, conversation: StoredConversation, firstMessage: string) => Promise<number>) | undefined;
+
   constructor(bundledFolder: string, spaces: UserSpaces, workspaces: Workspaces) { this.#bundled = bundledFolder; this.#spaces = spaces; this.#workspaces = workspaces; }
 
   library(space: UserSpace): SkillLibrary {
@@ -82,7 +85,7 @@ export class Skills {
     const order = mergeRankings([usable.flatMap((skill, index) => (skill.pinned ? [index] : [])), ranked, usable.map((_skill, index) => index)], usable.length);
     const pinnedFirst = [...order.filter((index) => usable[index]?.pinned), ...order.filter((index) => !usable[index]?.pinned)];
     const lines: { name: string; text: string }[] = [];
-    let room = catalogueBudget[conversation.kind] - 120;
+    let room = catalogueBudget[conversation.kind] - 120 - ((await this.taken?.(space, conversation, firstMessage)) ?? 0);
     for (const index of pinnedFirst) {
       const skill = usable[index] as LoadedSkill;
       const line = catalogueLine(skill);

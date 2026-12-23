@@ -113,6 +113,8 @@ export const coreMethods = {
     window: e.WindowName.optional(), effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), instructions: z.string().max(20_000).optional(),
     /** Whether it may use the web. Left out, the person's setting for new chats counts. */
     web: z.boolean().optional(),
+    /** Agent work with a helper itself: one that can be used there, or the text of one that need not be kept. */
+    helper: z.union([z.object({ id }), z.object({ text: z.string().max(32_768) })]).optional(),
   }), e.Conversation),
   /** Also subscribes this connection to the conversation's live events until `conversations.close`. */
   "conversations.open": method(z.object({ id, afterSeq: z.number().int().optional() }), e.ConversationView),

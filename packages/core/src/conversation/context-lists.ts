@@ -1,6 +1,7 @@
 import type { ContextItem, ContextLists } from "@newharness/protocol";
 import type { Services } from "../server/services.ts";
 import { helperNames, mayReach } from "../helpers/kinds.ts";
+import { helpersPart } from "../helpers/offer.ts";
 import { catalogueLine } from "../skills/service.ts";
 import { describeTool } from "../tools/call-tool.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -27,6 +28,6 @@ export function contextLists(s: Services, space: UserSpace, id: string): Context
     tools: tools.map((tool) => sized(tool.function.name, JSON.stringify(tool))), mcpTools, skills, memories: given("Memories"),
     mcpToolsOnDemand: has.has("call_tool") ? others(s.connectors.readyNow(space.id, conversation.workspaceId).filter((found) => found.setting !== "block" && mayReach(conversation, found)).map((found) => sized(found.full, describeTool(found))), mcpTools) : [],
     skillsOnDemand: has.has("activate_skill") ? others(s.skills.library(space).usable(conversation.projectId).filter((skill) => skill.modelMayActivate).map((skill) => sized(skill.name, catalogueLine(skill))), skills) : [],
-    helpers: has.has("delegate") ? [...helperNames] : [],
+    helpers: has.has("delegate") ? [...helperNames, ...given(helpersPart).map(({ name }) => name)] : [],
   };
 }

@@ -1,6 +1,5 @@
 export const helpers = {
   lead: "A helper does one part of a larger job in agent work, with a fresh memory. You can describe helpers of your own.",
-  notYet: "The assistant works with the five included helpers for now. Yours are kept here, but it does not use them yet.",
   create: "New helper", addFile: "Add a file", addHint: "A Markdown file with the settings of a helper at its top", tooLarge: "This file is too large for a helper: at most 32 KB.", notText: "This file is not plain text.",
   saved: (name: string) => `${name} is saved.`, empty: "You have not described any helpers yet.", many: "A small model chooses worse among more than 8 helpers.",
   groups: { user: "Yours", project: "From projects", workspace: "From workspaces", plugin: "From plugins", everyone: "Offered to everyone" }, included: "Included with NewHarness",

@@ -44,7 +44,6 @@ export function HelpersScreen() {
     <>
       <section className="part" aria-label={strings.settings.sections.helpers}>
         <p>{words.lead}</p>
-        <Notice>{words.notYet}</Notice>
         <div className="part-actions">
           <Button look="primary" icon="plus" needsServer onClick={() => setWriting(true)}>{words.create}</Button>
           <ActionButton icon="up" hint={words.addHint} blocked={noFile} action={add}>{words.addFile}</ActionButton>

@@ -1,6 +1,6 @@
 # 0015: How helpers are held to their part
 
-**The server enforces a helper's limits; the brief only explains them.** Each of the five kinds has a fixed list of tools, checked again when a tool is called. A scout and a reviewer have no `run`. A builder or joiner may be given `files`, and then `edit` and `write` refuse every other path in the workspace.
+**The server enforces a helper's limits; the brief only explains them.** A helper is one of the five kinds or one that the user described (record 0044). Each has a list of tools that is fixed when it starts, checked again when a tool is called. A scout and a reviewer have no `run`. A builder or joiner may be given `files`, and then `edit` and `write` refuse every other path in the workspace.
 
 **Commands get the same limit through mounts.** The workspace is mounted read-only, and only the helper's own files and folders are mounted writable over it. They are opened without following links first, so what is mounted is what was opened. A path that is protected for everyone stays protected, whatever `files` says. This only takes away: a helper without `files` sees what the main assistant sees.
 

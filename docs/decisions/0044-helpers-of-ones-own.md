@@ -58,3 +58,19 @@ Added 2026-12-23. A helper whose file says `memory` can propose notes for its ow
 - **"Use memory" counts for notes too.** Where it is off, and in incognito conversations, a helper is given no notes and cannot propose any.
 
 Checked by `tests/unit/agents/helper-notes.test.ts`.
+
+## How the assistant knows them
+
+Added 2026-12-23.
+
+- **They are named where work is handed on.** The definition of `delegate` lists their names beside the five kinds, and a part "Helpers" of the instructions says in one line each what they are for. Only agent work has it, and only when there are any. Nothing changes for somebody without helpers.
+- **The list is a snapshot, like that of the skills.** It is built with the beginning of a conversation and stays as it is, to the byte, until the beginning is built anew for another reason, such as a summary. A new helper alone never does that.
+- **What counts is what holds now.** Each call looks the name up again. One that was switched off, deleted, or whose file changed since the person agreed to it is not started, although an older conversation still lists it. One that came later works.
+- **Any name can be written in a call.** The tool itself answers a name nobody has, with the three nearest. A wrong name says nothing about whether the model can make calls, so it does not count as a broken one.
+- **They take room from the skills, not from the person.** Lines and names have at most 600 tokens together, out of the 1,500 of the skill list. The definition of `delegate` stays within its 360 tokens, which is enough for about ten names of 12 letters. To make that room it does not state how long a text may be, but the limit counts as before. Pinned ones come first, then those whose words are nearest to the first message.
+- **For the others there is a hint.** When a message fits a helper that the conversation was not told of, a notice names it, two at most.
+- **`/helper:` and a name needs no choice by the model.** The server makes the call before the model is asked. What cannot start is refused before the message is written down, with the reason. In a chat there are no helpers.
+- **An MCP server cannot be named `helper` any more.** One that has the name keeps it, and its prompts go first.
+- **Agent work can be begun with a helper itself,** also from a text that is not kept yet, to try it. Such a conversation has the helper's instructions and tools. Its mode never goes above what the file allows, also when the person changes it, and a fork of it stays that helper.
+
+Checked by `tests/unit/agents/choosing-helpers.test.ts`, `tests/unit/chats/prompt-budget.test.ts` and `tests/e2e/helper-command.spec.ts`.

@@ -215,7 +215,7 @@ export class Engine {
   isRunning(conversationId: string): boolean { return this.#runs.has(conversationId); }
   withActivity(space: UserSpace, conversation: StoredConversation): Conversation {
     // Up to 50 reasons, which a page asks for when it shows them.
-    const { missedSnapshots: _missed, refusedPictures: _refused, ...shown } = conversation;
+    const { missedSnapshots: _missed, refusedPictures: _refused, helper: _helper, ...shown } = conversation;
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
     return { ...shown, skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", commands: this.#hooks.commands(space, conversation) };
   }
@@ -1021,7 +1021,11 @@ export class Engine {
     // The person chooses from what there is today. The model keeps to what the conversation began with.
     const shell = rendered.prefix.body.protocol === "shell";
     const tools = this.#hooks.tools(space, conversation, startedBy ? undefined : shell ? ["run"] : rendered.body.tools.map((entry) => entry.function.name));
-    const definitions = startedBy || shell ? tools.map((entry) => toolDefinition(entry, conversation)) : rendered.body.tools;
+    // A tool that shows less than it takes answers the rest itself, also where the conversation began with less.
+    const definitions = startedBy || shell ? tools.map((entry) => toolDefinition(entry, conversation)) : rendered.body.tools.map((entry) => {
+      const tool = tools.find(({ name, shown }) => shown && name === entry.function.name);
+      return tool ? toolDefinition(tool, conversation) : entry;
+    });
     const checked = checkToolCall({ id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }, definitions);
     if (!checked.ok) return finish(call.name, { ok: false, text: checked.error, summary: "invalid call" }, true);
     if (this.#repeats(space, id, call) >= identicalCalls) {
@@ -1269,7 +1273,7 @@ export class Engine {
     const protocol = options.protocol ?? (judged === "shell" || options.model ? judged : (current?.prefix.body.protocol ?? "tools"));
     const userInstructions = space.settings().instructions;
     const body = buildPrefix({
-      conversation, model, window, userInstructions, outsideInstructions: isOutsideText(space.db, userInstructions), tools: model.info.tools === false ? [] : tools, protocol, commands: this.#hooks.commands(space, conversation),
+      space, conversation, firstMessage: topic, model, window, userInstructions, outsideInstructions: isOutsideText(space.db, userInstructions), tools: model.info.tools === false ? [] : tools, protocol, commands: this.#hooks.commands(space, conversation),
       parts: await this.#hooks.prefixParts(space, conversation, topic), background: await this.#hooks.background(space, conversation, topic, reason === "compaction", window),
     });
     const keepsHistory = current && reason !== "compaction";

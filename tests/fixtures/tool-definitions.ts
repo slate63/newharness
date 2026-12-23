@@ -13,6 +13,8 @@ async function everySwitchOn(client: TestClient): Promise<void> {
   // Nothing is searched for. It only has to be on offer, in every new conversation.
   await client.confirmed("web.saveSettings", { provider: "wikipedia" });
   await client.call("settings.update", { web: { inNewChats: true, askBeforeResearch: true } });
+  // As many as one conversation can use. Those that there is no room for are left out of the definition of `delegate`.
+  for (let index = 10; index < 30; index++) await client.call("helpers.save", { text: `---\nname: my-helper-${index}\ndescription: Does one part of the work\n---\nDo it.` });
 }
 
 /** What the model gets with the first message of a chat and of agent work, from the running server (without `run`'s sandbox, its definition is added from the source). */

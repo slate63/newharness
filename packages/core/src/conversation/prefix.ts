@@ -2,9 +2,11 @@ import type { CommandStatus } from "@newharness/protocol";
 import type { ReasoningEffort, ToolDefinition } from "@newharness/runtime";
 import { kindOf, limitsServers, writableFiles, writesBlocks } from "../helpers/kinds.ts";
 import { type ResolvedModel, windowSizes } from "../models/connections.ts";
+import { helpersPart } from "../helpers/offer.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { Tool } from "../tools/tool.ts";
 import { toolDefinition } from "../tools/tool.ts";
+import type { UserSpace } from "../users/space.ts";
 import { baseInstructions, shellProtocol, type WebUse } from "./instructions.ts";
 import type { PrefixBody, StoredConversation } from "./store.ts";
 import { estimateTokens } from "./tokens.ts";
@@ -12,7 +14,7 @@ import { estimateTokens } from "./tokens.ts";
 /** A named part of the prefix or of the background message, contributed by one feature. `outside` says that it holds text the person did not write. */
 export type PrefixPart = { name: string; text: string; outside?: boolean; /** What it lists, each with its own piece of the text. */ items?: { name: string; text: string }[]; /** The project whose files it holds. */ projectId?: string };
 export type PrefixInput = {
-  conversation: StoredConversation; model: ResolvedModel; window: number; userInstructions: string; outsideInstructions: boolean; tools: Tool[];
+  space: UserSpace; conversation: StoredConversation; /** The message it is built for. */ firstMessage: string; model: ResolvedModel; window: number; userInstructions: string; outsideInstructions: boolean; tools: Tool[];
   /** Instruction files, skill catalogue and the like, in order. */
   parts: PrefixPart[];
   background: PrefixPart[];
@@ -23,7 +25,7 @@ export type PrefixInput = {
 
 /** Parts that list what happens to be available. A change in them waits for the next prefix. */
 const serverParts = ["Connector schemas", "Connected services", "MCP servers of this workspace"];
-const availability = new Set(["Skill catalogue", ...serverParts]);
+const availability = new Set(["Skill catalogue", helpersPart, ...serverParts]);
 
 /** Whether definitions say how to open web pages. */
 export const offersWeb = (definitions: readonly ToolDefinition[]): boolean => definitions.some(({ function: { name, description } }) => name === "read" && description.includes("/web/3"));
@@ -39,7 +41,7 @@ export const instructionsHash = (conversation: StoredConversation, userInstructi
 export function buildPrefix(input: PrefixInput): PrefixBody {
   const { conversation, model, tools } = input;
   const shell = input.protocol === "shell";
-  const definitions = shell ? [] : tools.map((tool) => toolDefinition(tool, conversation));
+  const definitions = shell ? [] : tools.map((tool) => toolDefinition(tool, conversation, input.space, input.firstMessage));
   // Without tool calls a helper has only commands, so it is not told of edit and the rest.
   const helperTools = conversation.helper ? (shell ? ["run"] : (kindOf(conversation.helper)?.tools ?? [])) : undefined;
   // The instructions of a helper that reaches only some MCP servers name those. The others are not there for it.
@@ -49,7 +51,7 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
     ...(input.userInstructions.trim() ? [{ name: "Your instructions", text: `# The user's standing instructions\n\n${input.userInstructions.trim()}` }] : []),
     ...(conversation.instructions.trim() ? [{ name: "Conversation instructions", text: `# Instructions for this conversation\n\n${conversation.instructions.trim()}` }] : []),
     // Without tool calls a skill cannot be activated by name, so its catalogue would only take up room.
-    ...parts.filter((part) => !shell || part.name !== "Skill catalogue"),
+    ...parts.filter((part) => (!shell || part.name !== "Skill catalogue") && (definitions.length > 0 || part.name !== helpersPart)),
     ...(shell ? [{ name: "Command protocol", text: shellProtocol(writesBlocks(conversation) ? "block" : writableFiles(conversation) ? "none" : "commands") }] : []),
   ];
   const size = (text: string) => estimateTokens(text, model.ref.model);

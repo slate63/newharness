@@ -4,8 +4,6 @@ In agent work the assistant can hand parts of a job to helpers. A helper begins 
 
 You can also describe helpers of your own, under **Settings**, **Helpers**.
 
-> For now this is where they are written and kept. The assistant works with the five included helpers and does not use yours yet.
-
 ## Write a helper
 
 1. Open **Settings**, **Helpers**, and press **New helper**.
@@ -16,6 +14,14 @@ You can also describe helpers of your own, under **Settings**, **Helpers**.
 6. Choose a model, an effort and the most steps if the usual ones do not fit, and press **Save**.
 
 If you have projects, **Where it belongs** gives the helper to one of them.
+
+## Use a helper
+
+The assistant sees the names of your helpers and what they are for when agent work begins, and hands on a part when one fits. A helper you add later is used too, when your message fits it.
+
+To choose one yourself, write `/helper:`, its name and the task in agent work, for example `/helper:release-notes for version 2`. Type `/` to see the names. This works for the five included ones as well.
+
+A helper never gets more rights than the work it helps. In a chat there are no helpers.
 
 ## The file of a helper
 

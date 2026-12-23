@@ -1,4 +1,4 @@
-import { type Connector, type Conversation, isServerOf, serverNames, type Skill } from "@newharness/protocol";
+import { type Connector, type Conversation, isServerOf, serverNames, type OwnHelper, type Skill } from "@newharness/protocol";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { argumentHint, promptCommand } from "../connectors/form.ts";
 import { useSandboxProblem } from "../skills/facts.tsx";
@@ -20,16 +20,17 @@ const noConnectors: Connector[] = [];
 const noResources: Resource[] = [];
 const noFiles: string[] = [];
 const noChats: Conversation[] = [];
+const noHelpers: OwnHelper[] = [];
 
 /** One line of the menu. `mark` is what was typed to open it. */
 type Entry = { key: string; name: string; description: string; hint: string; choose: () => void };
 export type ComposerMenu = { open: boolean; mark: "/" | "@"; found: Entry[]; index: number; empty: string; onKey: (event: KeyboardEvent) => boolean; pickedHint: string; command: ChatCommand | null };
 
 /**
- * The list above the message box: `/` at the start of a message for skills and prompts, `@` anywhere for workspace files, things connectors offer and earlier chats.
+ * The list above the message box: `/` at the start of a message for skills, prompts and helpers, `@` anywhere for workspace files, things connectors offer and earlier chats.
  * The focus stays in the message box, which announces the highlighted line.
  */
-export function useComposerMenu({ draftId, incognito, projectId, workspaceId, text, caret, mayAttach, inConversation = false }: { inConversation?: boolean; draftId: string; incognito: boolean; projectId: string | null; workspaceId: string | null; text: string; caret: number; mayAttach: boolean }): ComposerMenu {
+export function useComposerMenu({ draftId, incognito, projectId, workspaceId, text, caret, mayAttach, agent = false, inConversation = false }: { /** Agent work, also while its workspace is still to be made. */ agent?: boolean; inConversation?: boolean; draftId: string; incognito: boolean; projectId: string | null; workspaceId: string | null; text: string; caret: number; mayAttach: boolean }): ComposerMenu {
   const skills = useSkillList(projectId) ?? noSkills;
   const list = useStore(connectors, (state) => state.list) ?? noConnectors;
   // The server says what a conversation has, so this shows no more and under the same names.
@@ -45,6 +46,8 @@ export function useComposerMenu({ draftId, incognito, projectId, workspaceId, te
   const attachable = offersResources ? (resources ?? noResources).filter(({ connectorId }) => ready.some(({ id }) => id === connectorId)) : noResources;
   const files = useWorkspaceFiles(workspaceId, mention?.query ?? null);
   const chats = useChats(mention?.query ?? null, { draftId, incognito, projectId });
+  const known = useHelpers(agent && command !== null, projectId, workspaceId);
+  const helpers = agent ? known : noHelpers;
   const mark = mention ? "@" : "/";
   const token = `${mark}${command ?? mention?.query ?? ""}`;
 
@@ -56,11 +59,12 @@ export function useComposerMenu({ draftId, incognito, projectId, workspaceId, te
         const name = promptCommand((connector.workspaceId && names.get(connector.id)) || connector.name, prompt.name);
         return { key: `${connector.id}:${prompt.name}`, name, description: prompt.description || strings.connectors.promptMenu(connector.name), hint: argumentHint(prompt.arguments), choose: write(name) };
       })),
+      ...helpers.map(({ id, name, description }) => ({ key: `helper ${id}`, name: `helper:${name}`, description, hint: strings.agent.helperTask, choose: write(`helper:${name}`) })),
     ];
     if (!inConversation) return offered;
     const about = { compact: { description: strings.context.command, hint: strings.context.commandHint }, context: { description: strings.context.show, hint: "" } };
     return [...offered, ...chatCommands.filter((name) => !offered.some((entry) => entry.name === name)).map((name) => ({ key: `chat ${name}`, name, ...about[name], choose: write(name) }))];
-  }, [skills, ready, names, draftId, inConversation]);
+  }, [skills, ready, names, helpers, draftId, inConversation]);
 
   let found: Entry[] = [];
   if (command !== null) found = rankByName(commands, command);
@@ -121,6 +125,20 @@ function useWorkspaceFiles(workspaceId: string | null, query: string | null): st
     };
   }, [workspaceId, query]);
   return workspaceId === null ? noFiles : found;
+}
+
+/** The helpers that agent work here can use, asked for each time the menu opens. The last answer stays until the next one is there. */
+function useHelpers(open: boolean, projectId: string | null, workspaceId: string | null): OwnHelper[] {
+  const [found, setFound] = useState<{ place: string; helpers: OwnHelper[] }>({ place: "", helpers: noHelpers });
+  const place = `${projectId ?? ""} ${workspaceId ?? ""}`;
+  useEffect(() => {
+    if (!open) return;
+    let wanted = true;
+    const take = (helpers: OwnHelper[]) => { if (wanted) setFound({ place, helpers }); };
+    call("helpers.list", { projectId, workspaceId }).then((all) => take(all.filter((helper) => helper.enabled && helper.shadowedBy === null)), () => take(noHelpers));
+    return () => { wanted = false; };
+  }, [open, projectId, workspaceId, place]);
+  return found.place === place ? found.helpers : noHelpers;
 }
 
 /** The person's chats whose title fits what is being typed. The server decides in the end which one may be given. */

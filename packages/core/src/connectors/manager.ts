@@ -339,6 +339,8 @@ export class Connectors {
     const existing = input.id ? this.#get(userId, input.id) : undefined;
     if (existing && existing.scope !== input.scope) throw new UserError("invalid", "An MCP server cannot change between shared and personal. Add a new one.");
     if (this.#s.builtIn && isBuiltInName(input.name)) throw new UserError("conflict", "That name belongs to the MCP server built into NewHarness. Choose another.");
+    // `/helper:` starts a helper. One that has the name already keeps it.
+    if (slug(input.name) === "helper" && (!existing || slug(existing.stored.name) !== "helper")) throw new UserError("conflict", "The name helper is taken by the app. Choose another one.");
     const source = input.source ?? existing?.stored.source ?? null;
     if (source && input.scope === "shared") throw new UserError("invalid", "An MCP server from a workspace's file belongs to one person.");
     // One that something else named gives way to a name of the person's own, so only its siblings count.

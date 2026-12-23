@@ -2,6 +2,7 @@ import type { Conversation, PendingRequest } from "@newharness/protocol";
 import type { ToolDefinition } from "@newharness/runtime";
 import { z } from "zod";
 import type { StoredConversation } from "../conversation/store.ts";
+import type { UserSpace } from "../users/space.ts";
 
 export type ToolOutput = {
   text: string;
@@ -52,6 +53,8 @@ export type Tool = {
   describe?: (conversation: StoredConversation) => string;
   kinds: Conversation["kind"][];
   parameters: z.ZodType;
+  /** Instead of `parameters`, when a conversation's beginning is built for a person and their first message. The tool itself takes what `parameters` takes. */
+  shown?: (space: UserSpace, conversation: StoredConversation, firstMessage: string) => z.ZodType;
   /** What a call may hold, when that is more than `parameters`, which makes the definition: arguments of older definitions. Calls are parsed with this. */
   accepts?: z.ZodType;
   run: (args: never, context: ToolContext) => Promise<ToolOutput>;
@@ -62,8 +65,9 @@ export function defineTool<S extends z.ZodType, A extends z.ZodType = S>(tool: O
   return tool as unknown as Tool;
 }
 
-/** Without a conversation `description` counts. */
-export function toolDefinition(tool: Tool, conversation?: StoredConversation): ToolDefinition {
-  const { $schema: _schema, additionalProperties: _extra, ...parameters } = z.toJSONSchema(tool.parameters, { io: "input" }) as Record<string, unknown>;
+/** Without a conversation `description` counts, and without the person's space `parameters`. */
+export function toolDefinition(tool: Tool, conversation?: StoredConversation, space?: UserSpace, firstMessage = ""): ToolDefinition {
+  const shape = (conversation && space && tool.shown?.(space, conversation, firstMessage)) ?? tool.parameters;
+  const { $schema: _schema, additionalProperties: _extra, ...parameters } = z.toJSONSchema(shape, { io: "input" }) as Record<string, unknown>;
   return { type: "function", function: { name: tool.name, description: (conversation && tool.describe?.(conversation)) ?? tool.description, parameters } };
 }

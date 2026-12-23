@@ -27,15 +27,15 @@ export function useAttachBlock(): string | null {
 }
 
 /** The message box with its controls. `draftId` says whose draft it edits; `controls` are the pickers below the send button. */
-export function Composer({ draftId, incognito, projectId = null, workspaceId = null, blocked, onSend, onFork, onCommand, onStop, beside, controls }: {
-  draftId: string; incognito: boolean; projectId?: string | null; workspaceId?: string | null; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; /** Stands beside the paperclip. */ beside?: ReactNode; controls: ReactNode;
+export function Composer({ draftId, incognito, projectId = null, workspaceId = null, agent = false, blocked, onSend, onFork, onCommand, onStop, beside, controls }: {
+  draftId: string; incognito: boolean; projectId?: string | null; workspaceId?: string | null; agent?: boolean; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; /** Stands beside the paperclip. */ beside?: ReactNode; controls: ReactNode;
 }) {
   const draft = useStore(drafts, (all) => draftOf(all, draftId));
   const box = useRef<HTMLTextAreaElement>(null);
   const menuId = useId();
   const [caret, setCaret] = useState(0);
   const noFiles = useAttachBlock();
-  const menu = useComposerMenu({ draftId, incognito, projectId, workspaceId, text: draft.text, caret, mayAttach: useFeature("attachments"), inConversation: onCommand !== undefined });
+  const menu = useComposerMenu({ draftId, incognito, projectId, workspaceId, agent, text: draft.text, caret, mayAttach: useFeature("attachments"), inConversation: onCommand !== undefined });
   const isEmpty = draft.text.trim() === "" && draft.files.length === 0;
   const uploading = !isUnsent(draftId) && draft.files.some((entry) => !entry.uploaded);
   const waiting = useWaitingComments(draftId);

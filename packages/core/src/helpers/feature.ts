@@ -7,6 +7,7 @@ import type { Handlers, Services } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
 import { chooseModel } from "./choice.ts";
 import { isServerNamed } from "./kinds.ts";
+import { copyOf, helperPart, helperTokens, offeredHelpers } from "./offer.ts";
 import { helpersOf, OwnHelpers, provideHelpers } from "./own.ts";
 import { provideParts, provideSources, runOneOf } from "./run-one.ts";
 
@@ -25,6 +26,13 @@ export const helpersFeature: FeatureModule = {
     provideSources(services, (space, conversationId, without) => privateSources(services, space, conversationId, without));
     provideHelpers(services, new OwnHelpers(services));
     provideParts(services, {
+      own: (space, conversation, name) => {
+        const found = helpersOf(services).find(space, conversation, name);
+        return found && copyOf(found);
+      },
+      prepare: (space, conversation) => helpersOf(services).prepare(space, conversation),
+      names: (space, conversation) => helpersOf(services).usable(space, conversation).map(({ name }) => name),
+      offered: (...asked) => offeredHelpers(services, ...asked).map(({ name }) => name),
       chooseModel: (userId, named) => chooseModel(services.connections, userId, named),
       place: placeOn(services.connections),
       loadSkills: (...asked) => services.skills.forHelper(...asked),
@@ -35,10 +43,14 @@ export const helpersFeature: FeatureModule = {
     });
     services.skills.apart = runOneOf(services);
     services.skills.chooseModel = (userId, named) => chooseModel(services.connections, userId, named);
+    services.skills.taken = (...asked) => helperTokens(services, ...asked);
     return {
       handlers,
-      // Notes that were written after reading the web can lead the helper as the page did.
-      hooks: { recorded: (space, id, event) => { if (event.kind === "user" && space.conversation(id).helper?.own?.notesFrom === "web") markWebText(services, space, id); } },
+      hooks: {
+        prefixParts: (...asked) => helperPart(services, ...asked),
+        // Notes that were written after reading the web can lead the helper as the page did.
+        recorded: (space, id, event) => { if (event.kind === "user" && space.conversation(id).helper?.own?.notesFrom === "web") markWebText(services, space, id); },
+      },
     };
   },
 };

@@ -9,6 +9,9 @@ import type { StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
 import { webAtFirst, webChosen, webNotice } from "../online/switch.ts";
 import { todoOn } from "../tools/todo.ts";
+import { helperHint } from "../helpers/offer.ts";
+import { mayUse, modeUnder } from "../helpers/kinds.ts";
+import { helperFor, helperFromMessage, skillsAtFirst } from "../helpers/start.ts";
 import { toolHint } from "../tools/call-tool.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Handlers, Services } from "./services.ts";
@@ -24,9 +27,9 @@ export function newChatModel(s: Pick<Services, "connections">, space: UserSpace)
   return listed && listed.purpose === "chat" && !listed.hidden ? own : s.connections.defaultModel(space.id);
 }
 
-/** A conversation as a person begins one. What is left out is as they or the server have it. Nobody is told yet. */
-export function newConversation(s: Services, user: User, space: UserSpace, input: ParsedParams<"conversations.create">): StoredConversation {
-  const model = input.model ?? newChatModel(s, space);
+/** A conversation as a person begins one, or with a helper itself. What is left out is as they or the server have it. Nobody is told yet. */
+export function newConversation(s: Services, user: User, space: UserSpace, input: ParsedParams<"conversations.create">, own?: Awaited<ReturnType<typeof helperFor>>): StoredConversation {
+  const model = input.model ?? own?.model ?? newChatModel(s, space);
   if (!model) throw new UserError("unavailable", user.role === "administrator" ? "There is no model yet. Add one in Settings, under Models." : "There is no model yet. Ask your administrator to add one.");
   s.connections.get(user.id, model.connectionId);
   const kind = input.kind;
@@ -39,7 +42,7 @@ export function newConversation(s: Services, user: User, space: UserSpace, input
   }
   return space.createConversation({
     kind, pinned: false, incognito: input.incognito ?? false, projectId: input.projectId ?? null, workspaceId: kind === "agent" ? (input.workspaceId ?? null) : null, model,
-    window: input.window ?? kind, effort: input.effort ?? space.settings().newChat.effort ?? "medium", mode: input.mode ?? "ask", instructions: input.instructions ?? "", ...webAtFirst(s, space, input.incognito ?? false, input.web),
+    window: input.window ?? kind, effort: input.effort ?? own?.helper.own.effort ?? space.settings().newChat.effort ?? "medium", mode: modeUnder(input.mode ?? "ask", own?.helper ?? null), instructions: input.instructions ?? "", ...(own ? { helper: own.helper } : {}), ...webAtFirst(s, space, input.incognito ?? false, input.web),
   });
 }
 
@@ -55,8 +58,8 @@ export const conversationHandlers: Handlers = {
   },
   "conversations.create": {
     sensitive: ({ mode, kind }) => kind === "agent" && mode === "auto-run",
-    run: (input, { user, space }, s) => {
-      const conversation = newConversation(s, user, space, input);
+    run: async (input, { user, space }, s) => {
+      const conversation = newConversation(s, user, space, input, input.helper && (await helperFor(s, space, input, input.helper)));
       s.engine.announce(space, conversation.id);
       return s.engine.withActivity(space, conversation);
     },
@@ -82,12 +85,14 @@ export const conversationHandlers: Handlers = {
       const store = space.storeFor(id);
       if (change.projectId) s.projects.get(space, change.projectId);
       const before = store.get(id);
-      const wanted = { ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)), ...webChosen(s, web) };
+      // Agent work with a helper itself never has more rights than its file gives.
+      const mode = change.mode && modeUnder(change.mode, before.helper);
+      const wanted = { ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)), ...webChosen(s, web), ...(mode ? { mode } : {}) };
       if (model) s.engine.chooseModel(space, id, model);
       store.update(id, wanted);
-      if (change.mode) s.engine.passOnMode(space, id);
-      if (change.mode && change.mode !== before.mode && before.kind === "agent" && store.head(id)) {
-        s.engine.append(space, id, "notice", modeNotice(change.mode));
+      if (mode) s.engine.passOnMode(space, id);
+      if (mode && mode !== before.mode && before.kind === "agent" && store.head(id)) {
+        s.engine.append(space, id, "notice", modeNotice(mode));
       }
       const notice = web === undefined ? undefined : webNotice(space, id);
       if (notice) s.engine.append(space, id, "notice", notice);
@@ -113,13 +118,17 @@ export const conversationHandlers: Handlers = {
       const store = space.storeFor(id);
       const conversation = store.get(id);
       s.skills.retire(space, conversation, (parentId === undefined && s.engine.takesMessages(id)) || todoOn(store.path(id)).some((item) => item.state !== "done"));
+      const files = (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry)));
       const started = await s.skills.fromMessage(space, conversation, text);
       const planning = conversation.mode === "plan" && !store.path(id).some((event) => event.kind === "user") ? [modeNotice("plan")] : [];
       const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? "", conversation.workspaceId));
-      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text, conversation.workspaceId)]);
-      const body = { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}), ...(started?.start ? { start: started.start } : {}) };
-      const all = [...planning, ...notices, ...along.notices];
+      const start = started?.start ?? (prompted === undefined && !started ? await helperFromMessage(s, space, conversation, text, files) : undefined);
+      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : start ? [] : [
+        ...(mayUse(conversation, "activate_skill") ? await s.skills.hint(space, store.get(id), text) : []), ...(mayUse(conversation, "call_tool") ? toolHint(s.connectors, space.id, text, conversation.workspaceId) : []), ...(await helperHint(s, space, conversation, text)),
+      ]);
+      const body = { text, attachments: files, ...(started ? { skill: started.skill } : {}), ...(start ? { start } : {}) };
+      const all = [...planning, ...(await skillsAtFirst(s, space, conversation)), ...notices, ...along.notices];
       // One that runs apart does not become one of the conversation's own, so there is nothing to put back.
       const skill = !started || started.start ? undefined : {
         name: started.skill, before: conversation.retiredSkills.includes(started.skill) ? "retired" as const : conversation.skills.some((entry) => entry.name === started.skill) ? "active" as const : "none" as const,

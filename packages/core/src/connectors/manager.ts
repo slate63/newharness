@@ -310,15 +310,16 @@ export class Connectors {
     const held = this.#held(userId, connector);
     const enabled = choices.enabled && held === undefined;
     const workspaceId = workspaceOf(connector.stored);
-    const quiet = services.find(({ id }) => id === connector.stored.serviceId)?.quietTools ?? [];
+    const service = services.find(({ id }) => id === connector.stored.serviceId);
+    const quiet = service?.quietTools ?? [];
     const state = !enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
-      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, pictures: choices.pictures, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }),
+      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, pictures: choices.pictures, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }), ...(service && { serviceName: service.name, ...(service.manageUrl && { manageUrl: service.manageUrl }) }),
       state, problem: held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
       ...(choices.signedIn && { ...(choices.signedInAt !== undefined && { signedInAt: choices.signedInAt }), grantedScopes: this.#scopesInUse(userId, connector) }),
       tools: held === undefined ? live.tools.map((tool) => {
         const { setting, changed, alwaysAsks } = this.#settingOf(userId, connector, choices, tool);
-        return { name: tool.name, description: tool.description ?? "", setting, looks: quiet.includes(tool.name), asks: alwaysAsks ? "always" as const : "setting" as const, changed, ...(!forModel(tool) && { forModel: false }) };
+        return { name: tool.name, description: tool.description ?? "", setting, looks: quiet.includes(tool.name), asks: alwaysAsks ? "always" as const : "setting" as const, changed, hash: toolHash(tool), ...(!forModel(tool) && { forModel: false }) };
       }) : [], prompts: held === undefined ? live.prompts : [], protocol: live.protocol, log: live.log.slice(-200),
     };
   }
@@ -505,8 +506,9 @@ export class Connectors {
     live.wantsHost = "";
     return this.restart(userId, id);
   }
+  toolNow(userId: string, id: string, name: string): McpTool | undefined { return this.#state(userId, id).tools.find((each) => each.name === name); }
   /** `shown` is the tool as the person read it. Left out, it is the one there is now. */
-  setTool(userId: string, id: string, tool: string, setting: ToolSetting, shown = this.#state(userId, id).tools.find((each) => each.name === tool)): Connector {
+  setTool(userId: string, id: string, tool: string, setting: ToolSetting, shown = this.toolNow(userId, id, tool)): Connector {
     const { stored } = this.#get(userId, id);
     if (setting === "allow" && this.#parts.alwaysAsks(stored.serviceId, tool)) throw new UserError("refused", "This always asks.");
     const { tools, waiting } = this.#choices(userId, id);

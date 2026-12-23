@@ -13,6 +13,7 @@ import { argument, changeFacts, connectorCall, delegateFacts, describeCall, hand
 import { HelpersCard, useHelperRows } from "./helpers-view.tsx";
 import type { ToolUse } from "./history.ts";
 import { FoundChats } from "./past-chats.tsx";
+import { SignInOffer } from "./sign-in-offer.tsx";
 import { ToolGave } from "./tool-gave.tsx";
 import { isWebCall } from "./web-call.ts";
 import { WebRow } from "./web-row.tsx";
@@ -55,6 +56,7 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
         </div>
       </details>
       {(call.name === "find" || call.name === "read") && <FoundChats chats={pastChats(result?.body.detail)} />}
+      <SignInOffer detail={result?.body.detail} />
       {connector && <ToolGave connector={connector} detail={result?.body.detail} />}
       {result?.body.ok && <DraftOffer conversationId={conversationId} use={use} />}
     </>

@@ -4,6 +4,7 @@ import { clientMetadata, documentAddress, returnAddress } from "../connectors/si
 import { mkdirSync, rmSync } from "node:fs";
 import { readBundle, readConfig } from "../connectors/config.ts";
 import { withListed } from "../connectors/add-service.ts";
+import { toolHash } from "../connectors/history.ts";
 import { appSecret } from "../connectors/manager.ts";
 import { notFound, UserError } from "../errors.ts";
 import { newId } from "../storage/ids.ts";
@@ -59,7 +60,11 @@ export const connectorHandlers: Handlers = {
   "connectors.consent": { sensitive: true, run: ({ id, consent, hosts, workspaces }, caller, s) => { isEditable(s, caller, id); mayMount(s, caller, workspaces ?? []); return s.connectors.consent(caller.user.id, id, consent, hosts, workspaces); } },
   "connectors.allowHost": { sensitive: true, run: ({ id, host }, { user }, s) => s.connectors.allowHost(user.id, id, host) },
   "connectors.restart": { run: ({ id }, { user }, s) => s.connectors.restart(user.id, id) },
-  "connectors.setTool": { sensitive: ({ setting }) => setting === "allow", run: ({ id, tool, setting }, { user }, s) => s.connectors.setTool(user.id, id, tool, setting) },
+  "connectors.setTool": { sensitive: ({ setting }) => setting === "allow", run: ({ id, tool, setting, hash }, { user }, s) => {
+    const now = hash === undefined || setting !== "allow" ? undefined : s.connectors.toolNow(user.id, id, tool);
+    if (setting === "allow" && hash !== undefined && (!now || toolHash(now) !== hash)) throw new UserError("conflict", "This tool has changed since the page showed it, so it was not allowed. Read it again first.");
+    return s.connectors.setTool(user.id, id, tool, setting, now);
+  } },
   "connectors.setAlwaysLoad": {
     run: ({ id, alwaysLoad }, { user }, s) => {
       if (s.connectors.describe(user.id, id).workspaceId) throw new UserError("refused", "An MCP server of a workspace cannot be loaded always. It is named in every conversation of its workspace.");

@@ -47,3 +47,15 @@
 .tool-address { max-width: 100%; max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }
 bdi.tool-address { color: var(--muted); }
 .tool-gave pre { max-height: 20rem; overflow: auto; padding: 0.6rem 0.7rem; border-radius: var(--radius); background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
+.tool-group { margin-top: 0.9rem; }
+.tool-group h3 { font-size: var(--small); font-weight: 600; color: var(--muted); }
+.tool-changed { margin-top: 0.25rem; color: var(--warn); font-size: var(--small); font-weight: 600; }
+.call-row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: baseline; font-size: var(--small); }
+.call-row time { color: var(--muted); }
+.call-row code, .call-chat { min-width: 0; overflow-wrap: anywhere; }
+.call-end { display: flex; align-items: baseline; justify-content: flex-end; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
+.call-rows + .button { margin-top: 0.6rem; }
+.access { display: grid; justify-items: start; gap: 0.7rem; }
+.access > .group-title { margin-bottom: 0; }
+.access > .facts-list, .access > [role="alert"] { width: 100%; }
+@media (max-width: 800px) { .call-row { grid-template-columns: minmax(0, 1fr) auto; } .call-chat { grid-column: 1; } }

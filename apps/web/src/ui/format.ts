@@ -38,6 +38,13 @@ export function formatWhen(iso: string, now = new Date()): string {
   return date.toDateString() === now.toDateString() ? `${strings.time.today}, ${clock.format(date)}` : day.format(date);
 }
 
+/** How long ago it was, in its largest part. */
+export function formatAgo(iso: string, now = new Date()): string {
+  const minutes = Math.floor((now.getTime() - Date.parse(iso)) / 60_000);
+  if (Number.isNaN(minutes)) return iso;
+  return minutes < 1 ? strings.time.justNow : strings.time.ago(minutes < 60 ? strings.time.minutes(minutes) : minutes < 1440 ? strings.time.hours(Math.floor(minutes / 60)) : strings.time.days(Math.floor(minutes / 1440)));
+}
+
 /** A day in words, as in a sentence. The year is said only when it is another one. */
 export function formatDay(iso: string, now = new Date()): string {
   const date = new Date(iso);

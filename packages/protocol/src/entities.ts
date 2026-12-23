@@ -358,6 +358,8 @@ export const Connector = z.object({
     changed: z.boolean().optional(),
     /** False for one that its server made only for pages of its own. The assistant neither sees nor calls it. */
     forModel: z.boolean().optional(),
+    /** Stands for exactly this tool. Sent back with "Allow", so that nothing is allowed that was not shown. */
+    hash: z.string().optional(),
   })),
   prompts: z.array(z.object({ name: z.string(), description: z.string(), arguments: z.array(z.object({ name: z.string(), required: z.boolean() })) })),
   protocol: z.string(), log: z.array(z.string()),
@@ -365,6 +367,8 @@ export const Connector = z.object({
   workspaceId: id.nullable().optional(),
   /** The entry of the list of services it was added from. */
   serviceId: z.string().optional(),
+  /** What that service is called, and where access is taken back there, when that is known. */
+  serviceName: z.string().optional(), manageUrl: z.string().optional(),
   /** When this person signed in, and the permissions that the service gave, as far as that is known. */
   signedInAt: time.optional(), grantedScopes: z.array(z.string()).optional(),
   /** When a tool of it was last called for this person, outside incognito conversations. */

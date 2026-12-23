@@ -196,7 +196,7 @@ test("the MCP screen names the workspace of a server, links to it, and leaves it
   await page.getByRole("link", { name: "In the workspace website" }).click();
   await expect(row(page, "db")).toContainText("db is no longer in this workspace's file.");
   await row(page, "db").getByRole("button", { name: "Remove db" }).click();
-  await dialog(page, "Delete db?").getByRole("button", { name: "Remove" }).click();
+  await dialog(page, "Remove db?").getByRole("button", { name: "Remove" }).click();
   await confirmAbove(page);
   await expect(part(page)).toHaveCount(0);
   expect(connectors.ofWorkspace(work.space.id, work.id)).toEqual([]);

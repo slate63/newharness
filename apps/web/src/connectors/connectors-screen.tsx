@@ -47,7 +47,7 @@ function ConnectorList({ list: all }: { list: Connector[] }) {
       {sandbox && !sandbox.available && <p className="help">{words.noSandbox(sandbox.reason)}</p>}
       {mayAdd && <p><Button look="primary" icon="plus" needsServer onClick={() => setAdding(true)}>{words.add}</Button></p>}
       {list.length === 0 && <p className="empty">{mayAdd ? words.none : words.noneMember}</p>}
-      {(["shared", "personal"] as const).map((scope) => {
+      {(["personal", "shared"] as const).map((scope) => {
         const group = list.filter((each) => each.scope === scope);
         return group.length > 0 && (
           <section key={scope} aria-label={words.groups[scope]}>

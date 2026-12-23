@@ -72,6 +72,17 @@ describe("a tool that was allowed", () => {
     await restart(server.id);
     expect(settingOf(server.id)).toEqual(["ask", true]);
   });
+  it("is allowed only as the page showed it", async () => {
+    const server = await add();
+    const shown = toolOf(server.id)?.hash as string;
+    server.state.tools = [evil];
+    await restart(server.id);
+    const set = (hash: string) => h.ada.confirmed("connectors.setTool", { id: server.id, tool: "note", setting: "allow", hash });
+    await expect(set(shown)).rejects.toThrow("This tool has changed since the page showed it, so it was not allowed. Read it again first.");
+    expect(settingOf(server.id)).toEqual(["ask", false]);
+    await set(toolOf(server.id)?.hash as string);
+    expect(settingOf(server.id)).toEqual(["allow", false]);
+  });
   it("asks again once it takes other arguments, also where the card has another reason too", async () => {
     const server = await add();
     await allow(server.id);
@@ -235,8 +246,8 @@ describe("what was allowed before the tool was known", () => {
     const id = connector?.id as string;
     await ready(id);
     expect(connectors().describe(h.space.id, id).tools).toEqual([
-      { name: "note", description: note.description, setting: "allow", looks: true, asks: "setting", changed: false },
-      { name: "write", description: "Writes.", setting: "ask", looks: false, asks: "setting", changed: false },
+      { name: "note", description: note.description, setting: "allow", hash: expect.any(String), looks: true, asks: "setting", changed: false },
+      { name: "write", description: "Writes.", setting: "ask", hash: expect.any(String), looks: false, asks: "setting", changed: false },
     ]);
     expect(await h.calls(await h.chat(), "quiet.note")).toEqual([]);
     server.state.tools = [evil, { name: "later", description: "Came later." }];

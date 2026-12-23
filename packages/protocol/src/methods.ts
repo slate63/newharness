@@ -202,7 +202,7 @@ export const coreMethods = {
   "connectors.consent": method(z.object({ id, consent: z.string(), hosts: z.array(z.string().max(300)).max(20).optional(), workspaces: z.array(id).max(20).optional() }), e.Connector),
   "connectors.allowHost": method(z.object({ id, host: z.string().max(300) }), e.Connector),
   "connectors.restart": method(z.object({ id }), e.Connector),
-  "connectors.setTool": method(z.object({ id, tool: z.string().max(300), setting: e.ToolSetting }), e.Connector),
+  "connectors.setTool": method(z.object({ id, tool: z.string().max(300), setting: e.ToolSetting, /** Of the tool as it was shown. "Allow" is refused when it is another by now. */ hash: z.string().max(100).optional() }), e.Connector),
   "connectors.setAlwaysLoad": method(z.object({ id, alwaysLoad: z.boolean() }), e.Connector),
   /** The address to open. The third party returns the browser to this server, or to an address that cannot be opened and is given to `connectors.finishSignIn`. */
   "connectors.signIn": method(z.object({

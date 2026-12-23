@@ -28,6 +28,16 @@ export const services = {
   failed: (name: string) => `${name} could not be connected`, mayHaveChanged: "This service may have changed since this list was made. You can enter its address yourself.", failedAtHome: "It is saved. Check that it is running and that its address and key are right. You can change them on its page.", openItsPage: "Open its page",
   noPrograms: "Programs cannot run on this server.", useService: "Use the ready-made service", saveAnyway: "Save it anyway",
   pictures: "Show pictures to the model", picturesHelp: "Pictures take room in the conversation. Off means the model reads only that a picture came.",
+  page: {
+    lastUsed: (ago: string) => `Last used ${ago}`, looks: "Looks", changes: "Changes, or unknown",
+    changed: "This tool has changed since you allowed it.", alwaysAsks: "It asks each time, and that cannot be changed.",
+    usedFor: "Used for", notUsed: "Nothing yet.", onlyYou: "Only you see this, and no administrator. Calls from incognito conversations are not listed, and calls older than 90 days are removed.",
+    audited: "Everyone uses one credential here, so the server's audit log also records who called which tool.",
+    done: "Done", failed: "Failed", asked: "Asked you first", deleted: "Deleted conversation", more: "Show more",
+    access: "Access", since: (day: string) => `Signed in since ${day}`, permissions: (signedIn: string, names: string) => `${signedIn}, with: ${names}`, manage: (name: string) => `Manage at ${name}`,
+    notConfirmed: (name: string, hasPage: boolean) => `Signed out here. ${name} did not confirm, so remove NewHarness there too${hasPage ? ":" : "."}`,
+    ended: (name: string) => `The sign-in to ${name} has ended.`,
+  },
   gave: {
     links: (name: string) => `Links from ${name}`, moreLinks: (count: number) => (count === 1 ? "1 more link" : `${count} more links`),
     onlyYou: (name: string) => `From ${name}, only for you`, notGiven: "The model was not given this text.",

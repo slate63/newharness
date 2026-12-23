@@ -96,6 +96,8 @@ export function withLone(detail: unknown, text: string): unknown {
   return isRecord(detail) && typeof detail["task"] === "string" && typeof detail["state"] === "string" ? { reports: [{ ...detail, id: loneTask, text }] } : detail;
 }
 
+/** The MCP server that has to be signed in to before this call can work, if that is why it failed. */
+export const signInNeeded = (detail: unknown): string | null => (isRecord(detail) && typeof detail["needsSignIn"] === "string" ? detail["needsSignIn"] : null);
 /** Which connector and tool a `call_tool` went to. The core says so in the detail; the call itself names them together. */
 export function connectorCall(call: ToolCall, detail: unknown): { connector: string; tool: string } {
   const facts = isRecord(detail) ? detail : {};

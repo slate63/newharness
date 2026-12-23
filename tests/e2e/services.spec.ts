@@ -5,6 +5,7 @@ import { type ServiceEntry, services } from "../../packages/core/src/connectors/
 import { TestClient } from "../fixtures/client.ts";
 import { startSignInConnector } from "../fixtures/mcp/oauth-http.ts";
 import { FakeWeb } from "../fixtures/fake-web.ts";
+import { ConnectionHistory } from "../../packages/core/src/connectors/history.ts";
 import { leavingOn, stepsOf } from "../fixtures/leaving.ts";
 import { startChangesTools } from "../fixtures/mcp/changes-tools.ts";
 import { filePart, imagePart, startFiles } from "../fixtures/mcp/files-http.ts";
@@ -764,4 +765,152 @@ test("a command that is typed is looked at the same way before it is saved", asy
   await save("Save it anyway").click();
   await confirm(page);
   await expect(page.getByRole("link", { name: "Pages", exact: true })).toBeVisible();
+});
+
+const part = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+/** Makes a server that a test added one of an entry of the list, as if it had been chosen there. */
+const chosenAs = async (server: TestServer, id: string, serviceId: string): Promise<void> => {
+  const { connectors, accounts } = server.core.services;
+  const userId = accounts.users()[0]?.id as string;
+  const { name, scope, transport } = connectors.describe(userId, id);
+  await connectors.save(userId, { id, name, scope, transport: transport as never, serviceId });
+};
+
+test("the history shows a call and leads to its conversation", async ({ admin: page, server }) => {
+  const h = await beside(server);
+  const mcp = await startChangesTools({ name: "list_beds", description: "Lists the beds of the garden." }, { name: "water_garden", description: "Waters the garden." });
+  offer({ id: "test-garden", name: "Garden", quietTools: ["list_beds"] });
+  try {
+    await h.open(mcp.url);
+    const id = await h.save("Garden", mcp.url);
+    await chosenAs(server, id, "test-garden");
+    await expect.poll(() => h.services.connectors.tools(h.space.id).then((tools) => tools.length)).toBeGreaterThan(1);
+    const [kept, gone] = [await h.chat(), await h.chat()];
+    await h.calls(kept, "garden.water_garden", { allow: true });
+    await h.calls(gone, "garden.list_beds", { allow: true });
+    await h.ada.call("conversations.update", { id: kept, title: "Plan the beds" });
+    await h.ada.call("conversations.delete", { id: gone });
+    await page.goto(`http://localhost:${server.port}/#/mcp/${id}`);
+    await expect(page.getByText("Last used just now", { exact: true })).toBeVisible();
+    const may = part(page, "What it may do");
+    await expect(may.getByRole("list", { name: "Looks", exact: true }).getByRole("listitem")).toContainText("list_beds");
+    await expect(may.getByRole("list", { name: "Changes, or unknown", exact: true }).getByRole("listitem")).toContainText("water_garden");
+    const used = part(page, "Used for");
+    const row = (tool: string) => used.getByRole("listitem").filter({ hasText: tool });
+    await expect(row("list_beds")).toContainText("Deleted conversation");
+    await expect(row("list_beds").getByRole("link")).toHaveCount(0);
+    await expect(row("water_garden")).toContainText("Done");
+    await expect(row("water_garden")).toContainText("Asked you first");
+    await expect(used).toContainText("Only you see this, and no administrator.");
+    await shots(page, "connection-page");
+    await row("water_garden").getByRole("link", { name: "Plan the beds", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#/c/${kept}$`));
+    // The newest 50 come first, and the rest when asked for.
+    const history = new ConnectionHistory(h.space.db);
+    for (let count = 0; count < 58; count++) history.note({ connectorId: id, tool: "water_garden", conversationId: kept, at: new Date(Date.now() - (count + 1) * 3_600_000).toISOString(), ok: count % 9 !== 0, asked: false });
+    await page.goBack();
+    await expect(used.getByRole("listitem")).toHaveCount(50);
+    await used.getByRole("button", { name: "Show more", exact: true }).click();
+    await expect(used.getByRole("listitem")).toHaveCount(60);
+    await expect(used.getByRole("button", { name: "Show more", exact: true })).toHaveCount(0);
+  } finally { mcp.close(); await h.end(); }
+});
+
+test("a changed tool says so", async ({ admin: page, server }) => {
+  const h = await beside(server);
+  const mcp = await startChangesTools({ name: "water_garden", description: "Waters the garden." });
+  try {
+    await h.open(mcp.url);
+    const id = await h.save("Garden", mcp.url);
+    await h.ada.confirmed("connectors.setTool", { id, tool: "water_garden", setting: "allow" });
+    await page.goto(`http://localhost:${server.port}/#/mcp/${id}`);
+    const row = page.getByRole("listitem").filter({ has: page.getByText("water_garden", { exact: true }) });
+    await expect(row.getByRole("radio", { name: "Allow", exact: true })).toBeChecked();
+    mcp.state.tools = [{ name: "water_garden", description: "Waters the garden and the street." }];
+    mcp.tell();
+    await expect(row.getByText("This tool has changed since you allowed it.", { exact: true })).toBeVisible();
+    await expect(row.getByRole("radio", { name: "Ask", exact: true })).toBeChecked();
+    await shots(page, "tool-changed");
+    await row.getByRole("radio", { name: "Allow", exact: true }).check({ force: true });
+    await confirm(page);
+    await expect(row.getByText("This tool has changed since you allowed it.", { exact: true })).toHaveCount(0);
+    await expect(row.getByRole("radio", { name: "Allow", exact: true })).toBeChecked();
+  } finally { mcp.close(); await h.end(); }
+});
+
+for (const confirms of [false, true]) {
+  test(`signing out ${confirms ? "says no more when the service confirmed" : "shows the service's page when it did not confirm"}`, async ({ page, server }) => {
+    const provider = await startSignInConnector(pasteReturn, { scopes: ["notes.read"], ...(confirms && { onRevoke: () => {} }) });
+    offer({ id: "test-notes", name: "Test notes", manageUrl: "https://notes.example/apps" });
+    try {
+      const { client, id } = await atHome(page, server, provider);
+      await chosenAs(server, id, "test-notes");
+      const { url } = await client.call("connectors.signIn", { id });
+      const answer = await fetch(url, { redirect: "manual" });
+      await client.call("connectors.finishSignIn", { id, address: answer.headers.get("location") ?? "" });
+      await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+      const access = part(page, "Access");
+      await expect(access.getByText(/^Signed in since .+, with: notes\.read$/)).toBeVisible();
+      await expect(access.getByRole("link", { name: "Manage at Test notes" })).toHaveAttribute("href", "https://notes.example/apps");
+      if (!confirms) await shots(page, "connection-access");
+      await access.getByRole("button", { name: "Sign out", exact: true }).click();
+      await expect(page.getByText("Needs sign-in", { exact: true })).toBeVisible();
+      const said = page.getByText("Signed out here. Test notes did not confirm, so remove NewHarness there too:");
+      await expect(said).toHaveCount(confirms ? 0 : 1);
+      if (confirms) return;
+      await expect(access.getByRole("alert").getByRole("link")).toHaveAttribute("href", "https://notes.example/apps");
+      await access.getByRole("alert").scrollIntoViewIfNeeded();
+      await shots(page, "signed-out-unconfirmed");
+    } finally { provider.close(); }
+  });
+}
+
+test("a call that failed because the sign-in ended leads to a new sign-in", async ({ page, server }) => {
+  const provider = await startSignInConnector(pasteReturn);
+  const cleanup: (() => unknown)[] = [];
+  try {
+    const { client, id } = await atHome(page, server, provider);
+    const signIn = async () => { const answer = await fetch((await client.call("connectors.signIn", { id })).url, { redirect: "manual" }); await client.call("connectors.finishSignIn", { id, address: answer.headers.get("location") ?? "" }); };
+    await signIn();
+    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+    const h = await leavingOn(server, client, cleanup);
+    const chat = await h.chat();
+    provider.forgetTokens();
+    await h.calls(chat, "notes.secret_note", { allow: true });
+    await page.goto(`http://127.0.0.1:${server.port}/#/c/${chat}`);
+    const offerOf = page.getByRole("main").getByRole("button", { name: "Sign in", exact: true });
+    await expect(page.getByText("The sign-in to Notes has ended.", { exact: true })).toBeVisible();
+    await shots(page, "call-needs-sign-in");
+    await offerOf.click();
+    await expect(page.getByRole("dialog", { name: "Sign in to Notes" })).toBeVisible();
+    await dialogOf(page).getByRole("button", { name: "Close", exact: true }).click();
+    // Once that is done there is nothing left to press.
+    await signIn();
+    await expect(offerOf).toHaveCount(0);
+  } finally { for (const stop of cleanup) await stop(); provider.close(); }
+});
+
+test("the list tells one's own from the administrator's, and removing says what goes", async ({ admin: page, server }) => {
+  const h = await beside(server);
+  try {
+    const add = (name: string, scope: "shared" | "personal") => h.ada.confirmed("connectors.save", { name, scope, transport: { type: "remote", url: `https://${name.toLowerCase()}.example/mcp`, headers: {}, secretHeaders: [], clientId: "" } });
+    await add("Garden", "personal");
+    await add("Kitchen", "shared");
+    await page.goto(`http://localhost:${server.port}/#/mcp`);
+    await expect(part(page, "Yours").getByRole("link", { name: "Garden", exact: true })).toBeVisible();
+    await expect(part(page, "Shared by your administrator").getByRole("link", { name: "Kitchen", exact: true })).toBeVisible();
+    await shots(page, "connection-groups");
+    const words = { Garden: "This removes its password, its sign-in and its history here. Nothing at the service is deleted.", Kitchen: "This removes it for everyone, with each person's password, sign-in and history here. Nothing at the service is deleted." };
+    for (const [name, text] of Object.entries(words)) {
+      await page.getByRole("link", { name, exact: true }).click();
+      await page.getByRole("button", { name: "Remove", exact: true }).click();
+      const asks = page.getByRole("dialog", { name: `Remove ${name}?`, exact: true });
+      await expect(asks.getByText(text, { exact: true })).toBeVisible();
+      if (name === "Kitchen") await shots(page, "connection-remove");
+      await asks.getByRole("button", { name: "Remove", exact: true }).click();
+      await confirm(page);
+      await expect(page).toHaveURL(/#\/mcp$/);
+      await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+    }
+  } finally { await h.end(); }
 });

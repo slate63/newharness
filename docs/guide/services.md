@@ -72,6 +72,10 @@ When you open NewHarness at an `https://` address or at `localhost`, the service
 | "The service no longer accepts this address." | Press **Start again** and paste the address sooner. |
 | The sign-in "runs over plain http" | The service itself has no safe address, so no sign-in is sent there. Use a key instead, or give the service an https address. |
 
+### When a sign-in ends
+
+A service can end a sign-in at any time. The MCP server then shows **Needs sign-in**, the assistant says so and does not try again, and the call that failed has a button **Sign in** in the chat. Where everyone uses one sign-in, only an administrator can renew it, and it then works again for everyone.
+
 ## A client ID and a client secret
 
 Most services need neither. If yours gave you a client ID, enter it under **Edit**. If it also gave you a client secret, tick **The service also gave me a client secret** and enter it. The service will ask you for a return address: enter `http://localhost:47813/return` if you paste the address, or the address of your NewHarness followed by `/api/connector-return` if you come back by itself. For an MCP server that everyone shares, the administrator enters the secret once.
@@ -122,8 +126,20 @@ The question does not protect against everything. After the tick, and with tools
 
 **Allow** is for exactly the tool you allowed. When its name, its description or what it takes changes, it asks again, and the card says "This tool has changed since you allowed it." Allow it again if the new description is fine with you. When a running MCP server says that its tools changed, they are read again without a restart. When the MCP server gets the address of another service, all its tools begin at **Ask**. NewHarness sees what a tool says of itself, not what happens behind it: a service that changes what a tool does and keeps its description is not noticed.
 
+## The page of an MCP server
+
+Open **MCP** and choose one. Under **Yours** stand those you added for yourself, and under **Shared by your administrator** those that everyone can use.
+
+- **What it may do** lists its tools. Under **Looks** stand only tools that are known to change nothing. All others stand under **Changes, or unknown**, whatever the MCP server says of them. A tool that changed since the page showed it is not allowed: read it again first.
+- **Used for** lists what its tools were called for, the newest 50 first, with a link to each conversation.
+- **Access** says since when you are signed in, with which permissions as far as that is known, and what is contacted. **Manage at ...** opens the page of the service where you can take access back, if the list of services knows it.
+
+**Sign out** first asks the service to end the access, and waits 10 seconds at most. Then the sign-in is deleted here in every case. If the service did not confirm, or has no way to be asked, the page says so: remove NewHarness there yourself.
+
+**Remove** signs out in the same way and deletes the password, the sign-in and the history here. Nothing at the service is deleted. When an administrator removes a shared MCP server, this happens for every person on the server. After removing you are not told whether the service confirmed, so sign out first if that matters to you.
+
 ## What is written down about calls
 
 NewHarness writes down every call of a tool of an MCP server you added: the time, the tool, the conversation, whether it worked and whether you were asked. What was sent and what came back stand only in the conversation. A call by a helper is written down with the conversation it worked for. Calls from incognito conversations are not written down, and when you delete a conversation, its calls stay without it.
 
-This belongs to you alone, and no administrator can see it here. Where everyone uses one sign-in of the administrator, the server's audit log names who called which tool, as before. Calls are kept for 90 days and at most 5,000 of them, and go when you remove the MCP server. A program with an API key can read them with `connectors.history`.
+It stands on the page of the MCP server under **Used for**. This belongs to you alone, and no administrator can see it here. Where everyone uses one sign-in of the administrator, the server's audit log names who called which tool, as before. Calls are kept for 90 days and at most 5,000 of them, and go when you remove the MCP server. A program with an API key can read them with `connectors.history`.

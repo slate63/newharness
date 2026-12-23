@@ -6,7 +6,7 @@ const task = (id: string, over: Partial<HelperTask> = {}): HelperTask => ({ id, 
 const done = (text = "ok"): Outcome => ({ state: "done", text, turns: 1 });
 
 /** Runs a plan by hand: a task goes on until the test ends it. */
-function byHand(tasks: HelperTask[], atOnce = 1) {
+function byHand(tasks: HelperTask[], atOnce = 1, place?: (task: HelperTask) => { key: string; most: number }) {
   expect(readPlan({ tasks: tasks.map((entry) => ({ ...entry, files: entry.files ?? undefined })) }).problem).toBeUndefined();
   const open = new Map<string, { end: (outcome?: Outcome) => void; fail: (error: Error) => void; needed: Report[]; place: Place }>();
   const started: string[] = [];
@@ -15,7 +15,7 @@ function byHand(tasks: HelperTask[], atOnce = 1) {
   const limit = { atOnce };
   let stopOne: (id: string) => Promise<void> | undefined = () => undefined;
   const result = schedule(tasks, {
-    atOnce: () => limit.atOnce, signal: abort.signal, changed: (id, state) => states.push(`${id} ${state}`), stopper: (stop) => { stopOne = stop; },
+    atOnce: () => limit.atOnce, signal: abort.signal, changed: (id, state) => states.push(`${id} ${state}`), stopper: (stop) => { stopOne = stop; }, ...(place ? { place } : {}),
     run: (entry, needed, place) => new Promise((resolve, reject) => {
       started.push(entry.id);
       const close = () => open.delete(entry.id);
@@ -25,7 +25,7 @@ function byHand(tasks: HelperTask[], atOnce = 1) {
   });
   result.catch(() => undefined);
   const now = () => [...open.keys()].join(" ");
-  const end = async (id: string, outcome?: Outcome) => { open.get(id)?.end(outcome); await new Promise((r) => setTimeout(r)); };
+  const end = async (id: string, outcome?: Outcome) => { open.get(id)?.end(outcome); await new Promise((r) => setImmediate(r)); };
   const settled = async () => (await result).map((report) => `${report.id} ${report.state}`).join(", ");
   return { open, started, states, abort, limit, result, now, end, settled, stopOne: (id: string) => stopOne(id) };
 }
@@ -222,5 +222,210 @@ describe("stopping one helper", () => {
     await h.end("c");
     expect(await h.settled()).toBe("asks stopped, b done, c done");
     expect(h.states.filter((state) => state.startsWith("asks"))).toEqual(["asks waiting", "asks running", "asks asking", "asks stopped"]);
+  });
+});
+
+/** The host is the first letter of a task's name. */
+const onHosts = (most: Record<string, number>) => ({ id }: HelperTask) => ({ key: id.charAt(0), most: most[id.charAt(0)] ?? 1 });
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+/** Lets a helper ask the person, and gives the way to answer. */
+function ask(place: Place | undefined) {
+  const asked = { answer: () => {}, back: false };
+  void place?.away(() => new Promise<void>((resolve) => { asked.answer = resolve; })).then(() => { asked.back = true; });
+  return asked;
+}
+
+describe("helpers on several hosts", () => {
+  it("work beside each other, and a second one for the same host waits, also when the work's own connection takes one", async () => {
+    const h = byHand([task("a1"), task("a2"), task("b1")], 1, onHosts({ a: 1, b: 1 }));
+    expect(h.now()).toBe("a1 b1");
+    await h.end("b1");
+    expect(h.now()).toBe("a1");
+    await h.end("a1");
+    expect(h.now()).toBe("a2");
+    await h.end("a2");
+    expect(await h.settled()).toBe("a1 done, a2 done, b1 done");
+  });
+  it("are four in all, or as many as the work's own connection takes when that is more", async () => {
+    const five = ["a", "b", "c", "d", "e"].map((id) => task(id));
+    const h = byHand(five, 1, onHosts({}));
+    expect(h.now()).toBe("a b c d");
+    await h.end("c");
+    expect(h.now()).toBe("a b d e");
+    h.abort.abort();
+    const more = byHand(five, 5, onHosts({}));
+    expect(more.now()).toBe("a b c d e");
+    more.abort.abort();
+  });
+  it("are six on one host that takes six", () => {
+    const h = byHand(Array.from({ length: 8 }, (_, index) => task(`a${index}`)), 6, onHosts({ a: 6 }));
+    expect(h.now()).toBe("a0 a1 a2 a3 a4 a5");
+    h.abort.abort();
+  });
+  it("give back only the place of their own host while they ask, and wait only for that one", async () => {
+    const h = byHand([task("a1"), task("b1"), task("a2"), task("b2"), task("b3")], 1, onHosts({ a: 1, b: 1 }));
+    const asked = ask(h.open.get("a1")?.place);
+    expect(h.now()).toBe("a1 b1 a2");
+    asked.answer();
+    await tick();
+    await h.end("b1");
+    // The free place is on the other host, so new work gets it and the one that asked goes on waiting.
+    expect(asked.back).toBe(false);
+    expect(h.now()).toBe("a1 a2 b2");
+    await h.end("a2");
+    expect(asked.back).toBe(true);
+    h.abort.abort();
+  });
+  it("do not hold back one that has its answer behind one whose host is busy", async () => {
+    const h = byHand([task("a1"), task("b1"), task("a2"), task("b2")], 1, onHosts({ a: 1, b: 1 }));
+    const [first, second] = [ask(h.open.get("a1")?.place), ask(h.open.get("b1")?.place)];
+    expect(h.now()).toBe("a1 b1 a2 b2");
+    first.answer();
+    await tick();
+    second.answer();
+    await tick();
+    await h.end("b2");
+    expect([first.back, second.back]).toEqual([false, true]);
+    await h.end("a2");
+    expect(first.back).toBe(true);
+    h.abort.abort();
+  });
+  it("go by the smallest number while several connections lead to one host", async () => {
+    const h = byHand([task("one"), task("three"), task("other")], 1, ({ id }) => ({ key: "same", most: id === "one" ? 1 : 3 }));
+    expect(h.now()).toBe("one");
+    await h.end("one");
+    expect(h.now()).toBe("three other");
+    h.abort.abort();
+  });
+  it("let one that has its answer go before new work of its host, whose connection takes more", async () => {
+    const h = byHand([task("one"), task("two", { needs: ["go"] }), task("three", { needs: ["go"] }), task("other"), task("go")], 1, ({ id }) => ({ key: id === "go" ? "go" : "same", most: id === "one" ? 1 : 2 }));
+    expect(h.now()).toBe("one go");
+    const asked = ask(h.open.get("one")?.place);
+    expect(h.now()).toBe("one go other");
+    asked.answer();
+    await tick();
+    await h.end("go");
+    expect(h.now()).toBe("one other");
+    await h.end("other");
+    expect(asked.back).toBe(true);
+    expect(h.now()).toBe("one");
+    h.abort.abort();
+  });
+  it("still work, one by one, when their places cannot be read", async () => {
+    const h = byHand([task("a"), task("b")], 4, () => { throw new Error("The connection is gone."); });
+    expect(h.now()).toBe("a");
+    await h.end("a");
+    await h.end("b");
+    expect(await h.settled()).toBe("a done, b done");
+  });
+  it("free the host they were on when its address changes meanwhile", async () => {
+    let moved = false;
+    const h = byHand([task("a"), task("b")], 1, ({ id }) => ({ key: moved && id === "a" ? "new" : "old", most: 1 }));
+    moved = true;
+    await h.end("a");
+    expect(h.now()).toBe("b");
+    h.abort.abort();
+  });
+});
+
+describe("a place", () => {
+  it("is not given to a helper that asks again while it waits for one", async () => {
+    const h = byHand([task("asks"), task("b"), task("c")], 1);
+    const place = h.open.get("asks")?.place;
+    const first = ask(place);
+    first.answer();
+    await tick();
+    const second = ask(place);
+    await tick();
+    await h.end("b");
+    // The person may take hours over the second question.
+    expect(h.now()).toBe("asks c");
+    second.answer();
+    await tick();
+    expect(second.back).toBe(false);
+    await h.end("c");
+    expect(second.back).toBe(true);
+    await h.end("asks");
+    expect(await h.settled()).toBe("asks done, b done, c done");
+  });
+  it("is given back once, also when a helper asks after it has ended", async () => {
+    const h = byHand([task("a"), task("b"), task("c")], 1);
+    const place = h.open.get("a")?.place;
+    await h.end("a");
+    const late = ask(place);
+    expect(h.now()).toBe("b");
+    late.answer();
+    await tick();
+    expect(h.now()).toBe("b");
+    h.abort.abort();
+  });
+});
+
+/** The same numbers for the same seed, so that an order that fails can be run again. */
+function numbers(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) % below;
+  };
+}
+
+describe("whatever the order of ending, failing, stopping and asking", () => {
+  it.each([["on several hosts", true], ["without hosts", false]])("no host has more at work than it takes, and no place is lost, %s", async (_name, hosts) => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const pick = numbers(seed);
+      const most: Record<string, number> = { a: 1 + pick(2), b: 1 + pick(3), c: 1 };
+      const own = 1 + pick(5);
+      const tasks = Array.from({ length: 12 }, (_, index) => task(`${"abc".charAt(pick(3))}${index}`));
+      for (const [index, entry] of tasks.entries()) if (index && pick(4) === 0) entry.needs = [tasks[pick(index)]?.id as string];
+      const h = byHand(tasks, own, hosts ? onHosts(most) : undefined);
+      /** Questions that are open, and answered helpers that wait for their place. */
+      const asking = new Map<string, { answer: () => void; back: boolean }[]>();
+      const inAll = hosts ? Math.max(4, own) : own;
+      const check = () => {
+        // One that waits for the person, or for its place, does not work.
+        const atWork = [...h.open.keys()].filter((id) => !(asking.get(id) ?? []).some((entry) => !entry.back));
+        const context = `seed ${seed}: ${atWork.join(" ")}`;
+        expect(atWork.length, context).toBeLessThanOrEqual(inAll);
+        if (hosts) for (const [host, number] of Object.entries(most)) expect(atWork.filter((id) => id.startsWith(host)).length, context).toBeLessThanOrEqual(number);
+        // Whatever could work does: a task that is ready waits only for a place that is really in use.
+        for (const entry of tasks) {
+          if (h.started.includes(entry.id) || h.states.some((state) => state === `${entry.id} stopped` || state === `${entry.id} skipped`)) continue;
+          if (!entry.needs.every((id) => h.states.includes(`${id} done`))) continue;
+          const full = atWork.length >= inAll || (hosts && atWork.filter((id) => id.startsWith(entry.id.charAt(0))).length >= (most[entry.id.charAt(0)] ?? 1));
+          expect(full, `${context}; ${entry.id} waits for nothing`).toBe(true);
+        }
+      };
+      check();
+      for (let step = 0; step < 60 && h.open.size; step++) {
+        const open = [...h.open.keys()];
+        const id = open[pick(open.length)] as string;
+        const questions = asking.get(id) ?? [];
+        const what = pick(10);
+        if (what < 4) {
+          asking.set(id, [...questions, ask(h.open.get(id)?.place)]);
+        } else if (what < 7) {
+          for (const entry of pick(2) ? questions : questions.slice(0, 1)) entry.answer();
+        } else if (what === 7) await h.end(id, { state: "failed", text: "no", turns: 1 });
+        else if (what === 8) await h.stopOne((tasks[pick(tasks.length)] as HelperTask).id);
+        else await h.end(id);
+        await tick();
+        // Of several questions only the last answer waits for the place; the ones before it say nothing about it.
+        for (const list of asking.values()) if (list.length && list.every((entry) => entry.back)) list.length = 0;
+        check();
+      }
+      // From here on nobody asks any more: everything must come to its end by itself.
+      for (const list of asking.values()) for (const entry of list) entry.answer();
+      if (pick(5) === 0) h.abort.abort();
+      for (let left = 0; left < 40 && h.open.size; left++) {
+        await tick();
+        const atWork = [...h.open.keys()].find((id) => (asking.get(id) ?? []).every((entry) => entry.back));
+        expect(atWork, `seed ${seed}: ${h.now()} wait for places that nobody has`).toBeDefined();
+        await h.end(atWork as string);
+      }
+      expect((await h.result).length, `seed ${seed}`).toBe(tasks.length);
+    }
   });
 });

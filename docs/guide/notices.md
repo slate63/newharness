@@ -6,11 +6,13 @@ NewHarness tells you when a reply is ready, when something needs your decision, 
 - **You are on another screen of NewHarness:** a message at the top of the page, with **Open**.
 - **You are in another tab or program:** one notification of your browser for each browser you are signed in with, however many pages are open in it. If you have not switched notifications on, or the browser cannot show them, the message appears in the page instead: a hidden tab keeps it until you come back, and a page that is still on your screen beside another program shows it for six seconds.
 
+A chat in which something ended while you did not look at it has a dot beside its title in the list, on every device, until you open it. While something works there, the list shows that instead.
+
 Opening the chat, or answering its question, takes the message and the notification back on every device. A page counts as left when nobody has touched it for three minutes. If nobody has followed up a message in the page three minutes later, and you have left by then, your browser shows it too.
 
-The title of the tab begins with the number of chats you have not looked at since something in them ended, such as **(2)**, and its icon has a red mark. Archived chats do not count.
+The title of the tab begins with the number of chats you have not looked at since something in them ended, such as **(2)**, and its icon has a red mark. Archived chats do not count. Nor do jobs, which have a list of their own.
 
-You are not told about a reply that took less than five seconds, that you stopped, or that a program started with an API key. A question is always told.
+You are not told about a reply that took less than five seconds, that you stopped, or that a program started with an API key. A question is always told. A chat you were not told about still gets its dot and counts in the tab if you did not see the reply end.
 
 ## Settings
 

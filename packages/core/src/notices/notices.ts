@@ -80,6 +80,7 @@ export class Notices {
 
   /** At the end of every run that is no helper's. */
   ended(space: UserSpace, run: EndedRun): void {
+    this.#quietly((services) => { this.#markUnread(services, space, run.conversationId); });
     this.#quietly(() => {
       const about = this.#about(space, run.conversationId);
       // What ended just before is old news, whatever this one was.
@@ -92,6 +93,18 @@ export class Notices {
         this.tell(space, { kind: "reply", conversationId: run.conversationId, title, ...runEnded(space.storeFor(run.conversationId).path(run.conversationId), run.began, run.limit) });
       });
     });
+  }
+
+  /** Whatever ended there, unless a page looks at it right now. The conversation of a job is not in the list, and the job tells for itself. */
+  #markUnread(services: Connected, space: UserSpace, id: string): void {
+    if (!this.#isThere(services, space, id) || this.#bus.looksAt(space.id, id)) return;
+    if (!space.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ?", id)) this.#setUnread(services, space, id, true);
+  }
+  /** Every page is told of a change. The conversation keeps its place in the list. */
+  #setUnread({ engine }: Connected, space: UserSpace, id: string, unread: boolean): void {
+    if ((space.conversation(id).unread ?? false) === unread) return;
+    space.storeFor(id).update(id, { unread });
+    engine.announce(space, id);
   }
 
   tell(space: UserSpace, notice: Notice): void {
@@ -143,6 +156,11 @@ export class Notices {
     for (const handler of this.#handlers) void (async () => handler(space, { ...notice }))().catch((error: unknown) => { this.#log(error); });
   }
 
+  /** A page of the person looks at it now, so there is nothing in it they have not seen. */
+  looked(space: UserSpace, conversationId: string): void {
+    this.#quietly((services) => { if (this.#isThere(services, space, conversationId)) this.#setUnread(services, space, conversationId, false); });
+    this.seen(space, conversationId);
+  }
   /** Somebody answered or looked. Every page takes back what it shows of that conversation. */
   seen(space: UserSpace, conversationId: string): void {
     this.#quietly(() => {

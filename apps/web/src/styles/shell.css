@@ -40,6 +40,9 @@
 .row:hover .row-more, .row:focus-within .row-more, .row-more[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .row .row-more { opacity: 1; } }
 .activity { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--accent); }
+/* Drawn as a border, which stays when the system chooses the colours. */
+.unread { flex: none; width: 0; height: 0; border: 0.25rem solid var(--accent); border-radius: 50%; }
+.row > a:has(> .unread) .row-title { font-weight: 600; }
 .activity-queued { background: transparent; border: 2px solid var(--accent); }
 .activity-waiting { background: var(--warn); border-radius: 2px; }
 .activity-running { animation: pulse 1.4s ease-in-out infinite; }

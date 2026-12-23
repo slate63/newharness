@@ -8,7 +8,7 @@ const handlers: Handlers = {
       // Refuses one that is not the caller's, or that was deleted while the page showed it.
       if (conversationId !== null) space.conversation(conversationId);
       s.bus.looks(open, looking, conversationId);
-      if (looking && conversationId !== null) s.engine.notices.seen(space, conversationId);
+      if (looking && conversationId !== null) s.engine.notices.looked(space, conversationId);
       return {};
     },
   },

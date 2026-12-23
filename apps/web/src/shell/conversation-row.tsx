@@ -24,7 +24,7 @@ const titleOf = (conversation: Conversation): string => conversation.title || wo
 export function ConversationRow({ conversation, dated = false }: { conversation: Conversation; dated?: boolean }) {
   const [dialog, setDialog] = useState<"rename" | "delete" | "move" | "agent" | null>(null);
   const current = useStore(route, (now) => now.screen === "conversation" && now.id === conversation.id);
-  const { id, activity } = conversation;
+  const { id, activity, unread } = conversation;
   const title = titleOf(conversation);
   const working = words.activity[activity];
   return (
@@ -34,6 +34,7 @@ export function ConversationRow({ conversation, dated = false }: { conversation:
         <span className="row-title">{title}</span>
         {dated && <small>{formatWhen(conversation.updatedAt)}</small>}
         {working && <span className={`activity activity-${activity}`} title={working}><span className="visually-hidden">{working}</span></span>}
+        {unread && !working && <span className="unread" title={strings.notices.unread}><span className="visually-hidden">{strings.notices.unread}</span></span>}
       </a>
       <RowMenu conversation={conversation} title={title} onRename={() => setDialog("rename")} onDelete={() => setDialog("delete")} onMove={() => setDialog("move")} onContinue={() => setDialog("agent")} />
       {dialog === "rename" && <RenameDialog conversation={conversation} onClose={() => setDialog(null)} />}

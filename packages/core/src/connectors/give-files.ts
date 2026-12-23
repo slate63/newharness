@@ -68,13 +68,19 @@ export function findMarkers(schema: unknown, args: Args): string[] {
   return paths;
 }
 
+const says = (schemas: readonly Schema[], words: RegExp): boolean => schemas.some(({ description }) => typeof description === "string" && words.test(description));
+const namesAddress = (schemas: readonly Schema[]): boolean => schemas.some(({ format }) => format === "data-url") || says(schemas, /\bdata:|\bdata[- ]url\b/i);
+const isMarked = (schemas: readonly Schema[]): boolean => schemas.some((schema) => schema["x-nh-file"] === true);
+/** A program can open a file by its path, so it gets that unless the field plainly wants what is in the file. */
+const wantsPath = (schemas: readonly Schema[]): boolean => !isMarked(schemas)
+  && (says(schemas, /\bpath\b/i) || !(namesAddress(schemas) || schemas.some(({ contentEncoding }) => contentEncoding === "base64") || says(schemas, /\bbase ?64\b/i)));
+
 /** What stands in the call for a file. */
 function formOf(schemas: readonly Schema[], place: GivingPlace, file: { name: string; mediaType: string; data: string; inside: string }): unknown {
   const { name, mediaType: type, data, inside } = file;
-  if (schemas.some((schema) => schema["x-nh-file"] === true)) return { name, mediaType: type, data };
-  if (place !== "base64") return inside;
-  const wantsAddress = schemas.some(({ format, description }) => format === "uri" || format === "data-url" || (typeof description === "string" && /\bdata:|\bdata[- ]url\b/i.test(description)));
-  return wantsAddress ? `data:${type};base64,${data}` : data;
+  if (isMarked(schemas)) return { name, mediaType: type, data };
+  if (place !== "base64" && wantsPath(schemas)) return inside;
+  return namesAddress(schemas) || schemas.some(({ format }) => format === "uri") ? `data:${type};base64,${data}` : data;
 }
 
 /** The arguments with something in the form of each file, to check them by before anything is read. */
@@ -94,7 +100,10 @@ export async function giveFiles(schema: unknown, args: Args, read: (path: string
     // The program can write there too, so what it may have put in the way is not followed. A folder for each keeps the names as they are.
     mkdirSync(place.folder, { recursive: true, mode: 0o700 });
     const home = openFiles(place.folder, { caller: "unpack" });
-    for (const entry of files.values()) {
+    const byPath = new Set<string>();
+    replaced(schema, args, (path, schemas) => { if (wantsPath(schemas)) byPath.add(path); return null; });
+    for (const [path, entry] of files) {
+      if (!byPath.has(path)) continue;
       const inner = `received/${newKey()}/${entry.file.name}`;
       await home.writeBytes(inner, entry.content, { base: null });
       entry.inside = `${place.inside}/${inner}`;

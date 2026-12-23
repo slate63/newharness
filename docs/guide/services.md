@@ -90,7 +90,7 @@ You are asked every time, in every mode, also when the tool is set to **Allow**.
 
 The kind is told from what is in the file and not from its name. Nothing leaves before you agree, and there is no way to agree for later. Only you can agree, signed in with a browser: a program with an API key can decline and not agree. In plan mode nothing is handed over.
 
-An MCP server that is a program gets a copy in a folder of its own. The copy stays there until you remove the MCP server.
+An MCP server that is a program gets a copy in a folder of its own, and the copy stays there until you remove the MCP server. Where a tool asks for the content itself, it gets that and no copy is made.
 
 | What the assistant says | What it means |
 |---|---|

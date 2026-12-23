@@ -81,6 +81,20 @@ describe("a file for a program", () => {
     expect(readFileSync(join(home, String(first.args.path).slice("/home/user/".length)), "utf8")).toBe("hello");
   });
 
+  it("is given as its content where the field says so, and then no copy is made", async () => {
+    const home = folder();
+    const place = { folder: home, inside: "/home/user" };
+    const wants = async (field: object) => (await giveFiles(object({ content: field }), { content: marker }, read, place)).args.content;
+    expect(await wants({ ...text, description: "The picture as base64" })).toBe("aGVsbG8=");
+    expect(await wants({ ...text, contentEncoding: "base64" })).toBe("aGVsbG8=");
+    expect(await wants({ ...text, description: "A data URL" })).toBe("data:text/plain;base64,aGVsbG8=");
+    expect(await wants({ ...text, format: "data-url" })).toBe("data:text/plain;base64,aGVsbG8=");
+    expect(await wants({ type: "object", "x-nh-file": true })).toMatchObject({ data: "aGVsbG8=" });
+    expect(readdirSync(home)).toEqual([]);
+    expect(standIns(object({ content: { ...text, description: "The picture as base64" } }), { content: marker }, place)).toEqual({ content: "AA==" });
+    expect(await wants({ ...text, description: "The path of a picture, not base64" })).toMatch(/^\/home\/user\/received\//);
+  });
+
   it("is never written through a link that the program made", async () => {
     const [home, elsewhere] = [folder(), folder()];
     symlinkSync(elsewhere, join(home, "received"));

@@ -4,14 +4,14 @@ const day = 86_400_000;
 const formats = new Map<string, Intl.DateTimeFormat>();
 
 /** What the clock on the wall shows there, written as if it were UTC. */
-function wall(at: number, timeZone: string): number {
+export function wall(at: number, timeZone: string): number {
   let format = formats.get(timeZone);
   if (!format) formats.set(timeZone, (format = new Intl.DateTimeFormat("en-US", { timeZone, calendar: "gregory", numberingSystem: "latn", hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })));
   const parts = Object.fromEntries(format.formatToParts(at).map(({ type, value }) => [type, Number(value)])) as Record<"year" | "month" | "day" | "hour" | "minute" | "second", number>;
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
 }
 /** When the clock there shows this. The first time when an hour comes twice, and as much later as the clock jumped when it never does. */
-function instant(shown: number, timeZone: string): number {
+export function instant(shown: number, timeZone: string): number {
   const [before, after] = [shown - day, shown + day].map((near) => shown - (wall(near, timeZone) - near)) as [number, number];
   return wall(before, timeZone) !== shown && wall(after, timeZone) === shown ? after : before;
 }

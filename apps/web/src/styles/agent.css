@@ -61,7 +61,6 @@
 .credential { display: grid; gap: 0.9rem; width: 100%; max-width: 26rem; }
 .files { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
 .files-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
-.files-head nav { display: flex; align-items: center; flex-wrap: wrap; margin-inline-start: -0.5rem; color: var(--muted); }
 .file-list { max-height: 24rem; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 .file-list li + li { border-top: 1px solid var(--line); }
 .file-entry { display: flex; align-items: center; gap: 0.6rem; width: 100%; min-height: 2.1rem; padding: 0.25rem 0.8rem; border: 0; background: none; text-align: start; cursor: pointer; }

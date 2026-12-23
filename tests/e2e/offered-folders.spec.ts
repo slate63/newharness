@@ -152,9 +152,9 @@ test("the entry of a folder says what it is, and removing it leaves every file w
   await expect(body).toContainText("May change");
   await expect(body).toContainText(noUndo);
   await expect(page.getByRole("meter")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "letter.md" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^letter\.md/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Download everything" })).toHaveCount(0);
-  await page.getByRole("button", { name: "letter.md" }).click();
+  await page.getByRole("button", { name: /^letter\.md/ }).click();
   await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   const dialog = page.locator("dialog[open]");
@@ -172,6 +172,25 @@ test("the entry of a folder says what it is, and removing it leaves every file w
   await expect(page.getByRole("button", { name: "Download everything" })).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(dialog).toContainText("Every file in it is deleted from the server");
+});
+
+test("a person changes files in a folder of the machine and undoes it, and changes none that is only for reading", async ({ admin: page, server, machine }) => {
+  const ada = await offered(server, { name: "papers", writable: true });
+  const { id } = await makeEntry(ada, "papers");
+  await visit(page, server, `workspaces/${id}`);
+  await page.getByRole("button", { name: "Actions for letter.md" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect.poll(() => existsSync(join(machine, "papers/letter.md"))).toBe(false);
+  await expect(page.getByRole("button", { name: /^letter\.md/ })).toHaveCount(0);
+  await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: /^letter\.md/ })).toBeVisible();
+  expect(readFileSync(join(machine, "papers/letter.md"), "utf8")).toBe("Dear Bob,\nsee you on Monday.\n");
+
+  await ada.confirmed("folders.save", { name: "papers", writable: false, people: [(await ada.call("server.info", {})).user.id] });
+  await expect(page.getByText("This folder is only for reading.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "New file" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Actions for letter.md" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Open", "History", "Download"]);
 });
 
 test("the storage page says that such files are neither exported nor deleted, to whoever may use them", async ({ admin: page, server }) => {
@@ -320,6 +339,6 @@ test("nothing is cut off on a phone or a wide window, in light and dark", async 
   await page.screenshot({ path: "test-results/offered-location-320.png" });
   await page.keyboard.press("Escape");
   await visit(page, server, `workspaces/${id}`);
-  await expect(page.getByRole("button", { name: "AGENTS.md" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^AGENTS\.md/ })).toBeVisible();
   await fits(page, "workspace", () => page.getByRole("region", { name: "Workspaces", exact: true }));
 });

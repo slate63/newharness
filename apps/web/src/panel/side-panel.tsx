@@ -8,14 +8,24 @@ import { closePanel, setPanelWidth, view, type PanelKind } from "../state/view.t
 import { strings } from "../strings.ts";
 import { IconButton } from "../ui/button.tsx";
 import { ChangesPanel } from "./changes-panel.tsx";
+import { FilePanel } from "./file-panel.tsx";
 import { ItemPanel } from "./item-panel.tsx";
 import { clampPanel, largestPanel, resizeByKey, smallestPanel } from "./size.ts";
 
 const words = strings.panel;
 
+const panels: Record<PanelKind, (props: { conversationId: string }) => ReactNode> = {
+  performance: PerformancePanel,
+  items: ItemPanel,
+  changes: ChangesPanel,
+  files: FilesPanel,
+  workspace: FilePanel,
+};
+
 /** The place beside the conversation. On a phone it covers the page, so the focus moves into it. */
 export function SidePanel({ kind, conversationId, sheet, inert }: { kind: PanelKind; conversationId: string; sheet: boolean; inert: boolean }) {
   const element = useRef<HTMLElement>(null);
+  const Panel = panels[kind];
   useEffect(() => {
     if (sheet) element.current?.focus();
   }, [sheet, kind]);
@@ -26,7 +36,7 @@ export function SidePanel({ kind, conversationId, sheet, inert }: { kind: PanelK
     >
       {!sheet && <Divider panel={element} />}
       {sheet && <Toasts />}
-      {kind === "items" ? <ItemPanel conversationId={conversationId} /> : kind === "changes" ? <ChangesPanel conversationId={conversationId} /> : kind === "files" ? <FilesPanel conversationId={conversationId} /> : <PerformancePanel id={conversationId} />}
+      <Panel conversationId={conversationId} />
     </aside>
   );
 }
@@ -35,7 +45,7 @@ export function PanelHead({ children }: { children: ReactNode }) {
   return <header className="screen-head panel-head">{children}<IconButton icon="close" label={words.close} onClick={closePanel} /></header>;
 }
 
-function PerformancePanel({ id }: { id: string }) {
+function PerformancePanel({ conversationId: id }: { conversationId: string }) {
   // Measured again each time a reply is added.
   const version = useStore(openConversation, (state) => state.current?.events.at(-1)?.id ?? "");
   return <><PanelHead><h2>{strings.performance.title}</h2></PanelHead><div className="panel-body"><Performance id={id} version={version} /></div></>;

@@ -33,12 +33,12 @@ test("a file of a workspace has the colours of its language, and one without a l
   writeFileSync(join(folder, "src/sales.py"), python);
   writeFileSync(join(folder, "notes.txt"), "import this and return 42\n");
   await page.goto(`http://localhost:${server.port}/#/workspaces/${id}`);
-  await page.getByRole("button", { name: /notes\.txt/ }).click();
+  await page.getByRole("button", { name: /^notes\.txt/ }).click();
   const plain = page.getByRole("region", { name: "notes.txt" }).locator("pre");
   await expect(plain).toHaveText("import this and return 42\n");
 
   await page.getByRole("button", { name: /^src/ }).click();
-  await page.getByRole("button", { name: /sales\.py/ }).click();
+  await page.getByRole("button", { name: /^sales\.py/ }).click();
   const code = page.getByRole("region", { name: "src/sales.py" }).locator("pre");
   await expect(code.locator(".code-keyword").first()).toHaveText("import");
   await expect(code.locator(".code-comment")).toHaveText("# Adds up what was sold");
@@ -48,7 +48,7 @@ test("a file of a workspace has the colours of its language, and one without a l
 
   // The worker is there by now, so a language that somebody guessed would show.
   await page.getByRole("button", { name: "Workspace", exact: true }).click();
-  await page.getByRole("button", { name: /notes\.txt/ }).click();
+  await page.getByRole("button", { name: /^notes\.txt/ }).click();
   await expect(plain).toBeVisible();
   await page.waitForTimeout(300);
   await expect(plain.locator(colours)).toHaveCount(0);

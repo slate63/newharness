@@ -1,5 +1,5 @@
 import {
-  AddressCheckAnswer, Attachment, ConnectorDraft, MadeFile, MemoryDrafts, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
+  AddressCheckAnswer, Attachment, ConnectorDraft, MadeFile, MemoryDrafts, methods, PROTOCOL_VERSION, ProjectFile, SavedFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
   type AddressCheck, type AddressCheckRequest, type ErrorCode, type MethodName, type Params, type PushedEvent, type RequestMessage, type Result,
 } from "@newharness/protocol";
 import { soonOr } from "./worker/keep.ts";
@@ -10,10 +10,13 @@ export type FailureCode = ErrorCode | "disconnected" | "unreadable";
 
 export class RequestError extends Error {
   readonly code: FailureCode;
-  constructor(code: FailureCode, message: string) {
+  /** Which question a refused upload leaves open, if one would let it through. */
+  readonly reason: string | null;
+  constructor(code: FailureCode, message: string, reason: string | null = null) {
     super(message);
     this.name = "RequestError";
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -122,6 +125,10 @@ export const uploadMemories = (file: File, skip: number): Promise<MemoryDrafts> 
   sendFile(`/api/memory-import?${new URLSearchParams({ name: file.name, skip: String(skip) })}`, file, MemoryDrafts, () => undefined);
 export const uploadWorkspace = (file: File, progress: Progress): Promise<UploadedWorkspace> => sendFile(`/api/workspace?name=${encodeURIComponent(file.name)}`, file, UploadedWorkspace, progress);
 
+/** Puts one file into a workspace. `answers` are those to the questions it was refused with. */
+export const uploadIntoWorkspace = (workspaceId: string, path: string, file: File, answers: readonly ("replace" | "evenIfHelper" | "evenIfActsLater")[]): Promise<SavedFile> =>
+  sendFile(`/api/workspace-file?${new URLSearchParams({ workspace: workspaceId, path, ...Object.fromEntries(answers.map((answer) => [answer, "1"])) })}`, file, SavedFile, () => undefined);
+
 /** Reads a connector bundle. Nothing is saved until the user chooses to. */
 export const uploadBundle = (file: File): Promise<ConnectorDraft> => sendFile(`/api/connector-bundle?name=${encodeURIComponent(file.name)}`, file, ConnectorDraft, () => undefined);
 
@@ -138,7 +145,8 @@ function sendFile<T>(path: string, file: Blob, schema: { safeParse: (value: unkn
       const body = readJson(request.responseText);
       const parsed = schema.safeParse(body);
       if (ok && parsed.success) return resolve(parsed.data);
-      reject(new RequestError(ok ? "unreadable" : "refused", problemIn(body) || `HTTP ${request.status}`));
+      const reason = typeof body === "object" && body !== null && "reason" in body && typeof body.reason === "string" ? body.reason : "";
+      reject(new RequestError(ok ? "unreadable" : "refused", problemIn(body) || `HTTP ${request.status}`, reason || null));
     });
     request.send(file);
   });

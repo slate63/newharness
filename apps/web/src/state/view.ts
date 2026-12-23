@@ -1,8 +1,8 @@
 import { openLayer } from "./layers.ts";
 import { createStore } from "./store.ts";
 
-/** What is open around the conversation: the drawer on narrow screens, and the panel beside the conversation. */
-export type PanelKind = "performance" | "items" | "changes" | "files";
+/** What is open around the conversation: the drawer on narrow screens, and the panel beside the conversation. `files` are those the conversation made, `workspace` those of its workspace. */
+export type PanelKind = "performance" | "items" | "changes" | "files" | "workspace";
 export const view = createStore<{ menuOpen: boolean; panel: PanelKind | null; panelWidth: number | null }>({ menuOpen: false, panel: null, panelWidth: readWidth() });
 
 /** Each says that its layer was closed. Null while it is closed. */

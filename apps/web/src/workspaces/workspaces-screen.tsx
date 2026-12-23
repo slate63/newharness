@@ -75,7 +75,7 @@ export function Busy({ workspace: { busy, offered, ...workspace } }: { workspace
 
 function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
-  const { id, name, kind, origin, bytes, limitBytes, trusted, git, version, offered } = workspace;
+  const { id, name, kind, origin, bytes, limitBytes, trusted, git, offered } = workspace;
   // While the server is busy with its files it cannot say how git stands. What is being done here stays meanwhile.
   const [lastGit, setLastGit] = useState(git);
   if (git && git !== lastGit) setLastGit(git);
@@ -101,7 +101,7 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
         </div>
       </Part>
       {shownGit && <GitPart workspace={{ ...workspace, git: shownGit }} />}
-      <Part title={words.files}><FileBrowser id={id} version={version} singly={offered !== undefined} /></Part>
+      <Part title={words.files}><FileBrowser workspace={workspace} /></Part>
       {!isUntrusted(workspace) && <WorkspaceServers workspace={workspace} />}
       <HostChoices workspace={workspace} />
       {dialog === "rename" && <RenameWorkspace workspace={workspace} onClose={() => setDialog(null)} />}

@@ -2,6 +2,7 @@ import { Component, useEffect, useRef, type MouseEvent, type ReactNode } from "r
 import { CheckPage } from "./address/check-page.tsx";
 import { NewAgent } from "./agent/new-agent.tsx";
 import { JobsScreen } from "./jobs/jobs-screen.tsx";
+import { FileQuestion } from "./workspaces/file-actions.tsx";
 import { WorkspacesScreen } from "./workspaces/workspaces-screen.tsx";
 import { CommentBox } from "./comments/comment-box.tsx";
 import { ConnectorsScreen } from "./connectors/connectors-screen.tsx";
@@ -121,6 +122,7 @@ function Shell() {
       {/* Out here, because on a phone the page behind the side panel is inert. */}
       {current.screen === "conversation" && <CommentBox key={current.id} conversationId={current.id} />}
       <ScanDialog />
+      <FileQuestion />
       <PasswordDialog />
     </div>
   );

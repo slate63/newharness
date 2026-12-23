@@ -1,99 +1,137 @@
-import type { FileEntry, Result } from "@newharness/protocol";
-import { useEffect, useState } from "react";
+import type { FileEntry, Workspace } from "@newharness/protocol";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Code } from "../code/code.tsx";
 import { languageOf } from "../code/languages.ts";
-import { saveTicket, useHostBlock } from "../host.ts";
+import { pickFiles, useHostBlock } from "../host.ts";
 import { PictureView } from "../pictures/picture.tsx";
-import { attempt, call, explain } from "../state/calls.ts";
+import { useStore } from "../state/store.ts";
+import { adding, addFiles, showEntry, showFolder, useFile, useFolder, usePlace } from "../state/workfiles.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { formatBytes } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { CopyButton, Loading, Notice } from "../ui/parts.tsx";
-import { DownloadDialog } from "./download-dialog.tsx";
-import { crumbs } from "./names.ts";
+import { type Acting, ActingDialog, Crumbs, downloadEntry, DropPlace, EntryMenu } from "./file-actions.tsx";
+import { inside, nameOf } from "./names.ts";
+import "../styles/workfiles.css";
 
 const words = strings.workspaces;
+const own = strings.workfiles;
+/** The server sends one more than this, so that it shows when there are more. */
+const mostShown = 10_000;
 
-/** Looks around in a workspace. `version` changes when its files may have; `singly` leaves only one file at a time to download. */
-export function FileBrowser({ id, version, singly = false }: { id: string; version: number; singly?: boolean }) {
-  const [folder, setFolder] = useState("");
-  const [file, setFile] = useState<string | null>(null);
+/** The files of a workspace, and what a person can do with them. The same on the workspace's own page and beside a conversation. */
+export function FileBrowser({ workspace: { id, version, offered } }: { workspace: Workspace }) {
+  const place = usePlace(id);
+  const folder = place?.folder ?? "";
+  const file = place?.file ?? null;
+  const [acting, setActing] = useState<Acting | null>(null);
+  const { value: entries, problem } = useFolder(id, folder, version);
+  const names = useMemo(() => new Set(entries?.map((entry) => entry.name)), [entries]);
   const noSaving = useHostBlock("save-file");
-  const [packing, setPacking] = useState(false);
-  const download = (path: string): void => void attempt(async () => saveTicket((await call("workspaces.download", { id, path })).ticket));
-  const open = (path: string): void => {
-    // Entries say where they are from the top of the workspace, which is "" here.
-    setFolder(path.replace(/^\/workspace(\/|$)/, ""));
-    setFile(null);
+  const noPicking = useHostBlock("pick-file");
+  const progress = useStore(adding);
+  const list = useRef<HTMLDivElement>(null);
+  // Only one file at a time can be downloaded from a folder of the server's machine.
+  const singly = offered !== undefined;
+  const changeable = offered?.writable ?? true;
+  const noAdding = !changeable ? own.readOnly : progress ? own.addingNow : null;
+  const add = async (): Promise<void> => {
+    const files = await pickFiles();
+    if (files.length > 0) await addFiles(id, folder, files);
   };
   return (
-    <div className="files">
+    <div className="files" ref={list}>
       <div className="files-head">
-        <nav aria-label={words.files}>
-          <Button look="quiet" small onClick={() => open("")}>{words.root}</Button>
-          {crumbs(folder).map((crumb) => <span key={crumb.path}>/<Button look="quiet" small onClick={() => open(crumb.path)}>{crumb.name}</Button></span>)}
-        </nav>
-        {!singly && <Button small icon="down" needsServer blocked={noSaving} onClick={() => setPacking(true)}>{folder === "" ? words.downloadAll : strings.files.sizes.downloadFolder}</Button>}
+        <Crumbs label={words.files} folder={folder} onOpen={(next) => showFolder(id, next)} />
+        <div className="files-actions">
+          {changeable && <Button small needsServer onClick={() => setActing({ what: "new-file", folder, names })}>{own.newFile}</Button>}
+          {changeable && <Button small needsServer onClick={() => setActing({ what: "new-folder", folder, names })}>{own.newFolder}</Button>}
+          {changeable && <Button small needsServer blocked={noAdding ?? noPicking} onClick={() => void add()}>{own.add}</Button>}
+          {changeable && <Button small look="quiet" needsServer onClick={() => setActing({ what: "deleted", folder, names })}>{own.deletedFiles}</Button>}
+          {!singly && <Button small icon="down" needsServer blocked={noSaving} onClick={() => setActing({ what: "download", entry: { name: nameOf(folder), path: folder, kind: "folder", bytes: 0 }, names })}>{folder === "" ? words.downloadAll : strings.files.sizes.downloadFolder}</Button>}
+        </div>
       </div>
-      {packing && <DownloadDialog id={id} path={folder} onClose={() => setPacking(false)} />}
-      <Folder key={folder} id={id} path={folder} version={version} chosen={file} onOpen={(entry) => (entry.kind === "folder" ? open(entry.path) : setFile(entry.path))} />
-      {file !== null && <FileView key={file} id={id} path={file} version={version} onDownload={() => download(file)} blocked={noSaving} onClose={() => setFile(null)} />}
+      {!changeable && <p className="help">{own.readOnly}</p>}
+      {progress && <p className="help" role="status">{own.adding(progress.done, progress.of)}</p>}
+      {acting && <ActingDialog key={acting.what} id={id} acting={acting} onAct={setActing} onClose={() => setActing(null)} />}
+      <DropPlace folder={folder} blocked={noAdding} onFiles={(to, files, folders) => void addFiles(id, to, files, folders)}>
+        {problem ? <Notice tone="error">{problem}</Notice> : !entries ? <Loading /> : entries.length === 0 ? <p className="empty">{words.emptyHere}</p>
+          : <Rows key={folder} id={id} entries={entries} chosen={file} names={names} singly={singly} changeable={changeable} onAct={setActing} />}
+      </DropPlace>
+      {file !== null && <FileView key={file} id={id} path={file} line={place?.line ?? null} version={version} blocked={noSaving} onClose={() => showFolder(id, folder)} onHistory={() => setActing({ what: "history", entry: { name: nameOf(file), path: file, kind: "file", bytes: 0 }, names })} />}
     </div>
   );
 }
 
-function Folder({ id, path, version, chosen, onOpen }: { id: string; path: string; version: number; chosen: string | null; onOpen: (entry: FileEntry) => void }) {
-  const [state, setState] = useState<{ entries: FileEntry[] | null; problem: string | null }>({ entries: null, problem: null });
-  useEffect(() => {
-    let wanted = true;
-    call("workspaces.files", { id, path }).then((entries) => wanted && setState({ entries, problem: null }), (error: unknown) => wanted && setState({ entries: null, problem: explain(error) }));
-    return () => {
-      wanted = false;
-    };
-  }, [id, path, version]);
-  if (state.problem) return <Notice tone="error">{state.problem}</Notice>;
-  if (!state.entries) return <Loading />;
-  if (state.entries.length === 0) return <p className="empty">{words.emptyHere}</p>;
-  const sorted = state.entries.toSorted((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || a.name.localeCompare(b.name));
+/** Drawn anew only when something in it is another, because there can be thousands. */
+const Rows = memo(function Rows({ id, entries, chosen, names, singly, changeable, onAct }: {
+  id: string; entries: FileEntry[]; chosen: string | null; names: ReadonlySet<string>; singly: boolean; changeable: boolean; onAct: (acting: Acting) => void;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const shown = useMemo(() => (entries.length > mostShown ? entries.slice(0, mostShown) : entries), [entries]);
+  // The row that had the focus is gone with its file.
+  const keepFocus = (): void => list.current?.closest<HTMLElement>(".file-place")?.focus({ preventScroll: true });
   return (
-    <ul className="file-list">
-      {sorted.map((entry) => (
-        <li key={entry.path}>
-          <button type="button" className="file-entry" aria-current={entry.path === chosen ? "true" : undefined} onClick={() => onOpen(entry)}>
-            <Icon name={entry.kind === "folder" ? "folder" : entry.kind === "link" ? "link" : "skill"} size={16} />
-            <span className="file-name">{entry.name}</span>
-            <small>{entry.kind === "file" ? formatBytes(entry.bytes) : words[entry.kind]}</small>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="file-list" ref={list}>
+        {shown.map((entry) => <Row key={entry.path} {...{ id, entry, names, singly, changeable, onAct }} isChosen={entry.path === chosen} onGone={keepFocus} />)}
+      </ul>
+      {entries.length > mostShown && <p className="help">{own.most}</p>}
+    </>
+  );
+});
+
+function Row({ id, entry, isChosen, names, singly, changeable, onAct, onGone }: {
+  id: string; entry: FileEntry; isChosen: boolean; names: ReadonlySet<string>; singly: boolean; changeable: boolean; onAct: (acting: Acting) => void; onGone: () => void;
+}) {
+  const { kind, name, path, bytes } = entry;
+  const open = (): void => (kind === "folder" ? showFolder(id, path) : showEntry(id, path));
+  const inner = (
+    <>
+      <Icon name={kind === "folder" ? "folder" : kind === "link" ? "out" : "skill"} size={16} />
+      <span className="file-name">{name}</span>
+      <small>{kind === "file" ? formatBytes(bytes) : words[kind]}</small>
+    </>
+  );
+  return (
+    <li data-folder={kind === "folder" ? path : undefined}>
+      {kind === "link" ? <span className="file-entry" title={own.linkHelp}>{inner}</span> : <button type="button" className="file-entry" aria-current={isChosen ? "true" : undefined} onClick={open}>{inner}</button>}
+      <EntryMenu id={id} entry={entry} singly={singly} changeable={changeable} onOpen={open} onAct={(what) => onAct({ what, entry, names })} onGone={onGone} />
+    </li>
   );
 }
 
-function FileView({ id, path, version, blocked, onDownload, onClose }: { id: string; path: string; version: number; blocked: string | null; onDownload: () => void; onClose: () => void }) {
-  const [state, setState] = useState<{ file: Result<"workspaces.file"> | null; problem: string | null; /** Commands change files without a word, so each look is a new one. */ looked: number }>({ file: null, problem: null, looked: 0 });
-  useEffect(() => {
-    let wanted = true;
-    call("workspaces.file", { id, path }).then((file) => wanted && setState({ file, problem: null, looked: Date.now() }), (error: unknown) => wanted && setState({ file: null, problem: explain(error), looked: 0 }));
-    return () => {
-      wanted = false;
-    };
-  }, [id, path, version]);
-  const { file } = state;
+/** One file. `line` is where to look first. */
+function FileView({ id, path, line, version, blocked, onClose, onHistory }: { id: string; path: string; line: number | null; version: number; blocked: string | null; onClose: () => void; onHistory: () => void }) {
+  const view = useRef<HTMLElement>(null);
+  const mark = useRef<HTMLSpanElement>(null);
+  const { value: file, problem, looked } = useFile(id, path, version);
+  const isThere = file !== null || problem !== null;
+  // Below a long list nobody would see that it opened.
+  useEffect(() => { if (isThere) (mark.current ?? view.current)?.scrollIntoView({ block: line === null ? "nearest" : "center" }); }, [isThere, line]);
   return (
-    <section className="file-view" aria-label={path}>
+    <section className="file-view" aria-label={path} ref={view}>
       <header>
         <code className="full-address">{path}</code>
-        {state.file && <small>{formatBytes(state.file.bytes)}</small>}
+        {file && <small>{formatBytes(file.bytes)}</small>}
         <span className="item-actions">
-          {state.file?.text != null && <CopyButton iconOnly small text={state.file.text} />}
-          <IconButton small icon="down" label={words.download} needsServer blocked={blocked} onClick={onDownload} />
+          {file?.text != null && <CopyButton iconOnly small text={file.text} />}
+          {file && <IconButton small icon="down" label={words.download} needsServer blocked={blocked} onClick={() => downloadEntry(id, path)} />}
           <IconButton small icon="close" label={words.closeFile} onClick={onClose} />
         </span>
       </header>
-      {!state.problem && file?.picture && <div className="picture-place"><PictureView of={{ workspaceId: id, path }} name={path.split("/").at(-1) ?? path} picture={file.picture} bytes={file.bytes} version={String(state.looked)} height={file.text === null ? 480 : 240} /></div>}
-      {state.problem ? <Notice tone="error">{state.problem}</Notice> : !file ? <Loading /> : file.text !== null ? <pre className="subject" tabIndex={0}><code><Code text={file.text} language={languageOf(path)} /></code></pre> : !file.picture && <p className="empty">{file.why ?? words.binary}</p>}
+      {problem ? <Notice tone="error" action={<Button small needsServer onClick={onHistory}>{own.history}</Button>}>{problem}</Notice> : !file ? <Loading /> : (
+        <>
+          {file.picture && <div className="picture-place"><PictureView of={{ workspaceId: id, path }} name={nameOf(inside(path))} picture={file.picture} bytes={file.bytes} version={String(looked)} height={file.text === null ? 480 : 240} /></div>}
+          {file.text === null ? !file.picture && <p className="empty">{file.why ?? words.binary}</p> : (
+            <>
+              {file.why && <p className="help file-why">{file.why}</p>}
+              <pre className="subject" tabIndex={0}>{line !== null && <span ref={mark} className="file-line" style={{ top: `calc(${line - 1} * 1lh + 0.6rem)` }} />}<code><Code text={file.text} language={languageOf(path)} /></code></pre>
+            </>
+          )}
+        </>
+      )}
     </section>
   );
 }

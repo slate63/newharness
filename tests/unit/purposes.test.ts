@@ -42,6 +42,14 @@ describe("what each purpose may reach", () => {
     expect(ask(rules, "notify", "ntfy.lan", 9090, ["192.168.1.9"]).allowed).toBe(false);
     expect(ask({ ...rules, offline: true }, "notify", "ntfy.lan", 8080, ["192.168.1.9"]).allowed).toBe(false);
   });
+  it("sends a notification to a private address only when it is listed for notifications", () => {
+    const listed = policy({ allowedPrivate: ["ntfy.lan"], hosts: everywhere(["ntfy.lan"]) });
+    expect(ask(listed, "model", "ntfy.lan", 443, ["192.168.1.9"]).allowed).toBe(true);
+    expect(ask(listed, "notify", "ntfy.lan", 443, ["192.168.1.9"])).toEqual({ allowed: false, reason: "ntfy.lan is a private address the administrator has not listed for notifications" });
+    expect(ask({ ...listed, privateFor: { notify: ["ntfy.lan"] } }, "notify", "ntfy.lan", 443, ["192.168.1.9"]).allowed).toBe(true);
+    expect(ask({ ...listed, privateFor: { model: ["ntfy.lan"] } }, "notify", "ntfy.lan", 443, ["192.168.1.9"]).allowed).toBe(false);
+    expect(ask(listed, "notify", "ntfy.lan", 443, ["1.1.1.1"]).allowed).toBe(true);
+  });
   it("refuses a purpose that has no hosts", () => {
     for (const purpose of purposes) expect(ask(policy({ allowedPrivate: ["a.example"], hosts: {} }), purpose, "a.example", 443, ["1.1.1.1"]).allowed).toBe(false);
     expect(closedPolicy).toEqual({ offline: true, allowedPrivate: [], privateFor: {}, hosts: {} });

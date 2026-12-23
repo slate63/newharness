@@ -6,14 +6,14 @@ export const purposes = [
 ] as const;
 export type Purpose = (typeof purposes)[number];
 
-/** Whether listing a private address opens it for a purpose. "never": for these every host is a public one, so a name that leads to a private address is a mistake or a trap. */
-export const reachesPrivate: Record<Purpose, "listed" | "never"> = {
+/** Whether listing a private address opens it for a purpose. "own": only when it is listed for that purpose itself. "never": for these every host is a public one, so a name that leads to a private address is a mistake or a trap. */
+export const reachesPrivate: Record<Purpose, "listed" | "own" | "never"> = {
   model: "listed", connector: "listed", git: "listed", sandbox: "listed", package: "listed", update: "listed", search: "listed", web: "never", certificate: "never",
-  notify: "listed", hook: "listed", plugin: "listed", feed: "listed", server: "listed", browser: "never",
+  notify: "own", hook: "listed", plugin: "listed", feed: "listed", server: "listed", browser: "never",
 };
 
 /** How a refusal names a purpose, where its own name would not be understood. */
-const words: Partial<Record<Purpose, string>> = { connector: "an MCP server", web: "a web page", certificate: "a certificate", browser: "the browser window" };
+const words: Partial<Record<Purpose, string>> = { connector: "an MCP server", web: "a web page", certificate: "a certificate", notify: "notifications", browser: "the browser window" };
 const webPorts = [80, 443];
 
 export type EgressPolicy = {
@@ -58,12 +58,15 @@ export function decide(policy: EgressPolicy, request: EgressRequest, addresses: 
   const refused = refuseUnresolved(policy, request);
   if (refused) return refused;
   if (addresses.length === 0) return { allowed: false, reason: `${host} could not be resolved` };
-  const never = reachesPrivate[purpose] === "never";
-  const listed = !never && [...policy.allowedPrivate, ...(policy.privateFor[purpose] ?? [])].some((entry) => hostMatches(entry, host, port));
+  const reach = reachesPrivate[purpose];
+  const entries = { listed: [...policy.allowedPrivate, ...(policy.privateFor[purpose] ?? [])], own: policy.privateFor[purpose] ?? [], never: [] }[reach];
+  const listed = entries.some((entry) => hostMatches(entry, host, port));
   for (const address of addresses) {
     const isPrivate = isPrivateAddress(address);
     if (isPrivate && !listed) {
-      return { allowed: false, reason: `${host} is a private address${never ? `, which is never opened for ${words[purpose] ?? purpose}` : " the administrator has not listed"}` };
+      const word = words[purpose] ?? purpose;
+      const why = { listed: " the administrator has not listed", own: ` the administrator has not listed for ${word}`, never: `, which is never opened for ${word}` }[reach];
+      return { allowed: false, reason: `${host} is a private address${why}` };
     }
     if (!isPrivate && policy.offline) return { allowed: false, reason: offlineReason };
   }

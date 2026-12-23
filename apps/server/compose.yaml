@@ -65,6 +65,8 @@ services:
       - ${NH_WORKSPACES_FOLDER:-workspaces}:/workspaces
       # For a private certificate authority or a password file, which the settings above then name, such as /database-files/ca.pem
       - ${NH_DATABASE_FILES:-./database-files}:/database-files:ro
+      # A folder of this machine that you can offer to people in Server settings; see docs/guide/folders.md. Each goes directly below /offered.
+      # - /volume1/papers:/offered/papers
       - run:/run/newharness
     healthcheck:
       test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/newharness/core.sock", "http://core/health"]

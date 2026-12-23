@@ -99,6 +99,12 @@ docker run -d \
   ghcr.io/slate63/newharness-server:edge
 ```
 
+**To let the assistant work in a folder you already have,** add a line like this one below the other `-v` lines, or leave it out. Nobody can use the folder before you [offer it to people](docs/guide/folders.md) in the settings:
+
+```bash
+  -v /volume1/papers:/offered/papers \
+```
+
 On many NAS systems the assistant cannot run commands, skill scripts or MCP servers that are programs, because the kernel cannot confine them, and the log says `Command sandbox: not available`. Workspaces then have no cloning, upload, snapshots or download as a whole. Everything else works.
 
 **An extra protection, if the log mentions it.** The server sends everything through one logged way out. Normally the kernel enforces that as well, so that even a flaw in the server could not get round it. Many NAS kernels let only root set that up. Add `--cap-add SYS_ADMIN` to the command, and a [small program](apps/server/launch.c) uses that right once, to put the part that holds your data where there is no network. It gives up root and every right before the server starts.
@@ -165,6 +171,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Web search and web pages](docs/guide/web.md), off until the administrator chooses a service and you press the globe. Answers name the pages they come from. Pages that try to give the assistant orders were the main concern in building it.
 - Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time. The assistant has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set. When it splits work up between helpers, you can watch each of them and stop one without the others.
+- Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
 - Jobs that go on when the browser is closed, by hand or on a schedule.
 - Memory across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
@@ -174,6 +181,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Open models are weaker than the best hosted ones. How good the answers are depends on the model you choose.
 - Agent work is experimental. No model has been through the full agent test yet.
 - Whoever runs the server can read what is stored on it. Accounts are separated from each other, not from the operator.
+- In folders you already have there is no undo yet, and commands can only read. The [guide](docs/guide/folders.md) says what else to know.
 - The command sandbox is a strong guard rail, not a guarantee against a determined attack.
 - There has been no outside security review. A private network is a better choice than the open internet.
 - One model serves one person at a time, so others wait their turn.
@@ -185,6 +193,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 ## Documentation
 
 - [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
+- [Folders you already have](docs/guide/folders.md): letting the assistant work in a folder of your NAS, step by step.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
 - [The HTTP API](docs/api.md): using the server from your own programs.

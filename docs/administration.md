@@ -5,6 +5,7 @@ For the person who runs the server. All `docker compose` commands here are run i
 - [Install](#install)
 - [AppArmor](#apparmor-ubuntu-debian-and-others)
 - [Settings from the environment](#settings-from-the-environment)
+- [Folders of the server's machine](#folders-of-the-servers-machine)
 - [Reaching the server](#reaching-the-server)
 - [Wrong passwords and the proxy](#wrong-passwords-and-the-proxy)
 - [Accounts](#accounts)
@@ -112,6 +113,7 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_DATABASE_FILES` | The folder on this machine that the container sees as `/database-files` | `./database-files` |
 | `NH_DATA_FOLDER`, `NH_DATABASE_FOLDER`, `NH_WORKSPACES_FOLDER` | Folders on this machine to use in place of Docker volumes. See [Folders and network storage](#folders-and-network-storage) | Docker volumes |
 | `NH_USER` | The user and group number everything runs as | `10001:10001`. With `docker run`, whoever owns the `data` folder |
+| `NH_OFFERED_DIR` | Where the container finds the [folders you can offer to people](#folders-of-the-servers-machine). Only for `docker run`, and seldom needed | `/offered` |
 | `NH_SEED` | A number that makes a model's replies repeatable. For tests | none |
 
 The three limits apply only when a new server starts for the first time. After that, change them in Server settings.
@@ -238,6 +240,35 @@ Leave out what is on a NAS that decides about owners itself.
 - **Agent work with very many small files,** such as installing packages, is slower than on a local disk. Then keep `workspaces` local.
 - **NFS does not encrypt.** Use it only on a network you trust.
 - **One server for each set of folders.** Never let two use the same ones.
+
+## Folders of the server's machine
+
+Agent work can happen in folders that are already on the machine, for example on a NAS. They are not copied: files are changed where they are. The [guide](guide/folders.md) goes through it step by step and says what the assistant can do there. In short:
+
+1. Mount each folder directly below `/offered`. With `docker run` that is one more line for each, `-v /volume1/papers:/offered/papers`. With `:ro` at the end nothing can ever be changed in it. With Compose, make a file `compose.override.yaml` beside `compose.yaml`. Only `server` gets the folder, never `network`:
+
+   ```yaml
+   services:
+     server:
+       volumes:
+         - /volume1/papers:/offered/papers
+   ```
+
+   Compose reads this file by itself. If you start with `-f` or `COMPOSE_FILE`, name it there too. Then run `docker compose up -d`.
+2. Under **Settings**, **Server settings**, **Folders of the server's machine**, choose **Read only** or **May change** for the folder and tick who may use it. This needs your password. Until then nobody can use it, administrators included.
+
+What to know:
+
+- **There is no undo in these folders yet.** Snapshots are never taken there. Tell people to keep a copy of what matters.
+- **If the path is wrong, Docker usually makes an empty folder** and says nothing. The settings say when a folder is empty.
+- **The rights on the machine decide.** Everything runs as one user, the one in `NH_USER` or, with `docker run`, whoever owns the `data` folder. To read, it needs `r-x` on the folder and each folder in it, and `r--` on the files. To change files it needs `rwx` on the folders. Other groups that this user belongs to on the machine do not count.
+- **A changed file is a new file in the old one's place.** It keeps its permissions and then belongs to the server's user and group. Read-only files are replaced too, so protect files with **Read only** or `:ro`. A new file gets `rw-r--r--`.
+- **The command sandbox is not needed** to read, search and change files. Where it works, commands can read the folder and cannot write in it.
+- **The server's own folders and key files cannot be offered,** nor a folder that holds them or lies in them. This is checked when you save and at every start. A folder that turns out to be one of these is switched off, and the log says so.
+- **Nothing deletes what is in the folder** when an entry, an account or an offer goes away.
+- **It is not in your backup** and does not count towards anyone's storage. Back it up yourself.
+- Links, and names that begin with `.`, `@` or `#`, are not listed, and at most 50 folders are.
+- The audit log says when a folder was offered or not any more, by whom, with which right and to how many people.
 
 ## Reaching the server
 
@@ -428,6 +459,8 @@ docker compose start
 
 With folders of your own, put their paths in place of the volume names. With `NH_DATABASE=external`, leave out `database` and make a copy of your database at the same moment, for example with `pg_dump`. The files and the database refer to each other, so a pair from different days does not fit together.
 
+[Folders of the server's machine](#folders-of-the-servers-machine) that you offer to people are not in it.
+
 **The copy contains the server's keys.** Whoever has it can read everything, including saved passwords for other services. Keep it as safe as the server, and encrypt it if it leaves the machine.
 
 To restore, begin with empty volumes. **The first command deletes everything the server has now:**
@@ -512,7 +545,7 @@ The server encrypts saved keys, tokens and header values itself, with a key kept
 
 Commands the model writes run in a sandbox inside the `server` container. A command:
 
-- sees only the folders of the person and conversation it works for,
+- sees only the folders of the person and conversation it works for, and can only read a [folder of the server's machine](#folders-of-the-servers-machine),
 - has no network, unless the person allowed a host from your list for that workspace,
 - cannot see the server's data, other people's folders or other processes.
 

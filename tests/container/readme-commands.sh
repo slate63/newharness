@@ -14,6 +14,14 @@ command = command.replace("ghcr.io/slate63/newharness-server:edge", "newharness-
 print(command.replace("docker run -d", f"docker run -d {sys.argv[2]}", 1))
 X
 }
+# The optional line for a folder of one's own under "On a NAS", with a folder of this machine
+folder_line() {
+  python3 - <<'X'
+import re
+text = open("README.md").read().split("\n### On a NAS\n", 1)[1].split("\n### ", 1)[0]
+print(re.search(r"```bash\n +(-v /volume1/papers:/offered/papers) \\\n```", text).group(1).replace("/volume1/", "/tmp/"))
+X
+}
 answers() { for _ in $(seq 1 60); do curl -fs http://localhost:8080/api/session >/dev/null && return; sleep 1; done; docker logs newharness; return 1; }
 logged() { [[ "$(docker logs newharness 2>&1)" == *"$1"* ]] || { echo "The log does not say: $1"; docker logs newharness; exit 1; }; }
 # No process in the container is root or has a capability, and those that hold the data cannot use the network
@@ -79,6 +87,26 @@ command_under '### On a NAS' "$old" | bash
 for _ in $(seq 1 40); do test "$(docker inspect -f '{{.State.Health.Status}}' newharness)" = healthy && break; sleep 1; done
 test "$(docker inspect -f '{{.State.Health.Status}}' newharness)" = healthy
 gone
+
+echo "== with folders of the machine"
+# The least that is needed: the server's user may open and change the folder, and read the files.
+mkdir -p /tmp/papers /tmp/nas2/data /tmp/nas2/database /tmp/nas2/workspaces
+echo "Dear Bob" > /tmp/papers/letter.md
+chmod 400 /tmp/papers/letter.md
+chmod 700 /tmp/papers
+sudo chown -R 1026:100 /tmp/papers /tmp/nas2
+line=$(folder_line)
+command_under '### On a NAS' "$old $line -v /tmp/papers:/offered/old:ro -v /tmp/nas2/data:/offered/data -v /tmp/nas2:/offered/all -v /tmp/not-there:/offered/nowhere" | sed 's#/tmp/nas/#/tmp/nas2/#' | bash
+answers
+# As the guide says to find out which user the server is
+test "$(docker exec newharness grep -E '^(Uid|Gid)' /proc/1/status | awk '{print $2}' | xargs)" = "1026 100"
+code=$(docker logs newharness 2>&1 | grep -o "Setup code: [^ ]*" | tail -1 | cut -d" " -f3)
+before=$(docker logs newharness 2>&1 | wc -l)
+docker exec -i -e SETUP_CODE="$code" newharness node --input-type=module-typescript < tests/container/offered-folders.ts
+if docker logs newharness 2>&1 | tail -n "+$((before + 1))" | grep -i error; then echo "The log shows an error"; exit 1; fi
+gone
+test "$(sudo ls -A /tmp/papers)" = letter.md
+test "$(sudo stat -c %u:%g:%a /tmp/papers/letter.md)" = 1026:100:400
 
 echo "== the core alone, as Compose runs it, on the same kernel, with a models folder and settings that mean nothing to it"
 docker run -d --name newharness $old --network none --user 1026:100 --cap-drop ALL --security-opt no-new-privileges:true -e NH_ROLE=core -e NH_MODELS_DIR=/models -e NH_LLAMA_SERVER=/opt/llama/llama-server -v /tmp/nas/data:/data -v /tmp/nas/database:/database -v /tmp/nas/models:/models -v /tmp/nas/workspaces:/workspaces newharness-server

@@ -30,6 +30,8 @@ Commands need the command sandbox. On a server without it, chats make no files t
 
 A new file that the assistant writes with its own tool is listed too. It lies in the workspace, so it stays there when the conversation is deleted. What commands make in a workspace is not listed here. Where the server can take snapshots, **Changes** shows it.
 
+Agent work can also happen in a folder that is already on the server's machine or your NAS. That has [a guide of its own](folders.md).
+
 ## MCP servers that a workspace names
 
 A repository can have a file `.mcp.json` in its top folder that names the MCP servers its people use. NewHarness reads that file only after you trust the workspace, and trusting it starts no new server.

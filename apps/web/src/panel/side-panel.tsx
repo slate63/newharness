@@ -22,7 +22,7 @@ export function SidePanel({ kind, conversationId, sheet, inert }: { kind: PanelK
   return (
     <aside
       ref={element} className="panel" tabIndex={-1} aria-label={words.label} inert={inert}
-      onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target as Element).closest("[popover], dialog")) closePanel(); }}
+      onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target as Element).closest("[popover], dialog, .text-editor")) closePanel(); }}
     >
       {!sheet && <Divider panel={element} />}
       {sheet && <Toasts />}

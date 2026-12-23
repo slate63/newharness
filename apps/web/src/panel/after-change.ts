@@ -6,6 +6,9 @@ export type PanelState = { conversationId: string | null; items: PanelItem[]; sh
 /** Replaces an item by id, or adds it at the end. */
 export const putItem = (items: PanelItem[], item: PanelItem): PanelItem[] => (items.some((each) => each.id === item.id) ? items.map((each) => (each.id === item.id ? item : each)) : [...items, item]);
 
+/** Without a deleted item. One that is being looked at stays chosen, so that the panel can say it is gone. */
+export const withoutItem = (state: PanelState, conversationId: string, id: string): PanelState => (state.conversationId === conversationId ? { ...state, items: state.items.filter((each) => each.id !== id) } : state);
+
 /** A new item opens by itself where there is room beside the conversation. A visible item follows its newest version. */
 export function afterChange(state: PanelState, item: PanelItem, mayOpen: boolean): PanelState {
   if (item.conversationId !== state.conversationId) return state;

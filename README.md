@@ -170,7 +170,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Memories you can [bring over from another assistant](docs/guide/import.md), take back, and download as plain text.
 - A meter for the model's window, with a warning before it fills. Auto-compact replaces earlier messages with a summary for the model at a level you choose in the meter, and `/compact` does it at once.
 - Projects with their own instructions, notes and reference files.
-- A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame.
+- A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame. You can [write in them yourself](docs/guide/items.md), and it saves as you type.
 - Skills in the open Agent Skills format (`SKILL.md`), and MCP servers, which give the assistant tools through the open Model Context Protocol.
 - [Web search and web pages](docs/guide/web.md), off until the administrator chooses a service and you press the globe. Answers name the pages they come from. Pages that try to give the assistant orders were the main concern in building it.
 - Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time. The assistant has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.
@@ -202,6 +202,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 
 - [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
 - [Chats](docs/guide/chats.md): choosing a model of your own for new chats, and what happens when it is not there.
+- [Documents, pages and code in the side panel](docs/guide/items.md): writing in them, and what happens when something cannot be saved.
 - [Folders you already have](docs/guide/folders.md): letting the assistant work in a folder of your NAS, step by step.
 - [Notifications](docs/guide/notices.md): what you are told, and where. [On a phone](docs/guide/notifications.md): setting up ntfy or a webhook, and who reads the text.
 - [On the home screen of a phone](docs/guide/phone.md): iPhone, Android, and what needs an address with https.

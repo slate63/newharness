@@ -10,12 +10,14 @@ export const session = createStore<{ phase: Phase; notice: string | null }>({ ph
 /** The live connection. `ready` turns true once the server has greeted this page for the first time. */
 export const link = createStore<{ status: ConnectionStatus; retryAt: number | null; ready: boolean }>({ status: "closed", retryAt: null, ready: false });
 
-type Hooks = { created: (() => void)[]; opened: (() => void)[]; pushed: ((event: PushedEvent) => void)[]; left: (() => void)[] };
-const hooks: Hooks = { created: [], opened: [], pushed: [], left: [] };
+type Hooks = { created: (() => void)[]; opened: (() => void)[]; pushed: ((event: PushedEvent) => void)[]; left: (() => void)[]; signedOut: (() => void)[] };
+const hooks: Hooks = { created: [], opened: [], pushed: [], left: [], signedOut: [] };
 /** State modules register here: after each (re)connection, for each pushed event, and when the user signs out. */
 export const onOpened = (hook: () => void): void => void hooks.opened.push(hook);
 export const onPushed = (hook: (event: PushedEvent) => void): void => void hooks.pushed.push(hook);
 export const onLeft = (hook: () => void): void => void hooks.left.push(hook);
+/** Only when the user signs out themselves, and not when the session ended without them. */
+export const onSignedOut = (hook: () => void): void => void hooks.signedOut.push(hook);
 /** Runs when this page has just created the account it is now signed in to. */
 export const onCreated = (hook: () => void): void => void hooks.created.push(hook);
 
@@ -73,5 +75,6 @@ export async function submitSignIn(kind: SignInKind, body: Record<string, string
 export async function signOut(): Promise<void> {
   await postSignOut();
   client.close();
+  for (const hook of hooks.signedOut) hook();
   leave(null);
 }

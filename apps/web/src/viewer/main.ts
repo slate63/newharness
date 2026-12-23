@@ -15,7 +15,7 @@ import { codeLines, readItem, type ViewerItem } from "./item.ts";
 
 /**
  * Draws one side-panel item inside its isolated frame. The frame has no origin, no session and no connections;
- * all it ever says to the page around it is that it is ready, what went wrong, or which link was clicked.
+ * all it ever says to the page around it is that it is ready, what went wrong, which link was clicked, or how far it was scrolled.
  */
 const tell = (message: FrameMessage): void => parent.postMessage(message, "*");
 
@@ -25,6 +25,12 @@ function tellLink(event: MouseEvent): void {
   if (!address) return;
   event.preventDefault();
   tell({ type: "link", address });
+}
+
+/** While somebody writes, the item is drawn anew in another frame, which begins where this one was. */
+function keepPlace(): void {
+  scrollTo({ top: Number(/^#at=(\d+)$/.exec(location.hash)?.[1] ?? 0), behavior: "instant" });
+  addEventListener("scroll", () => tell({ type: "scroll", at: Math.round(scrollY) }), { passive: true });
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -131,6 +137,7 @@ async function show(): Promise<void> {
   document.body.append(target);
   try {
     target.append(item.type === "markdown" ? await markdown(item) : item.type === "code" ? code(item) : item.type === "svg" ? svg(item) : await diagram(item.content, item.dark));
+    keepPlace();
     tell({ type: "ready" });
     void colour().catch(() => undefined);
   } catch (error) {

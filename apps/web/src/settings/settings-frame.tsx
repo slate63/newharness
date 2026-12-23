@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { attempt } from "../state/calls.ts";
+import { unsavedTitles } from "../state/item-edits.ts";
 import { goInstead, type Route, routeAddress } from "../state/route.ts";
 import { serverInfo, useIsAdministrator } from "../state/server-info.ts";
 import { signOut } from "../state/session.ts";
@@ -9,6 +10,7 @@ import { setMenuOpen } from "../state/view.ts";
 import { useWaiting } from "../state/waiting.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
+import { ConfirmDialog } from "../ui/dialog.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { useNarrow } from "../ui/narrow.ts";
 import { Badge } from "../ui/parts.tsx";
@@ -68,10 +70,20 @@ export function SettingsFrame({ entry, address, children }: { entry: EntryKey | 
 function SettingsMenu({ current }: { current: EntryKey | null }) {
   const features = useStore(serverInfo, ({ info }) => info?.features ?? noFeatures);
   const administrator = useIsAdministrator();
+  const [unsaved, setUnsaved] = useState<string[]>([]);
+  /** What was written in an item and cannot be saved goes with the session, so it asks first. */
+  const leave = async (): Promise<void> => {
+    const titles = await unsavedTitles();
+    if (titles.length > 0) setUnsaved(titles);
+    else await signOut();
+  };
   return (
     <nav className="settings-nav" aria-label={words.title}>
       {menuGroups(features, administrator).map((group) => <Group key={group.key} group={group} current={current} />)}
-      <Button look="quiet" icon="out" className="side-link sign-out" needsServer onClick={() => void attempt(signOut)}>{strings.menu.signOut}</Button>
+      <Button look="quiet" icon="out" className="side-link sign-out" needsServer onClick={() => void attempt(leave)}>{strings.menu.signOut}</Button>
+      {unsaved.length > 0 && (
+        <ConfirmDialog danger title={strings.items.edit.signOutTitle} text={strings.items.edit.signOutText(unsaved)} action={strings.menu.signOut} onClose={() => setUnsaved([])} onConfirm={() => { setUnsaved([]); void attempt(signOut); }} />
+      )}
     </nav>
   );
 }

@@ -1,0 +1,40 @@
+# Documents, pages and code in the side panel
+
+What the assistant makes for you to keep appears beside the chat. You can change it yourself, too.
+
+## Write in it
+
+Press **Edit**. You see the text it is made of: Markdown for a document, the source for code, a page, a drawing or a diagram. If the panel is wide enough, the result stands beside it. Otherwise switch between **Text** and **Result**. Drag the edge of the panel to make it wider.
+
+There is no button for saving. Your text is saved when you pause, and when you press **Done**, close the panel or go to another chat. **Saved** says that the server has it.
+
+What you write within about ten minutes becomes one new version. The arrows beside the version number lead to earlier ones. To go on from an earlier version, press **Make this the newest** first. An item keeps its first version and the newest 199.
+
+> The assistant is not yet told what you changed. Say so in your message if it matters. If it writes the item anew, your version stays among the earlier ones.
+
+## When something else changes the same item
+
+If the assistant or another window of yours changes the item while you write, both changes are put together. If both changed the same line, both lines stay, and a message leads you there. Delete the one you do not want.
+
+## When it cannot be saved
+
+| What you see | What it means |
+|---|---|
+| "Not saved: no connection. Your text stays here." | Go on writing. It is saved when the connection is back, as long as the page stays open |
+| "Not saved:" and a reason | For example, your storage on the server is full. Make room, then press **Try again** |
+| "You have unsaved text from before." | The page was loaded again before everything was saved. **Use it** puts your text together with the newest version |
+| "This item was deleted. Copy your text if you need it." | It was deleted in another window or with its chat. **Copy your text** takes it along |
+
+Unsaved text is kept for a reload in the same tab only. It is gone when you close the tab, so the browser asks you first. In an incognito chat nothing is kept in the browser, and a reload loses what was not saved.
+
+## The menu of an item
+
+- **Rename** gives it another name.
+- **Copy to a chat** puts a copy of the newest version into another chat or a new one. From an incognito chat, the copy stays in the other chat when you close the incognito one.
+- **Delete** removes it with all its versions. This cannot be undone.
+- **Plain text field** replaces the editor with the browser's own text field. Try it if dictation, a screen reader or your keyboard has trouble with the editor. The choice counts for this browser.
+- **Edit as text** is there for sheets.
+
+A text of more than 1,000,000 characters is too long to edit here. You can still download it.
+
+With the keyboard: Tab leaves the editor until you have typed something in it. After that, press Escape and then Tab.

@@ -1,33 +1,57 @@
 import type { PanelItem, Result } from "@newharness/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Code } from "../code/code.tsx";
 import { languageOfItem } from "../code/languages.ts";
 import { saveTicket, useHostBlock } from "../host.ts";
 import { attempt, call, explain } from "../state/calls.ts";
+import { draftOf, isTooLong, itemEdits, longestEdited, saveNow, textOf } from "../state/item-edits.ts";
 import { openItem, panel, restoreVersion, showVersion } from "../state/panel.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
-import { ActionButton, CopyLaterButton, Loading, Notice } from "../ui/parts.tsx";
+import { ActionButton, CopyButton, CopyLaterButton, Loading, Notice } from "../ui/parts.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
+import { DraftOffer, ItemEditor } from "./item-editor.tsx";
 import { ItemFrame } from "./item-frame.tsx";
+import { ItemMenu } from "./item-menu.tsx";
 import { PanelHead } from "./side-panel.tsx";
 
 const words = strings.panel;
+const editing = strings.items.edit;
+/** How often the result is drawn anew while somebody types. */
+const drawnEvery = 2_000;
 
 export function ItemPanel({ conversationId }: { conversationId: string }) {
   const { items, shown, version } = useStore(panel);
+  // An item that was deleted while somebody wrote in it stays until they have taken their text.
+  const edited = useStore(itemEdits, (all) => (shown === null ? undefined : all[shown]));
   const item = items.find((each) => each.id === shown);
+  if (!item && edited) return <Gone key={edited.item.id} item={edited.item} />;
   if (!item) return <><PanelHead><h2>{words.label}</h2></PanelHead><div className="panel-body"><p className="empty">{words.gone}</p></div></>;
   return <Item key={item.id} conversationId={conversationId} item={item} items={items} version={version} />;
+}
+
+function Gone({ item }: { item: PanelItem }) {
+  return (
+    <>
+      <PanelHead><h2 title={item.title}>{item.title || words.untitled}</h2></PanelHead>
+      <div className="item-bar"><span className="item-type">{words.types[item.type]}</span><span className="item-actions"><CopyButton text={textOf(item.id)} label={editing.copyText} /></span></div>
+      <ItemEditor item={item} result={null} />
+    </>
+  );
 }
 
 function Item({ conversationId, item, items, version }: { conversationId: string; item: PanelItem; items: PanelItem[]; version: number | null }) {
   const [source, setSource] = useState(false);
   const [reloads, setReloads] = useState(0);
   const noSaving = useHostBlock("save-file");
+  // Text that was left unsaved goes on in the editor.
+  const isHeld = useStore(itemEdits, (all) => all[item.id] !== undefined);
+  const [isEditing, setIsEditing] = useState(isHeld);
+  const [hasDraft, setHasDraft] = useState(() => draftOf(item.id) !== null);
+  const tooLong = useTooLong(item);
   const { id, type, versions, language } = item;
   const title = item.title || words.untitled;
   const found = version === null ? -1 : versions.findIndex((each) => each.number === version);
@@ -39,6 +63,10 @@ function Item({ conversationId, item, items, version }: { conversationId: string
     const next = versions[index + offset];
     if (next) showVersion(index + offset === versions.length - 1 ? null : next.number);
   };
+  const isOpen = isEditing && isNewest;
+  const editBlock = !isNewest ? editing.earlier : hasDraft ? editing.chooseFirst : tooLong ? editing.tooLong : null;
+  const edit = (): void => { setSource(false); setIsEditing(true); };
+  const drawn = useAtMostEvery(current?.hash ?? "", drawnEvery);
   const params = { conversationId, id, ...(number !== undefined && { version: number }) };
   return (
     <>
@@ -61,23 +89,31 @@ function Item({ conversationId, item, items, version }: { conversationId: string
           </span>
         )}
         <span className="item-actions">
-          <Button small look="quiet" aria-pressed={source} onClick={() => setSource(!source)}>{source ? words.showItem : words.showSource}</Button>
-          <CopyLaterButton label={words.copy} load={async () => (await call("panel.content", params)).content} />
-          <IconButton small icon="down" label={words.download} needsServer blocked={noSaving} onClick={() => void attempt(async () => saveTicket((await call("panel.download", params)).ticket))} />
+          {isOpen ? <Button small look="quiet" icon="check" hint={editing.doneHint} onClick={() => setIsEditing(false)}>{editing.done}</Button> : (
+            <>
+              {type !== "sheet" && <Button small look="quiet" icon="edit" needsServer blocked={editBlock} onClick={edit}>{strings.edit}</Button>}
+              <Button small look="quiet" aria-pressed={source} onClick={() => setSource(!source)}>{source ? words.showItem : words.showSource}</Button>
+            </>
+          )}
+          <CopyLaterButton label={words.copy} load={async () => (isOpen ? textOf(id) : (await call("panel.content", params)).content)} />
+          <IconButton small icon="down" label={words.download} needsServer blocked={noSaving} onClick={() => void attempt(async () => { await saveNow(id); saveTicket((await call("panel.download", params)).ticket); })} />
           <IconButton small icon="retry" label={words.reload} needsServer onClick={() => setReloads(reloads + 1)} />
+          <ItemMenu item={item} onEditAsText={type === "sheet" && !isOpen ? edit : undefined} editBlock={editBlock} />
         </span>
       </div>
       {!isNewest && number !== undefined && (
         <Notice action={<ActionButton small action={() => attempt(() => restoreVersion(conversationId, id, number))}>{words.restore}</ActionButton>}>{words.earlier(current ? formatWhen(current.at) : "")}</Notice>
       )}
-      {/* A new key gives every version a frame of its own, so nothing is left over from the one before. */}
-      {source ? <Source key={`${number}-${reloads}`} params={params} language={languageOfItem(item)} /> : <ItemFrame key={`${number}-${reloads}`} params={params} type={type} title={title} />}
+      {hasDraft && isNewest && <DraftOffer item={item} onUse={() => { setHasDraft(false); edit(); }} onDone={() => setHasDraft(false)} />}
+      {/* A new key gives every version a frame of its own, so nothing is left over from the one before. Beside the editor the one before stays until the next is drawn. */}
+      {isOpen ? <ItemEditor item={item} result={<ItemFrame key={reloads} params={{ conversationId, id }} type={type} title={title} hash={drawn} />} />
+        : source ? <Source key={`${number}-${reloads}`} params={params} hash={current?.hash} language={languageOfItem(item)} /> : <ItemFrame key={`${number}-${reloads}`} params={params} type={type} title={title} hash={current?.hash} />}
     </>
   );
 }
 
 /** The item's text, put into the page as text with colours and nothing else. */
-function Source({ params, language }: { params: { conversationId: string; id: string; version?: number }; language: string }) {
+function Source({ params, hash, language }: { params: { conversationId: string; id: string; version?: number }; /** The same version gets another one while the person goes on with it. */ hash: string | undefined; language: string }) {
   const [state, setState] = useState<{ content: Result<"panel.content"> | null; problem: string | null }>({ content: null, problem: null });
   const { conversationId, id, version } = params;
   useEffect(() => {
@@ -86,7 +122,34 @@ function Source({ params, language }: { params: { conversationId: string; id: st
     return () => {
       wanted = false;
     };
-  }, [conversationId, id, version]);
+  }, [conversationId, id, version, hash]);
   if (state.problem) return <Notice tone="error">{state.problem}</Notice>;
   return state.content ? <pre className="item-source" tabIndex={0} aria-label={words.showSource}><code><Code text={state.content.content} language={language} /></code></pre> : <Loading />;
+}
+
+/** Its size says so for nearly every item. Only for one near the limit its characters are counted. */
+function useTooLong(item: PanelItem): boolean {
+  const [isLong, setIsLong] = useState(false);
+  const isNear = item.bytes > longestEdited;
+  const latest = useRef(item);
+  useEffect(() => { latest.current = item; });
+  useEffect(() => {
+    if (!isNear) return;
+    let isWanted = true;
+    void attempt(() => isTooLong(latest.current), () => undefined).then((found) => { if (isWanted) setIsLong(found ?? false); });
+    return () => { isWanted = false; };
+  }, [isNear, item.id, item.bytes]);
+  return isNear && isLong;
+}
+
+/** The newest value, but never a new one sooner than this after the last. */
+function useAtMostEvery(value: string, milliseconds: number): string {
+  const [shown, setShown] = useState(value);
+  const last = useRef(0);
+  useEffect(() => {
+    if (value === shown) return;
+    const timer = setTimeout(() => { last.current = Date.now(); setShown(value); }, Math.max(0, last.current + milliseconds - Date.now()));
+    return () => clearTimeout(timer);
+  }, [value, shown, milliseconds]);
+  return shown;
 }

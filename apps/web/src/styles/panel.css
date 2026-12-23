@@ -16,7 +16,28 @@
 .item-view > .notice { border-radius: 0; }
 .item-view > .loading { position: absolute; inset: 0 auto auto 0.5rem; }
 .item-note { padding: 0.45rem 1.25rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--small); }
+.item-frames { position: relative; flex: 1; min-height: 0; display: flex; }
 .item-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--page); }
+/* It is drawn behind the one that is seen until it is ready. */
+.item-frame-next { position: absolute; inset: 0; height: 100%; z-index: -1; opacity: 0; }
+
+.item-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.item-editor > .notice { flex: none; border-radius: 0; }
+.item-editor-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.75rem; min-height: 2.5rem; padding: 0.25rem 0.75rem 0.25rem 1.25rem; border-bottom: 1px solid var(--line); }
+.save-state { flex: 1; min-width: 0; color: var(--muted); font-size: var(--small); text-align: end; }
+.save-trouble { color: var(--danger); text-align: start; }
+@media (max-width: 40rem) { .save-trouble { order: 1; flex-basis: 100%; } .item-editor-bar > .button { margin-inline-start: auto; } }
+.item-editor-sides { flex: 1; min-height: 0; display: flex; }
+.item-editor-sides > * { flex: 1 1 0; min-width: 0; }
+.item-editor-text + .item-view { border-inline-start: 1px solid var(--line); }
+.item-editor-text[hidden] { display: none; }
+.item-editor-text[hidden] + .item-view { border: 0; }
+.item-draft-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.copy-to { display: grid; gap: 0.75rem; }
+.copy-places { display: grid; max-height: 40vh; overflow-y: auto; }
+.copy-choice { display: flex; align-items: center; gap: 0.6rem; min-height: 2.5rem; cursor: pointer; }
+.copy-choice input { flex: none; }
+.copy-choice span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-source { flex: 1; min-height: 0; overflow: auto; padding: 1rem 1.25rem; background: var(--page); font-size: 0.8125rem; line-height: 1.5; }
 .item-source:focus-visible { outline-offset: -2px; }
 .panel-card { display: flex; align-items: center; gap: 0.75rem; width: min(26rem, 100%); padding: 0.6rem 0.9rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--raised); text-align: start; cursor: pointer; }

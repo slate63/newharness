@@ -18,7 +18,7 @@ export async function call<M extends MethodName>(method: M, params: Params<M>): 
   } catch (error) {
     if (!needsConfirmation(error)) throw error;
     // One dialog at a time, even when two actions need it at once.
-    const attempt = confirming.then(() => withPassword(method, params, error));
+    const attempt = confirming.then(() => onceConfirmed(method, params, error));
     confirming = attempt.catch(() => undefined);
     return attempt;
   }
@@ -27,7 +27,7 @@ export async function call<M extends MethodName>(method: M, params: Params<M>): 
 const needsConfirmation = (error: unknown): error is RequestError =>
   error instanceof RequestError && (error.code === "password-required" || error.code === "second-factor-required" || error.code === "wrong-password");
 
-async function withPassword<M extends MethodName>(method: M, params: Params<M>, first: RequestError): Promise<Result<M>> {
+async function onceConfirmed<M extends MethodName>(method: M, params: Params<M>, first: RequestError): Promise<Result<M>> {
   let needsCode = first.code === "second-factor-required" || serverInfo.get().info?.user.secondFactor === true;
   let problem: string | null = null;
   for (;;) {

@@ -5,6 +5,7 @@ import { loadConversations } from "./conversations.ts";
 import { loadModels } from "./models.ts";
 import { leaveConversation, reopen } from "./open-conversation.ts";
 import { loadPreferences, preferences, updatePreferences } from "./preferences.ts";
+import { watchHiding } from "./item-edits.ts";
 import { watchInstall } from "./install.ts";
 import { pageUsed, reportPresence, watchPresence } from "./presence.ts";
 import { followBack } from "./layers.ts";
@@ -106,6 +107,7 @@ export function startInterface(): void {
   followAddress();
   followBack();
   watchReturn();
+  watchHiding();
   // Settings lie over the conversation, so it stays open behind them; a new chat replaces it.
   route.subscribe(() => route.get().screen === "new" && leaveConversation());
   void start();

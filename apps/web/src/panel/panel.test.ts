@@ -1,6 +1,6 @@
 import type { PanelItem } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { afterChange, type PanelState } from "./after-change.ts";
+import { afterChange, type PanelState, withoutItem } from "./after-change.ts";
 import { readFrameMessage } from "./frame-message.ts";
 import { clampPanel, resizeByKey } from "./size.ts";
 
@@ -14,6 +14,10 @@ describe("messages from the frame", () => {
     expect(readFrameMessage({ type: "ready", extra: 1 })).toEqual({ type: "ready" });
     expect(readFrameMessage({ type: "problem", message: "x".repeat(900) })).toMatchObject({ message: "x".repeat(500) });
     for (const data of [null, "ready", { type: "problem" }, { type: "problem", message: 3 }, { type: "navigate" }]) expect(readFrameMessage(data)).toBeNull();
+  });
+  it("takes a place in the item only when it is a whole number", () => {
+    expect(readFrameMessage({ type: "scroll", at: 120 })).toEqual({ type: "scroll", at: 120 });
+    for (const at of [-1, 1.5, Infinity, NaN, "120", null, undefined, {}]) expect(readFrameMessage({ type: "scroll", at })).toBeNull();
   });
   it("takes a link only when it leads to a web page and is not endless", () => {
     expect(readFrameMessage({ type: "link", address: "https://example.org/a?b=1#c", extra: 1 })).toEqual({ type: "link", address: "https://example.org/a?b=1#c" });
@@ -55,6 +59,11 @@ describe("when an item changes", () => {
     const full = item("a", 3);
     const next = { ...full, versions: item("a", 4).versions.toSpliced(1, 1) };
     expect(afterChange(state({ items: [full], shown: "a", version: 1 }), next, true)).toMatchObject({ version: null });
+  });
+  it("takes a deleted item away and leaves it chosen, so that the panel can say so", () => {
+    expect(withoutItem(state({ shown: "a" }), "c", "a")).toMatchObject({ items: [], shown: "a" });
+    const before = state();
+    expect(withoutItem(before, "other", "a")).toBe(before);
   });
   it("ignores other conversations", () => {
     const before = state();

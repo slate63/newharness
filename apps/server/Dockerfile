@@ -29,7 +29,7 @@ RUN mkdir /made && cd /src && gcc -shared -fPIC -O2 -Wall -Werror -o /made/open-
 
 FROM ubuntu:26.04
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-    bubblewrap ca-certificates curl fontconfig fonts-dejavu-core git libnss-wrapper libssl3t64 libstdc++6 \
+    bubblewrap ca-certificates curl fontconfig fonts-dejavu-core git libnss-wrapper libssl3t64 libstdc++6 openssl \
     postgresql-18 \
     python3 python3-docx python3-openpyxl python3-pil python3-pip python3-lxml python3-pypdf python3-reportlab python3-typing-extensions python3-venv python3-xlsxwriter \
     ripgrep socat tini unzip zip \

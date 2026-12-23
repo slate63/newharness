@@ -19,6 +19,9 @@ export type Sent = { ok: true } | {
 /** One way of telling a person who has no page open. */
 export type Channel = { kind: DeviceRow["kind"]; send: (device: DeviceRow, message: Message, signal: AbortSignal) => Promise<Sent> };
 export type Channels = Map<Channel["kind"], Channel>;
+/** Work stands still until the person answers. */
+export const isUrgent = (kind: Message["kind"]): boolean => kind === "question" || kind === "approval";
+export const noAnswer = "It did not work: there was no answer within 10 seconds.";
 
 /**
  * The only way to a channel. Asks first, and at that moment, whether the person may still be told: nothing leaves for an account that is disabled, or

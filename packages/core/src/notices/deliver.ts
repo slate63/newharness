@@ -3,7 +3,7 @@ import type { Services } from "../server/services.ts";
 import { DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
-import { type Channels, type Message, sendTo, type Sent } from "./channel.ts";
+import { type Channels, isUrgent, type Message, noAnswer, sendTo, type Sent } from "./channel.ts";
 import type { DeviceRow, NoticeDevices } from "./devices.ts";
 import type { AwayNotice } from "./notices.ts";
 import { quietUntil } from "./quiet.ts";
@@ -195,7 +195,7 @@ export class Delivery {
   }
   /** One line for all of them. It leads to the conversation when they are about the same one. */
   #counted(device: DeviceRow, held: Due[]): Message {
-    const about = held.find(({ kind }) => kind === "question" || kind === "approval") ?? (held[0] as Due);
+    const about = held.find(({ kind }) => isUrgent(kind)) ?? (held[0] as Due);
     const same = held.every(({ conversationId, kind }) => conversationId === about.conversationId && (conversationId !== null || kind === about.kind));
     return this.#message(device, duringQuiet(held.length), same ? about : { ...about, conversationId: null }, same);
   }
@@ -214,7 +214,7 @@ export class Delivery {
     const signal = AbortSignal.any([tooLong.signal, this.#closing.signal]);
     const timer = setTimeout(() => { tooLong.abort(); }, longestTry).unref();
     let stop = (): void => undefined;
-    const ended = new Promise<Sent>((resolve) => { stop = () => { resolve(failed("It did not work: there was no answer within 10 seconds.")); }; signal.addEventListener("abort", stop, { once: true }); });
+    const ended = new Promise<Sent>((resolve) => { stop = () => { resolve(failed(noAnswer)); }; signal.addEventListener("abort", stop, { once: true }); });
     try { return await Promise.race([sendTo(this.#s, channel, device, message, signal), ended]); } catch (error) {
       // Not its words: they can hold the address, which can be a secret.
       this.#s.config.log(`Notifications: ${device.kind} failed: ${error instanceof Error ? error.name : "unknown"}`);

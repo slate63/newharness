@@ -42,7 +42,7 @@ export const noticeHosts = (db: Database): string[] => { const { push, hosts } =
 export const homeHosts = (db: Database): string[] => noticeServer(db).hosts.filter(({ home }) => home).map(({ host }) => host);
 
 /** `host:port`, with the usual port when none is named. A name with its final dot is the same name. */
-function placeOf(address: URL): string {
+export function placeOf(address: URL): string {
   const url = new URL(address);
   url.hostname = url.hostname.replace(/\.$/, "");
   return hostPort(url);

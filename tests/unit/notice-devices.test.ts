@@ -17,6 +17,7 @@ import { decide, type Purpose } from "../../packages/nethelper/src/index.ts";
 import type { MethodName, Params } from "../../packages/protocol/src/index.ts";
 import { member } from "../fixtures/assistant.ts";
 import type { TestClient } from "../fixtures/client.ts";
+import { FakeWeb } from "../fixtures/fake-web.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
 const nas = "http://192.168.1.20:8090";
@@ -39,7 +40,8 @@ describe("devices for notifications", () => {
   const waits = (deviceId: string) => { const id = newId(); s().db.run("INSERT INTO notice_waiting VALUES (?, ?, ?, ?)", id, deviceId, 1, "{}"); return () => s().db.get("SELECT 1 AS one FROM notice_waiting WHERE id = ?", id) !== undefined; };
   const audit = async () => (await ada.call("server.audit", {})).map(({ user, action, detail }) => ({ user, action, detail }));
   beforeAll(async () => {
-    server = await startTestServer();
+    // A test of a device really sends. Nothing answers here, and nothing leaves this computer.
+    server = await startTestServer({ web: new FakeWeb() });
     ada = await server.administrator();
     bob = await member(server, ada);
     bobId = (await bob.call("server.info", {})).user.id;

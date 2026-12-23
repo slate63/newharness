@@ -2,7 +2,7 @@
 
 The assistant can work in a folder that is already on your NAS or on the machine that runs NewHarness, such as `papers` or `recipes`. It then reads and changes the files where they are. Nothing is copied.
 
-**There is no undo in these folders yet. Keep a copy of what matters.** Begin with a folder that holds copies of a few files, until you know how it works on your system.
+**A file that the assistant changed can be put back for 30 days, as long as nobody changed it since.** This is no backup, so keep a copy of what matters. Begin with a folder that holds copies of a few files, until you know how it works on your system.
 
 - [What you need](#what-you-need)
 - [1. Add the folder to the container](#1-add-the-folder-to-the-container)
@@ -10,6 +10,7 @@ The assistant can work in a folder that is already on your NAS or on the machine
 - [3. Choose who may use it](#3-choose-who-may-use-it)
 - [4. Work in it](#4-work-in-it)
 - [What the assistant can do there](#what-the-assistant-can-do-there)
+- [Putting a file back](#putting-a-file-back)
 - [When several people use one folder](#when-several-people-use-one-folder)
 - [Taking a folder away](#taking-a-folder-away)
 - [When something is wrong](#when-something-is-wrong)
@@ -95,7 +96,7 @@ If something is missing, the page says what. [When something is wrong](#when-som
 3. The first time you are asked whether you trust what is in it. This is about `AGENTS.md`, `CLAUDE.md` and `.mcp.json`, files with which a folder can give the assistant instructions or name MCP servers. You can open the instructions there and read them. If you do not know them, you need not agree: the work goes on without them.
 4. Write what should be done, for example "Correct the spelling in letter.md".
 
-With **Ask**, which is chosen at first, you see each change before it is made and allow it or not. **Because there is no undo, stay with Ask.** With **Accept edits** and **Auto-run**, files are changed without a question.
+With **Ask**, which is chosen at first, you see each change before it is made and allow it or not. With **Accept edits** and **Auto-run**, files are changed, moved and deleted without a question. You are still asked before a file is deleted that is too large to keep for an undo.
 
 A job can work in the folder as well, once you have chosen it here: pick it under **Workspace** when you start the job. An ordinary chat cannot.
 
@@ -108,8 +109,8 @@ A job can work in the folder as well, once you have chosen it here: pick it unde
 | Change text files, and make new files and folders | Yes, with **May change** |
 | Read PDF, Word or Excel files and pictures with its file tools | No |
 | Change text in an old encoding, not UTF-8 | No. It says so and leaves the file alone |
-| Delete, rename or move files | No |
-| Undo a change | Not yet. It can replace everything a file says, and what was there before is gone |
+| Delete, rename or move files | Yes, with **May change**, one file at a time. It cannot delete a folder |
+| Undo a change | Yes, file by file. See [Putting a file back](#putting-a-file-back) |
 | Run commands | Only where the [command sandbox](../administration.md#the-command-sandbox) works. They can read the folder and cannot write in it |
 | Follow links to somewhere else | No |
 
@@ -123,6 +124,16 @@ Good to know:
 - **Git:** fetching, pulling, pushing and switching branches are not possible here. Use git on the machine where the folder is kept.
 - **An MCP server that is a program** cannot be given the folder.
 - The folder does not count towards the storage you may use. **Export** leaves its files out, and only single files can be downloaded. The backup of the server does not hold them either, so the folder needs a backup of its own.
+
+## Putting a file back
+
+**Changes** at the top of the conversation lists each file that this conversation and its helpers changed. **Put back** below a file brings back what it was before. A new file goes away again, a deleted one is there again, and one that was moved goes back to its old place. This changes the file for everybody who uses the folder.
+
+- **What others wrote stays.** If anybody saved the file after the assistant, it is not put back, and you read "This file has changed since. Undo would lose that." If somebody wrote between two changes of the assistant, the file goes back to what they wrote and no further.
+- **You see only your own conversation there,** not what others or your other conversations changed.
+- **Only single files go back.** **Go back to before this message** offers only the conversation, because putting back the whole folder would undo the work of others too.
+- **What was there before is kept for 30 days** in your own data on the server, and counts towards your storage. When there is no room for it, the file is not changed.
+- A folder that the assistant made for a new file stays, also when it is empty.
 
 ## When several people use one folder
 
@@ -153,4 +164,5 @@ NewHarness never deletes the files with any of this. **Remove** on the page of t
 | "The folder is not there. Is it still mounted?" | The container was started without the line for this folder, or with another name after the colon. Start it again with the right line, as in [step 1](#1-add-the-folder-to-the-container). Or the disk is away: when it is back, type `docker restart newharness` |
 | "This folder holds the server's own data, or lies in it. Mount another one." | The folder contains NewHarness's own folders, with its keys and everybody's conversations. Choose a smaller one: `/volume1/papers`, not `/volume1` |
 | "That folder no longer exists." | You are not, or no longer, among the people who may use it. Ask the administrator |
+| "This file has changed since. Undo would lose that." | Somebody saved the file after the assistant. It stays as they left it. To have the old text all the same, ask the assistant to change it |
 | "The file changed since it was read. Read it again." | Somebody else saved it meanwhile, and nothing was lost. Ask the assistant to try again |

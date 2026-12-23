@@ -190,7 +190,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Open models are weaker than the best hosted ones. How good the answers are depends on the model you choose.
 - Agent work is experimental. No model has been through the full agent test yet.
 - Whoever runs the server can read what is stored on it. Accounts are separated from each other, not from the operator.
-- In folders you already have there is no undo yet, and commands can only read. The [guide](docs/guide/folders.md) says what else to know.
+- In folders you already have, only single files can be put back, for 30 days, and commands can only read. The [guide](docs/guide/folders.md) says what else to know.
 - The command sandbox is a strong guard rail, not a guarantee against a determined attack.
 - There has been no outside security review. A private network is a better choice than the open internet.
 - One model serves one person at a time, so others wait their turn.

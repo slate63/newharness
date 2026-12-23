@@ -322,6 +322,37 @@ export class WorkFiles {
     return keptRow({ ...done, what: after === null ? "made" : "changed" });
   }
 
+  /**
+   * Puts back what several actions changed together, as one action of the person. Each row says what a file was and what they left, and all still have
+   * to be as they left them. Nothing is changed unless everything can go back.
+   */
+  async putBack(space: UserSpace, workspaceId: string, rows: readonly KeptRow[]): Promise<void> {
+    for (const { path } of rows) this.#checkName(workspaceId, path, person);
+    const [gone, come] = [rows.find((row) => row.after === null), rows.find((row) => row.before === null)];
+    try {
+      // Only moved: that needs no room, however large it is.
+      if (rows.length === 2 && gone && come && gone.before === come.after) await this.#move(space, workspaceId, come.path, gone.path, person, new Map([[come.path, come.after]]));
+      else await this.#kept.whileKeeping(space, async (hashes) => {
+        const files = this.#files(space, workspaceId, person);
+        for (const { path, after } of rows) if (((await stateAt(files, path))?.hash ?? null) !== after) throw undoLoses();
+        // Files that changed places hold what the others were, so all are kept before the first is replaced.
+        for (const { path } of rows) {
+          const tree = await treeAt(files, path);
+          if (tree) try { await this.#kept.keep(space, files, tree, hashes); } catch (error) { throw error instanceof NotKept ? new NotRemoved(error.reason, 1) : error; }
+        }
+        if ((await this.missing(space, rows.flatMap(({ before }) => before ?? []))).length) throw new UserError("conflict", "What this file held before is not kept any more, so it cannot be put back.");
+        await this.#putBack(space, workspaceId, rows, hashes, false);
+      });
+    } catch (error) { throw asUndo(error); }
+    this.#manager.measureAfterWork(space, workspaceId);
+  }
+  /** What the assistant changed in one conversation, its helpers included, oldest first. */
+  ofConversation(space: UserSpace, workspaceId: string, conversationId: string): (KeptRow & { act: string })[] { return this.#kept.ofConversation(space, workspaceId, conversationId); }
+  /** A content that was kept; undefined when it is not there any more. */
+  read(space: UserSpace, hash: string): Promise<Buffer | undefined> { return this.#kept.read(space, hash); }
+  /** Which of these contents are not there. */
+  missing(space: UserSpace, hashes: readonly string[]): Promise<string[]> { return this.#kept.missing(space, hashes); }
+
   /** The paths that one action changed. */
   changedBy(space: UserSpace, workspaceId: string, act: string): string[] { return this.#kept.rows(space, workspaceId, act).map((row) => row.path); }
   /** Newest first, at most 100. */

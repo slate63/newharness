@@ -105,11 +105,12 @@ Before the assistant answers a message of yours, the server saves the state of t
 - **Earlier versions are kept for 30 days,** also those of deleted files, and count towards your storage. Deleting the workspace deletes them too, within about an hour.
 - **A fork can go back as well,** also to the messages it copied. It works on the same files as the original.
 
-Without a saved state the list holds what the assistant and its helpers wrote with their own file tools, and nothing in it can be undone. **Go back to before this message** then offers only the conversation, and the files stay as they are. A sentence above the list says why:
+In [a folder of the server's machine](folders.md#putting-a-file-back) no state is saved, because others work there too. Each file that the assistant's own tools changed can be put back by itself.
+
+Elsewhere, without a saved state the list holds what the assistant and its helpers wrote with their own file tools, and nothing in it can be undone. **Go back to before this message** then offers only the conversation, and the files stay as they are. A sentence above the list says why:
 
 | What you see | What it means |
 |---|---|
-| "There is no undo in this folder yet." | The work happens in [a folder of the server's machine](folders.md). Snapshots are not taken there |
 | "The workspace is larger than 2 GB or 200,000 files, so no state was saved." | Commands may have changed more than the list shows |
 | "No state was saved then:" and a reason | The same. The reason is what the server knows. States from before an update of the server can be of an older kind, which needs [the command sandbox](../administration.md#the-command-sandbox) |
 | "The state from then is over 30 days old and gone." | States are kept for 30 days. The list stays |
@@ -130,7 +131,7 @@ A file cannot be kept when it is larger than 50 MB, when there is no room left f
 
 What the assistant's file tools replace or delete in a workspace stays on the server for 30 days, also what a file like `.env` held. Deleting the workspace removes it earlier. What commands delete is not kept this way.
 
-In [a folder of the server's machine](folders.md) the assistant deletes and moves nothing.
+The same holds in [a folder of the server's machine](folders.md).
 
 ## Instructions that a workspace brings
 

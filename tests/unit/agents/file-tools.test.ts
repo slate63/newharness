@@ -235,18 +235,27 @@ describe("what is not deleted or moved", () => {
     h.put("b.txt", "by hand again");
     expect(await h.does(write({ path: "b.txt", content: "x" }))).toMatchObject({ ok: false, text: stale });
   });
-  it("anything in a folder of the server's machine, and nobody is asked for nothing", async () => {
+});
+
+describe("in a folder of the server's machine", () => {
+  it("one file is deleted or moved like anywhere else, and one that is too large to keep only after a question", async () => {
     const { user } = await ada.call("server.info", {});
     await ada.confirmed("folders.save", { name: "papers", writable: true, people: [user.id] });
     const { id: workspaceId } = await ada.call("workspaces.create", { name: "Papers", kind: "offered", offered: "papers" });
-    for (const mode of ["accept-edits", "ask"] as const) {
-      const h = await agent(mode, { workspaceId });
-      h.put("a.txt", "one");
-      expect(await h.does(write({ path: "a.txt", delete: true }))).toMatchObject({ ok: false, text: "Nothing is deleted in this folder, because there is no undo yet." });
-      expect(await h.does(write({ path: "a.txt", move_to: "b.txt" }))).toMatchObject({ ok: false, text: "Nothing is moved in this folder, because there is no undo yet." });
-      expect(readdirSync(h.folder)).toEqual(["a.txt"]);
-      rmSync(h.at("a.txt"));
-    }
+    const h = await agent("accept-edits", { workspaceId });
+    h.put("a.txt", "one");
+    expect(await h.does(write({ path: "a.txt", move_to: "b.txt" }))).toMatchObject({ ok: true });
+    expect(await h.does(write({ path: "b.txt", delete: true }))).toMatchObject({ ok: true, text: "Deleted b.txt. The user can undo this." });
+    expect(readdirSync(h.folder)).toEqual([]);
+    h.put("large.txt");
+    truncateSync(h.at("large.txt"), large);
+    // Its text is over what is read at once, so it is never written over without an undo either.
+    expect(await h.does(call("edit", { path: "large.txt", old_text: "l", new_text: "x" }), write({ path: "large.txt", content: "x" }))).toMatchObject({ ok: false, text: expect.stringContaining("too large") });
+    const { card, body } = await h.asks({ path: "large.txt", delete: true }, false);
+    expect(card).toMatchObject({ destructive: true, reason: "This is too large to undo." });
+    expect(body.ok).toBe(false);
+    expect(readdirSync(h.folder)).toEqual(["large.txt"]);
+    rmSync(h.at("large.txt"));
   });
 });
 

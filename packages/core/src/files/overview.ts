@@ -2,6 +2,7 @@ import { appendFileSync, closeSync, fstatSync, ftruncateSync, mkdirSync, openSyn
 import { join } from "node:path";
 import type { ChangesOverview, ConversationEvent, FileChange } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
+import { isOffered, offeredChanges } from "../folders/undo.ts";
 import { rootOf } from "../online/root.ts";
 import { checkpointsOf, isUsable, oldKindReason } from "../server/checkpoints.ts";
 import type { Handlers, Services } from "../server/services.ts";
@@ -132,7 +133,6 @@ type Why = Pick<ChangesOverview, "why" | "reason"> & { /** It holds also when no
 function whyNoSnapshot(s: Services, space: UserSpace, conversationId: string, eventId?: string): Why {
   const { workspaceId, missedSnapshots } = space.conversation(conversationId);
   const there = workspaceId !== null && s.workspaceExists(space, workspaceId);
-  if (there && s.workspaceManager.offeredName(space, workspaceId) !== undefined) return { why: "not-here", reason: "There is no undo in this folder yet. Keep a copy of what matters.", always: true };
   if (!there) return { why: "failed", reason: workspaceId === null ? "this conversation has no workspace" : "the workspace was deleted" };
   const store = space.storeFor(conversationId);
   const path = eventId === undefined ? store.path(conversationId) : [store.event(conversationId, eventId)];
@@ -149,21 +149,35 @@ export function cannotGoBack(s: Services, space: UserSpace, conversationId: stri
   const { why, reason } = whyNoSnapshot(s, space, conversationId, eventId);
   if (why === "too-large") return new UserError("not-found", "The workspace is larger than 2 GB or 200,000 files, so no state was saved.");
   if (why === "expired") return new UserError("not-found", "The state from then is over 30 days old and gone.");
-  if (why === "failed") return new UserError("not-found", `No state was saved then: ${reason}`);
-  return new UserError("not-found", "There is no undo in this folder yet. Keep a copy of what matters.");
+  return new UserError("not-found", `No state was saved then: ${reason}`);
 }
 
 /** Each with whether it can be undone. Once the diffs together are too much to send, a file has only its counts. */
-function shown(changes: FileChange[], undo: boolean): ChangesOverview["changes"] {
+function shown(changes: (FileChange & { undo?: boolean })[], undo: boolean): ChangesOverview["changes"] {
   let left = mostDiffBytes;
   return changes.map((change) => {
     const bytes = Buffer.byteLength(JSON.stringify(change.diff));
     left -= bytes;
-    return { ...change, diff: left < 0 ? "" : change.diff, undo };
+    return { undo, ...change, diff: left < 0 ? "" : change.diff };
   });
 }
 
+/** In a folder of the server's machine each file goes back by itself, because others work there too. */
+async function offeredOverview(s: Services, space: UserSpace, conversationId: string): Promise<ChangesOverview> {
+  try {
+    const changes = shown(await offeredChanges(s, space, conversationId), true);
+    const first = space.storeFor(conversationId).path(conversationId)[0];
+    const isOld = !changes.length && first !== undefined && Date.parse(first.at) < Date.now() - kept && editsOf(space, conversationId).length > 0;
+    return { source: "snapshots", why: changes.length ? "" : isOld ? "expired" : "nothing-yet", reason: "", since: null, rewind: false, changes };
+  } catch (error) {
+    // The folder is away, or not this person's any more. What their own conversation did can still be read.
+    if (!(error instanceof UserError)) throw error;
+    return { source: "edits", why: "not-here", reason: error.message, since: null, rewind: false, changes: shown(editsOf(space, conversationId), false) };
+  }
+}
+
 export async function overviewOf(s: Services, space: UserSpace, conversationId: string): Promise<ChangesOverview> {
+  if (isOffered(s, space, conversationId)) return offeredOverview(s, space, conversationId);
   const from = baseline(s, space, conversationId);
   const checkpoints = from && checkpointsOf(s, space, conversationId);
   if (from && checkpoints) {

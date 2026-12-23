@@ -40,6 +40,9 @@ export async function revertFile(conversationId: string, path: string): Promise<
   await loadChanges(conversationId);
 }
 
+/** In a folder that others use too, each file goes back by itself, and never all of them to a message. */
+export const isShared = ({ source, rewind }: ChangesOverview): boolean => source === "snapshots" && !rewind;
+
 /** Why the files stay as they are, or null when there is nothing to explain. */
 export function whyNoUndo({ why, reason }: ChangesOverview): string | null {
   switch (why) {

@@ -24,7 +24,6 @@ const test = base.extend<{ machine: string }>({
   },
 });
 
-const noUndo = "There is no undo in this folder yet. Keep a copy of what matters.";
 const whereTheyAre = "Files are changed where they are.";
 const part = (page: Page) => page.getByRole("region", { name: "Folders of the server's machine", exact: true });
 const row = (page: Page, name: string) => part(page).getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true }) });
@@ -77,7 +76,7 @@ test("the administrator offers a folder, works in it, and the file on the machin
   await visit(page, server, "settings/server");
   await expect(part(page)).toContainText("Work can happen in these folders themselves. Files are changed where they are.");
   await expect(part(page)).toContainText("What the assistant reads here goes to the model you use.");
-  await expect(part(page)).toContainText("There is no undo in these folders yet. Keep a copy of what matters.");
+  await expect(part(page)).toContainText("each file the assistant changed can be put back for 30 days");
   await expect(row(page, "papers")).toContainText("Ready");
   await expect(access(page, "papers")).toHaveValue("off");
   // Being an administrator gives no access by itself.
@@ -106,7 +105,6 @@ test("the administrator offers a folder, works in it, and the file on the machin
   await expect(place(page).getByRole("button", { name: "Location: On the server: papers" })).toBeVisible();
   await expect(place(page).getByRole("button", { name: /^Workspace:/ })).toHaveCount(0);
   await expect(page.locator(".new-chat")).toContainText(whereTheyAre);
-  await expect(page.locator(".new-chat")).toContainText(noUndo);
   await expect(page.getByRole("radio", { name: /^Ask/ })).toBeChecked();
   // It is not trusted before somebody says so.
   const trust = page.getByRole("region", { name: "Do you trust what is in this workspace?" });
@@ -123,17 +121,33 @@ test("the administrator offers a folder, works in it, and the file on the machin
   await expect(page.getByRole("article").getByText("Corrected.")).toBeVisible();
   expect(readFileSync(letter, "utf8")).toBe("Dear Bob,\nsee you on Tuesday.\n");
 
-  // What cannot be put back is not offered.
+  // One file goes back by itself, and never all of them.
   await page.getByRole("button", { name: /^Changes:/ }).click();
   const panel = page.getByRole("complementary", { name: "Side panel" });
-  await expect(panel).toContainText(noUndo);
   await expect(panel.locator("details.change")).toContainText("+see you on Tuesday.");
-  await expect(panel.getByRole("button", { name: "Undo changes" })).toHaveCount(0);
+  await fits(page, "changes", () => panel.locator(".panel-body"));
   await page.getByRole("button", { name: "Go back to before this message" }).click();
   const dialog = page.locator("dialog[open]");
   await expect(dialog.getByRole("radio")).toHaveCount(1);
   await expect(dialog.getByRole("radio", { name: /^Conversation only/ })).toBeChecked();
-  await expect(dialog).toContainText(noUndo);
+  await expect(dialog).toContainText("In this folder, put single files back under Changes.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  const putBack = async (look = async () => {}) => {
+    await panel.getByRole("button", { name: "Put back" }).click();
+    await expect(dialog).toContainText("letter.md goes back to what it was before the assistant changed it. This counts for everyone who uses the folder.");
+    await look();
+    await dialog.getByRole("button", { name: "Put back" }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  writeFileSync(letter, "Dear Bob,\nby somebody else\n");
+  await putBack(() => fits(page, "put-back", () => dialog));
+  await expect(page.getByText("This file has changed since. Undo would lose that.")).toBeVisible();
+  expect(readFileSync(letter, "utf8")).toBe("Dear Bob,\nby somebody else\n");
+  writeFileSync(letter, "Dear Bob,\nsee you on Tuesday.\n");
+  await putBack();
+  await expect(panel).toContainText("Nothing yet.");
+  expect(readFileSync(letter, "utf8")).toBe("Dear Bob,\nsee you on Monday.\n");
 });
 
 test("the entry of a folder says what it is, and removing it leaves every file where it was", async ({ admin: page, server, machine }) => {
@@ -150,7 +164,6 @@ test("the entry of a folder says what it is, and removing it leaves every file w
   const body = page.locator(".screen-body");
   await expect(body).toContainText("Folder of the server's machine");
   await expect(body).toContainText("May change");
-  await expect(body).toContainText(noUndo);
   await expect(page.getByRole("meter")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^letter\.md/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Download everything" })).toHaveCount(0);
@@ -260,7 +273,7 @@ test("work goes to a folder of the machine only when it is chosen", async ({ adm
   const choice = dialog.getByRole("combobox", { name: "Workspace" });
   await expect(choice.locator("option:checked")).toHaveText("Plain");
   await choice.selectOption({ label: "papers" });
-  await expect(dialog).toContainText(`${whereTheyAre} ${noUndo}`);
+  await expect(dialog).toContainText(whereTheyAre);
   // A chat has no such choice.
   await visit(page, server, "");
   await place(page).getByRole("button", { name: "Location: Server" }).click();

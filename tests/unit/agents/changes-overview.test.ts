@@ -259,16 +259,15 @@ describe("where snapshots can be taken", () => {
   });
 });
 
-it.each([false, true])("a folder of the server's machine lists what was written and says that there is no undo (commands can run: %s)", async (available) => {
+it.each([false, true])("a folder of the server's machine lists what was written, and only single files go back (commands can run: %s)", async (available) => {
   const { id: adaId } = (await ada.call("server.info", {})).user;
   await ada.confirmed("folders.save", { name: "papers", writable: true, people: [adaId] });
   const { id: workspaceId } = await ada.call("workspaces.create", { name: "Papers", kind: "offered", offered: "papers" });
-  const reason = "There is no undo in this folder yet. Keep a copy of what matters.";
   sandbox.available = available;
   const id = await agentIn(workspaceId);
-  expect(await overview(id)).toEqual({ source: "edits", why: "not-here", reason, since: null, rewind: false, changes: [] });
+  expect(await overview(id)).toEqual({ source: "snapshots", why: "nothing-yet", reason: "", since: null, rewind: false, changes: [] });
   const first = await does(id, "go", [write(`${available}.txt`, "x\n")]);
-  expect(await overview(id)).toMatchObject({ source: "edits", why: "not-here", reason, rewind: false, changes: [{ path: `${available}.txt`, status: "added", undo: false }] });
-  await expect(rewind(id, first)).rejects.toMatchObject({ code: "not-found", message: reason });
+  expect(await overview(id)).toMatchObject({ source: "snapshots", why: "", reason: "", rewind: false, changes: [{ path: `${available}.txt`, status: "added", undo: true }] });
+  await expect(rewind(id, first)).rejects.toMatchObject({ code: "refused", message: "In this folder, put single files back under Changes." });
   expect(readFileSync(join(machine, "papers", `${available}.txt`), "utf8")).toBe("x\n");
 });

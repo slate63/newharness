@@ -55,7 +55,7 @@ describe("an offered folder as a workspace", () => {
     const { ada, bob, adaId, offer, papers } = await begin();
     await offer([adaId]);
     const made = await make(ada);
-    expect(made).toMatchObject({ name: "My papers", kind: "offered", origin: "papers", trusted: false, bytes: 0, limitBytes: 0, problem: "", git: null, offered: { name: "papers", writable: true, problem: "", undo: false } });
+    expect(made).toMatchObject({ name: "My papers", kind: "offered", origin: "papers", trusted: false, bytes: 0, limitBytes: 0, problem: "", git: null, offered: { name: "papers", writable: true, problem: "", undo: true } });
     expect((await make(ada)).id).toBe(made.id);
     expect(await ada.call("workspaces.list", {})).toHaveLength(1);
     expect((await ada.call("folders.mine", {}))[0]).toMatchObject({ name: "papers", workspaceId: made.id });
@@ -128,7 +128,7 @@ describe("an offered folder as a workspace", () => {
     const { workspaceManager } = server.core.services;
     const files = workspaceManager.filesFor(space, id, "person");
     await files.writeBytes("mine.txt", Buffer.from("x"));
-    for (const caller of ["model", "copy", "runner"] as const) await expect(workspaceManager.filesFor(space, id, caller).remove("mine.txt")).rejects.toThrow("Nothing is deleted in this folder, because there is no undo yet.");
+    for (const caller of ["copy", "runner"] as const) await expect(workspaceManager.filesFor(space, id, caller).remove("mine.txt")).rejects.toThrow("Nothing is deleted in this folder.");
     await offer([adaId], false);
     await expect(files.writeBytes("mine.txt", Buffer.from("y"))).rejects.toThrow("offered for reading only");
     await offer([]);

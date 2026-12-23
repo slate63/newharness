@@ -26,7 +26,7 @@ import { NativeGit } from "./git/native.ts";
 import { LocalWorkspace } from "./local.ts";
 import { runConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
-import { keptAll, type Root } from "./workspace.ts";
+import type { Root } from "./workspace.ts";
 
 type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trusted: boolean; bytes: number; hosts: string[]; problem: string; configHash: string;
   /** Where git stood when the instruction files were last compared with what the person agreed to. Null when that has to be done anew, and absent in a workspace from before it was noted. */
@@ -157,7 +157,7 @@ export class WorkspaceManager {
         const now = root.commands === "read" ? this.rootFor(space, id) : root;
         if (!now.writable) throw new FileError("EROFS", `This cannot be changed: ${onlyRead}.`);
       },
-      ...(root.refusal ? { refusal: root.refusal } : {}), ...(root.temporary ? { temporary: root.temporary } : {}), ...(root.commands === "read" && caller !== "person" ? { keepsAll: keptAll } : {}),
+      ...(root.refusal ? { refusal: root.refusal } : {}), ...(root.temporary ? { temporary: root.temporary } : {}), ...(root.commands === "read" && caller !== "person" && caller !== "model" ? { keepsAll: "Nothing is deleted in this folder." } : {}),
     });
   }
 
@@ -183,7 +183,7 @@ export class WorkspaceManager {
   }
   #describeOffered(space: UserSpace, name: string): NonNullable<WorkspaceInfo["offered"]> {
     const mine = this.offered?.mine(space.id).find((folder) => folder.name === name);
-    return { name, writable: mine?.writable ?? false, problem: mine ? mine.problem : notFound("folder").message, undo: false };
+    return { name, writable: mine?.writable ?? false, problem: mine ? mine.problem : notFound("folder").message, undo: true };
   }
   async list(space: UserSpace): Promise<WorkspaceInfo[]> { return Promise.all(space.db.all("SELECT id FROM workspaces ORDER BY last_used_at DESC").map((row) => this.describe(space, String(row.id)))); }
   name(space: UserSpace, id: string): string { return this.#stored(space, id).name; }

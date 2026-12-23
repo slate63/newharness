@@ -30,8 +30,6 @@ export class FileTooLarge extends UserError {
   constructor(path: string, bytes: number) { super("invalid", `${path} is ${(bytes / 1048576).toFixed(1)} MB, too large to read whole. Use run with head, tail or grep.`); this.bytes = bytes; }
 }
 
-/** Why nothing is removed in a folder that is not the server's own. */
-export const keptAll = "Nothing is deleted in this folder, because there is no undo yet.";
 export const largestText = 20 * 1024 * 1024;
 /** Whether these bytes are no text. */
 export const isBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8000).includes(0);
@@ -53,8 +51,8 @@ export interface Workspace {
   readonly folder: string;
   /** Where its commands run now. */
   readonly commands: CommandStatus;
-  /** `refusal` says why a file cannot be changed. `keepsAll`: it can be, but nothing is removed or moved there. */
-  resolve(path: string): { path: string; writable: boolean; refusal?: string; keepsAll?: true };
+  /** `refusal` says why a file cannot be changed. */
+  resolve(path: string): { path: string; writable: boolean; refusal?: string };
   readText(path: string): Promise<FileText>;
   /** Throws a FileTooLarge for more than `limit` bytes. */
   readBytes(path: string, limit: number): Promise<Buffer>;

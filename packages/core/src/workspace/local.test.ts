@@ -57,12 +57,6 @@ describe("file tools", () => {
     expect(await workspace.hash("sub/a.txt")).toBe(null);
     await expect(workspace.remove("sub/a.txt")).rejects.toThrow("/workspace/sub/a.txt does not exist.");
   });
-  it("remove nothing in a folder that is not the server's own", async () => {
-    await workspace.writeText("a.txt", "one");
-    const offered = new LocalWorkspace({ spillFolder: join(base, "spill"), commands: sandboxSource(() => ({ available: false, reason: "test" })), roots: () => [{ inside: "/workspace", host: join(base, "ws"), writable: true, commands: "read" }] });
-    await expect(offered.remove("a.txt")).rejects.toThrow("there is no undo yet");
-    expect(readFileSync(join(base, "ws/a.txt"), "utf8")).toBe("one");
-  });
   it("do not hang on a pipe, and say what a folder holds", async () => {
     execFileSync("mkfifo", [join(base, "ws/pipe")]);
     await expect(workspace.readText("pipe")).rejects.toThrow(/regular/);

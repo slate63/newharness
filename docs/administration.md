@@ -259,7 +259,7 @@ Agent work can happen in folders that are already on the machine, for example on
 
 What to know:
 
-- **There is no undo in these folders yet.** Snapshots are never taken there. Tell people to keep a copy of what matters.
+- **Only single files can be put back,** for 30 days and only while nobody changed them since. What a file held before lies in the data of the person whose assistant changed it, and counts towards their storage. Snapshots of the folder are never taken. This is no backup.
 - **If the path is wrong, Docker usually makes an empty folder** and says nothing. The settings say when a folder is empty.
 - **The rights on the machine decide.** Everything runs as one user, the one in `NH_USER` or, with `docker run`, whoever owns the `data` folder. To read, it needs `r-x` on the folder and each folder in it, and `r--` on the files. To change files it needs `rwx` on the folders. Other groups that this user belongs to on the machine do not count.
 - **A changed file is a new file in the old one's place.** It keeps its permissions and then belongs to the server's user and group. Read-only files are replaced too, so protect files with **Read only** or `:ro`. A new file gets `rw-r--r--`.

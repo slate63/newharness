@@ -7,7 +7,7 @@ import { sha256 } from "../storage/ids.ts";
 import type { UserSpaces } from "../users/space.ts";
 import { FileError } from "../workspace/files.ts";
 import type { Workspaces } from "../workspace/registry.ts";
-import { FileTooLarge, keptAll, textIn, type Workspace } from "../workspace/workspace.ts";
+import { FileTooLarge, textIn, type Workspace } from "../workspace/workspace.ts";
 import { type Ask, defineTool, type ToolContext, type ToolOutput } from "./tool.ts";
 
 export function unifiedDiff(path: string, before: string, after: string): string {
@@ -50,8 +50,6 @@ function lastSeen(space: ReturnType<UserSpaces["get"]>, conversationId: string, 
 }
 const notUtf8 = (path: string): ToolOutput => ({ ok: false, text: `${path} is not UTF-8 text, so it cannot be edited here. Nothing was changed.`, summary: `${path} is not UTF-8 text`, detail: { path } });
 const outOfDate = (path: string): ToolOutput => ({ ok: false, text: "The file changed since it was read. Read it again.", summary: `${path} changed since it was read`, detail: { path } });
-
-const nothingMoved = "Nothing is moved in this folder, because there is no undo yet.";
 
 /** A quick check that a file still parses. Undefined means fine, or a kind of file that is not checked. */
 export async function syntaxProblem(workspace: Workspace, path: string, text: string, signal: AbortSignal): Promise<string | undefined> {
@@ -165,8 +163,7 @@ async function goingText(workspace: Workspace, path: string): Promise<{ diff: st
   return { diff: "", card: { subject: `${short(path)}\n${size}`, subjectKind: "text" } };
 }
 async function removeFile(workspaces: Workspaces, space: ReturnType<UserSpaces["get"]>, workspace: Workspace, context: ToolContext, wanted: string): Promise<ToolOutput> {
-  const { path, keepsAll } = changeable(workspace, wanted);
-  if (keepsAll) throw new UserError("refused", keptAll);
+  const { path } = changeable(workspace, wanted);
   await takeTurn(space, workspace, context, path);
   const base = await fileToGo(space, workspace, context, path);
   if (typeof base !== "string") return base;
@@ -183,8 +180,7 @@ async function removeFile(workspaces: Workspaces, space: ReturnType<UserSpaces["
   }), () => outOfDate(path));
 }
 async function moveFile(workspaces: Workspaces, space: ReturnType<UserSpaces["get"]>, workspace: Workspace, context: ToolContext, from: string, wanted: string): Promise<ToolOutput> {
-  const [{ path, keepsAll }, { path: to }] = [changeable(workspace, from), changeable(workspace, wanted)];
-  if (keepsAll) throw new UserError("refused", nothingMoved);
+  const [{ path }, { path: to }] = [changeable(workspace, from), changeable(workspace, wanted)];
   for (const each of [path, to]) await takeTurn(space, workspace, context, each);
   const base = await fileToGo(space, workspace, context, path);
   if (typeof base !== "string") return base;

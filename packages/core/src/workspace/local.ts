@@ -9,7 +9,7 @@ import { type BackgroundState, cannotRun, type CommandEngine, type CommandOption
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
 import { changedSince, FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob, type WorkspaceFiles } from "./files.ts";
 import { isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
-import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, keptAll, largestText, type Root, type SearchHits, textIn, type Workspace } from "./workspace.ts";
+import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, largestText, type Root, type SearchHits, textIn, type Workspace } from "./workspace.ts";
 
 /** A person's own folder can hold files that the server has no right to, which is nothing that went wrong in it. */
 function openHere(root: string, host: string, path: string, flags: number, mode?: number): number | undefined {
@@ -60,7 +60,7 @@ export class LocalWorkspace implements Workspace {
     const refusal = root.inside === this.folder ? refusalFor(inner, "model") : undefined;
     if (refusal) return { path: full, writable: false, refusal: this.#inFull(refusal, inner, full) };
     if (root.inside === this.folder && !mayWrite(this.#files, inner)) return { path: full, writable: false, refusal: `${full} is not yours to change. ${limitOf(this.#files)} If it needs a change, say so in your report.` };
-    return { path: full, writable: true, ...(root.commands === "read" ? { keepsAll: true } : {}) };
+    return { path: full, writable: true };
   }
 
   #openFile(path: string, flags: number, mode?: number): number {
@@ -158,7 +158,7 @@ export class LocalWorkspace implements Workspace {
     // Outside the workspace folder no name acts later: nobody else works there, and the server's git never does.
     const files = openFiles(root.host, {
       caller: root.inside === this.folder ? "model" : "unpack", writable: root.writable, inPlace: (file) => isMounted(join(root.host, file)),
-      ...(root.temporary ? { temporary: root.temporary } : {}), ...(root.commands === "read" ? { keepsAll: keptAll } : {}),
+      ...(root.temporary ? { temporary: root.temporary } : {}),
     });
     try { return await work(files, inner); }
     catch (error) { throw error instanceof FileError ? new FileError(error.fileCode, this.#inFull(error.message, inner, full)) : error; }

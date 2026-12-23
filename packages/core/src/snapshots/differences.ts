@@ -35,15 +35,15 @@ function hunksOf(before: string, after: string, timeout: number): { text: string
   return { text, added: lines.filter((line) => line.startsWith("+")).length, removed: lines.filter((line) => line.startsWith("-")).length };
 }
 
-/** Describes changes in the form git has for them. */
-export function describer(): (path: string, before: Side | undefined, after: Side | undefined) => Promise<FileChange> {
+/** Describes changes in the form git has for them. `mostMs`: the longest that one file may take, because nothing else goes on meanwhile in the same thread. */
+export function describer(mostMs = longestMs): (path: string, before: Side | undefined, after: Side | undefined) => Promise<FileChange> {
   let left = mostTogether;
   const end = Date.now() + longestTogetherMs;
   return async (path, before, after) => {
     const status = !before ? "added" : !after ? "deleted" : "modified";
     const [old, now] = [await textOf(before), await textOf(after)];
     if (old === undefined || now === undefined) return { path, status, binary: true, added: 0, removed: 0, diff: "" };
-    const { text, added, removed } = hunksOf(old, now, Date.now() < end ? longestMs : 1);
+    const { text, added, removed } = hunksOf(old, now, Date.now() < end ? mostMs : 1);
     // A name with a line end in it would look like the next line.
     const name = (side: string) => (/[\p{Cc}"\\]/u.test(path) ? JSON.stringify(`${side}/${path}`) : `${side}/${path}`);
     const mode = !before ? [`new file mode ${modes[(after as Side).kind]}`] : !after ? [`deleted file mode ${modes[before.kind]}`] : before.kind === after.kind ? [] : [`old mode ${modes[before.kind]}`, `new mode ${modes[after.kind]}`];

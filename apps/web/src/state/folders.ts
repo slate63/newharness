@@ -27,4 +27,4 @@ export async function openFolder(name: string): Promise<true> {
   return true;
 }
 /** What to know before work changes anything in such a folder. */
-export const aboutFolder = ({ writable, undo }: Folder): string => `${writable ? words.whereTheyAre : words.readOnly}${undo ? "" : ` ${words.noUndo}`}`;
+export const aboutFolder = ({ writable }: Folder): string => (writable ? words.whereTheyAre : words.readOnly);

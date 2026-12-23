@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { commentsWith } from "../conversation/history.ts";
 import { attempt, call } from "../state/calls.ts";
-import { changes, loadChanges, whyNoUndo } from "../state/changes.ts";
+import { changes, isShared, loadChanges, whyNoUndo } from "../state/changes.ts";
 import { changeDraft } from "../state/drafts.ts";
 import { openConversation } from "../state/open-conversation.ts";
 import { useStore } from "../state/store.ts";
@@ -46,7 +46,7 @@ export function RewindDialog({ id, eventId, text, onClose }: { id: string; event
             <legend>{words.rewindWhat}</legend>
             {(noFiles ? (["conversation"] as const) : choices).map((each) => <label key={each} className="radio-card"><input type="radio" name="what" checked={each === what} onChange={() => setWhat(each)} /><span><strong>{words.rewindChoices[each]}</strong><small>{words.rewindHelp[each]}</small></span></label>)}
           </fieldset>
-          {noFiles && <p className="help">{whyNoUndo(overview) ?? strings.files.changes.nothingToGoBackTo}</p>}
+          {noFiles && <p className="help">{isShared(overview) ? strings.folders.singly : (whyNoUndo(overview) ?? strings.files.changes.nothingToGoBackTo)}</p>}
           {what !== "conversation" && <p className="help">{words.rewindLimits}</p>}
           {what !== "files" && comments > 0 && <p className="help">{strings.comments.notBack(comments)}</p>}
           <div className="dialog-actions">

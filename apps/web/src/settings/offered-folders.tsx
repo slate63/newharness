@@ -43,7 +43,7 @@ export function FoldersPart() {
           {found.more && <p className="help">{words.more}</p>}
           <p className="help">{words.peopleHelp}</p>
           <p className="help">{words.toModel}</p>
-          <p className="help">{words.noUndoYet}</p>
+          <p className="help">{words.canGoBack}</p>
         </>
       )}
     </Part>

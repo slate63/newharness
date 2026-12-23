@@ -8,6 +8,7 @@ import { holdsWebText } from "../conversation/web-text.ts";
 import { UserError } from "../errors.ts";
 import { filesToTake, takeFiles } from "../files/keep.ts";
 import { cannotGoBack } from "../files/overview.ts";
+import { isOffered, offeredChanges, offeredRevert } from "../folders/undo.ts";
 import { helpersOf } from "../helpers/own.ts";
 import { memoryChanged } from "./knowledge-handlers.ts";
 import { webAtFirst } from "../online/switch.ts";
@@ -18,6 +19,7 @@ import type { Handlers, Services } from "./services.ts";
 import { checkpointsOf, type ConversationSnapshots, isUsable } from "./checkpoints.ts";
 import { baseline, inUse, misplaced, rememberPlaces } from "./session-place.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
+import { sayChanged } from "../workfiles/news.ts";
 import { workFiles } from "../workfiles/workfiles.ts";
 
 /** Conversations whose files are being put back now. */
@@ -143,6 +145,7 @@ export const workspaceHandlers: Handlers = {
 
   "changes.list": {
     run: async ({ conversationId }, { space }, s) => {
+      if (isOffered(s, space, conversationId)) return (await offeredChanges(s, space, conversationId)).map(({ undo: _undo, ...change }) => change);
       const from = baseline(s, space, conversationId)?.snapshot;
       return from ? ((await checkpointsOf(s, space, conversationId)?.changes(from)) ?? []) : [];
     },
@@ -150,6 +153,13 @@ export const workspaceHandlers: Handlers = {
   "changes.revert": {
     run: async ({ conversationId, path }, { space }, s) => {
       if (s.engine.isRunning(conversationId)) throw new UserError("conflict", "Stop the agent before reverting its changes.");
+      if (isOffered(s, space, conversationId)) {
+        const paths = await offeredRevert(s, space, conversationId, path);
+        s.engine.append(space, conversationId, "notice", { label: "reverted", text: `The user put ${paths.join(" and ")} back as before your changes. Read again what you rely on.` });
+        s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
+        sayChanged(s, space, space.conversation(conversationId).workspaceId as string, paths, "person");
+        return (await offeredChanges(s, space, conversationId)).map(({ undo: _undo, ...change }) => change);
+      }
       const from = baseline(s, space, conversationId)?.snapshot;
       const checkpoints = checkpointsOf(s, space, conversationId);
       if (!from || !checkpoints) throw new UserError("not-found", "There is no snapshot to go back to.");
@@ -168,6 +178,7 @@ export const workspaceHandlers: Handlers = {
       const notes: string[] = [];
       const failed: string[] = [];
       if (what !== "conversation") {
+        if (isOffered(s, space, conversationId)) throw new UserError("refused", "In this folder, put single files back under Changes.");
         const reason = misplaced(s, space, conversationId, eventId);
         if (reason) throw new UserError("conflict", reason);
         const row = store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", eventId);

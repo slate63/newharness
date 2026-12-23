@@ -99,8 +99,11 @@ export class Kept {
   readonly #disk: Pick<DiskUse, "ensureRoom">;
   /** Contents that were stored for a change whose row is not written yet. */
   readonly #waiting = new Map<string, Set<Set<string>>>();
-  /** The contents that each open incognito conversation wrote with its file tools. They are kept in its own store, so that nothing of it stays when it closes. */
-  readonly #incognito = new WeakMap<UserSpace, Map<string, Set<string>>>();
+  /**
+   * What the assistant did in each open incognito conversation, kept in memory alone, like those conversations. `acts`: its actions, whose rows name none.
+   * `wrote`: the contents it wrote, which are kept in the conversation's own store, so that nothing of it stays when it closes.
+   */
+  readonly #incognito = new WeakMap<UserSpace, Map<string, { acts: Set<string>; wrote: Set<string> }>>();
   #last = 0;
   constructor(snapshots: SnapshotService, disk: Pick<DiskUse, "ensureRoom">) {
     this.#snapshots = snapshots;
@@ -113,7 +116,7 @@ export class Kept {
   /** The person's store, or that of the incognito conversation that wrote these contents. What the person had before stays theirs, whoever changes it. */
   #storeOf(space: UserSpace, hash: string): Snapshots {
     const all = this.#incognito.get(space);
-    return this.#snapshots.of(space, all && space.incognitoConversations().find(({ id }) => all.get(id)?.has(hash))?.id);
+    return this.#snapshots.of(space, all && space.incognitoConversations().find(({ id }) => all.get(id)?.wrote.has(hash))?.id);
   }
   /** Sets this much aside until its answer is called. */
   async room(space: UserSpace, bytes: number): Promise<() => void> {
@@ -157,11 +160,16 @@ export class Kept {
   }
   /** Undefined when it is not there any more. Throws when it is damaged. */
   read(space: UserSpace, hash: string): Promise<Buffer | undefined> { return this.#storeOf(space, hash).read(hash); }
+  /** Which of these are not there. */
+  async missing(space: UserSpace, hashes: readonly string[]): Promise<string[]> {
+    const byStore = Map.groupBy(hashes, (hash) => this.#storeOf(space, hash));
+    return (await Promise.all([...byStore].map(([store, its]) => store.missing(its)))).flat();
+  }
 
   /** Writes the rows of one action and gives its id. */
   write(space: UserSpace, workspaceId: string, by: By, rows: readonly KeptRow[]): string {
     const act = newId();
-    this.#remember(space, by, rows);
+    this.#remember(space, by, act, rows);
     // Two actions in one millisecond still have an order.
     const time = Date.now();
     this.#last = time <= this.#last && this.#last - time < 1000 ? this.#last + 1 : time;
@@ -178,20 +186,27 @@ export class Kept {
     });
     return act;
   }
-  #remember(space: UserSpace, by: By, rows: readonly KeptRow[]): void {
+  #remember(space: UserSpace, by: By, act: string, rows: readonly KeptRow[]): void {
     const id = by.conversationId;
     if (by.who !== "assistant" || id === null || !space.has(id) || !space.conversation(id).incognito) return;
-    const all = this.#incognito.get(space) ?? new Map<string, Set<string>>();
+    const all = this.#incognito.get(space) ?? new Map<string, { acts: Set<string>; wrote: Set<string> }>();
     for (const each of all.keys()) if (!space.has(each)) all.delete(each);
     // A helper has a store of its own, which goes before that of the conversation it works for.
-    const main = mainOf(space, id), wrote = all.get(main) ?? new Set();
-    this.#incognito.set(space, all.set(main, wrote));
-    for (const { before, after } of rows) if (after !== null && after !== before) wrote.add(after);
+    const main = mainOf(space, id), its = all.get(main) ?? { acts: new Set(), wrote: new Set() };
+    this.#incognito.set(space, all.set(main, its));
+    its.acts.add(act);
+    for (const { before, after } of rows) if (after !== null && after !== before) its.wrote.add(after);
   }
   rows(space: UserSpace, workspaceId: string, act: string): KeptRow[] {
-    return space.db.all("SELECT * FROM kept_files WHERE act = ? AND workspace_id = ? ORDER BY path", act, workspaceId).map((row) => ({
-      path: String(row.path), before: row.before_hash as string | null, after: row.after_hash as string | null, what: row.what as KeptRow["what"], executable: Boolean(row.executable), undoable: Boolean(row.undoable), link: Boolean(row.link), from: row.from_path as string | null,
-    }));
+    return space.db.all("SELECT * FROM kept_files WHERE act = ? AND workspace_id = ? ORDER BY path", act, workspaceId).map(rowOf);
+  }
+  /** What the assistant changed in one conversation, its helpers included, oldest first. */
+  ofConversation(space: UserSpace, workspaceId: string, conversationId: string): (KeptRow & { act: string })[] {
+    const acts = this.#incognito.get(space)?.get(conversationId)?.acts;
+    const rows = acts
+      ? space.db.all("SELECT * FROM kept_files WHERE workspace_id = ? AND conversation_id IS NULL AND made_by = 'assistant' ORDER BY at, id", workspaceId).filter((row) => acts.has(String(row.act)))
+      : space.db.all("SELECT * FROM kept_files WHERE conversation_id = ? AND workspace_id = ? AND made_by = 'assistant' ORDER BY at, id", conversationId, workspaceId);
+    return rows.map((row) => ({ ...rowOf(row), act: String(row.act) }));
   }
   history(space: UserSpace, workspaceId: string, path: string): FileAct[] {
     return space.db.all("SELECT act, at, made_by, what, undoable FROM kept_files WHERE workspace_id = ? AND path IN (?, ?) ORDER BY at DESC, id DESC LIMIT ?", workspaceId, path, `${path}/`, mostShown)
@@ -209,6 +224,10 @@ export class Kept {
   forgetOld(space: UserSpace): boolean { return space.db.run("DELETE FROM kept_files WHERE at < ?", new Date(Date.now() - keptDays * day).toISOString()) > 0; }
 }
 
+const rowOf = (row: Record<string, unknown>): KeptRow => ({
+  path: String(row.path), before: row.before_hash as string | null, after: row.after_hash as string | null, what: row.what as KeptRow["what"], executable: Boolean(row.executable), undoable: Boolean(row.undoable), link: Boolean(row.link), from: row.from_path as string | null,
+});
+/** The conversation that a helper works for, as far up as there still is one. */
 function mainOf(space: UserSpace, id: string): string {
   const { parentId } = space.conversation(id);
   return parentId && space.has(parentId) ? mainOf(space, parentId) : id;

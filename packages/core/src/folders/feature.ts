@@ -8,7 +8,7 @@ import { TemporaryNotes } from "./temporary.ts";
 import { FolderTurns } from "./turns.ts";
 
 /** What the model is told of such a folder, once, at the beginning. */
-const aboutFolder = "The workspace is a folder the user also uses with other programs. Files can change between your calls. There is no undo here, so change only what was asked for.";
+const aboutFolder = "The workspace is a folder the user also uses with other programs. Files can change between your calls. Change only what was asked for.";
 
 export const foldersFeature: FeatureModule = {
   name: "folders",

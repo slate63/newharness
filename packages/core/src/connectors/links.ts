@@ -8,7 +8,7 @@ import { decide } from "../permissions/permissions.ts";
 import type { Services } from "../server/services.ts";
 import type { ToolContext, ToolOutput } from "../tools/tool.ts";
 import type { UserSpace } from "../users/space.ts";
-import { PermissionMissing, ServerHeld } from "./manager.ts";
+import { PermissionMissing, ServerHeld, SignInLapsed } from "./manager.ts";
 import { placesOf, readResult } from "./results.ts";
 
 type Answer = Awaited<ReturnType<ReadAddress["read"]>>;
@@ -42,6 +42,7 @@ export function linkReads(services: Pick<Services, "config" | "connectors" | "sp
     if (!server) return "The MCP server that gave this link was removed, so the link cannot be read.";
     if (!isServerOf(server, conversation.workspaceId)) return "The MCP server that gave this link belongs to another workspace, so the link cannot be read.";
     if (!server.enabled) return server.problem || `The MCP server ${server.name} is switched off, so its link cannot be read.`;
+    if (server.state === "needs-sign-in") return `The user has to sign in to ${server.name} before its link can be read. Tell them; do not try again.`;
     return server.state === "ready" ? undefined : `The MCP server ${server.name} is not running, so its link cannot be read. The user can look at it on the MCP screen.`;
   }
 
@@ -66,6 +67,7 @@ export function linkReads(services: Pick<Services, "config" | "connectors" | "sp
     } catch (error) {
       if (signal.aborted) throw error;
       if (error instanceof ServerHeld) return refused(error.message);
+      if (error instanceof SignInLapsed) return failed(error.forModel);
       if (error instanceof UserError || error instanceof PermissionMissing) return failed(error.message);
       log(error);
       // The server chooses the words of its errors too.

@@ -25,14 +25,20 @@ type Options = {
   asksLate?: boolean;
   /** Awaited before a request for a token is answered. */
   beforeToken?: () => Promise<void>;
+  /** Ends access when it is asked to. Awaited before it does, with the token it is to end. */
+  onRevoke?: (token: string) => Promise<void> | void;
 };
 /** As many services do: no way back over plain http but to the person's own computer, and that only for an app that calls itself native. */
 const mayRegister = ({ redirect_uris, application_type }: { redirect_uris?: string[]; application_type?: string }) => (redirect_uris ?? []).every((each) => { const { protocol, hostname } = new URL(each); return hostname === "localhost" ? application_type === "native" : protocol === "https:"; });
 /** `redirect` is the one address the provider sends people back to. */
-export async function startSignInConnector(redirect: string, { scopes, needs, readsDocuments, metadata, secret, wholeHost, asksLate, beforeToken }: Options = {}) {
+export async function startSignInConnector(redirect: string, { scopes, needs, readsDocuments, metadata, secret, wholeHost, asksLate, beforeToken, onRevoke }: Options = {}) {
   const codes = new Map<string, { challenge: string; scope: string | null }>();
   /** Each token with the permissions it was given for. */
   const tokens = new Map<string, string | null>();
+  /** What renews a token, with the permissions it is for. */
+  const renewals = new Map<string, string | null>();
+  /** The forms that asked to end an access. */
+  const revoked: Record<string, string>[] = [];
   /** What each visit to the sign-in page asked for; null when it named nothing. */
   const asked: (string | null)[] = [];
   /** What each app said about itself when it registered, and the name each visit to the sign-in page came under. */
@@ -51,7 +57,7 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
     void (async () => {
       const url = new URL(request.url ?? "/", provider);
       const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-      if (url.pathname.startsWith("/.well-known/")) return json(200, { issuer: provider, authorization_endpoint: `${provider}/authorize`, token_endpoint: `${provider}/token`, ...(readsDocuments ? { client_id_metadata_document_supported: true } : { registration_endpoint: `${provider}/register` }), response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: [secret ? "client_secret_post" : "none"], ...metadata });
+      if (url.pathname.startsWith("/.well-known/")) return json(200, { issuer: provider, authorization_endpoint: `${provider}/authorize`, token_endpoint: `${provider}/token`, ...(readsDocuments ? { client_id_metadata_document_supported: true } : { registration_endpoint: `${provider}/register` }), response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], ...(onRevoke && { revocation_endpoint: `${provider}/revoke` }), token_endpoint_auth_methods_supported: [secret ? "client_secret_post" : "none"], ...metadata });
       if (url.pathname === "/register") {
         const app = JSON.parse(await readForm(request)) as (typeof registered)[number];
         registered.push(app);
@@ -73,12 +79,31 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
         await beforeToken?.();
         if (refusal) return json(400, { error: refusal });
         if (secret && form.get("client_secret") !== secret) return json(401, { error: "invalid_client" });
+        const give = (scope: string | null) => {
+          const [token, renewal] = [randomUUID(), randomUUID()];
+          tokens.set(token, scope);
+          renewals.set(renewal, scope);
+          json(200, { access_token: token, token_type: "Bearer", expires_in: 3600, refresh_token: renewal, ...(scope !== null && { scope }) });
+        };
+        if (form.get("grant_type") === "refresh_token") {
+          const renewal = form.get("refresh_token") ?? "", scope = renewals.get(renewal);
+          // Each works once.
+          return renewals.delete(renewal) ? give(scope ?? null) : json(400, { error: "invalid_grant" });
+        }
         const entry = codes.get(form.get("code") ?? "");
         codes.delete(form.get("code") ?? "");
         if (!entry || createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url") !== entry.challenge) { seen.badVerifiers++; return json(400, { error: "invalid_grant" }); }
-        const token = randomUUID();
-        tokens.set(token, entry.scope);
-        return json(200, { access_token: token, token_type: "Bearer", expires_in: 3600, refresh_token: randomUUID(), ...(entry.scope !== null && { scope: entry.scope }) });
+        return give(entry.scope);
+      }
+      if (url.pathname === "/revoke" && onRevoke) {
+        const form = new URLSearchParams(await readForm(request));
+        const token = form.get("token") ?? "";
+        revoked.push(Object.fromEntries(form));
+        await onRevoke(token);
+        if (secret && form.get("client_secret") !== secret) return json(401, { error: "invalid_client" });
+        tokens.delete(token);
+        renewals.delete(token);
+        return response.writeHead(200).end();
       }
       json(404, {});
     })();
@@ -106,5 +131,5 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
     })();
   });
   address = `http://127.0.0.1:${await listen(mcp)}`;
-  return { url: `${address}/mcp`, provider, seen, asked, registered, clients, received, /** Codes given out and not used yet are forgotten, as after a while. */ forgetCodes: () => codes.clear(), /** Tokens given out count no longer. */ forgetTokens: () => tokens.clear(), refuseTokens: (error: string) => { refusal = error; }, close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
+  return { url: `${address}/mcp`, provider, seen, asked, registered, clients, received, /** Codes given out and not used yet are forgotten, as after a while. */ forgetCodes: () => codes.clear(), /** Tokens given out count no longer. */ forgetTokens: () => { tokens.clear(); renewals.clear(); }, /** They have to be renewed. */ expireTokens: () => tokens.clear(), revoked, /** How many are good. */ good: () => tokens.size + renewals.size, refuseTokens: (error: string) => { refusal = error; }, close: () => { auth.close(); mcp.close(); auth.closeAllConnections(); mcp.closeAllConnections(); } };
 }

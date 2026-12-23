@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { reach } from "../../../packages/core/src/address/reach.ts";
 import { ConnectorSignIn, sendsCodeInTheClear } from "../../../packages/core/src/connectors/sign-in.ts";
 import { methodAccess } from "../../../packages/protocol/src/index.ts";
+import { Agreements } from "../../../packages/core/src/agreements/agreements.ts";
 import { TestClient } from "../../fixtures/client.ts";
 import { startSignInConnector } from "../../fixtures/mcp/oauth-http.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
@@ -383,5 +384,210 @@ describe("the secret of an app of one's own", () => {
       expect(await use(client, id, provider)).toMatchObject({ state: "needs-sign-in" });
       expect(server.core.services.secrets.get("server", `connector:${id}:values`)).toContain("swordfish-1");
     }
+  });
+});
+
+const signInName = (id: string) => `connector:${id}:sign-in`;
+const signedInAt = async (client: TestClient, provider: Provider, options: Parameters<typeof save>[2] = {}) => {
+  const id = await save(client, provider, options);
+  await use(client, id, provider);
+  expect(await paste(client, id, await open(client, id))).toMatchObject({ state: "ready", signedIn: true });
+  return id;
+};
+const userOf = (server: TestServer, username = "ada") => server.core.services.accounts.users().find((user) => user.username === username)?.id as string;
+const secretsOf = (server: TestServer, owner: string, id: string) => ["values", "sign-in"].filter((name) => server.core.services.secrets.get(owner, `connector:${id}:${name}`) !== undefined);
+/** Has the assistant call the tool, and returns what came of it. The card is agreed to. */
+const callNote = async (server: TestServer, username = "ada", tool = "notes.secret_note") => {
+  const { services } = server.core;
+  const space = services.spaces.get(userOf(server, username));
+  const conversation = space.createConversation({ kind: "chat", model: null, projectId: null } as never);
+  const { callTool } = await import("../../../packages/core/src/tools/call-tool.ts");
+  const context = { userId: space.id, conversation, outputCap: 5000, signal: new AbortController().signal, ask: async () => ({ kind: "permission", allow: true, always: false }) };
+  return callTool(services.spaces, services.connectors, services).run({ name: tool } as never, context as never) as Promise<{ ok: boolean; text: string; detail: Record<string, unknown> }>;
+};
+const pushes = (client: TestClient) => client.events.filter(({ type }) => type === "connectors.changed").length;
+/** Ten seconds pass at once. */
+const hurry = () => { const real = AbortSignal.timeout.bind(AbortSignal); return vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => real(ms === 10_000 ? 100 : ms)); };
+
+describe("a sign-in that ends during a call", () => {
+  const lapsed = "The user has to sign in to Notes again. Tell them; do not try again.";
+  it("is said at once, to the person and to the assistant", async () => {
+    const { server, client } = await home();
+    const provider = await provide();
+    const id = await signedInAt(client, provider);
+    expect(await callNote(server)).toMatchObject({ ok: true });
+    provider.forgetTokens();
+    expect(await callNote(server)).toMatchObject({ ok: false, text: lapsed, detail: { connectorId: id, needsSignIn: id } });
+    expect(server.core.services.connectors.describe(userOf(server), id)).toMatchObject({ state: "needs-sign-in", signedIn: false, tools: [] });
+    // Asked for once more, it is not passed off as a tool that does not exist.
+    expect(await callNote(server)).toMatchObject({ ok: false, text: lapsed, detail: { needsSignIn: id } });
+    expect((await paste(client, id, await open(client, id)))?.state).toBe("ready");
+    expect(await callNote(server)).toMatchObject({ ok: true });
+  });
+  it("gives one push for three calls at once", async () => {
+    const { server, client } = await home();
+    const provider = await provide();
+    const id = await signedInAt(client, provider);
+    const { connectors, spaces } = server.core.services;
+    const space = spaces.get(userOf(server));
+    const [found] = (await connectors.tools(space.id)).filter((tool) => tool.connectorId === id);
+    const conversation = space.createConversation({ kind: "chat", model: null, projectId: null } as never);
+    await client.call("connectors.list", {});
+    const before = pushes(client);
+    provider.forgetTokens();
+    const call = () => connectors.call(space.id, found as never, {}, async () => ({ kind: "cancelled" }) as never, new AbortController().signal, conversation).catch((error: { forModel?: string }) => error.forModel);
+    expect(await Promise.all([call(), call(), call()])).toEqual([lapsed, lapsed, lapsed]);
+    await client.call("connectors.list", {});
+    expect(pushes(client) - before).toBe(1);
+  });
+  it("needs nobody when the service renews it", async () => {
+    const { server, client } = await home();
+    const provider = await provide();
+    const id = await signedInAt(client, provider);
+    provider.expireTokens();
+    expect(await callNote(server)).toMatchObject({ ok: true });
+    expect(server.core.services.connectors.describe(userOf(server), id)).toMatchObject({ state: "ready", signedIn: true });
+  });
+  it("sends a member to the administrator where everyone uses one sign-in, and goes on once that was renewed", async () => {
+    const { server, client } = await home();
+    const provider = await provide();
+    const id = await signedInAt(client, provider, { shared: true, credential: true });
+    const bob = await join(server, client, "bob");
+    expect((await use(bob, id, provider))?.state).toBe("ready");
+    provider.forgetTokens();
+    const answer = await callNote(server, "bob");
+    expect(answer.text).toBe("The administrator has to sign in to Notes again. Tell the user; do not try again.");
+    expect(answer.detail).not.toHaveProperty("needsSignIn");
+    await paste(client, id, await open(client, id));
+    expect((await settle(bob, id))?.state).toBe("ready");
+  });
+});
+
+describe("signing out", () => {
+  it("asks the service before the sign-in is forgotten, for both of its tokens", async () => {
+    const { server, client } = await home();
+    const kept: boolean[] = [];
+    let id = "";
+    const provider = await provide(pasteReturn, { scopes: ["read", "write"], onRevoke: () => { kept.push(server.core.services.secrets.get(userOf(server), signInName(id)) !== undefined); } });
+    id = await save(client, provider);
+    await use(client, id, provider);
+    const started = Date.now();
+    await paste(client, id, await agree((await client.call("connectors.signIn", { id, scopes: ["read"] })).url));
+    const before = (await client.call("connectors.list", {})).find((each) => each.id === id);
+    expect(before?.grantedScopes).toEqual(["read"]);
+    expect(Date.parse(before?.signedInAt as string)).toBeGreaterThanOrEqual(started - 1);
+    const out = await client.call("connectors.signOut", { id });
+    expect(out).toMatchObject({ endedAtService: true, signedIn: false });
+    expect(out).not.toHaveProperty("signedInAt");
+    expect(out).not.toHaveProperty("grantedScopes");
+    expect(kept).toEqual([true, true]);
+    expect(provider.revoked.map(({ token_type_hint: hint, client_id: app }) => [hint, app]).toSorted()).toEqual([["access_token", "client-1"], ["refresh_token", "client-1"]]);
+    expect(provider.good()).toBe(0);
+    expect(secretsOf(server, userOf(server), id)).toEqual([]);
+    // Nothing is left to end.
+    expect(await client.call("connectors.signOut", { id })).not.toHaveProperty("endedAtService");
+  });
+  it("proves itself with the secret of the app", async () => {
+    const { client } = await home();
+    const provider = await provide(pasteReturn, { secret: "swordfish-1", onRevoke: () => {} });
+    const id = await signedInAt(client, provider, { clientId: "my-app", clientSecret: true, values: { client_secret: "swordfish-1" } });
+    expect(await client.call("connectors.signOut", { id })).toMatchObject({ endedAtService: true });
+    expect(provider.good()).toBe(0);
+  });
+  it("happens here also when the service does not answer for 10 seconds", async () => {
+    const { server, client } = await home();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    cleanup.push(resolve);
+    const provider = await provide(pasteReturn, { onRevoke: () => promise });
+    const id = await signedInAt(client, provider);
+    const timers = hurry();
+    const out = client.call("connectors.signOut", { id });
+    // Nothing uses the sign-in while it is ending.
+    await expect.poll(() => provider.revoked.length).toBe(2);
+    await client.call("connectors.list", {});
+    expect(server.core.services.connectors.readyNow(userOf(server)).some((tool) => tool.connectorId === id)).toBe(false);
+    expect(await out).toMatchObject({ endedAtService: false, signedIn: false });
+    expect(timers).toHaveBeenCalledWith(10_000);
+    expect(secretsOf(server, userOf(server), id)).toEqual([]);
+    const log = JSON.stringify(server.core.services.logLines);
+    expect(log).toContain("was not told that an access ended");
+    for (const { token } of provider.revoked) expect(log).not.toContain(token);
+  });
+  it("reaches the service also when the MCP server is switched off, and only for that", async () => {
+    const { server, client } = await home();
+    const provider = await provide(pasteReturn, { onRevoke: () => {} });
+    const id = await signedInAt(client, provider);
+    await client.call("connectors.enable", { id, enabled: false });
+    const hosts = () => server.core.services.network.current().hosts.connector;
+    expect(hosts()).toEqual([]);
+    expect(await client.call("connectors.signOut", { id })).toMatchObject({ endedAtService: true, state: "off" });
+    expect([provider.good(), hosts()]).toEqual([0, []]);
+  });
+  it("sends the tokens to no host that the person did not agree to, nor over plain http, and says so", async () => {
+    const { server, client } = await home();
+    for (const [index, address] of ["https://elsewhere.example/revoke", "http://192.168.1.77/revoke", "nonsense", undefined].entries()) {
+      const provider = await provide(pasteReturn, address === undefined ? {} : { metadata: { revocation_endpoint: address } });
+      const id = await signedInAt(client, provider, { name: `Notes ${index}` }).catch((error: unknown) => { if (address !== "nonsense") throw error; return undefined; });
+      // The library takes no such address to begin with.
+      if (id === undefined) continue;
+      expect(await client.call("connectors.signOut", { id }), address).toMatchObject({ endedAtService: false, signedIn: false });
+      expect(secretsOf(server, userOf(server), id)).toEqual([]);
+    }
+    expect(server.core.services.db.all("SELECT host FROM connection_log WHERE host IN ('elsewhere.example', '192.168.1.77')")).toEqual([]);
+  });
+});
+
+describe("removing", () => {
+  it("removes a shared server for all, and the service is asked to end the access of each", async () => {
+    const { server, client } = await home();
+    const provider = await provide(pasteReturn, { onRevoke: () => {} });
+    const id = await signedInAt(client, provider, { shared: true });
+    const [bob, eve] = [await join(server, client, "bob"), await join(server, client, "eve")];
+    for (const each of [bob, eve]) { await use(each, id, provider); await paste(each, id, await open(each, id)); }
+    const names = ["ada", "bob", "eve"];
+    const { spaces, connectors } = server.core.services;
+    for (const name of names) {
+      expect(await callNote(server, name)).toMatchObject({ ok: true });
+      connectors.setTool(userOf(server, name), id, "secret_note", "allow");
+    }
+    // One is switched off by its owner, and one account is disabled. Both have a sign-in all the same.
+    await bob.call("connectors.enable", { id, enabled: false });
+    await client.confirmed("users.update", { id: userOf(server, "eve"), disabled: true });
+    const left = (name: string) => {
+      const space = spaces.get(userOf(server, name));
+      const count = (table: string) => space.db.all(`SELECT 1 AS one FROM ${table} WHERE connector_id = ?`, id).length;
+      return { secrets: secretsOf(server, space.id, id), choices: count("connector_choices"), calls: count("connector_calls"), agreed: new Agreements(space.db).anyBelow("mcp-tool", `${id}/`) };
+    };
+    for (const name of names) expect(left(name), name).toEqual({ secrets: ["sign-in"], choices: 1, calls: 1, agreed: true });
+    expect(provider.good()).toBe(6);
+    await client.confirmed("connectors.delete", { id });
+    for (const name of names) expect(left(name), name).toEqual({ secrets: [], choices: 0, calls: 0, agreed: false });
+    expect(provider.good()).toBe(0);
+    expect((await bob.call("connectors.list", {})).some((each) => each.id === id)).toBe(false);
+  });
+  it("waits for everyone's service at the same time, and removes in every case", async () => {
+    const { server, client } = await home();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    cleanup.push(resolve);
+    const provider = await provide(pasteReturn, { onRevoke: () => promise });
+    const id = await signedInAt(client, provider, { shared: true });
+    const bob = await join(server, client, "bob");
+    await use(bob, id, provider);
+    await paste(bob, id, await open(bob, id));
+    const timers = hurry();
+    await client.confirmed("connectors.delete", { id });
+    expect(provider.revoked).toHaveLength(4);
+    expect(timers.mock.calls.filter(([ms]) => ms === 10_000)).toHaveLength(2);
+    for (const name of ["ada", "bob"]) expect(secretsOf(server, userOf(server, name), id)).toEqual([]);
+  });
+  it("ends one sign-in for everyone once", async () => {
+    const { server, client } = await home();
+    const provider = await provide(pasteReturn, { onRevoke: () => {} });
+    const id = await signedInAt(client, provider, { shared: true, credential: true });
+    const bob = await join(server, client, "bob");
+    await use(bob, id, provider);
+    await client.confirmed("connectors.delete", { id });
+    expect(provider.revoked).toHaveLength(2);
+    expect(secretsOf(server, "server", id)).toEqual([]);
   });
 });

@@ -365,6 +365,8 @@ export const Connector = z.object({
   workspaceId: id.nullable().optional(),
   /** The entry of the list of services it was added from. */
   serviceId: z.string().optional(),
+  /** When this person signed in, and the permissions that the service gave, as far as that is known. */
+  signedInAt: time.optional(), grantedScopes: z.array(z.string()).optional(),
   /** When a tool of it was last called for this person, outside incognito conversations. */
   lastUsedAt: time.nullable().optional(),
 });

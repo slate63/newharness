@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { type OAuthClientInformationMixed, type OAuthClientMetadata, type OAuthClientProvider, type OAuthDiscoveryState, type OAuthTokens, UnauthorizedError } from "@modelcontextprotocol/client";
+import { type OAuthClientInformationMixed, type OAuthClientMetadata, type OAuthClientProvider, type OAuthDiscoveryState, type OAuthTokens, selectClientAuthMethod, UnauthorizedError } from "@modelcontextprotocol/client";
 import { isPrivateHost } from "../address/reach.ts";
 import { UserError } from "../errors.ts";
 import type { SecretStore } from "../storage/secrets.ts";
@@ -29,11 +29,12 @@ export const clientMetadata = (redirectUrl: string) => ({ client_name: "NewHarne
 /** Where a service can read that by itself, if it can reach this server. */
 export const documentAddress = (origin: string): string => `${origin}/oauth-client.json`;
 
+/** Whether nobody on the way can read what is sent there. */
+const isUnreadable = ({ protocol, hostname }: URL): boolean => protocol === "https:" || /^(?:(?:.+\.)?localhost|127\.0\.0\.1|\[::1\])$/.test(hostname);
 /** Whether a code would travel unencrypted to another machine. The library refuses that too, but only once the person has agreed on the service's page. */
 export function sendsCodeInTheClear(discovery: OAuthDiscoveryState | undefined): boolean {
   if (!discovery) return false;
-  const { protocol, hostname } = new URL(discovery.authorizationServerMetadata?.token_endpoint ?? new URL("/token", discovery.authorizationServerUrl));
-  return protocol !== "https:" && !/^(?:(?:.+\.)?localhost|127\.0\.0\.1|\[::1\])$/.test(hostname);
+  return !isUnreadable(new URL(discovery.authorizationServerMetadata?.token_endpoint ?? new URL("/token", discovery.authorizationServerUrl)));
 }
 
 const keepsSignedIn = "offline_access";
@@ -172,6 +173,31 @@ export class ConnectorSignIn implements OAuthClientProvider {
       if (scope === "client" && !this.#clientId && this.#read().client?.client_id === this.#own.client?.client_id) this.#write({ client: undefined });
     } else if (scope === "discovery") this.#write({ discovery: undefined });
     else if (scope !== "verifier" && this.#isCurrent()) { if (scope === "all") this.forget(); else this.#write({ [scope]: undefined }); }
+  }
+  /**
+   * What to send so that the service ends this access (RFC 7009): one request for each token, the one that renews first. Undefined when there
+   * is no access, and null when the service has no address for it that a token can be sent to.
+   */
+  ending(): { address: URL; requests: { headers: Record<string, string>; body: string }[] } | null | undefined {
+    const { tokens, discovery } = this.#read();
+    if (!tokens) return undefined;
+    const about = discovery?.authorizationServerMetadata as { revocation_endpoint?: unknown; revocation_endpoint_auth_methods_supported?: string[]; token_endpoint_auth_methods_supported?: string[] } | undefined;
+    const address = typeof about?.revocation_endpoint === "string" && URL.canParse(about.revocation_endpoint) ? new URL(about.revocation_endpoint) : undefined;
+    if (!about || !address || !isUnreadable(address)) return null;
+    let client: OAuthClientInformationMixed | undefined;
+    try { client = this.clientInformation(); } catch { /* It is not known any more. */ }
+    if (!client) return null;
+    const { client_id: id, client_secret: secret } = client;
+    const way = selectClientAuthMethod(client, about.revocation_endpoint_auth_methods_supported ?? about.token_endpoint_auth_methods_supported ?? []);
+    const requests = ([["refresh_token", tokens.refresh_token], ["access_token", tokens.access_token]] as const).flatMap(([hint, token]) => {
+      if (!token) return [];
+      const form = new URLSearchParams({ token, token_type_hint: hint });
+      const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
+      if (way === "client_secret_basic") headers.authorization = `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}`;
+      else { form.set("client_id", id); if (way === "client_secret_post" && secret) form.set("client_secret", secret); }
+      return [{ headers, body: form.toString() }];
+    });
+    return { address, requests };
   }
   forget(): void { this.#secrets.delete(this.#owner, this.#name); }
 }

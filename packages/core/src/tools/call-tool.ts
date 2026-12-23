@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
 import { outcomeOf } from "../built-in/server.ts";
-import { type Connectors, type FoundTool, PermissionMissing, ServerHeld, ToolChanged } from "../connectors/manager.ts";
+import { type Connectors, type FoundTool, PermissionMissing, ServerHeld, SignInLapsed, ToolChanged } from "../connectors/manager.ts";
 import { fileInWords, findMarkers, type GivenFile, giveFiles, lookAt, readAgain, standIns, takesFile } from "../connectors/give-files.ts";
 import { toolHash } from "../connectors/history.ts";
 import { placesOf, readResult } from "../connectors/results.ts";
@@ -101,6 +101,8 @@ function filesCard(found: FoundTool, args: Record<string, unknown>, files: Reado
     reason: reasons.filter(Boolean).join(" "), rule: null, destructive: found.tool.annotations?.destructiveHint === true, remember: null, personOnly: true,
   };
 }
+/** For the page: which MCP server the person can sign in to. */
+const signInAt = ({ isTheirs }: SignInLapsed, connectorId: string) => (isTheirs ? { needsSignIn: connectorId } : {});
 /** The check of arguments that hold whole files. */
 function fits(schema: unknown, args: Record<string, unknown>): string | undefined {
   try { return validate(schema, args); } catch (error) {
@@ -123,6 +125,8 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     const refused = (problem: string, detail: Record<string, unknown>) => ({ ok: false, text: problem, summary: "not used", detail: { ...detail, notAllowed: true } });
     const held = found ? undefined : connectors.heldTool(userId, name, conversation.workspaceId);
     if (held) return refused(held.problem, { connector: held.connector, connectorId: held.connectorId, tool: name.slice(name.indexOf(".") + 1) });
+    const waits = found ? undefined : connectors.lapsedTool(userId, name, conversation.workspaceId);
+    if (waits) return refused(waits.lapsed.forModel, { connector: waits.connector, connectorId: waits.connectorId, tool: name.slice(name.indexOf(".") + 1), ...signInAt(waits.lapsed, waits.connectorId) });
     if (!found) return { ok: false, text: tools.length ? `There is no MCP server tool named "${name}". The nearest are: ${nearestNames(name, tools.map((tool) => tool.full)).join(", ")}. Search with find, kind tools.` : "No MCP servers are ready.", summary: `no tool "${name}"`, detail: { invalid: true } };
     if (found.builtIn) {
       // Looking is free, and each change puts its own card to the user, so there is nothing to allow here.
@@ -189,6 +193,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     } catch (error) {
       if (context.signal.aborted) throw error;
       if (error instanceof ServerHeld || error instanceof ToolChanged) return refused(error.message, detail);
+      if (error instanceof SignInLapsed) return { ok: false, text: error.forModel, summary: "needs a new sign-in", detail: { ...detail, ...signInAt(error, found.connectorId) } };
       if (error instanceof PermissionMissing) return { ok: false, text: error.message, summary: "a permission is missing", detail };
       // Answered here and not passed on, so that the result says which server it came from.
       if (error instanceof UserError) return { ok: false, text: error.message, summary: "failed", detail };

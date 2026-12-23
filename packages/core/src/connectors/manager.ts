@@ -35,6 +35,8 @@ const listenLimit = 8000;
 const longestWait = 2 ** 31 - 1;
 /** Of one resource. */
 const mostParts = 10;
+/** How long a service has to end an access. After that it is forgotten here without its word. */
+const endLimit = 10_000;
 /** How long a sign-in that was started can be finished. */
 const signInLimit = 15 * 60_000;
 const signInUnknown = () => new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the MCP server's page.");
@@ -47,7 +49,7 @@ export type ConnectorSource = { kind: "workspace"; id: string; key: string; show
 /** Saved once, by whoever added it. `wanted` names the values each user must give. */
 type Stored = { name: string; transport: ConnectorTransport; sharedCredential: boolean; bundleId: string | null; wanted: { name: string; required: boolean }[]; source?: ConnectorSource | null; /** The entry of the list of services it was added from. */ serviceId?: string };
 /** One person's choices. */
-type Choices = { enabled: boolean; alwaysLoad: boolean; /** Whether the model is shown the pictures that its tools return. */ pictures: boolean; consent: string; hosts: string[]; workspaces: string[]; tools: Record<string, ToolSetting>; signedIn: boolean;
+type Choices = { enabled: boolean; alwaysLoad: boolean; /** Whether the model is shown the pictures that its tools return. */ pictures: boolean; consent: string; hosts: string[]; workspaces: string[]; tools: Record<string, ToolSetting>; signedIn: boolean; /** Since when. */ signedInAt?: string;
   /** The permissions chosen at the last sign-in. */
   scopes: string[];
   /** Those among them that the service asked for only later, by refusing something. */
@@ -82,6 +84,18 @@ const isUnsure = ({ stale, rereading }: Live): boolean => stale || rereading !==
 export class PermissionMissing extends Error {}
 /** Something speaks against using this server now. The words are for the person and for the model. */
 export class ServerHeld extends UserError { constructor(problem: string) { super("refused", problem); } }
+/** The service does not take this person's sign-in any more. The message is for the person, `forModel` for the model. */
+export class SignInLapsed extends UserError {
+  readonly forModel: string;
+  /** Whether this person can sign in, and not only the administrator, for everyone. */
+  readonly isTheirs: boolean;
+  constructor(name: string, isTheirs: boolean, again: boolean) {
+    const what = `sign in to ${name}${again ? " again" : ""}`;
+    super("refused", isTheirs ? `${what.replace("s", "S")}, on the page of this MCP server.` : `The administrator has to ${what}.`);
+    this.forModel = isTheirs ? `The user has to ${what}. Tell them; do not try again.` : `The administrator has to ${what}. Tell the user; do not try again.`;
+    this.isTheirs = isTheirs;
+  }
+}
 /** The tool is no longer the one that was looked up, or that the person was asked about. Nothing was sent. The words are for the model. */
 export class ToolChanged extends UserError {
   constructor(full: string) { super("conflict", `The tool ${full} has changed since it was looked up, so it was not called. Get it again with find, kind tools.`); }
@@ -143,6 +157,8 @@ export type ConnectorParts = {
   isAdministrator: (userId: string) => boolean;
   /** Whether a tool of this entry of the list of services asks each time, whatever the person wants. */
   alwaysAsks: (serviceId: string | undefined, tool: string) => boolean;
+  /** Everyone with an account, also a disabled one. */
+  people: () => string[];
 };
 
 /** Runs connectors on the server: one connection, one process and one set of secrets per person, even for a shared one. */
@@ -151,9 +167,13 @@ export class Connectors {
   readonly #live = new Map<string, Live>();
   readonly #signIns = new Map<string, { userId: string; connectorId: string; provider: ConnectorSignIn; scopes: string[] | undefined; added: string[]; expires: number }>();
   readonly #moves = new Map<string, number>();
-  readonly #parts: ConnectorParts = { reach: () => "home", isAdministrator: () => false, alwaysAsks: () => false };
+  readonly #parts: ConnectorParts = { reach: () => "home", isAdministrator: () => false, alwaysAsks: () => false, people: () => [] };
   /** Servers that were left out of the open hosts because something spoke against them. */
   readonly #closed = new Set<string>();
+  /** Connections, by person and server, that nothing may use because their access is being ended. */
+  readonly #ending = new Set<string>();
+  /** Hosts that are being told so. */
+  readonly #told = new Map<object, string>();
   /**
    * Why a server that has a source must not be used now, or undefined. Asked wherever one is described or used. Until a feature sets it,
    * none is used.
@@ -215,6 +235,7 @@ export class Connectors {
   }
   /** Before every use: refuses one that is held, and stops it if it still runs. */
   async #mayUse(userId: string, connector: Definition): Promise<void> {
+    if (this.#ending.has(`${userId}:${connector.id}`)) throw new UserError("unavailable", `The access to ${connector.stored.name} is being ended.`);
     const problem = this.#held(userId, connector);
     if (problem !== undefined) { await this.#stopHeld(userId, [connector]); throw new ServerHeld(problem); }
     if (this.#closed.delete(`${userId}:${connector.id}`)) await this.#s.applyNetwork();
@@ -294,6 +315,7 @@ export class Connectors {
     return {
       id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, pictures: choices.pictures, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }),
       state, problem: held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
+      ...(choices.signedIn && { ...(choices.signedInAt !== undefined && { signedInAt: choices.signedInAt }), grantedScopes: this.#scopesInUse(userId, connector) }),
       tools: held === undefined ? live.tools.map((tool) => {
         const { setting, changed, alwaysAsks } = this.#settingOf(userId, connector, choices, tool);
         return { name: tool.name, description: tool.description ?? "", setting, looks: quiet.includes(tool.name), asks: alwaysAsks ? "always" as const : "setting" as const, changed, ...(!forModel(tool) && { forModel: false }) };
@@ -423,14 +445,20 @@ export class Connectors {
   }
   async delete(userId: string, id: string): Promise<void> {
     const connector = this.#get(userId, id);
-    for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) { await this.#stop(key); await this.#installations.get(key)?.over; this.#live.delete(key); }
-    (connector.scope === "shared" ? this.#s.server : this.#s.userDb(userId)).run("DELETE FROM connectors WHERE id = ?", id);
-    this.#s.userDb(userId).run("DELETE FROM connector_choices WHERE connector_id = ?", id);
-    this.#history(userId).forget(id);
-    this.#agreements(userId).forgetBelow(allowedTool, `${id}/`);
-    for (const owner of connector.scope === "shared" ? [userId, SERVER_OWNER] : [userId]) for (const name of ["values", "sign-in"]) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
-    rmSync(join(this.#s.dataDir, "bundles", id), { recursive: true, force: true });
-    rmSync(this.#programFolder(userId, id), { recursive: true, force: true });
+    const people = connector.scope === "shared" ? this.#everyone(userId) : [userId];
+    await this.#endAccess(connector, people, () => {
+      for (const person of people) {
+        this.#live.delete(`${person}:${id}`);
+        this.#s.userDb(person).run("DELETE FROM connector_choices WHERE connector_id = ?", id);
+        this.#history(person).forget(id);
+        this.#agreements(person).forgetBelow(allowedTool, `${id}/`);
+        rmSync(this.#programFolder(person, id), { recursive: true, force: true });
+      }
+      for (const owner of connector.scope === "shared" ? [...people, SERVER_OWNER] : people) for (const name of ["values", "sign-in"]) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
+      rmSync(join(this.#s.dataDir, "bundles", id), { recursive: true, force: true });
+      // Last, so that it can be removed again if something of it could not.
+      (connector.scope === "shared" ? this.#s.server : this.#s.userDb(userId)).run("DELETE FROM connectors WHERE id = ?", id);
+    });
     await this.#s.applyNetwork();
     this.#s.changed(connector.scope === "shared" ? null : userId);
   }
@@ -525,7 +553,7 @@ export class Connectors {
 
   /** Remote hosts each switched-on connector may contact, for the network helper. */
   remoteHosts(userIds: string[]): string[] {
-    const hosts = new Set<string>();
+    const hosts = new Set<string>(this.#told.values());
     for (const userId of userIds) {
       for (const connector of this.#defined(userId)) {
         if (this.#held(userId, connector) !== undefined) { this.#closed.add(`${userId}:${connector.id}`); continue; }
@@ -566,7 +594,7 @@ export class Connectors {
     const described = this.describe(userId, id);
     if (["off", "needs-values", "needs-consent"].includes(described.state)) return;
     const live = this.#state(userId, id);
-    if (live.starting) return;
+    if (live.starting || this.#ending.has(`${userId}:${id}`)) return;
     // One that was stopped can end after the next has begun, and must not pass for it.
     const starting: Promise<void> = this.#start(userId, id, live).finally(() => { if (live.starting === starting) live.starting = undefined; this.#s.changed(userId); });
     live.starting = starting;
@@ -664,7 +692,8 @@ export class Connectors {
         // Pages answer this by asking for the list, so it is said only when there is something new.
         if (!isSame) this.#s.changed(userId);
       } catch (error) {
-        if (live.client !== client) return;
+        const connector = this.#defined(userId).find((each) => each.id === id);
+        if (live.client !== client || (connector && this.#lapse(userId, connector, live, client, error))) return;
         live.stale = true;
         this.#s.log(`Tools of an MCP server (${id}) could not be read again: ${error instanceof Error ? error.name : "unknown error"}`);
       }
@@ -783,17 +812,22 @@ export class Connectors {
   readonly #installations = new Map<string, { end: AbortController; over: Promise<void> }>();
   get installing(): boolean { return this.#installing.size > 0; }
 
+  /** Whether this person agreed that this server's connection may go to this host. */
+  #agreedTo(userId: string, { id, stored: { transport } }: Defined, url: URL): boolean {
+    if (transport.type !== "remote") return false;
+    return url.hostname === new URL(transport.url).hostname || this.#choices(userId, id).hosts.some((host) => host === url.hostname || host === `${url.hostname}:${portOf(url)}`);
+  }
   /** Every request of a remote connector goes through the helper, and only to hosts this person agreed to. An answer that is too large ends there. */
   #remoteFetch(userId: string, connector: Defined) {
     const { transport } = connector.stored;
-    const { hostname: home, host: own } = transport.type === "remote" ? new URL(transport.url) : { hostname: "", host: "" };
+    const own = transport.type === "remote" ? new URL(transport.url).host : "";
     const fetch = this.#s.fetchFor(userId);
     return async (input: string | URL, init?: RequestInit): Promise<Response> => {
       let url = new URL(String(input));
       for (let hop = 0; hop < 5; hop++) {
         const held = this.#held(userId, connector);
         if (held !== undefined) throw new ServerHeld(held);
-        if (url.hostname !== home && !this.#choices(userId, connector.id).hosts.some((host) => host === url.hostname || host === `${url.hostname}:${portOf(url)}`)) throw new HostNeeded(url.hostname);
+        if (!this.#agreedTo(userId, connector, url)) throw new HostNeeded(url.hostname);
         // The service names the port, and the administrator may have listed only another one.
         if (url.host !== own && !this.#s.mayReach(userId, url.hostname, portOf(url))) throw new UserError("refused", `${url.host} is not on the administrator's list of hosts. Ask them to add it.`);
         const headers = Object.fromEntries(new Headers(init?.headers));
@@ -994,13 +1028,88 @@ export class Connectors {
       throw new UserError("unavailable", `The sign-in could not be completed: ${this.withoutSecrets(userId, connector.id, reason).slice(0, 500)}`);
     }
     this.#refuseMoved(userId, connector);
-    this.#choose(userId, connector.id, { signedIn: true, added: pending.added, ...(pending.scopes && { scopes: pending.scopes }) });
+    // The others whose connections waited for this one sign-in go on too.
+    if (this.#owner(userId, connector) === SERVER_OWNER) for (const person of this.#everyone(userId)) if (person !== userId && this.#live.get(`${person}:${connector.id}`)?.state === "needs-sign-in") { await this.#stop(`${person}:${connector.id}`); this.#s.changed(person); }
+    this.#choose(userId, connector.id, { signedIn: true, signedInAt: now(), added: pending.added, ...(pending.scopes && { scopes: pending.scopes }) });
     return this.restart(userId, connector.id);
   }
-  async signOut(userId: string, id: string): Promise<Connector> {
-    this.#provider(userId, this.#get(userId, id)).forget();
-    this.#choose(userId, id, { signedIn: false, added: [] });
-    return this.restart(userId, id);
+  /** Everyone, this person first. */
+  #everyone(userId: string): string[] { return [...new Set([userId, ...this.#parts.people()])]; }
+  /** The service is asked first, and the sign-in is forgotten here whatever it says. */
+  async signOut(userId: string, id: string): Promise<Connector & { endedAtService?: boolean }> {
+    const connector = this.#get(userId, id);
+    // One sign-in for everyone ends for everyone.
+    const people = this.#owner(userId, connector) === SERVER_OWNER ? this.#everyone(userId) : [userId];
+    const [ended] = await this.#endAccess(connector, people, () => {
+      this.#provider(userId, this.#get(userId, id)).forget();
+      for (const person of people) if (person === userId || this.#choices(person, id).signedIn) this.#choose(person, id, { signedIn: false, added: [] });
+    });
+    for (const person of people) if (person !== userId) this.#s.changed(person);
+    return { ...await this.restart(userId, id), ...(ended !== undefined && { endedAtService: ended }) };
+  }
+  /** Stops the connections of these people, asks the service to end what each of them signed in to, all at the same time, and then does `forget`. Nothing can use or renew a sign-in meanwhile. */
+  async #endAccess(connector: Defined, people: string[], forget: () => void): Promise<(boolean | undefined)[]> {
+    const { id } = connector;
+    const keys = people.map((person) => `${person}:${id}`);
+    for (const key of keys) this.#ending.add(key);
+    try {
+      for (const [state, entry] of this.#signIns) if (entry.connectorId === id && people.includes(entry.userId)) this.#signIns.delete(state);
+      // One that is being finished or renewed at this moment can store nothing from here on.
+      for (const person of people) this.#moves.set(`${person}:${id}`, this.#movesOf(person, id) + 1);
+      for (const key of keys) { await this.#stop(key); await this.#installations.get(key)?.over; }
+      // What several people share is ended once, by one who agreed to where it was signed in.
+      const byOwner = Map.groupBy(people, (person) => this.#owner(person, connector));
+      const ended = await Promise.all([...byOwner.values()].map((all) => this.#tellService(all.find((person) => this.#choices(person, id).signedIn) ?? (all[0] as string), connector)));
+      forget();
+      return ended;
+    } finally { for (const key of keys) this.#ending.delete(key); }
+  }
+  /** Whether the service confirmed that it ended this person's access. Undefined when there is none. Never fails. */
+  async #tellService(userId: string, connector: Defined): Promise<boolean | undefined> {
+    const telling = {};
+    try {
+      const ending = this.#provider(userId, { ...connector, moves: this.#movesOf(userId, connector.id) }).ending();
+      if (!ending) return ending === null ? false : undefined;
+      const { address, requests } = ending;
+      const signal = AbortSignal.timeout(endLimit);
+      const late = new Promise<never>((_resolve, reject) => { signal.addEventListener("abort", () => reject(new Error("There was no answer in time.")), { once: true }); });
+      const tell = async () => {
+        // It may be switched off, and its hosts closed with it.
+        if (this.#agreedTo(userId, connector, address)) { this.#told.set(telling, address.hostname); await this.#s.applyNetwork(); }
+        const fetch = this.#remoteFetch(userId, connector);
+        const answers = await Promise.all(requests.map(async ({ headers, body }) => { const response = await fetch(address, { method: "POST", headers, body, signal }); await response.body?.cancel(); return response.status === 200; }));
+        return answers.every(Boolean);
+      };
+      return await Promise.race([tell(), late]);
+    } catch (error) {
+      // Without its words, because they could repeat a token.
+      this.#s.log(`An MCP server (${connector.id}) was not told that an access ended: ${error instanceof HostNeeded ? "its host was not agreed to" : error instanceof Error ? error.name : "unknown error"}`);
+      return false;
+    } finally { if (this.#told.delete(telling)) await this.#s.applyNetwork(); }
+  }
+  /** What to say when the sign-in is what is missing now. */
+  #lapsed(userId: string, connector: Defined, live: Live, name = connector.stored.name, again = this.#choices(userId, connector.id).signedInAt !== undefined): SignInLapsed | undefined {
+    if (live.state !== "needs-sign-in") return undefined;
+    return new SignInLapsed(name, this.#owner(userId, connector) !== SERVER_OWNER || this.#parts.isAdministrator(userId), again);
+  }
+  /** After a request that failed: when the service does not take the sign-in any more, the connection ends at once, and that is told once. */
+  #lapse(userId: string, connector: Defined, live: Live, client: Client, error: unknown, name?: string): SignInLapsed | undefined {
+    const cause = findCause(error);
+    // Another request can have found out before, or the person has signed in again since.
+    if (live.client === client && (cause instanceof UnauthorizedError || cause instanceof OAuthError)) {
+      clearTimeout(live.rereadTimer);
+      Object.assign(live, { state: "needs-sign-in", problem: "", client: undefined, tools: [], prompts: [], hasResources: false, stale: false, deaf: false, rereadTimer: undefined });
+      void client.close().catch(() => undefined);
+      this.#choose(userId, connector.id, { signedIn: false });
+      this.#s.changed(userId);
+    }
+    return this.#lapsed(userId, connector, live, name, true);
+  }
+  /** What to say of a tool with this full name when its server only waits for a sign-in. */
+  lapsedTool(userId: string, full: string, workspaceId: string | null): { connector: string; connectorId: string; lapsed: SignInLapsed } | undefined {
+    const connector = this.#byTool(userId, full, workspaceId);
+    const lapsed = connector && this.#choices(userId, connector.id).enabled && this.#held(userId, connector) === undefined ? this.#lapsed(userId, connector, this.#state(userId, connector.id)) : undefined;
+    return connector && lapsed && { connector: connector.stored.name, connectorId: connector.id, lapsed };
   }
 
   // What conversations use
@@ -1052,11 +1161,14 @@ export class Connectors {
     if (!builtIn || live.state !== "ready" || !this.#describeBuiltIn(userId, builtIn).enabled) return added;
     return [...added, ...this.#builtInTools(userId, builtIn, live).map((tool) => ({ connector: builtInName, connectorId: builtInId, tool, setting: builtIn.setting(tool.name), changed: false, alwaysAsks: false, full: `${builtInId}.${tool.name}`, builtIn: true, ofWorkspace: false }))];
   }
-  /** Why a tool with this full name cannot be called now, when its server is held. */
-  heldTool(userId: string, full: string, workspaceId: string | null): { connector: string; connectorId: string; problem: string } | undefined {
+  #byTool(userId: string, full: string, workspaceId: string | null): Defined | undefined {
     const defined = this.#defined(userId);
     const names = this.#names(userId, defined, workspaceId);
-    const connector = defined.find(({ id }) => { const name = names.get(id); return name !== undefined && full.startsWith(`${name}.`); });
+    return defined.find(({ id }) => { const name = names.get(id); return name !== undefined && full.startsWith(`${name}.`); });
+  }
+  /** Why a tool with this full name cannot be called now, when its server is held. */
+  heldTool(userId: string, full: string, workspaceId: string | null): { connector: string; connectorId: string; problem: string } | undefined {
+    const connector = this.#byTool(userId, full, workspaceId);
     const problem = connector && this.#choices(userId, connector.id).enabled ? this.#held(userId, connector) : undefined;
     return connector && problem !== undefined ? { connector: connector.stored.name, connectorId: connector.id, problem } : undefined;
   }
@@ -1083,7 +1195,7 @@ export class Connectors {
     const work = live.turn.catch(() => undefined).then(async () => {
       await this.#mayUse(userId, connector);
       const { client } = live;
-      const stopped = () => new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
+      const stopped = () => this.#lapsed(userId, connector, live, found.connector) ?? new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
       if (!client) throw stopped();
       if (isUnsure(live)) await this.#reread(userId, connector.id, live, client);
       if (live.client !== client) throw stopped();
@@ -1099,7 +1211,7 @@ export class Connectors {
         return result;
       } catch (error) {
         const cause = findCause(error);
-        throw cause instanceof InsufficientScopeError ? this.#permissionMissing(userId, connector, live, cause) : error;
+        throw cause instanceof InsufficientScopeError ? this.#permissionMissing(userId, connector, live, cause) : this.#lapse(userId, connector, live, client, error, found.connector) ?? error;
       } finally { live.ask = undefined; this.#note(userId, found, how, at, ok); }
     });
     live.turn = work;
@@ -1114,22 +1226,24 @@ export class Connectors {
     if (connector) await this.#mayUse(userId, connector);
     const live = connector && this.#state(userId, connector.id);
     const prompt = live?.prompts.find((entry) => entry.name === name);
-    if (!live?.client || !prompt) return undefined;
+    if (!connector || !live?.client || !prompt) return undefined;
     const words = args.match(/"[^"]*"|\S+/g)?.map((word) => word.replace(/^"|"$/g, "")) ?? [];
     // The last argument takes whatever is left.
     const values = Object.fromEntries(prompt.arguments.map((argument, index) => [argument.name, index === prompt.arguments.length - 1 ? words.slice(index).join(" ") : (words[index] ?? "")]).filter(([, value]) => value));
     const missing = prompt.arguments.filter((argument) => argument.required && !values[argument.name]);
     if (missing.length) throw new UserError("invalid", `/${connectorSlug}:${name} needs: ${missing.map((argument) => argument.name).join(", ")}.`);
     const { client } = live;
-    const result = await this.#asked(live, (signal) => client.getPrompt({ name, arguments: values }, { signal }));
+    const result = await this.#asked(live, (signal) => client.getPrompt({ name, arguments: values }, { signal })).catch((error: unknown) => { throw this.#lapse(userId, connector, live, client, error) ?? error; });
     return result.messages.map((message) => (message.content.type === "text" ? message.content.text : message.content.type === "resource" && "text" in message.content.resource ? String(message.content.resource.text) : "")).filter(Boolean).join("\n\n");
   }
   async resources(userId: string, id: string): Promise<{ uri: string; name: string; description: string }[]> {
-    await this.#mayUse(userId, this.#get(userId, id));
+    const connector = this.#get(userId, id);
+    await this.#mayUse(userId, connector);
     const live = this.#state(userId, id);
     const { client } = live;
     if (!client || !live.hasResources) return [];
-    return (await this.#asked(live, (signal) => client.listResources(undefined, { timeout: startLimit, signal }))).resources.slice(0, 1000).map((resource) => ({ uri: resource.uri, name: resource.title ?? resource.name, description: resource.description ?? "" }));
+    const list = await this.#asked(live, (signal) => client.listResources(undefined, { timeout: startLimit, signal })).catch((error: unknown) => { throw this.#lapse(userId, connector, live, client, error) ?? error; });
+    return list.resources.slice(0, 1000).map((resource) => ({ uri: resource.uri, name: resource.title ?? resource.name, description: resource.description ?? "" }));
   }
   /** Every part of it that holds something, up to ten. */
   async readResource(userId: string, id: string, uri: string): Promise<{ name: string; bytes: Buffer }[]> {
@@ -1148,14 +1262,14 @@ export class Connectors {
     if (given !== undefined && movedAt !== undefined && given <= movedAt) throw new ServerHeld(`The MCP server ${connector.stored.name} has another address since it gave this link, so the link is not read. Call the tool again for a new one.`);
     const live = this.#state(userId, id);
     const { client } = live;
-    if (!client) throw new UserError("unavailable", "That MCP server is not running.");
+    if (!client) throw this.#lapsed(userId, connector, live) ?? new UserError("unavailable", "That MCP server is not running.");
     // The address can say something about the person, so it is left out.
     if (connector.scope === "shared" && connector.stored.sharedCredential) this.#s.audit(userId, "used a shared MCP server", `${connector.stored.name}: a resource`);
     try {
       return (await this.#asked(live, (either) => client.readResource({ uri }, { timeout: 60_000, signal: either }), signal)).contents;
     } catch (error) {
       const cause = findCause(error);
-      throw cause instanceof InsufficientScopeError ? this.#permissionMissing(userId, connector, live, cause) : error;
+      throw cause instanceof InsufficientScopeError ? this.#permissionMissing(userId, connector, live, cause) : this.#lapse(userId, connector, live, client, error) ?? error;
     }
   }
 }

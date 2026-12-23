@@ -1,21 +1,31 @@
 import { resolve } from "node:path";
 import type { FileChange } from "@newharness/protocol";
 import { Objects } from "./objects.ts";
+import { snapshotsIn } from "./workspace.ts";
 
 export { DamagedContent } from "./objects.ts";
 
 export type Taken = { snapshot: string; files: number; bytes: number; leftOut: number } | { missed: "too-large" | "failed"; reason: string };
 /** The states of one workspace. */
 export interface WorkspaceSnapshots {
-  /** `git`: with `.git`, but without the names in it that can make git run something. `room`: asked before contents are written. */
+  /**
+   * `git`: with `.git`, but without the names in it that can make git run something. `room`: asked before contents are written, in steps of
+   * 8 MB or more, and refuses by throwing. Never throws itself: `missed` says why there is no state.
+   */
   take(options?: { signal?: AbortSignal; git?: boolean; room?: (bytes: number) => Promise<void> }): Promise<Taken>;
-  /** `to` left out: the files now. */
+  /** `to` left out: the files now. What the state left out is not in the list. */
   changes(from: string, to?: string): Promise<FileChange[]>;
-  /** One file of a snapshot. */
+  /** One file of a snapshot. Undefined when it had none there, or a link or folder. Throws when it is damaged. */
   read(snapshot: string, path: string): Promise<Buffer | undefined>;
   hashOf(snapshot: string, path: string): Promise<string | undefined>;
+  /**
+   * Puts every file back that is in the snapshot, and removes those that are newer. What the snapshot left out stays. `failed` names what could
+   * not be put back or removed; the rest is as it was. Doing it again finishes one that was cut short.
+   */
   restore(snapshot: string): Promise<{ restored: number; removed: number; failed: string[] }>;
+  /** Puts one file back, or removes it when it is newer. */
   restoreFile(snapshot: string, path: string): Promise<void>;
+  /** For a workspace that is deleted. Its contents go with the next cleaning. */
   forget(): Promise<void>;
 }
 
@@ -60,7 +70,10 @@ export class Snapshots {
   read(hash: string): Promise<Buffer | undefined> { return this.#objects.read(hash); }
   /** Which of these are not there. */
   missing(hashes: readonly string[]): Promise<string[]> { return this.#objects.missing(hashes); }
-  of(_workspaceId: string, _folder: string): WorkspaceSnapshots { throw new Error("Snapshots of a workspace are not built yet."); }
+  /** The states of a workspace whose files are in `folder`. Nobody else may replace files there while they are put back. */
+  of(workspaceId: string, folder: string): WorkspaceSnapshots {
+    return snapshotsIn({ store: this.#root, workspaceId, folder: resolve(folder) }, this.#objects, (work) => whileStoring(this.#root, work));
+  }
   /** Removes what is older than an hour and neither named nor below a named folder. A function is asked once nothing is being stored any more. */
   clean(keep: ReadonlySet<string> | (() => ReadonlySet<string>)): Promise<{ freed: number }> {
     return whileCleaning(this.#root, () => this.#objects.clean(typeof keep === "function" ? keep : () => keep));

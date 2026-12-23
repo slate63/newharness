@@ -203,6 +203,22 @@ export function removeTemporary(root: string, path: string): boolean {
   try { if (look(folder, name)?.isFile()) unlinkSync(pathIn(folder, name)); return true; } finally { closeSync(descriptor); }
 }
 
+/** Removes from one folder what writes left behind there over an hour ago, when the server stopped. What cannot be removed waits for the next time. */
+export function removeOldTemporaries(root: string, path: string): void {
+  try {
+    const above = join(root, path);
+    const descriptor = openInside(root, above, constants.O_RDONLY | constants.O_DIRECTORY);
+    if (descriptor === undefined) return;
+    const folder = placed(descriptor, above);
+    try {
+      for (const name of readdirSync(folder.at).filter(isTemporary)) {
+        const stat = look(folder, name);
+        if (stat?.isFile() && stat.mtimeMs < Date.now() - 3_600_000) unlinkSync(pathIn(folder, name));
+      }
+    } finally { closeSync(descriptor); }
+  } catch { /* It does no harm there. */ }
+}
+
 export const missing = (path: string) => new FileError("ENOENT", `${shown(path)} does not exist.`);
 const notThrough = (path: string) => new FileError("ENOTDIR", `${path} goes through something that is not a folder.`);
 export const changedSince = (path: string) => new FileError("ECHANGED", `${path} has changed since. Nothing was changed.`);

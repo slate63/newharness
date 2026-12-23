@@ -79,12 +79,14 @@ export class Objects {
 
   #path(hash: string): string { return join(this.#root, "objects", checkHash(hash).slice(0, 2), hash.slice(2)); }
 
-  async put(bytes: Uint8Array): Promise<string> {
+  /** `room` is asked before anything is written, and refuses by throwing. */
+  async put(bytes: Uint8Array, room?: (bytes: number) => Promise<void>): Promise<string> {
     const hash = await hashOf(bytes);
     // First made young, then read: a cleaning that comes between leaves it, or it is found missing here.
     if (this.#touch(hash) && await this.#isWhole(hash)) return hash;
     const deflated = await deflate(bytes);
     const smaller = deflated.length <= bytes.length * 0.9;
+    await room?.(1 + (smaller ? deflated : bytes).length);
     try { await this.#write(hash, smaller ? 1 : 0, smaller ? deflated : bytes); } catch (error) { throw said(error); }
     return hash;
   }

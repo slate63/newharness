@@ -1,4 +1,6 @@
 import { Attachment, type ModelRef, type PermissionMode } from "@newharness/protocol";
+import { lineComments } from "../comments/line-comments.ts";
+import { withComments } from "../comments/send.ts";
 import { contextLists } from "../conversation/context-lists.ts";
 import type { SkillBefore } from "../conversation/engine.ts";
 import { forkConversation } from "../conversation/fork.ts";
@@ -99,7 +101,7 @@ export const conversationHandlers: Handlers = {
     },
   },
   "conversations.send": {
-    run: async ({ id, text, attachments, parentId }, { space, by }, s) => {
+    run: withComments(async ({ id, text, attachments, parentId }, { space, by }, s, along) => {
       if (!text.trim() && !attachments?.length) throw new UserError("invalid", "Write a message first.");
       const store = space.storeFor(id);
       const conversation = store.get(id);
@@ -110,18 +112,18 @@ export const conversationHandlers: Handlers = {
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? "", conversation.workspaceId));
       const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : [...(await s.skills.hint(space, store.get(id), text)), ...toolHint(s.connectors, space.id, text, conversation.workspaceId)]);
       const body = { text, attachments: (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry))), ...(started ? { skill: started.skill } : {}), ...(started?.start ? { start: started.start } : {}) };
-      const all = [...planning, ...notices];
+      const all = [...planning, ...notices, ...along.notices];
       // One that runs apart does not become one of the conversation's own, so there is nothing to put back.
       const skill = !started || started.start ? undefined : {
         name: started.skill, before: conversation.retiredSkills.includes(started.skill) ? "retired" as const : conversation.skills.some((entry) => entry.name === started.skill) ? "active" as const : "none" as const,
         restore: (before: SkillBefore) => { s.skills.restore(space, id, started.skill, before); s.engine.announce(space, id); s.engine.sendContext(space, id); },
       };
-      const eventId = await s.engine.deliver(space, id, body, { parentId, notices: all, skill, quiet: by.kind === "key" });
+      const eventId = await s.engine.deliver(space, id, body, { parentId, notices: all, skill, quiet: by.kind === "key", eventId: along.eventId });
       if (started) s.engine.announce(space, id);
       return { eventId };
-    },
+    }),
   },
-  "conversations.unsend": { run: ({ id, eventId }, { space }, s) => { s.engine.takeBack(space, id, eventId); return {}; } },
+  "conversations.unsend": { run: ({ id, eventId }, { space }, s) => { s.engine.takeBack(space, id, eventId); lineComments(s).takenBack(space, id, eventId); return {}; } },
   "conversations.fork": {
     // As for a new conversation in that mode.
     sensitive: ({ id }, { space }) => { const { kind, mode } = space.conversation(id); return kind === "agent" && mode === "auto-run"; },

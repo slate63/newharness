@@ -127,7 +127,7 @@ export const coreMethods = {
    * While the conversation works, the message waits for the step under way and is then read before the next one; `eventId` names it already.
    * With `parentId`, the message starts a branch after that event (null: from the beginning).
    */
-  "conversations.send": method(z.object({ id, text: z.string().max(400_000), attachments: z.array(id).max(20).optional(), parentId: id.nullable().optional() }), z.object({ eventId: id })),
+  "conversations.send": method(z.object({ id, text: z.string().max(400_000), attachments: z.array(id).max(20).optional(), parentId: id.nullable().optional(), /** Comments on lines that go along. With them the text may be empty. */ comments: z.array(id).max(50).optional() }), z.object({ eventId: id })),
   /** Takes back a message that still waits. It may be repeated, and fails only when the message was read. */
   "conversations.unsend": method(z.object({ id, eventId: id }), done),
   /** A copy of the conversation as it stands, to go on in without touching the original, which may be at work. Agent work goes on in the same workspace. */

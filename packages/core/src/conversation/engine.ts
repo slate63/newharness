@@ -266,8 +266,8 @@ export class Engine {
    * Sends a message. To work that is under way it is added: it is read before the next step, or after the last one, which then is not the last.
    * Returns the id its event has or will have.
    */
-  async deliver(space: UserSpace, id: string, body: EventOf<"user">["body"], { skill, ...options }: { parentId?: string | undefined | null; notices?: EventOf<"notice">["body"][]; skill?: Queued["skill"]; /** It comes from an API key. */ quiet?: boolean } = {}): Promise<string> {
-    const eventId = newId();
+  async deliver(space: UserSpace, id: string, body: EventOf<"user">["body"], { skill, ...options }: { parentId?: string | undefined | null; notices?: EventOf<"notice">["body"][]; skill?: Queued["skill"]; /** It comes from an API key. */ quiet?: boolean; /** The id its event is to have. */ eventId?: string | undefined } = {}): Promise<string> {
+    const eventId = options.eventId ?? newId();
     try { await this.#deliver(space, { id: eventId, body, notices: [...(options.notices ?? [])], skill }, id, options.parentId, options.quiet ?? false); } catch (error) {
       // Refused, so the skill it would have started is as it was.
       if (skill && space.has(id) && !space.storeFor(id).path(id).some((event) => event.id === eventId)) this.#withdrawSkill(space, id, skill, 0);
@@ -327,6 +327,8 @@ export class Engine {
     return known;
   }
   #waiting(space: UserSpace, id: string): Queued[] { return this.#runs.get(id)?.inbox ?? this.#unreadOf(space).get(id) ?? []; }
+  /** Whether a message was taken in and is not in the history yet. */
+  isWaiting(space: UserSpace, id: string, eventId: string): boolean { return this.#waiting(space, id).some((message) => message.id === eventId); }
   /** The files of messages that wait. They belong to a message as much as those in the history. */
   queuedFiles(space: UserSpace, id: string): string[] { return this.#waiting(space, id).flatMap((message) => message.body.attachments.map((file) => file.id)); }
   /** The conversation is deleted, and with it what waits. */

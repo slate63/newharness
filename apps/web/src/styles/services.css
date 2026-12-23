@@ -30,7 +30,7 @@
 .service-steps { display: grid; gap: 0.5rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 8px; }
 .service-steps .secret { margin-top: 0.4rem; }
 .service-steps .secret .button { margin-top: 0; }
-.service-steps .secret code { max-height: 12rem; overflow-y: auto; }
+.service-steps .secret code { max-height: 6rem; overflow-y: auto; }
 @media (max-width: 800px) {
   .service-row { grid-template-columns: minmax(0, 1fr); }
   .service-needs { max-width: none; text-align: start; }

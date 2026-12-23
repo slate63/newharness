@@ -7,6 +7,7 @@ import { forkConversation } from "../conversation/fork.ts";
 import { asSource } from "../conversation/source.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
+import { resolveAbout } from "../items/about.ts";
 import { moveToShelf } from "../items/shelf.ts";
 import { webAtFirst, webChosen, webNotice } from "../online/switch.ts";
 import { todoOn } from "../tools/todo.ts";
@@ -131,10 +132,12 @@ export const conversationHandlers: Handlers = {
     },
   },
   "conversations.send": {
-    run: withComments(async ({ id, text, attachments, parentId }, { space, by }, s, along) => {
+    run: withComments(async ({ id, text, attachments, parentId, about: marked }, { space, by }, s, along) => {
       if (!text.trim() && !attachments?.length) throw new UserError("invalid", "Write a message first.");
       const store = space.storeFor(id);
       const conversation = store.get(id);
+      // First of all, so that nothing has begun when it is refused.
+      const about = marked && resolveAbout(space, s.panel, id, marked);
       s.skills.retire(space, conversation, (parentId === undefined && s.engine.takesMessages(id)) || todoOn(store.path(id)).some((item) => item.state !== "done"));
       const files = (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry)));
       const started = await s.skills.fromMessage(space, conversation, text);
@@ -143,7 +146,7 @@ export const conversationHandlers: Handlers = {
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? "", conversation.workspaceId));
       const start = started?.start ?? (prompted === undefined && !started ? await helperFromMessage(s, space, conversation, text, files) : undefined);
       const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : start ? [] : await hintsFor(s, space, conversation, text));
-      const body = { text, attachments: files, ...(started ? { skill: started.skill } : {}), ...(start ? { start } : {}) };
+      const body = { text, attachments: files, ...(started ? { skill: started.skill } : {}), ...(start ? { start } : {}), ...(about ? { about } : {}) };
       const all = [...planning, ...(await skillsAtFirst(s, space, conversation)), ...notices, ...along.notices];
       // One that runs apart does not become one of the conversation's own, so there is nothing to put back.
       const skill = !started || started.start ? undefined : {

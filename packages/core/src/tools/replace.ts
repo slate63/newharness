@@ -23,7 +23,7 @@ type Options = {
   show?: (passage: string) => string;
 };
 /** `matches`: how often the passage was found, when that is what was wrong. */
-type Replaced = { after: string } | { problem: string; summary: string; matches?: number };
+export type Replaced = { after: string } | { problem: string; summary: string; matches?: number };
 
 /** Puts new text in the place of the one passage that is exactly the old one. It never matches loosely. */
 export function replaceOnce(text: string, oldText: string, newText: string, { name, all = false, show = (passage) => passage }: Options): Replaced {

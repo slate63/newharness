@@ -15,6 +15,7 @@ import { cleanName, numbered } from "../files/names.ts";
 import { mediaType } from "../knowledge/extract.ts";
 import { readFile } from "../knowledge/read-file.ts";
 import { type Connections, windowOf, windowSizes } from "../models/connections.ts";
+import { aboutText } from "../items/about.ts";
 import { priority } from "../models/queue.ts";
 import { pictureOf } from "../pictures/header.ts";
 import { keepView, wantedSide } from "../pictures/pictures.ts";
@@ -244,12 +245,13 @@ export class Attachments {
   }
 
   /**
-   * What the model is sent for a message: its text, then each file, marked as data. `vision`: whether the model can be shown pictures.
+   * What the model is sent for a message: the passage it is about, its text, then each file, marked as data. `vision`: whether the model can be shown pictures.
    * Undefined for a conversation begun before that was noted, whose messages stay as they were sent. `leftOut`: pictures that the model program did not accept.
    * Pictures are only named here, because this is asked for far more often than anything is sent.
    */
   content(space: UserSpace, event: EventOf<"user">, vision: boolean | undefined, leftOut: ReadonlySet<string> = new Set()): ReturnType<ContentOf> {
-    const { text, attachments } = event.body;
+    const { attachments, about } = event.body;
+    const text = about ? [aboutText(about), event.body.text].filter(Boolean).join("\n\n") : event.body.text;
     if (!attachments.length) return text;
     const store = space.storeFor(event.conversationId);
     const folder = this.#folder(space, event.conversationId);

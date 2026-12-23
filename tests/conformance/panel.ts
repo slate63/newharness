@@ -6,7 +6,7 @@
  */
 import { parseArgs } from "node:util";
 import { baseInstructions } from "../../packages/core/src/conversation/instructions.ts";
-import { asSource } from "../../packages/core/src/conversation/source.ts";
+import { aboutText } from "../../packages/core/src/items/about.ts";
 import { panelWords } from "../../packages/core/src/tools/panel.ts";
 import { toolDefinition } from "../../packages/core/src/tools/tool.ts";
 import { type ChatMessage, checkToolCall, completeChat, type ConformanceRow, type ConnectionKind, historyArguments, type ModelEndpoint, ModelError, parseArguments } from "../../packages/runtime/src/index.ts";
@@ -156,7 +156,7 @@ function conversation({ item, history, ask, call }: PanelRequest, items: PanelSt
     messages.push({ role: "user", content: `${added}Have a look at this part of my ${word}.` });
     called(args, panelReply(items, args), "I have read it. What would you like to change?");
   }
-  const about = item.pointed ? `About this part of "${item.title}" (item ${item.id}, version ${item.version}):\n${asSource(item.title, item.pointed.text)}\n\n` : "";
+  const about = item.pointed ? `${aboutText({ itemId: item.id, version: item.version, title: item.title, ...item.pointed, outside: false })}\n\n` : "";
   messages.push({ role: "user", content: `${history === "told" ? added : ""}${about}${ask}` });
   return messages;
 }

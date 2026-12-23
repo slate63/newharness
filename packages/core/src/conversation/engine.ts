@@ -57,7 +57,7 @@ const windowFull = "This conversation fills the model's window, and auto-compact
 const mostCarried = 0.4;
 /** Messages that may wait at once. */
 const mostQueued = 20;
-const shownQueue = (inbox: Queued[]): QueuedMessage[] => inbox.map(({ id, body: { text, attachments } }) => ({ id, text, attachments }));
+const shownQueue = (inbox: Queued[]): QueuedMessage[] => inbox.map(({ id, body: { text, attachments, about } }) => ({ id, text, attachments, ...(about ? { about } : {}) }));
 
 const tooLongFor = (model: string): string => `This chat is longer than ${model} can take, and auto-compact is off. Compact it, or choose another model.`;
 

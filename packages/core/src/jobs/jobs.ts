@@ -99,7 +99,8 @@ export class Jobs {
     const { modelKey: _key, spentMs: _spent, ...stored } = JSON.parse(String(row.body)) as Stored;
     const id = String(row.id);
     const conversationId = String(row.conversation_id);
-    return { ...stored, workspaceId: stored.workspaceId ?? conversationId, id, conversationId, state: row.state as JobState, createdAt: String(row.created_at), mode: space.conversations.get(conversationId).mode, position: row.state === "queued" ? ((positions ?? this.#positions(space)).get(id) ?? null) : null };
+    const { mode, projectId } = space.conversations.get(conversationId);
+    return { ...stored, ...(projectId === null ? {} : { projectId }), workspaceId: stored.workspaceId ?? conversationId, id, conversationId, state: row.state as JobState, createdAt: String(row.created_at), mode, position: row.state === "queued" ? ((positions ?? this.#positions(space)).get(id) ?? null) : null };
   }
   #positions(space: UserSpace): Map<string, number> { return new Map(space.db.all("SELECT id FROM jobs WHERE state = 'queued' ORDER BY place").map((row, index) => [String(row.id), index + 1])); }
   list(space: UserSpace): Job[] { const positions = this.#positions(space); return space.db.all("SELECT * FROM jobs ORDER BY created_at DESC").map((row) => this.#job(space, row, positions)); }

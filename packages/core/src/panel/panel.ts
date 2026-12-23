@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyChanges, type TextChange } from "@newharness/documents";
 import type { PanelItem, PanelType } from "@newharness/protocol";
@@ -40,6 +40,8 @@ export class Panel {
   ensureRoom: (userId: string, bytes: number, freshMs?: number) => Promise<() => void> = async () => () => {};
   /** Told after every change, also after a removal, when the item is no longer found. */
   readonly onChange: ((space: UserSpace, conversationId: string, id: string) => void)[] = [];
+  /** Told of each item that now belongs to another conversation, while the one it came from is still there. */
+  readonly onMoved: ((space: UserSpace, id: string, from: string, to: string) => void)[] = [];
 
   #db(space: UserSpace, conversationId: string): Database { return space.storeFor(conversationId).db; }
   #folder(space: UserSpace, conversationId: string, id: string): string { return join(space.conversationFolder(conversationId), "panel", id); }
@@ -138,6 +140,26 @@ export class Panel {
     const { type, title, language, outside, versions } = this.#item(space, row);
     const { content } = this.content(space, from.conversationId, from.id);
     return this.#create(space, to, { type, title, language, content }, versions.at(-1)?.by ?? "model", { outside, copied: true, webText: row.web_text === 1 });
+  }
+  /** All items of a conversation, as they are, to another one in the same tables. If one cannot be moved, none is. */
+  moveAll(space: UserSpace, from: string, to: string): number {
+    const ids = this.list(space, from).map(({ id }) => id);
+    const moved: string[] = [];
+    try {
+      mkdirSync(join(space.conversationFolder(to), "panel"), { recursive: true, mode: 0o700 });
+      for (const id of ids) {
+        // It is there already when the server stopped halfway the last time.
+        if (!existsSync(this.#folder(space, from, id))) continue;
+        renameSync(this.#folder(space, from, id), this.#folder(space, to, id));
+        moved.push(id);
+      }
+      this.#db(space, from).run("UPDATE panel_items SET conversation_id = ? WHERE conversation_id = ?", to, from);
+    } catch (error) {
+      for (const id of moved) renameSync(this.#folder(space, to, id), this.#folder(space, from, id));
+      throw error;
+    }
+    for (const id of ids) for (const tell of this.onMoved) tell(space, id, from, to);
+    return ids.length;
   }
   /** The model was told of this version, so the person's next change makes another. */
   markSeen(space: UserSpace, conversationId: string, id: string, version: number): void {

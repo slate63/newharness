@@ -2,10 +2,10 @@ import { UserError } from "../errors.ts";
 import { newConversation } from "../server/conversation-handlers.ts";
 import type { Caller, Handlers, Services } from "../server/services.ts";
 import { listLibrary } from "./library.ts";
+import { shelfOf } from "./shelf.ts";
 
 /** While somebody types, a save every second or two must not count all their files again. */
 const whileTyping = 60_000;
-const noLibrary = () => new UserError("unavailable", "The library is not available yet.");
 const languageOf = (type: string, language = ""): string => (type === "code" ? language.trim() : "");
 
 /** `write` does not wait for anything, so what it compares cannot change before it has written. */
@@ -26,9 +26,8 @@ function intoNewChat(s: Services, { user, space }: Caller, from: { conversationI
 export const itemHandlers: Handlers = {
   "panel.create": {
     run: async ({ conversationId, type, title, language, content }, { user, space }, s) => {
-      if (conversationId === undefined) throw noLibrary();
-      space.conversation(conversationId);
-      const item = await withRoom(s, user.id, Buffer.byteLength(content), () => s.panel.create(space, conversationId, { type, title, content, language: languageOf(type, language) }, "user"));
+      if (conversationId !== undefined) space.conversation(conversationId);
+      const item = await withRoom(s, user.id, Buffer.byteLength(content), () => s.panel.create(space, conversationId ?? shelfOf(space), { type, title, content, language: languageOf(type, language) }, "user"));
       s.bus.toUser(user.id, { type: "panel.changed", item });
       return item;
     },
@@ -64,9 +63,8 @@ export const itemHandlers: Handlers = {
       const { user, space } = caller;
       const from = { conversationId, id };
       const { bytes } = s.panel.get(space, conversationId, id);
-      if (to.place === "library") throw noLibrary();
       if (to.place === "chat") space.conversation(to.id);
-      const item = await withRoom(s, user.id, bytes, () => (to.place === "chat" ? s.panel.copy(space, from, to.id) : intoNewChat(s, caller, from)));
+      const item = await withRoom(s, user.id, bytes, () => (to.place === "new-chat" ? intoNewChat(s, caller, from) : s.panel.copy(space, from, to.place === "chat" ? to.id : shelfOf(space))));
       s.bus.toUser(user.id, { type: "panel.changed", item });
       return item;
     },

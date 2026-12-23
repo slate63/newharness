@@ -111,7 +111,6 @@ describe("a person's own changes", () => {
     expect(marks(item.id)).toEqual({ outside: 0, copied: 0, web_text: 0 });
     await expect(mine(id, "x", { title: "  " })).rejects.toMatchObject({ code: "invalid" });
     await expect(mine("nothing")).rejects.toMatchObject({ code: "not-found" });
-    await expect(ada.call("panel.create", { type: "markdown", title: "x", content: "" })).rejects.toMatchObject({ code: "unavailable" });
   });
   it("save the whole text or only what changed in it, and never both or neither", async () => {
     const id = await chat();
@@ -200,7 +199,6 @@ describe("a person's own changes", () => {
     expect(conversation).toMatchObject({ kind: "chat", model: usual.model, window: usual.window, effort: usual.effort, mode: usual.mode });
     // A page hears of the chat before it hears of what is in it.
     await expect.poll(() => ada.events.slice(began).map((event) => event.type).filter((type) => /^(conversation|panel)\.changed$/.test(type))).toEqual(["conversation.changed", "panel.changed"]);
-    await expect(ada.call("panel.copyTo", { ...of, to: { place: "library" } })).rejects.toMatchObject({ code: "unavailable" });
     await expect(ada.call("panel.copyTo", { ...of, to: { place: "chat", id: "nothing" } })).rejects.toMatchObject({ code: "not-found" });
   });
   it("leave no empty chat behind when the copy cannot be written, and need a model for a new one", async () => {

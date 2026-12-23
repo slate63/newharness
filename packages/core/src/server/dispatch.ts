@@ -2,6 +2,7 @@ import { type Confirmation, methodAccess, type MethodAccess, methods } from "@ne
 import type { z } from "zod";
 import { databaseProblem, UserError } from "../errors.ts";
 import { DatabaseError } from "../storage/database.ts";
+import { refuseShelf } from "../items/shelf.ts";
 import { readServerSettings } from "../storage/settings.ts";
 import type { Caller, Handler, Handlers, Services } from "./services.ts";
 
@@ -52,6 +53,7 @@ export const createDispatch = (s: Services, handlers: Handlers): Dispatch => asy
     if (handler.administrator && user.role !== "administrator") throw new UserError("refused", "Only an administrator can do this.");
     const parsed = methods[method as keyof typeof methods].params.safeParse(params ?? {});
     if (!parsed.success) throw new UserError("invalid", parsed.error.issues.map((issue) => `${issue.path.join(".") || "request"}: ${issue.message}`).slice(0, 3).join(" "));
+    refuseShelf(current.space, method, parsed.data);
     const sensitive = typeof handler.sensitive === "function" ? handler.sensitive(parsed.data as never, current, s) : handler.sensitive;
     // The password was checked with the answer to the card. A code from an authenticator works only once, so it cannot be checked again here.
     if (sensitive && !(by.kind === "assistant" && by.confirmed)) await accounts.confirm(user, confirm);

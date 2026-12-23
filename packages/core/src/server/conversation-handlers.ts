@@ -7,6 +7,7 @@ import { forkConversation } from "../conversation/fork.ts";
 import { asSource } from "../conversation/source.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
+import { moveToShelf } from "../items/shelf.ts";
 import { webAtFirst, webChosen, webNotice } from "../online/switch.ts";
 import { todoOn } from "../tools/todo.ts";
 import { helperHint } from "../helpers/offer.ts";
@@ -101,11 +102,12 @@ export const conversationHandlers: Handlers = {
     },
   },
   "conversations.delete": {
-    run: async ({ id }, { user, space }, s) => {
+    run: async ({ id, keepItems }, { user, space }, s) => {
       space.conversation(id);
       await s.jobs.leaveConversation(space, id);
       await s.engine.stop(id);
       await s.workspaces.close(id);
+      if (keepItems) moveToShelf(s.panel, space, id);
       s.engine.forget(space, id);
       space.deleteConversation(id);
       s.bus.toUser(user.id, { type: "conversation.deleted", id });

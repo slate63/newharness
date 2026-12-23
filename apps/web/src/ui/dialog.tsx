@@ -60,12 +60,13 @@ export function Dialog({ title, onClose, children, wide = false, unsaved }: { ti
 const holdsText = (target: EventTarget): boolean =>
   (target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && !["search", "checkbox", "radio", "file"].includes(target.type))) && target.value !== "";
 
-export function ConfirmDialog({ title, text, action, danger = false, busy = false, needsServer = true, onConfirm, onClose }: {
-  title: string; text: ReactNode; action: string; danger?: boolean; busy?: boolean; needsServer?: boolean; onConfirm: () => void; onClose: () => void;
+export function ConfirmDialog({ title, text, action, danger = false, busy = false, needsServer = true, onConfirm, onClose, children }: {
+  title: string; text: ReactNode; action: string; danger?: boolean; busy?: boolean; needsServer?: boolean; onConfirm: () => void; onClose: () => void; children?: ReactNode;
 }) {
   return (
     <Dialog title={title} onClose={onClose}>
       <p>{text}</p>
+      {children}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
         <Button look={danger ? "danger" : "primary"} needsServer={needsServer} blocked={busy ? strings.loading : null} onClick={onConfirm}>{action}</Button>

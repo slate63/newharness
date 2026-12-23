@@ -1,9 +1,10 @@
 import { createReadStream } from "node:fs";
 import type { ProjectFile } from "@newharness/protocol";
 import { largestAttachment } from "../attachments/attachments.ts";
-import { UserError } from "../errors.ts";
+import { notFound, UserError } from "../errors.ts";
 import { modelName } from "../files/made.ts";
 import { helpersOf } from "../helpers/own.ts";
+import { isShelf, moveToShelf } from "../items/shelf.ts";
 import type { UserSpace } from "../users/space.ts";
 import { readBody } from "./body.ts";
 import type { Route } from "./http.ts";
@@ -18,12 +19,13 @@ export const knowledgeHandlers: Handlers = {
   "projects.create": { run: ({ name, instructions }, { space }, s) => { const project = s.projects.create(space, name, instructions ?? ""); projectsChanged(s, space); return project; } },
   "projects.update": { run: ({ id, ...change }, { space }, s) => { s.projects.get(space, id); if (change.workspaceId) s.workspaceManager.folder(space, change.workspaceId); const project = s.projects.update(space, id, change); projectsChanged(s, space); return project; } },
   "projects.delete": {
-    run: async ({ id, conversations }, { user, space }, s) => {
+    run: async ({ id, conversations, keepItems }, { user, space }, s) => {
       s.projects.get(space, id);
       for (const conversation of space.conversations.all().filter((entry) => entry.projectId === id)) {
         if (!conversations) { space.conversations.update(conversation.id, { projectId: null }); s.engine.announce(space, conversation.id); continue; }
         await s.engine.stop(conversation.id);
         await s.workspaces.close(conversation.id);
+        if (keepItems) moveToShelf(s.panel, space, conversation.id);
         s.engine.forget(space, conversation.id);
         space.deleteConversation(conversation.id);
         s.bus.toUser(user.id, { type: "conversation.deleted", id: conversation.id });
@@ -83,5 +85,6 @@ export const fileUploads = (s: Services): Route => async (request, response, url
   }
   const conversation = url.searchParams.get("conversation") ?? "";
   caller.space.conversation(conversation);
+  if (isShelf(caller.space, conversation)) throw notFound("conversation");
   return answer(200, await s.attachments.add(caller.space, conversation, name, url.searchParams.get("private") === "1", await readBody(request, largestAttachment)));
 };

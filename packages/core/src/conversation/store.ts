@@ -27,6 +27,8 @@ export type StoredConversation = Omit<Conversation, "activity" | "commands"> & {
   missedSnapshots: { eventId: string; missed: "too-large" | "failed"; reason: string }[];
   /** Its commands reach no host, whatever the workspace allows. Set when it is made, and never taken away. Asked with `hostsClosed` in `closed-hosts.ts`. */
   hostsClosed?: boolean;
+  /** Set on the one that holds the items of the library. It is never shown as a conversation. */
+  shelf?: boolean;
 };
 
 /** Exactly what the model is sent ahead of the history. Written once and never changed. */
@@ -57,7 +59,7 @@ export type PrefixBody = {
   instructionsHash: string;
 };
 
-type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "nextModel" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText" | "fromJob" | "unread"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead" | "refusedPictures" | "missedSnapshots" | "hostsClosed">;
+type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "nextModel" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText" | "fromJob" | "unread"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead" | "refusedPictures" | "missedSnapshots" | "hostsClosed" | "shelf">;
 type NewBody = Omit<Body, "nextModel" | "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "refusedPictures" | "missedSnapshots"> & { nextModel?: ModelRef | null; parentId?: string; helper?: Helper | null; seed?: string };
 
 /** How many conversations a store remembers the loaded branch of. Work with its helpers fits. */
@@ -110,7 +112,7 @@ export class ConversationStore {
   has(id: string): boolean { return this.#db.get("SELECT 1 AS one FROM conversations WHERE id = ?", id) !== undefined; }
   list(filter: { archived?: boolean | undefined; projectId?: string | null | undefined } = {}): StoredConversation[] {
     const rows = this.#db.all("SELECT * FROM conversations WHERE archived = ? ORDER BY updated_at DESC", filter.archived ? 1 : 0);
-    return rows.map((row) => this.#conversation(row)).filter((entry) => !entry.parentId).filter((entry) => filter.projectId === undefined || entry.projectId === filter.projectId);
+    return rows.map((row) => this.#conversation(row)).filter((entry) => !entry.parentId && !entry.shelf).filter((entry) => filter.projectId === undefined || entry.projectId === filter.projectId);
   }
   all(): StoredConversation[] { return this.#db.all("SELECT * FROM conversations ORDER BY created_at").map((row) => this.#conversation(row)); }
 

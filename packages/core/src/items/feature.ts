@@ -7,12 +7,13 @@ import { ItemTexts } from "./index-texts.ts";
 export const itemsFeature: FeatureModule = {
   name: "items",
   create: (services) => {
-    const { panel, disk } = services;
+    const { panel, disk, bus } = services;
     panel.holdsOutside = (space, id) => holdsOutsideText(services, space, id);
     panel.holdsWeb = holdsWebText;
     panel.ensureRoom = (userId, bytes, freshMs) => disk.ensureRoom(userId, bytes, freshMs);
     const texts = new ItemTexts(services);
     panel.onChange.push((space, conversationId, id) => texts.changed(space, conversationId, id));
+    panel.onMoved.push((space, id, _from, to) => bus.toUser(space.id, { type: "panel.changed", item: panel.get(space, to, id) }));
     return { handlers: itemHandlers, upkeep: () => texts.catchUp(), remove: (userId) => texts.remove(userId), close: () => texts.close() };
   },
 };

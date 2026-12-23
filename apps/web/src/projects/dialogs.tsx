@@ -1,5 +1,6 @@
 import type { Conversation, Project } from "@newharness/protocol";
 import { useState } from "react";
+import { itemsOfProject, KeepItems, useItemCount } from "../panel/keep-items.tsx";
 import { useStillHere } from "../ui/still-here.ts";
 import { attempt, call } from "../state/calls.ts";
 import { loadConversations, updateConversation } from "../state/conversations.ts";
@@ -51,9 +52,11 @@ export function ProjectNameDialog({ project, onClose, onMade }: { project?: Proj
 
 export function DeleteProjectDialog({ project, onClose }: { project: Project; onClose: () => void }) {
   const [withConversations, setWithConversations] = useState(false);
+  const [keepItems, setKeepItems] = useState(false);
+  const count = useItemCount(withConversations, () => itemsOfProject(project.id), onClose);
   const remove = (): Promise<unknown> =>
     attempt(async () => {
-      await call("projects.delete", { id: project.id, conversations: withConversations });
+      await call("projects.delete", { id: project.id, conversations: withConversations, keepItems: withConversations && keepItems });
       onClose();
       go({ screen: "new" });
       await Promise.all([loadProjects(), loadConversations()]);
@@ -65,9 +68,10 @@ export function DeleteProjectDialog({ project, onClose }: { project: Project; on
     <Dialog title={words.deleteTitle(project.name)} onClose={onClose}>
       <p>{words.deleteText}</p>
       <fieldset className="choices"><legend>{words.deleteChoice}</legend>{choice(false, words.keepThem)}{choice(true, words.deleteThem)}</fieldset>
+      {withConversations && <KeepItems count={count} checked={keepItems} onChange={setKeepItems} />}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
-        <ActionButton look="danger" action={remove}>{words.delete}</ActionButton>
+        <ActionButton look="danger" blocked={withConversations && count === null ? strings.loading : null} action={remove}>{words.delete}</ActionButton>
       </div>
     </Dialog>
   );

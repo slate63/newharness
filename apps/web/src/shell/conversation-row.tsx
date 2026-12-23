@@ -2,6 +2,7 @@ import type { Conversation } from "@newharness/protocol";
 import { useState } from "react";
 import { useHostBlock } from "../host.ts";
 import { MoveDialog } from "../projects/dialogs.tsx";
+import { itemsOfChat, KeepItems, useItemCount } from "../panel/keep-items.tsx";
 import { ContinueDialog } from "../agent/continue-dialog.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { attempt, call } from "../state/calls.ts";
@@ -99,10 +100,12 @@ function RenameDialog({ conversation, onClose }: { conversation: Conversation; o
 function DeleteDialog({ conversation, title, onClose }: { conversation: Conversation; title: string; onClose: () => void }) {
   const { id, incognito } = conversation;
   const [busy, setBusy] = useState(false);
+  const [keepItems, setKeepItems] = useState(false);
+  const count = useItemCount(!incognito, () => itemsOfChat(id), onClose);
   const remove = async (): Promise<void> => {
     setBusy(true);
     await attempt(async () => {
-      await call("conversations.delete", { id });
+      await call("conversations.delete", { id, keepItems });
       const current = route.get();
       if (current.screen === "conversation" && current.id === id) go({ screen: "new" });
       dropConversation(id);
@@ -110,7 +113,9 @@ function DeleteDialog({ conversation, title, onClose }: { conversation: Conversa
     onClose();
   };
   return (
-    <ConfirmDialog danger busy={busy} onClose={onClose} onConfirm={() => void remove()} title={incognito ? words.closeIncognitoTitle : words.deleteTitle}
-      text={incognito ? words.closeIncognitoText : words.deleteText(title)} action={incognito ? words.closeIncognito : words.delete} />
+    <ConfirmDialog danger busy={busy || (!incognito && count === null)} onClose={onClose} onConfirm={() => void remove()} title={incognito ? words.closeIncognitoTitle : words.deleteTitle}
+      text={incognito ? words.closeIncognitoText : words.deleteText(title)} action={incognito ? words.closeIncognito : words.delete}>
+      <KeepItems count={count} checked={keepItems} onChange={setKeepItems} />
+    </ConfirmDialog>
   );
 }

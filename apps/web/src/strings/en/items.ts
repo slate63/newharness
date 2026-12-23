@@ -1,4 +1,6 @@
 export const items = {
+  /** Asked when a chat is deleted, or a project with its chats. */
+  keepInLibrary: (count: number) => (count === 1 ? "Keep the item made here in the library" : `Keep the ${count} items made here in the library`),
   editor: {
     leave: "To leave the text with the keyboard, press Escape and then Tab.",
     /** By the words the editor's library asks for. A $ stands for a number. */

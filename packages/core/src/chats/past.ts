@@ -65,7 +65,7 @@ type Look = { chat: StoredConversation; branch: Shown[] };
 function look(space: UserSpace, asking: StoredConversation, id: string): Look | undefined {
   // As it is now: it can have been deleted, or moved to another project.
   const chat = stored(space, id);
-  if (!chat || chat.incognito || chat.parentId || chat.projectId !== asking.projectId) return undefined;
+  if (!chat || chat.incognito || chat.parentId || chat.shelf || chat.projectId !== asking.projectId) return undefined;
   const branch = shownBranch(space, id);
   if (branch.some((event) => event.private)) return undefined;
   if (id !== asking.id) return { chat, branch };

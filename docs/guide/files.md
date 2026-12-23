@@ -14,7 +14,7 @@ The files are deleted with the chat, or when you close an incognito one. **Keep*
 |---|---|
 | **A project** | It becomes a reference file for the chats of the project |
 | **A folder of a workspace** | Agent work can use it there. A folder that does not exist is made |
-| **The side panel** | For text up to 2 MB. It stays with the chat, and is deleted with it |
+| **The side panel** | For text up to 2 MB. It stays with the chat, and is deleted with it, unless you keep it in the library when you delete the chat |
 
 Nothing is replaced: where the name is taken, the copy becomes `report (2).csv`, and you are told its name.
 

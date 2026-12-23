@@ -124,7 +124,8 @@ export const coreMethods = {
     id, title: z.string().min(1).max(200).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), projectId: id.nullable().optional(),
     effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), window: e.WindowName.optional(), web: z.boolean().optional(), model: e.ModelRef.optional(),
   }), e.Conversation),
-  "conversations.delete": method(z.object({ id }), done),
+  /** With `keepItems`, what was made in its side panel moves to the library first, with all versions. */
+  "conversations.delete": method(z.object({ id, keepItems: z.boolean().optional() }), done),
   /**
    * While the conversation works, the message waits for the step under way and is then read before the next one; `eventId` names it already.
    * With `parentId`, the message starts a branch after that event (null: from the beginning).
@@ -167,8 +168,8 @@ export const coreMethods = {
   "projects.list": method(none, z.array(e.Project)),
   "projects.create": method(z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional() }), e.Project),
   "projects.update": method(z.object({ id, name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), notes: z.string().max(100_000).optional(), memory: z.boolean().optional(), workspaceId: id.nullable().optional() }), e.Project),
-  /** Its conversations stay, outside any project, unless they are to go too. */
-  "projects.delete": method(z.object({ id, conversations: z.boolean() }), done),
+  /** Its conversations stay, outside any project, unless they are to go too. Then `keepItems` moves what was made in their side panels to the library first. */
+  "projects.delete": method(z.object({ id, conversations: z.boolean(), keepItems: z.boolean().optional() }), done),
   "projects.removeFile": method(z.object({ id, fileId: id }), done),
   "projects.downloadFile": method(z.object({ id, fileId: id }), z.object({ ticket: z.string() })),
 

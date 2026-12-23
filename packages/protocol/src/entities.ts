@@ -497,6 +497,8 @@ export const Job = z.object({
   web: z.boolean().optional(),
   /** Nothing means agent work. A chat has no workspace, and `workspaceId` holds the id of its conversation. */
   kind: z.enum(["agent", "chat"]).optional(),
+  /** The project its conversation is in. Nothing means none. */
+  projectId: id.optional(),
 });
 export type Job = z.infer<typeof Job>;
 export const JobEvent = z.object({

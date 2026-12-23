@@ -1,25 +1,29 @@
-import type { Job, JobLimits, ModelRef, PermissionMode, PushedEvent, Schedule, ServerSettings, Start, StartDraft, StartRun } from "@newharness/protocol";
+import type { Attachment, Job, JobLimits, ModelRef, PermissionMode, PushedEvent, Schedule, ServerSettings, Start, StartDraft, StartRun } from "@newharness/protocol";
 import type { Engine } from "../conversation/engine.ts";
 import { notFound, UserError } from "../errors.ts";
 import { nextRun, parseCron } from "../jobs/cron.ts";
-import type { Jobs, Starter } from "../jobs/jobs.ts";
+import type { Jobs, StartedBy, Starter } from "../jobs/jobs.ts";
 import { jobEnded, notStarted } from "../notices/texts.ts";
 import type { Services } from "../server/services.ts";
 import { DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
-import { checkDraft } from "./check.ts";
+import { checkCopy, checkDraft } from "./check.ts";
+import { attachContent } from "./content.ts";
+import type { NamedTool } from "./unattended.ts";
 
 export type StartServices = {
   jobs: Pick<Jobs, "create" | "get" | "goingFor">; engine: Pick<Engine, "notices" | "announce">; settings: () => ServerSettings; push: (userId: string, event: PushedEvent) => void;
   workspaceExists: (space: UserSpace, id: string) => boolean; projectExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
+  /** Attaches what came from outside to the conversation it began. */
+  attach: (space: UserSpace, conversationId: string, content: string | null, startedBy: StartedBy) => Promise<Attachment>;
 };
 export type ScheduleInput = {
   id?: string | undefined; name: string; prompt: string; workspaceId: string; mode: PermissionMode; model?: ModelRef | null | undefined; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined;
   enabled: boolean; cron: string; timeZone: string; web?: boolean | undefined;
 };
 
-type Kept = Pick<Schedule, "nextRunAt" | "lastRunAt" | "lastJobId"> & { problem?: string };
+type Kept = Pick<Schedule, "nextRunAt" | "lastRunAt" | "lastJobId"> & { problem?: string; /** The tools of `tools`, as they were when the person named them. */ named?: NamedTool[] };
 /** As schedules were always written, and as `schedules.save` still writes them. */
 type OldBody = Omit<Schedule, "id" | "version"> & Kept;
 type NewBody = StartDraft & Kept;
@@ -118,15 +122,21 @@ export class Starts implements Starter {
     // Whoever saves it has looked at it, so failures from before do not count any more.
     space.db.transaction(() => { this.#write(space, id, { ...body, problem: "" }); this.#setFailures(space, id, 0); });
   }
-  save(space: UserSpace, { id, start }: { id?: string | undefined; start: StartDraft }): Start {
+  save(space: UserSpace, { id, start }: { id?: string | undefined; start: StartDraft }, named: NamedTool[] = []): Start {
     const existing = id === undefined ? undefined : this.#body(this.#row(space, id));
     checkDraft(start);
     if (start.does.kind === "agent" && !this.#s.workspaceExists(space, start.does.workspaceId)) throw notFound("workspace");
     if (start.does.kind === "chat" && start.does.projectId !== null && !this.#s.projectExists(space, start.does.projectId)) throw notFound("project");
     const when = start.when.kind === "repeat" ? { ...start.when, cron: start.when.cron.trim() } : start.when;
     const startId = id ?? newId();
-    this.#save(space, startId, { ...start, when, nextRunAt: this.#next({ ...start, when }), lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null });
+    this.#save(space, startId, { ...start, when, nextRunAt: this.#next({ ...start, when }), lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null, ...(named.length ? { named } : {}) });
     return this.get(space, startId);
+  }
+  /** What the person agreed to when they named the tools. One that is not among them asks as usual. */
+  namedTools(space: UserSpace, id: string): NamedTool[] {
+    const { named = [], ...body } = this.#body(this.#row(space, id));
+    const { tools } = draftOf(body as Body);
+    return named.filter(({ full }) => tools.includes(full));
   }
   delete(space: UserSpace, id: string): void { if (!space.db.run("DELETE FROM schedules WHERE id = ?", id)) throw notFound("start"); this.#tellPages(space); }
 
@@ -206,7 +216,8 @@ export class Starts implements Starter {
       // One that has not ended is still needed, however old it is.
       space.db.run("DELETE FROM start_runs WHERE state NOT IN ('started', 'waiting') AND id IN (SELECT id FROM start_runs WHERE start_id = ? ORDER BY at DESC OFFSET ?)", startId, mostRuns);
       if (content !== null) {
-        space.db.run("UPDATE start_runs SET content = NULL WHERE id IN (SELECT id FROM (SELECT id, sum(octet_length(content)) OVER (ORDER BY at DESC) AS total FROM start_runs WHERE start_id = ? AND content IS NOT NULL) kept WHERE total > ?)", startId, mostContent);
+        // One that waits has not given it to the model yet.
+        space.db.run("UPDATE start_runs SET content = NULL WHERE state <> 'waiting' AND id IN (SELECT id FROM (SELECT id, sum(octet_length(content)) OVER (ORDER BY at DESC) AS total FROM start_runs WHERE start_id = ? AND content IS NOT NULL) kept WHERE total > ?)", startId, mostContent);
       }
     });
     this.#s.push(space.id, { type: "starts.changed" });
@@ -232,23 +243,32 @@ export class Starts implements Starter {
   }
 
   /**
-   * One run. When the last one still goes, it is left out, or waits for it. `content` is what came from outside; it is kept in the history,
-   * and nothing gives it to the model yet.
+   * One run. When the last one still goes, it is left out, or waits for it. `content` is what came from outside. It is kept in the history, and the
+   * model reads it in an attached file. It counts as private unless `private` is false.
    */
-  begin(space: UserSpace, start: Start, { content, by }: { content?: string; by: "time" | "hand" | "outside" }): StartRun {
+  begin(space: UserSpace, start: Start, { content: given, private: isPrivate = true, by }: { content?: string; private?: boolean; by: "time" | "hand" | "outside" }): StartRun {
+    // The database keeps no such character.
+    const content = given?.replaceAll("\0", "");
     // Whoever begins one by hand has seen what goes on.
-    if (by === "hand") return this.#launch(space, start, { byHand: true, content }).run;
+    if (by === "hand") return this.#launch(space, start, { byHand: true, content, isPrivate }).run;
     const going = this.#s.jobs.goingFor(space, start.id);
     const waits = space.db.get("SELECT 1 AS one FROM start_runs WHERE start_id = ? AND state = 'waiting'", start.id) !== undefined;
-    if (!going.length && !waits) return this.#launch(space, start, { byHand: false, content }).run;
+    if (!going.length && !waits) return this.#launch(space, start, { byHand: false, content, isPrivate }).run;
     const [state, reason] = start.ifStillGoing === "skip"
       ? ["skipped", going.some((each) => each.startsWith("waiting_")) ? "Skipped, because the last run still waits for you." : "Skipped, because the last run still goes."] as const
       : waits ? ["skipped", "Skipped, because another run already waits for the last one to end."] as const : ["waiting", "It begins when the last run has ended."] as const;
-    return this.#readRun(space, this.#record(space, start.id, state, reason, content ?? null));
+    const id = this.#record(space, start.id, state, reason, content ?? null);
+    // Only one waits at a time.
+    if (state === "waiting") space.db.run("INSERT INTO start_state VALUES (?, 0, 0, ?) ON CONFLICT(start_id) DO UPDATE SET body = (start_state.body::jsonb || excluded.body::jsonb)::text", start.id, JSON.stringify({ publicRun: isPrivate ? null : id }));
+    return this.#readRun(space, id);
+  }
+  /** Whether what a waiting run brings is known to be public. */
+  #isPublic(space: UserSpace, startId: string, runId: string): boolean {
+    return space.db.get("SELECT body::jsonb->>'publicRun' AS id FROM start_state WHERE start_id = ?", startId)?.id === runId;
   }
   runNow(space: UserSpace, id: string): StartRun { return this.begin(space, this.get(space, id), { by: "hand" }); }
 
-  #launch(space: UserSpace, start: Start, { byHand, runId, content }: { byHand: boolean; runId?: string; content?: string | undefined }): { run: StartRun; problem?: UserError } {
+  #launch(space: UserSpace, start: Start, { byHand, runId, content, isPrivate = true }: { byHand: boolean; runId?: string; content?: string | undefined; isPrivate?: boolean }): { run: StartRun; problem?: UserError } {
     const { does, name, prompt } = start;
     const id = runId ?? this.#record(space, start.id, "started", "", content ?? null);
     const lastRunAt = new Date(this.#clock()).toISOString();
@@ -260,10 +280,11 @@ export class Starts implements Starter {
         return { run: this.#readRun(space, id) };
       }
       if (does.kind === "research") throw new UserError("unavailable", "Research cannot start by itself on this server yet.");
+      checkCopy(start, content !== undefined);
       if (does.kind === "agent" && !this.#s.workspaceExists(space, does.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
       if (does.kind === "chat" && does.projectId !== null && !this.#s.projectExists(space, does.projectId)) throw new UserError("not-found", "Its project was deleted.");
       const place = does.kind === "agent" ? { kind: "agent" as const, workspaceId: does.workspaceId, mode: does.mode, limits: does.limits, hostsClosed: !does.hosts } : { kind: "chat" as const, workspaceId: null, projectId: does.projectId, mode: "ask" as const };
-      const job = this.#s.jobs.create(space, { ...place, prompt, title: name, model: start.model ?? undefined, scheduleId: start.id, web: does.web || undefined });
+      const job = this.#s.jobs.create(space, { ...place, prompt, title: name, model: start.model ?? undefined, scheduleId: start.id, web: does.web || undefined, ...(content === undefined ? {} : { searchesAsk: isPrivate, startedBy: { kind: start.when.kind, private: isPrivate } }) });
       space.db.run("UPDATE start_runs SET state = 'started', reason = '', conversation_id = ?, job_id = ? WHERE id = ?", job.conversationId, job.id, id);
       this.#change(space, start.id, { lastRunAt, lastJobId: job.id });
       if (does.kind === "chat") this.#archiveOlder(space, start.id);
@@ -294,6 +315,11 @@ export class Starts implements Starter {
       space.conversations.update(id, { archived: true });
       this.#s.engine.announce(space, id);
     }
+  }
+
+  async brings(space: UserSpace, job: Job, startedBy: StartedBy): Promise<Attachment> {
+    const content = space.db.get("SELECT content FROM start_runs WHERE job_id = ?", job.id)?.content;
+    return this.#s.attach(space, job.conversationId, typeof content === "string" ? content : null, startedBy);
   }
 
   /** From the jobs: one has ended. For a start of the newer kind the person is told here, or not at all, as they chose. */
@@ -348,7 +374,10 @@ export class Starts implements Starter {
     for (const row of space.db.all("SELECT * FROM start_runs WHERE state = 'waiting' ORDER BY at")) {
       const start = this.get(space, String(row.start_id));
       if (!start.enabled && start.when.kind !== "once") this.#setRun(space, String(row.id), "skipped", "Skipped, because it was switched off.");
-      else if (!this.#s.jobs.goingFor(space, start.id).length) this.#launch(space, start, { byHand: false, runId: String(row.id) });
+      else if (!this.#s.jobs.goingFor(space, start.id).length) {
+        const id = String(row.id);
+        this.#launch(space, start, { byHand: false, runId: id, content: row.content === null ? undefined : String(row.content), isPrivate: !this.#isPublic(space, start.id, id) });
+      }
     }
   }
   #due(space: UserSpace, start: Start, due: number, at: number): void {
@@ -375,8 +404,8 @@ export class Starts implements Starter {
       else this.#ended(space, this.#s.jobs.get(space, String(row.job)), row.state as "finished" | "failed" | "cancelled", false);
     }
   }
-  /** What came from outside is kept for 30 days. */
-  forgetContent(space: UserSpace): void { space.db.run("UPDATE start_runs SET content = NULL WHERE content IS NOT NULL AND at < ?", new Date(this.#clock() - 30 * day).toISOString()); }
+  /** What came from outside is kept for 30 days, or until the run that waits with it has begun. */
+  forgetContent(space: UserSpace): void { space.db.run("UPDATE start_runs SET content = NULL WHERE content IS NOT NULL AND state <> 'waiting' AND at < ?", new Date(this.#clock() - 30 * day).toISOString()); }
 }
 
 /** Kept for each server, because several can run in one process. */
@@ -384,7 +413,7 @@ const known = new WeakMap<UserSpaces, Starts>();
 export function provideStarts(services: Services): Starts {
   const { bus, config, engine, jobs, projects, settings, spaces, workspaceExists } = services;
   const starts = new Starts({
-    jobs, engine, settings, workspaceExists, log: config.log, push: (userId, event) => bus.toUser(userId, event),
+    jobs, engine, settings, workspaceExists, log: config.log, push: (userId, event) => bus.toUser(userId, event), attach: (...given) => attachContent(services, ...given),
     projectExists: (space, id) => { try { projects.get(space, id); return true; } catch (error) { if (error instanceof UserError) return false; throw error; } },
   });
   known.set(spaces, starts);

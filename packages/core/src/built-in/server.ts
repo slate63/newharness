@@ -1,7 +1,8 @@
 import { type CallToolResult, InMemoryTransport, Server, type Transport } from "@modelcontextprotocol/server";
-import { methods, type Params, type PendingRequest, type Result, type ToolSetting } from "@newharness/protocol";
+import { methods, type Params, type PendingRequest, type Result, type StartDraft, type ToolSetting } from "@newharness/protocol";
 import { z } from "zod";
 import { addressOf } from "../address/address.ts";
+import { hostsClosed } from "../conversation/closed-hosts.ts";
 import { holdsOutsideText } from "../conversation/outside-text.ts";
 import { holdsWebText } from "../conversation/web-text.ts";
 import type { StoredConversation } from "../conversation/store.ts";
@@ -10,7 +11,7 @@ import { createDispatch, type Dispatch } from "../server/dispatch.ts";
 import type { AskedBy, Caller, Handler, Handlers, Services } from "../server/services.ts";
 import { newId } from "../storage/ids.ts";
 import { rememberOutsideText, rememberWebText } from "../storage/settings.ts";
-import type { Answer, Ask } from "../tools/tool.ts";
+import { type Answer, type Ask, notAllowed } from "../tools/tool.ts";
 import { changeTools } from "./change-tools.ts";
 import { readTools } from "./read-tools.ts";
 import { type BuiltInTool, type ChangeCall, changeMethods, type ChangeTool, type Desk, ForeignError, type Plan, readMethods } from "./tool.ts";
@@ -156,12 +157,15 @@ export class BuiltInServer {
     if (planning()) return refuse("Plan mode is on, so nothing is changed. Looking is possible.", { notAllowed: true });
     const plan = await tool.plan(args, this.#desk(userId));
     if (typeof plan === "string") return answer(`${plan}${note}`);
+    if (plan.calls.some(reachesHosts) && hostsClosed(this.#services().spaces.get(userId), this.#services().spaces.get(userId).conversation(conversation.id))) {
+      return refuse("This work may reach no host, so it cannot start other work that may. The user can start that themselves.", { notAllowed: true });
+    }
     const card = this.#card(userId, plan);
     // This is asked in every mode, and there is no setting or rule that answers it.
     const fromWeb = holdsWebText(this.#services().spaces.get(userId), conversation.id);
     const tainted = fromWeb || holdsOutsideText(this.#services(), this.#services().spaces.get(userId), conversation.id);
     const said = await talk.ask({ ...card, tainted });
-    if (said.kind !== "change" || !said.allow) return refuse(`The user did not allow this, so nothing was changed.${said.kind === "change" && said.feedback ? ` They said: ${said.feedback}` : ""}`, { notAllowed: true });
+    if (said.kind !== "change" || !said.allow) return refuse(notAllowed(said, "The user did not allow this, so nothing was changed."), { notAllowed: true });
     if (signal.aborted) return refuse("Stopped before anything was changed.");
     if (!this.#on(userId)) return refuse("This was switched off before the user answered, so nothing was changed.", { notAllowed: true });
     // The world may have moved while the card was open. What is made must be what the person read.
@@ -211,6 +215,12 @@ function allowedChange(call: ChangeCall): ChangeCall["method"] {
   if (!changeMethods.includes(call.method)) throw new UserError("refused", "The assistant cannot do this.");
   return call.method;
 }
+/** Whether it begins work whose commands may reach the hosts of a workspace. */
+const reachesHosts = ({ method, params }: ChangeCall): boolean => {
+  if (method === "jobs.create") return true;
+  const { does } = (method === "starts.save" ? params.start : {}) as Partial<StartDraft>;
+  return does?.kind === "agent" && does.hosts;
+};
 /** What a job, or a start, is to do. */
 const taskIn = (params: Record<string, unknown>): unknown => params.prompt ?? (params.start as { prompt?: unknown } | undefined)?.prompt;
 const paramsOf = ({ params, withSecrets, aboutFirst }: ChangeCall, values: Record<string, string>, first: unknown): Record<string, unknown> => ({ ...params, ...withSecrets?.(values), ...(aboutFirst ? { id: (first as { id: string }).id } : {}) });

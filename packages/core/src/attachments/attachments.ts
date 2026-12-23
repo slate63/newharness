@@ -33,11 +33,14 @@ const notSeen = "This model cannot see pictures. Choose one that can.";
 export const largestAttachment = 100 * 1024 * 1024;
 
 /** What the server knows beyond what the interface is told. */
-type Stored = Attachment & { file: string; /** When it came. Absent on older ones. */ addedAt?: string; textFile?: string; /** Of one that is sent in full. */ tokens?: number; summary?: string; pages?: string[] };
+type Stored = Attachment & { file: string; /** When it came. Absent on older ones. */ addedAt?: string; textFile?: string; /** Of one that is sent in full. */ tokens?: number; summary?: string; pages?: string[]; /** Of what started work by itself: which kind of start brought it, and whether it is the person's own. */ startedBy?: { kind: string; private: boolean } };
 /** Whether a model that sees is shown this file: a picture, also one added while the model could not see, one with a smaller copy, or a scan with pictures of its pages. */
 export const isShown = ({ delivery, mediaType, bytes, view }: Attachment): boolean => delivery === "image" || (delivery === "unreadable" && (view !== undefined || (mediaType.startsWith("image/") && bytes < largestPicture)));
 /** The names it has in the attachments folder. */
 export const filesOf = (attachment: Attachment): string[] => { const { file, textFile, pages = [] } = attachment as Stored; return [file, ...(textFile ? [textFile] : []), ...pages]; };
+
+/** Whether it started work by itself and holds nothing of the person's own, such as an entry of a public feed. */
+export const isPublicStart = (attachment: Attachment): boolean => (attachment as Stored).startedBy?.private === false;
 
 /** One spelling for paths that a file system may take for the same. */
 const alike = (path: string) => path.normalize("NFC").toLowerCase();
@@ -109,7 +112,7 @@ export class Attachments {
     try { const ref = this.#connections.inUse(space.id, this.#model(space, conversation)); return this.#connections.get(space.id, ref.connectionId).models.find((model) => model.id === ref.model)?.vision ?? false; } catch { return false; }
   }
 
-  async add(space: UserSpace, conversationId: string, givenName: string, isPrivate: boolean, bytes: Buffer): Promise<Attachment> {
+  async add(space: UserSpace, conversationId: string, givenName: string, isPrivate: boolean, bytes: Buffer, startedBy?: Stored["startedBy"]): Promise<Attachment> {
     const conversation = space.conversation(conversationId);
     if (!bytes.length) throw new UserError("invalid", "That file is empty.");
     const clean = cleanName(givenName);
@@ -121,7 +124,7 @@ export class Attachments {
     const addedAt = now();
     writeFileSync(join(folder, file), bytes);
 
-    const base = { id: newId(), addedAt, name: file, file, mediaType: mediaType(file), bytes: bytes.length, private: isPrivate, picture: pictureOf(bytes) ?? null };
+    const base = { id: newId(), addedAt, name: file, file, mediaType: mediaType(file), bytes: bytes.length, private: isPrivate, picture: pictureOf(bytes) ?? null, ...(startedBy ? { startedBy } : {}) };
     const read = await readFile(bytes, file);
     const vision = this.#vision(space, conversation);
     const window = windowOf(windowSizes[conversation.window], this.#connections.lengthOf(space.id, this.#model(space, conversation)));
@@ -145,6 +148,12 @@ export class Attachments {
     space.storeFor(conversationId).saveAttachment(conversationId, stored);
     const side = read.kind === "text" || read.kind === "scan" ? undefined : wantedSide(stored, window);
     return { ...Attachment.parse(stored), ...(side === undefined ? {} : { wantsView: side }) };
+  }
+
+  /** What started the work of this conversation, if something from outside did. */
+  startedWith(space: UserSpace, conversationId: string): Attachment | undefined {
+    const found = space.storeFor(conversationId).attachments(conversationId).find((file) => (file as Stored).startedBy);
+    return found && Attachment.parse(found);
   }
 
   /** Takes a smaller copy of an attached picture, which the model is shown in its place. Only before the message is sent, because what the model was sent never changes. */

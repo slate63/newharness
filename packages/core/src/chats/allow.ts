@@ -4,7 +4,7 @@ import { rootOf } from "../online/root.ts";
 import { cardLine, consentsOf } from "../permissions/leaving.ts";
 import { looksPrivate } from "../server/model-handlers.ts";
 import type { Services } from "../server/services.ts";
-import type { ToolContext } from "../tools/tool.ts";
+import { notAllowed, type ToolContext } from "../tools/tool.ts";
 import type { UserSpace } from "../users/space.ts";
 
 /** Kept in the conversation once the person agreed that text of earlier chats goes to a machine. It covers searching, reading and picked chats. */
@@ -68,7 +68,6 @@ export class PastChatConsent {
       space.storeFor(root).update(root, { consents: [...new Set([...consentsOf(space, root), consentFor(machine)])] });
       return;
     }
-    const comment = said.kind === "permission" && said.feedback ? ` They said: ${said.feedback}` : "";
-    this.#refused.set(root, { during, text: `The user did not allow looking through earlier chats.${comment}` });
+    this.#refused.set(root, { during, text: notAllowed(said, "The user did not allow looking through earlier chats.") });
   }
 }

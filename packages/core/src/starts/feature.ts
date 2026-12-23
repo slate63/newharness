@@ -6,6 +6,7 @@ import type { Handlers, Services } from "../server/services.ts";
 import { readServerValue, writeServerSettings, writeServerValue } from "../storage/settings.ts";
 import { addToFirst, holdsLastRun, privateLastRun } from "./first-message.ts";
 import { provideStarts, type Starts, startsOf } from "./starts.ts";
+import { nameTools, unattended } from "./unattended.ts";
 
 /** It can change things, and nobody is asked then. */
 const unasked = ({ does, tools }: StartDraft): boolean => (does.kind === "agent" && does.mode === "auto-run") || tools.length > 0;
@@ -15,12 +16,13 @@ const handlers: Handlers = {
   "starts.history": { run: ({ id }, { space }, s) => startsOf(s).history(space, id) },
   "starts.save": {
     sensitive: ({ start }) => unasked(start),
-    run: (input, { user, space, by }, s) => {
+    run: async (input, { user, space, by }, s) => {
       const { start } = input;
       if (by.kind === "assistant" && (unasked(start) || !["repeat", "once"].includes(start.when.kind))) throw new UserError("refused", "The assistant cannot do this.");
       if (start.model) s.connections.get(user.id, start.model.connectionId);
       if (start.does.kind === "agent" || start.does.kind === "chat") webChosen(s, start.does.web);
-      return startsOf(s).save(space, input);
+      const before = input.id === undefined ? [] : startsOf(s).namedTools(space, input.id);
+      return startsOf(s).save(space, input, await nameTools(s, user.id, start, before));
     },
   },
   "starts.delete": { run: ({ id }, { space }, s) => { startsOf(s).delete(space, id); return {}; } },
@@ -59,7 +61,7 @@ export const startsFeature: FeatureModule = {
     services.jobs.starter = starts;
     return {
       handlers,
-      hooks: { beforeTurn: async (space, conversation, event, append) => { addToFirst(services, space, conversation, event, append); } },
+      hooks: { beforeTurn: async (space, conversation, event, append) => { addToFirst(services, space, conversation, event, append); }, unattended: unattended(services) },
       outsideText: holdsLastRun,
       privateText: privateLastRun,
       start: () => { raiseLimits(services, starts); },

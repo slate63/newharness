@@ -94,6 +94,14 @@ export function buildFeatures(modules: readonly FeatureModule[], services: Servi
   refuseTwice("the method", Object.keys(own.handlers), (feature) => Object.keys(feature.handlers ?? {}));
   refuseTwice("the kind of find", own.finds.map((source) => source.kind), (feature) => (feature.finds ?? []).map((source) => source.kind));
 
+  // Whoever answers for a person decides what is done without one, so there is one place for it.
+  for (const { name, feature } of built) {
+    if (!feature.hooks?.unattended || name === "starts") continue;
+    const problem = `The features "starts" and "${name}" both answer for a person who is not there. Only "starts" may.`;
+    config.log(problem);
+    throw new Error(problem);
+  }
+
   /** What one feature does, so that its failure is logged and stays its own. The first step runs at once. */
   const attempt = async <T>(name: string, part: string, work: () => T | Promise<T>): Promise<T | undefined> => {
     try { return await work(); } catch (error) { tell(name, part, error); return undefined; }
@@ -142,6 +150,8 @@ export function buildFeatures(modules: readonly FeatureModule[], services: Servi
       atTurn: (...given) => inTurn("atTurn", (hooks) => hooks.atTurn?.(...given)),
       recorded: (...given) => { for (const { name, feature } of built) void attempt(name, "recorded", () => feature.hooks?.recorded?.(...given)); },
       waiting: (...given) => { for (const { name, feature } of built) void attempt(name, "waiting", () => feature.hooks?.waiting?.(...given)); return false; },
+      // One that fails has not answered, so the person is asked.
+      unattended: (...given) => built.reduce<ReturnType<EngineHooks["unattended"]>>((said, { name, feature }) => said ?? attemptNow(name, "unattended", () => feature.hooks?.unattended?.(...given), undefined), undefined),
       settled: (...given) => { for (const { name, feature } of built) void attempt(name, "settled", () => feature.hooks?.settled?.(...given)); },
     },
     outsideText: (space, id) => built.some(({ name, feature }) => attemptNow(name, "outsideText", () => feature.outsideText?.(space, id) ?? false, true)),

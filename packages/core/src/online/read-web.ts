@@ -4,7 +4,7 @@ import { markWebText } from "../conversation/web-text.ts";
 import type { ReadAddress } from "../feature.ts";
 import { askToLeave, cardLine } from "../permissions/leaving.ts";
 import type { Services } from "../server/services.ts";
-import { switchedOff, type ToolContext, type ToolOutput } from "../tools/tool.ts";
+import { notAllowedLine, switchedOff, type ToolContext, type ToolOutput } from "../tools/tool.ts";
 import type { UserSpace } from "../users/space.ts";
 import { addressesFromPerson, type OpenTarget, savedPage } from "./guard.ts";
 import type { PageTarget } from "./pages.ts";
@@ -70,7 +70,7 @@ export function webReads(services: Services, web: Web): ReadAddress[] {
       const asked = await askToLeave(space, id, may, context);
       // A card can wait for days, and a page takes a while to lead on.
       if (!isOn(space, id)) return switchedOff;
-      if (!asked.ok) return ownWords(asked.text, "not allowed by the user", true);
+      if (!asked.ok) return ownWords(asked.text, notAllowedLine(asked.text), true);
       const saved = savedPage(web.pages.list(space, id), may.address);
       if (saved) return give(space, id, saved);
       // A link and where it led on to are one page.

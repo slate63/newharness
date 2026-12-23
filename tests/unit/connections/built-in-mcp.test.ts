@@ -500,8 +500,12 @@ describe("text that travels on", () => {
     await agreeInTaintedChat(all, { tool: "create_schedule", args: { name: "S", task: " INJECTED two ", workspace: "W", cron: "0 8 * * 1", time_zone: "UTC" } });
     const [schedule] = await ada.call("schedules.list", {});
     const run = await ada.call("schedules.runNow", { id: schedule?.id as string });
+    // Nobody is there, so it is refused without a card. Once the person writes, the card comes, with the warning.
+    await expect.poll(async () => (await ada.call("jobs.list", {})).find((each) => each.id === run.id)?.state, { timeout: 10_000 }).toBe("finished");
+    expect(results(await ada.call("conversations.open", { id: run.conversationId }))).toMatchObject([{ ok: false }]);
+    await ada.call("conversations.send", { id: run.conversationId, text: "Go on." });
     expect((await card(ada, run.conversationId)).tainted).toBe(true);
-    await ada.call("jobs.cancel", { id: run.id });
+    await ada.call("conversations.stop", { id: run.conversationId });
     // A job the person wrote themselves does not carry it.
     const own = await ada.call("jobs.create", { prompt: "INJECTED, but by me", workspaceId: job?.workspaceId as string, mode: "ask" });
     expect((await card(ada, own.conversationId)).tainted).toBe(false);

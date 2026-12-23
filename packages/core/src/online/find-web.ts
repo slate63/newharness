@@ -8,7 +8,7 @@ import { askToLeave, cardLine } from "../permissions/leaving.ts";
 import { lexicalScores } from "../search/rank.ts";
 import type { Services } from "../server/services.ts";
 import { today } from "../storage/settings.ts";
-import { switchedOff, type ToolContext, type ToolOutput } from "../tools/tool.ts";
+import { notAllowedLine, switchedOff, type ToolContext, type ToolOutput } from "../tools/tool.ts";
 import type { UserSpace } from "../users/space.ts";
 import { firstOf } from "./characters.ts";
 import { bestPassages, between } from "./rank-passages.ts";
@@ -148,7 +148,7 @@ export function webFind(services: Services, web: Web): OfferedFind {
       const asked = await askToLeave(space, id, may, context);
       // A card can wait for days.
       if (!isOn(space, id)) return switchedOff;
-      if (!asked.ok) return ownWords(asked.text, "not allowed by the user", true);
+      if (!asked.ok) return ownWords(asked.text, notAllowedLine(asked.text), true);
       guard.spend(space, id, "searches", !may.ok);
       const { keeps, results } = await web.search(space, id, words, signal);
 

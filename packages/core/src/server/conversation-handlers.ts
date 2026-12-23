@@ -13,6 +13,7 @@ import { todoOn } from "../tools/todo.ts";
 import { helperHint } from "../helpers/offer.ts";
 import { mayUse, modeUnder } from "../helpers/kinds.ts";
 import { helperFor, helperFromMessage, skillsAtFirst } from "../helpers/start.ts";
+import { nobodyThere } from "../starts/present.ts";
 import { toolHint } from "../tools/call-tool.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Handlers, Services } from "./services.ts";
@@ -149,6 +150,8 @@ export const conversationHandlers: Handlers = {
         name: started.skill, before: conversation.retiredSkills.includes(started.skill) ? "retired" as const : conversation.skills.some((entry) => entry.name === started.skill) ? "active" as const : "none" as const,
         restore: (before: SkillBefore) => { s.skills.restore(space, id, started.skill, before); s.engine.announce(space, id); s.engine.sendContext(space, id); },
       };
+      // Before it is there, so that what the work asks from now on reaches them.
+      if (by.kind === "session" && !conversation.attended && nobodyThere(space, id)) store.update(id, { attended: true });
       const eventId = await s.engine.deliver(space, id, body, { parentId, notices: all, skill, quiet: by.kind === "key", eventId: along.eventId });
       if (started) s.engine.announce(space, id);
       return { eventId };

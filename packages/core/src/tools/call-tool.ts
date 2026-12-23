@@ -22,7 +22,8 @@ import type { Services } from "../server/services.ts";
 import type { UserSpaces } from "../users/space.ts";
 import { rootOf } from "../online/root.ts";
 import type { FindSource } from "./find.ts";
-import { defineTool } from "./tool.ts";
+import { mayRunNamed } from "../starts/unattended.ts";
+import { defineTool, notAllowed, notAllowedLine } from "./tool.ts";
 
 const schemasReturned = 5;
 
@@ -178,7 +179,9 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     const asksItself = found.asksItself === true && files === undefined;
     const mayGo = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args, asksAnyway: verdict === "ask" || files !== undefined, ofWorkspace: found.ofWorkspace });
     const leaving: LeaveAnswer = asksItself && !mayGo.ok && "ask" in mayGo ? { ok: true } : mayGo;
-    if (files || !leaving.ok) {
+    // The person named it in the start that began this work, so the usual card is answered.
+    const named = !files && !asksItself && (verdict === "ask" || !leaving.ok) && mayRunNamed(services, space, conversation.id, found, leaving);
+    if (!named && (files || !leaving.ok)) {
       // Where the tool asks anyway, this one card stands for both, and a tick would settle nothing.
       const shown: LeaveAnswer = !leaving.ok && "refuse" in leaving ? leaving
         : files ? { ok: false, ask: filesCard(found, args, files, leaving, upload?.hosts ?? []), consent: null }
@@ -186,10 +189,10 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
         : verdict === "ask" ? { ...leaving, ask: { ...leaving.ask, destructive, reason: [found.changed ? hasChanged : "", leaving.ask.reason, cardLine(found.tool.description ?? "", 300)].filter(Boolean).join(" "), remember: null }, consent: null }
         : { ...leaving, ask: { ...leaving.ask, destructive } };
       const asked = await askToLeave(space, conversation.id, shown, context);
-      if (!asked.ok) return { ok: false, text: asked.text, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
-    } else if (verdict === "ask" && !asksItself) {
+      if (!asked.ok) return { ok: false, text: asked.text, summary: notAllowedLine(asked.text), detail: { ...detail, notAllowed: true } };
+    } else if (!named && verdict === "ask" && !asksItself) {
       const answer = await context.ask({ kind: "permission", tool: "call_tool", title: `Let the assistant use ${found.tool.name} from ${found.connector}?`, subject: JSON.stringify(args, null, 2), subjectKind: "text", reason: [found.changed ? hasChanged : "", found.tool.description?.slice(0, 300) ?? ""].filter(Boolean).join(" "), rule: found.alwaysAsks ? null : found.full, destructive });
-      if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
+      if (answer.kind !== "permission" || !answer.allow) { const text = notAllowed(answer, "The user did not allow this."); return { ok: false, text, summary: notAllowedLine(text), detail: { ...detail, notAllowed: true } }; }
       if (answer.always && !found.alwaysAsks) connectors.setTool(userId, found.connectorId, found.tool.name, "allow", found.tool);
     }
     let sent = args, target = found, bytes: Buffer | undefined;
@@ -214,7 +217,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       } catch (error) { if (error instanceof UserError) return refused(error.message, detail); throw error; }
     }
     const root = space.conversation(rootOf(space, conversation.id));
-    const how = { conversationId: root.incognito ? null : root.id, asked: files !== undefined || !leaving.ok || (verdict === "ask" && !asksItself) };
+    const how = { conversationId: root.incognito ? null : root.id, asked: !named && (files !== undefined || !leaving.ok || (verdict === "ask" && !asksItself)) };
     try {
       const file = uploaded === undefined ? undefined : files?.get(uploaded), contents = bytes;
       if (upload && file && contents) {

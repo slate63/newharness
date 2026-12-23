@@ -8,7 +8,7 @@ import type { UserSpaces } from "../users/space.ts";
 import { FileError } from "../workspace/files.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { FileTooLarge, textIn, type Workspace } from "../workspace/workspace.ts";
-import { type Ask, defineTool, type ToolContext, type ToolOutput } from "./tool.ts";
+import { type Ask, defineTool, notAllowed, notAllowedLine, type ToolContext, type ToolOutput } from "./tool.ts";
 
 export function unifiedDiff(path: string, before: string, after: string): string {
   return createTwoFilesPatch(path, path, before, after, "", "", { context: 3 }).split("\n").slice(2).join("\n").slice(0, 200_000);
@@ -24,12 +24,12 @@ type Card = Pick<Extract<Ask, { kind: "permission" }>, "tool" | "title" | "subje
 async function permit(space: ReturnType<UserSpaces["get"]>, context: ToolContext, actions: (Action & { path: string })[], card: Card): Promise<ToolOutput | undefined> {
   const { mode } = space.conversation(context.conversation.id);
   const verdicts = actions.map((action) => decide(action, mode));
-  const refused = (text: string): ToolOutput => ({ ok: false, text, summary: "not allowed by the user", detail: { path: actions[0]?.path, notAllowed: true } });
+  const refused = (text: string): ToolOutput => ({ ok: false, text, summary: notAllowedLine(text), detail: { path: actions[0]?.path, notAllowed: true } });
   if (verdicts.includes("block")) return refused("Plan mode is on: files are not changed. Finish the plan and ask the user to approve it.");
   if (!verdicts.includes("ask")) return undefined;
   const answer = await context.ask({ kind: "permission", reason: "", rule: null, destructive: false, ...card });
   if (answer.kind === "permission" && answer.allow) return undefined;
-  return refused(`The user did not allow this change.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : " Ask what they would like instead."}`);
+  return refused(notAllowed(answer, "The user did not allow this change.", " Ask what they would like instead."));
 }
 /** A path as people and cards have it: from the top of the workspace. */
 const short = (path: string) => path.replace(/^\/workspace\//, "");

@@ -1,7 +1,11 @@
 import { webChosen } from "../online/switch.ts";
 import { startsOf } from "../starts/starts.ts";
 import { modeNotice } from "./conversation-handlers.ts";
-import type { Handlers } from "./services.ts";
+import type { UserSpace } from "../users/space.ts";
+import type { Handlers, Services } from "./services.ts";
+
+/** Whether it uses MCP tools without asking. The person agreed to them for one task in one workspace, and both can be changed here. */
+const namesTools = (s: Services, space: UserSpace, id: string): boolean => startsOf(s).get(space, id).tools.length > 0;
 
 export const jobHandlers: Handlers = {
   "jobs.list": { run: (_p, { space }, s) => s.jobs.list(space) },
@@ -34,7 +38,7 @@ export const jobHandlers: Handlers = {
   },
   "jobs.follow": { run: ({ id, afterSeq }, { space }, s) => s.jobs.events(space, id, afterSeq) },
   "schedules.list": { run: (_p, { space }, s) => startsOf(s).schedules(space) },
-  "schedules.save": { sensitive: ({ mode, enabled }) => mode === "auto-run" && enabled, run: (input, { user, space }, s) => { if (input.model) s.connections.get(user.id, input.model.connectionId); webChosen(s, input.web); return startsOf(s).saveSchedule(space, input); } },
+  "schedules.save": { sensitive: ({ id, mode, enabled }, { space }, s) => enabled && (mode === "auto-run" || (id !== undefined && namesTools(s, space, id))), run: (input, { user, space }, s) => { if (input.model) s.connections.get(user.id, input.model.connectionId); webChosen(s, input.web); return startsOf(s).saveSchedule(space, input); } },
   "schedules.delete": { run: ({ id }, { space }, s) => { startsOf(s).delete(space, startsOf(s).schedule(space, id).id); return {}; } },
-  "schedules.runNow": { sensitive: ({ id }, { space }, s) => startsOf(s).schedule(space, id).mode === "auto-run", run: ({ id }, { space }, s) => startsOf(s).runSchedule(space, id) },
+  "schedules.runNow": { sensitive: ({ id }, { space }, s) => startsOf(s).schedule(space, id).mode === "auto-run" || namesTools(s, space, id), run: ({ id }, { space }, s) => startsOf(s).runSchedule(space, id) },
 };

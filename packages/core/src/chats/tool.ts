@@ -6,7 +6,7 @@ import type { OfferedFind, ReadAddress } from "../feature.ts";
 import { rootOf } from "../online/root.ts";
 import { cardLine } from "../permissions/leaving.ts";
 import type { Services } from "../server/services.ts";
-import type { ToolContext, ToolOutput } from "../tools/tool.ts";
+import { notAllowedLine, type ToolContext, type ToolOutput } from "../tools/tool.ts";
 import type { UserSpace } from "../users/space.ts";
 import { PastChatConsent } from "./allow.ts";
 import { chatAsText, findPast, lookUntil, pastAnswer, searchPast } from "./past.ts";
@@ -37,7 +37,7 @@ export function pastChats(services: Services): { find: OfferedFind; read: ReadAd
     if (before) return before;
     const answer = await consent.ask(space, context);
     // The card can have waited for days.
-    return answer.ok ? closed(space, id) : refusal(answer.text, "not allowed by the user", true);
+    return answer.ok ? closed(space, id) : refusal(answer.text, notAllowedLine(answer.text), true);
   }
   /** Text of the web stays that when it comes by way of another chat. Set before anything of it is returned. */
   const passOnMark = (space: UserSpace, id: string, chats: readonly { id: string }[]): void => { if (chats.some((chat) => holdsWebText(space, chat.id))) markWebText(services, space, id); };

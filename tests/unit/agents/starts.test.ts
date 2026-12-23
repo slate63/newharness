@@ -268,11 +268,9 @@ describe("what is refused", () => {
     await expect(save(chat({ does: research }))).rejects.toThrow("Research cannot start by itself on this server yet.");
     await expect(save(chat({ when: feed }))).rejects.toThrow("only at a time so far");
     await expect(save(chat({ prompt: " " }))).rejects.toThrow("Say what should be done.");
-    await expect(save(chat({ tools: ["notes.add"] }))).rejects.toThrow("without asking yet");
-    await expect(save(chat({ whenAsked: "refuse" }))).rejects.toThrow("waits for you");
+    await expect(save(chat({ tools: ["notes.add"] }))).rejects.toThrow("There is no MCP tool notes.add now.");
     const agent = t.agent().does as Extract<StartDraft["does"], { kind: "agent" }>;
     await expect(save(chat({ does: { ...agent, ownCopy: true } }))).rejects.toThrow("a copy of its own");
-    await expect(save(chat({ does: { ...agent, hosts: false } }))).rejects.toThrow("away from the network");
     expect(await t.ada.call("starts.list", {})).toEqual([]);
   });
   it("auto-run without the password, also when it is run by hand or with an API key", async () => {

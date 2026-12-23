@@ -22,7 +22,7 @@ export const StartDoes = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("agent"), workspaceId: id, /** In a copy of the workspace; not possible yet. */ ownCopy: z.boolean(), mode: PermissionMode, limits: JobLimits,
     /** It may use the web, and searches there without asking. */ web: z.boolean(),
-    /** Its commands may reach the hosts the workspace allows. Only `true` is possible so far. */ hosts: z.boolean(),
+    /** Its commands may reach the hosts the workspace allows. With `false` they reach none. */ hosts: z.boolean(),
   }),
   z.object({ kind: z.literal("chat"), projectId: id.nullable(), web: z.boolean() }),
   z.object({ kind: z.literal("research"), size: z.enum(["short", "standard", "thorough"]), projectId: id.nullable(), useProject: z.boolean() }),
@@ -39,9 +39,9 @@ export const StartDraft = z.object({
   withLast: z.boolean(),
   /** `never` still tells of a run that failed. */
   tellMe: z.enum(["always", "when-something", "never"]),
-  /** What happens to a question while nobody is there. Only `wait` is possible so far. */
+  /** What happens to a question while nobody is there: it waits for the person, or is answered with no at once. Once they write there, they are asked. */
   whenAsked: z.enum(["wait", "refuse"]),
-  /** Full names of MCP tools that run without asking. Has to be empty so far. */
+  /** Full names of MCP tools that run without asking, until a page of the web, something private or another message comes in. */
   tools: z.array(z.string().max(200)).max(50),
 });
 export type StartDraft = z.infer<typeof StartDraft>;

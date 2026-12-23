@@ -24,9 +24,9 @@ export type ReadAddress = {
 };
 /**
  * Hooks of a feature run after the core's own. A list is added to theirs, and what `describeReply` returns is joined, so each feature gives fields
- * of its own. `waiting` only listens: its answer is not used. An error is logged and stops neither the reply nor the other features.
+ * of its own. `waiting` only listens: its answer is not used. Only the feature `starts` may give `unattended`. An error is logged and stops neither the reply nor the other features.
  */
-export type FeatureHooks = Partial<Pick<EngineHooks, "prefixParts" | "background" | "afterTools" | "describeReply" | "beforeTurn" | "atTurn" | "recorded" | "waiting" | "settled">>;
+export type FeatureHooks = Partial<Pick<EngineHooks, "prefixParts" | "background" | "afterTools" | "describeReply" | "beforeTurn" | "atTurn" | "recorded" | "waiting" | "settled" | "unattended">>;
 
 /** Takes a WebSocket upgrade below a path of its own. Returns false when the path is not its own. Nothing was checked before: neither the session nor where the page came from. */
 export type Upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => boolean;

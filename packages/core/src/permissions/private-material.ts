@@ -1,5 +1,5 @@
 import type { ConversationEvent } from "@newharness/protocol";
-import { isUnread } from "../attachments/attachments.ts";
+import { isPublicStart, isUnread } from "../attachments/attachments.ts";
 import { builtInId } from "../built-in/server.ts";
 import { slug } from "../connectors/manager.ts";
 import type { Services } from "../server/services.ts";
@@ -29,7 +29,7 @@ const notWorkspace = (name: string) => (/^workspace\b/i.test(name) ? `material o
  * - `workspace <name>`: the workspace of agent work. No other entry begins with `workspace `, so a caller can leave it out.
  * - `file <name>`: an attached file, also one that waits to be sent, because the model can read it already; one that the model read while it waited,
  *   also when it was taken away since or stayed behind in the conversation this is a fork of; and a reference file of the project, also when the
- *   conversation has left the project since.
+ *   conversation has left the project since. What started work by itself counts unless it was public, such as an entry of a feed.
  * - `MCP server <name>`: what a server that somebody added answered, also with an error, and a prompt of it. A call that was refused brought nothing.
  * - `the chat it continues`: a summary took the place of that chat, and it does not say what the chat had read.
  * - what features add by their `privateText`; one that cannot answer is named too, so that nothing leaves unasked.
@@ -49,7 +49,7 @@ export function privateSources(services: Services, space: UserSpace, conversatio
   if (seed) add("the chat it continues");
   passedOn(helper?.private ?? []);
   const events = without.unread ? store.events(conversationId) : [];
-  for (const file of store.attachments(conversationId)) if (!without.unread || !isUnread(events, file)) add(`file ${plain(file.name)}`);
+  for (const file of store.attachments(conversationId)) if (!isPublicStart(file) && (!without.unread || !isUnread(events, file))) add(`file ${plain(file.name)}`);
   for (const name of filesRead) add(`file ${plain(name)}`);
 
   // Only the id tells whether something came from the project that is left out. What was written down without one counts as from another.

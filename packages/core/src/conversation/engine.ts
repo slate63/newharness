@@ -14,7 +14,7 @@ import { DatabaseError } from "../storage/database.ts";
 import { webOn } from "../online/switch.ts";
 import { newId, sha256 } from "../storage/ids.ts";
 import { isOutsideText } from "../storage/settings.ts";
-import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput } from "../tools/tool.ts";
+import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput, withoutPerson } from "../tools/tool.ts";
 import type { Bus } from "../users/bus.ts";
 import { Notices } from "../notices/notices.ts";
 import { asked } from "../notices/texts.ts";
@@ -143,6 +143,8 @@ export type EngineHooks = {
   recorded: (space: UserSpace, conversationId: string, event: ConversationEvent) => void;
   /** Returns true when it has told the person itself. */
   waiting: (space: UserSpace, conversationId: string, pending: PendingRequest[]) => boolean;
+  /** A no, or an answer in words, for a request that nobody is there to see. Nothing when a person is asked. A yes is not used. */
+  unattended: (space: UserSpace, conversation: StoredConversation, request: Ask) => Answer | undefined;
   /** Why an agent may not go on now, such as a full disk; nothing when it may. */
   heldBack: (space: UserSpace, conversation: StoredConversation) => Promise<string | undefined>;
   chatLimit: () => number;
@@ -167,7 +169,7 @@ export const defaultHooks: EngineHooks = {
     writeFileSync(join(folder, `${name}.txt`), text);
     return join(folder, `${name}.txt`);
   },
-  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 200, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, heldBack: async () => undefined, atTurn: async () => {}, beforeAgain: async () => {}, still: async () => {}, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
+  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 200, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, unattended: () => undefined, heldBack: async () => undefined, atTurn: async () => {}, beforeAgain: async () => {}, still: async () => {}, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
 };
 
 /** Runs conversations: one loop per conversation, driven only by what its history says comes next. */
@@ -1103,6 +1105,8 @@ export class Engine {
   #ask(space: UserSpace, run: Run, ask: Ask, signal?: AbortSignal): Promise<Answer> {
     if (run.ask) return run.ask(ask);
     const id = run.conversationId;
+    const said = run.abort.signal.aborted || signal?.aborted ? undefined : withoutPerson(ask, this.#hooks.unattended(space, space.conversation(id), ask));
+    if (said) return Promise.resolve(said);
     const request = { ...ask, id: newId(), conversationId: id } as PendingRequest;
     const publish = (): boolean => {
       const pending = [...run.pending.values()].map((entry) => entry.request);

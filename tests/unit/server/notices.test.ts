@@ -366,7 +366,7 @@ describe("what jobs and schedules tell", () => {
     const own = make();
     await expect.poll(() => h.model.working.length).toBe(1);
     await jobs.cancel(h.ada, own.id);
-    const starts = new Starts({ jobs, engine: h.engine, push: () => {}, log: (line) => h.log.push(line), clock: () => at, settings: () => ({ limits: { turns: 40, minutes: 240 } }) as never, workspaceExists: () => workspace, projectExists: () => true });
+    const starts = new Starts({ jobs, engine: h.engine, push: () => {}, log: (line) => h.log.push(line), clock: () => at, settings: () => ({ limits: { turns: 40, minutes: 240 } }) as never, workspaceExists: () => workspace, projectExists: () => true, attach: () => Promise.reject(new Error("Nothing came from outside.")) });
     jobs.starter = starts;
     starts.saveSchedule(h.ada, { name: "Nightly", prompt: "x", workspaceId: "w", mode: "ask", enabled: true, cron: "* * * * *", timeZone: "UTC" });
     workspace = false;

@@ -12,6 +12,8 @@ export const askUser = defineTool({
   run: async ({ question, options }, context) => {
     const answer = await context.ask({ kind: "question", question, options: options ?? [] });
     const text = answer.kind === "question" ? answer.text : "";
+    // The app's own words, which must not count as something the person wrote.
+    if (answer.absent) return { text, summary: `asked "${question.slice(0, 80)}", and nobody was there` };
     // An option is the model's own words, also when the person chose it. Only what they typed counts as written by them.
     const chosen = (options ?? []).some((option) => option.trim() === text.trim());
     return { text: `The user answered: ${text}`, summary: `asked "${question.slice(0, 80)}", answered "${text.slice(0, 80)}"`, ...(chosen ? {} : { detail: { typed: text } }) };

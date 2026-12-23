@@ -27,6 +27,8 @@ export type StoredConversation = Omit<Conversation, "activity" | "commands"> & {
   missedSnapshots: { eventId: string; missed: "too-large" | "failed"; reason: string }[];
   /** Its commands reach no host, whatever the workspace allows. Set when it is made, and never taken away. Asked with `hostsClosed` in `closed-hosts.ts`. */
   hostsClosed?: boolean;
+  /** The person wrote here in a browser, after it was begun for them. Asked with `present` in `starts/present.ts`. */
+  attended?: boolean;
   /** Set on the one that holds the items of the library. It is never shown as a conversation. */
   shelf?: boolean;
 };

@@ -22,9 +22,28 @@ export const switchedOff: ToolOutput = { ok: false, text: "This is switched off 
 
 type WithoutIds<T> = T extends unknown ? Omit<T, "id" | "conversationId"> : never;
 export type Ask = WithoutIds<PendingRequest>;
-export type Answer = { kind: "question"; text: string } | { kind: "permission"; allow: boolean; always?: boolean | undefined; remember?: boolean | undefined; feedback?: string | undefined }
+/** `absent`: nobody was there, and the app answered in place of the person. */
+export type Answer = ({ kind: "question"; text: string } | { kind: "permission"; allow: boolean; always?: boolean | undefined; remember?: boolean | undefined; feedback?: string | undefined }
   | { kind: "form"; accept: boolean; values?: Record<string, string | number | boolean> | undefined } | { kind: "link"; accept: boolean }
-  | { kind: "change"; allow: boolean; values?: Record<string, string> | undefined; feedback?: string | undefined };
+  | { kind: "change"; allow: boolean; values?: Record<string, string> | undefined; feedback?: string | undefined }) & { absent?: true };
+
+/** What may stand for a person who is not there: a no, or words for a question. A yes never does, so then a person is asked. */
+export function withoutPerson(request: Ask, said: Answer | undefined): Answer | undefined {
+  if (!said || said.kind !== request.kind) return undefined;
+  if (said.kind === "question") return { kind: "question", text: said.text, absent: true };
+  if (said.kind === "permission" || said.kind === "change") return said.allow ? undefined : { kind: said.kind, allow: false, absent: true };
+  return said.accept ? undefined : { kind: said.kind, accept: false, absent: true };
+}
+
+const nobodyAllows = "Nobody is there to allow this. Go on without it, and say in your last message what you left out.";
+/** Tells the model that something was not allowed. `then` is what it hears when the person gave no reason. */
+export function notAllowed(answer: Answer, refused: string, then = ""): string {
+  if (answer.absent) return nobodyAllows;
+  const feedback = "feedback" in answer ? answer.feedback : undefined;
+  return `${refused}${feedback ? ` They said: ${feedback}` : then}`;
+}
+/** The one line for a text of `notAllowed`. */
+export const notAllowedLine = (text: string): string => (text === nobodyAllows ? "nobody was there to allow it" : "not allowed by the user");
 
 export type ToolContext = {
   userId: string;

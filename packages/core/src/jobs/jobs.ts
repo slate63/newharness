@@ -1,4 +1,4 @@
-import type { ConversationEvent, Job, JobEvent, JobLimits, JobState, ModelRef, PendingRequest, PermissionMode, PushedEvent, ServerSettings } from "@newharness/protocol";
+import type { Attachment, ConversationEvent, Job, JobEvent, JobLimits, JobState, ModelRef, PendingRequest, PermissionMode, PushedEvent, ServerSettings } from "@newharness/protocol";
 import type { Engine } from "../conversation/engine.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -9,7 +9,9 @@ import { newId, now } from "../storage/ids.ts";
 import { asked, jobEnded } from "../notices/texts.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 
-type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode" | "workspaceId"> & { /** Null for a chat. */ workspaceId: string | null; /** Written by earlier versions, and no longer read. Never sent. */ modelKey?: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number };
+type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode" | "workspaceId"> & { /** Null for a chat. */ workspaceId: string | null; /** Written by earlier versions, and no longer read. Never sent. */ modelKey?: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number; /** Never sent. */ startedBy?: StartedBy };
+/** What came from outside and began a job: the kind of start that brought it, and whether it is the person's own, such as a mail. */
+export type StartedBy = { kind: string; private: boolean };
 /** The time of a job that is at work. `since` is missing once the work has stopped and what it used is still to be written. */
 type Clock = { space: UserSpace; job: Job; spentMs: number; since: number | undefined; writtenAt: number; timer: NodeJS.Timeout | undefined };
 const active: JobState[] = ["queued", "running", "waiting_approval", "waiting_answer", "paused"];
@@ -37,6 +39,8 @@ export type NewJob = { kind: "agent" | "chat"; prompt: string; title?: string | 
   searchesAsk?: boolean;
   /** No command of it reaches a host, whatever the workspace allows, and none of its helpers' either. */
   hostsClosed?: boolean;
+  /** Something from outside began it, and goes along with its task as a file. */
+  startedBy?: StartedBy | undefined;
 };
 
 /** What starts jobs by itself. The clock of the jobs asks it what is due, and it hears how a job ended that it started. */
@@ -44,6 +48,8 @@ export type Starter = {
   check: (spaces: readonly UserSpace[], at: number) => void;
   /** Returns whether telling the person was its business. */
   ended: (space: UserSpace, job: Job, state: "finished" | "failed" | "paused" | "cancelled") => boolean;
+  /** The file with what came from outside and began this job. Fails when it is gone, because the task is not done without it. */
+  brings: (space: UserSpace, job: Job, startedBy: StartedBy) => Promise<Attachment>;
 };
 
 /** Conversations that run by themselves: queued, side by side as far as their model programs allow, people served in turn. */
@@ -62,6 +68,8 @@ export class Jobs {
   readonly #asked = new Map<string, string[]>();
   /** Jobs that a person resumed while their history could not take the note of it. */
   readonly #toNote = new Set<string>();
+  /** Which beginning of a job is the present one, because a job can be paused and resumed while its files are made ready. */
+  readonly #beginnings = new Map<string, symbol>();
   #turn = 0;
   /** Work of a person that is no job and counts as a running one. Given by the feature for research. */
   alsoRunning: (userId: string) => number = () => 0;
@@ -98,7 +106,7 @@ export class Jobs {
   // Reading
 
   #job(space: UserSpace, row: Row, positions?: Map<string, number>): Job {
-    const { modelKey: _key, spentMs: _spent, ...stored } = JSON.parse(String(row.body)) as Stored;
+    const { modelKey: _key, spentMs: _spent, startedBy: _by, ...stored } = JSON.parse(String(row.body)) as Stored;
     const id = String(row.id);
     const conversationId = String(row.conversation_id);
     const { mode, projectId } = space.conversations.get(conversationId);
@@ -247,7 +255,7 @@ export class Jobs {
     const conversation = this.#s.createConversation(space, { workspaceId, projectId: input.projectId ?? null, model: input.model, mode: input.mode, title, hostsClosed: input.hostsClosed ?? false });
     if (input.web) space.conversations.update(conversation.id, { web: "on", ...(input.searchesAsk ? {} : { consents: [...conversation.consents, "web:searches"] }) });
     const id = newId();
-    const stored: Stored = { title, prompt: input.prompt, workspaceId, ...(kind === "chat" ? { kind } : {}), limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, ...(input.web === undefined ? {} : { web: input.web }) };
+    const stored: Stored = { title, prompt: input.prompt, workspaceId, ...(kind === "chat" ? { kind } : {}), limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, ...(input.web === undefined ? {} : { web: input.web }), ...(input.startedBy ? { startedBy: input.startedBy } : {}) };
     const place = Number(space.db.get("SELECT coalesce(max(place), 0) + 1 AS next FROM jobs")?.next);
     space.db.run("INSERT INTO jobs VALUES (?, ?, 'queued', ?, ?, ?)", id, conversation.id, place, now(), JSON.stringify(stored));
     this.#record(space, id, "state", { state: "queued" });
@@ -378,7 +386,18 @@ export class Jobs {
         if (this.#toNote.delete(id)) this.#s.engine.noteGoOn(space, job.conversationId);
         else this.#s.engine.beforeMarker(space, job.conversationId);
         await this.#s.engine.resume(space, job.conversationId, priority.job);
-      } else await (await this.#s.engine.send(space, job.conversationId, { text: job.prompt, attachments: [] }, { level: priority.job })).finished;
+      } else {
+        const mine = Symbol();
+        this.#beginnings.set(id, mine);
+        const { startedBy } = JSON.parse(String(space.db.get("SELECT body FROM jobs WHERE id = ?", id)?.body)) as Stored;
+        // The one who started it still writes down which job it is, so that is waited for.
+        await Promise.resolve();
+        const attachments = startedBy && this.starter ? [await this.starter.brings(space, job, startedBy)] : [];
+        if (this.#beginnings.get(id) !== mine) return;
+        this.#beginnings.delete(id);
+        if (this.#closed || this.#leaving.has(space.id) || this.#stopping.has(id) || this.get(space, id).state !== "running") return;
+        await (await this.#s.engine.send(space, job.conversationId, { text: job.prompt, attachments }, { level: priority.job })).finished;
+      }
       if (this.#s.engine.wasCut(job.conversationId)) throw new DatabaseError("The connection to the database was lost.", "unreachable");
       this.#settle(space, id);
     })().catch((error: unknown) => {

@@ -3,7 +3,7 @@ import { holdsWebText } from "../conversation/web-text.ts";
 import { rootOf } from "../online/root.ts";
 import { webOn } from "../online/switch.ts";
 import type { Services } from "../server/services.ts";
-import { type Ask, switchedOff, type ToolContext } from "../tools/tool.ts";
+import { type Ask, notAllowed, switchedOff, type ToolContext } from "../tools/tool.ts";
 import type { UserSpace } from "../users/space.ts";
 import { privateSources } from "./private-material.ts";
 
@@ -42,11 +42,11 @@ export function mayLeave(services: Services, space: UserSpace, conversationId: s
 }
 
 /** Puts the card, keeps what a tick on it stands for, and says how it went. */
-export async function askToLeave(space: UserSpace, conversationId: string, answer: LeaveAnswer, context: Pick<ToolContext, "ask">): Promise<{ ok: true } | { ok: false; text: string }> {
+export async function askToLeave(space: UserSpace, conversationId: string, answer: LeaveAnswer, context: Pick<ToolContext, "ask">): Promise<{ ok: true } | { ok: false; text: string; /** Nobody was there to answer. */ absent?: true }> {
   if (answer.ok) return { ok: true };
   if ("refuse" in answer) return { ok: false, text: answer.refuse };
   const said = await context.ask(answer.ask);
-  if (said.kind !== "permission" || !said.allow) return { ok: false, text: `The user did not allow this.${said.kind === "permission" && said.feedback ? ` They said: ${said.feedback}` : ""}` };
+  if (said.kind !== "permission" || !said.allow) return { ok: false, text: notAllowed(said, "The user did not allow this."), ...(said.absent ? { absent: true } : {}) };
   // The card can have waited for days.
   if (answer.ask.tool === "web" && !webOn(space, conversationId)) return { ok: false, text: switchedOff.text };
   if (said.remember && answer.ask.remember && answer.consent) {

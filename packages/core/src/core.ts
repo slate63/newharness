@@ -265,6 +265,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       helpersAtOnce: (space, conversation) => connections.atOnce(space.id, engine.modelInUse(space, conversation.id) ?? conversation.model),
       recorded: (space, id, event) => { jobs.recorded(space, id, event); features.hooks.recorded(space, id, event); },
       waiting: (space, id, pending) => { const told = jobs.waiting(space, id, pending); features.hooks.waiting(space, id, pending); return told; },
+      unattended: (...asked) => features.hooks.unattended(...asked),
       heldBack: async (space, conversation) => {
         if (conversation.kind !== "agent") return undefined;
         try { await disk.ensureRoom(space.id, 0, 60_000); return undefined; } catch (error) { if (error instanceof UserError) return error.message; throw error; }

@@ -9,6 +9,8 @@ for (const [network, prefix] of [
 for (const [network, prefix] of [
   ["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
   ["2001:db8::", 32], ["100::", 64], ["2001::", 32], ["2001:2::", 48], ["2001:10::", 28], ["2001:20::", 28], ["3fff::", 20], ["5f00::", 16],
+  // Ranges that a translator in the network turns into IPv4 addresses, which stand at a place only it knows.
+  ["64:ff9b:1::", 48], ["::ffff:0:0:0", 96],
 ] as const) nonPublic.addSubnet(network, prefix, "ipv6");
 
 /** Expands an IPv6 address to its eight 16-bit groups. */
@@ -44,8 +46,7 @@ export function isPrivateAddress(address: string): boolean {
   if (!isIP(address)) return true;
   if (!isIPv6(address)) return nonPublic.check(address, "ipv4");
   const inner = embeddedIPv4(address);
-  if (inner) return nonPublic.check(inner, "ipv4");
-  return nonPublic.check(address.split("%")[0] ?? "", "ipv6");
+  return nonPublic.check(address.split("%")[0] ?? "", "ipv6") || (inner !== undefined && nonPublic.check(inner, "ipv4"));
 }
 
 /** Matches a peer against addresses or CIDR ranges; used for trusted proxies. */

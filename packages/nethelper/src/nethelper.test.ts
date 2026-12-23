@@ -15,10 +15,12 @@ afterAll(() => servers.forEach((server) => server.close()));
 
 describe("private addresses", () => {
   it.each(["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.31.0.1", "169.254.169.254", "100.100.0.1", "0.0.0.0", "::1", "fe80::1",
-    "fd00::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "0:0:0:0:0:ffff:a00:1", "64:ff9b::7f00:1", "2002:7f00:1::", "not-an-ip"])("%s is private", (a) => {
+    "fd00::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "0:0:0:0:0:ffff:a00:1", "64:ff9b::7f00:1", "2002:7f00:1::", "not-an-ip",
+    // Written so that a public address stands at the end, and the home network's where a translator of this range looks for it.
+    "64:ff9b:1:c0a8:1:100:808:808", "::ffff:0:10.0.0.1", "::ffff:0:808:808"])("%s is private", (a) => {
     expect(isPrivateAddress(a)).toBe(true);
   });
-  it.each(["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "::ffff:1.1.1.1"])("%s is public", (a) => {
+  it.each(["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "::ffff:1.1.1.1", "64:ff9b::101:101"])("%s is public", (a) => {
     expect(isPrivateAddress(a)).toBe(false);
   });
   it("reads every digit of an embedded IPv4 address", () => {

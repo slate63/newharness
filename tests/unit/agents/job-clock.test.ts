@@ -43,7 +43,7 @@ async function setUp(script: Script) {
   open.push(async () => { now().close(); await h.engine.stopAll(); });
   return {
     h, pushed, state, body, until, asked, jobs: now,
-    create: (minutes = 60) => now().create(h.ada, { prompt: "Paint it", workspaceId: "w", mode: "ask", limits: { minutes } }),
+    create: (minutes = 60) => now().create(h.ada, { kind: "agent", prompt: "Paint it", workspaceId: "w", mode: "ask", limits: { minutes } }),
     later: (ms: number) => { at += ms; now().tick(); },
     answer: (conversationId: string) => {
       const request = h.engine.view(h.ada, conversationId).pending[0];

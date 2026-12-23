@@ -5,7 +5,7 @@ import type { Handlers } from "./services.ts";
 
 export const jobHandlers: Handlers = {
   "jobs.list": { run: (_p, { space }, s) => s.jobs.list(space) },
-  "jobs.create": { sensitive: ({ mode }) => mode === "auto-run", run: (input, { user, space }, s) => { if (input.model) s.connections.get(user.id, input.model.connectionId); webChosen(s, input.web); return s.jobs.create(space, input); } },
+  "jobs.create": { sensitive: ({ mode }) => mode === "auto-run", run: (input, { user, space }, s) => { if (input.model) s.connections.get(user.id, input.model.connectionId); webChosen(s, input.web); return s.jobs.create(space, { ...input, kind: "agent" }); } },
   "jobs.pause": { run: ({ id }, { space }, s) => s.jobs.pause(space, id) },
   "jobs.resume": { run: ({ id }, { space }, s) => s.jobs.resume(space, id) },
   "jobs.cancel": { run: ({ id }, { space }, s) => s.jobs.cancel(space, id) },
@@ -23,7 +23,14 @@ export const jobHandlers: Handlers = {
   },
   "jobs.move": { run: ({ id, position }, { space }, s) => s.jobs.move(space, id, position) },
   "jobs.delete": {
-    run: async ({ id }, { space }, s) => { const conversation = s.jobs.delete(space, id); await s.workspaces.close(conversation); s.engine.forget(space, conversation); space.deleteConversation(conversation); return {}; },
+    run: async ({ id }, { space }, s) => {
+      const conversation = s.jobs.delete(space, id);
+      await s.workspaces.close(conversation);
+      s.engine.forget(space, conversation);
+      space.deleteConversation(conversation);
+      s.bus.toUser(space.id, { type: "conversation.deleted", id: conversation });
+      return {};
+    },
   },
   "jobs.follow": { run: ({ id, afterSeq }, { space }, s) => s.jobs.events(space, id, afterSeq) },
   "schedules.list": { run: (_p, { space }, s) => startsOf(s).schedules(space) },

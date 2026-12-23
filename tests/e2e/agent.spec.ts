@@ -51,7 +51,7 @@ test("a job waits for an answer, says so, and finishes", async ({ admin: page, s
   const space = core.services.spaces.get(user?.id as string);
   const workspace = await core.services.workspaceManager.createScratch(space, "Night work");
   script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "Painted it blue." } : { calls: [{ name: "ask_user", args: { question: "Which colour?", options: ["Blue", "Red"] } }] }));
-  core.services.jobs.create(space, { prompt: "Paint", title: "Paint the shed", workspaceId: workspace.id, mode: "ask" });
+  core.services.jobs.create(space, { kind: "agent", prompt: "Paint", title: "Paint the shed", workspaceId: workspace.id, mode: "ask" });
   await page.goto(`http://localhost:${server.port}/#/jobs`);
   await expect(page.getByText("Paint the shed").first()).toBeVisible();
   await expect(page.getByText(/waiting|needs you|answer/i).first()).toBeVisible();
@@ -87,6 +87,15 @@ test("a chat that starts by itself stands among the jobs as a chat, and schedule
   }
   await schedules.getByRole("button", { name: "Run now: Tidy up" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "Night work" }).filter({ hasText: "From a schedule" })).toBeVisible();
+  await row.getByRole("button", { name: "Delete: Weather" }).click();
+  await expect(page.locator("dialog[open]").getByText("\"Weather\" and its chat are deleted. This cannot be undone.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  // It stands among the chats like any other, and agent work of a job does not.
+  await page.reload();
+  const menu = page.getByRole("navigation");
+  await expect(menu.getByRole("link", { name: "Weather", exact: true })).toBeVisible();
+  await expect(menu.getByRole("link", { name: /Tidy up/ })).toHaveCount(0);
+  await page.screenshot({ animations: "disabled", path: info.outputPath("chat-list.png") });
   await row.getByRole("link", { name: "Weather" }).click();
   await expect(page.getByRole("article").getByText("Rain in the morning.")).toBeVisible();
   await expect(page.getByText("The assistant was told how to say that there is nothing new")).toBeVisible();

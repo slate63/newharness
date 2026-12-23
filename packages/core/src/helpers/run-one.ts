@@ -1,5 +1,6 @@
 import type { ModelRef, ReasoningEffort } from "@newharness/protocol";
 import type { Engine, Watch } from "../conversation/engine.ts";
+import { hostsClosed } from "../conversation/closed-hosts.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import type { JobServices } from "../jobs/jobs.ts";
 import { decide } from "../permissions/permissions.ts";
@@ -72,7 +73,7 @@ export function runOneWith(spaces: UserSpaces, workspaces: Workspaces, engine: (
     /** What the helper went without, for the beginning of its report. */
     const without = noModel ? [noModel] : [];
     const child = space.createConversation({
-      kind: "agent", pinned: false, incognito: parent.incognito, projectId: parent.projectId, workspaceId: parent.workspaceId, model: task.model ?? named ?? engine().modelInUse(space, parent.id) ?? parent.model, window: parent.window, effort: task.effort ?? own?.effort ?? parent.effort, mode: modeUnder(parent.mode, helper), instructions: parent.instructions, title: "Subtask", parentId: parent.id, helper,
+      kind: "agent", pinned: false, incognito: parent.incognito, projectId: parent.projectId, workspaceId: parent.workspaceId, model: task.model ?? named ?? engine().modelInUse(space, parent.id) ?? parent.model, window: parent.window, effort: task.effort ?? own?.effort ?? parent.effort, mode: modeUnder(parent.mode, helper), instructions: parent.instructions, title: "Subtask", parentId: parent.id, helper, ...(hostsClosed(space, parent) ? { hostsClosed: true } : {}),
     });
     const ask: ToolContext["ask"] = (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.kind } }, signal));
     const stop = () => void engine().stop(child.id);

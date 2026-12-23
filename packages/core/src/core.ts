@@ -9,6 +9,7 @@ import { UserError } from "./errors.ts";
 import type { FeatureModule } from "./feature.ts";
 import { buildFeatures, featureModules, type Features } from "./features.ts";
 import { Engine } from "./conversation/engine.ts";
+import { hostsClosed } from "./conversation/closed-hosts.ts";
 import { holdsOutsideText } from "./conversation/outside-text.ts";
 import { writeTitle } from "./conversation/titles.ts";
 import { helperBrief, mayUse } from "./helpers/kinds.ts";
@@ -186,10 +187,10 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   const egressKey = (id: string) => `conversation:${id}`;
   /** The hosts that commands of a conversation can reach now. Everything that opens or names them asks here, so what is closed here is closed everywhere. */
   const hostsFor = (space: UserSpace, conversation: StoredConversation): string[] =>
-    (conversation.kind === "agent" && conversation.workspaceId && settings().hostList.length && commandsFor(space, conversation).network ? workspaceManager.hosts(space, conversation.workspaceId) : []);
+    (conversation.kind === "agent" && conversation.workspaceId && settings().hostList.length && commandsFor(space, conversation).network && !hostsClosed(space, conversation) ? workspaceManager.hosts(space, conversation.workspaceId) : []);
   workspaces.hosts = hostsFor;
   workspaces.egressSocket = async (space, conversation) => {
-    if (conversation.kind !== "agent" || !conversation.workspaceId || !settings().hostList.length) return undefined;
+    if (conversation.kind !== "agent" || !conversation.workspaceId || !settings().hostList.length || hostsClosed(space, conversation)) return undefined;
     return egress.socket(egressKey(conversation.id), { user: space.id, purpose: "sandbox", hosts: () => hostsFor(space, conversation), evenIfNone: true });
   };
   workspaces.refusedHosts = (id) => egress.takeRefused(egressKey(id));
@@ -259,7 +260,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       },
       suggestedSkills: (_space, conversation) => skills.suggestions(conversation.id),
       spill: (space, conversation, name, text) => workspaces.for(space, conversation).spill(name, text),
-      turnLimit: (space, conversation) => (conversation.incognito || conversation.kind !== "agent" ? undefined : jobs.forConversation(space, conversation.parentId ?? conversation.id)?.limits.turns) ?? settings().limits.turns,
+      turnLimit: (space, conversation) => (conversation.incognito ? undefined : jobs.forConversation(space, conversation.parentId ?? conversation.id)?.limits.turns) ?? settings().limits.turns,
       // The model that `delegate` gives its helpers.
       helpersAtOnce: (space, conversation) => connections.atOnce(space.id, engine.modelInUse(space, conversation.id) ?? conversation.model),
       recorded: (space, id, event) => { jobs.recorded(space, id, event); features.hooks.recorded(space, id, event); },
@@ -293,7 +294,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       if (!model) throw new UserError("unavailable", "There is no model yet, so nothing can run.");
       if (input.workspaceId !== null) workspaceManager.touch(space, input.workspaceId);
       const kind = input.workspaceId === null ? "chat" : "agent";
-      return space.createConversation({ kind, pinned: false, incognito: false, projectId: input.projectId, workspaceId: input.workspaceId, model, window: kind, effort: "medium", mode: input.mode, instructions: "", title: input.title });
+      return space.createConversation({ kind, pinned: false, incognito: false, projectId: input.projectId, workspaceId: input.workspaceId, model, window: kind, effort: "medium", mode: input.mode, instructions: "", title: input.title, ...(input.hostsClosed ? { hostsClosed: true } : {}) });
     },
   });
   const services: Services = {

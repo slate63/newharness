@@ -580,7 +580,7 @@ describe("a job", () => {
     });
     jobs = made;
     made.start();
-    const create = (title: string, model = t.one) => made.create(t.h.ada, { prompt: title, title, workspaceId: "w", mode: "ask", model });
+    const create = (title: string, model = t.one) => made.create(t.h.ada, { kind: "agent", prompt: title, title, workspaceId: "w", mode: "ask", model });
     const running = () => made.list(t.h.ada).filter((job) => job.state === "running").map((job) => job.title).sort();
     return { t, jobs: made, create, running, close: async () => { made.close(); await t.h.engine.stopAll(); } };
   }

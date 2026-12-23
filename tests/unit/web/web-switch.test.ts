@@ -260,7 +260,7 @@ describe("the web in work that runs by itself", () => {
     expect([plain.web, of(plain).web, of(plain).consents]).toEqual([undefined, undefined, []]);
     const job = await ada.call("jobs.create", { ...input, web: true });
     expect([job.web, of(job).web, of(job).consents]).toEqual([true, "on", ["web:searches"]]);
-    const asks = services.jobs.create(space, { ...input, web: true, searchesAsk: true });
+    const asks = services.jobs.create(space, { kind: "agent", ...input, web: true, searchesAsk: true });
     expect([asks.web, of(asks).web, of(asks).consents]).toEqual([true, "on", []]);
     for (const { id } of [plain, job]) await finished(id);
     expect(server.model.requests.slice(0, 2).map(seesPages)).toEqual([false, true]);

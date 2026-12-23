@@ -25,6 +25,8 @@ export type StoredConversation = Omit<Conversation, "activity" | "commands"> & {
   refusedPictures: string[];
   /** Messages at which no snapshot of the workspace could be taken, and why. Only the newest. */
   missedSnapshots: { eventId: string; missed: "too-large" | "failed"; reason: string }[];
+  /** Its commands reach no host, whatever the workspace allows. Set when it is made, and never taken away. Asked with `hostsClosed` in `closed-hosts.ts`. */
+  hostsClosed?: boolean;
 };
 
 /** Exactly what the model is sent ahead of the history. Written once and never changed. */
@@ -55,7 +57,7 @@ export type PrefixBody = {
   instructionsHash: string;
 };
 
-type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "nextModel" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText" | "fromJob" | "unread"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead" | "refusedPictures" | "missedSnapshots">;
+type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "nextModel" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText" | "fromJob" | "unread"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead" | "refusedPictures" | "missedSnapshots" | "hostsClosed">;
 type NewBody = Omit<Body, "nextModel" | "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "refusedPictures" | "missedSnapshots"> & { nextModel?: ModelRef | null; parentId?: string; helper?: Helper | null; seed?: string };
 
 /** How many conversations a store remembers the loaded branch of. Work with its helpers fits. */

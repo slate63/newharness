@@ -125,7 +125,7 @@ describe("a job", () => {
     start();
     const now = () => jobs as Jobs;
     open.push(async () => { now().close(); await h.engine.stopAll(); });
-    const job = now().create(h.ada, { prompt: "find it", workspaceId: "w", mode: "ask" });
+    const job = now().create(h.ada, { kind: "agent", prompt: "find it", workspaceId: "w", mode: "ask" });
     const until = (state: string) => expect.poll(() => now().get(h.ada, job.id).state, { timeout: 20_000 }).toBe(state);
     return { h, job, until, jobs: now, start };
   };
@@ -160,7 +160,7 @@ describe("a job", () => {
     await until("paused");
     // Another job has the one place, so this one waits in the queue, and its summary waits for the model.
     h.model.script = () => ({ text: "word ".repeat(2000), delayMs: 20 });
-    const other = jobs().create(h.ada, { prompt: "something else", workspaceId: "w", mode: "ask" });
+    const other = jobs().create(h.ada, { kind: "agent", prompt: "something else", workspaceId: "w", mode: "ask" });
     await expect.poll(() => h.model.requests.length, { timeout: 10_000 }).toBe(51);
     const summary = h.engine.compactNow(h.ada, job.conversationId).catch(() => undefined);
     const { length } = path(h, job.conversationId);

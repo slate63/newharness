@@ -38,6 +38,8 @@ const day = 86_400_000;
 const mostRuns = 100;
 const mostKeys = 10_000;
 const mostFailures = 5;
+/** So many of its newest chats stay in the list. */
+const mostChats = 10;
 const mostContent = 20_000_000;
 /** So much of the content is sent to a page. */
 const shownContent = 10_000;
@@ -260,10 +262,11 @@ export class Starts implements Starter {
       if (does.kind === "research") throw new UserError("unavailable", "Research cannot start by itself on this server yet.");
       if (does.kind === "agent" && !this.#s.workspaceExists(space, does.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
       if (does.kind === "chat" && does.projectId !== null && !this.#s.projectExists(space, does.projectId)) throw new UserError("not-found", "Its project was deleted.");
-      const place = does.kind === "agent" ? { workspaceId: does.workspaceId, mode: does.mode, limits: does.limits } : { workspaceId: null, projectId: does.projectId, mode: "ask" as const };
+      const place = does.kind === "agent" ? { kind: "agent" as const, workspaceId: does.workspaceId, mode: does.mode, limits: does.limits, hostsClosed: !does.hosts } : { kind: "chat" as const, workspaceId: null, projectId: does.projectId, mode: "ask" as const };
       const job = this.#s.jobs.create(space, { ...place, prompt, title: name, model: start.model ?? undefined, scheduleId: start.id, web: does.web || undefined });
       space.db.run("UPDATE start_runs SET state = 'started', reason = '', conversation_id = ?, job_id = ? WHERE id = ?", job.conversationId, job.id, id);
       this.#change(space, start.id, { lastRunAt, lastJobId: job.id });
+      if (does.kind === "chat") this.#archiveOlder(space, start.id);
       return { run: this.#readRun(space, id) };
     } catch (error) {
       if (error instanceof DatabaseError) throw error;
@@ -273,6 +276,23 @@ export class Starts implements Starter {
       // Whoever began it by hand is told by the page.
       if (!this.#failed(space, start) && !byHand) this.#s.engine.notices.tell(space, { kind: "schedule", title: name, ...notStarted(problem.message) });
       return { run: this.#readRun(space, id), problem };
+    }
+  }
+
+  /** Archives the chats that have ten newer ones. One that is pinned, that the person wrote in, or that still goes stays in the list. */
+  #archiveOlder(space: UserSpace, startId: string): void {
+    const rows = space.db.all(
+      `SELECT * FROM (SELECT j.id AS job, j.state, c.id, c.archived FROM jobs j JOIN conversations c ON c.id = j.conversation_id
+         WHERE j.body::jsonb->>'scheduleId' = ? AND j.body::jsonb->>'kind' = 'chat' ORDER BY j.created_at DESC, j.place DESC OFFSET ?) older
+       WHERE archived = 0 AND state NOT IN ('queued', 'running', 'waiting_approval', 'waiting_answer')`, startId, mostChats);
+    for (const row of rows) {
+      const id = String(row.id);
+      const { prompt } = this.#s.jobs.get(space, String(row.job));
+      const written = space.conversations.events(id).flatMap((event) => (event.kind === "user" ? [event.body.text] : []));
+      // The first message is the task itself, unless the run failed before it.
+      if (space.conversations.get(id).pinned || written.length > 1 || written.some((text) => text !== prompt)) continue;
+      space.conversations.update(id, { archived: true });
+      this.#s.engine.announce(space, id);
     }
   }
 

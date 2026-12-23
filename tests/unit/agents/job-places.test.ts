@@ -34,7 +34,7 @@ async function setUp({ atOnce = 1, runningJobs = 2 } = {}) {
       await h.connections.refresh("ada", connection.id);
       return { connectionId: connection.id, model: "fake-model" };
     },
-    create: (title: string, model?: ModelRef, space: UserSpace = h.ada) => jobs.create(space, { prompt: title, title, workspaceId: "w", mode: "ask", model }),
+    create: (title: string, model?: ModelRef, space: UserSpace = h.ada) => jobs.create(space, { kind: "agent", prompt: title, title, workspaceId: "w", mode: "ask", model }),
     cancel: (job: { id: string }, space: UserSpace = h.ada) => jobs.cancel(space, job.id),
     get: (job: { id: string }) => jobs.get(h.ada, job.id),
     tick: () => jobs.tick(),

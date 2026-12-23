@@ -354,7 +354,7 @@ describe("what jobs and schedules tell", () => {
       createConversation: (space, input) => h.create({ kind: "agent", workspaceId: input.workspaceId, window: "agent", mode: input.mode }, space),
     });
     jobs.start();
-    const make = () => jobs.create(h.ada, { prompt: "paint", title: "Paint", workspaceId: "w", mode: "ask", limits: { minutes: 60 } });
+    const make = () => jobs.create(h.ada, { kind: "agent", prompt: "paint", title: "Paint", workspaceId: "w", mode: "ask", limits: { minutes: 60 } });
     const done = make();
     await expect.poll(() => heard).toEqual([{ kind: "job", conversationId: done.conversationId, title: "Paint", state: "The job is finished.", text: "Painted it." }]);
     at += 3_600_000;

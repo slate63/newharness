@@ -16,7 +16,7 @@ async function leaveTwoWaiting(page: Page, server: TestServer): Promise<void> {
   await expect(page.getByRole("article").getByText("Noted.")).toBeVisible();
   server.model.script = () => ({ calls: [{ name: "ask_user", args: { question: "Which colour?", options: ["Blue", "Red"] } }] });
   const workspace = await core.services.workspaceManager.createScratch(space, "Shed");
-  core.services.jobs.create(space, { prompt: "Paint", title: "Paint the shed", workspaceId: workspace.id, mode: "ask" });
+  core.services.jobs.create(space, { kind: "agent", prompt: "Paint", title: "Paint the shed", workspaceId: workspace.id, mode: "ask" });
 }
 
 test("one entry at the bottom left leads to a menu that holds everything", async ({ admin: page, server }) => {

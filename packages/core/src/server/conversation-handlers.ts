@@ -47,10 +47,10 @@ export const conversationHandlers: Handlers = {
   "conversations.list": {
     run: ({ archived, projectId }, { space }, s) => {
       const stored = space.conversations.list({ archived, projectId });
-      // Jobs have a view of their own.
+      // Agent jobs have a view of their own. A job that is a chat stands here like any other.
       const jobs = new Set(space.db.all("SELECT conversation_id FROM jobs").map((row) => String(row.conversation_id)));
       const incognito = archived || projectId ? [] : space.incognitoConversations().filter((conversation) => !conversation.parentId);
-      return [...incognito, ...stored.filter((conversation) => !jobs.has(conversation.id))].map((conversation) => s.engine.withActivity(space, conversation));
+      return [...incognito, ...stored.filter((conversation) => conversation.kind !== "agent" || !jobs.has(conversation.id))].map((conversation) => s.engine.withActivity(space, conversation));
     },
   },
   "conversations.create": {
@@ -98,6 +98,7 @@ export const conversationHandlers: Handlers = {
   "conversations.delete": {
     run: async ({ id }, { user, space }, s) => {
       space.conversation(id);
+      await s.jobs.leaveConversation(space, id);
       await s.engine.stop(id);
       await s.workspaces.close(id);
       s.engine.forget(space, id);

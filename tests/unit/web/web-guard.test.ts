@@ -189,7 +189,7 @@ describe("an address that is opened", () => {
   it("is not one from a task that the assistant wrote after reading something", async () => {
     const { services, space, may } = await online();
     const { id: workspaceId } = await services.workspaceManager.createScratch(space, "W");
-    const job = (prompt: string) => services.jobs.create(space, { prompt, workspaceId, mode: "ask", web: true }).conversationId;
+    const job = (prompt: string) => services.jobs.create(space, { kind: "agent", prompt, workspaceId, mode: "ask", web: true }).conversationId;
     rememberOutsideText(space.db, "Read https://led.example/");
     rememberWebText(space.db, "Read https://web.example/");
     const ids = [job("Read https://led.example/"), job("Read https://web.example/"), job("Read https://own.example/")] as const;

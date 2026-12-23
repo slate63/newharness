@@ -26,15 +26,17 @@ export const placeOn = (connections: Connections): JobServices["place"] => (spac
 export type JobServices = {
   spaces: UserSpaces; engine: Engine; settings: () => ServerSettings; userIds: () => string[]; push: (userId: string, event: PushedEvent) => void;
   /** With a workspace it is agent work, without one a chat. */
-  createConversation: (space: UserSpace, input: { workspaceId: string | null; projectId: string | null; model: ModelRef | undefined; mode: PermissionMode; title: string }) => StoredConversation;
+  createConversation: (space: UserSpace, input: { workspaceId: string | null; projectId: string | null; model: ModelRef | undefined; mode: PermissionMode; title: string; hostsClosed: boolean }) => StoredConversation;
   /** Where a job of this conversation runs, by the model of the object that is handed in. Undefined when its connection is gone. */
   place: (space: UserSpace, conversation: StoredConversation) => Place | undefined; workspaceExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
 };
-export type NewJob = { prompt: string; title?: string | undefined; /** Null for a chat. */ workspaceId: string | null; /** Only of a chat. */ projectId?: string | null; model?: ModelRef | undefined; mode: PermissionMode; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; scheduleId?: string;
+export type NewJob = { kind: "agent" | "chat"; prompt: string; title?: string | undefined; /** Null for a chat. */ workspaceId: string | null; /** Only of a chat. */ projectId?: string | null; model?: ModelRef | undefined; mode: PermissionMode; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; scheduleId?: string;
   /** It may use the web. The person agreed ahead that it searches without asking. */
   web?: boolean | undefined;
   /** But not here, because what it was started with is private. */
   searchesAsk?: boolean;
+  /** No command of it reaches a host, whatever the workspace allows, and none of its helpers' either. */
+  hostsClosed?: boolean;
 };
 
 /** What starts jobs by itself. The clock of the jobs asks it what is due, and it hears how a job ended that it started. */
@@ -233,19 +235,22 @@ export class Jobs {
   // Control
 
   create(space: UserSpace, input: NewJob): Job {
-    const { workspaceId } = input;
+    const { kind, workspaceId } = input;
+    if ((kind === "chat") !== (workspaceId === null)) throw new UserError("invalid", "Agent work needs a workspace, and a chat has none.");
     if (workspaceId !== null && !this.#s.workspaceExists(space, workspaceId)) throw notFound("workspace");
     const defaults = this.#s.settings().limits;
     const limits: JobLimits = { turns: Math.min(input.limits?.turns ?? defaults.turns, 1000), minutes: Math.min(input.limits?.minutes ?? defaults.minutes, defaults.minutes) };
     const title = input.title?.trim() || (input.prompt.replace(/\s+/g, " ").trim().slice(0, 80) || "Job");
-    const conversation = this.#s.createConversation(space, { workspaceId, projectId: input.projectId ?? null, model: input.model, mode: input.mode, title });
+    const conversation = this.#s.createConversation(space, { workspaceId, projectId: input.projectId ?? null, model: input.model, mode: input.mode, title, hostsClosed: input.hostsClosed ?? false });
     if (input.web) space.conversations.update(conversation.id, { web: "on", ...(input.searchesAsk ? {} : { consents: [...conversation.consents, "web:searches"] }) });
     const id = newId();
-    const stored: Stored = { title, prompt: input.prompt, workspaceId, ...(workspaceId === null ? { kind: "chat" as const } : {}), limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, ...(input.web === undefined ? {} : { web: input.web }) };
+    const stored: Stored = { title, prompt: input.prompt, workspaceId, ...(kind === "chat" ? { kind } : {}), limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, ...(input.web === undefined ? {} : { web: input.web }) };
     const place = Number(space.db.get("SELECT coalesce(max(place), 0) + 1 AS next FROM jobs")?.next);
     space.db.run("INSERT INTO jobs VALUES (?, ?, 'queued', ?, ?, ?)", id, conversation.id, place, now(), JSON.stringify(stored));
     this.#record(space, id, "state", { state: "queued" });
     this.#s.push(space.id, { type: "job.changed", job: this.get(space, id) });
+    // It stands in the list of chats, also while it is queued.
+    if (kind === "chat") this.#s.engine.announce(space, conversation.id);
     this.#next();
     return this.get(space, id);
   }
@@ -298,6 +303,13 @@ export class Jobs {
     if (active.includes(job.state)) throw new UserError("conflict", "Cancel the job before deleting it.");
     this.#s.push(space.id, { type: "job.deleted", id });
     return job.conversationId;
+  }
+  /** For a conversation that is about to be deleted: the job it belongs to ends first, and is gone from every page. */
+  async leaveConversation(space: UserSpace, conversationId: string): Promise<void> {
+    const job = this.forConversation(space, conversationId);
+    if (!job) return;
+    if (active.includes(job.state)) await this.cancel(space, job.id);
+    this.delete(space, job.id);
   }
 
   // The queue

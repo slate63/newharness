@@ -6,6 +6,7 @@ import { asLook, looksOnly } from "../permissions/looks-only.ts";
 import { decide, destructiveReason, ruleAllows, ruleFor } from "../permissions/permissions.ts";
 import { privateMaterial } from "../permissions/private-material.ts";
 import { ApprovalRules } from "../permissions/rules.ts";
+import { hostsClosed } from "../conversation/closed-hosts.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { modelName } from "../files/made.ts";
 import type { Services } from "../server/services.ts";
@@ -88,16 +89,19 @@ async function permit(command: string, looks: boolean, reason: string, context: 
 
 export type AllowHost = {
   listed: (userId: string, host: string) => boolean; allow: (userId: string, workspaceId: string, host: string) => Promise<void>;
-  /** Hosts that commands of this conversation can reach now. Empty for a chat, without a list of hosts, and where commands have no network. */
+  /** Hosts that commands of this conversation can reach now. Empty for a chat, without a list of hosts, where commands have no network, and for work whose hosts are closed. */
   hosts: (space: UserSpace, conversation: StoredConversation) => string[];
 };
 /** A command was refused a host. If the administrator lists it, the person may allow it for this workspace. */
 async function offerHosts(hosts: string[], context: ToolContext, spaces: UserSpaces, allowHost: AllowHost | undefined): Promise<string> {
   const { conversation, userId } = context;
   const notes: string[] = [];
+  const space = spaces.get(userId);
+  const closed = hosts.length > 0 && hostsClosed(space, space.conversation(conversation.id));
   for (const host of hosts.slice(0, 3)) {
+    if (closed) { notes.push(`[No network access to ${host}: the commands of this work reach no host.]`); continue; }
     if (!allowHost || !conversation.workspaceId || !allowHost.listed(userId, host)) { notes.push(`[No network access to ${host}: the administrator does not list it.]`); continue; }
-    if (decide({ kind: "new-host", host }, spaces.get(userId).conversation(conversation.id).mode) === "block") continue;
+    if (decide({ kind: "new-host", host }, space.conversation(conversation.id).mode) === "block") continue;
     const answer = await context.ask({ kind: "permission", tool: "network", title: `Allow commands in this workspace to reach ${host}?`, subject: host, subjectKind: "text", reason: "A command tried to connect to it.", rule: null, destructive: false });
     if (answer.kind === "permission" && answer.allow) { await allowHost.allow(userId, conversation.workspaceId, host); notes.push(`[The user now allows ${host}. Run the command again.]`); } else notes.push(`[The user did not allow network access to ${host}.]`);
   }

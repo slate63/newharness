@@ -3,6 +3,7 @@ import { atMost, entriesOf, writeArchive } from "../archive/archive.ts";
 import { archivesOf } from "../archive/places.ts";
 import { countedOnce, leaving, mostFiles, needFewer } from "../archive/sizes.ts";
 import { walk } from "../archive/walk.ts";
+import { hostsClosed } from "../conversation/closed-hosts.ts";
 import { holdsWebText } from "../conversation/web-text.ts";
 import { UserError } from "../errors.ts";
 import { filesToTake, takeFiles } from "../files/keep.ts";
@@ -187,7 +188,7 @@ export const workspaceHandlers: Handlers = {
       const taken = files ? await filesToTake(s, space, id) : [];
       const summary = await s.engine.summarise(space, id);
       await takeFiles(s, space, workspaceId, taken);
-      const agent = space.createConversation({ kind: "agent", pinned: false, incognito: chat.incognito, projectId: chat.projectId, workspaceId, model: chat.nextModel ?? chat.model, window: "agent", effort: chat.effort, mode: "ask", instructions: chat.instructions, title: chat.title, seed: summary, ...webAtFirst(s, space, chat.incognito), ...(holdsWebText(space, id) ? { webText: true } : {}) });
+      const agent = space.createConversation({ kind: "agent", pinned: false, incognito: chat.incognito, projectId: chat.projectId, workspaceId, model: chat.nextModel ?? chat.model, window: "agent", effort: chat.effort, mode: "ask", instructions: chat.instructions, title: chat.title, seed: summary, ...webAtFirst(s, space, chat.incognito), ...(holdsWebText(space, id) ? { webText: true } : {}), ...(hostsClosed(space, chat) ? { hostsClosed: true } : {}) });
       s.engine.announce(space, agent.id);
       return s.engine.withActivity(space, agent);
     },

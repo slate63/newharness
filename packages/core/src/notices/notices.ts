@@ -95,7 +95,7 @@ export class Notices {
     });
   }
 
-  /** Whatever ended there, unless a page looks at it right now. The conversation of a job is not in the list, and the job tells for itself. */
+  /** Whatever ended there, unless a page looks at it right now. A job tells for itself, also one that is a chat. */
   #markUnread(services: Connected, space: UserSpace, id: string): void {
     if (!this.#isThere(services, space, id) || this.#bus.looksAt(space.id, id)) return;
     if (!space.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ?", id)) this.#setUnread(services, space, id, true);

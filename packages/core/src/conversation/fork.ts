@@ -9,6 +9,7 @@ import type { Database, Row } from "../storage/database.ts";
 import { idInText, newId } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 import { copyInside } from "../workspace/copy-inside.ts";
+import { hostsClosed } from "./closed-hosts.ts";
 import { nextStep } from "./render.ts";
 import { skillTexts } from "./skill-texts.ts";
 import type { StoredConversation } from "./store.ts";
@@ -129,7 +130,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
     const place = space.conversationFolder(forkId, incognito);
     if (existsSync(to)) renameSync(to, place);
     try {
-      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, nextModel, window, effort, mode, instructions, seed, title, web, ...(holdsWebText(space, id) ? { webText: true } : {}), ...(fromJob ? { fromJob } : {}), ...(filesRead.length ? { filesRead } : {}) }, forkId, (copy) => {
+      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, nextModel, window, effort, mode, instructions, seed, title, web, ...(holdsWebText(space, id) ? { webText: true } : {}), ...(fromJob ? { fromJob } : {}), ...(filesRead.length ? { filesRead } : {}), ...(hostsClosed(space, original) ? { hostsClosed: true } : {}) }, forkId, (copy) => {
         for (const file of files) copy.saveAttachment(forkId, { ...file, id: fresh(file.id) });
         let parent: string | null = null;
         for (const [seq, event] of path.entries()) {

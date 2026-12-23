@@ -28,7 +28,8 @@ await new Promise<void>((resolve, reject) => {
   socket.addEventListener("message", ({ data }) => {
     const answer = JSON.parse(String(data)) as Answer;
     if (answer.hello) resolve();
-    if (answer.id !== undefined) waiting.get(answer.id)?.(answer);
+    const heard = answer.id === undefined ? undefined : waiting.get(answer.id);
+    if (typeof heard === "function") heard(answer);
   });
 });
 let next = 1;

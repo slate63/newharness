@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -150,9 +150,9 @@ describe("what a helper wrote", () => {
     expect(paths).not.toContain("f0.txt");
     expect(paths.length).toBeGreaterThan(3);
     const file = join(space().conversationFolder(id), "edits/helpers.jsonl");
-    expect(statSync(file).size).toBeLessThanOrEqual(10_000);
+    expect(readFileSync(file).length).toBeLessThanOrEqual(10_000);
     // Half a line, as a stop of the server can leave it, hides nothing else.
-    writeFileSync(file, `${readFileSync(file, "utf8")}{"after":"x`);
+    appendFileSync(file, '{"after":"x');
     expect(editsOf(space(), id)).toHaveLength(paths.length);
   });
 });

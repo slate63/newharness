@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChangesOverview, ConversationEvent, FileChange } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
@@ -47,20 +47,27 @@ export function noteHelperChange(space: UserSpace, conversationId: string, chang
   const file = notesIn(folder);
   const line = Buffer.from(`${JSON.stringify({ after, ...change } satisfies Noted)}\n`);
   mkdirSync(join(folder, "edits"), { recursive: true, mode: 0o700 });
-  const size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
-  if (size + line.length > most) {
-    // A quarter is made free at once, so that this is not done again with each change.
-    const old = readFileSync(file);
-    const cut = old.indexOf("\n", Math.max(0, size + line.length - Math.floor(most * 0.75)));
-    writeFileSync(`${file}.new`, cut < 0 ? "" : old.subarray(cut + 1), { mode: 0o600 });
-    renameSync(`${file}.new`, file);
-  }
-  const before = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
-  try { appendFileSync(file, line, { mode: 0o600 }); } catch (error) {
-    // On a full disk half a line would spoil the next one.
-    if (statSync(file, { throwIfNoEntry: false })) truncateSync(file, before);
-    throw error;
-  }
+  // Everything goes through the opened file, so that what was measured is what is written to.
+  let opened = openSync(file, "a+", 0o600);
+  try {
+    let size = fstatSync(opened).size;
+    if (size + line.length > most) {
+      // A quarter is made free at once, so that this is not done again with each change.
+      const old = readFileSync(opened);
+      const cut = old.indexOf("\n", Math.max(0, size + line.length - Math.floor(most * 0.75)));
+      writeFileSync(`${file}.new`, cut < 0 ? "" : old.subarray(cut + 1), { mode: 0o600 });
+      const shorter = openSync(`${file}.new`, "a+", 0o600);
+      closeSync(opened);
+      opened = shorter;
+      renameSync(`${file}.new`, file);
+      size = fstatSync(opened).size;
+    }
+    try { appendFileSync(opened, line); } catch (error) {
+      // On a full disk half a line would spoil the next one.
+      ftruncateSync(opened, size);
+      throw error;
+    }
+  } finally { closeSync(opened); }
 }
 /** For the copy of a conversation: what helpers wrote on the branch that is copied, by the ids its events have there. `folder` is the copy's. */
 export function renameNotes(folder: string, ids: ReadonlyMap<string, string>): void {

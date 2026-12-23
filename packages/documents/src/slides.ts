@@ -78,9 +78,11 @@ function wordsOf(token: Token): string {
   return "text" in token && typeof token.text === "string" ? token.text : "";
 }
 
-type ReadSlide = { slide: Slide; tokens: Token[] };
+/** `tokens` holds what the library read for each of the slide's `blocks`. */
+export type ReadSlide = { slide: Slide; tokens: Token[] };
 
-function* readSlides(text: string): Generator<ReadSlide> {
+/** The slides one after the other, for whoever needs more than their places. */
+export function* readSlides(text: string): Generator<ReadSlide> {
   const work = new Work();
   for (const { from, end, notes: notesFrom, to } of piecesOf(text)) {
     const read = readBlocks(text.slice(from, end), work);

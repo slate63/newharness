@@ -61,6 +61,10 @@ Headings use Word's own styles, formulas can be edited there, and `[^1]` with a 
 - **Excel** keeps the formulas, with numbers, dates and yes or no as such, and offers the choices of a column as a list. Each sheet is a worksheet. What only looks like a formula, or uses a function that sheets here do not have, goes in as text, so the file cannot fetch anything or start a program.
 - **CSV** holds the results of the formulas. One sheet gives a `.csv`, several give a `.zip` with one file each. A text that a program could take for a formula, such as `=x` or `+1 234`, gets an apostrophe before it, also in the middle of a cell behind a semicolon, a tab or a line break. For the text exactly as it is, take **Source**.
 
+### Slides as PowerPoint
+
+Titles, lists, tables, columns and your notes stay text that you can go on editing there. A slide with much on it gets smaller type. If it is still too much, the message names the slide, for example "Slide 4 is too full." Diagrams are pictures there. One that could not be drawn, and every formula, is shown as its source. A picture from the web becomes a link, so that nobody learns when you open the file.
+
 ## Slides
 
 Slides stand below each other, each with its notes. A slide that holds too much gets smaller type, and scrolls when even that is not enough.

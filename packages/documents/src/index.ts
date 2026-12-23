@@ -5,5 +5,5 @@ export { type PlainToken, Work } from "./careful-lexer.ts";
 export { applyChanges, type TextChange } from "./changes.ts";
 export { excelFormula } from "./excel-formula.ts";
 export { dayOf, lettersOf, readFormula } from "./formula.ts";
-export { checkSlides, type Slide, splitSlides } from "./slides.ts";
+export { checkSlides, readSlides, type ReadSlide, type Slide, splitSlides } from "./slides.ts";
 export { changeCell, type Column, evaluate, insertColumn, insertRow, parseSheet, removeColumn, removeRow, type Sheet, type Value, valueText } from "./sheet.ts";

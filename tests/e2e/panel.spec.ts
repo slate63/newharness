@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import type { Page } from "@playwright/test";
+import { TestClient } from "../fixtures/client.ts";
 import { expect, send, test } from "./helpers.ts";
 
 const address = Object.values(networkInterfaces()).flat().find((entry) => entry && !entry.internal && entry.family === "IPv4")?.address ?? "127.0.0.1";
@@ -33,6 +34,32 @@ for (const [type, content, seen] of [
     expect((await download).suggestedFilename()).toMatch(/^Item\./);
   });
 }
+
+test("slides can be downloaded as a PowerPoint file, and what is not in it as on the screen is said", async ({ admin: page, server, script }) => {
+  script(() => ({ text: "Hello." }));
+  await send(page, "hello");
+  await expect(page.getByRole("article").getByText("Hello.")).toBeVisible();
+  const client = new TestClient(server.port);
+  await client.signIn("signin", { username: "ada", password: client.password });
+  await client.connect();
+  const conversationId = /#\/c\/([^/]+)/.exec(page.url())?.[1] ?? "";
+  await client.call("panel.create", { conversationId, type: "slides", title: "Trip", content: "# Trip\n\nIn spring\n---\n# Cost\n\n- $x^2$ euros" });
+  await expect(page.getByRole("heading", { name: "Trip", exact: true }).first()).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme });
+    await expect(page.getByRole("menuitem", { name: "PowerPoint", exact: true })).toBeInViewport({ ratio: 1 });
+    if (process.env.NH_SCREENSHOTS) await page.screenshot({ path: `test-results/powerpoint/open-${width}-${colorScheme}.png`, animations: "disabled" });
+  }
+  await page.getByRole("menuitem", { name: "PowerPoint", exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Trip.pptx");
+  expect((await readFile(await file.path())).subarray(0, 4).toString("latin1")).toBe("PK\x03\x04");
+  await expect(page.getByText("1 formula is shown as its source.", { exact: true })).toBeVisible();
+  client.close();
+});
 
 test.describe("G12", () => {
   test.use({ hostile: true });

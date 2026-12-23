@@ -64,3 +64,12 @@ html, body { min-height: 100%; }
 .present-notes .slide { --tall: 70dvh; align-content: start; }
 .present-notes .slide-notes { display: block; width: 100%; max-width: 64rem; max-height: 30dvh; padding: 0.75rem 4rem 0.75rem 1.25rem; overflow-y: auto; color: var(--text); font-size: 1rem; cursor: auto; }
 .present-number { position: fixed; inset: auto calc(1rem + var(--bar-right)) calc(0.75rem + var(--bar-bottom)) auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Blocks that a person marks, to have them changed. */
+.block-marked { border-radius: 3px; background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: 3px; }
+.choosing { cursor: pointer; }
+.choosing :has(> .choose) { position: relative; }
+.choosing :has(> .choose):not(.block-marked):hover { border-radius: 3px; outline: 2px dashed var(--accent); outline-offset: 3px; }
+.choosing .choose { inset: auto auto 0 0; margin: 0; }
+.choosing :has(> .choose:focus-visible) { border-radius: 3px; outline: 3px solid var(--accent); outline-offset: 3px; }
+@media (forced-colors: active) { .block-marked { outline-color: Highlight; } }

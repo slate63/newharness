@@ -7,6 +7,7 @@ import { type FrameMessage, type Made, readFrameRequest } from "../panel/frame-m
 import { strings } from "../strings.ts";
 import { code, colour, diagram, make, markdown, plainCode, svg } from "./draw.ts";
 import { readItem, type ViewerItem } from "./item.ts";
+import { startMarking } from "./marking.ts";
 import { picturesOf } from "./pictures.ts";
 import { present } from "./present.ts";
 import { printItem, showPage } from "./print.ts";
@@ -17,7 +18,7 @@ import { webPageOf } from "./web-page.ts";
 /**
  * Draws one side-panel item inside its isolated frame, or in a tab of its own under the same rules: slides that are presented, and any item that is printed.
  * The frame has no origin, no session and no connections;
- * all it ever says to the page around it is that it is ready, what went wrong, which link was clicked, or how far it was scrolled.
+ * all it ever says to the page around it is that it is ready, what went wrong, which link was clicked, how far it was scrolled, or which blocks are marked.
  * When it is asked, it also hands out files of what it draws.
  */
 const tell = (message: FrameMessage): void => { if (parent !== window) parent.postMessage(message, "*"); };
@@ -30,9 +31,12 @@ function tellLink(event: MouseEvent): void {
   tell({ type: "link", address });
 }
 
+/** What the page around this frame gives along with its address. */
+const given = new URLSearchParams(location.hash.slice(1));
+
 /** While somebody writes, the item is drawn anew in another frame, which begins where this one was. */
 function keepPlace(): void {
-  scrollTo({ top: Number(/^#at=(\d+)$/.exec(location.hash)?.[1] ?? 0), behavior: "instant" });
+  scrollTo({ top: Number(/^\d+$/.exec(given.get("at") ?? "")?.[0] ?? 0), behavior: "instant" });
   addEventListener("scroll", () => tell({ type: "scroll", at: Math.round(scrollY) }), { passive: true });
 }
 
@@ -78,6 +82,7 @@ async function show(): Promise<void> {
     if (item.type === "slides" && item.mode !== "print") fitSlides(drawn);
     if (item.mode === "present") present(target);
     else if (item.mode !== "print") keepPlace();
+    if (item.mode === "point" || (item.mode === "show" && given.has("mark"))) startMarking(target, item.mode === "point", tell);
     tell({ type: "ready" });
     const coloured = colour().catch(() => undefined);
     if (item.mode === "print") await coloured;

@@ -1,7 +1,8 @@
-import type { Attachment, Conversation, MadeFile, Params, QueuedMessage } from "@newharness/protocol";
+import type { Attachment, Conversation, MadeFile, PanelItem, Params, QueuedMessage } from "@newharness/protocol";
 import { smallerCopy } from "../pictures/smaller.ts";
 import { RequestError, uploadFile, uploadPictureView } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
+import { aboutAgain, aboutInFork, type DraftAbout } from "./about.ts";
 import { attempt, call, explain } from "./calls.ts";
 import { loadComments, takeComments } from "./comments.ts";
 import { putConversation } from "./conversations.ts";
@@ -18,7 +19,7 @@ type Uploaded = Attachment & { others?: Attachment[] | undefined };
 const partsOf = (uploaded: Uploaded | null | undefined): string[] => (uploaded ? [uploaded, ...(uploaded.others ?? [])].map(({ id }) => id) : []);
 type Made = Pick<MadeFile, "id" | "conversationId" | "path">;
 export type DraftFile = { key: number; name: string; source: DraftSource; uploaded: Uploaded | null; private: boolean; /** Share of the upload that is done, from 0 to 1. */ progress: number; /** A photo that could not be drawn again, so what the camera noted is still in it. */ keepsPlace?: boolean };
-export type Draft = { text: string; files: DraftFile[] };
+export type Draft = { text: string; files: DraftFile[]; /** The passage of an item that the message is about. */ about?: DraftAbout | undefined };
 export const newChat = "new";
 export const newAgent = "new-agent";
 /** Drafts whose conversation does not exist yet. */
@@ -102,13 +103,13 @@ async function upload(id: string, entry: DraftFile): Promise<Uploaded | null> {
   }
 }
 
-/** The last messages with files, or with nothing but comments, that were sent from this page, in case one is taken back while it waits. */
+/** The last messages with files or a passage, or with nothing but comments, that were sent from this page, in case one is taken back while it waits. */
 export const sentDrafts = createStore<Record<string, Draft>>({});
 onLeft(() => sentDrafts.set({}));
 /** A message with files can only be taken back where they were chosen. */
 export const canTakeBack = ({ id, attachments }: QueuedMessage, own: Record<string, Draft>): boolean => attachments.length === 0 || own[id] !== undefined;
 /** Takes back a message that the model has not read, and puts it in the message box. */
-export const takeBack = (id: string, message: QueuedMessage): Promise<void | undefined> => attempt(async () => {
+export const takeBack = (id: string, message: QueuedMessage, items: PanelItem[] = []): Promise<void | undefined> => attempt(async () => {
   for (;;) {
     try { await call("conversations.unsend", { id, eventId: message.id }); break; } catch (error) {
       if (!(error instanceof RequestError) || error.code !== "disconnected" || session.get().phase === "signed-out") throw error;
@@ -116,12 +117,12 @@ export const takeBack = (id: string, message: QueuedMessage): Promise<void | und
       await new Promise((resolve) => { setTimeout(resolve, retryAfter); });
     }
   }
-  putBack(id, sentDrafts.get()[message.id] ?? { text: message.text, files: [] });
+  putBack(id, sentDrafts.get()[message.id] ?? { text: message.text, files: [], about: aboutAgain(message.about, items) ?? undefined });
 });
-/** Before what was written meanwhile. Not once the person has signed out: the next one at this page must not find it. */
+/** Before what was written meanwhile. Of two passages the one that was marked last stays. Not once the person has signed out: the next one at this page must not find it. */
 const putBack = (id: string, draft: Draft): void => {
   if (session.get().phase === "signed-out") return;
-  changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files] }));
+  changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files], about: current.about ?? draft.about }));
 };
 
 /** Clears the draft at once and puts it back if the message could not be sent. The comments that wait go with it. What does not fit follows in messages of its own. */
@@ -136,9 +137,9 @@ export async function sendDraft(id: string): Promise<void> {
 async function sendNow(id: string, draft: Draft, comments: string[] = []): Promise<boolean> {
   try {
     const attachments = draft.files.flatMap(({ uploaded }) => partsOf(uploaded));
-    const { eventId } = await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }), ...(comments.length > 0 && { comments }) });
+    const { eventId } = await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }), ...(comments.length > 0 && { comments }), ...(draft.about && { about: draft.about.marked }) });
     // Without words of its own such a message says something that the person did not write.
-    if (draft.files.length || !draft.text.trim()) sentDrafts.set((all) => Object.fromEntries([...Object.entries(all), [eventId, draft]].slice(-maxFiles)));
+    if (draft.files.length || draft.about || !draft.text.trim()) sentDrafts.set((all) => Object.fromEntries([...Object.entries(all), [eventId, draft]].slice(-maxFiles)));
     return true;
   } catch (error) {
     if (draft !== emptyDraft) putBack(id, draft);
@@ -173,11 +174,14 @@ async function sendIn(from: string, make: () => Promise<Conversation>): Promise<
     go({ screen: "conversation", id });
     const own = new Set(draft.files.map(({ key }) => key));
     const results = await Promise.all(draftOf(drafts.get(), id).files.map((entry) => upload(id, entry)));
+    const { about: marked } = draft;
+    // Its files are in the box already. Without its passage the message would say something else, so the person decides.
+    const about = marked && await call("panel.list", { conversationId: id }).then((items) => aboutInFork(marked, items)).catch((error: unknown) => { putBack(id, { text: draft.text, files: [] }); throw error; });
     // The person may have gone on writing here meanwhile, and that stays in the box.
     const files = draftOf(drafts.get(), id).files.filter(({ key }) => own.has(key));
     // When a file was refused, the message waits in the composer so the user can decide what to do.
-    if (results.includes(null) || files.some(({ uploaded }) => !uploaded)) return putBack(id, { text: draft.text, files: [] });
+    if (results.includes(null) || files.some(({ uploaded }) => !uploaded)) return putBack(id, { text: draft.text, files: [], about });
     changeDraft(id, (current) => ({ ...current, files: current.files.filter(({ key }) => !own.has(key)) }));
-    await sendNow(id, { text: draft.text, files });
+    await sendNow(id, { text: draft.text, files, about });
   });
 }

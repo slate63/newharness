@@ -12,6 +12,23 @@ What you write within about ten minutes becomes one new version. The arrows besi
 
 > The assistant is not yet told what you changed. Say so in your message if it matters. If it writes the item anew, your version stays among the earlier ones.
 
+## Have a part of it changed
+
+You can show the assistant which part you mean instead of describing it.
+
+1. **Select text** in a document or in slides. The whole paragraph, list or table is marked. While you edit, select the exact words in the text.
+2. Press **Ask for a change**. A line such as "About: The budget is 900 euros." appears above the message box.
+3. Write what you want, and send it. The passage goes with this one message. **Remove**, the cross in that line, takes it away again.
+
+**Point at a part**, the button with the arrow, is another way. In a document or slides, tap a paragraph; with Shift you take all from the last one on. In a page, tap a heading, a picture or anything else. The page is loaded again for this, so what you entered in it is gone. With the keyboard, use Tab in a document, the up and down arrows in a page, and Enter to choose. Escape or **Cancel** ends it.
+
+**Edit here** opens only the marked passage of a document or slides below it, to change it yourself. It is saved like everything else.
+
+- A passage has at most 8,000 characters.
+- If the item changes before you send, a message says so. Your words stay in the box. Remove the passage or mark it again.
+- An earlier version cannot be marked. Press **Make this the newest** first.
+- In the library there is no chat to ask in, so only **Edit here** is offered.
+
 ## Fill in a sheet
 
 A sheet is a table you can write in at once, without pressing **Edit**. Every change is saved by itself.

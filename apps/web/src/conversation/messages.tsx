@@ -1,4 +1,4 @@
-import type { Attachment, CommentTarget, ModelRef, OtherName } from "@newharness/protocol";
+import type { Attachment, CommentTarget, ModelRef, OtherName, PanelItem } from "@newharness/protocol";
 import { Fragment, memo, useMemo, useState } from "react";
 import { CommentOnPart } from "../agent/plan-card.tsx";
 import { FileCards } from "../files/file-cards.tsx";
@@ -9,6 +9,8 @@ import { attempt, call } from "../state/calls.ts";
 import { partsOfPlan } from "../state/comments.ts";
 import { fileNamed, files, showFile } from "../state/files.ts";
 import { answeredLabel, modelLabel, models, sameModel } from "../state/models.ts";
+import { aboutAgain } from "../state/about.ts";
+import { panel } from "../state/panel.ts";
 import { useStore } from "../state/store.ts";
 import { routeAddress } from "../state/route.ts";
 import { openConversation, type Partial } from "../state/open-conversation.ts";
@@ -20,6 +22,7 @@ import { ActionButton, CopyButton, Notice } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
 import { canSpeak } from "../voice/device-voice.ts";
 import { read } from "../voice/player.ts";
+import { AboutLine } from "./about-line.tsx";
 import { madeFiles } from "./describe-call.ts";
 import { commentsWith, type EventOf, type Item, type Marker, type Step, type Versions } from "./history.ts";
 import { itemTold } from "./item-told.ts";
@@ -30,6 +33,7 @@ import { ToolView } from "./tool-view.tsx";
 import { WebSources } from "./web-sources.tsx";
 
 const words = strings.chat;
+const none: PanelItem[] = [];
 type Of<T extends Item["type"]> = Extract<Item, { type: T }>;
 const regenerate = (id: string, eventId: string, model?: ModelRef): Promise<unknown> => attempt(() => call("conversations.regenerate", model ? { id, eventId, model } : { id, eventId }));
 
@@ -59,6 +63,7 @@ export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind 
     <article className="message message-user" aria-label={words.you} data-event={event.id}>
       <header className="message-head"><strong>{words.you}</strong><time dateTime={event.at}>{formatWhen(event.at)}</time></header>
       {event.body.skill && <p className="started"><Icon name="skill" size={14} />{strings.skills.startedWith(event.body.skill)}</p>}
+      {event.body.about && !editing && <AboutLine about={event.body.about} />}
       {editing ? <EditMessage id={id} event={event} busy={busy} onClose={() => setEditing(false)} /> : <p className="user-text"><WithChatLinks text={text} /></p>}
       <MessagePictures id={id} files={attachments} />
       {attachments.length > 0 && (
@@ -94,14 +99,18 @@ function MessagePictures({ id, files }: { id: string; files: Attachment[] }) {
 function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<"user">; busy: boolean; onClose: () => void }) {
   const [text, setText] = useState(event.body.text);
   const attachments = event.body.attachments.map((file) => file.id);
+  const items = useStore(panel, (state) => (state.conversationId === id ? state.items : none));
+  const [isAbout, setIsAbout] = useState(true);
+  const about = useMemo(() => (isAbout ? aboutAgain(event.body.about, items) : null), [isAbout, event, items]);
   const comments = useStore(openConversation, ({ current }) => (current?.id === id ? commentsWith(current.events, event.id) : 0));
   const send = (): Promise<unknown> =>
     attempt(async () => {
-      await call("conversations.send", { id, text, parentId: event.parentId, ...(attachments.length > 0 && { attachments }) });
+      await call("conversations.send", { id, text, parentId: event.parentId, ...(attachments.length > 0 && { attachments }), ...(about && { about: about.marked }) });
       onClose();
     });
   return (
     <div className="edit">
+      {about && <AboutLine about={about} onRemove={() => setIsAbout(false)} />}
       <textarea value={text} rows={Math.min(12, text.split("\n").length + 1)} aria-label={words.editMessage} autoFocus onChange={(change) => setText(change.target.value)} onKeyDown={(key) => key.key === "Escape" && onClose()} />
       <p className="help">{words.editHelp}{comments > 0 && ` ${strings.comments.notSentAgain(comments)}`}</p>
       <div className="card-actions">

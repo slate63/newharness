@@ -31,6 +31,7 @@ import { Popover } from "../ui/popover.tsx";
 import { useAtMessage } from "./at-message.ts";
 import { following as readingAlong } from "../voice/player.ts";
 import { ReadingBar } from "../voice/reading-bar.tsx";
+import { AboutLine } from "./about-line.tsx";
 import { Composer, useAttachBlock } from "./composer.tsx";
 import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
 import { EffortPicker, ModelPicker } from "./controls.tsx";
@@ -185,9 +186,10 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
             <ul className="queued" aria-label={words.queuedList}>
               {queued.map((message) => (
                 <li key={message.id} className="message message-user message-queued">
+                  {message.about && <AboutLine about={message.about} />}
                   <p className="user-text"><WithChatLinks text={message.text} /></p>
                   {message.attachments.length > 0 && <p className="help">{message.attachments.map((file) => file.name).join(", ")}</p>}
-                  <footer className="message-foot"><span role="status">{pending.length > 0 ? words.queuedForAnswer : busy ? words.queuedMessage : words.queuedForNext}</span>{canTakeBack(message, own) && <Button look="quiet" small needsServer onClick={() => void takeBack(id, message)}>{words.takeBack}</Button>}</footer>
+                  <footer className="message-foot"><span role="status">{pending.length > 0 ? words.queuedForAnswer : busy ? words.queuedMessage : words.queuedForNext}</span>{canTakeBack(message, own) && <Button look="quiet" small needsServer onClick={() => void takeBack(id, message, items)}>{words.takeBack}</Button>}</footer>
                 </li>
               ))}
             </ul>

@@ -2,6 +2,7 @@ import { type Slide, splitSlides, Work } from "@newharness/documents";
 import { strings } from "../strings.ts";
 import { drawBlocks, finish, make } from "./draw.ts";
 import type { ViewerItem } from "./item.ts";
+import { keepPlaces } from "./marking.ts";
 
 const words = strings.items.slides;
 /** A short text can begin very many slides. */
@@ -12,6 +13,7 @@ const smallest = 0.5, step = 0.05;
 async function drawSlide(text: string, slide: Slide, number: number, count: number, dark: boolean, work: Work): Promise<HTMLElement> {
   const drawn = await drawBlocks(text.slice(slide.from, slide.end), dark, work);
   const { blocks, columns } = slide;
+  keepPlaces(drawn, blocks);
   const body = make("div", "markdown slide-body");
   if (columns) {
     const [left, right] = columns.map((column) => column.length) as [number, number], first = blocks.length - left - right;

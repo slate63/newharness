@@ -14,6 +14,7 @@ import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { Icon } from "../ui/icons.tsx";
+import { AboutLine } from "./about-line.tsx";
 import type { ChatCommand } from "./chat-command.ts";
 import { attachPhoto, comingPhotos } from "./photo.ts";
 import { SendButton } from "./send-button.tsx";
@@ -62,6 +63,14 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
     element.style.height = `${element.scrollHeight}px`;
   }, [draft.text]);
   useEffect(() => focusBox(), [draftId]);
+  const { about } = draft;
+  const lastAbout = useRef({ draftId, about });
+  // Somebody who marked a passage writes next what is to happen with it, also on a phone.
+  useEffect(() => {
+    const last = lastAbout.current;
+    lastAbout.current = { draftId, about };
+    if (about && last.draftId === draftId && last.about !== about) box.current?.focus({ preventScroll: true });
+  }, [draftId, about]);
 
   return (
     <form className="composer" onSubmit={(event) => { 
@@ -72,6 +81,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
       onCommand(menu.command);
     }}>
       <CommentBar conversationId={draftId} waiting={waiting} blocked={reason} onGone={focusBox} />
+      {about && <AboutLine about={about} onRemove={() => { changeDraft(draftId, (current) => ({ ...current, about: undefined })); focusBox(); }} />}
       {draft.files.length > 0 && (
         <ul className="chips" aria-label={strings.attachments.list}>
           {draft.files.map((entry) => (

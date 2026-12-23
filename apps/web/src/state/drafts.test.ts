@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addSources, attachMade, changeDraft, draftOf, drafts, newChat, removeFile, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
 import { RequestError } from "../protocol-client.ts";
 import { comments } from "./comments.ts";
 import { client, session } from "./session.ts";
-import type { LineComment } from "@newharness/protocol";
+import type { LineComment, MessageAbout, PanelItem } from "@newharness/protocol";
+import type { DraftAbout } from "./about.ts";
 import { toasts } from "./toasts.ts";
 
 const asked: [string, unknown][] = [];
@@ -182,4 +183,61 @@ it("leaves the box empty when a message that was only comments is taken back", a
   await sendDraft("a");
   await takeBack("a", { id: "e", text: "Please act on my comments.", attachments: [] });
   expect(textOf("a")).toBe("");
+});
+
+describe("a passage that a message is about", () => {
+  const hash = "h".repeat(64);
+  const about: DraftAbout = { title: "Plan", text: "Tea", marked: { itemId: "plan", baseHash: hash, from: 4, to: 7 } };
+  const item = (id: string, newest = hash) => ({ id, title: "Plan", versions: [{ number: 1, hash: "old" }, { number: 2, hash: newest }] }) as PanelItem;
+  const sent = () => asked.filter(([method]) => method === "conversations.send").map(([, params]) => params);
+
+  it("goes with the message and leaves the box with it", async () => {
+    changeDraft("a", () => ({ text: "make it coffee", files: [], about }));
+    await sendDraft("a");
+    expect(sent()).toEqual([{ id: "a", text: "make it coffee", about: about.marked }]);
+    expect(draftOf(drafts.get(), "a").about).toBeUndefined();
+    await sendDraft("a");
+    expect(sent()[1]).not.toHaveProperty("about");
+  });
+  it("is back in the box when the message is refused", async () => {
+    vi.mocked(client.request).mockImplementation((() => Promise.reject(new RequestError("conflict", "“Plan” has changed. Mark the passage again."))) as never);
+    changeDraft("a", () => ({ text: "make it coffee", files: [], about }));
+    await sendDraft("a");
+    expect(draftOf(drafts.get(), "a")).toEqual({ text: "make it coffee", files: [], about });
+    expect(toasts.get().list).toMatchObject([{ text: "“Plan” has changed. Mark the passage again." }]);
+  });
+  it("names the fork's own item when the message goes to a fork", async () => {
+    const forking = async (items: PanelItem[]) => {
+      changeDraft("a", () => ({ text: "make it coffee", files: [], about }));
+      const going = sendToFork("a");
+      vi.mocked(client.request).mockImplementation(((method: string, params: unknown) => { asked.push([method, params]); return Promise.resolve(method === "panel.list" ? items : {}); }) as never);
+      answer.resolve({ id: "b", updatedAt: "" });
+      await going;
+    };
+    await forking([item("other", "x"), item("copy")]);
+    expect(sent()).toEqual([{ id: "b", text: "make it coffee", about: { ...about.marked, itemId: "copy" } }]);
+  });
+  it("is not sent to a fork where the text is another one by now", async () => {
+    changeDraft("a", () => ({ text: "make it coffee", files: [], about }));
+    const going = sendToFork("a");
+    vi.mocked(client.request).mockImplementation(((method: string, params: unknown) => { asked.push([method, params]); return Promise.resolve(method === "panel.list" ? [item("copy", "x")] : {}); }) as never);
+    answer.resolve({ id: "b", updatedAt: "" });
+    await going;
+    expect(sent()).toEqual([]);
+    expect(draftOf(drafts.get(), "b")).toEqual({ text: "make it coffee", files: [] });
+    expect(toasts.get().list).toMatchObject([{ text: "“Plan” has changed. Mark the passage again." }]);
+  });
+  it("comes back with a message that is taken back", async () => {
+    const kept: MessageAbout = { itemId: "plan", version: 2, title: "Plan", text: "Tea", from: 4, outside: false };
+    const message = { id: "m", text: "make it coffee", attachments: [], about: kept };
+    await takeBack("a", message, [item("plan")]);
+    expect(draftOf(drafts.get(), "a").about).toEqual(about);
+    // A part of a page that was only described is described again.
+    drafts.set({});
+    await takeBack("a", { ...message, about: { ...kept, from: null } }, [item("plan")]);
+    expect(draftOf(drafts.get(), "a").about?.marked).toEqual({ itemId: "plan", baseHash: hash, part: "Tea" });
+    drafts.set({});
+    await takeBack("a", message, []);
+    expect(draftOf(drafts.get(), "a").about).toBeUndefined();
+  });
 });

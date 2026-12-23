@@ -6,8 +6,16 @@ export type Made = (typeof kinds)[number];
 export type FrameRequest = { type: "make"; request: string; what: Made };
 export const mostDiagrams = 40;
 
-/** The five things an isolated frame may say. Anything else is ignored. A problem with a `request` is only about what was to be made. */
-export type FrameMessage = { type: "ready" } | { type: "problem"; message: string; request?: string } | { type: "made"; request: string; files: ArrayBuffer[] } | { type: "link"; address: string } | { type: "scroll"; at: number };
+/**
+ * The things an isolated frame may say. Anything else is ignored. A problem with a `request` is only about what was to be made.
+ * `marked` gives the place of the blocks that are marked in the text it draws, and `from` and `to` are the same when none is any more.
+ * `pointed` gives the part of a page that was tapped, and nothing when the person left with Escape.
+ */
+export type FrameMessage = { type: "ready" } | { type: "problem"; message: string; request?: string } | { type: "made"; request: string; files: ArrayBuffer[] } | { type: "link"; address: string } | { type: "scroll"; at: number }
+  | { type: "marked"; from: number; to: number } | { type: "pointed"; part: string };
+
+/** Of a part of a page. The server takes no more. */
+export const longestPart = 4000;
 
 const longestAddress = 2000;
 
@@ -16,9 +24,16 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
   if (data.type === "ready") return { type: "ready" };
   if (data.type === "link") return "address" in data ? readLink(data.address) : null;
   if (data.type === "scroll") return "at" in data && Number.isSafeInteger(data.at) && Number(data.at) >= 0 ? { type: "scroll", at: Number(data.at) } : null;
+  if (data.type === "marked") return "from" in data && "to" in data ? readMarked(data.from, data.to) : null;
+  if (data.type === "pointed") return "part" in data && typeof data.part === "string" && data.part.length <= longestPart && data.part.isWellFormed() ? { type: "pointed", part: data.part } : null;
   if (data.type === "made") return readMade(data);
   if (data.type !== "problem" || !("message" in data) || typeof data.message !== "string") return null;
   return { type: "problem", message: data.message.slice(0, 500), ...("request" in data && { request: String(data.request).slice(0, longestRequest) }) };
+}
+
+function readMarked(from: unknown, to: unknown): FrameMessage | null {
+  const areFit = typeof from === "number" && typeof to === "number" && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from >= 0 && from <= to;
+  return areFit ? { type: "marked", from, to } : null;
 }
 
 const longestRequest = 100;

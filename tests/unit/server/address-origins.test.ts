@@ -232,7 +232,7 @@ it("tells the administrator and the assistant of the safe address once it is in 
   const client = await server.administrator();
   const step = async () => (await client.call("setup.status", {})).steps.find(({ id }) => id === "address");
   expect(await step()).toMatchObject({ state: "optional", where: "#/settings/address" });
-  await withAddress({ proposed: { url: front, way: "front" } }, server);
+  await withAddress({ proposed: { url: front, way: "front", at: Date.now(), step: "check", checks: [] } }, server);
   expect(await step()).toMatchObject({ state: "optional" });
   await withAddress({ current: { url: front, way: "front" }, proposed: null }, server);
   expect(await step()).toMatchObject({ state: "done", where: "#/settings/address" });

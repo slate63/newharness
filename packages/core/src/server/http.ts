@@ -5,6 +5,7 @@ import { type KeyAccess, PROTOCOL_VERSION, type PushedEvent, RequestMessage, typ
 import { type WebSocket, WebSocketServer } from "ws";
 import type { Caller as SignInCaller, SignInOutcome } from "../accounts/accounts.ts";
 import { addressOf } from "../address/address.ts";
+import { checkPath } from "../address/check.ts";
 import { databaseProblem, UserError } from "../errors.ts";
 import type { Upgrade, UploadRoute } from "../feature.ts";
 import { picturePath } from "../pictures/route.ts";
@@ -72,7 +73,7 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
     response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers }).end(JSON.stringify(body));
   const callerFor = (request: IncomingMessage, open = new Set<string>()): Caller | undefined => {
     const session = accounts.session(token(request));
-    return session && { user: session.user, sessionId: session.id, by: { kind: "session" }, space: spaces.get(session.user.id), open, browser: String(request.headers["user-agent"] ?? ""), ...originsOf(config, request) };
+    return session && { user: session.user, sessionId: session.id, by: { kind: "session" }, space: spaces.get(session.user.id), open, ...who(request), ...originsOf(config, request) };
   };
   const mustAddFactor = (userId: string): boolean => mustAdd(services, userId);
   const signInState = (request: IncomingMessage): SignInState => ({ state: accounts.needsSetup() ? "setup" : accounts.session(token(request)) ? "signed-in" : "signed-out", protocolVersion: PROTOCOL_VERSION });
@@ -133,7 +134,7 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
       keyed = entered;
     }
     const signedIn = (): Caller | undefined => keyed ?? callerFor(request);
-    if (path.startsWith("/api/") && path !== "/api/session" && !action && !isApi) {
+    if (path.startsWith("/api/") && path !== "/api/session" && path !== checkPath && !action && !isApi) {
       const caller = signedIn();
       if (caller && mustAddFactor(caller.user.id)) return void json(response, 403, { problem: factorProblem });
       // Every upload is a POST to a route of its own; a person at their limit is refused before anything is read.

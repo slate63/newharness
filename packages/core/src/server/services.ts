@@ -58,7 +58,7 @@ export type Services = {
  */
 export type AskedBy = { kind: "session" } | { kind: "key"; id: string; access: KeyAccess } | { kind: "assistant"; confirmed: boolean };
 /** Who is asking. Built only from a live session or key, never from the request itself. `sessionId` is empty without a session. */
-export type Caller = { user: User; sessionId: string; by: AskedBy; space: UserSpace; open: Set<string>; browser: string } & Origins;
+export type Caller = { user: User; sessionId: string; by: AskedBy; space: UserSpace; open: Set<string>; browser: string; /** Where a browser asks from. */ address?: string } & Origins;
 
 export type Handler<M extends MethodName> = {
   administrator?: boolean;

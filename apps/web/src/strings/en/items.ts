@@ -40,13 +40,14 @@ export const items = {
     signOutTitle: "Sign out and lose text?", signOutText: (titles: string[]) => `This is not saved and is deleted when you sign out: ${titles.map((title) => `“${title}”`).join(", ")}.`,
   },
   download: {
-    making: "Making the file",
+    making: "Making the file", pdfHint: "Opens a tab that prints. Choose “Save as PDF” there.",
     formats: { docx: "Word", pptx: "PowerPoint", xlsx: "Excel", csv: "CSV", md: "Markdown", pdf: "PDF", page: "Web page", png: "PNG", svg: "SVG", source: "Source" },
   },
   keep: {
     title: (title: string) => `Keep ${title}`, help: "This makes a file of the newest version. It replaces nothing: where the name is taken, the file gets a number.", kind: "Kind of file",
     fromIncognito: "This chat is incognito. The file stays when you close the chat.", kept: (name: string, place: string) => `Kept as ${name} in ${place}.`,
   },
+  print: { action: "Print", help: "If nothing happens, press Print, or use Share and then Print." },
   menu: {
     more: (title: string) => `More for ${title}`, rename: "Rename", renameTitle: "Rename this item", name: "Name", asText: "Edit as text", plain: "Plain text field", keepIn: "Keep in…", copyTo: "Copy to a chat", delete: "Delete",
     deleteTitle: "Delete this item?", deleteText: (title: string, versions: number) => (versions === 1 ? `Delete “${title}”? This cannot be undone.` : `Delete “${title}” and its ${versions} versions? This cannot be undone.`),

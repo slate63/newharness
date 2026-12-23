@@ -29,11 +29,13 @@ export function pageScriptsAllowed(userAgent: string): boolean {
 }
 
 /** Headers for one side-panel item: an opaque origin, the bundled libraries, and no connection of any kind. */
-export function panelHeaders(input: { origin: string; panelOrigin: string; scripts: "page" | "viewer" | "none" }): Record<string, string> {
-  // "page": the model's own script. "viewer": only the app's viewer, which treats the item as data.
+export function panelHeaders(input: { origin: string; panelOrigin: string; scripts: "page" | "viewer" | "print" | "none" }): Record<string, string> {
+  // "page": the model's own script. "viewer": only the app's viewer, which treats the item as data. "print": the viewer again, which may open the
+  // print window. The same permission lets a script ask for a password with prompt(), so a model's script never gets it.
   const scripts = {
     page: ["sandbox allow-scripts", `script-src 'unsafe-inline' 'unsafe-eval' ${input.panelOrigin}/panel-lib/`],
     viewer: ["sandbox allow-scripts", `script-src ${input.panelOrigin}/panel-lib/`],
+    print: ["sandbox allow-scripts allow-modals", `script-src ${input.panelOrigin}/panel-lib/`],
     none: ["sandbox", "script-src 'none'"],
   }[input.scripts];
   return {

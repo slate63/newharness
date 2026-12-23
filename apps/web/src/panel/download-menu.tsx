@@ -9,7 +9,9 @@ import { showToast } from "../state/toasts.ts";
 import { strings } from "../strings.ts";
 import { useServerBlock } from "../ui/button.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
-import { type BrowserFormat, isServerFormat, paperFor, waysOf } from "./download-ways.ts";
+import { type BrowserFormat, isServerFormat, waysOf } from "./download-ways.ts";
+import { paperFor } from "./paper.ts";
+import { TabLink } from "./tab-link.tsx";
 
 const words = strings.items.download;
 /** Without a version it is the newest one, also when that is only saved now. */
@@ -18,7 +20,9 @@ export type ItemParams = { conversationId: string; id: string; version?: number 
 /** `start` closes the menu, saves what is being typed, does the work, and says so if it fails. An entry is drawn when the menu opens. */
 export type EntryProps = { item: PanelItem; params: ItemParams; name: string; close: () => void; start: (work: () => Promise<void>) => void };
 /** One line for each format that the browser makes. What stands here is in the menu. */
-const inBrowser: Partial<Record<BrowserFormat, ComponentType<EntryProps>>> = {};
+const inBrowser: Partial<Record<BrowserFormat, ComponentType<EntryProps>>> = {
+  pdf: ({ params, name, close }) => <TabLink params={params} mode="print" hint={words.pdfHint} onOpen={close}>{name}</TabLink>,
+};
 
 async function saveSource(params: ItemParams): Promise<void> {
   saveTicket((await call("panel.download", params)).ticket);

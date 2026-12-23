@@ -12,7 +12,8 @@ import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
 import { SelectField } from "../ui/field.tsx";
 import { ActionButton, Notice } from "../ui/parts.tsx";
-import { isServerFormat, paperFor, waysOf } from "./download-ways.ts";
+import { isServerFormat, waysOf } from "./download-ways.ts";
+import { paperFor } from "./paper.ts";
 
 const words = strings.items.keep;
 

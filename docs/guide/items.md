@@ -65,6 +65,19 @@ Headings use Word's own styles, formulas can be edited there, and `[^1]` with a 
 
 Titles, lists, tables, columns and your notes stay text that you can go on editing there. A slide with much on it gets smaller type. If it is still too much, the message names the slide, for example "Slide 4 is too full." Diagrams are pictures there. One that could not be drawn, and every formula, is shown as its source. A picture from the web becomes a link, so that nobody learns when you open the file.
 
+### PDF
+
+**PDF** is there for documents, slides, sheets and pages. It opens a tab that prints by itself, and your browser makes the file: choose **Save as PDF** in the print window. If no window comes, press **Print** in the tab, or use the browser's **Share** and then **Print**. The tab's address works for ten minutes only.
+
+| Item | What comes out |
+|---|---|
+| Document | A4, or Letter if your browser is set to the United States or Canada. Folded parts are opened |
+| Slides | One page for each slide, without the notes. A slide that holds too much goes on over more pages |
+| Sheet | A wide one on turned paper. If there are many columns, the letters get smaller |
+| Page | Its text, tables, pictures and colours. What its scripts draw is missing, and so are fields and buttons |
+
+Page numbers appear in Chrome, Edge and other Chromium browsers. Firefox may print the address of the tab at the top, and leave out the colour behind a page. Both are settings in its print window: **Print headers and footers** and **Print backgrounds**.
+
 ## Slides
 
 Slides stand below each other, each with its notes. A slide that holds too much gets smaller type, and scrolls when even that is not enough.

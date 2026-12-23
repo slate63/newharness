@@ -22,8 +22,8 @@ export const panelHandlers = (frames: PanelFrames): Handlers => ({
           return { type, title, language, content: s.panel.content(own, conversationId, id, number).content };
         } catch (error) { if (error instanceof UserError && error.code === "not-found") return undefined; throw error; }
       };
-      const token = frames.issue({ theme, mode, load });
-      const scripts = item.type !== "html" || pageScriptsAllowed(browser);
+      const token = frames.issue({ theme: mode === "print" ? "light" : theme, mode, load });
+      const scripts = item.type !== "html" || mode === "print" || pageScriptsAllowed(browser);
       return { url: `${panelOrigin}/panel/${token}`, scripts, reason: scripts ? "" : scriptsOffReason };
     },
   },

@@ -1,0 +1,52 @@
+/* An item in the tab that prints it. What it looks like there is what comes out, so most of this counts on the screen too. */
+.viewer.print { min-height: 0; }
+@media screen { .viewer.print { padding-bottom: 8rem; } .print > .sheets { padding: 1.5rem 1.25rem 0; } }
+@media print { html, body { min-height: 0; } .print > * { max-width: none; margin: 0; padding: 0 1px; } }
+/* A line at the very edge of the paper would be cut off. */
+.print-measure > * { max-width: none; margin: 0; padding: 0 1px; }
+
+/* Nothing scrolls on paper, and what scrolls can be cut in the middle of a line. */
+.print :is(pre, .table-box, .nh-math-block, .diagram, .code, .slide-full) { overflow: visible; }
+.print pre, .print pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.print .diagram { contain: none; }
+.print .lines { width: auto; }
+.print .line::before { position: static; }
+.print :is(p, li, pre, blockquote) { orphans: 3; widows: 3; }
+.print :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
+.print :is(tr, .diagram, .drawing, .nh-math-block) { break-inside: avoid; }
+.print thead { display: table-header-group; }
+.print :is(.diagram, .drawing) svg { max-height: 230mm; }
+.print > :is(.diagram, .drawing) { min-height: 0; }
+
+.print :is(th, td) { padding: 0.4em 0.75em 0.4em 0; }
+.print .print-tight { width: 100%; }
+.print .print-tight, .print .print-tight * { overflow-wrap: anywhere; }
+
+.print .sheets { width: auto; }
+.print :is(.sheets h2, .sheet-problems, .sheet-more) { position: static; width: auto; max-width: none; padding-inline: 0; }
+.print .sheet-table :is(th, td) { position: static; padding: 0.35em 0.6em; white-space: pre-wrap; overflow-wrap: break-word; }
+.print .sheet-table th { border-top: 1px solid var(--line); }
+.print .sheet-table :is(th, td):first-child { border-inline-start: 1px solid var(--line); }
+.print .sheet-table.print-tight :is(th, td) { overflow-wrap: anywhere; }
+.print-natural .sheet-table { width: max-content; }
+
+/* Each slide is a page. Its notes are for the speaker. */
+.print .slide-notes { display: none; }
+/* Of the paper's own size on the screen too. Firefox cuts off letters on paper that are measured by the width of their box, so here they are not. */
+.print > .slides { --part: 3.387mm; width: 338.7mm; max-width: none; }
+.print .slide-box { container-type: normal; }
+.print .slide-body { padding: calc(5 * var(--part)) calc(6 * var(--part)); font-size: calc(2.8 * var(--part) * var(--fit, 1)); }
+.print .slide-body .diagram svg { max-height: calc(36 * var(--part)); }
+.print .slide-columns { gap: calc(4 * var(--part)); }
+.print .slide-number { inset: auto calc(2 * var(--part)) calc(1.5 * var(--part)) auto; font-size: calc(1.6 * var(--part)); }
+.print .slide-box:has(.slide-full) { aspect-ratio: auto; overflow: visible; }
+.print .slide-full { position: static; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+@media screen { .print > .slides { padding: 1rem 0 0; margin: 0 auto; } }
+@media print {
+  .print > .slides { display: block; padding: 0; }
+  .print .slide:not(:last-of-type) { break-after: page; }
+  /* A hair less than the paper, because one that is rounded up would begin another page. */
+  .print .slide-box { aspect-ratio: auto; height: 190.4mm; border: 0; border-radius: 0; }
+  .print .slide-box:has(.slide-full) { height: auto; min-height: 190.4mm; }
+  .print .slides-more { padding: 16mm; }
+}

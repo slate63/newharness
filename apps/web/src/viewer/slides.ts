@@ -55,8 +55,13 @@ function fit(body: HTMLElement): void {
   body.tabIndex = 0;
 }
 
+export function fitNow(page: ParentNode): void {
+  for (const body of page.querySelectorAll<HTMLElement>(".slide:not([hidden]) .slide-body")) fit(body);
+}
+
+/** The same, and again whenever the size changes. */
 export function fitSlides(page: ParentNode): void {
-  const all = (): void => { for (const body of page.querySelectorAll<HTMLElement>(".slide:not([hidden]) .slide-body")) fit(body); };
+  const all = (): void => fitNow(page);
   all();
   // Letters of formulas have other widths once their font is there, and in another width words can break elsewhere.
   void document.fonts.ready.then(all);

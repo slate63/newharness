@@ -6,6 +6,7 @@ import { imageAsLink, mathBlockClass, mathClass, plainClass, safeLink } from "./
 const forText = createSanitizer(window);
 const forMath = createSanitizer(window);
 const forDrawing = createSanitizer(window);
+const forPage = createSanitizer(window);
 
 const textRules: Config = {
   ALLOWED_TAGS: [
@@ -68,3 +69,42 @@ forDrawing.addHook("uponSanitizeAttribute", (_node, data) => {
 });
 export const sanitizeDrawing = (svg: string): DocumentFragment =>
   forDrawing.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, ADD_TAGS: ["style"], FORBID_TAGS: ["a", "image", "foreignObject", "script"], RETURN_DOM_FRAGMENT: true }) ?? new DocumentFragment();
+
+/** Letters that a style sheet writes as `\75` or `\u`, which mean the same as `u`. */
+const writtenLetter = /\\0{0,4}([46][1-9a-f]|[57][0-9a])\s?/gi;
+/**
+ * Spoils what would fetch something, so that the browser skips that one declaration and the rest of a page keeps its looks.
+ * The rules sent with the page are what surely stops a request; this keeps it from being tried.
+ */
+const localStyles = (css: string): string => css
+  .replace(writtenLetter, (_all, code: string) => String.fromCharCode(Number.parseInt(code, 16))).replace(/\\(?=[g-z])/gi, "")
+  .replace(/@import|\bimage-set\(|\burl\((?!\s*["']?\s*(?:data:|#))/gi, (found) => (found.startsWith("@") ? "@no-import" : `no-${found}`));
+
+forPage.addHook("uponSanitizeElement", (node, { tagName }) => {
+  if (tagName === "style" && node.textContent) node.textContent = localStyles(node.textContent);
+});
+forPage.addHook("uponSanitizeAttribute", (node, data) => {
+  const value = data.attrValue;
+  if (data.attrName === "href" && node.localName === "a") data.keepAttr = safeLink(value) !== null;
+  else if (["href", "xlink:href", "src"].includes(data.attrName)) data.keepAttr = /^(#|data:image\/)/i.test(value);
+  else if (/style|fill|stroke|filter|mask|clip-path|marker|cursor/.test(data.attrName)) data.attrValue = localStyles(value);
+});
+forPage.addHook("afterSanitizeAttributes", (node) => {
+  if (node.localName === "a" && node.hasAttribute("href")) secureLink(node);
+});
+/**
+ * A whole page that a model wrote, to be looked at only: text, tables, drawings, pictures it holds itself, and its own styles.
+ * The fragment holds one `html` element. It must not be turned back into text, because style sheets may hold drawings as text.
+ */
+export function sanitizePage(html: string): DocumentFragment {
+  const page = new DocumentFragment();
+  page.append(forPage.sanitize(html, {
+    // Styles look for ids, and nothing that could stand in for a part of the document by its name is left.
+    USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }, WHOLE_DOCUMENT: true, SANITIZE_DOM: false, SAFE_FOR_XML: false, RETURN_DOM: true,
+    // An icon that is drawn once and used often.
+    ADD_TAGS: ["use"],
+    FORBID_TAGS: ["script", "meta", "base", "link", "form", "iframe", "frame", "object", "embed", "input", "button", "select", "textarea", "area", "audio", "video", "source", "track"], ADD_FORBID_CONTENTS: ["select", "textarea"],
+    FORBID_ATTR: ["name", "srcset", "background", "poster", "download", "usemap", "popover"],
+  }) ?? "");
+  return page;
+}

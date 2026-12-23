@@ -332,6 +332,26 @@ describe("the address of a frame", () => {
     // Whoever hands out the address: the source of a page is never the document of a tab.
     expect((await open(`http://x/panel/${frames.issue({ theme: "light", mode: "present", load: () => ({ ...page("<script>1</script>"), type: "html" }) })}`)).status).toBe(404);
   });
+  it("prints every kind of item by the app's own viewer, light, and only there may a window ask something", async () => {
+    const id = await chat();
+    const source = '<!doctype html><script>prompt("password")</script>';
+    const policy = async (itemId: string, mode?: "print") => {
+      const found = await ada.call("panel.frame", { conversationId: id, id: itemId, theme: "dark", ...(mode && { mode }) });
+      const { body, headers } = await open(found.url);
+      return { found, body, rules: String(headers["content-security-policy"]) };
+    };
+    for (const type of ["html", "markdown", "slides", "sheet"] as const) {
+      const item = server.core.services.panel.create(space, id, { ...page(source), type }, "user");
+      const { found, body, rules } = await policy(item.id, "print");
+      expect(rules).toMatch(/^sandbox allow-scripts allow-modals; script-src [^ ;']+\/panel-lib\/; default-src 'none'/);
+      expect(found).toMatchObject({ scripts: true, reason: "" });
+      // The source is only data in it.
+      expect(body).toContain('id="item"');
+      expect(body).toContain('"theme":"light"');
+      expect(body).not.toContain("<script>prompt");
+      expect((await policy(item.id)).rules).not.toContain("allow-modals");
+    }
+  });
   it("keeps no text in memory", async () => {
     setFlagsFromString("--expose-gc");
     const collect = runInNewContext("gc") as () => void;

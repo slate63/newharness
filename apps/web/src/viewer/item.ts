@@ -1,5 +1,5 @@
-/** What the server puts into the frame's page for everything except a model's own HTML page. */
-export type ViewerItem = { type: "markdown" | "code" | "svg" | "diagram" | "sheet" | "slides"; title: string; language: string; content: string; dark: boolean; mode: "show" | "point" | "print" | "present" };
+/** What the server puts into the frame's page for everything except a model's own HTML page, which comes here only to be printed. */
+export type ViewerItem = { type: "markdown" | "code" | "svg" | "diagram" | "sheet" | "slides" | "html"; title: string; language: string; content: string; dark: boolean; mode: "show" | "point" | "print" | "present" };
 const types: readonly unknown[] = ["markdown", "code", "svg", "diagram", "sheet", "slides"];
 const modes: readonly unknown[] = ["show", "point", "print", "present"];
 
@@ -12,7 +12,7 @@ export function readItem(json: string): ViewerItem | null {
   }
   if (typeof given !== "object" || given === null) return null;
   const { type, title, language, content, theme, mode } = given as Record<string, unknown>;
-  if (!types.includes(type) || typeof content !== "string") return null;
+  if (!(types.includes(type) || (type === "html" && mode === "print")) || typeof content !== "string") return null;
   return { type: type as ViewerItem["type"], title: typeof title === "string" ? title : "", language: typeof language === "string" ? language : "", content, dark: theme === "dark", mode: modes.includes(mode) && (mode !== "present" || type === "slides") ? mode as ViewerItem["mode"] : "show" };
 }
 

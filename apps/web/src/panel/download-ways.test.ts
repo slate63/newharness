@@ -1,6 +1,7 @@
 import { exportsOf, PanelType } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { paperFor, waysOf } from "./download-ways.ts";
+import { waysOf } from "./download-ways.ts";
+import { paperFor } from "./paper.ts";
 
 const everything = Object.values(exportsOf).flat();
 const names = (...of: Parameters<typeof waysOf>) => waysOf(...of).map(({ name }) => name);

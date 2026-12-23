@@ -17,6 +17,10 @@ describe("the item given to the frame", () => {
     expect(read("markdown", "present")).toEqual(["markdown", "show"]);
     expect(read("slides", "anything")).toEqual(["slides", "show"]);
   });
+  it("is a page only where it is printed", () => {
+    const read = (mode?: string) => readItem(JSON.stringify({ type: "html", content: "x", mode }))?.mode;
+    expect([read("print"), read("show"), read("present"), read()]).toEqual(["print", undefined, undefined, undefined]);
+  });
   it("is split into lines", () => {
     expect(codeLines("a\r\n\n b\n")).toEqual(["a", "", " b"]);
     expect(codeLines("")).toEqual([""]);

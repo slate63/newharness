@@ -153,7 +153,7 @@ test("a file that the server makes is saved from the menu, with what was just ty
   await page.keyboard.type(" Two.");
   const button = page.getByRole("button", { name: "Download", exact: true });
   await button.click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Word", "Markdown"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Word", /^PDF/, "Markdown"]);
   for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ colorScheme });

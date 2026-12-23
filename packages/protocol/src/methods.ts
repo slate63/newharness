@@ -177,7 +177,7 @@ export const coreMethods = {
 
   "panel.list": method(z.object({ conversationId: id }), z.array(e.PanelItem)),
   "panel.content": method(z.object({ conversationId: id, id, version: z.number().int().optional() }), z.object({ version: z.number().int(), content: z.string(), hash: z.string() })),
-  /** An address for the isolated frame. It carries no session and stops working after a short while; ask again to reload. With `present` it is for a tab of its own, and only for slides. */
+  /** An address for the isolated frame. It carries no session and stops working after a short while; ask again to reload. With `present` it is for a tab of its own, and only for slides. With `print` it is for a tab that prints the item, always light; of a page it shows what is left without its scripts. */
   "panel.frame": method(z.object({ conversationId: id, id, version: z.number().int().optional(), theme: z.enum(["light", "dark"]), mode: z.enum(["show", "point", "print", "present"]).optional() }), z.object({
     url: z.string(),
     /** False when this browser cannot stop a page's script from reaching other hosts, so the page is shown without script. */

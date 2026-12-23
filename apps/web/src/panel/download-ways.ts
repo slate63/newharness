@@ -20,6 +20,3 @@ export function waysOf(type: PanelType, made: readonly ExportFormat[], inBrowser
   return order[type].filter(exists).map((way) => ({ way, name: way === "source" ? (sourceNames[type] ?? formats.source) : formats[way] }));
 }
 export const isServerFormat = (way: Way): way is ExportFormat => Object.values(exportsOf).some((formatsOfKind) => (formatsOfKind as readonly Way[]).includes(way));
-
-/** The paper of the country the browser is set to. */
-export const paperFor = (language: string): "a4" | "letter" => (["US", "CA"].includes(new Intl.Locale(language).region ?? "") ? "letter" : "a4");

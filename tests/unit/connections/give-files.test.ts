@@ -140,6 +140,12 @@ describe("a file that the assistant hands to a tool", () => {
     }
   });
 
+  it("cannot be written out by the model where the tool marks a field for a file", async () => {
+    const { cards, calls, result } = await handed(await h.chat(), hands("save_document", { folder: "a", document: { name: "a.txt", mediaType: "text/plain", data: "AA==" } }));
+    expect([cards, calls, result.ok]).toEqual([[], [], false]);
+    expect(result.text).toContain('A file is given as {"file": "<path>"}, not by its contents.');
+  });
+
   it("is only named where the tool has a field called file of its own", async () => {
     const { calls } = await handed(await h.chat(), hands("open_file", { source: { file: "/etc/passwd" } }));
     expect(calls).toEqual([{ tool: "open_file", args: { source: { file: "/etc/passwd" } } }]);

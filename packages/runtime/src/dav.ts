@@ -112,6 +112,24 @@ export function openDav(fetch: Fetch & { close?: () => Promise<void> }, place: D
   return { request: ask, collections, close: () => { closed.abort(); return ending ??= fetch.close?.() ?? Promise.resolve(); } };
 }
 
+export type DavEntry = { /** As the server wrote it: a path or a whole address, percent-encoded. */ href: string; isFolder: boolean; bytes: number | null; changed: Date | null };
+/** What to ask a file server for, so that `readEntries` understands the answer. */
+export const entriesBody = '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>';
+/** The parser holds everything up meanwhile, so a longer list is not to be read. */
+export const longestList = most.listBytes;
+/** Reads the answer to a PROPFIND for files. It opens no connection: the library is given what has arrived already. */
+export async function readEntries({ status, headers, body }: DavAnswer): Promise<DavEntry[]> {
+  const arrived = (async () => new Response(new Uint8Array(body), { status, headers: { "content-type": headers.get("content-type") ?? "" } })) as unknown as typeof globalThis.fetch;
+  const answers = await propfind({ url: "", props: {}, fetch: arrived });
+  // An answer that is no list comes back as a single entry without properties.
+  return answers.flatMap(({ href, props, ok }) => {
+    if (!ok || !href || !props) return [];
+    const { getcontentlength: bytes, getlastmodified: changed } = props as Record<string, unknown>;
+    const [size, time] = [typeof bytes === "number" || (typeof bytes === "string" && bytes) ? Number(bytes) : NaN, new Date(typeof changed === "string" ? changed : NaN)];
+    return [{ href, isFolder: Object.hasOwn(asObject(props.resourcetype), "collection"), bytes: Number.isSafeInteger(size) && size >= 0 ? size : null, changed: Number.isNaN(time.getTime()) ? null : time }];
+  });
+}
+
 async function readUpTo(response: Response, limit: number, host: string): Promise<Buffer> {
   const pieces: Uint8Array[] = [];
   let bytes = 0;

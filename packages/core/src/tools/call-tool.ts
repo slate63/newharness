@@ -3,7 +3,7 @@ import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
 import { outcomeOf } from "../built-in/server.ts";
 import { type Connectors, type FoundTool, PermissionMissing, ServerHeld, SignInLapsed, ToolChanged } from "../connectors/manager.ts";
-import { fileInWords, findMarkers, type GivenFile, giveFiles, lookAt, markedPath, readAgain, standIns, takesFile } from "../connectors/give-files.ts";
+import { fileInWords, findMarkers, type GivenFile, giveFiles, holdsNoFile, lookAt, markedPath, readAgain, standIns, takesFile } from "../connectors/give-files.ts";
 import { toolHash } from "../connectors/history.ts";
 import { placesOf, readResult } from "../connectors/results.ts";
 import { carryOut, UploadStopped } from "../connectors/upload.ts";
@@ -150,7 +150,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     const given = upload ? without(args, upload.argument) : args;
     const checked = upload ? anyFor(inputSchema, upload.argument) : inputSchema;
     const paths = [...findMarkers(inputSchema, given), ...(uploaded === undefined ? [] : [uploaded])];
-    const problem = validate(checked, paths.length ? { ...standIns(inputSchema, given, connectors.givingPlace(userId, found.connectorId)), ...(upload && { [upload.argument]: "" }) } : args);
+    const problem = holdsNoFile(inputSchema, given) ? 'A file is given as {"file": "<path>"}, not by its contents.' : validate(checked, paths.length ? { ...standIns(inputSchema, given, connectors.givingPlace(userId, found.connectorId)), ...(upload && { [upload.argument]: "" }) } : args);
     if (problem) return { ok: false, text: `Invalid arguments for ${found.full}. ${problem}\nIts schema: ${JSON.stringify(compact(found.tool.inputSchema))}`, summary: "invalid arguments", detail: { ...detail, invalid: true } };
     const modeNow = () => (conversation.kind === "agent" ? spaces.get(userId).conversation(conversation.id).mode : "ask");
     const mode = modeNow();

@@ -3,7 +3,7 @@ import { fetchPrincipalUrl } from "tsdav";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { type DavServer, startDavServer } from "../../../tests/fixtures/dav-server.ts";
 import { type Certificate, makeCertificate, seal, type Sealed, trust } from "../../../tests/fixtures/sealed.ts";
-import { type Dav, openDav } from "./dav.ts";
+import { type Dav, openDav, readEntries } from "./dav.ts";
 import { fetchThrough } from "./fetch.ts";
 
 let trusted: Certificate;
@@ -188,4 +188,14 @@ it("can be closed while a server lets the encryption wait", async () => {
   await arrived;
   await dav.close();
   await asked;
+});
+
+it("reads a list of files that has arrived, and opens nothing for it", async () => {
+  const list = (inside: string) => readEntries({ status: 207, headers: new Headers({ "content-type": "application/xml" }), body: Buffer.from(`<a:multistatus xmlns:a="DAV:">${inside}</a:multistatus>`) });
+  const part = (href: string, properties: string, status = "200 OK") => `<a:response><a:href>${href}</a:href><a:propstat><a:prop>${properties}</a:prop><a:status>HTTP/1.1 ${status}</a:status></a:propstat></a:response>`;
+  expect(await list(part("/f/", "<a:resourcetype><a:collection/></a:resourcetype>") + part("/f/2026", "<a:resourcetype/><a:getcontentlength>12</a:getcontentlength><a:getlastmodified>Tue, 01 Dec 2026 10:00:00 GMT</a:getlastmodified>") + part("/f/odd", "<a:getcontentlength>-1</a:getcontentlength><a:getlastmodified>soon</a:getlastmodified>") + part("/f/closed", "<a:resourcetype/>", "403 Forbidden"))).toEqual([
+    { href: "/f/", isFolder: true, bytes: null, changed: null }, { href: "/f/2026", isFolder: false, bytes: 12, changed: new Date("2026-12-01T10:00:00Z") }, { href: "/f/odd", isFolder: false, bytes: null, changed: null },
+  ]);
+  expect(await list("")).toEqual([]);
+  expect(await readEntries({ status: 207, headers: new Headers({ "content-type": "application/xml" }), body: Buffer.from("<a><b>") })).toEqual([]);
 });

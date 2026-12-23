@@ -4,7 +4,7 @@ Date: 2026-12-23
 
 People want the assistant to read their mail and calendar. MCP servers for that are mostly programs, and those need the command sandbox, which many home servers do not have. Signing in the way Google and Microsoft prefer needs an app registered with them. An app password needs neither. So the server speaks to these servers itself: IMAP and SMTP for mail, CalDAV, CardDAV and WebDAV for the rest.
 
-This record covers the connections and what an account is on this server. No service in the list offers one yet, and accounts have no tools yet.
+This record covers the connections and what an account is on this server. No service in the list offers one yet.
 
 **Four libraries, none of which may connect.** The network helper is the only way out, so a library is used only if it works on a connection it is given. Before anything was built, `net.connect`, `tls.connect`, every name lookup, `fetch` and the function below them all were replaced by ones that throw. imapflow, nodemailer and tsdav logged in, searched, stored, moved, sent and listed calendars all the same. The tests keep running that way, and also show that the same libraries do trip the wire when they are left to connect by themselves. node-ical, which will read calendars, comes with the code that needs it and has to pass too. Its function that fetches an address is already forbidden by `pnpm lint`, which also keeps the other three inside `packages/runtime/src/mail.ts` and `dav.ts`.
 
@@ -36,10 +36,12 @@ This record covers the connections and what an account is on this server. No ser
 
 **The password in what a server says.** A mail server can repeat what it was sent, and its words are shown to the person and to the model. So the password is taken out of every error first, also in the forms it travels in. The words of an unexpected error are not logged at all, only its kind and where it happened. This does not cover a server that changes the password before repeating it.
 
+**Files are listed, fetched, stored and moved, and never deleted.** A path is always below the address of the account: `.`, `..` and a slash in disguise are refused before anything is sent. Whether something is already at a place is looked up first, and the server is also told not to replace anything, because some file servers ignore that. Replacing a file has to be asked for by the assistant in so many words, and the card for handing over a file shows it. That card comes every time. So that nothing gets around it, a field marked for a file takes only the path of a file, for every MCP server, and not contents that the model wrote out itself. A folder is listed up to 500 names, and one whose list is longer than 2 MB not at all, because reading it would hold up everybody.
+
 **What the servers learn about us.** The name NewHarness for mailboxes. Not the name, system or version of the machine.
 
 Turned down: `ical.js`, for its licence, and `webdav`, which brings its own connections.
 
 Not shown yet: no real provider was contacted. The tests use small servers of their own.
 
-Checked by `tests/unit/connections/accounts.test.ts`, `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.
+Checked by `tests/unit/connections/accounts.test.ts`, `tests/unit/connections/account-files.test.ts`, `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.

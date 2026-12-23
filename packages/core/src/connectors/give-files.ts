@@ -53,10 +53,11 @@ const within = (schemas: readonly Schema[], key: string | number): unknown[] => 
 export const markedPath = (value: unknown): string | undefined => (isObject(value) && Object.keys(value).length === 1 && typeof own(value, "file") === "string" ? (value.file as string) : undefined);
 
 /** A copy of the arguments with something else for each file. An object that the tool itself describes with a field `file` is no file of ours. */
-function replaced(root: unknown, args: Args, put: (path: string, schemas: readonly Schema[]) => unknown): Args {
+function replaced(root: unknown, args: Args, put: (path: string, schemas: readonly Schema[]) => unknown, /** Told of a field that is marked for a file and holds none. */ other?: () => void): Args {
   const visit = (value: unknown, schemas: readonly Schema[], top = false): unknown => {
     const path = top ? undefined : markedPath(value);
     if (path !== undefined && !schemas.some((schema) => own(schema.properties, "file") !== undefined)) return put(path, schemas);
+    if (!top && value !== undefined && value !== null && isMarked(schemas)) other?.();
     if (Array.isArray(value)) return value.map((entry, index) => visit(entry, allOf(root, within(schemas, index))));
     if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, visit(entry, allOf(root, within(schemas, key)))]));
     return value;
@@ -69,6 +70,13 @@ export function findMarkers(schema: unknown, args: Args): string[] {
   const paths: string[] = [];
   replaced(schema, args, (path) => { paths.push(path); return null; });
   return paths;
+}
+
+/** Whether a field that is only for a file holds something else, such as contents the model wrote out itself. No card would name those as a file. */
+export function holdsNoFile(schema: unknown, args: Args): boolean {
+  let found = false;
+  replaced(schema, args, () => null, () => { found = true; });
+  return found;
 }
 
 const says = (schemas: readonly Schema[], words: RegExp): boolean => schemas.some(({ description }) => typeof description === "string" && words.test(description));

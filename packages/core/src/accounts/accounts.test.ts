@@ -111,6 +111,27 @@ describe("sessions", () => {
     expect(told).toEqual([[id], [id]]);
     expect(problems).toEqual([expect.stringContaining("no luck")]);
   });
+  it("tell everyone who asked when all of a person's end, and not when only one does", async () => {
+    const problems: string[] = [];
+    accounts = new Accounts(tables, new FileSecretStore(dir), { clock: () => time, log: (line) => problems.push(line) });
+    const { token, user } = await setUp();
+    const told: string[] = [];
+    accounts.onEverythingEnded(() => { throw new Error("no luck"); });
+    for (const name of ["one", "two"]) accounts.onEverythingEnded((userId) => told.push(`${name} ${userId}`));
+    const both = [`one ${user.id}`, `two ${user.id}`];
+    accounts.endSession(user.id, accounts.session(token)?.id as string);
+    expect(told).toEqual([]);
+    // Also when nobody is signed in: what else the person set up has to stop too.
+    accounts.endAllSessions(user.id);
+    expect(told.splice(0)).toEqual(both);
+    await accounts.setPassword(user.id, "another good password");
+    expect(told.splice(0)).toEqual(both);
+    accounts.setDisabled(user.id, true);
+    expect(told.splice(0)).toEqual(both);
+    accounts.setDisabled(user.id, false);
+    expect(told).toEqual([]);
+    expect(problems).toEqual(Array.from({ length: 3 }, () => expect.stringContaining("no luck")));
+  });
   it("cannot be ended by someone else", async () => {
     const { token } = await setUp();
     expect(() => accounts.endSession("other", accounts.session(token)?.id as string)).toThrow();

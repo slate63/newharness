@@ -1,3 +1,4 @@
+import { pauseAll } from "../notices/devices.ts";
 import type { DatabaseConfig } from "../storage/database-config.ts";
 import { Store } from "../storage/database.ts";
 import { FileSecretStore } from "../storage/secrets.ts";
@@ -9,7 +10,12 @@ export function dropSecondFactor(dataDir: string, database: DatabaseConfig, user
   try {
     const accounts = new Accounts(tables.server, new FileSecretStore(dataDir));
     const user = accounts.users().find((entry) => nameKey(entry.username) === nameKey(username));
-    if (user) { accounts.removeSecondFactor(user); accounts.endAllSessions(user.id); }
+    if (user) {
+      accounts.removeSecondFactor(user);
+      accounts.endAllSessions(user.id);
+      // The server runs in a process of its own and is not told, so what it would do is done here.
+      pauseAll(tables.server, user.id);
+    }
     return user !== undefined;
   } finally { tables.close(); }
 }

@@ -31,6 +31,7 @@ export class Accounts {
   readonly keys: ApiKeys;
   #decoy: Promise<string> | undefined;
   readonly #sessionsEnded: ((sessionIds: string[]) => void)[] = [];
+  readonly #everythingEnded: ((userId: string) => void)[] = [];
   readonly #log: (line: string) => void;
   onSetupCode: (code: string) => void = () => {};
 
@@ -47,6 +48,8 @@ export class Accounts {
 
   /** Everyone who asks is told when sessions end, so that what is open can be closed at once. */
   onSessionsEnded(listener: (sessionIds: string[]) => void): void { this.#sessionsEnded.push(listener); }
+  /** Everyone who asks is told when all sessions and API keys of a person end at once, also when there were none: whoever is to be kept out could have set up something else. */
+  onEverythingEnded(listener: (userId: string) => void): void { this.#everythingEnded.push(listener); }
 
   #user(row: Row): User {
     return { id: String(row.id), username: String(row.username), role: row.role as Role, secondFactor: row.second_factor === 1, disabled: row.disabled === 1, createdAt: String(row.created_at) };
@@ -204,8 +207,11 @@ export class Accounts {
   #endSessions(ids: string[]): void {
     for (const id of ids) this.#db.run("DELETE FROM sessions WHERE id = ?", id);
     if (!ids.length) return;
-    // One that fails must not keep open what the others would close.
-    for (const tell of this.#sessionsEnded) try { tell(ids); } catch (error) { this.#log(`Sessions ended: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`); }
+    this.#tellAll(this.#sessionsEnded, ids);
+  }
+  /** One that fails must not keep open what the others would close. */
+  #tellAll<T>(listeners: readonly ((what: T) => void)[], what: T): void {
+    for (const tell of listeners) try { tell(what); } catch (error) { this.#log(`Sessions ended: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`); }
   }
   endSession(userId: string, sessionId: string): void {
     if (!this.#db.get("SELECT 1 AS one FROM sessions WHERE id = ? AND user_id = ?", sessionId, userId)) throw new UserError("not-found", "That session has already ended.");
@@ -215,6 +221,7 @@ export class Accounts {
   endAllSessions(userId: string, exceptId?: string): void {
     this.keys.endAll(userId);
     this.#endSessions(this.#db.all("SELECT id FROM sessions WHERE user_id = ? AND id IS DISTINCT FROM ?", userId, exceptId ?? null).map((row) => String(row.id)));
+    this.#tellAll(this.#everythingEnded, userId);
   }
 
   async setPassword(userId: string, password: string, keepSession?: string): Promise<void> {

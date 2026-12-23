@@ -5,6 +5,7 @@ import type { Database } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import { type SecretStore, SERVER_OWNER } from "../storage/secrets.ts";
 import { readServerValue, writeServerValue } from "../storage/settings.ts";
+import { checkHeader, isHeaderValue } from "../web/headers.ts";
 
 /** What is assumed while a program does not say how much its model takes. */
 export const windowSizes = { ...usualWindow, extended: 131_072 } as const;
@@ -43,10 +44,6 @@ export type SaveConnection = { id?: string | undefined; name: string; kind: Conn
 const usual: ConnectionCustom = { apiPath: "", modelNames: [], contextSize: null, extraBody: {} };
 /** What the core itself decides about a request; an endpoint's extra fields may not replace it. */
 const ownFields = ["model", "messages", "system", "stream", "stream_options", "tools", "tool_choice"];
-/** What can stand in a header: printable ASCII. */
-const printable = /^[\x20-\x7e]*$/;
-/** Headers that belong to the connection itself or to the browser's session. */
-const ownHeaders = /^(host|content-length|content-type|connection|transfer-encoding|upgrade|te|trailer|expect|keep-alive|cookie|proxy-.*|x-nh-.*)$/i;
 
 /** What the core needs to talk to one model, resolved from a saved connection. */
 export type ResolvedModel = {
@@ -154,13 +151,10 @@ export class Connections {
     if (existing && existing.scope !== scope) throw new UserError("invalid", "A connection cannot change between shared and personal. Make a new one.");
     const address = normaliseAddress(input.address).href.replace(/\/$/, "");
     const custom = this.#checkCustom(input.custom ?? existing?.custom ?? usual);
-    for (const [name, value] of Object.entries(input.headers ?? {})) {
-      if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name) || !printable.test(value)) throw new UserError("invalid", `"${name}" is not a usable header.`);
-      if (ownHeaders.test(name)) throw new UserError("invalid", `The header ${name} is set by the server itself.`);
-    }
+    for (const [name, value] of Object.entries(input.headers ?? {})) checkHeader(name, value);
     const key = input.key?.trim();
     // The value is not repeated in the message: it may be shown or logged.
-    if (key && !printable.test(key)) throw new UserError("invalid", "The key has a line break or a character that keys cannot have. Copy it again, in one piece.");
+    if (key && !isHeaderValue(key)) throw new UserError("invalid", "The key has a line break or a character that keys cannot have. Copy it again, in one piece.");
     const id = existing?.id ?? newId();
     const secretName = `connection:${id}`;
     // A saved key belongs to the address it was entered for.

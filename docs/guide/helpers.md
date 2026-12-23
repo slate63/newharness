@@ -1,0 +1,63 @@
+# Helpers
+
+In agent work the assistant can hand parts of a job to helpers. A helper begins with a fresh memory, does its one part, and gives back a report. Five are included: `scout`, `builder`, `checker`, `reviewer` and `joiner`.
+
+You can also describe helpers of your own, under **Settings**, **Helpers**.
+
+> For now this is where they are written and kept. The assistant works with the five included helpers and does not use yours yet.
+
+## Write a helper
+
+1. Open **Settings**, **Helpers**, and press **New helper**.
+2. Give it a name, such as `release-notes`. Capitals become small letters, and anything but letters and digits becomes a dash.
+3. Say in one sentence when it should be used.
+4. Write its instructions: what to do, and what the report must hold. The helper sees nothing of the conversation.
+5. Choose what it may do. **Look only** reads and searches. **Change files** also edits and writes files, but runs no commands. With **Choose tools** you tick each one.
+6. Choose a model, an effort and the most steps if the usual ones do not fit, and press **Save**.
+
+If you have projects, **Where it belongs** gives the helper to one of them.
+
+## The file of a helper
+
+Each helper is one Markdown file. **Edit as text** shows it, and **Add a file** takes one that you have, of at most 32 KB. The settings stand at the top between two lines of `---`, and the instructions below them:
+
+```markdown
+---
+name: release-notes
+description: To write release notes from the commits since a tag
+tools: [read, search, find]
+---
+
+Read the commits since the last tag. Group them by what changes for a person.
+```
+
+| Setting | What it means |
+|---|---|
+| `name`, `description` | Needed. The description says when to use the helper. |
+| `tools` | What it may use. Without this line it gets every tool that a helper can have. |
+| `disallowedTools` | Tools it does not get. |
+| `model` | `inherit` (the usual), `main`, `utility`, or a connection and a model such as `Office/qwen3`. |
+| `effort` | `off`, `low`, `medium` or `high`. |
+| `maxTurns` | The most steps, from 1 to 200. Without it, 40. |
+| `permissionMode` | `plan`, `ask`, `accept-edits` or `auto-run`. |
+| `skills` | Up to 3 skills it begins with. |
+| `mcpServers` | The only MCP servers it may use. |
+| `memory` | `true` lets it keep notes. |
+
+Files written for other tools can be added too. Settings that this app does not know change nothing. They stay in the file, and the list shows them as **Not used here**. The form changes only the lines you changed in it, so comments stay as well.
+
+What you changed in the text has to be saved before the form can show it: press **Save and show the form**.
+
+## Helpers in a workspace
+
+Files that end in `.md` directly in the folder `.agents/agents/` of a workspace are helpers as well. They appear once you trust the workspace, and they are switched off, because you did not write them.
+
+Switching one on shows its whole file first. You agree to exactly that text. When the file changes, for example after a pull, the helper is off again and says **Changed: look again**.
+
+Such a helper cannot choose a connection. It takes the model of the work, the main model or the utility model.
+
+## When two have the same name
+
+The one of a project goes before yours, and yours before one from a workspace. The other shows **Hidden by the one with the same name**. A helper that is switched off hides nobody.
+
+There is room for 50 helpers of your own, and for 50 in each project. A small model chooses worse among more than 8, so switch off those you do not need.

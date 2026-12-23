@@ -1,1 +1,22 @@
-export const helpers = {} as const;
+export const helpers = {
+  lead: "A helper does one part of a larger job in agent work, with a fresh memory. You can describe helpers of your own.",
+  notYet: "The assistant works with the five included helpers for now. Yours are kept here, but it does not use them yet.",
+  create: "New helper", addFile: "Add a file", addHint: "A Markdown file with the settings of a helper at its top", tooLarge: "This file is too large for a helper: at most 32 KB.", notText: "This file is not plain text.",
+  saved: (name: string) => `${name} is saved.`, empty: "You have not described any helpers yet.", many: "A small model chooses worse among more than 8 helpers.",
+  groups: { user: "Yours", project: "From projects", workspace: "From workspaces", plugin: "From plugins", everyone: "Offered to everyone" }, included: "Included with NewHarness",
+  about: { scout: "Finds things out and reads. Changes nothing.", builder: "Makes one change.", checker: "Runs checks and reports what they printed.", reviewer: "Looks for mistakes with fresh eyes. Changes nothing.", joiner: "Makes the pieces of other helpers fit together." },
+  inProject: (name: string) => `Project ${name}`, inWorkspace: (name: string) => `Workspace ${name}`,
+  rights: { look: "Looks only", files: "Changes files", commands: "Runs commands", both: "Changes files and runs commands", none: "Has no tools", mcp: "Uses MCP tools" },
+  models: { inherit: "The same model as the work", main: "Main model", utility: "Utility model" }, tokens: (count: string) => `${count} tokens`,
+  unused: (keys: string) => `Not used here: ${keys}`, changed: "Changed: look again", more: (name: string) => `More for ${name}`, look: "Look at it", lookAt: (name: string) => `Look at ${name}`,
+  delete: "Delete", deleteTitle: (name: string) => `Delete ${name}?`, deleteText: "Its instructions and its notes are deleted from the server.",
+  editTitle: (name: string) => `Edit ${name}`, name: "Name", nameHelp: "Small letters, digits and dashes. Anything else becomes a dash.", when: "When should it be used?", whenHelp: "One sentence. Helpers are chosen by it.",
+  instructions: "Instructions", instructionsHelp: "What it does, step by step, and what its report must hold. It sees nothing of the conversation.",
+  may: "What it may do", choices: { look: "Look only", change: "Change files", choose: "Choose tools" }, choiceHelp: { look: "Reads and searches.", change: "Also edits and writes files. Runs no commands.", choose: "Tick each tool yourself." }, tools: "Tools",
+  model: "Model", sameModel: "The same as the work", effort: "Effort", sameEffort: "The same", steps: "Most steps", keepsNotes: "Let it keep notes", notes: "Its notes", notesHelp: "What it has kept so far. You can change or empty it.",
+  where: "Where it belongs", everywhere: "Everywhere", onlyIn: (project: string) => `Only the project ${project}`,
+  asText: "Edit as text", asForm: "Edit in the form", saveAsForm: "Save and show the form", text: "The file of this helper", textHelp: "The settings stand between the two lines of ---, the instructions below them.",
+  skills: "Skills it loads", servers: "MCP servers it reaches", mode: "Permissions",
+  strangerText: (place: string) => `${place}: you did not write this helper. Read it before you switch it on. If its file changes later, it is off until you look again.`, aPlugin: "A plugin", administrator: "The administrator",
+  turnOn: "Switch it on", readAgain: "This helper changed. Look at it again.",
+} as const;

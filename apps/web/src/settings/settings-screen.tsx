@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
+import { HelpersScreen } from "../helpers/helpers-screen.tsx";
 import type { SettingsSection } from "../state/route.ts";
 import { useIsAdministrator } from "../state/server-info.ts";
 import { strings } from "../strings.ts";
@@ -20,7 +21,7 @@ const words = strings.settings;
 export function SettingsScreen({ section }: { section: SettingsSection }) {
   const administrator = useIsAdministrator();
   const screens: Record<SettingsSection, ReactNode> = {
-    general: <GeneralSettings />, phone: <PhoneSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />, api: <ApiSettings />,
+    helpers: <HelpersScreen />, general: <GeneralSettings />, phone: <PhoneSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />, api: <ApiSettings />,
     users: administrator ? <UsersSettings /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     server: administrator ? <ServerSettingsScreen /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     audit: administrator ? <AuditLog /> : <Notice tone="warn">{words.notAllowed}</Notice>,

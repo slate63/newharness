@@ -67,8 +67,10 @@ export class MadeFiles {
         await mkdir(folder, { recursive: true, mode: 0o700 });
         const path = await writeNew(folder, fittingName(cleanName(name)), bytes);
         const { db } = space.storeFor(root);
-        const row = db.get("SELECT * FROM made_files WHERE conversation_id = ? AND place = ? AND path = ?", root, place, path)
+        const known = db.get("SELECT * FROM made_files WHERE conversation_id = ? AND place = ? AND path = ?", root, place, path);
+        const row = known
           ?? this.#save(space, root, place, [{ path, bytes: bytes.length, modified: sizeInside(folder, join(folder, path))?.modified ?? new Date() }])[0] as Row;
+        if (!known) this.#tell(space, root);
         // A helper's event is in another store, or goes with the helper.
         if (eventId === null || root !== conversationId) return this.#shown(space, row);
         db.run("UPDATE made_files SET event_id = ? WHERE id = ?", eventId, row.id as string);
@@ -82,6 +84,11 @@ export class MadeFiles {
 
   /** Compares the chat's folder with what is known of it, and answers what is new or changed. In agent work there is nothing to look at. */
   async look(space: UserSpace, conversationId: string): Promise<MadeFile[]> {
+    const changed = await this.#look(space, conversationId);
+    if (changed.length) this.#tell(space, rootOf(space, conversationId));
+    return changed;
+  }
+  async #look(space: UserSpace, conversationId: string): Promise<MadeFile[]> {
     const root = rootOf(space, conversationId);
     if (space.conversation(root).kind !== "chat") return [];
     const folder = join(space.conversationFolder(root), folders.chat);
@@ -130,12 +137,17 @@ export class MadeFiles {
     const relative = posix.relative(inside[place], posix.resolve(inside[place], path.toWellFormed()));
     if (!relative || relative === ".." || relative.startsWith("../")) throw new UserError("invalid", `${path} is not in the workspace.`);
     const { bytes, modified } = this.#onDisk(space, root, place, relative) ?? { bytes: 0, modified: new Date() };
-    return this.#shown(space, this.#save(space, root, place, [{ path: relative, bytes, modified }])[0] as Row);
+    const [row] = this.#save(space, root, place, [{ path: relative, bytes, modified }]);
+    this.#tell(space, root);
+    return this.#shown(space, row as Row);
   }
 
-  /** The newest files, after a look at what is there now. `bytes` is what those take that are still there. */
+  /**
+   * The newest files, after a look at what is there now. That look tells no page: whoever is told asks for the list, and a file that a command
+   * keeps writing to would never let that end. `bytes` is what those take that are still there.
+   */
   async list(space: UserSpace, conversationId: string): Promise<{ files: MadeFile[]; bytes: number; more: boolean }> {
-    await this.look(space, conversationId);
+    await this.#look(space, conversationId);
     const root = rootOf(space, conversationId);
     const rows = space.storeFor(root).db.all(`SELECT * FROM made_files WHERE conversation_id = ? ORDER BY changed_at DESC, id DESC LIMIT ${mostListed + 1}`, root);
     const files = rows.slice(0, mostListed).map((row) => this.#shown(space, row));
@@ -157,7 +169,11 @@ export class MadeFiles {
     const ids = Array.isArray(made) ? made.filter((id) => typeof id === "string") : [];
     if (!ids.length) return;
     space.storeFor(conversationId).db.run("UPDATE made_files SET event_id = ? WHERE conversation_id = ? AND id IN (SELECT json_array_elements_text(?::json))", event.id, conversationId, JSON.stringify(ids));
+    this.#tell(space, conversationId);
   }
+
+  /** Tells the pages that have the conversation open. */
+  #tell(space: UserSpace, root: string): void { this.#connected.bus.toOpen(space.id, root, { type: "files.changed", conversationId: root }); }
 
   async #inTurn<T>(root: string, work: () => Promise<T>): Promise<T> {
     const turn = (this.#turns.get(root) ?? Promise.resolve()).then(work, work);

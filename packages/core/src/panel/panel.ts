@@ -6,7 +6,7 @@ import type { Database, Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 
-const largest = 2_000_000;
+export const largestItem = 2_000_000;
 const extensions: Record<string, string> = { markdown: "md", html: "html", svg: "svg", diagram: "mmd" };
 
 /** Things the model made that are shown beside a conversation. Every change adds a version; none is overwritten. */
@@ -44,7 +44,7 @@ export class Panel {
     return this.#add(space, conversationId, id, this.content(space, conversationId, id, version).content, "user");
   }
   #add(space: UserSpace, conversationId: string, id: string, content: string, by: "model" | "user"): PanelItem {
-    if (content.length > largest) throw new UserError("invalid", "That is too large for the side panel: at most 2 MB.");
+    if (content.length > largestItem) throw new UserError("invalid", "That is too large for the side panel: at most 2 MB.");
     const db = this.#db(space, conversationId);
     const number = Number(db.get("SELECT coalesce(max(number), 0) + 1 AS next FROM panel_versions WHERE item_id = ?", id)?.next);
     const file = this.#file(space, conversationId, id, number);

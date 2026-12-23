@@ -22,7 +22,7 @@ const upload = async (client: TestClient, path: string, body: string | Buffer) =
 
 describe("U1: one person can reach nothing of another's by calling the protocol directly", () => {
   it("for every method there is", async () => {
-    const { ada, bob, server } = await twoPeople({ env: { NH_OFFERED_DIR: offeredDir() }, script: (r) => (r.messages.at(-1)?.role === "tool" ? { text: "private zanzibar reply" } : JSON.stringify(r.messages).includes("make a page") ? { calls: [{ name: "panel", args: { action: "create", type: "markdown", title: "Zanzibar", content: "zanzibar page" } }] } : { text: "private zanzibar reply" }) });
+    const { ada, bob, server } = await twoPeople({ env: { NH_OFFERED_DIR: offeredDir() }, script: (r) => (r.messages.at(-1)?.role === "tool" ? { text: "private zanzibar reply" } : JSON.stringify(r.messages).includes("write a file") ? { calls: [{ name: "write", args: { path: "zanzibar.txt", content: "zanzibar file" } }] } : JSON.stringify(r.messages).includes("make a page") ? { calls: [{ name: "panel", args: { action: "create", type: "markdown", title: "Zanzibar", content: "zanzibar page" } }] } : { text: "private zanzibar reply" }) });
     // Everything a person can own.
     const project = await ada.call("projects.create", { name: "Zanzibar" });
     const file = await upload(ada, `/api/project-file?project=${project.id}&name=z.md`, "zanzibar file");

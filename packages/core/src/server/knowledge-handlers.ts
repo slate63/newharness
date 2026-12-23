@@ -1,6 +1,8 @@
 import { createReadStream } from "node:fs";
+import type { ProjectFile } from "@newharness/protocol";
 import { largestAttachment } from "../attachments/attachments.ts";
 import { UserError } from "../errors.ts";
+import { modelName } from "../files/made.ts";
 import type { UserSpace } from "../users/space.ts";
 import { readBody } from "./body.ts";
 import type { Route } from "./http.ts";
@@ -53,6 +55,15 @@ export const knowledgeHandlers: Handlers = {
   },
 };
 
+/** Conversations already under way learn of a new reference file through an appended message; their prefix stays as it is. */
+export function tellOfReferenceFile(s: Services, space: UserSpace, projectId: string, file: ProjectFile): void {
+  const recent = Date.now() - 7 * 24 * 3600_000;
+  for (const entry of space.conversations.list({ projectId })) {
+    if (file.state !== "ready" || Date.parse(entry.updatedAt) < recent || s.engine.isRunning(entry.id) || !space.conversations.head(entry.id)) continue;
+    s.engine.append(space, entry.id, "notice", { label: "new-file", text: `The user added the reference file ${modelName(file.name)} to this project. Search it with find, kind knowledge.` });
+  }
+}
+
 /** `POST /api/upload` for a message's attachments and `POST /api/project-file` for reference files. */
 export const fileUploads = (s: Services): Route => async (request, response, url, signedIn) => {
   if (request.method !== "POST" || (url.pathname !== "/api/upload" && url.pathname !== "/api/project-file")) return false;
@@ -64,12 +75,7 @@ export const fileUploads = (s: Services): Route => async (request, response, url
   if (url.pathname === "/api/project-file") {
     const projectId = url.searchParams.get("project") ?? "";
     const file = await s.projects.addFile(caller.space, projectId, name, await readBody(request, largestAttachment));
-    // Conversations already under way learn of it through an appended message; their prefix stays as it is.
-    const recent = Date.now() - 7 * 24 * 3600_000;
-    for (const entry of caller.space.conversations.list({ projectId })) {
-      if (file.state !== "ready" || Date.parse(entry.updatedAt) < recent || s.engine.isRunning(entry.id) || !caller.space.conversations.head(entry.id)) continue;
-      s.engine.append(caller.space, entry.id, "notice", { label: "new-file", text: `The user added the reference file ${file.name} to this project. Search it with find, kind knowledge.` });
-    }
+    tellOfReferenceFile(s, caller.space, projectId, file);
     return answer(200, file);
   }
   const conversation = url.searchParams.get("conversation") ?? "";

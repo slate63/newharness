@@ -5,6 +5,7 @@ import type { PrefixPart } from "../conversation/prefix.ts";
 import { asSource, plainName } from "../conversation/source.ts";
 import { tokensFor } from "../conversation/tokens.ts";
 import { notFound, UserError } from "../errors.ts";
+import { fittingName, numbered } from "../files/names.ts";
 import { type Embedder, fromBlob, toBlob } from "../knowledge/embedder.ts";
 import { mediaType } from "../knowledge/extract.ts";
 import { readFile } from "../knowledge/read-file.ts";
@@ -101,17 +102,22 @@ export class Projects {
       ...passages.flatMap((passage, index) => [fileId, first + index, passage.heading, passage.text, wordSet(terms(`${name} ${passage.heading}\n${passage.text}`))]));
   }
 
-  /** Adds or replaces a reference file, reads it, and indexes it. */
-  async addFile(space: UserSpace, projectId: string, givenName: string, bytes: Buffer): Promise<ProjectFile> {
+  /** Adds or replaces a reference file, reads it, and indexes it. With `beside` it replaces none and gets a number where its name is taken. */
+  async addFile(space: UserSpace, projectId: string, givenName: string, bytes: Buffer, { beside = false } = {}): Promise<ProjectFile> {
     this.get(space, projectId);
-    const name = basename(givenName.replace(/\\/g, "/")).replace(/\p{Cc}/gu, "").slice(0, 200);
+    const clean = basename(givenName.replace(/\\/g, "/")).replace(/\p{Cc}/gu, "");
+    // With room for the number.
+    let name = beside ? fittingName(clean, 190) : clean.slice(0, 200);
     if (!name || name === "." || name === "..") throw new UserError("invalid", "That file has no usable name.");
     const read = await readFile(bytes, name);
     // Reading can take a minute. A project that was deleted meanwhile must not get its folder back.
     this.get(space, projectId);
     const text = read.kind === "text" ? read.text : "";
     const problem = read.kind === "text" ? "" : read.kind === "failed" ? read.reason : read.kind === "scan" ? "This PDF holds pictures of pages, not text, so it cannot be searched." : read.kind === "image" ? "Pictures cannot be searched. Attach it to a message instead." : "This kind of file cannot be read as text.";
-    const existing = space.db.get("SELECT id FROM project_files WHERE project_id = ? AND name = ?", projectId, name);
+    const named = (file: string) => space.db.get("SELECT id FROM project_files WHERE project_id = ? AND name = ?", projectId, file);
+    // Looked for only now, and nothing is waited for until the file is in, so that nobody else can take the name.
+    if (beside) { const wanted = name; for (let copy = 2; named(name); copy++) name = numbered(wanted, copy); }
+    const existing = named(name);
     const id = existing ? String(existing.id) : newId();
     const folder = join(this.#folder(space, projectId), "files", id);
     mkdirSync(folder, { recursive: true, mode: 0o700 });

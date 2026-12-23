@@ -348,7 +348,7 @@ The server then takes plain HTTP from the proxy, so nobody else may be able to r
 
 ## Wrong passwords and the proxy
 
-After five wrong passwords in a row the server makes people wait: 5 seconds, then twice as long after each further failure, up to 15 minutes. There is no permanent lock, because a stranger could use it to lock someone out. The count is forgotten after 24 hours without a failure, or when the person signs in. The same applies to setup, invitation and reset codes, and to wrong API keys, whose count ends when the right key is used.
+After five wrong passwords in a row the server makes people wait: 5 seconds, then twice as long after each further failure, up to 15 minutes. There is no permanent lock, because a stranger could use it to lock someone out. The count is forgotten after 24 hours without a failure, or when the person signs in. The same applies to setup, invitation and reset codes, and to wrong API keys, whose count ends when the right key is used. Programs that start work by calling an address wait only after wrong calls: a call with the right secret is always let in, so a stranger who knows the address cannot keep it out.
 
 Without a trusted proxy the waits count per account only, because Docker can make every caller look the same. A stranger who keeps guessing can then make the real person wait too. With a trusted proxy, named in `NH_TRUSTED_PROXY`, they also count per address. A proxy that was ticked on the page **Address** does not change this.
 

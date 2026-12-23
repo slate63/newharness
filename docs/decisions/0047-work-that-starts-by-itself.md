@@ -26,4 +26,22 @@ A person can name MCP tools in a start, with their password.
 
 Work whose commands may reach no host cannot start a job, or agent work at a time, whose commands may. It is refused before a card is shown, also when the person is there, because the card would not say that the limit is lifted. The person can start that work themselves.
 
-Checked by `tests/unit/agents/unattended.test.ts`.
+## An address that other programs call
+
+Added 2026-12-23.
+
+A start can have an address, `POST /api/start/<id>`. It is one of the few places that answer somebody who is not signed in, so it is kept narrow.
+
+- **Nobody is signed in there.** No cookie is looked at and none is given. A request with an `Origin` is refused, also from this server's own pages, so no website can use the browser of somebody at home.
+- **The secret is made on the server and shown once.** It is kept whole, encrypted like other secrets, because signatures need it. A new one ends the old one at once. When the start is deleted, or begins in another way, the address ends for good. The secret needs the password and a browser.
+- **An unknown address, a wrong secret and a start that is switched off get the same answer.**
+- **The secret is checked before the wait after wrong tries.** Only wrong calls wait. Otherwise anyone who knows the address could keep the right caller out. These waits are counted apart from those for signing in.
+- **A repeat begins nothing.** A signed call is known by its body, because GitHub, Forgejo and Gitea do not sign the number of a delivery. A call that only sends the secret is known by its `Idempotency-Key`. The last 10,000 are kept.
+- **A call is written down before it is answered.** Calls above the number for an hour wait together for the next run, at most 50. One more is turned away and not kept, so it can come again.
+- **What a call brings is not private,** and the rules above for content from outside hold for it.
+
+The secret stands for `whsec_` keys as well: what follows `st_` is the key itself, in the base64 of addresses. GitLab makes the key for its signatures itself, so today only its secret token can be set to ours.
+
+Checked by `tests/unit/agents/start-address.test.ts` and `packages/core/src/starts/signatures.test.ts`.
+
+Work without anybody there is checked by `tests/unit/agents/unattended.test.ts`.

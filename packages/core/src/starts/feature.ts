@@ -4,6 +4,7 @@ import type { FeatureModule } from "../feature.ts";
 import { webChosen } from "../online/switch.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import { readServerValue, writeServerSettings, writeServerValue } from "../storage/settings.ts";
+import { endAddress, forgetAddresses, newSecret, settleAddress, startRoute, withAddress } from "./address.ts";
 import { addToFirst, holdsLastRun, privateLastRun } from "./first-message.ts";
 import { provideStarts, type Starts, startsOf } from "./starts.ts";
 import { nameTools, unattended } from "./unattended.ts";
@@ -12,20 +13,24 @@ import { nameTools, unattended } from "./unattended.ts";
 const unasked = ({ does, tools }: StartDraft): boolean => (does.kind === "agent" && does.mode === "auto-run") || tools.length > 0;
 
 const handlers: Handlers = {
-  "starts.list": { run: (_p, { space }, s) => startsOf(s).list(space) },
+  "starts.list": { run: (_p, caller, s) => startsOf(s).list(caller.space).map((start) => withAddress(s, caller, start)) },
   "starts.history": { run: ({ id }, { space }, s) => startsOf(s).history(space, id) },
   "starts.save": {
     sensitive: ({ start }) => unasked(start),
-    run: async (input, { user, space, by }, s) => {
+    run: async (input, caller, s) => {
+      const { user, space, by } = caller;
       const { start } = input;
       if (by.kind === "assistant" && (unasked(start) || !["repeat", "once"].includes(start.when.kind))) throw new UserError("refused", "The assistant cannot do this.");
       if (start.model) s.connections.get(user.id, start.model.connectionId);
       if (start.does.kind === "agent" || start.does.kind === "chat") webChosen(s, start.does.web);
       const before = input.id === undefined ? [] : startsOf(s).namedTools(space, input.id);
-      return startsOf(s).save(space, input, await nameTools(s, user.id, start, before));
+      const saved = startsOf(s).save(space, input, await nameTools(s, user.id, start, before));
+      settleAddress(s, user.id, saved);
+      return withAddress(s, caller, saved);
     },
   },
-  "starts.delete": { run: ({ id }, { space }, s) => { startsOf(s).delete(space, id); return {}; } },
+  "starts.delete": { run: ({ id }, { user, space }, s) => { startsOf(s).delete(space, id); endAddress(s, user.id, id); return {}; } },
+  "starts.newSecret": { sensitive: true, run: ({ id }, caller, s) => newSecret(s, caller, id) },
   "starts.runNow": { sensitive: ({ id }, { space }, s) => unasked(startsOf(s).get(space, id)), run: ({ id }, { space }, s) => startsOf(s).runNow(space, id) },
   "conversations.goOn": {
     run: ({ id }, { space, by }, s) => {
@@ -61,6 +66,8 @@ export const startsFeature: FeatureModule = {
     services.jobs.starter = starts;
     return {
       handlers,
+      routes: [startRoute(services)],
+      remove: (userId) => forgetAddresses(services, userId),
       hooks: { beforeTurn: async (space, conversation, event, append) => { addToFirst(services, space, conversation, event, append); }, unattended: unattended(services) },
       outsideText: holdsLastRun,
       privateText: privateLastRun,

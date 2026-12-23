@@ -9,7 +9,7 @@ import { DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { checkCopy, checkDraft } from "./check.ts";
-import { attachContent } from "./content.ts";
+import { attachContent, betweenArrivals } from "./content.ts";
 import type { NamedTool } from "./unattended.ts";
 
 export type StartServices = {
@@ -45,6 +45,9 @@ const mostFailures = 5;
 /** So many of its newest chats stay in the list. */
 const mostChats = 10;
 const mostContent = 20_000_000;
+/** So many calls of other programs wait for the next run. */
+const mostCalls = 50;
+const hour = 3_600_000;
 /** So much of the content is sent to a page. */
 const shownContent = 10_000;
 const isNothing = (answer: string): boolean => /^nothing\.?$/i.test(answer.trim());
@@ -251,16 +254,21 @@ export class Starts implements Starter {
     const content = given?.replaceAll("\0", "");
     // Whoever begins one by hand has seen what goes on.
     if (by === "hand") return this.#launch(space, start, { byHand: true, content, isPrivate }).run;
+    const { id, begins } = this.#enter(space, start, content, isPrivate);
+    return begins ? this.#launch(space, start, { byHand: false, runId: id, content, isPrivate }).run : this.#readRun(space, id);
+  }
+  /** Writes down a run and whether it may begin now. Until it has begun it stands there as waiting, so that a restart in between loses nothing. */
+  #enter(space: UserSpace, start: Start, content: string | undefined, isPrivate: boolean): { id: string; begins: boolean } {
     const going = this.#s.jobs.goingFor(space, start.id);
     const waits = space.db.get("SELECT 1 AS one FROM start_runs WHERE start_id = ? AND state = 'waiting'", start.id) !== undefined;
-    if (!going.length && !waits) return this.#launch(space, start, { byHand: false, content, isPrivate }).run;
-    const [state, reason] = start.ifStillGoing === "skip"
+    const begins = !going.length && !waits;
+    const [state, reason] = begins ? ["waiting", ""] as const : start.ifStillGoing === "skip"
       ? ["skipped", going.some((each) => each.startsWith("waiting_")) ? "Skipped, because the last run still waits for you." : "Skipped, because the last run still goes."] as const
       : waits ? ["skipped", "Skipped, because another run already waits for the last one to end."] as const : ["waiting", "It begins when the last run has ended."] as const;
     const id = this.#record(space, start.id, state, reason, content ?? null);
     // Only one waits at a time.
     if (state === "waiting") space.db.run("INSERT INTO start_state VALUES (?, 0, 0, ?) ON CONFLICT(start_id) DO UPDATE SET body = (start_state.body::jsonb || excluded.body::jsonb)::text", start.id, JSON.stringify({ publicRun: isPrivate ? null : id }));
-    return this.#readRun(space, id);
+    return { id, begins };
   }
   /** Whether what a waiting run brings is known to be public. */
   #isPublic(space: UserSpace, startId: string, runId: string): boolean {
@@ -298,6 +306,54 @@ export class Starts implements Starter {
       if (!this.#failed(space, start) && !byHand) this.#s.engine.notices.tell(space, { kind: "schedule", title: name, ...notStarted(problem.message) });
       return { run: this.#readRun(space, id), problem };
     }
+  }
+
+  // Calls of other programs. One is written down before it is answered, and begins a run as soon as the hour has room for one.
+
+  /** When calls may begin the next run, and the runs they began within the last hour. */
+  #room({ when }: Start, begun: readonly number[]): { at: number; recent: number[] } {
+    const at = this.#clock();
+    const recent = begun.filter((time) => time > at - hour && time <= at);
+    const first = when.kind === "address" ? recent.at(-when.perHour) : undefined;
+    return { at: first === undefined ? at : first + hour, recent };
+  }
+  /** Takes in a call and its key in one step. `known`: it came before. `full`: too many wait already, and nothing of it is kept, so that it can come again. */
+  takeCall(space: UserSpace, start: Start, key: string | null, content: string): { is: "new" | "known" } | { is: "full"; waitMs: number } {
+    return space.db.transaction(() => {
+      if (key !== null && this.known(space, start.id, key)) return { is: "known" };
+      const row = space.db.get("SELECT (body::jsonb->'begun')::text AS begun, jsonb_array_length(coalesce(body::jsonb->'calls', '[]'::jsonb)) AS calls FROM start_state WHERE start_id = ?", start.id);
+      const { at } = this.#room(start, JSON.parse(String(row?.begun ?? "[]")) as number[]);
+      // Those that wait are looked at every ten seconds.
+      if (Number(row?.calls ?? 0) >= mostCalls) return { is: "full", waitMs: Math.max(10_000, at - this.#clock()) };
+      if (key !== null) this.remember(space, start.id, [key]);
+      // The database reads this as JSON, and refuses these characters in it.
+      const calls = [{ at: this.#clock(), content: content.replaceAll("\0", "").toWellFormed() }];
+      space.db.run(
+        `INSERT INTO start_state VALUES (?, ?, 0, ?) ON CONFLICT(start_id) DO UPDATE SET next_at = excluded.next_at,
+           body = (start_state.body::jsonb || jsonb_build_object('calls', coalesce(start_state.body::jsonb->'calls', '[]'::jsonb) || (excluded.body::jsonb->'calls')))::text`, start.id, at, JSON.stringify({ calls }));
+      return { is: "new" };
+    });
+  }
+  /** Begins one run with all calls that wait, if the hour has room for it. */
+  beginCalled(space: UserSpace, startId: string): void {
+    const start = this.get(space, startId);
+    const next = space.db.transaction(() => {
+      const row = space.db.get("SELECT body FROM start_state WHERE start_id = ?", startId);
+      const { calls = [], begun = [], ...rest } = JSON.parse(String(row?.body ?? "{}")) as { calls?: { at: number; content: string }[]; begun?: number[] };
+      if (!calls.length) return undefined;
+      const { at, recent } = this.#room(start, begun);
+      const isOn = start.enabled && start.when.kind === "address";
+      if (isOn && at > this.#clock()) {
+        space.db.run("UPDATE start_state SET next_at = ? WHERE start_id = ?", at, startId);
+        return undefined;
+      }
+      space.db.run("UPDATE start_state SET next_at = 0, body = ? WHERE start_id = ?", JSON.stringify({ ...rest, begun: isOn ? [...recent, this.#clock()] : recent }), startId);
+      const content = calls.map((call) => call.content).join(betweenArrivals);
+      if (isOn) return { ...this.#enter(space, start, content, false), content };
+      this.#record(space, startId, "skipped", "Skipped, because it was switched off.", content);
+      return undefined;
+    });
+    if (next?.begins) this.#launch(space, start, { byHand: false, runId: next.id, content: next.content, isPrivate: false });
   }
 
   /** Archives the chats that have ten newer ones. One that is pinned, that the person wrote in, or that still goes stays in the list. */
@@ -371,6 +427,7 @@ export class Starts implements Starter {
     for (const { id, enabled, nextRunAt } of space.db.all("SELECT * FROM schedules ORDER BY id").map((row) => ({ ...this.#body(row), id: String(row.id) }))) {
       if (enabled && nextRunAt && Date.parse(nextRunAt) <= at) this.#due(space, this.get(space, id), Date.parse(nextRunAt), at);
     }
+    for (const row of space.db.all("SELECT start_id FROM start_state WHERE next_at > 0 AND next_at <= ? AND body::jsonb->'calls' IS NOT NULL", at)) this.beginCalled(space, String(row.start_id));
     for (const row of space.db.all("SELECT * FROM start_runs WHERE state = 'waiting' ORDER BY at")) {
       const start = this.get(space, String(row.start_id));
       if (!start.enabled && start.when.kind !== "once") this.#setRun(space, String(row.id), "skipped", "Skipped, because it was switched off.");

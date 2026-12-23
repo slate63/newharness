@@ -11,7 +11,7 @@ export function checkDraft({ when, does, prompt }: StartDraft): void {
     throw notYet("Research cannot start by itself on this server yet.");
   }
   checkCopy({ when, does });
-  if (!timed) throw notYet("This server can start work only at a time so far.");
+  if (!timed && when.kind !== "address") throw notYet("This server cannot watch for that yet.");
   if (does.kind !== "tell" && !prompt.trim()) throw new UserError("invalid", "Say what should be done.");
 }
 

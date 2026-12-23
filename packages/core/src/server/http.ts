@@ -9,6 +9,7 @@ import { checkPath } from "../address/check.ts";
 import { databaseProblem, UserError } from "../errors.ts";
 import type { Upgrade, UploadRoute } from "../feature.ts";
 import { picturePath } from "../pictures/route.ts";
+import { startPath } from "../starts/address.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { keepsSecureCookies, keyOf, onlyCookie, originsOf, sameOrigin, sessionCookieName } from "../web/origin.ts";
 import { interfaceHeaders } from "../web/policies.ts";
@@ -134,7 +135,8 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
       keyed = entered;
     }
     const signedIn = (): Caller | undefined => keyed ?? callerFor(request);
-    if (path.startsWith("/api/") && path !== "/api/session" && path !== checkPath && !action && !isApi) {
+    // At the address of a start nobody is signed in, whatever cookie comes along.
+    if (path.startsWith("/api/") && !path.startsWith(startPath) && path !== "/api/session" && path !== checkPath && !action && !isApi) {
       const caller = signedIn();
       if (caller && mustAddFactor(caller.user.id)) return void json(response, 403, { problem: factorProblem });
       // Every upload is a POST to a route of its own; a person at their limit is refused before anything is read.

@@ -5,7 +5,7 @@ import { type AccessOf, done, id, method, none } from "../method.ts";
 const time = z.string();
 const minutes = (least: number) => z.number().int().min(least).max(10_080);
 
-/** What makes work start. This server can do `repeat` and `once` so far and refuses to save the others. */
+/** What makes work start. This server can do `repeat`, `once` and `address` so far and refuses to save the others. */
 export const StartWhen = z.discriminatedUnion("kind", [
   /** Five cron fields: minute hour day month weekday, in `timeZone`. */
   z.object({ kind: z.literal("repeat"), cron: z.string().max(100), timeZone: z.string().max(100) }),
@@ -70,9 +70,13 @@ export const startsMethods = {
   "starts.delete": method(z.object({ id }), done),
   /** Begins at once, also while the last run still goes. */
   "starts.runNow": method(z.object({ id }), StartRun),
+
+  /** For a start of the kind `address`. The secret is shown this once, and the one before it stops working. `home`: only programs in the same network can call it. */
+  "starts.newSecret": method(z.object({ id }), z.object({ address: z.string(), secret: z.string(), reach: z.enum(["home", "public"]) })),
 };
 export const startsAccess = {
   "conversations.goOn": "change", "starts.list": "read", "starts.history": "read", "starts.save": "change", "starts.delete": "change", "starts.runNow": "change",
+  "starts.newSecret": "browser",
 } as const satisfies AccessOf<typeof startsMethods>;
 export const startsEvents = [
   /** One was changed, or a run of it began or ended. */

@@ -24,6 +24,8 @@ describe("what of a reply is read", () => {
     expect(read("| Name | Age |\n|---|---|\n| Anna | 4 |\n| **Ben** | |")).toEqual(["Name: Anna, Age: 4.", "Name: Ben."]);
     expect(read(table(3, 3))).toEqual(["h0: r0c0, h1: r0c1, h2: r0c2.", "h0: r1c0, h1: r1c1, h2: r1c2.", "h0: r2c0, h1: r2c1, h2: r2c2."]);
     expect(read("| | Says |\n|---|---|\n| Anna | No. |")).toEqual(["Anna, Says: No."]);
+    expect(read("| No. | Says |\n|---|---|\n| See this. Then that. | Wait... |")).toEqual(["No: See this.", "Then that, Says: Wait..."]);
+    expect(read("| Where | What |\n|---|---|\n| https://x.example | $x$ |")).toEqual(["Where: Link, What: Formula."]);
   });
   it("reads a larger table only by the number of its rows", () => {
     expect(read(table(2, 8))).toEqual(["Table with 8 rows."]);
@@ -45,6 +47,8 @@ describe("what of a reply is read", () => {
   it("reads the description of a picture", () => {
     expect(read("![a chart](https://x.example/p.png)")).toEqual(["a chart"]);
     expect(read("![](https://x.example/p.png)")).toEqual(["Picture."]);
+    expect(read(`One <img alt="a &amp; b > c" src="x"> two <img src=x alt='the logo'/> three <IMG ALT=map> four <img alt="">`)).toEqual(["One a & b > c two the logo three map four Picture"]);
+    expect(read('<p><img src="x" alt="a chart"></p>')).toEqual(["a chart"]);
     expect(read("[![the logo](https://x.example/p.png)](https://x.example)")).toEqual(["the logo"]);
   });
   it("reads what is drawn of HTML, and none of its marks", () => {
@@ -133,6 +137,7 @@ describe("a very long hostile reply", () => {
   it.each([
     ["letters", "a".repeat(200_000)], ["spaces", `a${" ".repeat(200_000)}b`], ["full stops", "a.".repeat(100_000)], ["stops and brackets", ". )".repeat(60_000)],
     ["open comments", `<div>${"<!--".repeat(50_000)}`], ["open tags", `<div>${"<a ".repeat(60_000)}`], ["open quotes", `<div>${"<a b='".repeat(30_000)}`],
+    ["descriptions", `<img${" alt".repeat(50_000)}${" alt=\"".repeat(30_000)}>`], ["spaces in a picture", `<img alt${" ".repeat(200_000)}>`],
     ["ampersands", `x ${"&#".repeat(100_000)}`], ["addresses", `x ${"a://".repeat(50_000)}`], ["words", "der the ".repeat(25_000)],
   ])("is cut quickly: %s", (_, text) => {
     const from = performance.now();

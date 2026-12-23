@@ -103,17 +103,19 @@ class Words {
       // What is never closed goes on to the end, as in a browser.
       if (end <= open) return;
       from = end + 1;
-      if (name) this.#tag(name, html.charAt(open + 1) === "/", html.charAt(end - 1) === "/");
+      if (name) this.#tag(name, html.slice(open, end));
     }
     this.#add(decoded(html.slice(from)));
   }
 
-  #tag(name: string, closes: boolean, empty: boolean): void {
+  /** `tag` is the whole tag without the bracket at its end. */
+  #tag(name: string, tag: string): void {
+    const closes = tag.startsWith("</");
     if (this.#hidden !== null) {
       if (closes && name === this.#hidden) this.#hidden = null;
     } else if (notDrawn.has(name)) {
-      if (!closes && !(empty && (name === "svg" || name === "math"))) this.#hidden = name;
-    } else if (name === "img") this.#add(strings.voice.picture);
+      if (!closes && !(tag.endsWith("/") && (name === "svg" || name === "math"))) this.#hidden = name;
+    } else if (name === "img") this.#add(descriptionOf(tag) || strings.voice.picture);
     else if (name === "br") this.#add(this.#code ? "\n" : " ");
     else if (name === "pre") {
       this.#end();
@@ -135,6 +137,12 @@ function endOfTag(html: string, open: number): number {
   return -1;
 }
 
+/** What an `<img>` says about its picture. */
+function descriptionOf(tag: string): string {
+  const [, double, single, bare] = /\salt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'/]+))/i.exec(tag) ?? [];
+  return decoded(double ?? single ?? bare ?? "").trim();
+}
+
 const linesOf = (text: string): number => {
   const written = text.endsWith("\n") ? text.slice(0, -1) : text;
   return written === "" ? 0 : written.split("\n").length;
@@ -148,13 +156,11 @@ function tableWords({ header, rows }: Tokens.Table): string[] {
     return cells ? [/[.!?]$/.test(cells) ? cells : strings.voice.sentence(cells)] : [];
   });
 }
-/** A cell stands inside a sentence, so what is said in place of a link there has no full stop. */
+/** A cell stands inside a sentence, so the full stop at its end is left out. */
 function cellWords({ tokens }: Tokens.TableCell): string {
   const words = new Words();
   words.read(tokens);
-  const text = words.finished().join(" ");
-  const { link, formula, picture, sentence } = strings.voice;
-  return [link, formula, picture].find((word) => sentence(word) === text) ?? text;
+  return words.finished().join(" ").replace(/([^.])\.$/, "$1");
 }
 
 /** The word, or what is said in its place when it is an address. The mark behind it stays. */

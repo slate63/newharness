@@ -68,7 +68,7 @@ test("a photo of a phone reaches the model upright and small, without the place 
   const pictures = sent(server.model.requests.at(-1));
   expect(pictures).toHaveLength(1);
   const [copy] = pictures as [(typeof pictures)[number]];
-  expect(pictureOf(copy.bytes)).toMatchObject({ width: 768, height: 1024 });
+  expect(pictureOf(copy.bytes)).toMatchObject({ mediaType: "image/png", width: 768, height: 1024 });
   expect(copy.bytes.includes("GPS")).toBe(false);
   const [top, bottom] = [await colourAt(page, copy, 0.5, 0.1), await colourAt(page, copy, 0.5, 0.9)];
   expect((top[0] as number) - (top[2] as number)).toBeGreaterThan(100);
@@ -78,7 +78,7 @@ test("a photo of a phone reaches the model upright and small, without the place 
   await expect.poll(() => shown.evaluate((each: HTMLImageElement) => each.naturalHeight)).toBe(4032);
 });
 
-test("a heavy copy goes as a JPEG, and the message waits for it without the box changing", async ({ admin: page, server }) => {
+test("a heavy copy goes as a JPEG, and the message waits for it", async ({ admin: page, server }) => {
   await begin(page, server);
   let arrive = () => {};
   const held = new Promise<void>((resolve) => { arrive = resolve; });
@@ -96,6 +96,27 @@ test("a heavy copy goes as a JPEG, and the message waits for it without the box 
   const [copy] = sent(server.model.requests.at(-1));
   expect(copy?.type).toBe("image/jpeg");
   expect(pictureOf(copy?.bytes ?? Buffer.alloc(0))).toMatchObject({ mediaType: "image/jpeg", width: 768, height: 1024 });
+});
+
+test("what is see-through turns white in a copy that has to be a JPEG, not black", async ({ admin: page, server }) => {
+  await begin(page, server);
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1200;
+    const pen = canvas.getContext("2d") as CanvasRenderingContext2D;
+    const speckled = pen.createImageData(1200, 900);
+    let value = 1;
+    for (let at = 0; at < speckled.data.length; at++) { value = (value * 48_271) % 2_147_483_647; speckled.data[at] = at % 4 === 3 ? 255 : value % 256; }
+    pen.putImageData(speckled, 0, 300);
+    return canvas.toDataURL("image/png").split(",")[1] ?? "";
+  });
+  await attach(page, { name: "logo.png", mimeType: "image/png", buffer: Buffer.from(base64, "base64") });
+  await uploaded(page);
+  await send(page, "what is this?");
+  await expect(reply(page)).toContainText("Hello from the model.");
+  const [copy] = sent(server.model.requests.at(-1)) as [{ type: string; bytes: Buffer }];
+  expect(copy.type).toBe("image/jpeg");
+  for (const value of await colourAt(page, copy, 0.5, 0.1)) expect(value).toBeGreaterThan(250);
 });
 
 test("a picture that is small enough goes as it is", async ({ admin: page, server }) => {

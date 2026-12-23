@@ -1,4 +1,8 @@
 import { forgetServers } from "../agreements/workspace-servers.ts";
+import { atMost, entriesOf, writeArchive } from "../archive/archive.ts";
+import { archivesOf } from "../archive/places.ts";
+import { countedOnce, leaving, mostFiles, needFewer } from "../archive/sizes.ts";
+import { walk } from "../archive/walk.ts";
 import { holdsWebText } from "../conversation/web-text.ts";
 import { UserError } from "../errors.ts";
 import { filesToTake, takeFiles } from "../files/keep.ts";
@@ -60,12 +64,26 @@ export const workspaceHandlers: Handlers = {
   "workspaces.file": { run: ({ id, path }, { space }, s) => s.workspaceManager.file(space, id, path) },
   "workspaces.findFiles": { run: async ({ id, query }, { space }, s) => (await s.workspaceManager.files(space, id).search("names", query || "*", undefined, 50, AbortSignal.timeout(15_000))).hits },
   "workspaces.download": {
-    run: async ({ id, path }, { user, space }, s) => {
-      const name = s.workspaceManager.name(space, id).replace(/[^\p{L}\p{N} ._-]/gu, "") || "workspace";
-      if (!path) s.workspaceManager.needArchive(space, id);
-      if (!path) return s.tickets.issue(user.id, { name: `${name}.zip`, mediaType: "application/zip", open: () => s.workspaceManager.archive(space, id) });
-      const bytes = await s.workspaceManager.files(space, id).readBytes(path, 500_000_000);
-      return s.tickets.issue(user.id, { name: path.split("/").at(-1) ?? "file", mediaType: "application/octet-stream", open: () => bytes });
+    run: async ({ id, path = "", leaveOut }, { space }, s) => {
+      const { workspaceManager: manager } = s;
+      const file = await manager.open(space, id, path);
+      if (file) {
+        await file.close();
+        return s.tickets.issue(space.id, { name: path.split("/").at(-1) || "file", mediaType: "application/octet-stream", open: async () => {
+          const opened = await manager.open(space, id, path);
+          if (!opened) throw new UserError("not-found", "This file is no longer there.");
+          try { return { bytes: (await opened.stat()).size, body: opened.createReadStream({ start: 0 }) }; } catch (error) { await opened.close(); throw error; }
+        } });
+      }
+      const { root, below } = await manager.toArchive(space, id, path);
+      needFewer((await countedOnce(s, space.id, root, { below, ...(leaveOut && { leaveOut }) })).files);
+      const name = (below.split("/").at(-1) || manager.name(space, id)).replace(/[^\p{L}\p{N} ._-]/gu, "") || "workspace";
+      const { free } = archivesOf(s).places.take(space.id);
+      return s.tickets.issue(space.id, {
+        name: `${name}.zip`, mediaType: "application/zip", done: free,
+        // Looked at again, because it can have been deleted since.
+        open: async () => writeArchive(atMost(entriesOf(walk((await manager.toArchive(space, id, path)).root, { below, skip: leaving(leaveOut) }), ""), mostFiles), new AbortController().signal),
+      });
     },
   },
   "workspaces.delete": {

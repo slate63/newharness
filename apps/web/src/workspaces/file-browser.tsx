@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { Code } from "../code/code.tsx";
 import { languageOf } from "../code/languages.ts";
 import { saveTicket, useHostBlock } from "../host.ts";
-import { useSandboxProblem } from "../skills/facts.tsx";
 import { PictureView } from "../pictures/picture.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
 import { strings } from "../strings.ts";
@@ -11,6 +10,7 @@ import { Button, IconButton } from "../ui/button.tsx";
 import { formatBytes } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { CopyButton, Loading, Notice } from "../ui/parts.tsx";
+import { DownloadDialog } from "./download-dialog.tsx";
 import { crumbs } from "./names.ts";
 
 const words = strings.workspaces;
@@ -20,11 +20,11 @@ export function FileBrowser({ id, version, singly = false }: { id: string; versi
   const [folder, setFolder] = useState("");
   const [file, setFile] = useState<string | null>(null);
   const noSaving = useHostBlock("save-file");
-  // Everything at once is packed by a command. A single file is not.
-  const noSandbox = useSandboxProblem();
-  const download = (path?: string): void => void attempt(async () => saveTicket((await call("workspaces.download", { id, ...(path !== undefined && { path }) })).ticket));
+  const [packing, setPacking] = useState(false);
+  const download = (path: string): void => void attempt(async () => saveTicket((await call("workspaces.download", { id, path })).ticket));
   const open = (path: string): void => {
-    setFolder(path);
+    // Entries say where they are from the top of the workspace, which is "" here.
+    setFolder(path.replace(/^\/workspace(\/|$)/, ""));
     setFile(null);
   };
   return (
@@ -34,8 +34,9 @@ export function FileBrowser({ id, version, singly = false }: { id: string; versi
           <Button look="quiet" small onClick={() => open("")}>{words.root}</Button>
           {crumbs(folder).map((crumb) => <span key={crumb.path}>/<Button look="quiet" small onClick={() => open(crumb.path)}>{crumb.name}</Button></span>)}
         </nav>
-        {!singly && <Button small icon="down" needsServer blocked={noSaving ?? noSandbox} onClick={() => download()}>{words.downloadAll}</Button>}
+        {!singly && <Button small icon="down" needsServer blocked={noSaving} onClick={() => setPacking(true)}>{folder === "" ? words.downloadAll : strings.files.sizes.downloadFolder}</Button>}
       </div>
+      {packing && <DownloadDialog id={id} path={folder} onClose={() => setPacking(false)} />}
       <Folder key={folder} id={id} path={folder} version={version} chosen={file} onOpen={(entry) => (entry.kind === "folder" ? open(entry.path) : setFile(entry.path))} />
       {file !== null && <FileView key={file} id={id} path={file} version={version} onDownload={() => download(file)} blocked={noSaving} onClose={() => setFile(null)} />}
     </div>

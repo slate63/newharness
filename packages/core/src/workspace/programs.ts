@@ -29,8 +29,6 @@ export function installPackage(folders: ProgramFolders, command: string[], egres
 export function runConfined(mounts: Mount[], command: string[], options: { timeoutMs: number; environment?: Record<string, string>; egressSocket?: string; signal?: AbortSignal; maxBytes?: number }) {
   return runSandboxed(confined(mounts, options), command, { timeoutMs: options.timeoutMs, ...(options.signal ? { signal: options.signal } : {}), ...(options.maxBytes ? { maxBytes: options.maxBytes } : {}) });
 }
-/** The same, giving back what it writes as a stream. */
-export function streamConfined(mounts: Mount[], command: string[]): ChildProcess { return spawnSandboxed(confined(mounts, {}), command); }
 function confined(mounts: Mount[], options: { environment?: Record<string, string>; egressSocket?: string }): SandboxPolicy {
   return { mounts, protectedPaths: [], workingDirectory: mounts[0]?.inside ?? "/", home: "/tmp", environment: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_OPTIONAL_LOCKS: "0", ...options.environment }, ...(options.egressSocket ? { egressSocket: options.egressSocket } : {}) };
 }

@@ -6,7 +6,7 @@ import { commentsEvents, commentsMethods } from "./areas/comments.ts";
 import { copiesEvents, copiesMethods } from "./areas/copies.ts";
 import { desktopEvents, desktopMethods } from "./areas/desktop.ts";
 import { devicesEvents, devicesMethods } from "./areas/devices.ts";
-import { filesEvents, filesMethods } from "./areas/files.ts";
+import { filesEvents, filesMethods, LeaveOut } from "./areas/files.ts";
 import { foldersEvents, foldersMethods } from "./areas/folders.ts";
 import { helpersEvents, helpersMethods } from "./areas/helpers.ts";
 import { hooksEvents, hooksMethods } from "./areas/hooks.ts";
@@ -244,7 +244,7 @@ export const coreMethods = {
   "workspaces.files": method(z.object({ id, path: z.string().max(4000) }), z.array(e.FileEntry)),
   "workspaces.file": method(z.object({ id, path: z.string().max(4000) }), z.object({ text: z.string().nullable(), bytes: z.number(), picture: Picture.nullable().optional() })),
   /** One file, or without a path the whole workspace as a zip. */
-  "workspaces.download": method(z.object({ id, path: z.string().max(4000).optional() }), z.object({ ticket: z.string() })),
+  "workspaces.download": method(z.object({ id, path: z.string().max(4000).optional(), leaveOut: LeaveOut.optional() }), z.object({ ticket: z.string() })),
   "workspaces.delete": method(z.object({ id }), done),
   /** Paths for `@` in an agent conversation. */
   "workspaces.findFiles": method(z.object({ id, query: z.string().max(300) }), z.array(z.string())),

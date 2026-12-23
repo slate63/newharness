@@ -22,7 +22,7 @@ import { FileError, type FilesCaller, openFiles, quiet, type WorkspaceFiles } fr
 import { isMounted, sandboxSource } from "./engines/sandbox.ts";
 import { type Instructions, type InstructionSource, instructionSources, instructionsHash, readInstructions } from "./instruction-files.ts";
 import { LocalWorkspace, readInside } from "./local.ts";
-import { runConfined, streamConfined } from "./programs.ts";
+import { runConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
 import type { Root } from "./workspace.ts";
 
@@ -720,23 +720,26 @@ export class WorkspaceManager {
     const bytes = await this.files(space, id).readBytes(path, 5_000_000);
     return { bytes: bytes.length, text: bytes.subarray(0, 8000).includes(0) ? null : bytes.toString("utf8"), picture: pictureOf(bytes) ?? null };
   }
+  /** Where a path stands below the workspace's folder, which itself is "". Undefined for one that leads elsewhere. */
+  #below(path: string): string | undefined {
+    const full = posix.resolve("/workspace", path);
+    return full === "/workspace" ? "" : full.startsWith("/workspace/") && !full.includes("\0") ? full.slice("/workspace/".length) : undefined;
+  }
   /** One file, opened without following a link; undefined when it is not there or is no file. For an offered folder it is checked anew that this person may use it. The caller closes it. */
-  async open(space: UserSpace, id: string, path: string): Promise<FileHandle | undefined> {
-    const { inside, host } = this.rootFor(space, id);
-    const full = posix.resolve(inside, path);
-    return full.startsWith(`${inside}/`) && !full.includes("\0") ? openBelow(host, full.slice(inside.length + 1)).catch((error) => passOver(error, new Set(["ENAMETOOLONG"]))) : undefined;
+  async open(space: UserSpace, id: string, path: string): Promise<FileHandle | undefined> { return this.#opened(this.rootFor(space, id).host, this.#below(path), "file"); }
+  async #opened(host: string, below: string | undefined, wanted: "file" | "folder"): Promise<FileHandle | undefined> {
+    return below ? openBelow(host, below, wanted).catch((error) => passOver(error, new Set(["ENAMETOOLONG"]))) : undefined;
   }
-  /** The whole workspace as a zip, made as it is sent. */
-  archive(space: UserSpace, id: string) {
-    this.needArchive(space, id);
-    this.#needSandbox();
-    const child = streamConfined([{ host: this.folder(space, id), inside: "/workspace", writable: false }], ["zip", "-r", "-q", "-y", "-1", "-", "."]);
-    child.stderr?.resume();
-    return child.stdout as NonNullable<typeof child.stdout>;
-  }
-  /** An offered folder can be a whole disk, so only its single files are given out. */
-  needArchive(space: UserSpace, id: string): void {
+  /** The workspace, or a folder in it, as `walk` wants it. An offered folder can be a whole disk, so only its single files are given out. */
+  async toArchive(space: UserSpace, id: string, path = ""): Promise<{ root: string; below: string }> {
     if (this.#place(space, id)) throw new UserError("refused", "A folder of the server's machine cannot be downloaded as a whole. Download single files.");
+    const root = this.folder(space, id);
+    const below = this.#below(path);
+    if (below === "") return { root, below };
+    const folder = await this.#opened(root, below, "folder");
+    if (!folder || below === undefined) throw new UserError("not-found", "The server finds no file or folder there that it can read. A link is not followed.");
+    await folder.close();
+    return { root, below };
   }
   hostChoices(): string[] { return this.#s.hostList(); }
 }

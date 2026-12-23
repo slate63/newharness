@@ -6,13 +6,32 @@ import { setImmediate } from "node:timers/promises";
 import { ZipFile } from "yazl";
 import type { Entry } from "./walk.ts";
 
-/** `path`: parts joined by "/". `file` goes in up to `bytes` and must stay open until the next entry is asked for. `leftOut` is the reason why something is not in the archive. */
-export type ArchiveEntry = { path: string; modified?: Date } & ({ text: string } | { file: FileHandle; bytes: number } | { link: string } | { folder: true } | { leftOut: string });
+/** `path`: parts joined by "/". `file` goes in up to `bytes` and must stay open until the next entry is asked for; of its `mode` the rights are kept, so that a script can still be run. `leftOut` is the reason why something is not in the archive. */
+export type ArchiveEntry = { path: string; modified?: Date } & ({ text: string } | { file: FileHandle; bytes: number; mode?: number } | { link: string } | { folder: true } | { leftOut: string });
 
 const linkMode = 0o120777;
+const plainFile = 0o100000;
 const partBytes = 65_536;
 /** Old formats end here. */
 const fourGigabytes = 4 * 1024 ** 3;
+
+/** Many small pieces one after the other, in few large ones. */
+class Pages {
+  count = 0;
+  readonly #full: Buffer[] = [];
+  #page = Buffer.alloc(0);
+  #used = 0;
+  add(piece: Buffer): void {
+    if (this.#used + piece.length > this.#page.length) {
+      if (this.#used) this.#full.push(this.#page.subarray(0, this.#used));
+      this.#page = Buffer.allocUnsafeSlow(Math.max(partBytes, piece.length));
+      this.#used = 0;
+    }
+    this.#used += piece.copy(this.#page, this.#used);
+    this.count++;
+  }
+  get pages(): Buffer[] { return this.#used ? [...this.#full, this.#page.subarray(0, this.#used)] : this.#full; }
+}
 
 /** Names given out, each with the number to try next, so that thousands of equal names are not counted through again for each. */
 type Names = Map<string, number>;
@@ -46,17 +65,20 @@ export function writeArchive(entries: AsyncIterable<ArchiveEntry>, signal: Abort
   const missing: string[] = [];
   /** Names at the top, for the one that the list of what is missing gets. */
   const top: Names = new Map();
-  const written: ZipFile["entries"] = [];
-  /** The library's names are pieces of large buffers that the whole server shares, and each would keep one of those from being freed. */
-  let shelf = Buffer.alloc(0);
-  const ownCopy = (name: Buffer): Buffer => {
-    if (name.length > shelf.length) shelf = Buffer.allocUnsafeSlow(Math.max(partBytes, name.length));
-    const copy = shelf.subarray(0, name.copy(shelf));
-    shelf = shelf.subarray(name.length);
-    return copy;
-  };
-  /** The library looks through all its entries after each one, and keeps the contents of each. So it holds only the present one until the end. */
-  const setAside = () => { for (const entry of zip.entries.splice(0)) { entry.doFileDataPump = undefined; entry.utf8FileName = ownCopy(entry.utf8FileName); written.push(entry); } };
+  /**
+   * The library looks through all its entries after each one, keeps an object with the contents of each, and writes one small piece for each at the
+   * end. With 60,000 files that takes 70 MB. So it holds only the present one, and what the archive's own list says of each is written down at once.
+   */
+  const list = new Pages();
+  const setAside = () => { for (const entry of zip.entries.splice(0)) list.add(entry.getCentralDirectoryRecord()); };
+  function end(): void {
+    const { count, pages } = list;
+    // It asks for each entry's state and their number, and writes what each says of itself: here one page for thousands of them.
+    const entries: ZipFile["entries"] = new Array(count).fill({ state: 3, getCentralDirectoryRecord: () => Buffer.alloc(0) });
+    entries.forEach = (write) => { pages.forEach((page, index) => write({ state: 3, getCentralDirectoryRecord: () => page }, index, entries)); };
+    zip.entries = entries;
+    zip.end();
+  }
 
   async function add(content: AsyncIterable<Buffer>, path: string, bytes: number, options: { mtime: Date; mode?: number }): Promise<void> {
     const source = Readable.from(content, { objectMode: false });
@@ -94,12 +116,12 @@ export function writeArchive(entries: AsyncIterable<ArchiveEntry>, signal: Abort
       // The library cannot write a time before 1970.
       const mtime = new Date(Math.max(0, modified.getTime() || 0));
       if ("folder" in entry) zip.addEmptyDirectory(path, { mtime });
-      else if ("file" in entry) await add(partsOf(entry.file, entry.bytes, path), path, entry.bytes, { mtime });
+      else if ("file" in entry) await add(partsOf(entry.file, entry.bytes, path), path, entry.bytes, { mtime, ...(entry.mode !== undefined && { mode: plainFile | (entry.mode & 0o777) }) });
       else if ("link" in entry) await add(only(entry.link), path, entry.link.length, { mtime, mode: linkMode });
       else await add(only(entry.text), path, entry.text.length, { mtime });
       setAside();
       // Entries that need nothing from the disk would otherwise follow each other without a turn for anybody else.
-      if (written.length % 50 === 0) await setImmediate();
+      if (list.count % 50 === 0) await setImmediate();
       if (out.writableNeedDrain) await once(out, "drain", { signal: ended });
     }
     if (missing.length) {
@@ -107,15 +129,14 @@ export function writeArchive(entries: AsyncIterable<ArchiveEntry>, signal: Abort
       await add(only(text), freeName(top, "left-out.txt", false), text.length, { mtime: new Date() });
       setAside();
     }
-    zip.entries = written;
-    zip.end();
+    end();
   }
   pack().catch((error: Error) => out.destroy(signal.aborted ? signal.reason as Error : error));
   return out;
 }
 
 /** One line, whatever the name holds. */
-const lineOf = (path: string, reason: string): string => `${path.replace(/[\p{Cc}\u2028\u2029]/gu, "_")}: ${reason}`;
+const lineOf = (path: string, reason: string): string => `${path}: ${reason}`.replace(/[\p{Cc}\u2028\u2029]/gu, "_");
 
 /** What is not text, and what Windows would take for the end of a folder's name, becomes "_". */
 const cleaned = (name: Buffer): string => name.toString().replace(/[\\\uFFFD]/g, "_");
@@ -132,7 +153,7 @@ export function staysInside(path: Buffer, target: string): boolean {
 export async function* entriesOf(walked: AsyncIterable<Entry>, prefix: string): AsyncGenerator<ArchiveEntry> {
   /** The folders above the present entry: their path on the disk, that in the archive, and the names given out in them. */
   const above: { from: string; to: string; names: Names }[] = [{ from: "", to: prefix && `${prefix}/`, names: new Map() }];
-  for await (const { path: from, kind, bytes, modified, file, target, problem } of walked) {
+  for await (const { path: from, kind, bytes, modified, mode, file, target, problem } of walked) {
     const raw = from.toString("latin1");
     const cut = raw.lastIndexOf("/") + 1;
     let folder = above.at(-1);
@@ -147,10 +168,24 @@ export async function* entriesOf(walked: AsyncIterable<Entry>, prefix: string): 
     else if (kind === "folder") {
       above.push({ from: `${raw}/`, to: `${path}/`, names: new Map() });
       yield { path, modified, folder: true };
-    } else if (file) yield { path, modified, file, bytes };
+    } else if (file) yield { path, modified, file, bytes, ...(mode !== undefined && { mode }) };
     else if (target) {
       const link = cleaned(target);
       yield staysInside(from, link) ? { path, modified, link } : { path, leftOut: "It is a link that may lead out of this folder." };
     } else yield { path, leftOut: "It is not a file, a folder or a link." };
+  }
+}
+
+/** Ends an archive that holds more files than one may, and says so in it. They are counted before, so this is for what could not be counted to its end. */
+export async function* atMost(entries: AsyncIterable<ArchiveEntry>, most: number): AsyncGenerator<ArchiveEntry> {
+  let files = 0;
+  let last = "";
+  for await (const entry of entries) {
+    if ("file" in entry && ++files > most) {
+      yield { path: last, leftOut: `More than ${most.toLocaleString("en")} files. Everything after ${last} was left out.` };
+      return;
+    }
+    if (!("leftOut" in entry)) last = entry.path;
+    yield entry;
   }
 }

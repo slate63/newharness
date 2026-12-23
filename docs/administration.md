@@ -563,7 +563,7 @@ Commands the model writes run in a sandbox inside the `server` container. A comm
 
 The container is a second wall: it runs without root, extra capabilities or access to Docker, and its own files are read-only. The sandbox is a strong guard rail, not a guarantee against a determined attack.
 
-**When it is not available,** the server refuses commands, skill scripts, and MCP servers that are programs. In workspaces it also refuses cloning and other git actions, and downloading everything at once. Projects can still be uploaded, except as `.tar.xz` or `.tar.bz2`. Nothing runs unprotected instead. Chat, the file tools and remote MCP servers keep working, but workspaces get no snapshots, so changes cannot be undone. Server settings shows the reason, and so does the log. The usual causes:
+**When it is not available,** the server refuses commands, skill scripts, and MCP servers that are programs. In workspaces it also refuses cloning and other git actions. Projects can still be uploaded, except as `.tar.xz` or `.tar.bz2`, and downloaded. Nothing runs unprotected instead. Chat, the file tools and remote MCP servers keep working, but workspaces get no snapshots, so changes cannot be undone. Server settings shows the reason, and so does the log. The usual causes:
 
 - The [AppArmor profile](#apparmor-ubuntu-debian-and-others) is not loaded, or `compose.apparmor.yaml` is not in use. The log then says something like `bwrap: Failed to make / slave: Permission denied`.
 - The host does not let ordinary programs make user namespaces.

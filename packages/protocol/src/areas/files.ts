@@ -35,6 +35,13 @@ export const ChangesOverview = z.object({
 });
 export type ChangesOverview = z.infer<typeof ChangesOverview>;
 
+/** What files take before they are packed. Git history is `.git`, and packages are `node_modules`, `.venv` and `__pycache__`, at any depth. */
+export const Sizes = z.object({ bytes: z.number(), files: z.number(), gitBytes: z.number(), packageBytes: z.number(), /** False when counting was ended early. */ whole: z.boolean() });
+export type Sizes = z.infer<typeof Sizes>;
+/** What an archive is made without. */
+export const LeaveOut = z.array(z.enum(["git", "packages"])).max(2);
+export type LeaveOut = z.infer<typeof LeaveOut>;
+
 /** One entry of the file, exactly as it was shown. */
 const entry = { id, key: z.string().max(200), hash: z.string().length(64) };
 
@@ -58,9 +65,11 @@ export const filesMethods = {
   /** Not now: holds until the entry changes. */
   "workspaces.declineServer": method(z.object(entry), done),
   "changes.overview": method(z.object({ conversationId: id }), ChangesOverview),
+  /** What a download of the workspace, or of a folder in it, would hold. `busy`: an agent is working in it. */
+  "workspaces.sizes": method(z.object({ id, path: z.string().max(4000).optional() }), Sizes.extend({ busy: z.boolean() })),
 };
 export const filesAccess = {
-  "workspaces.servers": "read", "workspaces.addServer": "change", "workspaces.declineServer": "change", "changes.overview": "read", "files.list": "read", "files.text": "read", "files.download": "read", "files.keep": "change", "files.attach": "change",
+  "workspaces.servers": "read", "workspaces.addServer": "change", "workspaces.declineServer": "change", "changes.overview": "read", "workspaces.sizes": "read", "files.list": "read", "files.text": "read", "files.download": "read", "files.keep": "change", "files.attach": "change",
 } as const satisfies AccessOf<typeof filesMethods>;
 export const filesEvents = [
   /** To connections that opened the conversation: a step made or changed files, or a tool handed one over. */

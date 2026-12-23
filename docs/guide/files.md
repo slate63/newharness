@@ -44,6 +44,21 @@ The workspace appears once everything is unpacked. If something goes wrong, noth
 
 Of the rights of a file only "executable" is kept.
 
+## Downloading a workspace
+
+**Workspaces**, choose one, **Download everything** gives it as one `.zip`, with its hidden files. Open a folder first and the button reads **Download this folder**. This works on every server. A single file is downloaded as it is.
+
+Before anything is packed you see how much it is. Take a tick away to leave out what you do not need:
+
+| Tick | What it stands for |
+|---|---|
+| **Git history** | Everything named `.git` |
+| **Installed packages** | The folders `node_modules`, `.venv` and `__pycache__`, which tools can make again |
+
+Counting ends after ten seconds. For a very large workspace you then read "At least" and a size. One archive holds up to 300,000 files, and one is packed for you at a time. If a download breaks off, start it again.
+
+Links that stay inside the folder are kept. What could not be packed, such as a link that leads out of it or a file that the server cannot read, is listed in `left-out.txt` at the end of the archive.
+
 ## Files in agent work
 
 A new file that the assistant writes with its own tool is listed too. It lies in the workspace, so it stays there when the conversation is deleted. What commands make in a workspace is not listed here. Where the server can take snapshots, [**Changes**](#what-the-assistant-changed) shows it.

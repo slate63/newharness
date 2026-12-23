@@ -6,7 +6,7 @@ declare module "yazl" {
   export class ZipFile extends EventEmitter {
     readonly outputStream: PassThrough;
     /** Not described by the library: everything added so far, which it searches from the beginning after each entry. */
-    entries: { doFileDataPump?: unknown; utf8FileName: Buffer }[];
+    entries: { state: number; getCentralDirectoryRecord(): Buffer }[];
     addReadStream(stream: Readable, path: string, options: Options): void;
     addEmptyDirectory(path: string, options: Pick<Options, "mtime">): void;
     end(): void;

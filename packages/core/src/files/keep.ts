@@ -101,7 +101,7 @@ async function* walked(s: Services, space: UserSpace, files: readonly MadeFile[]
     const entry = { path: Buffer.from(path), kind: "file" as const };
     const found = await s.spaces.made.open(space, conversationId, id);
     if (!found) { yield { ...entry, bytes: 0, modified: new Date(), problem: "It was changed or removed meanwhile." }; continue; }
-    try { yield { ...entry, bytes: found.bytes, modified: (await found.file.stat()).mtime, file: found.file }; } finally { await found.file.close(); }
+    try { const { mtime, mode } = await found.file.stat(); yield { ...entry, bytes: found.bytes, modified: mtime, mode, file: found.file }; } finally { await found.file.close(); }
   }
 }
 /** Files of one folder follow each other. Those that tools handed over come last and lie at the top. */

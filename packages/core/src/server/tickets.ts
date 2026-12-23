@@ -8,7 +8,7 @@ import { UserError } from "../errors.ts";
 export type DownloadBody = Readable | string | Buffer | { body: Readable; bytes: number };
 export type TicketContent = {
   name: string; mediaType: string; open: () => DownloadBody | Promise<DownloadBody>;
-  /** Called once: when the ticket ran out unopened, or when its download has ended, however it did. */
+  /** Called once: when the ticket ran out unopened, or when its download has ended, however it did. One that went well is done before the browser learns that it has everything, so that it can ask for the next at once. */
   done?: () => void;
 };
 
@@ -38,6 +38,8 @@ export class Tickets {
 
 /** Sends what a ticket stands for, or something else that is opened for it; `headers` go before its own. Fails when the server is at fault, and not when the browser went away or took nothing for `quiet` milliseconds. */
 export async function sendDownload(content: TicketContent & { headers?: Record<string, string> }, response: ServerResponse, quiet = quietMs): Promise<void> {
+  let isDone = false;
+  const done = (): void => { if (!isDone) { isDone = true; content.done?.(); } };
   try {
     const opened = await content.open();
     const { body, bytes } = opened instanceof Readable ? { body: opened } : typeof opened === "string" || Buffer.isBuffer(opened) ? { body: Readable.from([opened]) } : opened;
@@ -61,6 +63,7 @@ export async function sendDownload(content: TicketContent & { headers?: Record<s
       }
       // The browser was promised more, so it must not take this for all of it.
       if (bytes !== undefined && left) throw new UserError("conflict", "The file became shorter while it was sent.");
+      done();
     }
     try {
       response.writeHead(200, {
@@ -70,5 +73,5 @@ export async function sendDownload(content: TicketContent & { headers?: Record<s
       });
       await pipeline(parts, response);
     } catch (error) { if (endedBy !== "browser") throw error; } finally { clearTimeout(timer); }
-  } finally { content.done?.(); }
+  } finally { done(); }
 }

@@ -56,6 +56,23 @@ describe("downloads", () => {
     expect(await buffer(empty)).toHaveLength(0);
   });
 
+  it("is done before the browser learns that it has everything, so that the next one can follow at once", async () => {
+    const done = vi.fn();
+    let before = -1;
+    const answering = createServer((_asked, response) => {
+      const end = response.end.bind(response);
+      response.end = ((...how: []) => { before = done.mock.calls.length; return end(...how); }) as typeof response.end;
+      void sendDownload({ ...zip, open: () => Readable.from([Buffer.from("all")]), done }, response);
+    });
+    await new Promise<void>((ready) => { answering.listen(0, "127.0.0.1", ready); });
+    try {
+      const answer = await fetch(`http://127.0.0.1:${(answering.address() as AddressInfo).port}/`);
+      expect(await answer.text()).toBe("all");
+      expect(before).toBe(1);
+      expect(done).toHaveBeenCalledTimes(1);
+    } finally { answering.close(); }
+  });
+
   it("breaks off when a file became shorter while it was sent, so that half of it does not pass for all", async () => {
     const path = join(folder, "shrinks");
     writeFileSync(path, Buffer.alloc(20_000_000, "x"));

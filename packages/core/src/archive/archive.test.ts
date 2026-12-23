@@ -6,7 +6,7 @@ import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { UserSpaces } from "../users/space.ts";
-import { type ArchiveEntry, entriesOf, writeArchive } from "./archive.ts";
+import { type ArchiveEntry, atMost, entriesOf, writeArchive } from "./archive.ts";
 import { ArchivePlaces, archivesOf } from "./places.ts";
 import { type Entry, walk } from "./walk.ts";
 
@@ -80,6 +80,15 @@ it("has no list of what is missing when nothing is, and a name of its own for on
   expect(read("left-out (2).txt")).toBe("a_b: Forged.: Gone.\n");
   await save(listed());
   expect(readFileSync(zip)).toHaveLength(22);
+});
+
+it("ends at the most files there may be, and says where", async () => {
+  const text = (path: string): ArchiveEntry => ({ path, file: undefined as never, bytes: 0 });
+  const all: ArchiveEntry[] = [];
+  for await (const entry of atMost(listed({ path: "d", folder: true }, text("d/1"), { path: "d/pipe", leftOut: "No." }, text("d/2\nx"), { path: "e", folder: true }, text("e/3"), text("e/4")), 2)) all.push(entry);
+  expect(all.map(({ path }) => path)).toEqual(["d", "d/1", "d/pipe", "d/2\nx", "e", "e"]);
+  await save(listed(all.at(-1) as ArchiveEntry, { path: "a", leftOut: "Two\nlines." }));
+  expect(read("left-out.txt")).toBe("e: More than 2 files. Everything after e was left out.\na: Two_lines.\n");
 });
 
 it("keeps only links that cannot lead out of the folder, whatever other links they pass", async () => {

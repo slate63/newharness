@@ -11,6 +11,11 @@ export const files = {
   project: "Project", folder: "Folder", folderHelp: "Leave it empty for the top. A folder that does not exist is made.", nowhere: "You have no project and no workspace yet. Make one, and you can keep files in it.",
   kept: (name: string, place: string) => `Kept in ${place} as ${name}.`, inPanel: "the side panel",
   copyToWorkspace: (count: number) => (count === 1 ? "Copy the file into the workspace" : `Copy the ${count} files into the workspace`), copyHelp: "The copies go into the folder from-chat.",
+  sizes: {
+    line: (whole: boolean, bytes: string, files: string | null) => `${whole ? "About" : "At least"} ${bytes}${files === null ? "" : ` in ${files}`}, before packing.`, files: (count: number, shown: string) => (count === 1 ? "1 file" : `${shown} files`),
+    git: "Git history", packages: "Installed packages", part: (name: string, bytes: string) => `${name} (${bytes})`, counting: "Counting the files", downloadFolder: "Download this folder", folderTitle: (name: string) => `Download the folder ${name}`,
+    busy: "An agent is working here, so files may be caught half changed.", again: "If a download breaks off, start it again. It cannot be continued.",
+  },
   changes: {
     notHere: "This server cannot take snapshots. This is what the assistant wrote with its own tools. It cannot be undone here.", workspaceTooLarge: "The workspace is larger than 2 GB, so there are no snapshots. Changes by commands are not in this list.",
     failed: (reason: string) => `No snapshot could be taken: ${reason}`, expired: "The snapshots of this conversation are over 30 days old and gone.", nothingYet: "Nothing yet. What the assistant changes appears here.",

@@ -8,6 +8,8 @@ export type Entry = {
   /** Of a file, when it was opened, or when it was last seen if it could not be. 0 for anything else. */
   bytes: number;
   modified: Date;
+  /** Of a file: its rights, as the disk has them. */
+  mode?: number;
   /** Of a file: open until the next entry is asked for. */
   file?: FileHandle;
   /** Of a link: what it says, which is never followed. */
@@ -20,6 +22,10 @@ export type WalkOptions = {
   skip?: (path: string, kind: Entry["kind"]) => boolean;
   /** Called off, the walk fails, so that half of a folder never passes for all of it. */
   signal?: AbortSignal;
+  /** Begins at this folder below the root, with parts joined by "/". Paths then count from there. */
+  below?: string;
+  /** Files are only looked at, which is enough for counting them and much faster. */
+  unopened?: boolean;
 };
 
 /** Why an entry is passed over: it is gone or something else by now, cannot be read, or is no file, folder or link. */
@@ -36,18 +42,18 @@ export const longestPath = 4096;
 /** Fails for a link. Non-blocking, so that a named pipe left by a command cannot hang the server. */
 const openEntry = (path: string | Buffer, flags = 0): Promise<FileHandle> => open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | flags);
 export const openFolder = (path: string): Promise<FileHandle> => openEntry(path, constants.O_DIRECTORY);
-/** A regular file below a folder that a command may be changing. No link is followed at any step. Undefined when it is gone, cannot be read or is something else. The caller closes it. */
-export async function openBelow(root: string, path: string): Promise<FileHandle | undefined> {
+/** A regular file, or a folder, below a folder that a command may be changing. No link is followed at any step. Undefined when it is gone, cannot be read or is something else. The caller closes it. */
+export async function openBelow(root: string, path: string, wanted: "file" | "folder" = "file"): Promise<FileHandle | undefined> {
   const steps = path.split("/");
   if (steps.some((step) => ["", ".", ".."].includes(step))) return undefined;
   let opened = await openFolder(root).catch((error) => passOver(error));
   for (const [index, step] of steps.entries()) {
     if (!opened) return undefined;
     const above = opened;
-    try { opened = await openEntry(`${await placeOf(above)}/${step}`, index < steps.length - 1 ? constants.O_DIRECTORY : 0).catch((error) => passOver(error)); }
+    try { opened = await openEntry(`${await placeOf(above)}/${step}`, wanted === "folder" || index < steps.length - 1 ? constants.O_DIRECTORY : 0).catch((error) => passOver(error)); }
     finally { await above.close(); }
   }
-  if (!opened || (await opened.stat()).isFile()) return opened;
+  if (!opened || wanted === "folder" || (await opened.stat()).isFile()) return opened;
   await opened.close();
   return undefined;
 }
@@ -87,7 +93,8 @@ const kindOf = (stat: Stats): Entry["kind"] => (stat.isFile() ? "file" : stat.is
  * The server runs on Linux; on macOS, for development, it relies on a disk that can be read by file number, and fails on any other.
  */
 export async function* walk(root: string, options: WalkOptions = {}): AsyncGenerator<Entry> {
-  const folder = await openFolder(root);
+  const folder = options.below ? await openBelow(root, options.below, "folder") : await openFolder(root);
+  if (!folder) throw Object.assign(new Error("The folder is gone, or cannot be read."), { code: "ENOENT" });
   try {
     await access(await placeOf(folder));
     yield* walkOpened(folder, await namesIn(folder), options);
@@ -95,7 +102,7 @@ export async function* walk(root: string, options: WalkOptions = {}): AsyncGener
 }
 
 /** The same for a folder that is open already, and stays open, and the names in it. */
-export async function* walkOpened(root: FileHandle, inRoot: readonly Buffer[], { skip, signal }: WalkOptions = {}): AsyncGenerator<Entry> {
+export async function* walkOpened(root: FileHandle, inRoot: readonly Buffer[], { skip, signal, unopened = false }: WalkOptions = {}): AsyncGenerator<Entry> {
   /** The folders above the present entry, with the names in them that are still to come. */
   const above = [{ folder: root, path: Buffer.alloc(0), names: inRoot.values() }];
   try {
@@ -115,7 +122,7 @@ export async function* walkOpened(root: FileHandle, inRoot: readonly Buffer[], {
       if (skip?.(path.toString(), entry.kind)) continue;
       if (entry.kind === "folder" && path.length > longestPath) problem = "It lies too deep in other folders.";
       if (problem !== undefined) { yield { ...entry, problem }; continue; }
-      if (entry.kind === "other") { yield entry; continue; }
+      if (entry.kind === "other" || (unopened && entry.kind === "file")) { yield entry; continue; }
       const target = entry.kind === "link" ? await readlink(source, { encoding: "buffer" }).catch((error) => passOver(error)) : undefined;
       if (target) { yield { ...entry, target }; continue; }
 
@@ -128,7 +135,7 @@ export async function* walkOpened(root: FileHandle, inRoot: readonly Buffer[], {
         const kind = kindOf(found);
         const now: Entry = { path, kind, bytes: found.isFile() ? found.size : 0, modified: found.mtime };
         if (kind !== entry.kind && skip?.(path.toString(), kind)) continue;
-        if (kind === "file") yield { ...now, file: opened };
+        if (kind === "file") yield { ...now, mode: found.mode, file: opened };
         else if (kind === "folder") {
           const names = await namesIn(opened).catch((error) => { problem = reasonOf(error); return undefined; });
           if (names) {

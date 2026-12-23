@@ -1,3 +1,4 @@
+import type { Sizes } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpaces } from "../users/space.ts";
@@ -16,10 +17,12 @@ export class ArchivePlaces {
   }
 }
 
-const known = new WeakMap<UserSpaces, { places: ArchivePlaces }>();
+/** `sizes` holds what was counted within the last minute, by person, folder and what was left out. */
+type Archives = { places: ArchivePlaces; sizes: Map<string, { until: number; sizes: Promise<Sizes> }> };
+const known = new WeakMap<UserSpaces, Archives>();
 /** Those of this server. Several can run in one process. */
-export function archivesOf({ spaces }: Pick<Services, "spaces">): { places: ArchivePlaces } {
+export function archivesOf({ spaces }: Pick<Services, "spaces">): Archives {
   let archives = known.get(spaces);
-  if (!archives) known.set(spaces, (archives = { places: new ArchivePlaces() }));
+  if (!archives) known.set(spaces, (archives = { places: new ArchivePlaces(), sizes: new Map() }));
   return archives;
 }

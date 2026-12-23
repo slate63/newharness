@@ -34,7 +34,9 @@ it("a command reads an offered folder and changes nothing in it, also one of a h
 });
 
 it("what somebody else makes there while a command runs is not removed after it", async () => {
-  const running = run("until [ -e .vscode ]; do sleep 0.05; done; echo seen");
+  const running = run("touch /tmp/started; until [ -e .vscode ]; do sleep 0.05; done; echo seen");
+  // Only once the command runs, because what was there before it is never removed.
+  await expect.poll(() => existsSync(join(base, "tmp/started")), { timeout: 20_000 }).toBe(true);
   mkdirSync(join(ws, ".vscode"));
   writeFileSync(join(ws, ".vscode/settings.json"), "{}");
   expect((await running).output.trim()).toBe("seen");

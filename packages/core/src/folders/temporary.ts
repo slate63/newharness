@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { removeTemporary } from "../workspace/files.ts";
@@ -38,7 +38,8 @@ export class TemporaryNotes {
         const host = join(this.#root, folder);
         // Only a folder right below the place where they are mounted.
         if (/^\.{0,2}$|\//.test(folder) || !lstatSync(host, { throwIfNoEntry: false })?.isDirectory()) return true;
-        return !removeTemporary(host, path);
+        // Where a disk is away, the empty folder it is mounted on can still be seen.
+        return !readdirSync(host).length || !removeTemporary(host, path);
       } catch { return true; }
     });
     this.#saveIfPossible();

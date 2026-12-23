@@ -3,19 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundState, CommandEngine, EnginePlace } from "../../packages/core/src/workspace/engines/engine.ts";
+import { checkpointsOf } from "../../packages/core/src/server/checkpoints.ts";
 import { enginesOf } from "../../packages/core/src/workspace/engines/engines.ts";
 import { member, results, start } from "../fixtures/assistant.ts";
 import type { TestClient } from "../fixtures/client.ts";
 import type { FakeReply } from "../fixtures/fake-model.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
-// As on a machine where the command sandbox cannot start.
-vi.mock(import("../../packages/core/src/workspace/sandbox-status.ts"), async (original) => ({ ...await original(), checkSandbox: async () => ({ available: false as const, reason: "test" }) }));
+/** As on a machine where the command sandbox cannot start, except where a test says that it can. */
+const sandbox = vi.hoisted(() => ({ available: false, reason: "test" }));
+vi.mock(import("../../packages/core/src/workspace/sandbox-status.ts"), async (original) => ({ ...await original(), checkSandbox: async () => sandbox as never }));
 
 const gone = "The folder is not there. Is it still mounted?";
 const notListed = { code: "not-found", message: "That folder no longer exists." };
 const locked: string[] = [];
-afterEach(() => { for (const path of locked.splice(0)) chmodSync(path, 0o755); });
+afterEach(() => { sandbox.available = false; for (const path of locked.splice(0)) chmodSync(path, 0o755); });
 const idOf = async (client: TestClient) => (await client.call("server.info", {})).user.id;
 const make = (client: TestClient, folder = "papers") => client.call("workspaces.create", { name: "My papers", kind: "offered", offered: folder });
 const entry = async (client: TestClient, id: string) => (await client.call("workspaces.list", {})).find((each) => each.id === id);
@@ -150,6 +152,24 @@ describe("an offered folder as a workspace", () => {
   });
 });
 
+it("where commands can run too, no snapshot is taken of it, the search stays outside the sandbox, and no program from its file is offered", async () => {
+  sandbox.available = true;
+  const { ada, adaId, offer, papers, agent, server } = await begin();
+  writeFileSync(join(papers, ".mcp.json"), JSON.stringify({ mcpServers: { db: { command: "npx", args: ["-y", "db-server"] } } }));
+  await offer([adaId]);
+  const { id } = await make(ada);
+  const own = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
+  const space = await spaceOf(server, ada);
+  const { services } = server.core;
+  const [talk, other] = [await agent(ada, id), await agent(ada, own.id)];
+  expect(checkpointsOf(services, space, other)).toBeDefined();
+  expect(checkpointsOf(services, space, talk)).toBeUndefined();
+  const found = await services.workspaces.for(space, space.conversation(talk)).search("names", "*.txt", undefined, 50, new AbortController().signal);
+  expect(found.hits).toEqual(["a.txt", "sub/b.txt"]);
+  await ada.call("workspaces.update", { id, trusted: true });
+  expect((await ada.call("workspaces.servers", { id })).servers).toMatchObject([{ key: "db", state: "blocked", problem: "A folder of the server's machine cannot be given to an MCP server." }]);
+});
+
 describe("a person who is taken off the list", () => {
   it("has it no more from the next call on, and what ran there for them ends, while the others go on", async () => {
     const { ada, bob, adaId, bobId, offer, does, agent, server } = await begin();
@@ -255,14 +275,16 @@ it("a temporary file that a crash left behind goes at the next start, and nothin
   const noted = [...ours, ".nh-notes.tmp", "a.txt", ".nh-cccccccccccc.tmp", "link/.nh-dddddddddddd.tmp", "../music/.nh-eeeeeeeeeeee.tmp"].map((path) => ({ folder: "papers", path }));
   writeFileSync(join(root, "music", ".nh-eeeeeeeeeeee.tmp"), "x");
   const away = { folder: "away", path: ".nh-0123456789ab.tmp" };
+  const unmounted = { folder: "unmounted", path: "sub/.nh-0123456789ab.tmp" };
+  mkdirSync(join(root, "unmounted"));
   const file = join(dir, "data", "offered-temporary.json");
-  writeFileSync(file, JSON.stringify([...noted, away, { folder: "..", path: ".nh-0123456789ab.tmp" }]));
+  writeFileSync(file, JSON.stringify([...noted, away, unmounted, { folder: "..", path: ".nh-0123456789ab.tmp" }]));
   const first = await startTestServer({ dir, env: { NH_OFFERED_DIR: root, NH_DATABASE_DIR: join(dir, "database") } });
   await first.stop();
   for (const path of ours) expect(existsSync(join(papers, path)), path).toBe(false);
   for (const path of [...theirs, ".nh-cccccccccccc.tmp", "sub/.nh-dddddddddddd.tmp", "../music/.nh-eeeeeeeeeeee.tmp"]) expect(existsSync(join(papers, path)), path).toBe(true);
   // What cannot be reached now is tried again at another start.
-  expect(JSON.parse(readFileSync(file, "utf8"))).toContainEqual(away);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(expect.arrayContaining([away, unmounted]));
   mkdirSync(join(root, "away"));
   writeFileSync(join(root, "away", away.path), "x");
   const second = await startTestServer({ dir, env: { NH_OFFERED_DIR: root, NH_DATABASE_DIR: join(dir, "database") } });

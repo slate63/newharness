@@ -76,7 +76,7 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     const coreOwnOnly: MethodName[] = [
       "server.info", "setup.status", "account.sessions", "account.changePassword", "account.startSecondFactor", "account.finishSecondFactor", "account.removeSecondFactor", "account.export", "account.deleteEverything", "apiKeys.list", "apiKeys.create", "account.storage", "settings.get", "settings.update", "privacy.log", "models.connections", "models.roles",
       "conversations.list", "conversations.close", "conversations.closeHelper", "search", "skills.list", "skills.create", "skills.discard", "permissions.rules", "projects.list", "projects.create", "memory.list", "memory.add", "memory.forgetEverything", "memory.proposals", "connectors.list", "connectors.readConfig",
-      "workspaces.list", "workspaces.create", "workspaces.hostChoices", "jobs.list", "schedules.list",
+      "workspaces.list", "workspaces.hostChoices", "jobs.list", "schedules.list",
     ];
     const { attacks, ownOnly } = joinAreas({ core: { own: async () => {}, attacks: () => coreAttacks, ownOnly: coreOwnOnly }, ...areas }, made);
     expect(new Set([...Object.keys(attacks), ...ownOnly])).toEqual(new Set(Object.keys(methods)));

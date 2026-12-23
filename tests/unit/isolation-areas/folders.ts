@@ -11,7 +11,11 @@ export const offeredDir = (): string => {
 };
 export const area: IsolationArea = {
   own: async (ada, { user }) => { await ada.confirmed("folders.save", { name: "zanzibar", writable: true, people: [user] }); },
-  // Administration, refused to a member whatever the parameters.
-  attacks: () => ({ "folders.list": {}, "folders.save": { name: "zanzibar", writable: true, people: [] } }),
+  attacks: () => ({
+    // Administration, refused to a member whatever the parameters.
+    "folders.list": {}, "folders.save": { name: "zanzibar", writable: true, people: [] },
+    // Anyone may make a workspace, but not of a folder that is offered to somebody else.
+    "workspaces.create": { name: "x", kind: "offered", offered: "zanzibar" },
+  }),
   ownOnly: ["folders.mine"],
 };

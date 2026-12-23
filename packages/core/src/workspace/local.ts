@@ -116,9 +116,7 @@ export class LocalWorkspace implements Workspace {
     const { root } = this.#locate(path);
     const inner = posix.relative(root.inside, target.path);
     // Outside the workspace folder no name acts later: nobody else works there, and the server's git never does.
-    const files = openFiles(root.host, { caller: root.inside === this.folder ? "model" : "unpack", inPlace: (file) => isMounted(join(root.host, file)), ...(root.temporary ? { temporary: root.temporary } : {}),
-      // The right to it can end while the change waits for its turn.
-      ...(root.commands === "read" ? { before: async () => { const now = this.resolve(path); if (!now.writable) throw new UserError("refused", now.refusal ?? `${now.path} cannot be changed.`); } } : {}) });
+    const files = openFiles(root.host, { caller: root.inside === this.folder ? "model" : "unpack", inPlace: (file) => isMounted(join(root.host, file)), ...(root.temporary ? { temporary: root.temporary } : {}) });
     try { return { created: (await files.writeBytes(inner, Buffer.from(text), options)).created }; }
     catch (error) { throw error instanceof FileError ? new FileError(error.fileCode, this.#inFull(error.message, inner, target.path)) : error; }
   }

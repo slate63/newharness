@@ -7,6 +7,7 @@ import { TestClient } from "../../../tests/fixtures/client.ts";
 import { startTestServer, type TestServer } from "../../../tests/fixtures/server.ts";
 import type { FeatureModule } from "../src/feature.ts";
 import { featureModules } from "../src/features.ts";
+import { noticesFeature } from "../src/notices/feature.ts";
 import { holdsOutsideText } from "../src/conversation/outside-text.ts";
 import { capText } from "../src/conversation/tokens.ts";
 import type { Handlers, Services } from "../src/server/services.ts";
@@ -88,7 +89,7 @@ describe("a feature", () => {
   const other: FeatureModule = { name: "other", create: () => ({ hooks: { describeReply: () => ({ usedMemory: true }) }, privateText: () => ["another page"], start: () => { seen.started?.push("other"); } }) };
 
   beforeAll(async () => {
-    server = await startTestServer({ features: [feature, other] });
+    server = await startTestServer({ features: [noticesFeature, feature, other] });
     ada = await server.administrator();
   });
   afterAll(async () => { ada.close(); await server.stop(); expect(seen.closed).toEqual([true]); });

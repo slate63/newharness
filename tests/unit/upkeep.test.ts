@@ -62,7 +62,7 @@ it("tells the owner when a job needs them", async () => {
   const ada = await server.administrator();
   const workspace = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
   await ada.call("jobs.create", { prompt: "paint it", title: "Paint", workspaceId: workspace.id, mode: "ask" });
-  await expect.poll(() => ada.events.find((event) => event.type === "notification")).toMatchObject({ title: "Paint: has a question", body: "Red or blue?" });
+  await expect.poll(() => ada.events.find((event) => event.type === "notification")).toMatchObject({ title: "Paint", body: "It has a question for you." });
 });
 
 it("exports diagnostics without names, addresses or codes", async () => {

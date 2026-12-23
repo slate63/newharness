@@ -138,6 +138,7 @@ describe("API keys", () => {
       ["account.removeSecondFactor", {}], ["users.resetCode", { id: bobId }], ["users.removeSecondFactor", { id: bobId }],
       ["connectors.finishSignIn", { id: "x", address: "http://localhost:47813/return?code=x&state=y" }],
       ["folders.list", {}], ["folders.save", { name: "papers", writable: false, people: [bobId] }],
+      ["presence.set", { looking: true, conversationId: null }],
     ];
     expect(Object.entries(methodAccess).filter(([, access]) => access === "browser").map(([method]) => method).sort()).toEqual(tries.map(([method]) => method).sort());
     for (const [method, params] of tries) expect(await api(key, method, params, { confirm: { password } }), method).toMatchObject({ status: 403, error: { code: "refused", message: expect.stringContaining("API key cannot") } });

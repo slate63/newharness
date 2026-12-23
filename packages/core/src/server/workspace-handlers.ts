@@ -118,7 +118,7 @@ export const workspaceHandlers: Handlers = {
   "conversations.stopBackground": { run: async ({ id, handle }, { space }, s) => { await s.workspaces.for(space, space.conversation(id)).stopBackground(handle); s.sendWork(space, id); return {}; } },
   "conversations.approvePlan": {
     sensitive: ({ mode }) => mode === "auto-run",
-    run: async ({ id, mode }, { space }, s) => {
+    run: async ({ id, mode }, { space, by }, s) => {
       if (space.conversation(id).mode !== "plan") throw new UserError("conflict", "This conversation is not in plan mode.");
       const store = space.storeFor(id);
       const asked = () => store.path(id).findLast((event) => event.kind === "user")?.id;
@@ -126,7 +126,7 @@ export const workspaceHandlers: Handlers = {
       store.update(id, { mode });
       s.engine.announce(space, id);
       try {
-        await s.engine.send(space, id, { text: "The plan is approved. Carry it out.", attachments: [] }, { notices: [{ label: "mode", text: `Plan mode is off. The permission mode is now "${mode}", so you can change files and run commands.` }] });
+        await s.engine.send(space, id, { text: "The plan is approved. Carry it out.", attachments: [] }, { notices: [{ label: "mode", text: `Plan mode is off. The permission mode is now "${mode}", so you can change files and run commands.` }], quiet: by.kind === "key" });
       } catch (error) {
         // The model was not told, so the plan still waits for an answer.
         if (asked() === before) { store.update(id, { mode: "plan" }); s.engine.announce(space, id); }

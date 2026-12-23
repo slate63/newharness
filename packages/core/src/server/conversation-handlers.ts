@@ -89,7 +89,7 @@ export const conversationHandlers: Handlers = {
     },
   },
   "conversations.send": {
-    run: async ({ id, text, attachments, parentId }, { space }, s) => {
+    run: async ({ id, text, attachments, parentId }, { space, by }, s) => {
       if (!text.trim() && !attachments?.length) throw new UserError("invalid", "Write a message first.");
       const store = space.storeFor(id);
       const conversation = store.get(id);
@@ -106,7 +106,7 @@ export const conversationHandlers: Handlers = {
         name: started.skill, before: conversation.retiredSkills.includes(started.skill) ? "retired" as const : conversation.skills.some((entry) => entry.name === started.skill) ? "active" as const : "none" as const,
         restore: (before: SkillBefore) => { s.skills.restore(space, id, started.skill, before); s.engine.announce(space, id); s.engine.sendContext(space, id); },
       };
-      const eventId = await s.engine.deliver(space, id, body, { parentId, notices: all, skill });
+      const eventId = await s.engine.deliver(space, id, body, { parentId, notices: all, skill, quiet: by.kind === "key" });
       if (started) s.engine.announce(space, id);
       return { eventId };
     },
@@ -122,9 +122,9 @@ export const conversationHandlers: Handlers = {
     },
   },
   "conversations.regenerate": {
-    run: async ({ id, eventId, model }, { user, space }, s) => {
+    run: async ({ id, eventId, model }, { user, space, by }, s) => {
       if (model) s.connections.get(user.id, model.connectionId);
-      await s.engine.regenerate(space, id, eventId, model);
+      await s.engine.regenerate(space, id, eventId, model, { quiet: by.kind === "key" });
       return {};
     },
   },

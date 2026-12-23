@@ -13,6 +13,8 @@ import { newId, sha256 } from "../storage/ids.ts";
 import { isOutsideText } from "../storage/settings.ts";
 import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput } from "../tools/tool.ts";
 import type { Bus } from "../users/bus.ts";
+import { Notices } from "../notices/notices.ts";
+import { asked } from "../notices/texts.ts";
 import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
@@ -61,6 +63,12 @@ export type SkillBefore = "none" | "retired" | "active";
 type Queued = { id: string; body: EventOf<"user">["body"]; notices: EventOf<"notice">["body"][]; event?: EventOf<"user">; skill?: { name: string; before: SkillBefore; restore: (before: SkillBefore) => void } | undefined };
 type Run = {
   userId: string; conversationId: string; abort: AbortController; activity: "queued" | "running" | "waiting"; level: Priority;
+  /** When it was claimed, by the clock. */
+  began: number;
+  /** An API key began it, so nobody waits for it at a page. A message from a browser makes it the person's. */
+  quiet: boolean;
+  /** The number of steps after which it was paused, if that is how it ended. */
+  limit: number | null;
   partial: { text: string; reasoning: string; tool: string } | null;
   pending: Map<string, { request: PendingRequest; resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
   finished: Promise<void>;
@@ -143,6 +151,8 @@ export const defaultHooks: EngineHooks = {
 
 /** Runs conversations: one loop per conversation, driven only by what its history says comes next. */
 export class Engine {
+  /** Who is told that something happened. */
+  readonly notices: Notices;
   readonly #bus: Bus;
   readonly #connections: Connections;
   readonly #hooks: EngineHooks;
@@ -158,6 +168,7 @@ export class Engine {
 
   constructor(options: { bus: Bus; connections: Connections; hooks: Partial<EngineHooks>; log: (line: string) => void; seed?: number | undefined }) {
     this.#bus = options.bus;
+    this.notices = new Notices(options.bus);
     this.#connections = options.connections;
     this.#hooks = { ...defaultHooks, ...options.hooks };
     this.#log = options.log;
@@ -228,16 +239,16 @@ export class Engine {
    * Sends a message. To work that is under way it is added: it is read before the next step, or after the last one, which then is not the last.
    * Returns the id its event has or will have.
    */
-  async deliver(space: UserSpace, id: string, body: EventOf<"user">["body"], { skill, ...options }: { parentId?: string | undefined | null; notices?: EventOf<"notice">["body"][]; skill?: Queued["skill"] } = {}): Promise<string> {
+  async deliver(space: UserSpace, id: string, body: EventOf<"user">["body"], { skill, ...options }: { parentId?: string | undefined | null; notices?: EventOf<"notice">["body"][]; skill?: Queued["skill"]; /** It comes from an API key. */ quiet?: boolean } = {}): Promise<string> {
     const eventId = newId();
-    try { await this.#deliver(space, { id: eventId, body, notices: [...(options.notices ?? [])], skill }, id, options.parentId); } catch (error) {
+    try { await this.#deliver(space, { id: eventId, body, notices: [...(options.notices ?? [])], skill }, id, options.parentId, options.quiet ?? false); } catch (error) {
       // Refused, so the skill it would have started is as it was.
       if (skill && space.has(id) && !space.storeFor(id).path(id).some((event) => event.id === eventId)) this.#withdrawSkill(space, id, skill, 0);
       throw error;
     }
     return eventId;
   }
-  async #deliver(space: UserSpace, message: Queued, id: string, parentId: string | undefined | null): Promise<void> {
+  async #deliver(space: UserSpace, message: Queued, id: string, parentId: string | undefined | null, quiet: boolean): Promise<void> {
     const { body, notices } = message;
     while (parentId === undefined) {
       space.conversation(id);
@@ -246,6 +257,7 @@ export class Engine {
         this.#refuseIfTooLong(space, id, body.text);
         if ((run.inbox?.length ?? 0) >= mostQueued) throw new UserError("unavailable", `${mostQueued} messages are waiting already. Wait until they are read.`);
         run.inbox?.push(message);
+        if (!quiet) run.quiet = false;
         this.#sendQueue(space, id);
         return;
       }
@@ -256,7 +268,7 @@ export class Engine {
       await run.finished;
       if (this.#runs.get(id) === run) break;
     }
-    await this.send(space, id, body, { ...(parentId === undefined ? {} : { parentId }), notices, eventId: message.id });
+    await this.send(space, id, body, { ...(parentId === undefined ? {} : { parentId }), notices, eventId: message.id, quiet });
   }
   takeBack(space: UserSpace, id: string, eventId: string): void {
     space.conversation(id);
@@ -346,7 +358,7 @@ export class Engine {
     if (size > window * 0.6) throw new UserError("invalid", `That message is about ${size} tokens, too long for this model's window of ${window}. Attach it as a file or split it.`);
   }
 
-  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { eventId?: string; parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; watch?: Watch; turns?: { count: number } } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
+  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { eventId?: string; parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; watch?: Watch; turns?: { count: number }; /** An API key asked for it. */ quiet?: boolean } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
     const level = options.level ?? priority.interactive;
     this.#refuseIfBusy(space, id, options.ask ? priority.job : level);
     const store = space.storeFor(id);
@@ -354,6 +366,7 @@ export class Engine {
     // Claim the conversation before the first await, so two quick messages cannot both start.
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
+    run.quiet = options.quiet ?? false;
     run.watch = options.watch;
     if (options.turns) run.turns = options.turns;
     // Left over from a run that failed. They were written before this one.
@@ -406,11 +419,12 @@ export class Engine {
   }
 
   /** Continues from any event, as a new branch; with a model, under a new prefix. */
-  async regenerate(space: UserSpace, id: string, eventId: string, model?: ModelRef): Promise<void> {
+  async regenerate(space: UserSpace, id: string, eventId: string, model?: ModelRef, { quiet = false }: { quiet?: boolean } = {}): Promise<void> {
     this.#refuseIfBusy(space, id, priority.interactive);
     const store = space.storeFor(id);
     const before = { head: store.head(id), model: store.get(id).model };
     const run = this.#claim(space, id, priority.interactive);
+    run.quiet = quiet;
     try {
       await this.#hooks.still(store.get(id), run.abort.signal);
       store.setHead(id, eventId);
@@ -482,10 +496,11 @@ export class Engine {
     return run.finished;
   }
   /** Lets work go on that was paused after a number of steps. */
-  goOn(space: UserSpace, id: string): void {
+  goOn(space: UserSpace, id: string, { quiet = false }: { quiet?: boolean } = {}): void {
     this.refuseUnlessPaused(space, id);
     this.#refuseIfBusy(space, id, priority.interactive);
     const run = this.#claim(space, id, priority.interactive);
+    run.quiet = quiet;
     try { this.noteGoOn(space, id); } catch (error) {
       // First of all, or the conversation would stay busy if the database is what failed.
       this.#runs.delete(id);
@@ -557,6 +572,7 @@ export class Engine {
     if (!entry) throw new UserError("not-found", "That question was already answered or is no longer needed.");
     if (entry.request.kind !== answer.kind) throw new UserError("invalid", "That answer does not fit the question.");
     entry.resolve(answer);
+    this.notices.seen(space, id);
   }
   pendingRequest(id: string, requestId: string): PendingRequest | undefined { return this.#runs.get(id)?.pending.get(requestId)?.request; }
 
@@ -574,7 +590,7 @@ export class Engine {
     if (this.#barred.has(space.id)) throw notFound("account");
     // Whoever stops it in its first moments waits for its end too.
     const { promise: finished, resolve: settle } = Promise.withResolvers<void>();
-    const run: Run = { userId: space.id, conversationId: id, abort: new AbortController(), activity: "running", level, partial: null, pending: new Map(), finished, settle: (rest) => settle(rest), turns: { count: 0 }, inbox: [] };
+    const run: Run = { userId: space.id, conversationId: id, abort: new AbortController(), activity: "running", level, began: Date.now(), quiet: false, limit: null, partial: null, pending: new Map(), finished, settle: (rest) => settle(rest), turns: { count: 0 }, inbox: [] };
     this.#runs.set(id, run);
     try { this.announce(space, id); } catch (error) { this.#runs.delete(id); throw error; }
     run.inbox = this.#unreadOf(space).get(id) ?? [];
@@ -603,6 +619,7 @@ export class Engine {
         this.sendContext(space, run.conversationId);
       } catch (error) { this.#log(`Conversation ${run.conversationId}: ${String(error)}`); }
       if (run.ask) return;
+      this.notices.ended(space, { conversationId: run.conversationId, began: run.began, stopped: run.abort.signal.aborted, quiet: run.quiet, job: run.level === priority.job, limit: run.limit });
       void this.#modelOf(space, run.conversationId).catch(() => undefined).then((model) => this.#hooks.settled(space, space.conversation(run.conversationId), model)).catch(() => undefined);
     });
     run.settle(run.finished);
@@ -627,6 +644,7 @@ export class Engine {
     const id = run.conversationId;
     const store = space.storeFor(id);
     const { signal } = run.abort;
+    run.limit = null;
     let overflowed = false;
     let own = false;
     await this.#hooks.still(store.get(id), signal);
@@ -662,11 +680,11 @@ export class Engine {
         continue;
       }
       const limit = this.#hooks.turnLimit(space, store.get(id));
-      if (run.turns.count >= limit) return this.#fail(space, run, atLimit(limit), "stopped");
+      if (run.turns.count >= limit) { run.limit = limit; return this.#fail(space, run, atLimit(limit), "stopped"); }
       const due = next.step === "model" ? lookDue(path) : undefined;
       if (due !== undefined) {
         const { steps, still } = look(path, due);
-        if (still && due === looking.again) return this.#fail(space, run, standsStill(steps), "stopped");
+        if (still && due === looking.again) { run.limit = steps; return this.#fail(space, run, standsStill(steps), "stopped"); }
         if (still) this.append(space, id, "notice", progressNotice);
       }
       // Counted before anything is awaited, because the helpers of a job count together. A call that the person started is no step of the model.
@@ -916,9 +934,7 @@ export class Engine {
       run.pending.set(request.id, { request, resolve, reject });
       this.#setActivity(space, run, "waiting");
       const told = publish();
-      if (!told && !this.#bus.isOpen(space.id, id)) {
-        this.#bus.toUser(space.id, { type: "notification", title: space.conversation(id).title || "A conversation needs you", body: request.kind === "question" ? request.question : "title" in request ? request.title : request.message, conversationId: id });
-      }
+      if (!told) this.notices.tell(space, { ...asked(request), conversationId: id, title: space.conversation(id).title });
     }).finally(() => {
       run.pending.delete(request.id);
       if (run.pending.size === 0) this.#setActivity(space, run, "running");

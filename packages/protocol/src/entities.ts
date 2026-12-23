@@ -451,7 +451,12 @@ export const compactionLevels = { lowest: 0.3, highest: 0.9, step: 0.05 } as con
 export const UserSettings = z.object({
   instructions: z.string().max(20_000), theme: z.enum(["system", "light", "dark"]),
   memory: z.object({ enabled: z.boolean(), approval: z.boolean() }),
+  /** Whether the browser may show notifications. */
   notifications: z.boolean(),
+  /** Whether a page plays two tones with a notification. */
+  sound: z.boolean(),
+  /** Whether a notification shows the beginning of what was said. Otherwise it only says that there is something. */
+  noticeText: z.boolean(),
   /** When a conversation fills the window: summarise by itself, and at which share of it. */
   compaction: z.object({ automatic: z.boolean(), at: z.number().min(compactionLevels.lowest).max(compactionLevels.highest) }),
   /** Such as `Europe/Berlin`. It decides which day the model is told it is. Null until a page of this person has said it. */

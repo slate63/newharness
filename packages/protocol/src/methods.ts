@@ -13,7 +13,7 @@ import { hooksEvents, hooksMethods } from "./areas/hooks.ts";
 import { importEvents, importMethods } from "./areas/import.ts";
 import { itemsEvents, itemsMethods } from "./areas/items.ts";
 import { languagesEvents, languagesMethods } from "./areas/languages.ts";
-import { noticesEvents, noticesMethods } from "./areas/notices.ts";
+import { NoticeKind, noticesEvents, noticesMethods } from "./areas/notices.ts";
 import { offersEvents, offersMethods } from "./areas/offers.ts";
 import { picturesEvents, picturesMethods } from "./areas/pictures.ts";
 import { pluginsEvents, pluginsMethods } from "./areas/plugins.ts";
@@ -362,7 +362,8 @@ export const coreEvents = [
   z.object({ type: z.literal("server.changed"), offline: z.boolean(), modelReady: z.boolean() }),
   /** The helper is or is not carrying this user's traffic to another machine. */
   z.object({ type: z.literal("network.activity"), active: z.boolean() }),
-  z.object({ type: z.literal("notification"), title: z.string(), body: z.string(), conversationId: id.optional() }),
+  /** `show`: whether the page shows it itself, or asks the browser to. The server always says the three that may be missing. */
+  z.object({ type: z.literal("notification"), id: id.optional(), kind: NoticeKind.optional(), show: z.enum(["notice", "toast"]).optional(), title: z.string(), body: z.string(), conversationId: id.optional() }),
 ] as const;
 
 /** Pushed by the core to every connection the data belongs to. */

@@ -3,7 +3,7 @@ import { UserError } from "../errors.ts";
 import type { Database } from "./database.ts";
 import { now, sha256 } from "./ids.ts";
 
-const userDefaults: UserSettings = { instructions: "", theme: "system", memory: { enabled: true, approval: true }, notifications: false, compaction: { automatic: true, at: 0.8 }, timeZone: null, web: { inNewChats: null, askBeforeResearch: true } };
+const userDefaults: UserSettings = { instructions: "", theme: "system", memory: { enabled: true, approval: true }, notifications: false, sound: false, noticeText: false, compaction: { automatic: true, at: 0.8 }, timeZone: null, web: { inNewChats: null, askBeforeResearch: true } };
 const serverDefaults: ServerSettings = {
   offline: false, allowedPrivate: [], hostList: [], requireSecondFactor: false, updateCheck: null, builtInMcp: true,
   limits: { openChats: 3, runningJobs: 2, turns: 200, minutes: 240, workspaceBytes: 5e9, personBytes: 50e9 },

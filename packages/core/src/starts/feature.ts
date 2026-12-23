@@ -5,10 +5,10 @@ import { readServerValue, writeServerSettings, writeServerValue } from "../stora
 
 const handlers: Handlers = {
   "conversations.goOn": {
-    run: ({ id }, { space }, s) => {
+    run: ({ id }, { space, by }, s) => {
       s.engine.refuseUnlessPaused(space, id);
       const job = s.jobs.forConversation(space, id);
-      if (!job || job.state === "finished" || job.state === "cancelled") s.engine.goOn(space, id);
+      if (!job || job.state === "finished" || job.state === "cancelled") s.engine.goOn(space, id, { quiet: by.kind === "key" });
       else if (job.state === "paused" || job.state === "failed") s.jobs.resume(space, job.id);
       else throw new UserError("conflict", "It is still working.");
       return {};

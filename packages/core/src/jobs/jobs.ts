@@ -6,6 +6,7 @@ import type { Connections } from "../models/connections.ts";
 import { priority } from "../models/queue.ts";
 import { DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
+import { asked, jobEnded, notStarted } from "../notices/texts.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { nextRun, parseCron } from "./cron.ts";
 
@@ -153,7 +154,9 @@ export class Jobs {
   #timeUp(space: UserSpace, job: Job): void {
     // Somebody is pausing or cancelling it already.
     if (this.#stopping.has(job.id)) return;
-    this.#quietly(space, job.id, () => this.#halt(space, job, "failed", { endedAt: now(), problem: `Stopped at its time limit of ${job.limits.minutes} minutes. Resume it to go on.` }));
+    this.#quietly(space, job.id, async () => {
+      this.#tellEnd(space, await this.#halt(space, job, "failed", { endedAt: now(), problem: `Stopped at its time limit of ${job.limits.minutes} minutes. Resume it to go on.` }), "failed");
+    });
   }
   /** Ends what is over its limit, also when the machine slept past the timer, and writes the time down once a minute. */
   #checkClocks(): void {
@@ -192,7 +195,7 @@ export class Jobs {
     if (!request) this.#asked.delete(job.id);
     if (state !== job.state) {
       this.#change(space, job.id, state);
-      if (request) this.#s.push(space.id, { type: "notification", title: `${job.title}: ${request.kind === "question" ? "has a question" : "needs your approval"}`, body: (request.kind === "question" ? request.question : "title" in request ? request.title : request.message).slice(0, 200), conversationId });
+      if (request) this.#s.engine.notices.tell(space, { ...asked(request), conversationId, title: job.title });
     }
     // A job that waits for a person leaves its place to the next one.
     if (request) this.#next();
@@ -357,9 +360,10 @@ export class Jobs {
   #end(space: UserSpace, id: string, state: "finished" | "failed" | "paused", change: Partial<Stored>): void {
     this.#stopWork(id);
     const job = this.#change(space, id, state, { ...change, ...(state === "paused" ? {} : { endedAt: now() }) });
-    this.#s.push(space.id, { type: "notification", title: `${job.title}: ${state}`, body: (state === "finished" ? job.summary : job.problem).slice(0, 200), conversationId: job.conversationId });
+    this.#tellEnd(space, job, state);
     this.#next();
   }
+  #tellEnd(space: UserSpace, job: Job, state: "finished" | "failed" | "paused"): void { this.#s.engine.notices.tell(space, { kind: "job", conversationId: job.conversationId, title: job.title, ...jobEnded(state, job) }); }
   #stopWork(id: string): void { this.#stopClock(id); this.#asked.delete(id); }
 
   // Schedules
@@ -409,7 +413,7 @@ export class Jobs {
         const next = nextRun(schedule.cron, schedule.timeZone, at);
         this.#saveSchedule(space, id, { ...body, nextRunAt: next === undefined ? null : new Date(next).toISOString() });
         try { this.runSchedule(space, id); } catch (error) {
-          this.#s.push(space.id, { type: "notification", title: `${schedule.name} could not start`, body: error instanceof Error ? error.message : String(error) });
+          this.#s.engine.notices.tell(space, { kind: "schedule", title: schedule.name, ...notStarted(error instanceof Error ? error.message : String(error)) });
         }
       }
     }

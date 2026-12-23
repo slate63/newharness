@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Accounts } from "../../packages/core/src/accounts/accounts.ts";
 import { dropSecondFactor } from "../../packages/core/src/accounts/reset.ts";
 import { type Channel, type Message, sendTo, type Sent } from "../../packages/core/src/notices/channel.ts";
+import { Delivery } from "../../packages/core/src/notices/deliver.ts";
 import { deviceHandlers } from "../../packages/core/src/notices/device-handlers.ts";
 import { NoticeDevices, noticeServer, pauseAll } from "../../packages/core/src/notices/devices.ts";
 import { Store } from "../../packages/core/src/storage/database.ts";
@@ -257,13 +258,13 @@ describe("devices for notifications", () => {
     expect(await send()).toEqual({ ok: true });
     // A test goes the same way, and what came of it stands with the device.
     const user = s().accounts.user(bobId);
-    const test = deviceHandlers(new NoticeDevices(s()), new Map([["webhook", channel]]))["notices.test"];
+    const test = deviceHandlers(new NoticeDevices(s()), new Delivery(s(), new NoticeDevices(s()), new Map([["webhook", channel]])))["notices.test"];
     if (!user || !test) throw new Error("There is nothing to test with.");
-    expect(await test.run({ id }, { user } as never, s())).toEqual({ sent: true, problem: "" });
+    expect(await test.run({ id }, { user, sessionId: "", by: { kind: "session" } } as never, s())).toEqual({ sent: true, problem: "" });
     expect(sent.splice(1)).toEqual([`${id} NewHarness`]);
     const works = channel.send;
     channel.send = () => Promise.resolve({ ok: false, status: 401, problem: "It answered 401." });
-    expect(await test.run({ id }, { user } as never, s())).toEqual({ sent: false, problem: "It answered 401." });
+    expect(await test.run({ id }, { user, sessionId: "", by: { kind: "session" } } as never, s())).toEqual({ sent: false, problem: "It answered 401." });
     expect(new NoticeDevices(s()).list(bobId, "")[0]).toMatchObject({ lastOkAt: expect.any(String), problem: "It answered 401." });
     channel.send = works;
 
@@ -276,6 +277,16 @@ describe("devices for notifications", () => {
     expect(sent).toEqual([`${id} Hello`]);
     await bob.signIn("signin", { username: "bob", password: bob.password });
     await bob.connect();
+    await clear();
+  });
+
+  it("are told of what nobody at a page has seen", async () => {
+    await allow([{ host: nasHost, home: true }]);
+    const { device: { id } } = await bob.confirmed("notices.addDevice", webhook());
+    s().engine.notices.tell(s().spaces.get(bobId), { kind: "schedule", title: "Zanzibar", state: "It could not start.", text: "" });
+    const waiting = s().db.all("SELECT device_id, body FROM notice_waiting").map((row) => [row.device_id, String(row.body)]);
+    expect(waiting).toEqual([[id, expect.stringContaining("Something is waiting for you.")]]);
+    expect(waiting[0]?.[1]).not.toContain("Zanzibar");
     await clear();
   });
 

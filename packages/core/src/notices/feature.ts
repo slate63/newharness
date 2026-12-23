@@ -1,6 +1,7 @@
 import type { FeatureModule } from "../feature.ts";
 import type { Handlers } from "../server/services.ts";
 import type { Channels } from "./channel.ts";
+import { Delivery } from "./deliver.ts";
 import { deviceHandlers } from "./device-handlers.ts";
 import { homeHosts, NoticeDevices, noticeHosts, pauseAll } from "./devices.ts";
 
@@ -26,11 +27,13 @@ export const noticesFeature: FeatureModule = {
     const devices = new NoticeDevices(services);
     /** The ways of telling a person who has no page open, by the kind of device. */
     const channels: Channels = new Map();
+    const delivery = new Delivery(services, devices, channels);
     accounts.onEverythingEnded((userId) => { pauseAll(db, userId); bus.toUser(userId, { type: "notices.devices-changed" }); });
     return {
-      handlers: { ...handlers, ...deviceHandlers(devices, channels) },
+      handlers: { ...handlers, ...deviceHandlers(devices, delivery) },
       hosts: [{ purpose: "notify", list: () => noticeHosts(db), private: () => homeHosts(db) }],
-      close: () => { notices.close(); },
+      start: () => { delivery.start(); },
+      close: () => { delivery.close(); notices.close(); },
     };
   },
 };

@@ -1,13 +1,9 @@
 import { UserError } from "../errors.ts";
 import type { Handlers } from "../server/services.ts";
-import { newId, now, sha256 } from "../storage/ids.ts";
-import { type Channels, sendTo } from "./channel.ts";
+import { type Delivery, notYet } from "./deliver.ts";
 import { type NoticeDevices, noticeServer, saveNoticeServer, saysMore } from "./devices.ts";
 
-const notYet = "This is not available yet.";
-const longestTry = 10_000;
-
-export const deviceHandlers = (devices: NoticeDevices, channels: Channels): Handlers => ({
+export const deviceHandlers = (devices: NoticeDevices, delivery: Delivery): Handlers => ({
   "notices.devices": { run: (_p, { user, sessionId }) => ({ devices: devices.list(user.id, sessionId), pushKey: null, blocked: notYet }) },
   "notices.addDevice": {
     // A page repairs the push address of its browser by itself, so that asks for no password while it gives nothing away.
@@ -24,18 +20,19 @@ export const deviceHandlers = (devices: NoticeDevices, channels: Channels): Hand
   "notices.updateDevice": {
     // Of a device that is not the caller's nothing is said here; the change itself is refused.
     sensitive: ({ id, text }, { user, sessionId }) => { const device = devices.list(user.id, sessionId).find((each) => each.id === id); return device !== undefined && saysMore(text, device.text); },
-    run: ({ id, ...change }, { user, sessionId }) => devices.update(user.id, id, change, sessionId),
+    run: ({ id, ...change }, { user, sessionId }) => {
+      const device = devices.update(user.id, id, change, sessionId);
+      delivery.wake();
+      return device;
+    },
   },
   "notices.removeDevice": { run: ({ id }, { user }) => { devices.remove(user.id, id); return {}; } },
   "notices.test": {
-    run: async ({ id }, { user }, s) => {
-      const device = devices.own(user.id, id);
-      const channel = channels.get(device.kind);
-      if (!channel) return { sent: false, problem: notYet };
-      const message = { title: "NewHarness", body: "This is a test.", link: `${device.origin}/`, kind: "test" as const, conversationId: null, mark: sha256(newId()).slice(0, 32), at: now() };
-      const sent = await sendTo(s, channel, device, message, AbortSignal.timeout(longestTry));
-      if (!sent) return { sent: false, problem: "This account is not in use any more." };
-      devices.result(id, sent);
+    run: async ({ id }, { user, sessionId, by }, s) => {
+      const { paused } = devices.own(user.id, id);
+      const sent = await delivery.test(id);
+      // A program that was let in earlier must not go on by itself. Nor a page whose session ended while the test was on its way.
+      if (sent.ok && paused === "sessions-ended" && by.kind === "session" && s.accounts.sessionAlive(sessionId)) devices.resume(user.id, id);
       return { sent: sent.ok, problem: sent.ok ? "" : sent.problem };
     },
   },

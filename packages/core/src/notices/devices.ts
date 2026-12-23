@@ -10,6 +10,7 @@ import { newId, sha256 } from "../storage/ids.ts";
 import { readServerValue, writeServerValue } from "../storage/settings.ts";
 import { checkHeader, isHeaderValue } from "../web/headers.ts";
 import type { Sent } from "./channel.ts";
+import type { Waiting } from "./deliver.ts";
 import { oneLine } from "./texts.ts";
 
 type New = Params<"notices.addDevice">;
@@ -211,6 +212,16 @@ export class NoticeDevices {
     return { device: this.#describe(this.#own(user.id, id), sessionId), topic: input.kind === "ntfy" ? (secret.topic ?? null) : null };
   }
 
+  /** What still waits for a device loses the words that it is no longer to say. What was held in quiet hours is looked at again when they change. */
+  #lookAgain(id: string, { text, quiet }: Change): void {
+    if (text === undefined && quiet === undefined) return;
+    const { db } = this.#s, levels = NoticeText.options.slice(0, NoticeText.options.indexOf(text ?? "text") + 1);
+    for (const row of db.all("SELECT id, due_at, body FROM notice_waiting WHERE device_id = ?", id)) {
+      const waiting = JSON.parse(String(row.body)) as Waiting;
+      const words = Object.fromEntries(levels.filter((level) => waiting.words[level]).map((level) => [level, waiting.words[level]]));
+      db.run("UPDATE notice_waiting SET due_at = ?, body = ? WHERE id = ?", quiet !== undefined && waiting.held ? Date.now() : Number(row.due_at), JSON.stringify({ ...waiting, words }), String(row.id));
+    }
+  }
   /** What is left out stays as it is. */
   update(userId: string, id: string, change: Change, sessionId = ""): NoticeDevice {
     const stored = this.#own(userId, id);
@@ -218,7 +229,11 @@ export class NoticeDevices {
     if (kinds?.includes("server") && stored.role !== "administrator") throw new UserError("refused", "Only an administrator can be told about the server.");
     if (quiet && !knowsZone(quiet.timeZone)) throw new UserError("invalid", "This server does not know that time zone.");
     const body: Body = { ...this.#body(stored), ...(kinds ? { kinds: NoticeKind.options.filter((kind) => kinds.includes(kind)) } : {}), ...(text ? { text } : {}), ...(quiet === undefined ? {} : { quiet }) };
-    this.#s.db.run("UPDATE notice_devices SET name = ?, body = ? WHERE id = ?", change.name === undefined ? String(stored.name) : plainName(change.name), JSON.stringify(body), id);
+    const name = change.name === undefined ? String(stored.name) : plainName(change.name);
+    this.#s.db.transaction(() => {
+      this.#s.db.run("UPDATE notice_devices SET name = ?, body = ? WHERE id = ?", name, JSON.stringify(body), id);
+      this.#lookAgain(id, change);
+    });
     this.#changed(userId);
     return this.#describe(this.#own(userId, id), sessionId);
   }
@@ -237,6 +252,11 @@ export class NoticeDevices {
     const stored = this.#own(userId, id);
     this.#s.db.transaction(() => { this.#remove(stored); });
     this.#forget(stored);
+  }
+
+  /** Ends the pause after all sessions ended. Only for a person at a browser who saw that the device works. */
+  resume(userId: string, id: string): void {
+    if (this.#s.db.run("UPDATE notice_devices SET paused = NULL WHERE id = ? AND user_id = ? AND paused = 'sessions-ended'", id, userId)) this.#changed(userId);
   }
 
   /** What came of sending something. That it worked ends a pause after failures, but not the one after all sessions ended: the message may have been on its way. */

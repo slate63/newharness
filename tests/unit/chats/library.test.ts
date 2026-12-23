@@ -25,6 +25,13 @@ const idOf = (entry: Entry) => (entry.kind === "item" ? entry.item.id : entry.id
 const upload = async (path: string, text: string) => (JSON.parse((await ada.http("POST", path, text)).body) as { id: string }).id;
 const attach = (conversationId: string, name: string) => upload(`/api/upload?conversation=${conversationId}&name=${encodeURIComponent(name)}`, `text of ${name}`);
 const keep = (conversationId: string, name: string) => server.core.services.spaces.made.keep(space, conversationId, { name, bytes: Buffer.from(name), eventId: null, place: "tool" });
+async function member(username: string): Promise<TestClient> {
+  const { code } = await ada.confirmed("users.invite", { role: "member" });
+  const client = new TestClient(server.port);
+  await client.signIn("invitation", { code, username, password: client.password });
+  await client.connect();
+  return client;
+}
 /** Every page after another. */
 async function pages(params: Params<"library.list"> = {}): Promise<Entry[][]> {
   const found: Entry[][] = [];
@@ -100,6 +107,19 @@ describe("the list of everything", () => {
       expect((await list({ projectId: project.id, after: `${at}/${file}` })).entries.map(idOf), at).not.toContain(ids[0]);
     }
     expect((await list({ projectId: project.id })).entries.map(idOf).toSorted()).toEqual(ids.toSorted());
+  });
+
+  it("finds one item by its id, and nothing for the id of another person's or of an incognito chat's", async () => {
+    const item = make(await chat(), "Alone", "x");
+    expect(await list({ item: item.id })).toMatchObject({ entries: [{ kind: "item", item: { id: item.id }, kept: false }], next: null });
+    expect((await list({ item: item.id, kinds: ["file"] })).entries).toEqual([]);
+    const kept = await ada.call("panel.create", { type: "sheet", title: "Kept", content: "Name\n" });
+    expect((await list({ item: kept.id })).entries).toMatchObject([{ kept: true }]);
+    const secret = make(await chat({ incognito: true }), "Secret", "x");
+    for (const id of [secret.id, "nothing"]) expect((await list({ item: id })).entries).toEqual([]);
+    const bob = await member("bob");
+    expect((await bob.call("library.list", { item: item.id })).entries).toEqual([]);
+    bob.close();
   });
 
   it("can be narrowed to kinds and to a project", async () => {

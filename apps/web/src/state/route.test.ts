@@ -4,6 +4,8 @@ import { parseRoute, routeAddress, type Route } from "./route.ts";
 it.each<[string, Route]>([
   ["#/c/a", { screen: "conversation", id: "a" }],
   ["#/c/a/b", { screen: "conversation", id: "a", eventId: "b" }],
+  ["#/library", { screen: "library", id: null }],
+  ["#/library/i", { screen: "library", id: "i" }],
   ["#/agent/-/p", { screen: "agent", projectId: "p" }],
   ["#/settings/address", { screen: "settings", section: "address" }],
   ["#/address-check/a-b_c", { screen: "address-check", token: "a-b_c" }],

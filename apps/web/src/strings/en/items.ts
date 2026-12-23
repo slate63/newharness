@@ -1,6 +1,13 @@
 export const items = {
   /** Asked when a chat is deleted, or a project with its chats. */
   keepInLibrary: (count: number) => (count === 1 ? "Keep the item made here in the library" : `Keep the ${count} items made here in the library`),
+  library: {
+    title: "Library", newDocument: "New document", newSheet: "New sheet", newDocumentTitle: "Untitled document", newSheetTitle: "Untitled sheet",
+    search: "Search the library", kind: "Kind", allKinds: "All kinds", file: "File", project: "Project", allProjects: "All projects", noProject: "Without a project",
+    empty: "Documents, sheets and pages made in your chats appear here.", nothing: "Nothing here matches that.", more: "Show more", missing: "This item is not in the library. It may have been deleted.",
+    kept: "In no chat", openChat: "Open the chat it was made in",
+    keep: "Keep in the library", keepHint: "This copy stays after the chat ends.", isKept: (title: string) => `A copy of “${title}” is in the library.`,
+  },
   /** One line in the history for what the assistant was told of the side panel. */
   told: {
     changed: (title: string) => `The assistant was told that you changed “${title}”.`, added: (title: string) => `The assistant was told that you added “${title}”.`,

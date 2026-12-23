@@ -2,7 +2,7 @@ import { whenSettled } from "./layers.ts";
 import { createStore } from "./store.ts";
 
 export type SettingsSection = "helpers" | "general" | "phone" | "models" | "permissions" | "git-hosts" | "account" | "privacy" | "storage" | "users" | "server" | "address" | "audit" | "api";
-export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null } | { screen: "address-check"; token: string };
+export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "library"; /** The item beside the list. */ id: string | null } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null } | { screen: "address-check"; token: string };
 const sections: readonly string[] = ["helpers", "general", "phone", "models", "permissions", "git-hosts", "account", "privacy", "storage", "users", "server", "address", "audit", "api"];
 
 /** Holds the place of a part that is left out. */
@@ -18,6 +18,7 @@ export function parseRoute(hash: string): Route {
   if (first === "agent") return { screen: "agent", ...(second && second !== nothing && { workspaceId: decodeURIComponent(second) }), ...(third && { projectId: decodeURIComponent(third) }) };
   if (first === "jobs") return { screen: "jobs" };
   if (first === "workspaces") return { screen: "workspaces", id: second ? decodeURIComponent(second) : null };
+  if (first === "library") return { screen: "library", id: second ? decodeURIComponent(second) : null };
   if (first === "memory") return { screen: "memory" };
   if (first === "address-check" && second) return { screen: "address-check", token: decodeURIComponent(second) };
   if (first === "new" && second) return { screen: "new", projectId: decodeURIComponent(second) };
@@ -36,6 +37,7 @@ export function routeAddress(route: Route): string {
       case "connectors": return ["mcp", route.id];
       case "settings": return ["settings", route.section];
       case "memory": return ["memory"];
+      case "library": return ["library", route.id];
       case "agent": return ["agent", route.workspaceId ?? (route.projectId === undefined ? undefined : nothing), route.projectId];
       case "jobs": return ["jobs"];
       case "workspaces": return ["workspaces", route.id];

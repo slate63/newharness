@@ -1,0 +1,18 @@
+.library-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+.library-filters > .search { flex: 1 1 16rem; min-width: 0; }
+.library-filters > .field { flex: 0 1 11rem; min-width: 0; margin: 0; }
+.library-filters select { width: 100%; }
+.library-list { border-bottom: 1px solid var(--line); }
+.library-row { position: relative; display: flex; align-items: start; gap: 0.75rem; padding: 0.7rem 0.4rem; border-top: 1px solid var(--line); }
+.library-row:hover { background: var(--hover); }
+.library-row-open { background: var(--accent-soft); }
+.library-row > .icon { flex: none; margin-top: 0.15rem; color: var(--muted); }
+.library-text { flex: 1; min-width: 0; }
+.library-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; text-decoration: none; }
+/* The whole row opens the item. What has buttons of its own lies above that. */
+a.library-name::after { content: ""; position: absolute; inset: 0; }
+a.library-name:hover { text-decoration: underline; }
+.library-start { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); font-size: var(--small); line-height: 1.4; }
+.library-facts { margin-top: 0.15rem; overflow-wrap: anywhere; color: var(--muted); font-size: var(--tiny); line-height: 1.5; }
+.library-actions { position: relative; z-index: 1; flex: none; display: flex; }
+@media (max-width: 800px) { .library-filters > .search { flex-basis: 100%; } .library-filters > .field { flex: 1 1 8rem; } }

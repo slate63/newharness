@@ -8,6 +8,7 @@ import { CommentBox } from "./comments/comment-box.tsx";
 import { ConnectorsScreen } from "./connectors/connectors-screen.tsx";
 import { ConversationScreen } from "./conversation/conversation-screen.tsx";
 import { NewChat } from "./conversation/new-chat.tsx";
+import { LibraryScreen } from "./library/library-screen.tsx";
 import { SidePanel } from "./panel/side-panel.tsx";
 import { MemoryScreen } from "./memory/memory-screen.tsx";
 import { ProjectScreen } from "./projects/project-screen.tsx";
@@ -23,6 +24,7 @@ import { GatePage, SignInPage } from "./signin/sign-in.tsx";
 import { ScanDialog } from "./skills/scan-dialog.tsx";
 import { SkillsScreen } from "./skills/skills-screen.tsx";
 import { conversations } from "./state/conversations.ts";
+import { panel as itemPanel } from "./state/panel.ts";
 import { useProject } from "./state/projects.ts";
 import { route, routeAddress, type Route } from "./state/route.ts";
 import { serverInfo } from "./state/server-info.ts";
@@ -92,7 +94,10 @@ function Shell() {
   const isNarrow = useNarrow();
   const { menuOpen, panel, panelWidth } = useStore(view);
   const current = useStore(route);
-  const side = panel && current.screen === "conversation" ? { kind: panel, id: current.id } : null;
+  // Beside the library it is the conversation of the item that is open there.
+  const itemsOf = useStore(itemPanel, (state) => state.conversationId);
+  const beside = current.screen === "conversation" ? current.id : current.screen === "library" ? itemsOf : null;
+  const side = panel && beside !== null ? { kind: panel, id: beside } : null;
   const menu = useRef<HTMLElement>(null);
   const drawer = isNarrow && menuOpen;
   // A link to the screen that is already open changes no address, so it has to close the menu itself.
@@ -142,6 +147,7 @@ function RouteScreen({ route: current }: { route: Route }) {
     case "project": return <ProjectScreen id={current.id} />;
     case "skills": return <SkillsScreen id={current.id} projectId={current.projectId ?? null} />;
     case "memory": return <MemoryScreen />;
+    case "library": return <LibraryScreen />;
     case "agent": return <NewAgent key={`${current.workspaceId} ${current.projectId}`} workspaceId={current.workspaceId ?? null} projectId={current.projectId ?? null} />;
     case "jobs": return <JobsScreen />;
     case "workspaces": return <WorkspacesScreen id={current.id} />;
@@ -156,7 +162,7 @@ function usePageTitle(): void {
   const current = useStore(route);
   const conversationTitle = useStore(conversations, ({ byId }) => (current.screen === "conversation" ? (byId[current.id]?.title ?? "") : ""));
   const project = useProject(current.screen === "project" ? current.id : null);
-  const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, connectors: strings.connectors.title, settings: strings.settings.title, "address-check": "" }[current.screen];
+  const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, library: strings.items.library.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, connectors: strings.connectors.title, settings: strings.settings.title, "address-check": "" }[current.screen];
   const waiting = useStore(conversations, ({ byId }) => Object.values(byId).some((conversation) => conversation.activity === "waiting"));
   const unread = useStore(conversations, ({ byId }) => countUnread(byId));
   const info = useStore(serverInfo, (state) => state.info);

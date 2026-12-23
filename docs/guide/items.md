@@ -97,7 +97,24 @@ Links do not open while you present. The tab goes on without a connection, but i
 
 An earlier version of a sheet is shown as a table with the results of its formulas. What the sheet cannot read is named above the table.
 
+## The library
+
+**Library** in the menu at the side lists everything made in your chats and in agent work, what you attached, the files of your projects, and what you kept. The last change stands first.
+
+- **Search** looks in titles and in the text of items, and in the names of files. New text is found about ten seconds after it was saved. **Kind** and **Project** narrow the list.
+- **Press a title** to open the item beside the list. You can write in it there as you can beside a chat. The address in the browser leads back to it.
+- **New document** and **New sheet** begin an empty one that belongs to no chat. They work without a model.
+- **Files** can be downloaded here. They open only in their chat.
+- The buttons of a row are those of the item: **Download**, and the menu described below.
+
+When you delete a chat, or a project with its chats, you can keep what was made there. It then stays in the library with all its versions.
+
+What is made in an incognito chat is not listed. To keep some of it, choose **Keep in the library** in the menu of the item. That makes a copy of the newest version, which stays after the chat ends.
+
 ## The menu of an item
+
+- **Open the chat it was made in** is there in the library, for items that have a chat.
+- **Keep in the library** is there in incognito chats only.
 
 - **Present** is there for slides.
 - **Rename** gives it another name.

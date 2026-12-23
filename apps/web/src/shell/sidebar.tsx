@@ -23,6 +23,8 @@ const words = strings.menu;
 export function Sidebar() {
   const [query, setQuery] = useState("");
   const hasAgent = useFeature("agent");
+  const hasItems = useFeature("panel");
+  const inLibrary = useStore(route, ({ screen }) => screen === "library");
   return (
     <>
       <div className="sidebar-head">
@@ -38,6 +40,7 @@ export function Sidebar() {
           <Icon name="search" size={16} />
           <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label={words.search} placeholder={words.search} maxLength={300} />
         </div>
+        {hasItems && <a className="side-link" href={routeAddress({ screen: "library", id: null })} aria-current={inLibrary ? "page" : undefined}><Icon name="library" />{strings.items.library.title}</a>}
       </div>
       <nav className="sidebar-list" aria-label={words.conversations}>{query.trim() ? <SearchResults query={query.trim()} /> : <><ProjectList /><ConversationList /></>}</nav>
       <SidebarFoot />

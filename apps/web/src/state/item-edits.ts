@@ -58,7 +58,8 @@ function begin(item: PanelItem, base: { text: string; hash: string }, text?: str
   const saver = createSaver(base, {
     async send(baseHash, change) {
       if (new Blob([JSON.stringify(change)]).size > mostAtOnce) throw new RequestError("invalid", words.tooMuch);
-      return newestHash(await call("panel.save", { conversationId, id, baseHash, changes: [change] }));
+      // It may have left its chat for the library since.
+      return newestHash(await call("panel.save", { conversationId: itemEdits.get()[id]?.item.conversationId ?? conversationId, id, baseHash, changes: [change] }));
     },
     load: () => loadNewest(itemEdits.get()[id]?.item ?? item),
     hold: (draft) => { if (draft === null) dropDraft(id); else if (!isIncognito) keepDraft(itemEdits.get()[id]?.item ?? item, draft); },

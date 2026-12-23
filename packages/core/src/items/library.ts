@@ -112,17 +112,18 @@ function itemsOf(space: UserSpace, query: string, among: Condition, after: Place
  * Everything of one person that is not in an incognito chat, which has tables of its own that nobody asks here. Each source gives a page and one more,
  * and the newest of them all make the page.
  */
-export async function listLibrary(s: Services, space: UserSpace, { query = "", kinds, projectId, after }: ParsedParams<"library.list">): Promise<Result<"library.list">> {
+export async function listLibrary(s: Services, space: UserSpace, { query = "", kinds, projectId, item: wantedItem, after }: ParsedParams<"library.list">): Promise<Result<"library.list">> {
   const place = after === undefined ? undefined : placeIn(after);
   if (projectId) s.projects.get(space, projectId);
   const looked = fold(query.trim());
   const found: Ordered[] = [];
-  if (!kinds || kinds.includes("file")) {
+  if (wantedItem === undefined && (!kinds || kinds.includes("file"))) {
     for (const source of sourcesOf(s, space, projectId)) found.push(...(await filesOf(source, looked, place)).map((file) => ({ id: file.id, at: file.at, file })));
   }
   // After the last wait, so that no item can be removed before it is shown.
   const ofKinds: Condition = kinds ? { sql: "i.type IN (SELECT json_array_elements_text(?::json))", values: [JSON.stringify(kinds)] } : always;
-  found.push(...itemsOf(space, looked, joined(notHelpers, ofProject("c.project_id", projectId), ofKinds), place));
+  const ofId: Condition = wantedItem === undefined ? always : { sql: "i.id = ?", values: [wantedItem] };
+  found.push(...itemsOf(space, looked, joined(notHelpers, ofProject("c.project_id", projectId), ofKinds, ofId), place));
   const page = found.sort(newestFirst).slice(0, perPage);
   const last = page.at(-1);
   const items = s.panel.several(space, page.flatMap((entry) => ("row" in entry ? [entry.id] : [])));

@@ -33,7 +33,7 @@ export const itemsMethods = {
   /** Puts the newest version as a file into a project or a workspace, made as by `panel.export`, or with `source` its text as it is. It replaces nothing, and `name` is the one that was free. */
   "panel.keep": method(z.object({ conversationId: id, id, format: z.enum([...e.ExportFormat.options, "source"]), paper, pictures, to: KeepTo }), z.object({ name: z.string(), lost: z.array(z.string()).max(20) })),
   /** Items and files of all conversations that are not incognito and of all projects, the last changed first. `query` looks in titles and texts of items and in names of files. `after`: `next` of the answer before, with everything else as it was. */
-  "library.list": method(z.object({ query: z.string().max(300).optional(), kinds: z.array(LibraryKind).max(8).optional(), /** Null: those without a project. */ projectId: id.nullable().optional(), after: z.string().max(100).optional() }), z.object({ entries: z.array(LibraryEntry), next: z.string().nullable() })),
+  "library.list": method(z.object({ query: z.string().max(300).optional(), kinds: z.array(LibraryKind).max(8).optional(), /** Null: those without a project. */ projectId: id.nullable().optional(), /** Only the item with this id. */ item: id.optional(), after: z.string().max(100).optional() }), z.object({ entries: z.array(LibraryEntry), next: z.string().nullable() })),
   /** Downloads an attached file. */
   "library.attachment": method(z.object({ conversationId: id, id }), z.object({ ticket: z.string() })),
 };

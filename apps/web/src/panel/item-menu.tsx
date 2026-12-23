@@ -3,7 +3,9 @@ import { useId, useState } from "react";
 import { attempt, call } from "../state/calls.ts";
 import { conversations } from "../state/conversations.ts";
 import { saveNow } from "../state/item-edits.ts";
+import { useChatOf } from "../state/library.ts";
 import { deleteItem, goToItem } from "../state/panel.ts";
+import { go } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
 import { strings } from "../strings.ts";
@@ -18,13 +20,15 @@ import { TabLink } from "./tab-link.tsx";
 const words = strings.items.menu;
 const titleOf = (title: string): string => title || strings.panel.untitled;
 
-/** What can be done with an item beside reading and writing it. `onEditAsText` is there for kinds that are not edited as text otherwise; `editBlock` says why it cannot be now. `version` is an earlier one that is shown. */
-export function ItemMenu({ item, version, onEditAsText, editBlock = null }: { item: PanelItem; version?: number | undefined; onEditAsText?: (() => void) | undefined; editBlock?: string | null }) {
+/** What can be done with an item beside reading and writing it. `onEditAsText` is there for kinds that are not edited as text otherwise; `editBlock` says why it cannot be now. `version` is an earlier one that is shown. `inList` leaves out what is only about the open item. */
+export function ItemMenu({ item, version, onEditAsText, editBlock = null, inList = false }: { item: PanelItem; version?: number | undefined; onEditAsText?: (() => void) | undefined; editBlock?: string | null; inList?: boolean }) {
   const [dialog, setDialog] = useState<"rename" | "keep" | "copy" | "delete" | null>(null);
   const away = useServerBlock();
   const isPlain = usePlainEditor();
   const title = titleOf(item.title);
   const onClose = (): void => setDialog(null);
+  const isIncognito = useStore(conversations, (state) => state.byId[item.conversationId]?.incognito ?? false);
+  const chat = useChatOf(item.id);
   return (
     <>
       <Popover menu label={words.more(title)} button={{ look: "quiet", icon: "more", small: true, "aria-label": words.more(title), hint: words.more(title) }}>
@@ -33,9 +37,11 @@ export function ItemMenu({ item, version, onEditAsText, editBlock = null }: { it
           return (
             <>
               {item.type === "slides" && <TabLink params={{ conversationId: item.conversationId, id: item.id, ...(version !== undefined && { version }) }} mode="present" icon="play" hint={words.presentHint} onOpen={close}>{words.present}</TabLink>}
+              {chat !== null && <MenuItem icon="out" onSelect={then(() => go({ screen: "conversation", id: chat }))}>{strings.items.library.openChat}</MenuItem>}
               <MenuItem icon="edit" blocked={away} onSelect={then(() => setDialog("rename"))}>{words.rename}</MenuItem>
               {onEditAsText && <MenuItem icon="list" blocked={away ?? editBlock} onSelect={then(onEditAsText)}>{words.asText}</MenuItem>}
-              <MenuItem checked={isPlain} onSelect={then(() => setPlainEditor(!isPlain))}>{words.plain}</MenuItem>
+              {!inList && <MenuItem checked={isPlain} onSelect={then(() => setPlainEditor(!isPlain))}>{words.plain}</MenuItem>}
+              {isIncognito && <MenuItem icon="library" blocked={away} onSelect={then(() => void keepInLibrary(item))}>{strings.items.library.keep}<small>{strings.items.library.keepHint}</small></MenuItem>}
               <MenuItem icon="folder" blocked={away} onSelect={then(() => setDialog("keep"))}>{words.keepIn}</MenuItem>
               <MenuItem icon="copy" blocked={away} onSelect={then(() => setDialog("copy"))}>{words.copyTo}</MenuItem>
               <MenuItem icon="close" danger blocked={away} onSelect={then(() => setDialog("delete"))}>{words.delete}</MenuItem>
@@ -50,6 +56,13 @@ export function ItemMenu({ item, version, onEditAsText, editBlock = null }: { it
     </>
   );
 }
+
+/** Everything of an incognito chat ends with it, so this makes a copy. */
+const keepInLibrary = ({ conversationId, id, title }: PanelItem): Promise<unknown> => attempt(async () => {
+  await saveNow(id);
+  const made = await call("panel.copyTo", { conversationId, id, to: { place: "library" } });
+  showToast("info", strings.items.library.isKept(titleOf(title)), { label: strings.open, run: () => goToItem(made.conversationId, made.id) });
+});
 
 function RenameDialog({ item, onClose }: { item: PanelItem; onClose: () => void }) {
   const [title, setTitle] = useState(item.title);

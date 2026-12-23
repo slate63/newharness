@@ -2,6 +2,20 @@ import type { Service } from "@newharness/protocol";
 
 /** Where an account of a provider lives, for services that are spoken to by the usual protocols of mail, calendars and files. */
 export type AccountPreset = { imap?: string; smtp?: string; smtpSecurity?: "tls" | "starttls"; calendar?: string; contacts?: string; files?: string; hosts: string[]; /** Sent mail is filed by the provider itself. */ filesSent?: true; user?: "before-at" };
+/** How a service gets a file that one of its tools works with: it names an address, the file is sent there, and the tool is given a reference to it. */
+export type Upload = {
+  /** The tool the model calls, and the argument that names the file. */
+  tool: string; argument: string;
+  /** The tool that names the address, and what its arguments for the file are called. */
+  start: { tool: string; name: string; bytes: string; mediaType?: string };
+  /** Where both stand in the structured result of `start`, as JSON pointers. */
+  address: string; reference: string;
+  method: "PUT" | "POST"; /** Name of the form field, or null when the body is the file. */ field: string | null;
+  /** All that the address may be on, with the port when it is not the usual one. */
+  hosts: string[];
+  /** The tool that is told when the file has arrived, and its argument for the reference. */
+  finish?: { tool: string; reference: string };
+};
 export type ServiceEntry = Omit<Service, "access" | "blocked" | "quiet"> & {
   access: { id: "read" | "change"; title: string; /** In place of the entry's own. */ address?: string; headers: Record<string, string>; /** What the sign-in asks for. None lets the service or the person decide. */ scopes: string[] }[];
   /** How a key travels: `Authorization: Bearer <key>`, or Basic made of the values `email` and `key`. */
@@ -12,6 +26,8 @@ export type ServiceEntry = Omit<Service, "access" | "blocked" | "quiet"> & {
   authorizeExtras?: Record<string, string>;
   /** Names of tools that only look, as somebody saw them after signing in. */
   quietTools: string[]; account?: AccountPreset;
+  /** Only what was tried with a real account. */
+  uploads?: Upload[];
 };
 type Way = ServiceEntry["ways"][number];
 type Access = ServiceEntry["access"][number];

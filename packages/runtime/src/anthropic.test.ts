@@ -15,7 +15,7 @@ let nextModel = 0;
 function backend(answers: Answer[] | ((sent: Sent, index: number) => Answer), extra: Partial<ModelEndpoint> = {}) {
   const sent: Sent[] = [];
   const fetch: Fetch = async (url, init) => {
-    const request = { url, headers: init?.headers ?? {}, body: JSON.parse(init?.body ?? "{}") as Json };
+    const request = { url, headers: init?.headers ?? {}, body: JSON.parse(String(init?.body ?? "{}")) as Json };
     sent.push(request);
     const answer = typeof answers === "function" ? answers(request, sent.length - 1) : answers[sent.length - 1];
     if (!answer) throw new Error("one request too many");

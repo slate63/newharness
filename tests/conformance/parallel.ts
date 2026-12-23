@@ -34,7 +34,7 @@ const { fetch: scripted } = front;
 /** Passes the helpers' requests on to the real model, and counts how many are under way together. */
 const relay = async (...[url, init]: Parameters<typeof scripted>): Promise<Response> => {
   const { pathname, search } = new URL(url);
-  const request = pathname === "/v1/chat/completions" ? (JSON.parse(init?.body ?? "{}") as FakeRequest) : undefined;
+  const request = pathname === "/v1/chat/completions" ? (JSON.parse(String(init?.body ?? "{}")) as FakeRequest) : undefined;
   const helper = request !== undefined && isHelper(request);
   if (!address && !helper) return scripted(url, init);
   if (address && !helper && pathname !== "/props" && !pathname.startsWith("/slots")) return scripted(url, init);

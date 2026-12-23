@@ -22,7 +22,7 @@ import { limited } from "./answer-size.ts";
 import type { GivingPlace } from "./give-files.ts";
 import { allowedTool, ConnectionHistory, toolHash } from "./history.ts";
 import { resourceName } from "./results.ts";
-import { services } from "./services.ts";
+import { services, type Upload } from "./services.ts";
 import { ProgramTransport } from "./transport.ts";
 
 const callLimit = 300_000;
@@ -37,6 +37,8 @@ const longestWait = 2 ** 31 - 1;
 const mostParts = 10;
 /** How long a service has to end an access. After that it is forgotten here without its word. */
 const endLimit = 10_000;
+/** How long one file may take to a service. */
+const uploadLimit = 600_000;
 /** How long a sign-in that was started can be finished. */
 const signInLimit = 15 * 60_000;
 const signInUnknown = () => new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the MCP server's page.");
@@ -70,7 +72,7 @@ type Live = {
 };
 /** How a call came about, for the list of what a server was used for. Without a conversation it is not written down. */
 export type CallNote = { conversationId: string | null; asked: boolean };
-export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; /** It was allowed, and is another tool since. */ changed: boolean; /** It cannot be allowed. */ alwaysAsks: boolean; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
+export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; /** It was allowed, and is another tool since. */ changed: boolean; /** It cannot be allowed. */ alwaysAsks: boolean; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** How its service gets a file for it. */ upload?: Upload; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
 
 /** A server can say that a tool is only for pages it brings along, which this app does not show. Such a tool is not for the model. */
 export function forModel({ _meta: meta }: McpTool): boolean {
@@ -173,7 +175,7 @@ export class Connectors {
   /** Connections, by person and server, that nothing may use because their access is being ended. */
   readonly #ending = new Set<string>();
   /** Hosts that are being told so. */
-  readonly #told = new Map<object, string>();
+  readonly #told = new Map<object, string[]>();
   /**
    * Why a server that has a source must not be used now, or undefined. Asked wherever one is described or used. Until a feature sets it,
    * none is used.
@@ -555,7 +557,7 @@ export class Connectors {
 
   /** Remote hosts each switched-on connector may contact, for the network helper. */
   remoteHosts(userIds: string[]): string[] {
-    const hosts = new Set<string>(this.#told.values());
+    const hosts = new Set<string>([...this.#told.values()].flat());
     for (const userId of userIds) {
       for (const connector of this.#defined(userId)) {
         if (this.#held(userId, connector) !== undefined) { this.#closed.add(`${userId}:${connector.id}`); continue; }
@@ -1077,7 +1079,7 @@ export class Connectors {
       const late = new Promise<never>((_resolve, reject) => { signal.addEventListener("abort", () => reject(new Error("There was no answer in time.")), { once: true }); });
       const tell = async () => {
         // It may be switched off, and its hosts closed with it.
-        if (this.#agreedTo(userId, connector, address)) { this.#told.set(telling, address.hostname); await this.#s.applyNetwork(); }
+        if (this.#agreedTo(userId, connector, address)) { this.#told.set(telling, [address.hostname]); await this.#s.applyNetwork(); }
         const fetch = this.#remoteFetch(userId, connector);
         const answers = await Promise.all(requests.map(async ({ headers, body }) => { const response = await fetch(address, { method: "POST", headers, body, signal }); await response.body?.cancel(); return response.status === 200; }));
         return answers.every(Boolean);
@@ -1088,6 +1090,27 @@ export class Connectors {
       this.#s.log(`An MCP server (${connector.id}) was not told that an access ended: ${error instanceof HostNeeded ? "its host was not agreed to" : error instanceof Error ? error.name : "unknown error"}`);
       return false;
     } finally { if (this.#told.delete(telling)) await this.#s.applyNetwork(); }
+  }
+  /** Whether the administrator lets this person's files go where a service wants them. */
+  mayUpload(userId: string, { hosts }: Upload): void {
+    for (const host of hosts) if (!this.#s.mayReach(userId, ...hostAndPort(host))) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
+  }
+  /** Lets one file go to the hosts of a recipe, which are open only for as long as this takes. */
+  async forUpload<T>(userId: string, id: string, upload: Upload, signal: AbortSignal, send: (fetch: Fetch) => Promise<T>): Promise<T> {
+    this.mayUpload(userId, upload);
+    const opened = {};
+    const fetch: Fetch = async (url, init) => {
+      const held = this.#held(userId, this.#get(userId, id));
+      if (held !== undefined) throw new ServerHeld(held);
+      try { return await this.#s.fetchFor(userId)(url, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(uploadLimit)]) }); } catch (error) {
+        if (signal.aborted) throw error;
+        // Without its words, because they could repeat the address.
+        this.#s.log(`A file for an MCP server (${id}) was not sent: ${error instanceof Error ? error.name : "unknown error"}`);
+        throw new UserError("unavailable", `The file could not be sent to ${new URL(url).host}.`);
+      }
+    };
+    this.#told.set(opened, upload.hosts.map((host) => hostAndPort(host)[0]));
+    try { await this.#s.applyNetwork(); return await send(fetch); } finally { this.#told.delete(opened); await this.#s.applyNetwork(); }
   }
   /** What to say when the sign-in is what is missing now. */
   #lapsed(userId: string, connector: Defined, live: Live, name = connector.stored.name, again = this.#choices(userId, connector.id).signedInAt !== undefined): SignInLapsed | undefined {
@@ -1156,7 +1179,9 @@ export class Connectors {
         // The server may have changed it, and it was not read again yet.
         return isUnsure(live) && known.setting === "allow" ? { ...known, setting: "ask" as const } : known;
       };
-      return live.tools.filter(forModel).map((tool) => ({ connector: shown, connectorId: connector.id, tool, ...settingOf(tool), full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
+      const uploads = connector.stored.transport.type === "remote" ? services.find(({ id }) => id === connector.stored.serviceId)?.uploads : undefined;
+      const uploadOf = (tool: McpTool) => { const upload = uploads?.find((each) => each.tool === tool.name); return upload && { upload }; };
+      return live.tools.filter(forModel).map((tool) => ({ connector: shown, connectorId: connector.id, tool, ...uploadOf(tool), ...settingOf(tool), full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
     });
     const { builtIn } = this.#s;
     const live = this.#state(userId, builtInId);

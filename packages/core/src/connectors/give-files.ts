@@ -27,8 +27,11 @@ function referred(root: unknown, reference: unknown): unknown {
   if (typeof reference !== "string" || !reference.startsWith("#")) return undefined;
   let steps: string[];
   try { steps = decodeURIComponent(reference.slice(1)).split("/").slice(1); } catch { return undefined; }
-  return steps.reduce<unknown>((at, step) => (Array.isArray(at) ? at[Number(step)] : own(at, step.replace(/~1/g, "/").replace(/~0/g, "~"))), root);
+  return walk(root, steps);
 }
+const walk = (root: unknown, steps: readonly string[]): unknown => steps.reduce<unknown>((at, step) => (Array.isArray(at) ? at[Number(step)] : own(at, step.replace(/~1/g, "/").replace(/~0/g, "~"))), root);
+/** What stands at a JSON pointer, like `/upload/url`. */
+export const atPointer = (root: unknown, pointer: string): unknown => walk(root, pointer.split("/").slice(1));
 /** Everything the definition says of one value, with all references and choices. It is written by the MCP server, so it can go in circles. */
 function allOf(root: unknown, schemas: readonly unknown[]): Schema[] {
   const found = new Set<Schema>();
@@ -47,7 +50,7 @@ const within = (schemas: readonly Schema[], key: string | number): unknown[] => 
   ? [...[schema.prefixItems, schema.items].map((list) => (Array.isArray(list) ? list[key] : list)), schema.additionalItems]
   : [own(schema.properties, key) ?? schema.additionalProperties, ...Object.values(isObject(schema.patternProperties) ? schema.patternProperties : {})]));
 
-const markedPath = (value: unknown): string | undefined => (isObject(value) && Object.keys(value).length === 1 && typeof own(value, "file") === "string" ? (value.file as string) : undefined);
+export const markedPath = (value: unknown): string | undefined => (isObject(value) && Object.keys(value).length === 1 && typeof own(value, "file") === "string" ? (value.file as string) : undefined);
 
 /** A copy of the arguments with something else for each file. An object that the tool itself describes with a field `file` is no file of ours. */
 function replaced(root: unknown, args: Args, put: (path: string, schemas: readonly Schema[]) => unknown): Args {

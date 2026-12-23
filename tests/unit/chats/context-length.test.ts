@@ -23,7 +23,7 @@ function answers(h: Harness, replace: (path: string, body: string, port: string)
   const fetch: Fetch = async (url, init) => {
     const { pathname, port } = new URL(url);
     asked.push(pathname);
-    const answer = await replace(pathname, init?.body ?? "", port);
+    const answer = await replace(pathname, String(init?.body ?? ""), port);
     return answer === undefined ? own(url, init) : answer instanceof Response ? answer : Response.json(answer);
   };
   Object.assign(h.model, { fetch });

@@ -51,12 +51,12 @@ export class FakeModel {
       return Response.json(this.slots === undefined ? {} : { id_slot: slot, n_erased: 1 });
     }
     if (pathname === "/v1/embeddings") {
-      const { input } = JSON.parse(init?.body ?? "{}") as { input: string[] };
+      const { input } = JSON.parse(String(init?.body ?? "{}")) as { input: string[] };
       await this.beforeEmbedding(input, init?.signal);
       return Response.json({ data: input.map((text, index) => ({ index, embedding: embedWords(text) })) });
     }
     if (pathname !== "/v1/chat/completions") return new Response("not found", { status: 404 });
-    return this.#chat(JSON.parse(init?.body ?? "{}") as FakeRequest, init?.signal);
+    return this.#chat(JSON.parse(String(init?.body ?? "{}")) as FakeRequest, init?.signal);
   };
 
   #chat(request: FakeRequest, signal?: AbortSignal): Response {

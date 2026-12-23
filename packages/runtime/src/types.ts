@@ -1,7 +1,7 @@
 export type ConnectionKind = "llamacpp" | "ollama" | "lmstudio" | "vllm" | "openai" | "anthropic";
 
 export type Fetch = (url: string, init?: {
-  method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal;
+  method?: string; headers?: Record<string, string>; body?: string | Uint8Array<ArrayBuffer>; signal?: AbortSignal;
 }) => Promise<Response>;
 
 /** Where a model is reached. `fetch` already goes through the network helper; nothing here opens a connection itself. */

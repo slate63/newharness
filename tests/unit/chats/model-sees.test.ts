@@ -19,7 +19,7 @@ function answers(h: Harness, replace: (path: string, body: string) => unknown = 
   const fetch: Fetch = async (url, init) => {
     const { pathname } = new URL(url);
     asked.push(pathname);
-    const answer = replace(pathname, init?.body ?? "");
+    const answer = replace(pathname, String(init?.body ?? ""));
     return answer === undefined ? own(url, init) : answer instanceof Response ? answer : Response.json(answer);
   };
   Object.assign(h.model, { fetch });

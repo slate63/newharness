@@ -3,9 +3,10 @@ import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
 import { outcomeOf } from "../built-in/server.ts";
 import { type Connectors, type FoundTool, PermissionMissing, ServerHeld, SignInLapsed, ToolChanged } from "../connectors/manager.ts";
-import { fileInWords, findMarkers, type GivenFile, giveFiles, lookAt, readAgain, standIns, takesFile } from "../connectors/give-files.ts";
+import { fileInWords, findMarkers, type GivenFile, giveFiles, lookAt, markedPath, readAgain, standIns, takesFile } from "../connectors/give-files.ts";
 import { toolHash } from "../connectors/history.ts";
 import { placesOf, readResult } from "../connectors/results.ts";
+import { carryOut, UploadStopped } from "../connectors/upload.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import { asSource, quoteOutside } from "../conversation/source.ts";
 import type { EventOf } from "../conversation/store.ts";
@@ -30,7 +31,7 @@ function compact(schema: unknown): unknown {
   if (!schema || typeof schema !== "object") return schema;
   return Object.fromEntries(Object.entries(schema).filter(([key]) => !["$schema", "title", "examples", "$comment", "$id"].includes(key) || typeof (schema as Record<string, unknown>)[key] === "object").map(([key, value]) => [key, key === "description" && typeof value === "string" ? value.slice(0, 200) : compact(value)]));
 }
-export const describeTool = (found: FoundTool) => `${found.full}\n${(found.tool.description ?? "").replace(/\s+/g, " ").slice(0, 300)}\nArguments: ${JSON.stringify(compact(found.tool.inputSchema))}${!found.builtIn && takesFile(found.tool.inputSchema) ? `\nTo pass a file give {"file": "<path>"}.` : ""}`;
+export const describeTool = (found: FoundTool) => `${found.full}\n${(found.tool.description ?? "").replace(/\s+/g, " ").slice(0, 300)}\nArguments: ${JSON.stringify(compact(found.tool.inputSchema))}${found.upload ? `\nFor a file give {"file": "<path>"} as ${found.upload.argument}.` : !found.builtIn && takesFile(found.tool.inputSchema) ? `\nTo pass a file give {"file": "<path>"}.` : ""}`;
 const searchText = (found: FoundTool) => `${found.full.replace(/[._-]/g, " ")} ${found.tool.description ?? ""} ${Object.entries((found.tool.inputSchema.properties ?? {}) as Record<string, { description?: string }>).map(([name, field]) => `${name} ${field?.description ?? ""}`).join(" ")}`;
 
 export const toolSource = (connectors: Connectors, ranker: () => Ranker): FindSource => ({
@@ -89,11 +90,11 @@ const ownText = ({ content = [] }: CallToolResult): string => content.flatMap((p
 
 const hasChanged = "This tool has changed since you allowed it.";
 /** The card for a call that hands over files. It comes each time, whatever was allowed before, so nothing on it settles anything for later. */
-function filesCard(found: FoundTool, args: Record<string, unknown>, files: ReadonlyMap<string, GivenFile>, leaving: LeaveAnswer): PermissionAsk {
+function filesCard(found: FoundTool, args: Record<string, unknown>, files: ReadonlyMap<string, GivenFile>, leaving: LeaveAnswer, uploadedTo: readonly string[]): PermissionAsk {
   const tool = cardLine(found.tool.name), server = cardLine(found.connector);
   const each = [...new Map([...files.values()].map((file) => [file.path, file])).values()];
   const reasons = [
-    `Hands over: ${each.map((file) => fileInWords(cardLine(file.name), file)).join("; ")}. ${server} receives ${each.length === 1 ? "the whole file" : "all of each file"}.`,
+    `Hands over: ${each.map((file) => fileInWords(cardLine(file.name), file)).join("; ")}. ${server} receives ${each.length === 1 ? "the whole file" : "all of each file"}.${uploadedTo.length ? ` ${each.length === 1 ? "It is" : "One is"} sent to ${uploadedTo.map((host) => cardLine(host)).join(" or ")}.` : ""}`,
     found.changed ? hasChanged : "", !leaving.ok && "ask" in leaving ? leaving.ask.reason : "", cardLine(found.tool.description ?? "", 300),
   ];
   return {
@@ -103,6 +104,11 @@ function filesCard(found: FoundTool, args: Record<string, unknown>, files: Reado
 }
 /** For the page: which MCP server the person can sign in to. */
 const signInAt = ({ isTheirs }: SignInLapsed, connectorId: string) => (isTheirs ? { needsSignIn: connectorId } : {});
+const without = (args: Record<string, unknown>, name: string) => Object.fromEntries(Object.entries(args).filter(([key]) => key !== name));
+/** The definition with one argument left open. */
+function anyFor(schema: FoundTool["tool"]["inputSchema"], name: string): FoundTool["tool"]["inputSchema"] {
+  return { ...schema, properties: { ...schema.properties, [name]: {} } };
+}
 /** The check of arguments that hold whole files. */
 function fits(schema: unknown, args: Record<string, unknown>): string | undefined {
   try { return validate(schema, args); } catch (error) {
@@ -136,8 +142,13 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     }
     const detail = { connector: found.connector, connectorId: found.connectorId, tool: found.tool.name };
     const { inputSchema } = found.tool;
-    const paths = findMarkers(inputSchema, args);
-    const problem = validate(inputSchema, paths.length ? standIns(inputSchema, args, connectors.givingPlace(userId, found.connectorId)) : args);
+    // The one file that goes to an address of the service. The tool is given a reference in its place, which nobody knows yet.
+    const uploaded = found.upload && Object.hasOwn(args, found.upload.argument) ? markedPath(args[found.upload.argument]) : undefined;
+    const upload = uploaded === undefined ? undefined : found.upload;
+    const given = upload ? without(args, upload.argument) : args;
+    const checked = upload ? anyFor(inputSchema, upload.argument) : inputSchema;
+    const paths = [...findMarkers(inputSchema, given), ...(uploaded === undefined ? [] : [uploaded])];
+    const problem = validate(checked, paths.length ? { ...standIns(inputSchema, given, connectors.givingPlace(userId, found.connectorId)), ...(upload && { [upload.argument]: "" }) } : args);
     if (problem) return { ok: false, text: `Invalid arguments for ${found.full}. ${problem}\nIts schema: ${JSON.stringify(compact(found.tool.inputSchema))}`, summary: "invalid arguments", detail: { ...detail, invalid: true } };
     const modeNow = () => (conversation.kind === "agent" ? spaces.get(userId).conversation(conversation.id).mode : "ask");
     const mode = modeNow();
@@ -148,8 +159,16 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     /** Where it is, or what it runs, as the person agreed to it. */
     const reaches = () => connectors.describe(userId, found.connectorId).consent;
     let files: Map<string, GivenFile> | undefined, receiver = "";
+    /** The service's own tools that the upload needs, as they are now. */
+    const stepsOf = (from: FoundTool[]) => new Map([upload?.start.tool, upload?.finish?.tool].flatMap((step) => {
+      if (step === undefined) return [];
+      const tool = from.find((each) => each.connectorId === found.connectorId && each.tool.name === step);
+      if (!tool) throw new UserError("refused", `${found.connector} takes files only with its tool ${step}, which is blocked or missing. Nothing was sent.`);
+      return [[step, tool] as const];
+    }));
+    let steps = new Map<string, FoundTool>();
     if (paths.length) {
-      try { files = await lookAt(workspace(), paths); receiver = reaches(); } catch (error) { if (error instanceof UserError) return refused(error.message, detail); throw error; }
+      try { steps = stepsOf(tools); if (upload) connectors.mayUpload(userId, upload); files = await lookAt(workspace(), paths); receiver = reaches(); } catch (error) { if (error instanceof UserError) return refused(error.message, detail); throw error; }
     }
     // A tick is only for a tool that is allowed. One from before the tool was set to ask does not take the warning off its card.
     const readOnly = verdict === "allow" && found.tool.annotations?.readOnlyHint === true;
@@ -157,7 +176,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     if (files || !leaving.ok) {
       // Where the tool asks anyway, this one card stands for both, and a tick would settle nothing.
       const shown: LeaveAnswer = !leaving.ok && "refuse" in leaving ? leaving
-        : files ? { ok: false, ask: filesCard(found, args, files, leaving), consent: null }
+        : files ? { ok: false, ask: filesCard(found, args, files, leaving, upload?.hosts ?? []), consent: null }
         : leaving.ok ? leaving
         : verdict === "ask" ? { ...leaving, ask: { ...leaving.ask, destructive, reason: [found.changed ? hasChanged : "", leaving.ask.reason, cardLine(found.tool.description ?? "", 300)].filter(Boolean).join(" "), remember: null }, consent: null }
         : { ...leaving, ask: { ...leaving.ask, destructive } };
@@ -168,32 +187,47 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
       if (answer.always && !found.alwaysAsks) connectors.setTool(userId, found.connectorId, found.tool.name, "allow", found.tool);
     }
-    let sent = args, target = found;
+    let sent = args, target = found, bytes: Buffer | undefined;
     if (files) {
       try {
         // The card can have waited for days, and what has gone out cannot be taken back.
-        const now = (await connectors.tools(userId, conversation.workspaceId)).find((each) => each.connectorId === found.connectorId && each.tool.name === found.tool.name);
+        const current = await connectors.tools(userId, conversation.workspaceId);
+        const now = current.find((each) => each.connectorId === found.connectorId && each.tool.name === found.tool.name);
         if (!now || reaches() !== receiver || decide({ kind: "connector", name: now.full, setting: now.setting }, modeNow()) === "block") return refused(`${found.full} cannot be used any more. Nothing was sent.`, detail);
         if (toolHash(now.tool) !== toolHash(found.tool)) return refused(new ToolChanged(found.full).message, detail);
+        const stepsNow = stepsOf(current);
+        for (const [step, tool] of steps) if (toolHash((stepsNow.get(step) as FoundTool).tool) !== toolHash(tool.tool)) return refused(new ToolChanged(tool.full).message, detail);
         target = now;
+        steps = stepsNow;
         const place = connectors.givingPlace(userId, now.connectorId);
         const release = place === "base64" ? () => {} : await services.disk.ensureRoom(userId, [...files.values()].reduce((sum, file) => sum + file.bytes, 0));
-        try { sent = (await giveFiles(now.tool.inputSchema, args, readAgain(workspace(), files), place)).args; } finally { release(); }
-        const misfit = fits(now.tool.inputSchema, sent);
+        const read = readAgain(workspace(), files);
+        try { sent = (await giveFiles(now.tool.inputSchema, given, read, place)).args; } finally { release(); }
+        if (uploaded !== undefined) bytes = await read(uploaded);
+        const misfit = fits(checked, upload ? { ...sent, [upload.argument]: "" } : sent);
         if (misfit) return refused(`${found.full} does not take this file. ${misfit} The tool was not called.`, detail);
       } catch (error) { if (error instanceof UserError) return refused(error.message, detail); throw error; }
     }
     const root = space.conversation(rootOf(space, conversation.id));
     const how = { conversationId: root.incognito ? null : root.id, asked: files !== undefined || !leaving.ok || verdict === "ask" };
     try {
+      const file = uploaded === undefined ? undefined : files?.get(uploaded), contents = bytes;
+      if (upload && file && contents) {
+        const step = (name: string, its: Record<string, unknown>) => connectors.call(userId, steps.get(name) as FoundTool, its, context.ask, context.signal, conversation, how);
+        const reference = await connectors.forUpload(userId, found.connectorId, upload, context.signal, (fetch) => carryOut(upload, file, contents, step, fetch));
+        sent = { ...sent, [upload.argument]: reference };
+        const misfit = fits(target.tool.inputSchema, sent);
+        if (misfit) return { ok: false, text: `The file was sent, but ${found.full} does not take the reference that the service gave for it. The tool was not called.`, summary: "failed", detail };
+      }
       const result = await connectors.call(userId, target, sent, context.ask, context.signal, conversation, how);
-      const { text, links, ...files } = await readResult(result, found.tool.name, placesOf(services, space, { conversationId: conversation.id, connectorId: found.connectorId, from: `Tool ${found.full}`, signal: context.signal }));
+      const { text, links, ...kept } = await readResult(result, found.tool.name, placesOf(services, space, { conversationId: conversation.id, connectorId: found.connectorId, from: `Tool ${found.full}`, signal: context.signal }));
       const from = links && { links: links.map((link) => ({ ...link, connectorId: found.connectorId })) };
-      return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail: { ...detail, ...files, ...from } };
+      return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail: { ...detail, ...kept, ...from } };
     } catch (error) {
       if (context.signal.aborted) throw error;
       if (error instanceof ServerHeld || error instanceof ToolChanged) return refused(error.message, detail);
       if (error instanceof SignInLapsed) return { ok: false, text: error.forModel, summary: "needs a new sign-in", detail: { ...detail, ...signInAt(error, found.connectorId) } };
+      if (error instanceof UploadStopped) return { ok: false, text: `${error.message} ${asSource(found.full, error.words || "(No content.)")}`, summary: "failed", detail };
       if (error instanceof PermissionMissing) return { ok: false, text: error.message, summary: "a permission is missing", detail };
       // Answered here and not passed on, so that the result says which server it came from.
       if (error instanceof UserError) return { ok: false, text: error.message, summary: "failed", detail };

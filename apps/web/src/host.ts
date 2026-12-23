@@ -66,21 +66,35 @@ export function openTab(): (address: string | null) => void {
   };
 }
 
+/** Whether browsers keep notifications from this address, whatever the person allows. */
+export const lacksCertificate = (): boolean => !window.isSecureContext;
+
 /** Asks for permission if needed. Returns why notifications cannot be shown, or null. */
 export async function prepareNotifications(): Promise<string | null> {
   const ability = hostAbility("notify");
   if (!ability.available) return ability.reason;
-  if (!window.isSecureContext) return strings.host.needsHttps;
-  if (!("Notification" in window)) return strings.host.missing;
-  return (await Notification.requestPermission()) === "granted" ? null : strings.host.denied;
+  if (lacksCertificate()) return strings.notices.noCertificate;
+  // Safari on an iPhone has it only in an installed app.
+  if (!("Notification" in window)) return strings.notices.onlyInstalled;
+  if ((await Notification.requestPermission()) !== "granted") return strings.host.denied;
+  try {
+    // Chrome on Android asks, agrees and then throws, so only making one shows whether it can.
+    new Notification(strings.app, { silent: true }).close();
+    return null;
+  } catch {
+    return strings.notices.onlyInstalled;
+  }
 }
 
-/** Returns false when it could not be shown, so the caller can show it in the page instead. */
-export function notify(title: string, body: string, onClick: () => void): boolean {
+/** What this page shows now, by its tag. */
+const open = new Map<string, Notification>();
+
+/** Returns false when it could not be shown, so the caller can show it in the page instead. With a tag, a newer one takes the place of the older. */
+export function notify(title: string, body: string, onClick: () => void, tag?: string): boolean {
   if (!hostAbility("notify").available || !("Notification" in window) || Notification.permission !== "granted") return false;
   let notification: Notification;
   try {
-    notification = new Notification(title, { body, icon: "/icon.svg" });
+    notification = new Notification(title, { body, icon: "/icon.svg", ...(tag !== undefined && { tag }) });
   } catch {
     // Chrome on Android has the class and the permission, but throws here.
     return false;
@@ -90,5 +104,15 @@ export function notify(title: string, body: string, onClick: () => void): boolea
     onClick();
     notification.close();
   });
+  if (tag !== undefined) {
+    open.set(tag, notification);
+    // The one it replaced closes too, and must not take this one's place away.
+    notification.addEventListener("close", () => { if (open.get(tag) === notification) open.delete(tag); });
+  }
   return true;
+}
+
+/** Takes back what this page showed under a tag, or under any. */
+export function closeNotice(tag?: string): void {
+  for (const [each, notification] of [...open]) if (tag === undefined || each === tag) notification.close();
 }

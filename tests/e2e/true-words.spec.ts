@@ -67,5 +67,5 @@ test("the list of changes says when this server cannot make one", async ({ admin
 
 test("the help for notifications promises only what is sent", async ({ admin: page, server }) => {
   await page.goto(`http://localhost:${server.port}/#/settings/general`);
-  await expect(page.getByRole("switch", { name: "Notifications" })).toHaveAccessibleDescription("Tells you when something needs your decision or a job has ended while you are looking elsewhere.");
+  await expect(page.getByRole("switch", { name: "Notifications" })).toHaveAccessibleDescription("Tells you when a reply is ready or something needs your decision while you are looking elsewhere.");
 });

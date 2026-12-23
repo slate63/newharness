@@ -25,6 +25,7 @@ import { route, routeAddress, type Route } from "./state/route.ts";
 import { serverInfo } from "./state/server-info.ts";
 import { link, session, start } from "./state/session.ts";
 import { useStore } from "./state/store.ts";
+import { countUnread, markTab } from "./state/tab-mark.ts";
 import { setMenuOpen, view } from "./state/view.ts";
 import { strings } from "./strings.ts";
 import { Button } from "./ui/button.tsx";
@@ -146,9 +147,12 @@ function usePageTitle(): void {
   const project = useProject(current.screen === "project" ? current.id : null);
   const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, connectors: strings.connectors.title, settings: strings.settings.title }[current.screen];
   const waiting = useStore(conversations, ({ byId }) => Object.values(byId).some((conversation) => conversation.activity === "waiting"));
+  const unread = useStore(conversations, ({ byId }) => countUnread(byId));
   const info = useStore(serverInfo, (state) => state.info);
   useEffect(() => {
     const name = title ? `${title} - ${strings.app}` : strings.app;
-    document.title = waiting && info ? `(${strings.menu.activity.waiting}) ${name}` : name;
-  }, [title, waiting, info]);
+    markTab(waiting && info ? `(${strings.menu.activity.waiting}) ${name}` : name, unread);
+  }, [title, waiting, info, unread]);
+  // After signing out the tab says nothing of what was there.
+  useEffect(() => () => markTab(strings.app, 0), []);
 }

@@ -8,7 +8,7 @@ export type NoticeKind = z.infer<typeof NoticeKind>;
 export const noticesMethods = {
   /**
    * Whether someone is using this page now, and which conversation it shows. Held with the connection and never written down. In use means visible, with
-   * the focus, and with a key, pointer, wheel or touch in the last three minutes.
+   * the focus, and with a key, pointer, wheel or touch in the last three minutes. Turning to the page counts as one.
    */
   "presence.set": method(z.object({ looking: z.boolean(), conversationId: id.nullable() }), done),
 };

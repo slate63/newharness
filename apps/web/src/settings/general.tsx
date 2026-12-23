@@ -1,14 +1,15 @@
 import type { UserSettings } from "@newharness/protocol";
-import { prepareNotifications, useHostBlock } from "../host.ts";
+import { lacksCertificate, prepareNotifications, useHostBlock } from "../host.ts";
 import { attempt } from "../state/calls.ts";
 import { SetupOffer } from "../setup/setup-offer.tsx";
 import { chooseTheme, preferences, updatePreferences } from "../state/preferences.ts";
+import { unlockSound } from "../state/sound.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
 import { strings } from "../strings.ts";
 import { useDraft } from "../ui/draft.ts";
 import { Switch, TextArea } from "../ui/field.tsx";
-import { ActionButton, Loading } from "../ui/parts.tsx";
+import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { ThemeChoice } from "../ui/theme-choice.tsx";
 import { AutoCompact } from "./auto-compact.tsx";
 import { Part } from "./part.tsx";
@@ -22,7 +23,10 @@ export function GeneralSettings() {
 
 function GeneralForm({ settings }: { settings: UserSettings }) {
   const [instructions, setInstructions] = useDraft(settings.instructions);
-  const noNotifications = useHostBlock("notify");
+  const noHost = useHostBlock("notify");
+  const noCertificate = lacksCertificate();
+  // Chosen at another address, it can still be switched off here.
+  const noNotifications = noHost ?? (noCertificate && !settings.notifications ? strings.notices.noCertificate : null);
   const changed = instructions !== settings.instructions;
   const setNotifications = (on: boolean): Promise<unknown> =>
     attempt(async () => {
@@ -45,7 +49,10 @@ function GeneralForm({ settings }: { settings: UserSettings }) {
         <AutoCompact />
       </Part>
       <Part plain title={words.notifications}>
-        <Switch label={words.notifications} help={noNotifications ?? words.notificationsHelp} blocked={noNotifications} checked={settings.notifications} onChange={setNotifications} />
+        <Switch label={words.notifications} help={noHost ?? words.notificationsHelp} blocked={noNotifications} checked={settings.notifications} onChange={setNotifications} />
+        <Switch label={strings.notices.beginning} help={strings.notices.beginningHelp} checked={settings.noticeText} onChange={(noticeText) => attempt(() => updatePreferences({ noticeText }))} />
+        <Switch label={strings.notices.sound} help={strings.notices.soundHelp} checked={settings.sound} onChange={(sound) => { if (sound) unlockSound(); return attempt(() => updatePreferences({ sound })); }} />
+        {noCertificate && <Notice>{strings.notices.noCertificate}</Notice>}
       </Part>
     </>
   );

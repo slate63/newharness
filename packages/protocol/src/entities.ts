@@ -132,6 +132,8 @@ export const Conversation = z.object({
   webText: z.boolean().optional(),
   /** A fork of a job's conversation, or of such a fork. Its first message is the job's task, which the assistant may have written. */
   fromJob: z.boolean().optional(),
+  /** Something in it ended while no page showed it, and nobody has looked since. */
+  unread: z.boolean().optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 

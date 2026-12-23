@@ -1,9 +1,11 @@
-import { notify } from "../host.ts";
+import type { PushedEvent } from "@newharness/protocol";
+import { closeNotice, notify } from "../host.ts";
 import { attempt } from "./calls.ts";
 import { loadConversations } from "./conversations.ts";
 import { loadModels } from "./models.ts";
-import { leaveConversation, openConversation, reopen } from "./open-conversation.ts";
+import { leaveConversation, reopen } from "./open-conversation.ts";
 import { loadPreferences, preferences, updatePreferences } from "./preferences.ts";
+import { pageUsed, reportPresence, watchPresence } from "./presence.ts";
 import { followAddress, go, route } from "./route.ts";
 import { loadWorkspaces } from "./workspaces.ts";
 import "./users.ts";
@@ -14,8 +16,9 @@ import { loadProjects } from "./projects.ts";
 import { loadSkills } from "./skills.ts";
 import { loadWebStatus } from "./web.ts";
 import { refreshInfo } from "./info.ts";
-import { onOpened, onPushed, start } from "./session.ts";
-import { showToast } from "./toasts.ts";
+import { onLeft, onOpened, onPushed, start } from "./session.ts";
+import { playSound, unlockSound } from "./sound.ts";
+import { dismissTagged, showToast } from "./toasts.ts";
 import { strings } from "../strings.ts";
 
 /** Saves the browser's time zone for a person who has none yet, so that the assistant knows which day it is for them. */
@@ -33,6 +36,7 @@ export async function keepTimeZone(): Promise<void> {
 export async function catchUp(): Promise<void> {
   const info = await refreshInfo();
   if (info.mustAddSecondFactor) return;
+  reportPresence();
   reopen();
   const has = (feature: string, load: () => Promise<void>): void => {
     if (info.features.includes(feature)) void attempt(load);
@@ -49,18 +53,36 @@ export async function catchUp(): Promise<void> {
   has("web", loadWebStatus);
 }
 
+/** Shows what the server decided this page should tell: as a notification of the browser, or in the page where that is not wanted or not possible. */
+function tell({ id, show, title, body, conversationId }: Extract<PushedEvent, { type: "notification" }>): void {
+  const settings = preferences.get().settings;
+  if (settings?.sound) void playSound();
+  // A newer one of the same conversation takes the place of the older.
+  const tag = conversationId ?? id;
+  const open = (): void => {
+    pageUsed();
+    if (conversationId !== undefined) go({ screen: "conversation", id: conversationId });
+  };
+  if (show !== "toast" && settings?.notifications && notify(title, body, open, tag)) return;
+  showToast("info", body ? `${title}: ${body}` : title, conversationId !== undefined ? { label: strings.open, run: open } : undefined, tag);
+}
+/** Without a conversation, everything this page told is taken back. */
+function untell(conversationId?: string): void {
+  closeNotice(conversationId);
+  dismissTagged(conversationId);
+}
+
 /** Wires the state modules together. After every (re)connection everything is asked for again, so the page catches up. */
 export function startInterface(): void {
   onOpened(() => void attempt(catchUp));
   onPushed((event) => {
-    if (event.type !== "notification") return;
-    const { title, body, conversationId } = event;
-    const show = (): void => conversationId !== undefined ? go({ screen: "conversation", id: conversationId }) : undefined;
-    const onScreen = document.visibilityState === "visible" && document.hasFocus();
-    if (onScreen && conversationId !== undefined && openConversation.get().current?.id === conversationId && route.get().screen === "conversation") return;
-    if (!onScreen && preferences.get().settings?.notifications && notify(title, body, show)) return;
-    showToast("info", body ? `${title}: ${body}` : title, conversationId !== undefined ? { label: strings.open, run: show } : undefined);
+    if (event.type === "notification") tell(event);
+    if (event.type === "notification.gone") untell(event.conversationId);
   });
+  // Titles of conversations are not for whoever sits at the page after the person signed out.
+  onLeft(untell);
+  watchPresence();
+  for (const kind of ["click", "keydown"]) addEventListener(kind, () => { if (preferences.get().settings?.sound) unlockSound(); }, { capture: true });
   followAddress();
   // Settings lie over the conversation, so it stays open behind them; a new chat replaces it.
   route.subscribe(() => route.get().screen === "new" && leaveConversation());

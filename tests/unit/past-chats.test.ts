@@ -205,6 +205,21 @@ describe("what a search finds", () => {
     expect(search("heater last week")).toMatchObject({ elsewhen: true });
     expect(search("heater 2026-11")).toMatchObject({ elsewhen: false, chats: [{ at: old, passages: [{ who: "title", eventId: null }] }] });
   });
+  it("does not count what was said in that time on a branch that was left, nor what lies outside it in a chat that goes on", () => {
+    const { space, write, search } = person();
+    const chat = write({ title: "Heater", at: old, said: ["Which one?", "The small one.", { text: "A thermostat too?", at: lastWeek }] });
+    expect(search("heater last week")).toMatchObject({ elsewhen: false, chats: [{ title: "Heater" }] });
+    expect(search("small last week")).toMatchObject({ elsewhen: true });
+    expect(search("thermostat 2026-11")).toMatchObject({ elsewhen: true });
+    expect(search("small 2026-11")).toMatchObject({ elsewhen: false, chats: [{ title: "Heater" }] });
+    space.conversations.setHead(chat.id, chat.events[1] as string);
+    expect(search("heater last week")).toMatchObject({ elsewhen: true });
+  });
+  it("finds agent work too", () => {
+    const { write, titles } = person();
+    write({ title: "Work", kind: "agent", at: old, said: ["Compare the heaters"] });
+    expect(titles("heater")).toEqual(["Work"]);
+  });
   it("gives the chats of a time when nothing else is asked, the newest first, each with how it begins", () => {
     const { write, search } = person();
     for (let i = 0; i < 9; i++) write({ title: `Chat ${i}`, at: `2026-12-15T0${i}:00:00.000Z`, said: [`Beginning ${i} ${"long ".repeat(100)}`, "Answer"] });
@@ -225,6 +240,9 @@ describe("what a search finds", () => {
     expect(titles("热")).toEqual([]);
     expect(titles("inal.pd")).toEqual(["B"]);
     expect(titles("al")).toEqual([]);
+    // Thai has no spaces between words either, and its short words are whole ones.
+    write({ title: "C", at: old, said: ["ฉันมีแมวสองตัว"] });
+    expect(titles("แมว")).toEqual(["C"]);
   });
   it("gives at most five chats with two passages each, in the order of the chat", () => {
     const { write, search } = person();

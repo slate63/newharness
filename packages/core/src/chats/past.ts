@@ -179,15 +179,16 @@ function inPeriod({ from, to }: Period, column: string): Condition[] {
  */
 function findable(space: UserSpace, asking: StoredConversation, period: Period | null): Condition {
   const replaced = replacedIn(space, asking.id);
-  // When a chat begins and was last used costs little to know, and leaves only those that can have a message in the period.
   const chats = all([
     // Not read as JSON by the database, which refuses some characters that may stand in it. Inside a text the quotation marks would be escaped.
     { sql: `project_id IS NOT DISTINCT FROM ? AND body NOT LIKE '%"parentId":"%'`, values: [asking.projectId] },
     ...(replaced ? [] : [{ sql: "id <> ?", values: [asking.id] }]),
-    ...(period ? inPeriod({ from: period.from, to: null }, "updated_at") : []),
-    ...(period ? inPeriod({ from: null, to: period.to }, "(SELECT e.at FROM events e WHERE e.conversation_id = conversations.id ORDER BY e.seq LIMIT 1)") : []),
   ]);
-  const ids = space.conversations.db.all(`SELECT id FROM conversations WHERE ${chats.sql}`, ...chats.values).map((row) => String(row.id));
+  const began = period ? "(SELECT e.at FROM events e WHERE e.conversation_id = conversations.id ORDER BY e.seq LIMIT 1)" : "NULL";
+  let own = space.conversations.db.all(`SELECT id, updated_at AS used, ${began} AS began FROM conversations WHERE ${chats.sql}`, ...chats.values);
+  // When a chat began and was last used costs little to know, and leaves only those that can have a message in the period.
+  if (period) own = own.filter(({ used, began: first }) => first !== null && (period.from === null || String(used) >= period.from) && (period.to === null || String(first) < period.to));
+  const ids = own.map((row) => String(row.id));
   const conditions: Condition[] = [{ sql: "t.conversation_id = ANY(string_to_array(?, ' '))", values: [ids.join(" ")] }];
   if (replaced) {
     conditions.push({
@@ -197,11 +198,13 @@ function findable(space: UserSpace, asking: StoredConversation, period: Period |
   }
   if (period) {
     const said = all(inPeriod(period, "e.at"));
+    // Most lie in the period as a whole. Looking up the time of each of their messages would take most of the search.
+    const whole = own.filter(({ used, began: first }) => within(period, String(first)) && within(period, String(used))).map((row) => String(row.id));
     // Copies in a fork were written into the index later than they were said, so only the events know the time.
     conditions.push({
-      sql: `CASE WHEN t.event_id IS NULL THEN EXISTS (SELECT 1 FROM events e WHERE e.conversation_id = t.conversation_id AND e.kind IN ('user', 'assistant') AND ${said.sql})
+      sql: `t.conversation_id = ANY(string_to_array(?, ' ')) OR CASE WHEN t.event_id IS NULL THEN EXISTS (SELECT 1 FROM events e WHERE e.conversation_id = t.conversation_id AND e.kind IN ('user', 'assistant') AND ${said.sql})
         ELSE EXISTS (SELECT 1 FROM events e WHERE e.id = t.event_id AND ${said.sql}) END`,
-      values: [...said.values, ...said.values],
+      values: [whole.join(" "), ...said.values, ...said.values],
     });
   }
   return all(conditions);
@@ -249,10 +252,12 @@ function hitsByWords(space: UserSpace, may: Condition, wanted: readonly Term[]):
   const scores = lexicalScores(wanted.map(({ typed }) => typed).join(" "), hits.map((hit) => hit.text), { count: count(may), frequency: new Map(lookedUp.map((each) => [each.term, each.count])) }, begins);
   return hits.flatMap((hit, index) => { const score = scores[index] ?? 0; return score > 0 ? [{ ...hit, score: hit.eventId === null ? score * titleCounts : score }] : []; });
 }
+/** Other scripts that put no space between words, so that every word stands inside a longer row of letters. */
+const unspaced = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 /** For what the index cannot find, such as a part of a word, and scripts that put no space between words. A short word alone, such as "cat", is not looked for inside longer ones. */
 function hitsByCharacters(space: UserSpace, may: Condition, wanted: string, written: string): Hit[] {
   const { length } = [...written], dense = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(written);
-  if (length < (dense ? 2 : 3) || (!dense && length < begins && /^[\p{L}\p{N}]+$/u.test(wanted))) return [];
+  if (length < (dense ? 2 : 3) || (!dense && !unspaced.test(written) && length < begins && /^[\p{L}\p{N}]+$/u.test(wanted))) return [];
   return space.conversations.db.all(`SELECT ${columns} FROM search_texts t WHERE strpos(t.folded, ?) > 0 AND ${may.sql} ORDER BY t.id DESC LIMIT ?`, wanted, ...may.values, most.rows)
     .map((row) => { const hit = hitOf(row); return { ...hit, score: hit.eventId === null ? titleCounts : 1 }; });
 }

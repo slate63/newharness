@@ -1,6 +1,7 @@
 import type { ModelRef } from "@newharness/protocol";
 import { memo, useState } from "react";
 import { Markdown } from "../markdown/markdown.tsx";
+import { withSources } from "../markdown/page-numbers.ts";
 import { attempt, call } from "../state/calls.ts";
 import { answeredLabel, modelLabel, models } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
@@ -15,6 +16,7 @@ import { Popover } from "../ui/popover.tsx";
 import type { EventOf, Item, Marker, Step, Versions } from "./history.ts";
 import { ModelMenu } from "./model-menu.tsx";
 import { ToolView } from "./tool-view.tsx";
+import { WebSources } from "./web-sources.tsx";
 
 const words = strings.chat;
 type Of<T extends Item["type"]> = Extract<Item, { type: T }>;
@@ -88,6 +90,7 @@ function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<
 export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest, lastModel }: { id: string; item: Of<"reply">; live: boolean; waiting: boolean; busy: boolean; newest: boolean; lastModel: ModelRef | null }) {
   const { steps, last, versions, userEventId } = item;
   const text = steps.flatMap((step) => (step.type === "assistant" && step.event.body.text ? [step.event.body.text] : [])).join("\n\n");
+  const webSources = steps.flatMap((step) => (step.type === "assistant" ? (step.event.body.webSources ?? []) : []));
   const blocked = busy ? words.busy : null;
   const usage = last?.body.usage;
   const label = useStore(models, () => answeredLabel(last?.body.model ?? ""));
@@ -99,7 +102,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
         <>
           <Ending last={last} retry={userEventId ? () => regenerate(id, userEventId) : null} goOn={newest ? () => attempt(() => call("conversations.goOn", { id })) : null} busy={busy} />
           <footer className="message-foot">
-            {text && <CopyButton iconOnly small text={text} label={words.copyReply} />}
+            {text && <CopyButton iconOnly small text={withSources(text, webSources)} label={words.copyReply} />}
             {userEventId && (
               <>
                 <IconButton small icon="retry" label={words.regenerate} needsServer blocked={blocked} onClick={() => void regenerate(id, userEventId)} />
@@ -129,9 +132,10 @@ function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps
     return (
       <div key={id} className="step">
         {body.reasoning && <Reasoning text={body.reasoning} live={false} />}
-        {body.text && <Markdown text={body.text} />}
+        {body.text && <Markdown text={body.text} sources={body.webSources} conversationId={conversationId} />}
         {step.tools.map((use) => <ToolView key={use.call.id} conversationId={conversationId} use={use} running={current && !use.result} waiting={waiting} />)}
         {body.sources && body.sources.length > 0 && <p className="sources"><strong>{words.sources}:</strong> {body.sources.join(", ")}</p>}
+        {body.webSources && <WebSources sources={body.webSources} />}
       </div>
     );
   });

@@ -12,3 +12,22 @@
 .web-body, .web-pages { display: grid; gap: 0.5rem; overflow-wrap: anywhere; }
 .web-pages { margin: 0; padding: 0; list-style: none; }
 .web-page { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.5rem; }
+
+/* The number of a page in a reply. It sits in text of any size and weight, and so does the box it opens. */
+.page-number { min-width: 1.35rem; min-height: 1.35rem; margin-inline: 0.1rem; padding: 0 0.3rem; border-color: var(--line); background: var(--sunken); font-size: var(--tiny); font-weight: 600; vertical-align: 0.1em; font-variant-numeric: tabular-nums; }
+.page-number-doubt { gap: 0.1rem; border-color: currentcolor; background: var(--warn-soft); color: var(--warn); }
+@media (pointer: coarse) { .page-number { min-width: 1.75rem; min-height: 1.75rem; } }
+.popover:has(> .page-source) { width: min(22rem, calc(100vw - 1rem)); font: 0.9375rem/1.55 var(--sans); text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.page-source { display: grid; gap: 0.6rem; }
+.page-source .notice .help { margin-top: 0.2rem; }
+.markdown .page-source blockquote { padding-inline-start: 0.7rem; font-size: var(--small); }
+.page-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.page-text { max-height: 65dvh; font-size: 0.8125rem; }
+.web-sources { display: grid; gap: 0.35rem; font-size: var(--small); }
+.web-sources > strong { color: var(--muted); }
+.web-sources ul { display: grid; gap: 0.35rem; }
+.web-sources li { display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; overflow-wrap: anywhere; }
+.web-number { color: var(--muted); font-variant-numeric: tabular-nums; }
+.site-badge { flex: none; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 4px; background: var(--sunken); color: var(--muted); font-size: var(--tiny); font-weight: 650; }
+/* A link that asks first. It looks like the others and has no address of its own in the page. */
+.link-button { display: inline; padding: 0; border: 0; background: none; color: var(--accent); text-align: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; user-select: text; }

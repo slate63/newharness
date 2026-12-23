@@ -34,4 +34,11 @@ export const web = {
     service: "Choose a service.", key: "Enter the key.", address: "Enter the address of your SearXNG server.", tick: "Tick \"Allow this private address\" first.", country: "Enter two letters, or nothing.", language: "Enter two or three letters.",
     number: (minimum: string, maximum: string) => `Enter a whole number from ${minimum} to ${maximum}.`, sites: "Enter at most 500 sites, each with at most 300 characters.",
   },
+  sources: {
+    page: (number: number) => `Web page ${number}`, read: (when: string) => `Read: ${when}`, passage: "Closest passage", open: "Open the page", saved: "Show the saved text", onlyFound: "only found, not read",
+    noPage: (number: number) => `There is no page ${number} in this conversation`, notRead: "This page was only found, not read", missing: (what: string) => `Not on this page: ${what}`,
+    missingHelp: "It may stand on another page that the sentence names, or be written in another way there.",
+  },
+  copiedSource: (number: number, title: string, address: string, day: string) => `[${number}] ${title}, ${address}, read on ${day}`,
+  link: { title: "Open this link?", why: "The assistant has read web pages here, and one of them could have led it to this link. The site it leads to gets the whole address, with everything that was written into it.", address: "Address" },
 } as const;

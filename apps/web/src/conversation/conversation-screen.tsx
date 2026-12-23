@@ -30,6 +30,7 @@ import { Composer, useAttachBlock } from "./composer.tsx";
 import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
 import { EffortPicker } from "./controls.tsx";
 import { buildItems, type EventOf, type Item } from "./history.ts";
+import { LinkGuard } from "./link-dialog.tsx";
 import { LiveReply, MarkerView, Reply, UserMessage } from "./messages.tsx";
 import { choosable, defaultModel } from "./model-menu.tsx";
 import { PendingCards } from "./pending.tsx";
@@ -51,7 +52,7 @@ export function ConversationScreen({ id }: { id: string }) {
   if (opened?.status === "gone") return <Problem text={words.gone} />;
   if (opened?.status === "failed") return <Problem text={`${words.failed} ${opened.problem ?? ""}`} retry={() => void open(id)} />;
   if (!opened || !conversation || opened.status === "loading") return <><ScreenHead title={conversation?.title ?? words.title} /><div className="screen-body"><Loading label={words.loading} /></div></>;
-  return <OpenedConversation key={id} opened={opened} conversation={conversation} />;
+  return <LinkGuard key={id} opened={opened} conversation={conversation}><OpenedConversation opened={opened} conversation={conversation} /></LinkGuard>;
 }
 
 export function ScreenHead({ title, projectId = null, workspaceId = null, children }: { title: string; projectId?: string | null; workspaceId?: string | null; children?: ReactNode }) {

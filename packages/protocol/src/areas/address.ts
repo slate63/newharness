@@ -31,7 +31,7 @@ export const AddressStatus = z.object({
   fixedByEnvironment: z.boolean(),
   /** The terms that were accepted, by their address. */
   terms: z.string().nullable(),
-  /** SHA-256 of the certificate of one's own authority. */
+  /** SHA-256 of the certificate of one's own authority, which `/certificate.crt` gives. While one is being tried, it is that one. */
   fingerprint: z.string().nullable(),
 });
 export type AddressStatus = z.infer<typeof AddressStatus>;

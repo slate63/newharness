@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
+import { request as requestSafely } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -421,4 +423,31 @@ it("writes each change to the audit log, and the token of the link nowhere", asy
   expect(log.map(({ user }) => user)).toEqual(Array(5).fill("ada"));
   expect(log.map(({ detail }) => detail).filter((detail) => detail.split(/[ ,]+/).some((word) => word === front))).toHaveLength(5);
   expect(JSON.stringify([await ada.call("server.audit", {}), server.log, saved()])).not.toContain(token);
+});
+
+describe("an authority of one's own", () => {
+  it("lets a device that trusts its file reach the server with encryption at each of its names", async () => {
+    await ada.confirmed("address.propose", { way: "own", names: ["nas.lan", "192.168.1.20"] });
+    const file = await new Promise<Buffer>((resolve, reject) => {
+      request({ port: server.port, path: "/certificate.crt" }, async (answer) => { const parts: Buffer[] = []; for await (const part of answer) parts.push(part as Buffer); resolve(Buffer.concat(parts)); }).on("error", reject).end();
+    });
+    const { fingerprint, proposed } = await status();
+    expect(new X509Certificate(file).fingerprint256).toBe(fingerprint);
+    expect(proposed).toMatchObject({ url: `https://nas.lan:${server.port}`, way: "own", step: "check" });
+    const checks = (["secure", "socket", "cookie", "worker"] as const).map((id) => ({ id, ok: true, problem: "" }));
+    writeAddress(db(), { proposed: { ...saved().proposed!, checks } });
+    await ada.confirmed("address.use", { trustProxy: false });
+
+    const ca = new X509Certificate(file).toString();
+    const reach = (name: string, trusted?: string) => new Promise<number | string>((resolve) => {
+      const asked = requestSafely({ host: "127.0.0.1", port: server.port, path: "/health", ...(trusted && { ca: trusted }), headers: { host: `${name}:${server.port}` }, ...(/^[\d.]+$/.test(name) ? {} : { servername: name }), checkServerIdentity: (_host, { raw }) => {
+        const certificate = new X509Certificate(raw);
+        return (/^[\d.]+$/.test(name) ? certificate.checkIP(name) : certificate.checkHost(name)) ? undefined : new Error("another name");
+      }, agent: false }, (answer) => { answer.resume(); resolve(answer.statusCode ?? 0); });
+      asked.on("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? error.message));
+      asked.end();
+    });
+    expect([await reach("nas.lan", ca), await reach("192.168.1.20", ca), await reach("other.lan", ca)]).toEqual([200, 200, "another name"]);
+    expect(await reach("nas.lan")).toMatch(/UNABLE_TO|SELF_SIGNED/);
+  });
 });

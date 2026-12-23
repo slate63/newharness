@@ -27,8 +27,11 @@ export type SavedAddress = {
   problem?: string;
   /** Where the terms stand that were accepted for it. */
   terms?: string;
-  /** SHA-256 of the certificate of one's own authority. */
+  /** Of one's own authority: its certificate, the SHA-256 of that, what it signed for, and all it signed, the first to be used first. Its key is gone. */
+  authority?: string;
   fingerprint?: string;
+  names?: string[];
+  certificates?: string[];
   /** Who keeps the name, and the private address it was last told. */
   service?: NameService;
   pointed?: string;

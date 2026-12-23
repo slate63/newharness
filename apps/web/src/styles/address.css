@@ -11,3 +11,9 @@
 .address-link { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem 1.5rem; width: 100%; }
 .address-link > div { flex: 1 1 16rem; min-width: 0; display: grid; gap: 0.6rem; }
 .qr { flex: none; width: 14rem; height: 14rem; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); }
+.address-trust { width: 100%; }
+.address-trust > * + * { margin-top: 0.75rem; }
+.address-trust h3 { font-size: 1rem; }
+.address-trust > summary { width: fit-content; }
+.address-devices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 1.5rem; }
+.address-devices .steps { margin-top: 0.4rem; }

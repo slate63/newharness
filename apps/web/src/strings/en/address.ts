@@ -95,4 +95,17 @@ export const address = {
     renews: "Will be renewed", renew: "Renew now", renewing: "Beginning", removeText: "The name stays at the name service until you delete it there. This server forgets its token.",
     moved: (home: string) => `The server seems to have moved to ${home}. Point the name there?`, move: "Point the name there", moving: "Changing the name",
   },
+  /** An authority of one's own: what is entered for it, and how a device comes to trust it. */
+  own: {
+    lead: "The server makes an authority that can vouch for these names only, and certificates for more than ten years. Then it destroys the authority's key, so nobody can make another certificate with it.",
+    names: "Names and addresses of this server", help: "One on each line, five at most. The first becomes the new address. Enter each one your devices use, because none can be added later. An address must stay the same, so give the server a fixed one in your router.",
+    make: "Make the authority", making: "Making the authority", missing: "Enter a name or an address first.", tooMany: "Five names and addresses at most.",
+    trust: "Let your devices trust it", trustLead: "Each device needs this once, before it can use the address.",
+    file: "Open this on the device to get the file.", qr: "The address of the file as a QR code", link: "Address of the file", copy: "Copy the address of the file",
+    fingerprint: "Fingerprint (SHA-256)", compare: "The file may travel without encryption. Compare these letters with those on the device before you trust it.",
+    devices: [
+      ["iPhone and iPad", ["Open the file in Safari and allow the download.", "Open Settings, tap Profile Downloaded and install it.", "Go to General, About, Certificate Trust Settings and switch it on."]],
+      ["Android", ["Open the file, so that it is downloaded.", "Open Settings, Security & privacy, More security settings, Encryption & credentials, Install a certificate, CA certificate.", "Choose the file."]],
+    ],
+  },
 } as const;

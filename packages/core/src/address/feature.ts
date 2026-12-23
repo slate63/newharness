@@ -4,6 +4,7 @@ import { Checks, checkRoute, checkUpgrade } from "./check.ts";
 import { addressHandlers, frontWay, type Ways } from "./handlers.ts";
 import { shareRoute } from "./share-route.ts";
 import { NameWay } from "./way-name.ts";
+import { certificateRoute, ownWay } from "./way-own.ts";
 
 export const addressFeature: FeatureModule = {
   name: "address",
@@ -15,9 +16,10 @@ export const addressFeature: FeatureModule = {
     const ways: Ways = { front: frontWay(address) };
     const name = new NameWay(services, address);
     ways.name = name;
+    ways.own = ownWay(address);
     return {
       handlers: addressHandlers(address, checks, ways),
-      routes: [checkRoute(services, address, checks), shareRoute],
+      routes: [checkRoute(services, address, checks), shareRoute, certificateRoute(address)],
       upgrades: [checkUpgrade(services, address, checks)],
       hosts: [{ purpose: "certificate", list: () => name.hosts() }],
       start: () => address.start(),

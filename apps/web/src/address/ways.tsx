@@ -8,6 +8,7 @@ import { Button } from "../ui/button.tsx";
 import { SelectField, TextField } from "../ui/field.tsx";
 import { Badge, CopyButton, Notice } from "../ui/parts.tsx";
 import { homeAt } from "./home.ts";
+import { OwnForm } from "./own-authority.tsx";
 
 const words = strings.address.ways;
 const frontWords = strings.address.front;
@@ -16,9 +17,9 @@ const nameWords = strings.address.name;
 type Choice = keyof typeof words.names;
 /** In the order they are shown. For the server the two in the middle are the same. */
 const choices: Record<Choice, AddressWay> = { name: "name", proxy: "front", tailnet: "front", own: "own" };
-type FormProps = { choice: Choice; here: AddressStatus["here"]; onBack: () => void; onProposed: () => void };
+export type FormProps = { choice: Choice; here: AddressStatus["here"]; onBack: () => void; onProposed: () => void };
 /** What is entered for each way. The server refuses a way that is missing here, so it is shown but cannot be chosen. */
-const forms: { [W in AddressWay]?: (props: FormProps) => ReactNode } = { front: FrontForm, name: NameForm };
+const forms: { [W in AddressWay]?: (props: FormProps) => ReactNode } = { front: FrontForm, name: NameForm, own: OwnForm };
 
 /** The ways to an address with https, what each costs and who learns of it, and then the steps of the one that was chosen. */
 export function Ways({ status: { here, current }, onProposed }: { status: AddressStatus; onProposed: () => void }) {

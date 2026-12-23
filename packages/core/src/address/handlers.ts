@@ -87,7 +87,7 @@ function statusOf(s: Services, address: Address, caller: Caller): AddressStatus 
       renewsAt: current.renewsAt ?? null, problem: current.problem ?? "", home: current.home ?? null,
     },
     proposed: proposed && { url: proposed.url, way: proposed.way, step: proposed.step, problem: proposed.problem ?? "", checks: proposed.checks, proxy: proxyFor(s, address, caller) },
-    plain, fixedByEnvironment: !s.config.homeNetwork, terms: current?.terms ?? proposed?.terms ?? null, fingerprint: current?.fingerprint ?? proposed?.fingerprint ?? null,
+    plain, fixedByEnvironment: !s.config.homeNetwork, terms: current?.terms ?? proposed?.terms ?? null, fingerprint: proposed?.fingerprint ?? current?.fingerprint ?? null,
   };
 }
 
@@ -111,7 +111,7 @@ export function addressHandlers(address: Address, checks: Checks, ways: Ways): H
   /** Whether the server's own network knows the name. It is only shown, because a private network may give it to a phone and not to the server. */
   const lookUp = async (s: Services, { at, url }: ProposedAddress) => {
     const isOffline = readServerSettings(s.db).offline;
-    const isFound = !isOffline && (await s.network.lookup(new URL(url).hostname)).length > 0;
+    const isFound = !isOffline && (await s.network.lookup(new URL(url).hostname.replace(/^\[|\]$/g, ""))).length > 0;
     address.note(at, (proposed) => ({
       checks: [
         isOffline ? { id: "lookup", ok: null, problem: "Offline mode is on, so the server did not look the name up." }

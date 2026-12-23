@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { type AddressInfo, connect, createServer as createPlainServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -69,12 +70,6 @@ async function propose(page: Page, address: string): Promise<string> {
 test("a proxy in front goes from the entered address to a link for the phone", async ({ admin: page, server }) => {
   withoutLookup(server);
   await open(page, server);
-  // What this version cannot do is shown, but nobody can choose it.
-  for (const name of ["A certificate authority of your own"]) {
-    const way = page.getByRole("radio", { name });
-    await expect(way).toBeDisabled();
-    await expect(page.locator("label").filter({ has: way })).toContainText("This version cannot do this yet.");
-  }
   await expect(page.getByText("Never forward its port.")).toBeVisible();
   await expect(button(page, "Continue")).toHaveAttribute("aria-description", "Choose a way first.");
 
@@ -112,6 +107,48 @@ test("a proxy in front goes from the entered address to a link for the phone", a
   await confirm(page);
   await expect(part(page, "Get a safe address")).toBeVisible();
   expect(readAddress(db(server)).proposed).toBeNull();
+});
+
+test("an authority of one's own is made for the names that are entered, and its file is offered to the phone", async ({ admin: page, server }) => {
+  withoutLookup(server);
+  await open(page, server);
+  await page.getByRole("radio", { name: "A certificate authority of your own" }).check();
+  await expect(page.getByText("Nobody.", { exact: true })).toBeVisible();
+  await button(page, "Continue").click();
+  const names = page.getByLabel("Names and addresses of this server", { exact: true });
+  // This page is open at the machine itself, whose name helps no other device.
+  await expect(names).toHaveValue("");
+  const make = button(page, "Make the authority");
+  await expect(make).toHaveAttribute("aria-description", "Enter a name or an address first.");
+  await names.fill("a b c d e f");
+  await expect(make).toHaveAttribute("aria-description", "Five names and addresses at most.");
+  await names.fill("nas.lan\n8.8.8.8");
+  await make.click();
+  await confirm(page);
+  await expect(part(page, "A certificate authority of your own").getByRole("alert")).toContainText("Enter the private address of this server at home");
+  await names.fill("nas.lan\n192.168.1.20");
+  await make.click();
+  await confirm(page);
+
+  const check = part(page, "Check the new address");
+  await expect(check).toContainText(`https://nas.lan:${server.port} is being tried for a day.`);
+  await expect(check.getByRole("img", { name: "The address of the file as a QR code" })).toBeVisible();
+  await expect(check).toContainText(`http://nas.lan:${server.port}/certificate.crt`);
+  await expect(check).toContainText("Certificate Trust Settings");
+  const file = await page.request.get(`http://localhost:${server.port}/certificate.crt`);
+  const { fingerprint256 } = new X509Certificate(await file.body());
+  await expect(check.getByText(fingerprint256)).toBeVisible();
+
+  const { proposed } = readAddress(db(server));
+  writeAddress(db(server), { proposed: { ...proposed!, checks: (["secure", "socket", "cookie", "worker"] as const).map((id) => ({ id, ok: true, problem: "" })) } });
+  await page.reload();
+  await button(page, "Use this address").click();
+  await confirm(page);
+  // One more device needs the same file later.
+  const used = part(page, "Address in use");
+  await expect(used.getByText(fingerprint256)).toBeHidden();
+  await used.getByText("Let your devices trust it").click();
+  await expect(used.getByText(fingerprint256)).toBeVisible();
 });
 
 test("the page of the check needs no sign-in, and its link works once", async ({ admin, server, browser }) => {
@@ -444,9 +481,21 @@ test("without https the page says what is missing, and everything fits on a phon
     await expect(part(page, "Address in use")).toContainText(`You are at ${at} now, which goes on working.`);
     await pictures(page, "in-use", page.locator(".settings-body"));
 
-    // The page of the check, at an address that no browser counts as safe.
     await ada.confirmed("address.remove", {});
     await expect.poll(() => readAddress(db(server)).current).toBeNull();
+    await page.reload();
+    await page.getByRole("radio", { name: "A certificate authority of your own" }).check();
+    await button(page, "Continue").click();
+    await expect(page.getByLabel("Names and addresses of this server", { exact: true })).toHaveValue(homeAddress!);
+    await pictures(page, "own", page.locator(".settings-body"));
+    await button(page, "Make the authority").click();
+    await confirm(page);
+    await expect(page.getByText(`http://${homeAddress}:${server.port}/certificate.crt`)).toBeVisible();
+    await wideLetters(page);
+    await pictures(page, "own-trust", page.locator(".settings-body"));
+    await ada.confirmed("address.remove", {});
+
+    // The page of the check, at an address that no browser counts as safe.
     const phone = await (await browser.newContext()).newPage();
     await phone.goto((await linkHere(server, ada)).replace("localhost", homeAddress!));
     await expect(phone.locator(".notice-error")).toContainText(["The page was opened without encryption"]);

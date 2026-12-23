@@ -108,7 +108,7 @@ export class Address {
     const tried = pairOf(proposed, "address-key-next");
     return {
       // The first is the one people are sent to.
-      hosts: [...new Set([...[current, proposed].flatMap((one) => (one ? [nameOf(one)] : [])), ...(wide ? [...this.#routes.keys()].map((label) => `${label}.${nameOf(wide)}`) : [])])],
+      hosts: [...new Set([...[current, proposed].flatMap((one) => (one ? [nameOf(one), ...(one.names ?? [])] : [])), ...(wide ? [...this.#routes.keys()].map((label) => `${label}.${nameOf(wide)}`) : [])])],
       proxies: current?.proxy ? [current.proxy] : [], tls: pairOf(current, "address-key"), ...(tried && { tried }), plain,
     };
   }

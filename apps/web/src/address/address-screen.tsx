@@ -12,6 +12,7 @@ import { Switch } from "../ui/field.tsx";
 import { formatDay, formatWhen } from "../ui/format.ts";
 import { ActionButton, Badge, CopyButton, Loading, Notice } from "../ui/parts.tsx";
 import { homeAt } from "./home.ts";
+import { OwnTrust } from "./own-authority.tsx";
 import { QrCode } from "./qr.tsx";
 import { Ways } from "./ways.tsx";
 import "../styles/web.css";
@@ -39,7 +40,7 @@ export function AddressScreen() {
         {fixedByEnvironment ? <Notice>{words.fixed}</Notice> : (
           <>
             {current && <InUse status={status} current={current} onRemoved={moved} />}
-            {proposed ? <Check key={proposed.url} proposed={proposed} onDone={moved} /> : <Ways status={status} onProposed={moved} />}
+            {proposed ? <Check key={proposed.url} status={status} proposed={proposed} onDone={moved} /> : <Ways status={status} onProposed={moved} />}
           </>
         )}
       </div>
@@ -58,7 +59,8 @@ function Works({ here }: { here: AddressStatus["here"] }) {
   );
 }
 
-function InUse({ status: { here, plain, proposed }, current: { url, way, until, renewsAt, home, problem }, onRemoved }: { status: AddressStatus; current: Current; onRemoved: () => void }) {
+function InUse({ status, current: { url, way, until, renewsAt, home, problem }, onRemoved }: { status: AddressStatus; current: Current; onRemoved: () => void }) {
+  const { here, plain, proposed } = status;
   const [asking, setAsking] = useState(false);
   const isHere = here.url === url;
   const facts = [[words.current.way, words.current.ways[way]], ...(until ? [[words.current.until, formatDay(until)]] : []), ...(renewsAt ? [[words.name.renews, formatDay(renewsAt)]] : []), ...(home ? [[words.current.home, home]] : [])];
@@ -78,6 +80,8 @@ function InUse({ status: { here, plain, proposed }, current: { url, way, until, 
       <dl className="facts-list">{facts.map(([name, what]) => <div key={name}><dt>{name}</dt><dd>{what}</dd></div>)}</dl>
       {way === "name" && <div className="part-actions"><ActionButton busyLabel={words.name.renewing} action={renew}>{words.name.renew}</ActionButton></div>}
       <Switch label={words.current.plain} help={plainBlock ?? words.current.plainHelp} blocked={plainBlock} checked={plain} onChange={(allowed) => attempt(() => changeAddress(() => call("address.setPlain", { allowed })))} />
+      {/* The file is that of the address being tried, as long as there is one of the same way. */}
+      {way === "own" && proposed?.way !== "own" && <OwnTrust status={status} url={url} folded />}
       {asking && (
         <ConfirmDialog danger title={words.current.removeTitle(url)} text={way === "name" ? `${words.current.removeText} ${words.name.removeText}` : words.current.removeText} action={strings.remove} onClose={() => setAsking(false)} onConfirm={remove}>
           {isHere && <Notice tone="warn">{words.current.removeHere(url)}</Notice>}
@@ -88,7 +92,7 @@ function InUse({ status: { here, plain, proposed }, current: { url, way, until, 
 }
 
 /** An address that is being tried: a link for the phone, what the phone found, and taking it into use. */
-function Check({ proposed: { url, way, step, problem, checks, proxy }, onDone }: { proposed: Proposed; onDone: () => void }) {
+function Check({ status, proposed: { url, way, step, problem, checks, proxy }, onDone }: { status: AddressStatus; proposed: Proposed; onDone: () => void }) {
   const [link, setLink] = useState<{ link: string; expiresAt: string } | null>(null);
   const [trust, setTrust] = useState(false);
   // The server looks the name up by itself. All else was found by the browser that opened the link, and the link ended with that.
@@ -101,6 +105,7 @@ function Check({ proposed: { url, way, step, problem, checks, proxy }, onDone }:
     <Part title={words.check.title} help={words.check.trying(url)}>
       {problem && <Notice tone={step === "failed" ? "error" : "warn"}>{problem}</Notice>}
       {way === "name" && step !== "check" && <Progress step={step} />}
+      {way === "own" && !hasPassed && <OwnTrust status={status} url={url} folded={link !== null} />}
       {step === "check" && tried.length === 0 && (link ? <PhoneLink {...link} /> : <p>{words.check.first}</p>)}
       <div className="address-found" role="status">
         {checks.length > 0 && <ul className="rows">{checks.map((check) => <Found key={check.id} check={check} />)}</ul>}

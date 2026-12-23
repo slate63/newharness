@@ -15,7 +15,7 @@ import "../styles/services.css";
 import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
 import { TextField } from "../ui/field.tsx";
-import { formatDay } from "../ui/format.ts";
+import { formatPlainDay } from "../ui/format.ts";
 import { ActionButton, CopyButton, Loading, Notice } from "../ui/parts.tsx";
 import { nameIsValid, nextStep, type Step } from "./form.ts";
 import { contacted, freeName } from "./service.ts";
@@ -92,7 +92,7 @@ export function ServicePage({ service, onBack, onClose, onSaved }: { service: Se
       {onBack && <div><Button look="quiet" small icon="chevronLeft" onClick={onBack}>{words.all}</Button></div>}
       <div className="service-title">
         <h3 ref={heading} tabIndex={-1}>{title}</h3>
-        <span className="help">{checked === "" ? words.untried : words.checked(formatDay(checked))}</span>
+        <span className="help">{checked === "" ? words.untried : words.checked(formatPlainDay(checked))}</span>
       </div>
       <p>{summary}</p>
       {checked === "" && <Notice>{words.untriedHelp}</Notice>}

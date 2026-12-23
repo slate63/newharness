@@ -29,7 +29,7 @@ export function formatBytes(bytes: number): string {
 }
 
 /** A day written as 2026-12-22, the same day in every time zone. */
-export const formatDay = (date: string): string => { const at = new Date(`${date}T12:00:00`); return Number.isNaN(at.getTime()) ? date : day.format(at); };
+export const formatPlainDay = (date: string): string => { const at = new Date(`${date}T12:00:00`); return Number.isNaN(at.getTime()) ? date : day.format(at); };
 
 /** The hour today, the date otherwise. */
 export function formatWhen(iso: string, now = new Date()): string {

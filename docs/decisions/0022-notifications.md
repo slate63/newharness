@@ -20,7 +20,7 @@ Each page used to decide alone whether to show a notification. Three open pages 
 
 **What it says.** The title of the conversation, and a fixed sentence such as "The reply is ready." The beginning of the reply is shown only if the person chose that, since a lock screen can be read by others. A private conversation never gives more than "NewHarness" and a fixed sentence. All of it is plain text of limited length on one line, because a model wrote part of it.
 
-**Notifications to a private address.** The helper opens one for the purpose `notify` only when it is listed for notifications. An address the administrator listed for models does not count.
+**Notifications to a private address.** The network helper opens one for the purpose `notify` only when it is listed for notifications. An address the administrator listed for models does not count.
 
 **What is given up.** What was told is remembered in memory, for the newest thousand. After a restart of the server nothing that was shown before is told again.
 

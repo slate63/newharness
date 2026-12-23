@@ -218,6 +218,7 @@ describe("who is told", () => {
     notices.seen(h.ada, id);
     expect([told(his.events).length, gone(his.events), hers.events]).toEqual([1, [], []]);
     expect(notices.isGone(told(his.events)[0]?.id as string)).toBe(false);
+    expect(h.log).toEqual([]);
     his.use(id);
     expect([h.bus.looksAt("bob", id), h.bus.looksAt("ada", id), h.bus.inUse("ada")]).toEqual([true, false, []]);
   });
@@ -412,7 +413,7 @@ describe("on the whole server", () => {
     for (const client of [ada, second, other]) await expect.poll(() => gone(client.events)).toEqual([{ type: "notification.gone", conversationId: id }]);
     expect(server.core.services.engine.notices.isGone(told(other.events)[0]?.id as string)).toBe(true);
   });
-  it("says nothing of what an API key began, a plan it approved or a pause it ended", async () => {
+  it("says nothing of what an API key began, a reply it asked for again, a plan it approved or a pause it ended", async () => {
     server.model.script = slowly({ text: "Done." });
     const secret = await key();
     const workspace = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
@@ -426,7 +427,11 @@ describe("on the whole server", () => {
     engine.append(space, paused.id, "user", { text: "go", attachments: [] });
     engine.append(space, paused.id, "assistant", { text: "", reasoning: "", toolCalls: [], model: "m", finish: "stopped", problem: "Paused after 40 steps." });
     expect((await byKey(secret, "conversations.goOn", { id: paused.id })).status).toBe(200);
-    for (const { id } of [chat, plan, paused]) await ada.settled(id);
+    const again = await ada.call("conversations.create", { kind: "chat" });
+    const asked = engine.append(space, again.id, "user", { text: "go", attachments: [] });
+    engine.append(space, again.id, "assistant", { text: "Done.", reasoning: "", toolCalls: [], model: "m", finish: "stop" });
+    expect((await byKey(secret, "conversations.regenerate", { id: again.id, eventId: asked.id })).status).toBe(200);
+    for (const { id } of [chat, plan, paused, again]) await ada.settled(id);
     await new Promise((done) => setTimeout(done, 2500));
     expect([ada, second, other].flatMap((client) => told(client.events))).toEqual([]);
   });
@@ -452,6 +457,21 @@ describe("on the whole server", () => {
     await ada.call("conversations.answer", { id, requestId: request?.id as string, answer: { kind: "question", text: "Red" } });
     await expect.poll(() => gone(other.events)).toHaveLength(1);
     await ada.settled(id);
+  });
+  it("tells once of a question that a job has, also those who are away, until it is answered", async () => {
+    server.model.script = (request) => (request.messages.at(-1)?.role === "tool" ? { text: "Done." } : { calls: [{ name: "ask_user", args: { question: "Red or blue?" } }] });
+    const { notices } = server.core.services.engine;
+    const away: AwayNotice[] = [];
+    const stop = notices.onAway((_space, each) => { away.push(each); });
+    const workspace = await ada.call("workspaces.create", { name: "w3", kind: "scratch" });
+    const { conversationId } = await ada.call("jobs.create", { prompt: "paint it", title: "Paint", workspaceId: workspace.id, mode: "ask" });
+    await expect.poll(() => told(other.events)).toMatchObject([{ kind: "question", title: "Paint", body: "It has a question for you.", conversationId }]);
+    expect(away).toMatchObject([{ kind: "question", title: "Paint", conversationId, private: false }]);
+    const request = (await ada.call("conversations.open", { id: conversationId })).pending[0];
+    await ada.call("conversations.answer", { id: conversationId, requestId: request?.id as string, answer: { kind: "question", text: "Red" } });
+    expect(notices.isGone(away[0]?.id as string)).toBe(true);
+    await expect.poll(() => away.map((each) => each.state)).toEqual(["It has a question for you.", "The job is finished."]);
+    stop();
   });
   it("takes no word on who is looking from a key, nor about a conversation that is not the caller's", async () => {
     expect((await byKey(await key(), "presence.set", { looking: true, conversationId: null })).status).toBe(403);

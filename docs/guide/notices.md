@@ -4,7 +4,7 @@ NewHarness tells you when a reply is ready, when something needs your decision, 
 
 - **You are looking at that chat:** nothing, because you see it yourself.
 - **You are on another screen of NewHarness:** a message at the top of the page, with **Open**.
-- **You are in another tab or program:** one notification of your browser for each browser you are signed in with, however many pages are open in it. If you have not switched notifications on, or the browser cannot show them, the message waits in the page until you come back.
+- **You are in another tab or program:** one notification of your browser for each browser you are signed in with, however many pages are open in it. If you have not switched notifications on, or the browser cannot show them, the message appears in the page instead: a hidden tab keeps it until you come back, and a page that is still on your screen beside another program shows it for six seconds.
 
 Opening the chat, or answering its question, takes the message and the notification back on every device. A page counts as left when nobody has touched it for three minutes. If nobody has followed up a message in the page three minutes later, and you have left by then, your browser shows it too.
 

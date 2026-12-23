@@ -20,4 +20,7 @@ export const commandsMethods = {
   "background.output": method(z.object({ conversationId: id, handle: z.string().max(20) }), z.object({ text: z.string().max(200_000), more: z.boolean() })),
 };
 export const commandsAccess = { "background.output": "read" } as const satisfies AccessOf<typeof commandsMethods>;
-export const commandsEvents = [] as const;
+export const commandsEvents = [
+  /** To connections that opened the conversation: its work waits until the state of the files is saved. Only when that takes more than a moment. */
+  z.object({ type: z.literal("snapshots.saving"), conversationId: id, on: z.boolean() }),
+] as const;

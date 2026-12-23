@@ -22,15 +22,17 @@ for (const [index, text] of ["one", "two", "three"].entries()) {
   model.script = (request) => (request.messages.at(-1)?.role === "tool" ? { text: "ok" } : { calls: [{ name: "write", args: { path: "note.txt", content: `${text}\n` } }] });
   await ada.say(id, `write ${index}`);
 }
-const store = `/data/users/${userId}/conversations/${id}/checkpoints/store`;
-const snapshots = () => stack.exec("server", `git --git-dir=${store} for-each-ref --format='%(refname)' refs/checkpoints | wc -l; git --git-dir=${store} count-objects`).output.trim();
-const before = snapshots();
+const objects = `/data/users/${userId}/snapshots/objects`;
+const contents = () => Number(stack.exec("server", `find ${objects} -type f | wc -l`).output.trim());
+const before = contents();
+// What was stored within the last hour always stays.
+stack.exec("server", `find ${objects} -type f -exec touch -d "2 hours ago" {} +`);
 stack.exec("server", psql(`UPDATE user_${userId}.checkpoints SET at = '2020-01-01T00:00:00.000Z' WHERE event_id IN (SELECT event_id FROM user_${userId}.checkpoints ORDER BY at LIMIT 2)`));
 stack.compose("restart", "server");
 await stack.ready();
 await new Promise((resolve) => setTimeout(resolve, 3000));
-const after = snapshots();
-check("snapshots over 30 days old are deleted, with their files", before.startsWith("3") && after.startsWith("1") && Number(/(\d+) objects/.exec(after)?.[1]) < Number(/(\d+) objects/.exec(before)?.[1]), `${before} -> ${after}`.replace(/\n/g, ", "));
+const after = contents();
+check("snapshots over 30 days old are deleted, with their files", before === 5 && after === 2, `${before} -> ${after}`);
 const again = new TestClient(stack.port);
 await again.signIn("signin", { username: "ada", password: ada.password });
 await again.connect();

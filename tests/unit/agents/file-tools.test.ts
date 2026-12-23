@@ -284,7 +284,7 @@ describe("a helper", () => {
   });
 });
 
-describe("the list of changes without snapshots", () => {
+describe("the list of changes", () => {
   it("shows what was deleted and moved", async () => {
     const h = await agent();
     for (const path of ["old.txt", "from.txt", "edited.txt"]) h.put(path, "one\n");
@@ -294,7 +294,7 @@ describe("the list of changes without snapshots", () => {
     );
     const { changes } = await ada.call("changes.overview", { conversationId: h.id });
     expect(changes.map(({ path, status, added, removed }) => [path, status, added, removed]).sort()).toEqual([
-      ["edited.txt", "deleted", 0, 0], ["from.txt", "deleted", 0, 0], ["later.txt", "added", 1, 1], ["newer.txt", "added", 1, 0], ["old.txt", "deleted", 0, 1], ["to.txt", "added", 0, 0],
+      ["edited.txt", "deleted", 0, 1], ["from.txt", "deleted", 0, 1], ["later.txt", "added", 1, 0], ["newer.txt", "added", 1, 0], ["old.txt", "deleted", 0, 1], ["to.txt", "added", 1, 0],
     ]);
   });
 });

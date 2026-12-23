@@ -77,7 +77,7 @@ Passwords and keys, private conversations, snapshots, temporary files and the si
 
 ## Files in agent work
 
-A new file that the assistant writes with its own tool is listed too. It lies in the workspace, so it stays there when the conversation is deleted. What commands make in a workspace is not listed here. Where the server can take snapshots, [**Changes**](#what-the-assistant-changed) shows it.
+A new file that the assistant writes with its own tool is listed too. It lies in the workspace, so it stays there when the conversation is deleted. What commands make in a workspace is not listed here. [**Changes**](#what-the-assistant-changed) shows it.
 
 Agent work can also happen in a folder that is already on the server's machine or your NAS. That has [a guide of its own](folders.md).
 
@@ -96,17 +96,23 @@ The assistant is told when a command has ended, with its exit code and the last 
 
 In agent work the button **Changes** at the top counts the files that were changed, and opens a list of them with the lines that were added and removed.
 
-Where the server takes snapshots of the workspace, the list also holds what commands changed, and **Undo changes** below a file puts it back. **Go back to before this message**, under a message of yours, can put back all files, the conversation, or both.
+Before the assistant answers a message of yours, the server saves the state of the files, on every machine. So the list also holds what commands changed, and **Undo changes** below a file puts it back. **Go back to before this message**, under a message of yours, can put back all files, the conversation, or both. If saving takes longer than three seconds, a line above the message box says "Saving the state of the files".
 
-Snapshots need the command sandbox, which many NAS systems do not have. Without them the list holds what the assistant and its helpers wrote with their own file tools, and nothing in it can be undone. **Go back to before this message** then offers only the conversation, and the files stay as they are. A sentence above the list says why:
+- **How the files are now is saved first.** If that is not possible, for example because your storage is full, nothing is changed.
+- **Nothing is put back while an agent or a command works in the workspace.** Stop it first.
+- **Files that your ignore rules leave out stay as they are.**
+- **A file whose earlier version is damaged stays as it is.** The others are put back, and you see its name.
+- **Earlier versions are kept for 30 days,** also those of deleted files, and count towards your storage. Deleting the workspace deletes them too, within about an hour.
+- **A fork can go back as well,** also to the messages it copied. It works on the same files as the original.
+
+Without a saved state the list holds what the assistant and its helpers wrote with their own file tools, and nothing in it can be undone. **Go back to before this message** then offers only the conversation, and the files stay as they are. A sentence above the list says why:
 
 | What you see | What it means |
 |---|---|
-| "This server cannot take snapshots." | The command sandbox does not work here. [The command sandbox](../administration.md#the-command-sandbox) says what would change that |
 | "There is no undo in this folder yet." | The work happens in [a folder of the server's machine](folders.md). Snapshots are not taken there |
-| "The workspace is larger than 2 GB, so there are no snapshots." | Commands may have changed more than the list shows |
-| "No snapshot could be taken:" and a reason | The same. The reason is what the server knows |
-| "The snapshots of this conversation are over 30 days old and gone." | Snapshots are kept for 30 days. The list stays |
+| "The workspace is larger than 2 GB or 200,000 files, so no state was saved." | Commands may have changed more than the list shows |
+| "No state was saved then:" and a reason | The same. The reason is what the server knows. States from before an update of the server can be of an older kind, which needs [the command sandbox](../administration.md#the-command-sandbox) |
+| "The state from then is over 30 days old and gone." | States are kept for 30 days. The list stays |
 | "Since" and a day | An undo goes back to how the files were on that day, not to the beginning of the conversation |
 | "Too large to show here." | The changes to this file are too much to send to the page. The counts are right |
 

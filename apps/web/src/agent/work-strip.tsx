@@ -9,18 +9,19 @@ import { OutputDialog } from "./output-dialog.tsx";
 
 const words = strings.agent;
 
-/** The task list and the commands in the background, folded to one line above the message box. */
-export function WorkStrip({ id, todo, background }: { id: string; todo: TodoItem[]; background: BackgroundCommand[] }) {
+/** What the work waits for, and the task list and the commands in the background, folded to one line above the message box. */
+export function WorkStrip({ id, todo, background, saving }: { id: string; todo: TodoItem[]; background: BackgroundCommand[]; saving: boolean }) {
   const [shown, setShown] = useState<string | null>(null);
   const running = background.filter((each) => each.running);
   // One that was stopped has no exit code. Whoever stopped it is done with it.
   const listed = [...running, ...background.filter((each) => !each.running && each.exitCode !== null)];
   const output = background.find((each) => each.handle === shown);
-  if (todo.length === 0 && listed.length === 0 && !output) return null;
+  if (!saving && todo.length === 0 && listed.length === 0 && !output) return null;
   const done = todo.filter((item) => item.state === "done").length;
   const doing = todo.find((item) => item.state === "doing");
   return (
     <div className="work-strip">
+      {saving && <p className="live-line" role="status"><span className="spinner" aria-hidden="true" />{strings.commands.saving}</p>}
       {todo.length > 0 && (
         <details>
           <summary><strong>{words.tasks(done, todo.length)}</strong>{doing && <span className="one-line">{doing.text}</span>}</summary>

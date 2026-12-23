@@ -215,6 +215,8 @@ export class Engine {
   /** A connection was changed. What waits for its model may be able to start now. */
   atOnceChanged(connectionId: string, queueKey: string, atOnce: number): void { this.#queues.get(queueKey)?.setCapacity(atOnce, connectionId); }
   isRunning(conversationId: string): boolean { return this.#runs.has(conversationId); }
+  /** Aborted when somebody stops the work that this conversation is at. */
+  signalOf(conversationId: string): AbortSignal | undefined { return this.#runs.get(conversationId)?.abort.signal; }
   withActivity(space: UserSpace, conversation: StoredConversation): Conversation {
     // Up to 50 reasons, which a page asks for when it shows them.
     const { missedSnapshots: _missed, refusedPictures: _refused, helper: _helper, ...shown } = conversation;

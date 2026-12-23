@@ -1,17 +1,17 @@
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseDiff } from "../../../apps/web/src/ui/diff.ts";
 import { editsOf, noteHelperChange } from "../../../packages/core/src/files/overview.ts";
+import { Snapshots, type Taken, type WorkspaceSnapshots } from "../../../packages/core/src/snapshots/snapshots.ts";
 import { unifiedDiff } from "../../../packages/core/src/tools/files.ts";
-import { Checkpoints } from "../../../packages/core/src/workspace/checkpoints.ts";
 import type { FileChange } from "../../../packages/protocol/src/index.ts";
 import type { TestClient } from "../../fixtures/client.ts";
 import type { FakeReply, FakeRequest } from "../../fixtures/fake-model.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
 
-/** As on a machine where the command sandbox cannot start, except where a test says that it can. */
+/** As on a machine where the command sandbox cannot start, except where a test says that it can. Snapshots need none. */
 const sandbox = vi.hoisted(() => ({ available: false, reason: "test" }));
 vi.mock(import("../../../packages/core/src/workspace/sandbox-status.ts"), async (original) => ({ ...await original(), checkSandbox: async () => sandbox as never }));
 
@@ -53,14 +53,20 @@ const handsOn = (turns: FakeReply[]) => (request: FakeRequest): FakeReply => {
   return turn === 0 ? calls("delegate", { tasks: [{ id: "a", helper: "builder", task: "[part]", files: ["*.txt"] }] }) : { text: "All handed on." };
 };
 
-const notHere = "This server cannot take snapshots. This is what the assistant wrote with its own tools. It cannot be undone here.";
+const realOf = Snapshots.prototype.of;
+/** In place of what a workspace's snapshots really do. */
+const standIn = (over: Partial<WorkspaceSnapshots>) => vi.spyOn(Snapshots.prototype, "of").mockImplementation(function (this: Snapshots, ...place) { return { ...realOf.apply(this, place), ...over }; });
+const takes = (answer: Taken) => standIn({ take: async () => answer });
+const taken = (letter: string): Taken => ({ snapshot: letter.repeat(64), files: 0, bytes: 0, leftOut: 0 });
+const tooLarge = "The workspace is larger than 2 GB or 200,000 files, so no state was saved.";
 
 describe("without snapshots", () => {
+  beforeEach(() => { takes({ missed: "too-large", reason: tooLarge }); });
   it("one file has one entry with everything the assistant's tools did to it", async () => {
     const id = await agent();
     const first = await does(id, "go", [write("a/list.txt", "one\ntwo\nthree\n"), edit("a/list.txt", "two", "zwei\ndrei"), edit("/workspace/a/list.txt", "one", "eins")]);
     const answer = await overview(id);
-    expect(answer).toMatchObject({ source: "edits", why: "not-here", reason: "", since: null, rewind: false });
+    expect(answer).toMatchObject({ source: "edits", why: "too-large", reason: "", since: null, rewind: false });
     expect(answer.changes).toMatchObject([{ path: "a/list.txt", status: "added", added: 3 + 2 + 1, removed: 1 + 1, binary: false, undo: false }]);
     const lines = parseDiff(answer.changes[0]?.diff as string);
     expect(lines.filter((line) => line.kind === "place")).toHaveLength(3);
@@ -69,7 +75,7 @@ describe("without snapshots", () => {
     expect(editsOf(space(), id)).toMatchObject([{ path: "a/list.txt", added: 6, removed: 2 }]);
     // The list that older pages ask for still speaks of snapshots alone.
     expect(await ada.call("changes.list", { conversationId: id })).toEqual([]);
-    for (const what of ["files", "both"] as const) await expect(rewind(id, first, what)).rejects.toMatchObject({ code: "not-found", message: notHere });
+    for (const what of ["files", "both"] as const) await expect(rewind(id, first, what)).rejects.toMatchObject({ code: "not-found", message: tooLarge });
     await rewind(id, first, "conversation");
     expect((await overview(id)).changes).toEqual([]);
   });
@@ -121,6 +127,8 @@ describe("without snapshots", () => {
 });
 
 describe("what a helper wrote", () => {
+  // The list from the history is there for when nothing was saved.
+  beforeEach(() => { takes({ missed: "too-large", reason: tooLarge }); });
   it("is listed after the helper is gone, on its branch alone, and in a fork", async () => {
     const id = await agent();
     await does(id, "own", [write("own.txt", "mine\n")]);
@@ -158,18 +166,16 @@ describe("what a helper wrote", () => {
 });
 
 describe("where snapshots can be taken", () => {
-  const takes = (answer: Awaited<ReturnType<Checkpoints["take"]>>) => { sandbox.available = true; return vi.spyOn(Checkpoints.prototype, "take").mockResolvedValue(answer); };
   const change = (path: string, diff = "@@ -0,0 +1 @@\n+x\n"): FileChange => ({ path, status: "added", added: 1, removed: 0, binary: false, diff });
 
   it("a workspace over the cap is said to be too large, also when nothing is listed", async () => {
-    takes({ missed: "too-large", reason: "The workspace is larger than 2 GB." });
+    takes({ missed: "too-large", reason: tooLarge });
     const id = await agent();
-    const sentence = "The workspace is larger than 2 GB, so there are no snapshots. Changes by commands are not in this list.";
     const first = await does(id, "one", []);
     expect(await overview(id)).toMatchObject({ source: "edits", why: "too-large", rewind: false, changes: [] });
     await does(id, "two", [write("a.txt", "x\n")]);
     expect(await overview(id)).toMatchObject({ source: "edits", why: "too-large", changes: [{ path: "a.txt", undo: false }] });
-    await expect(rewind(id, first)).rejects.toMatchObject({ code: "not-found", message: sentence });
+    await expect(rewind(id, first)).rejects.toMatchObject({ code: "not-found", message: tooLarge });
     // It is nothing a page needs with every conversation.
     expect(JSON.stringify(await ada.call("conversations.open", { id }))).not.toContain("missedSnapshots");
     expect(space().conversation(id).missedSnapshots).toHaveLength(2);
@@ -184,11 +190,12 @@ describe("where snapshots can be taken", () => {
     takes({ missed: "too-large", reason: "" });
     await does(id, "two", []);
     expect(await overview(id)).toMatchObject({ why: "too-large", reason: "" });
-    await expect(rewind(id, first)).rejects.toThrow("No snapshot could be taken: no space left");
+    await expect(rewind(id, first)).rejects.toThrow("No state was saved then: no space left");
     // Another branch, on which nothing was tried since.
-    sandbox.available = false;
+    vi.restoreAllMocks();
     await does(id, "three", [], { parentId: head });
-    sandbox.available = true;
+    const third = (await ada.call("conversations.open", { id })).events.findLast((event) => event.kind === "user")?.id as string;
+    space().storeFor(id).db.run("DELETE FROM checkpoints WHERE event_id = ?", third);
     expect(await overview(id)).toMatchObject({ source: "edits", why: "failed", reason: "no space left" });
   });
 
@@ -205,22 +212,24 @@ describe("where snapshots can be taken", () => {
   it("an old conversation says that its snapshots are gone, and a newer one without any that nobody knows why", async () => {
     const id = await agent();
     const first = await does(id, "one", [write("a.txt", "x\n")]);
-    sandbox.available = true;
-    expect(await overview(id)).toMatchObject({ source: "edits", why: "failed", reason: "it is not known why" });
-    await expect(rewind(id, first)).rejects.toThrow("No snapshot could be taken: it is not known why");
+    // As it is from before the server could save any.
+    space().storeFor(id).db.run("DELETE FROM checkpoints WHERE conversation_id = ?", id);
+    const unknown = "this server could not save any yet, or the reason was not kept";
+    expect(await overview(id)).toMatchObject({ source: "edits", why: "failed", reason: unknown });
+    await expect(rewind(id, first)).rejects.toThrow(`No state was saved then: ${unknown}`);
     const old = await agent();
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 31 * 86_400_000 });
     const message = space().storeFor(old).append(old, "user", { text: "long ago", attachments: [] });
     vi.useRealTimers();
     expect(await overview(old)).toEqual({ source: "edits", why: "expired", reason: "", since: null, rewind: false, changes: [] });
-    await expect(rewind(old, message.id)).rejects.toThrow("The snapshots of this conversation are over 30 days old and gone.");
+    await expect(rewind(old, message.id)).rejects.toThrow("The state from then is over 30 days old and gone.");
     const quiet = await agent();
     expect(await overview(quiet)).toMatchObject({ why: "nothing-yet" });
   });
 
   it("they are the source, with what commands changed, and say since when once the oldest is gone", async () => {
-    takes({ snapshot: "a".repeat(40) });
-    const listed = vi.spyOn(Checkpoints.prototype, "changes").mockResolvedValue([]);
+    const listed = vi.fn(async (): Promise<FileChange[]> => []);
+    standIn({ take: async () => taken("a"), changes: listed });
     const id = await agent();
     const first = await does(id, "one", [write("a.txt", "x\n")]);
     expect(await overview(id)).toEqual({ source: "snapshots", why: "nothing-yet", reason: "", since: null, rewind: true, changes: [] });
@@ -234,22 +243,19 @@ describe("where snapshots can be taken", () => {
     space().storeFor(id).db.run("DELETE FROM checkpoints WHERE event_id = ?", first);
     const { events } = await ada.call("conversations.open", { id });
     expect(await overview(id)).toMatchObject({ source: "snapshots", why: "", since: events.find((event) => event.id === second)?.at });
-    // They are there, and git cannot run any more.
-    sandbox.available = false;
-    expect(await overview(id)).toMatchObject({ source: "edits", why: "not-here", since: null, rewind: false, changes: [{ path: "a.txt", undo: false }] });
   });
 
   it("files do not go back when how they are now could not be kept", async () => {
-    takes({ snapshot: "a".repeat(40) });
-    const restore = vi.spyOn(Checkpoints.prototype, "restore").mockResolvedValue();
+    const restore = vi.fn(async () => ({ restored: 0, removed: 0, failed: [] }));
+    let answer = taken("a");
+    standIn({ take: async () => answer, changes: async () => [], restore });
     const id = await agent();
     const first = await does(id, "one", []);
-    takes({ missed: "failed", reason: "no space left" });
-    await expect(rewind(id, first)).rejects.toThrow("no space left");
+    for (answer of [{ missed: "failed", reason: "no space left" }, { missed: "too-large", reason: tooLarge }] as Taken[]) await expect(rewind(id, first)).rejects.toThrow("missed" in answer ? answer.reason : "");
     expect(restore).not.toHaveBeenCalled();
-    takes({ snapshot: "b".repeat(40) });
+    answer = taken("b");
     await rewind(id, first);
-    expect(restore).toHaveBeenCalledWith("a".repeat(40));
+    expect(restore).toHaveBeenCalledWith("a".repeat(64));
   });
 });
 

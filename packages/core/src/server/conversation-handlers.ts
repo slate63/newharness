@@ -16,6 +16,7 @@ import { helperFor, helperFromMessage, skillsAtFirst } from "../helpers/start.ts
 import { toolHint } from "../tools/call-tool.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Handlers, Services } from "./services.ts";
+import { wentBack } from "./workspace-handlers.ts";
 
 const planNotice = "Plan mode is on. Look and think, but change nothing: no edits and no commands. When you know enough, reply with a plan: what you will change, file by file, and how you will check it. The user will then approve it or ask for changes.";
 export const modeNotice = (mode: PermissionMode) => ({ label: "mode", text: mode === "plan" ? planNotice : `The permission mode is now "${mode}".` });
@@ -73,6 +74,7 @@ export const conversationHandlers: Handlers = {
       if (space.incognitoConversations().some((entry) => entry.id === id) && !s.bus.isOpen(user.id, id)) {
         await s.engine.stop(id);
         await s.workspaces.close(id);
+        await wentBack(id);
         s.engine.forget(space, id);
         space.deleteConversation(id);
         s.bus.toUser(user.id, { type: "conversation.deleted", id });
@@ -107,6 +109,7 @@ export const conversationHandlers: Handlers = {
       await s.jobs.leaveConversation(space, id);
       await s.engine.stop(id);
       await s.workspaces.close(id);
+      await wentBack(id);
       if (keepItems) moveToShelf(s.panel, space, id);
       s.engine.forget(space, id);
       space.deleteConversation(id);

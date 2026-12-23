@@ -51,6 +51,11 @@ const codeOf = (error: unknown) => (error instanceof FileError ? error.fileCode 
 const unreadable = (path: string) => new UserError("unavailable", `${path || "The workspace"} cannot be read.`);
 export const damagedAt = (path: string): UserError => new UserError("unavailable", `This version of ${path} is damaged and cannot be restored.`);
 export const goneState = (): UserError => new UserError("not-found", "The state from then is over 30 days old and gone.");
+const isWholeTarget = (target: string) => Buffer.byteLength(target) <= longestTarget && !target.includes("\ufffd");
+function isTooLarge(found: ReadonlyMap<string, Found>): boolean {
+  const files = [...found.values()].filter(({ kind }) => kind !== "folder");
+  return files.length > most.files || files.reduce((sum, { size }) => sum + size, 0) > most.bytes;
+}
 const isGitFolder = (path: string) => /(^|\/)\.git$/.test(path);
 
 /** Takes, compares and puts back the states of one workspace. Runs in a thread of its own. Every way to a file of the workspace is `openFiles`, so no link is followed. */
@@ -66,19 +71,20 @@ export class States {
     this.#around = around;
   }
 
-  /** `git`: with the folders `.git`, but without the names in them that can make git run something. */
-  async take(git = false): Promise<Taken> {
+  /** `git`: with the folders `.git`, but without the names in them that can make git run something. `also`: files that are taken even where the rules leave them out. */
+  async take(git = false, also: readonly string[] = []): Promise<Taken> {
     // A command may be renaming folders. What was seen but could not be stored must be in the state, or going back would take it for newer.
     for (let turn = 0; turn < 3; turn++) {
-      const taken = await this.#takeOnce(git);
+      const taken = await this.#takeOnce(git, also);
       if (taken) return taken;
     }
     throw new UserError("unavailable", "The files kept changing while they were being saved.");
   }
-  async #takeOnce(git: boolean): Promise<Taken | undefined> {
+  async #takeOnce(git: boolean, also: readonly string[]): Promise<Taken | undefined> {
     const at = Date.now();
     const { found, leftOut, closed, gone, tooLarge } = await this.#look({ git, taking: true });
-    if (tooLarge) return { missed: "too-large", reason: "The workspace is larger than 2 GB or 200,000 files, so no state was saved." };
+    for (const path of also) await this.#addTo(found, path);
+    if (tooLarge || (also.length && isTooLarge(found))) return { missed: "too-large", reason: "The workspace is larger than 2 GB or 200,000 files, so no state was saved." };
     if (closed[0] !== undefined) throw unreadable(closed[0]);
 
     const index = this.#readIndex();
@@ -146,6 +152,17 @@ export class States {
     this.#writeIndex({ at, folders, files: new Map([...contents].flatMap(([path, { hash }]) => { const file = found.get(path); return file ? [[path, { stamp: file.stamp, hash }] as const] : []; })) });
     return { snapshot, files: found.size - folders.length, bytes, leftOut };
   }
+  /** Adds a file or link that the rules leave out, with the folders above it. */
+  async #addTo(found: Map<string, Found>, path: string): Promise<void> {
+    if (found.has(path) || refusalFor(path, "undo") !== undefined) return;
+    // What cannot be reached now cannot be replaced either.
+    const file = await this.#direct(path).catch(() => undefined);
+    if (!file || file.kind === "folder" || file.kind === "other") return;
+    if (file.target !== undefined && !isWholeTarget(file.target)) throw unreadable(path);
+    for (const step of stepsTo(path).slice(1, -1)) if (!found.has(step)) found.set(step, { path: step, kind: "folder", size: 0, inode: 0, at: Infinity, stamp: "" });
+    found.set(path, file);
+    this.#around.alive();
+  }
   /** Asks for room in larger steps, one question at a time. */
   #reserve(): (bytes: number) => Promise<void> {
     let [granted, wanted] = [0, 0];
@@ -203,7 +220,7 @@ export class States {
           let target: string;
           try { target = await this.#files.readLink(path); } catch { seen.gone.push(path); continue; }
           // One that is no text would not be the same afterwards.
-          if (Buffer.byteLength(target) > longestTarget || target.includes("\ufffd")) { seen.leftOut++; continue; }
+          if (!isWholeTarget(target)) { seen.leftOut++; continue; }
           file.target = target;
         }
         seen.found.set(path, file);

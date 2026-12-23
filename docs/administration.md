@@ -455,7 +455,7 @@ One step is one answer of the model. After every 40 steps the server also looks 
 
 The assistant also works through its own task list. When a reply would end the work while tasks on the list are open, the server sends the model back to it. After two times without a finished task the work pauses, says how many tasks are left, and offers **Go on**.
 
-At the storage limit, new files and workspaces are refused until the person deletes something. Only snapshots of a workspace are cleared without being asked, 30 days after they were made.
+At the storage limit, new files and workspaces are refused until the person deletes something. The state of a workspace is then not saved either, so later changes cannot be undone. Only saved states are cleared without being asked, 30 days after they were made. The states of a deleted workspace go within about an hour.
 
 The audit log and connection log are never shortened.
 
@@ -565,7 +565,7 @@ Commands the model writes run in a sandbox inside the `server` container. A comm
 
 The container is a second wall: it runs without root, extra capabilities or access to Docker, and its own files are read-only. The sandbox is a strong guard rail, not a guarantee against a determined attack.
 
-**When it is not available,** the server refuses commands, skill scripts, and MCP servers that are programs. In workspaces it also refuses cloning and other git actions. Projects can still be uploaded, except as `.tar.xz` or `.tar.bz2`, and downloaded. Nothing runs unprotected instead. Chat, the file tools and remote MCP servers keep working, but workspaces get no snapshots, so changes cannot be undone. Server settings shows the reason, and so does the log. The usual causes:
+**When it is not available,** the server refuses commands, skill scripts, and MCP servers that are programs. In workspaces it also refuses cloning and other git actions. Projects can still be uploaded, except as `.tar.xz` or `.tar.bz2`, and downloaded. Nothing runs unprotected instead. Chat, the file tools and remote MCP servers keep working, and changes in workspaces can be undone. Only states that were saved before the server had its own store need the sandbox, and they are gone 30 days after they were made. Server settings shows the reason, and so does the log. The usual causes:
 
 - The [AppArmor profile](#apparmor-ubuntu-debian-and-others) is not loaded, or `compose.apparmor.yaml` is not in use. The log then says something like `bwrap: Failed to make / slave: Permission denied`.
 - The host does not let ordinary programs make user namespaces.

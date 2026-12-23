@@ -15,16 +15,50 @@ import { newId, now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Route } from "./http.ts";
 import type { Handlers, Services } from "./services.ts";
-import { checkpointsOf } from "./checkpoints.ts";
+import { checkpointsOf, type ConversationSnapshots, isUsable } from "./checkpoints.ts";
 import { baseline, inUse, misplaced, rememberPlaces } from "./session-place.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 import { workFiles } from "../workfiles/workfiles.ts";
 
-/** Puts files back while the workspace can neither change branch nor get an agent of this conversation. `refusal` is asked once that is so. */
-function alone(s: Services, space: UserSpace, conversationId: string, refusal: () => string | undefined, work: () => Promise<void>): Promise<void> {
+/** Conversations whose files are being put back now. */
+const goingBack = new Map<string, Promise<unknown>>();
+/** Waited for before an incognito conversation is wiped: its states are what the files are put back from, and how they were before is kept there too. */
+export async function wentBack(conversationId: string): Promise<void> { await goingBack.get(conversationId)?.catch(() => undefined); }
+
+/** Why no files of this conversation's workspace may be put back now, or undefined. `except`: its own commands are about to be stopped. */
+function atWork(s: Services, space: UserSpace, conversationId: string, except?: string): string | undefined {
   const { workspaceId } = space.conversation(conversationId);
-  if (!workspaceId) return work();
-  return s.workspaceManager.alone(workspaceId, "putting files back", () => (s.engine.isRunning(conversationId) ? "Stop the agent first." : refusal()), work);
+  return s.engine.isRunning(conversationId) ? "Stop the agent first." : workspaceId ? inUse(s, space, workspaceId, except) : undefined;
+}
+/**
+ * Puts all files back, or one, while nobody and no command works in the workspace and nothing new can begin. `refusal` is asked once that is so.
+ * How the files are now is saved first, and listed so that it goes after 30 days like the others. When it cannot be saved, nothing is changed.
+ * Gives the files that stay as they are because they could not be put back.
+ */
+async function putBack(s: Services, space: UserSpace, conversationId: string, snapshots: ConversationSnapshots, snapshot: string, refusal: () => string | undefined, path?: string): Promise<string[]> {
+  const { workspaceId } = space.conversation(conversationId);
+  return s.workspaceManager.alone(workspaceId ?? "", "putting files back", () => atWork(s, space, conversationId) ?? refusal(), async () => {
+    const work = (async () => {
+      const changed = (await snapshots.changes(snapshot)).map((change) => change.path);
+      // Only what is listed as changed can be named, so the path cannot point elsewhere.
+      if (path !== undefined && !changed.includes(path)) throw new UserError("not-found", "That file has not changed.");
+      const before = await snapshots.take({ also: changed });
+      if ("missed" in before) throw new UserError("unavailable", `The files as they are now could not be saved first, so nothing was changed. ${before.reason}`);
+      space.storeFor(conversationId).db.run("INSERT INTO checkpoints (event_id, conversation_id, snapshot, at) VALUES (?, ?, ?, ?)", `rewind-${newId()}`, conversationId, before.snapshot, now());
+      if (path === undefined) return snapshots.restore(snapshot);
+      await snapshots.restoreFile(snapshot, path);
+      return [];
+    })();
+    goingBack.set(conversationId, work);
+    try { return await work; } finally { goingBack.delete(conversationId); }
+  });
+}
+const mostNamed = 20;
+/** The sentence about files that stay as they are, or none. */
+export function notPutBack(failed: readonly string[]): string[] {
+  if (!failed.length) return [];
+  const more = failed.length - mostNamed;
+  return [`${failed.length === 1 ? "1 file" : `${failed.length} files`} could not be put back: ${failed.slice(0, mostNamed).join(", ")}${more > 0 ? `, and ${more} more` : ""}.`];
 }
 /** So many entries of one folder are shown. One more is sent, which says that there are others. */
 const mostEntries = 10_000;
@@ -94,7 +128,7 @@ export const workspaceHandlers: Handlers = {
   },
   "workspaces.delete": {
     run: async ({ id }, { space }, s) => {
-      const using = space.conversations.all().filter((conversation) => conversation.workspaceId === id);
+      const using = [...space.conversations.all(), ...space.incognitoConversations()].filter((conversation) => conversation.workspaceId === id);
       if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Stop it first.");
       for (const conversation of using) await s.workspaces.close(conversation.id);
       // A program of the workspace could otherwise write into the folder while it is being removed.
@@ -119,9 +153,7 @@ export const workspaceHandlers: Handlers = {
       const from = baseline(s, space, conversationId)?.snapshot;
       const checkpoints = checkpointsOf(s, space, conversationId);
       if (!from || !checkpoints) throw new UserError("not-found", "There is no snapshot to go back to.");
-      // Only what is listed as changed can be named, so the path cannot point elsewhere.
-      if (!(await checkpoints.changes(from)).some((change) => change.path === path)) throw new UserError("not-found", "That file has not changed.");
-      await alone(s, space, conversationId, () => (baseline(s, space, conversationId)?.snapshot === from ? undefined : "The workspace changed branch just now. Look at the changes again."), () => checkpoints.restoreFile(from, path));
+      await putBack(s, space, conversationId, checkpoints, from, () => (baseline(s, space, conversationId)?.snapshot === from ? undefined : "The workspace changed branch just now. Look at the changes again."), path);
       s.engine.append(space, conversationId, "notice", { label: "reverted", text: `The user put ${path} back as it was before this conversation. Read it again before you rely on it.` });
       s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
       return checkpoints.changes(from);
@@ -134,28 +166,26 @@ export const workspaceHandlers: Handlers = {
       const event = store.event(conversationId, eventId);
       if (event.kind !== "user") throw new UserError("invalid", "Rewind to one of your own messages.");
       const notes: string[] = [];
+      const failed: string[] = [];
       if (what !== "conversation") {
         const reason = misplaced(s, space, conversationId, eventId);
         if (reason) throw new UserError("conflict", reason);
         const row = store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", eventId);
         const checkpoints = checkpointsOf(s, space, conversationId);
-        if (!row || !checkpoints) throw cannotGoBack(s, space, conversationId, eventId);
+        if (!row || !checkpoints || !isUsable(s, String(row.snapshot))) throw cannotGoBack(s, space, conversationId, eventId);
+        // Asked before this conversation's own commands are stopped, which would be for nothing.
+        const busy = atWork(s, space, conversationId, conversationId);
+        if (busy) throw new UserError("conflict", busy);
         await s.workspaces.opened(conversationId)?.close();
-        // How it was just before is kept too, and listed so that it goes after 30 days like the others.
-        await alone(s, space, conversationId, () => misplaced(s, space, conversationId, eventId), async () => {
-          const before = await checkpoints.take();
-          if ("snapshot" in before) store.db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", `rewind-${newId()}`, conversationId, before.snapshot, now());
-          else if (before.missed === "failed") throw new UserError("unavailable", `The workspace could not be snapshotted: ${before.reason}`);
-          await checkpoints.restore(String(row.snapshot));
-        });
-        notes.push(...notCovered);
+        failed.push(...notPutBack(await putBack(s, space, conversationId, checkpoints, String(row.snapshot), () => misplaced(s, space, conversationId, eventId))));
+        notes.push(...failed, ...notCovered);
       }
       if (what !== "files") {
         const shown = s.engine.shownModel(space, conversationId);
         store.setHead(conversationId, event.parentId);
         s.bus.toOpen(space.id, conversationId, { type: "conversation.head", id: conversationId, head: event.parentId });
         s.engine.followBranch(space, conversationId, shown);
-      } else s.engine.append(space, conversationId, "notice", { label: "rewound", text: "The user put the workspace's files back as they were at an earlier message. Read files again before you rely on them." });
+      } else s.engine.append(space, conversationId, "notice", { label: "rewound", text: `The user put the workspace's files back as they were at an earlier message. Read files again before you rely on them.${failed.map((each) => ` ${each}`).join("")}` });
       s.engine.announce(space, conversationId);
       s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
       return { head: store.head(conversationId), notes };

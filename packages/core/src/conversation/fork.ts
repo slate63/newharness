@@ -15,8 +15,8 @@ import { skillTexts } from "./skill-texts.ts";
 import type { StoredConversation } from "./store.ts";
 import { holdsWebText } from "./web-text.ts";
 
-/** What a conversation keeps in its folder that its history speaks of, beside its attachments. Snapshots stay behind, and what is temporary. */
-const folders = ["edits", "panel", "received", "scratch", "skills", "spill", "views", "web"];
+/** What a conversation keeps in its folder that its history speaks of, beside its attachments. What is temporary stays behind. */
+const always = ["edits", "panel", "received", "scratch", "skills", "spill", "views", "web"];
 
 const everywhere = <T>(value: T, change: (text: string) => string): T => {
   if (typeof value === "string") return change(value) as T;
@@ -82,6 +82,10 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
   const events = store.events(id);
   const path = withSharedNotice(settledPath(store.path(id)), events);
   const inPath = new Set(path.map((event) => event.id));
+  // The states of the files at its messages lie in the person's one store, but those of an incognito conversation in its own folder. Read before that is
+  // copied, so that the copy names nothing it does not hold. Older ones, with 40 digits, stay with the original.
+  const states = store.db.all("SELECT event_id, snapshot, at FROM checkpoints WHERE conversation_id = ?", id).filter((row) => inPath.has(String(row.event_id)) && String(row.snapshot).length === 64);
+  const folders = original.incognito && states.length ? [...always, "snapshots"] : always;
   const files = store.attachments(id).filter((file) => path.some((event) => event.kind === "user" && event.body.attachments.some((sent) => sent.id === file.id)));
   // Those that do not come along can have been read all the same, and what was read of them does.
   const filesRead = [...new Set([...(original.filesRead ?? []), ...store.attachments(id).filter((file) => !files.some(({ id: sent }) => sent === file.id) && wasRead(events, file)).map((file) => file.name)])];
@@ -139,6 +143,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
         }
         for (const { id: old, body } of prefixes) copy.db.run("INSERT INTO prefixes VALUES (?, ?)", fresh(old), body);
         for (const row of stands) copy.db.run("INSERT INTO stands VALUES (?, ?, ?, ?)", fresh(row.event_id), forkId, row.place as string, row.move as string);
+        for (const row of states) copy.db.run("INSERT INTO checkpoints (event_id, conversation_id, snapshot, at) VALUES (?, ?, ?, ?)", fresh(row.event_id), forkId, row.snapshot as string, row.at as string);
         for (const row of current.items) {
           copy.db.run("INSERT INTO panel_items (id, conversation_id, type, title, language, updated_at, outside, copied, web_text, data_open) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             fresh(row.id), forkId, row.type as string, row.title as string, row.language as string, row.updated_at as string, row.outside as number, row.copied as number, row.web_text as number, row.data_open as number);

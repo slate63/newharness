@@ -94,6 +94,7 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
         <Busy workspace={workspace} />
         <p className="facts"><span>{words.kinds[kind]}</span>{offered ? <><span className="full-address">{offered.name}</span><span>{rightsIn(offered)}</span></> : origin && <span className="full-address">{words.from(origin)}</span>}{trusted && kind !== "scratch" && <span title={words.trustedHelp}>{words.trusted}</span>}</p>
         {offered ? !offered.problem && <p>{aboutFolder(offered)}</p> : <div className="space"><meter value={bytes} max={limitBytes} high={limitBytes * 0.85} aria-label={words.sizeLabel} /><span className="help">{words.size(formatBytes(bytes), formatBytes(limitBytes))}</span></div>}
+        {!offered && <p className="help">{strings.commands.kept}</p>}
         <div className="row-actions">
           <Button small needsServer onClick={() => setDialog("rename")}>{words.rename}</Button>
           <Button small needsServer onClick={() => setDialog("delete")}>{offered ? strings.remove : words.delete}</Button>

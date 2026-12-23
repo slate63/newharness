@@ -125,7 +125,7 @@ describe("cleaning", () => {
     const { ada, spaces, snapshots } = await setUp();
     const bob = spaces.get("bob");
     const log: string[] = [];
-    const feature = snapshotsFeature.create({ spaces, accounts: { users: () => [{ id: "ada" }, { id: "bob" }] }, config: { log: (line: string) => log.push(line) } } as unknown as Services);
+    const feature = snapshotsFeature.create({ spaces, accounts: { users: () => [{ id: "ada" }, { id: "bob" }] }, config: { log: (line: string) => log.push(line) }, workspaceManager: { onDelete: () => {} } } as unknown as Services);
     for (const space of [ada, bob]) { await snapshots.of(space).put(bytes("unnamed")); later(space.folder); }
     snapshots.keeps("copies", (space) => { if (space.id === "ada") throw new Error("no list"); return []; });
     await feature.upkeep?.();

@@ -198,7 +198,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         {eventId !== undefined && elsewhere && <OtherVersion id={id} eventId={eventId} busy={busy} onClose={dismiss} />}
         <PendingCards pending={pending} />
         {isAgent && conversation.mode === "plan" && !busy && last?.type === "reply" && last.last?.body.finish === "stop" && <PlanCard id={id} />}
-        <WorkStrip id={id} todo={opened.todo} background={opened.background} />
+        <WorkStrip id={id} todo={opened.todo} background={opened.background} saving={opened.saving ?? false} />
         <ConversationProposals id={id} />
         <SkillBar id={id} projectId={conversation.projectId} active={conversation.skills} suggested={opened.suggested} last={lastUser} busy={busy} />
         <ModelTrouble model={next} />

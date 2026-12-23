@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ChangesOverview, ConversationEvent, FileChange } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { rootOf } from "../online/root.ts";
-import { checkpointsOf } from "../server/checkpoints.ts";
+import { checkpointsOf, isUsable, oldKindReason } from "../server/checkpoints.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import { baseline } from "../server/session-place.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -133,25 +133,24 @@ function whyNoSnapshot(s: Services, space: UserSpace, conversationId: string, ev
   const { workspaceId, missedSnapshots } = space.conversation(conversationId);
   const there = workspaceId !== null && s.workspaceExists(space, workspaceId);
   if (there && s.workspaceManager.offeredName(space, workspaceId) !== undefined) return { why: "not-here", reason: "There is no undo in this folder yet. Keep a copy of what matters.", always: true };
-  if (!s.sandbox().available) return { why: "not-here", reason: "" };
   if (!there) return { why: "failed", reason: workspaceId === null ? "this conversation has no workspace" : "the workspace was deleted" };
   const store = space.storeFor(conversationId);
   const path = eventId === undefined ? store.path(conversationId) : [store.event(conversationId, eventId)];
   const events = new Set(path.map((event) => event.id));
+  if (store.db.all("SELECT event_id, snapshot FROM checkpoints WHERE conversation_id = ?", conversationId).some((row) => events.has(String(row.event_id)) && !isUsable(s, String(row.snapshot)))) return { why: "failed", reason: oldKindReason, always: true };
   const miss = missedSnapshots.findLast((each) => events.has(each.eventId));
   if (miss) return { why: miss.missed, reason: miss.missed === "failed" ? miss.reason : "", always: true };
   const first = path.find((event) => event.kind === "user");
   if (first && Date.parse(first.at) < Date.now() - kept) return { why: "expired", reason: "", always: true };
-  return { why: "failed", reason: "it is not known why" };
+  return { why: "failed", reason: "this server could not save any yet, or the reason was not kept" };
 }
-/** The refusal to put files back as they were at a message, with the sentence that stands above the list of changes. */
+/** The refusal to put files back as they were at a message. */
 export function cannotGoBack(s: Services, space: UserSpace, conversationId: string, eventId: string): UserError {
   const { why, reason } = whyNoSnapshot(s, space, conversationId, eventId);
-  if (why === "too-large") return new UserError("not-found", "The workspace is larger than 2 GB, so there are no snapshots. Changes by commands are not in this list.");
-  if (why === "expired") return new UserError("not-found", "The snapshots of this conversation are over 30 days old and gone.");
-  if (why === "failed") return new UserError("not-found", `No snapshot could be taken: ${reason}`);
-  if (reason) return new UserError("not-found", "There is no undo in this folder yet. Keep a copy of what matters.");
-  return new UserError("not-found", "This server cannot take snapshots. This is what the assistant wrote with its own tools. It cannot be undone here.");
+  if (why === "too-large") return new UserError("not-found", "The workspace is larger than 2 GB or 200,000 files, so no state was saved.");
+  if (why === "expired") return new UserError("not-found", "The state from then is over 30 days old and gone.");
+  if (why === "failed") return new UserError("not-found", `No state was saved then: ${reason}`);
+  return new UserError("not-found", "There is no undo in this folder yet. Keep a copy of what matters.");
 }
 
 /** Each with whether it can be undone. Once the diffs together are too much to send, a file has only its counts. */
@@ -166,7 +165,6 @@ function shown(changes: FileChange[], undo: boolean): ChangesOverview["changes"]
 
 export async function overviewOf(s: Services, space: UserSpace, conversationId: string): Promise<ChangesOverview> {
   const from = baseline(s, space, conversationId);
-  // Snapshots from before are of no use where git cannot run any more.
   const checkpoints = from && checkpointsOf(s, space, conversationId);
   if (from && checkpoints) {
     const changes = shown(await checkpoints.changes(from.snapshot), true);

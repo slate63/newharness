@@ -7,7 +7,7 @@ import { checkHash, DamagedContent, type FolderEntry, type Objects, readFolder }
 import type { WorkspaceSnapshots } from "./snapshots.ts";
 import { damagedAt, goneState, type Place, type States } from "./states.ts";
 
-export type StateAsk = { do: "take"; git: boolean } | { do: "changes"; from: string; to?: string } | { do: "restore"; snapshot: string } | { do: "restoreFile"; snapshot: string; path: string };
+export type StateAsk = { do: "take"; git: boolean; also?: readonly string[] } | { do: "changes"; from: string; to?: string } | { do: "restore"; snapshot: string } | { do: "restoreFile"; snapshot: string; path: string };
 /** What the thread sends. It waits for an answer after `room`. */
 export type StateMessage = { alive: true } | { room: number } | { done: unknown } | { wrong: { code: ErrorCode; message: string } };
 type Answers = { [Do in StateAsk["do"]]: Awaited<ReturnType<States[Do]>> };
@@ -58,8 +58,8 @@ export function snapshotsIn(place: Place, objects: Objects, inUse: <T>(work: () 
     return entry?.kind === "file" || entry?.kind === "run" ? entry : undefined;
   };
   return {
-    async take({ git = false, ...options } = {}) {
-      try { return await run({ do: "take", git }, options); }
+    async take({ git = false, also = [], ...options } = {}) {
+      try { return await run({ do: "take", git, also }, options); }
       catch (error) { return { missed: "failed", reason: error instanceof Error ? error.message : String(error) }; }
     },
     changes: async (from, to) => run({ do: "changes", from: checkHash(from), ...(to === undefined ? {} : { to: checkHash(to) }) }),

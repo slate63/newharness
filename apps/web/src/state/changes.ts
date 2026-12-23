@@ -43,8 +43,8 @@ export async function revertFile(conversationId: string, path: string): Promise<
 /** Why the files stay as they are, or null when there is nothing to explain. */
 export function whyNoUndo({ why, reason }: ChangesOverview): string | null {
   switch (why) {
-    // Some places have a sentence of their own, which only the server knows.
-    case "not-here": return reason || words.notHere;
+    // Such a place has a sentence of its own, which only the server knows.
+    case "not-here": return reason;
     case "too-large": return words.workspaceTooLarge;
     case "failed": return words.failed(reason);
     case "expired": return words.expired;

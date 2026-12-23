@@ -16,7 +16,7 @@ const states = new States(place, {
 });
 const work = () => {
   switch (ask.do) {
-    case "take": return states.take(ask.git);
+    case "take": return states.take(ask.git, ask.also);
     case "changes": return states.changes(ask.from, ask.to);
     case "restore": return states.restore(ask.snapshot);
     case "restoreFile": return states.restoreFile(ask.snapshot, ask.path);

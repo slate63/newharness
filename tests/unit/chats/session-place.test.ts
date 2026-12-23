@@ -74,7 +74,6 @@ describe("the branch a workspace is on", () => {
       rewind: (eventId: string, what: "files" | "both" | "conversation" = "files") => ada.call("changes.rewind", { conversationId: id, eventId, what }),
     };
   };
-  const noSnapshot = { code: "not-found", message: expect.stringContaining("cannot take snapshots") };
 
   it("is told to a conversation that comes back to another one, once, and its old files are not put back over it", async () => {
     const { id, notices, moveTo, user, rewind } = await started();
@@ -89,9 +88,8 @@ describe("the branch a workspace is on", () => {
     await ada.say(id, "four");
     expect(await notices()).toEqual([expect.stringContaining('on the git branch "fix" now')]);
     await expect(rewind(await user("one"), "both")).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("then, and is on") });
-    // The first message on the new branch is of that branch. Only where there is no sandbox is there no snapshot of it.
-    if (server.core.services.sandbox().available) await rewind(await user("three"));
-    else await expect(rewind(await user("three"))).rejects.toMatchObject(noSnapshot);
+    // The first message on the new branch is of that branch.
+    await rewind(await user("three"));
     // The conversation alone can still go back.
     await rewind(await user("one"), "conversation");
   });
@@ -123,8 +121,7 @@ describe("the branch a workspace is on", () => {
     log([first, `${a} ${a} x <x@y> 2 +0000\tcheckout: moving from main to new`]);
     await ada.say(id, "two");
     expect(await notices()).toEqual([]);
-    const free = server.core.services.sandbox().available ? expect(rewind(await user("one"))).resolves : expect(rewind(await user("one"))).rejects;
-    await free.toMatchObject(server.core.services.sandbox().available ? {} : noSnapshot);
+    await rewind(await user("one"));
     moveTo("ref: refs/heads/other\n");
     log([first, `${a} ${b} x <x@y> 3 +0000\tcheckout: moving from new to other`]);
     await ada.say(id, "three");

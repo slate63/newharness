@@ -2,6 +2,7 @@ import type { FileAct } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import type { DiskUse } from "../server/upkeep.ts";
 import type { SnapshotService } from "../snapshots/service.ts";
+import type { Snapshots } from "../snapshots/snapshots.ts";
 import { newId, sha256 } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 import { FileError, type FileStat, repositoryOf, type WorkspaceFiles } from "../workspace/files.ts";
@@ -98,6 +99,8 @@ export class Kept {
   readonly #disk: Pick<DiskUse, "ensureRoom">;
   /** Contents that were stored for a change whose row is not written yet. */
   readonly #waiting = new Map<string, Set<Set<string>>>();
+  /** The contents that each open incognito conversation wrote with its file tools. They are kept in its own store, so that nothing of it stays when it closes. */
+  readonly #incognito = new WeakMap<UserSpace, Map<string, Set<string>>>();
   #last = 0;
   constructor(snapshots: SnapshotService, disk: Pick<DiskUse, "ensureRoom">) {
     this.#snapshots = snapshots;
@@ -107,6 +110,11 @@ export class Kept {
     ]);
   }
 
+  /** The person's store, or that of the incognito conversation that wrote these contents. What the person had before stays theirs, whoever changes it. */
+  #storeOf(space: UserSpace, hash: string): Snapshots {
+    const all = this.#incognito.get(space);
+    return this.#snapshots.of(space, all && space.incognitoConversations().find(({ id }) => all.get(id)?.has(hash))?.id);
+  }
   /** Sets this much aside until its answer is called. */
   async room(space: UserSpace, bytes: number): Promise<() => void> {
     try { return await this.#disk.ensureRoom(space.id, bytes); } catch (error) { if (error instanceof UserError) throw noRoom(); throw error; }
@@ -127,7 +135,6 @@ export class Kept {
   async keep(space: UserSpace, files: WorkspaceFiles, tree: Tree, hashes: Set<string>): Promise<Map<string, string>> {
     const release = await this.roomFor(space, tree);
     try {
-      const store = this.#snapshots.of(space);
       const found = new Map<string, string>();
       const put = async ({ path, stat }: Tree["files"][number]) => {
         let bytes: Buffer;
@@ -137,7 +144,7 @@ export class Kept {
           throw error;
         }
         let hash: string;
-        try { hash = await store.put(bytes); } catch (error) { if (error instanceof UserError && error.code === "unavailable") throw new NotKept("no-room"); throw error; }
+        try { hash = await this.#storeOf(space, sha256(bytes)).put(bytes); } catch (error) { if (error instanceof UserError && error.code === "unavailable") throw new NotKept("no-room"); throw error; }
         hashes.add(hash);
         found.set(path, hash);
       };
@@ -149,11 +156,12 @@ export class Kept {
     } finally { release(); }
   }
   /** Undefined when it is not there any more. Throws when it is damaged. */
-  read(space: UserSpace, hash: string): Promise<Buffer | undefined> { return this.#snapshots.of(space).read(hash); }
+  read(space: UserSpace, hash: string): Promise<Buffer | undefined> { return this.#storeOf(space, hash).read(hash); }
 
   /** Writes the rows of one action and gives its id. */
   write(space: UserSpace, workspaceId: string, by: By, rows: readonly KeptRow[]): string {
     const act = newId();
+    this.#remember(space, by, rows);
     // Two actions in one millisecond still have an order.
     const time = Date.now();
     this.#last = time <= this.#last && this.#last - time < 1000 ? this.#last + 1 : time;
@@ -169,6 +177,16 @@ export class Kept {
       }
     });
     return act;
+  }
+  #remember(space: UserSpace, by: By, rows: readonly KeptRow[]): void {
+    const id = by.conversationId;
+    if (by.who !== "assistant" || id === null || !space.has(id) || !space.conversation(id).incognito) return;
+    const all = this.#incognito.get(space) ?? new Map<string, Set<string>>();
+    for (const each of all.keys()) if (!space.has(each)) all.delete(each);
+    // A helper has a store of its own, which goes before that of the conversation it works for.
+    const main = mainOf(space, id), wrote = all.get(main) ?? new Set();
+    this.#incognito.set(space, all.set(main, wrote));
+    for (const { before, after } of rows) if (after !== null && after !== before) wrote.add(after);
   }
   rows(space: UserSpace, workspaceId: string, act: string): KeptRow[] {
     return space.db.all("SELECT * FROM kept_files WHERE act = ? AND workspace_id = ? ORDER BY path", act, workspaceId).map((row) => ({
@@ -191,6 +209,10 @@ export class Kept {
   forgetOld(space: UserSpace): boolean { return space.db.run("DELETE FROM kept_files WHERE at < ?", new Date(Date.now() - keptDays * day).toISOString()) > 0; }
 }
 
+function mainOf(space: UserSpace, id: string): string {
+  const { parentId } = space.conversation(id);
+  return parentId && space.has(parentId) ? mainOf(space, parentId) : id;
+}
 /** The main conversation as the tables may name it: none for an incognito one, which leaves no trace, and none for one that is gone. */
 function conversationOf(space: UserSpace, id: string | null): string | null {
   if (id === null || !space.conversations.has(id)) return null;

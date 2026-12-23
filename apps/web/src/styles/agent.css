@@ -28,7 +28,8 @@
 .card .radio-card { padding: 0.35rem 0.7rem; }
 
 .work-strip { display: grid; grid-template-columns: minmax(0, 1fr); margin-bottom: 0.5rem !important; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); font-size: var(--small); }
-.work-strip details + details { border-top: 1px solid var(--line); }
+.work-strip details + details, .work-strip .live-line + details { border-top: 1px solid var(--line); }
+.work-strip .live-line { min-height: 2rem; margin: 0; padding: 0.2rem 0.8rem; }
 .work-strip summary { display: flex; align-items: center; gap: 0.75rem; min-height: 2rem; padding: 0.2rem 0.8rem; }
 .work-strip summary::before { content: ""; flex: none; width: 0.35rem; height: 0.35rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 .work-strip [open] > summary::before { transform: rotate(45deg); }

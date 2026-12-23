@@ -8,10 +8,9 @@ const overview = (over: Partial<ChangesOverview> = {}): ChangesOverview => ({ so
 describe("the sentence above the changes", () => {
   it("says why nothing can be undone", () => {
     const said = (why: ChangesOverview["why"], reason = "") => whyNoUndo(overview({ why, reason }));
-    expect(said("not-here")).toBe("This server cannot take snapshots. This is what the assistant wrote with its own tools. It cannot be undone here.");
-    expect(said("too-large")).toBe("The workspace is larger than 2 GB, so there are no snapshots. Changes by commands are not in this list.");
-    expect(said("failed", "no space left")).toBe("No snapshot could be taken: no space left");
-    expect(said("expired")).toBe("The snapshots of this conversation are over 30 days old and gone.");
+    expect(said("too-large")).toBe("The workspace is larger than 2 GB or 200,000 files, so no state was saved. Changes by commands are not in this list.");
+    expect(said("failed", "no space left")).toBe("No state was saved then: no space left");
+    expect(said("expired")).toBe("The state from then is over 30 days old and gone.");
     expect(said("")).toBeNull();
     expect(said("nothing-yet")).toBeNull();
   });

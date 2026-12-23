@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
+import { Snapshots, type WorkspaceSnapshots } from "../../packages/core/src/snapshots/snapshots.ts";
 import { unifiedDiff } from "../../packages/core/src/tools/files.ts";
-import { Checkpoints } from "../../packages/core/src/workspace/checkpoints.ts";
 import type { FileChange } from "../../packages/protocol/src/index.ts";
 import { TestClient } from "../fixtures/client.ts";
 import type { FakeReply } from "../fixtures/fake-model.ts";
@@ -8,14 +8,17 @@ import type { TestServer } from "../fixtures/server.ts";
 import { box, expect, password, send, test } from "./helpers.ts";
 import { wideLetters } from "./making.ts";
 
-const notHere = "This server cannot take snapshots. This is what the assistant wrote with its own tools. It cannot be undone here.";
+const tooLarge = "The workspace is larger than 2 GB or 200,000 files, so no state was saved. Changes by commands are not in this list.";
 const nothingYet = "Nothing yet. What the assistant changes appears here.";
 const panel = (page: Page) => page.getByRole("complementary", { name: "Side panel" });
 const button = (page: Page) => page.getByRole("button", { name: /^Changes:/ });
 const file = (page: Page, path: string) => panel(page).locator("details.change").filter({ has: page.locator("summary", { hasText: path }) });
 const undo = (page: Page) => panel(page).getByRole("button", { name: "Undo changes" });
-/** Whether snapshots can be taken is a matter of the computer, so the test says it. */
-const sandboxIs = (server: TestServer, available: boolean): void => { server.core.services.sandbox = () => (available ? { available } : { available, reason: "This computer cannot confine programs." }); };
+const realOf = Snapshots.prototype.of;
+/** In place of what a workspace's snapshots really do. */
+const standIn = (over: Partial<WorkspaceSnapshots>): void => { Snapshots.prototype.of = function (this: Snapshots, ...place) { return { ...realOf.apply(this, place), ...over }; }; };
+const saveNothing = (): void => standIn({ take: async () => ({ missed: "too-large", reason: "" }) });
+test.afterEach(() => { Snapshots.prototype.of = realOf; });
 /** What is wider than its place. A diff may be: it scrolls by itself. */
 const tooWide = `[document.documentElement, ...document.querySelectorAll(".panel-body, .panel-head, .change > summary, dialog[open], dialog[open] .radio-card")].filter((each) => each.scrollWidth > each.clientWidth).map((each) => each.className || each.tagName)`;
 
@@ -58,19 +61,19 @@ const writes = (script: (script: (request: { messages: { role: string }[] }) => 
   script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "Written." } : { calls: [{ name: "write", args: { path, content } }] }));
 
 test("without snapshots, what the assistant wrote is listed with the reason why it stays", async ({ admin: page, server, script }) => {
-  sandboxIs(server, false);
+  saveNothing();
   const { wrote, again } = await agent(page, server);
   await expect(button(page)).toHaveAccessibleName("Changes: 0 files changed");
   await button(page).click();
   await expect(panel(page).getByText(nothingYet)).toBeVisible();
-  await expect(panel(page).getByText(notHere)).toHaveCount(0);
+  await expect(panel(page).getByText(tooLarge)).toHaveCount(0);
 
   writes(script, "letters/hello.txt", "good morning\n");
   await send(page, "write it");
   await expect(page.getByRole("article").getByText("Written.")).toBeVisible();
   await expect(button(page)).toHaveAccessibleName("Changes: 1 file changed");
   await expect(button(page).locator(".button-count")).toHaveText("1");
-  await expect(panel(page).getByText(notHere)).toBeVisible();
+  await expect(panel(page).getByText(tooLarge)).toBeVisible();
   await expect(panel(page).getByText(nothingYet)).toHaveCount(0);
   await expect(file(page, "letters/hello.txt").locator("summary")).toContainText("New");
   await expect(file(page, "letters/hello.txt").getByRole("region", { name: "Changes in: letters/hello.txt" })).toContainText("+good morning");
@@ -85,7 +88,7 @@ test("without snapshots, what the assistant wrote is listed with the reason why 
 });
 
 test("a file whose changes are too much to send has its counts and says so", async ({ admin: page, server }) => {
-  sandboxIs(server, false);
+  saveNothing();
   const { wrote, again } = await agent(page, server);
   for (let index = 0; index < 17; index++) wrote(`big-${index}.txt`, "", `${"x".repeat(38_000)}\n`.repeat(5));
   wrote("empty.txt", "", "");
@@ -102,12 +105,15 @@ test("a file whose changes are too much to send has its counts and says so", asy
 });
 
 test("where files cannot go back, only the conversation is offered to, and it does", async ({ admin: page, server, script }) => {
-  sandboxIs(server, false);
-  const { again } = await agent(page, server);
+  saveNothing();
+  const { id, store, again } = await agent(page, server);
   const back = page.getByRole("button", { name: "Go back to before this message" });
   const dialog = page.locator("dialog[open]");
   await send(page, "only talk");
   await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
+  // As in a conversation from before anything was saved.
+  store.update(id, { missedSnapshots: [] });
+  await again();
   await back.click();
   await expect(dialog.getByRole("radio")).toHaveCount(1);
   await expect(dialog).toContainText("No earlier files are kept here, so only the conversation can go back.");
@@ -121,7 +127,7 @@ test("where files cannot go back, only the conversation is offered to, and it do
   await back.last().click();
   await expect(dialog.getByRole("radio")).toHaveCount(1);
   await expect(dialog.getByRole("radio", { name: /^Conversation only/ })).toBeChecked();
-  await expect(dialog).toContainText(notHere);
+  await expect(dialog).toContainText(tooLarge);
   await look(page, "rewind");
   await dialog.getByRole("button", { name: "Go back" }).click();
   await expect(dialog).toHaveCount(0);
@@ -134,7 +140,7 @@ test("where files cannot go back, only the conversation is offered to, and it do
 });
 
 test("answering again takes what the earlier answer wrote off the list", async ({ admin: page, server, script }) => {
-  sandboxIs(server, false);
+  saveNothing();
   await agent(page, server);
   writes(script, "hello.txt", "good morning\n");
   await send(page, "write it");
@@ -147,55 +153,49 @@ test("answering again takes what the earlier answer wrote off the list", async (
 });
 
 test("each reason why there are no snapshots has its sentence", async ({ admin: page, server }) => {
-  sandboxIs(server, true);
   const { id, store, wrote, again } = await agent(page, server);
   const { id: eventId } = store.append(id, "user", { text: "go", attachments: [] });
   const missed = (why: "too-large" | "failed", reason: string) => store.update(id, { missedSnapshots: [{ eventId, missed: why, reason }] });
   store.db.run("UPDATE events SET at = ? WHERE id = ?", new Date(Date.now() - 31 * 86_400_000).toISOString(), eventId);
   await again();
-  await expect(panel(page).getByText("The snapshots of this conversation are over 30 days old and gone.")).toBeVisible();
+  await expect(panel(page).getByText("The state from then is over 30 days old and gone.")).toBeVisible();
   missed("too-large", "");
   await again();
   // Commands may have changed something that nobody noted.
-  await expect(panel(page).getByText("The workspace is larger than 2 GB, so there are no snapshots. Changes by commands are not in this list.")).toBeVisible();
+  await expect(panel(page).getByText(tooLarge)).toBeVisible();
   await expect(panel(page).getByText(nothingYet)).toHaveCount(0);
   wrote("a.txt", "", "a\n");
   missed("failed", "no space left on the disk");
   await again();
-  await expect(panel(page).getByText("No snapshot could be taken: no space left on the disk")).toBeVisible();
+  await expect(panel(page).getByText("No state was saved then: no space left on the disk")).toBeVisible();
   await expect(file(page, "a.txt")).toBeVisible();
   await expect(undo(page)).toHaveCount(0);
 });
 
 test("with snapshots a file can be put back, and the list says since when it counts", async ({ admin: page, server }) => {
-  sandboxIs(server, true);
   const { id, store, again } = await agent(page, server);
-  // Git runs only in the sandbox, which this computer may not have: these stand in for it.
-  const { changes: realChanges, restoreFile } = Checkpoints.prototype;
   const change = (path: string, over: Partial<FileChange> = {}): FileChange => ({ path, status: "modified", added: 1, removed: 0, binary: false, diff: "@@ -0,0 +1 @@\n+by a command\n", ...over });
   let list = [change("made.txt"), change("run.sh", { added: 0, diff: "" })];
-  Checkpoints.prototype.changes = async () => list;
-  Checkpoints.prototype.restoreFile = async (_snapshot, path) => { list = list.filter((each) => each.path !== path); };
-  try {
-    store.append(id, "user", { text: "one", attachments: [] });
-    const { id: eventId } = store.append(id, "user", { text: "two", attachments: [] });
-    const year = new Date().getFullYear() - 1;
-    store.db.run("UPDATE events SET at = ? WHERE id = ?", new Date(year, 11, 3, 12).toISOString(), eventId);
-    store.db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", eventId, id, "a".repeat(40), new Date().toISOString());
-    await again();
-    await expect(panel(page).getByText(`Since December 3, ${year}.`)).toBeVisible();
-    await expect(button(page)).toHaveAccessibleName("Changes: 2 files changed");
-    await file(page, "run.sh").locator("summary").click();
-    await expect(file(page, "run.sh").getByText("Only the file's settings changed.")).toBeVisible();
-    await file(page, "made.txt").locator("summary").click();
-    await look(page, "snapshots");
-    await undo(page).first().click();
-    await page.locator("dialog[open]").getByRole("button", { name: "Undo changes" }).click();
-    await expect(button(page)).toHaveAccessibleName("Changes: 1 file changed");
-    await expect(file(page, "made.txt")).toHaveCount(0);
-    await page.getByRole("button", { name: "Go back to before this message" }).last().click();
-    await expect(page.locator("dialog[open]").getByRole("radio")).toHaveCount(3);
-  } finally {
-    Object.assign(Checkpoints.prototype, { changes: realChanges, restoreFile });
-  }
+  standIn({
+    changes: async () => list, take: async () => ({ snapshot: "b".repeat(64), files: 0, bytes: 0, leftOut: 0 }),
+    restoreFile: async (_snapshot, path) => { list = list.filter((each) => each.path !== path); },
+  });
+  store.append(id, "user", { text: "one", attachments: [] });
+  const { id: eventId } = store.append(id, "user", { text: "two", attachments: [] });
+  const year = new Date().getFullYear() - 1;
+  store.db.run("UPDATE events SET at = ? WHERE id = ?", new Date(year, 11, 3, 12).toISOString(), eventId);
+  store.db.run("INSERT INTO checkpoints (event_id, conversation_id, snapshot, at) VALUES (?, ?, ?, ?)", eventId, id, "a".repeat(64), new Date().toISOString());
+  await again();
+  await expect(panel(page).getByText(`Since December 3, ${year}.`)).toBeVisible();
+  await expect(button(page)).toHaveAccessibleName("Changes: 2 files changed");
+  await file(page, "run.sh").locator("summary").click();
+  await expect(file(page, "run.sh").getByText("Only the file's settings changed.")).toBeVisible();
+  await file(page, "made.txt").locator("summary").click();
+  await look(page, "snapshots");
+  await undo(page).first().click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Undo changes" }).click();
+  await expect(button(page)).toHaveAccessibleName("Changes: 1 file changed");
+  await expect(file(page, "made.txt")).toHaveCount(0);
+  await page.getByRole("button", { name: "Go back to before this message" }).last().click();
+  await expect(page.locator("dialog[open]").getByRole("radio")).toHaveCount(3);
 });

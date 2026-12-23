@@ -10,9 +10,10 @@ export type Taken = { snapshot: string; files: number; bytes: number; leftOut: n
 export interface WorkspaceSnapshots {
   /**
    * `git`: with `.git`, but without the names in it that can make git run something. `room`: asked before contents are written, in steps of
-   * 8 MB or more, and refuses by throwing. Never throws itself: `missed` says why there is no state.
+   * 8 MB or more, and refuses by throwing. `also`: files that are taken even where the ignore rules leave them out now, because they are about
+   * to be replaced. Never throws itself: `missed` says why there is no state.
    */
-  take(options?: { signal?: AbortSignal; git?: boolean; room?: (bytes: number) => Promise<void> }): Promise<Taken>;
+  take(options?: { signal?: AbortSignal; git?: boolean; also?: readonly string[]; room?: (bytes: number) => Promise<void> }): Promise<Taken>;
   /** `to` left out: the files now. What the state left out is not in the list. */
   changes(from: string, to?: string): Promise<FileChange[]>;
   /** One file of a snapshot. Undefined when it had none there, or a link or folder. Throws when it is damaged. */

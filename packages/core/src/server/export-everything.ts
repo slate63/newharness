@@ -7,8 +7,8 @@ import { conversationJson, conversationMarkdown } from "../conversation/export.t
 import { unfinished, type UserSpace } from "../users/space.ts";
 import type { Services } from "./services.ts";
 
-/** Tables whose rows are the person's own items; later milestones add to them. */
-const skippedTables = /^(schema_version|search_texts|events|prefixes|conversations)$/;
+/** Tables whose rows are not the person's own items: the conversations are written apart, and nothing of the states of workspaces goes along. */
+const skippedTables = /^(schema_version|search_texts|events|prefixes|conversations|checkpoints|snapshot_pins)$/;
 
 const about = `This is what the server stores for you. It is for taking your data away and cannot be loaded back in.
 

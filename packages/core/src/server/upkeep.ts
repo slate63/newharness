@@ -1,42 +1,51 @@
 import { rmSync } from "node:fs";
 import { type FileHandle, lstat, realpath } from "node:fs/promises";
-import { join } from "node:path";
 import type { Fetch } from "@newharness/runtime";
 import type { UpdateState } from "@newharness/protocol";
 import { longestPath, namesIn, openOwnFolder, placeOf } from "../archive/walk.ts";
 import { UserError } from "../errors.ts";
-import { checkpointsOf } from "./checkpoints.ts";
+import { snapshotsOf } from "../snapshots/service.ts";
+import type { UserSpace } from "../users/space.ts";
+import { Checkpoints } from "../workspace/checkpoints.ts";
+import { isOldKind, oldStore } from "./checkpoints.ts";
 import type { Services } from "./services.ts";
 
 const day = 86_400_000;
 
-/** Deletes workspace snapshots older than 30 days. */
+/** Forgets the states of workspaces that are over 30 days old, and removes the contents that nothing else needs. */
 export async function forgetOldCheckpoints(s: Services, before = Date.now() - 30 * day): Promise<number> {
   let count = 0;
+  const failed = (error: unknown) => s.config.log(`Old checkpoints: ${error instanceof Error ? error.message : String(error)}`);
   for (const user of s.accounts.users()) {
     const space = s.spaces.get(user.id);
-    const old = Map.groupBy(space.db.all("SELECT event_id, conversation_id, snapshot FROM checkpoints WHERE at < ?", new Date(before).toISOString()), (row) => String(row.conversation_id));
-    for (const [conversationId, rows] of old) {
-      // A conversation at work is left for the next round.
-      if (s.engine.isRunning(conversationId)) continue;
-      try {
-        const { workspaceId } = space.conversation(conversationId);
-        if (!workspaceId || !s.workspaceExists(space, workspaceId)) {
-          // Nothing can be put back into a workspace that is gone, so none of its snapshots are kept.
-          rmSync(join(space.conversationFolder(conversationId), "checkpoints"), { recursive: true, force: true });
-          space.db.run("DELETE FROM checkpoints WHERE conversation_id = ?", conversationId);
-        } else {
-          const checkpoints = checkpointsOf(s, space, conversationId);
-          // Without the sandbox git cannot run. The rows stay, so the next round tries again.
-          if (!checkpoints) continue;
-          await checkpoints.forget(rows.map((row) => String(row.snapshot)));
-          for (const row of rows) space.db.run("DELETE FROM checkpoints WHERE event_id = ?", row.event_id as string);
-        }
-        count += rows.length;
-      } catch (error) { s.config.log(`Old checkpoints: ${error instanceof Error ? error.message : String(error)}`); }
+    let forgotten = 0;
+    for (const { db } of [space, ...space.incognitoConversations().map(({ id }) => space.storeFor(id))]) {
+      const old = Map.groupBy(db.all("SELECT event_id, conversation_id, snapshot FROM checkpoints WHERE at < ?", new Date(before).toISOString()), (row) => String(row.conversation_id));
+      for (const [conversationId, rows] of old) {
+        // A conversation at work is left for the next round.
+        if (s.engine.isRunning(conversationId)) continue;
+        try {
+          const [older, own] = [rows.filter((row) => isOldKind(String(row.snapshot))), rows.filter((row) => !isOldKind(String(row.snapshot)))];
+          const gone = older.length ? await forgetOldKind(s, space, conversationId, older.map((row) => String(row.snapshot)), new Date(before).toISOString()) : false;
+          for (const row of [...own, ...(gone ? older : [])]) forgotten += db.run("DELETE FROM checkpoints WHERE event_id = ?", row.event_id as string);
+        } catch (error) { failed(error); }
+      }
     }
+    count += forgotten;
+    if (forgotten) try { await snapshotsOf(s).clean(space); } catch (error) { failed(error); }
   }
   return count;
+}
+/** False when git is needed for it and cannot run. Then the next round tries again. */
+async function forgetOldKind(s: Services, space: UserSpace, conversationId: string, snapshots: string[], before: string): Promise<boolean> {
+  const { workspaceId } = space.conversation(conversationId);
+  const store = oldStore(space, conversationId);
+  const isNeeded = space.storeFor(conversationId).db.all("SELECT snapshot FROM checkpoints WHERE conversation_id = ? AND at >= ?", conversationId, before).some((row) => isOldKind(String(row.snapshot)));
+  // Nothing can be put back into a workspace that is gone. And once the last one is old, the whole store goes, for which no git is needed.
+  if (!isNeeded || !workspaceId || !s.workspaceExists(space, workspaceId)) { rmSync(store, { recursive: true, force: true }); return true; }
+  if (!s.sandbox().available) return false;
+  await new Checkpoints(s.workspaceManager.folder(space, workspaceId), store).forget(snapshots);
+  return true;
 }
 
 /**

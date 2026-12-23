@@ -16,6 +16,8 @@ export type OpenConversation = {
   suggested: string[];
   /** Agent work: the task list, the commands still running, and the job this conversation is, if it is one. */
   todo: TodoItem[]; background: BackgroundCommand[]; jobId: string | null;
+  /** The work waits until the state of the files is saved, and that takes a while. */
+  saving?: boolean;
   /** Sent while the model works, and not read yet. */
   queued?: QueuedMessage[] | undefined;
   /** How far the helpers are, while there are any. */
@@ -37,6 +39,8 @@ export function applyView(current: OpenConversation, opened: ConversationView): 
   return {
     ...current, status: "ready", problem: null, events: mergeEvents(current.events, opened.events), head: opened.head, pending: opened.pending, context: opened.context, suggested: opened.suggestedSkills,
     todo: opened.todo, background: opened.background, jobId: opened.jobId, helpers: opened.helpers, helpersAt: Date.now(), queued: opened.queued,
+    // Its end can have been missed while there was no connection.
+    saving: false,
     partial: opened.partial && { ...nothingYet, ...opened.partial },
   };
 }
@@ -122,6 +126,7 @@ onPushed((event) => {
     flushTimer ??= setTimeout(flush, 50);
     return;
   }
+  if (event.type === "snapshots.saving") return change(event.conversationId, (current) => ({ ...current, saving: event.on }));
   if (!event.type.startsWith("conversation.")) return;
   flush();
   switch (event.type) {

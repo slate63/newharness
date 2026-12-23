@@ -17,8 +17,8 @@ export const files = {
     busy: "An agent is working here, so files may be caught half changed.", again: "If a download breaks off, start it again. It cannot be continued.",
   },
   changes: {
-    notHere: "This server cannot take snapshots. This is what the assistant wrote with its own tools. It cannot be undone here.", workspaceTooLarge: "The workspace is larger than 2 GB, so there are no snapshots. Changes by commands are not in this list.",
-    failed: (reason: string) => `No snapshot could be taken: ${reason}`, expired: "The snapshots of this conversation are over 30 days old and gone.", nothingYet: "Nothing yet. What the assistant changes appears here.",
+    workspaceTooLarge: "The workspace is larger than 2 GB or 200,000 files, so no state was saved. Changes by commands are not in this list.",
+    failed: (reason: string) => `No state was saved then: ${reason}`, expired: "The state from then is over 30 days old and gone.", nothingYet: "Nothing yet. What the assistant changes appears here.",
     since: (day: string) => `Since ${day}.`, tooLarge: "Too large to show here.", noLines: "No lines were added or removed.", nothingToGoBackTo: "No earlier files are kept here, so only the conversation can go back.",
   },
   servers: {

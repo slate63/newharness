@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,7 +28,7 @@ async function freePort(): Promise<number> {
 export async function startTestServer(options: { script?: Script; env?: Record<string, string>; dir?: string; model?: FakeModel; modelPort?: number; /** In place of the server's own. */ features?: FeatureModule[]; /** In place of the internet. It ends with the server. */ web?: FakeWeb } = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "nh-srv-"));
   const port = await freePort();
-  const run = mkdtempSync("/tmp/nh-t-");
+  const run = mkdtempSync(join(tmpdir(), "t-"));
   const model = options.model ?? new FakeModel(options.script);
   const backend = await model.listen(options.modelPort ?? 0);
   const modelPort = (backend.address() as { port: number }).port;
@@ -38,9 +38,11 @@ export async function startTestServer(options: { script?: Script; env?: Record<s
   });
   if (!read.ok) throw new Error(read.reason);
   const web = options.web && await options.web.listen();
-  const helper: ChildProcess = spawn(process.execPath, [join(import.meta.dirname, web ? "helper-with-web.ts" : "../../packages/nethelper/src/main.ts")], {
-    stdio: "ignore", env: { PATH: process.env.PATH ?? "", NH_HELPER_CONFIG: JSON.stringify(read.config.helper), ...(web ? { NH_FAKE_WEB: JSON.stringify(web) } : {}) },
+  const helper: ChildProcess = spawn(process.execPath, ["--import", join(import.meta.dirname, "ends-with-its-test.ts"), join(import.meta.dirname, web ? "helper-with-web.ts" : "../../packages/nethelper/src/main.ts")], {
+    stdio: ["pipe", "ignore", "ignore"], env: { PATH: process.env.PATH ?? "", NH_HELPER_CONFIG: JSON.stringify(read.config.helper), ...(web ? { NH_FAKE_WEB: JSON.stringify(web) } : {}) },
   });
+  // The core would look for it at once, and then only every quarter of a second.
+  for (const until = Date.now() + 5000; !existsSync(join(run, "control.sock")) && helper.exitCode === null && Date.now() < until;) await new Promise((r) => setTimeout(r, 5));
   const log: string[] = [];
   let core: RunningCore;
   try { core = await startCore({ ...read.config.core, log: (line) => log.push(line) }, options.features); } catch (error) {

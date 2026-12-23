@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { globSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { FeatureModule } from "../../packages/core/src/feature.ts";
@@ -83,7 +84,7 @@ describe("the network helper that people run", () => {
 
   /** Starts a start file with everything the pretended one is steered by, and asks for a page of a name the computer itself knows. */
   async function ask(file: string): Promise<string> {
-    const runDir = mkdtempSync("/tmp/nh-t-");
+    const runDir = mkdtempSync(join(tmpdir(), "t-"));
     const pretended = await web.listen();
     const extra = { resolve: ["93.184.215.14"], dial: pretended.port, web: pretended };
     const helper = spawn(process.execPath, [join(root, file)], {

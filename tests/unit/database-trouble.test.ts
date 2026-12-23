@@ -1,5 +1,6 @@
 import { createServer, connect, type Socket } from "node:net";
 import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Database, DatabaseError, Store } from "../../packages/core/src/storage/database.ts";
@@ -155,7 +156,7 @@ describe("the helper's way to the database", () => {
   const way = async (port: number) => {
     const records: { allowed: boolean }[] = [];
     const lines: string[] = [];
-    const path = join(mkdtempSync("/tmp/nh-db-"), "s");
+    const path = join(mkdtempSync(join(tmpdir(), "db-")), "s");
     const server = createDatabaseServer({ host: "127.0.0.1", port }, (entry) => records.push(entry), (line) => lines.push(line));
     await new Promise<void>((done) => { server.listen(path, done); });
     return { path, records, lines, server };

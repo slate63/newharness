@@ -140,7 +140,7 @@ describe("a server that used the engine of an earlier version", () => {
 
   it("leaves the engine's old folder alone where the server's own sockets are in it", async () => {
     // A short path, because the name of a socket may not be long.
-    const dir = mkdtempSync("/tmp/nh-u-");
+    const dir = mkdtempSync(join(tmpdir(), "u-"));
     const sockets = join(dir, "data/run");
     mkdirSync(sockets, { recursive: true });
     const server = await start({ dir, env: { NH_RUN_DIR: sockets } });

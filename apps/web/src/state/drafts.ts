@@ -16,7 +16,7 @@ export type DraftSource = { type: "file"; file: File } | { type: "resource"; con
 type Uploaded = Attachment & { others?: Attachment[] | undefined };
 const partsOf = (uploaded: Uploaded | null | undefined): string[] => (uploaded ? [uploaded, ...(uploaded.others ?? [])].map(({ id }) => id) : []);
 type Made = Pick<MadeFile, "id" | "conversationId" | "path">;
-export type DraftFile = { key: number; name: string; source: DraftSource; uploaded: Uploaded | null; private: boolean; /** Share of the upload that is done, from 0 to 1. */ progress: number };
+export type DraftFile = { key: number; name: string; source: DraftSource; uploaded: Uploaded | null; private: boolean; /** Share of the upload that is done, from 0 to 1. */ progress: number; /** A photo that could not be drawn again, so what the camera noted is still in it. */ keepsPlace?: boolean };
 export type Draft = { text: string; files: DraftFile[] };
 export const newChat = "new";
 export const newAgent = "new-agent";
@@ -45,7 +45,7 @@ export function removeFile(id: string, key: number): void {
 
 export const addFiles = (id: string, files: File[]): void => addSources(id, files.map((file) => ({ name: file.name, source: { type: "file", file } })));
 
-export function addSources(id: string, sources: Pick<DraftFile, "name" | "source">[]): void {
+export function addSources(id: string, sources: Pick<DraftFile, "name" | "source" | "keepsPlace">[]): void {
   if (sources.length + partsIn(draftOf(drafts.get(), id)) > maxFiles) return showToast("error", strings.attachments.tooMany);
   const added = sources.map((each): DraftFile => ({ ...each, key: nextKey++, uploaded: null, private: false, progress: 0 }));
   changeDraft(id, (draft) => ({ ...draft, files: [...draft.files, ...added] }));

@@ -16,6 +16,16 @@ NewHarness shows PNG, JPEG, GIF, WebP, AVIF, BMP and SVG. The beginning of the f
 
 Whether the model can see a picture is another question. The file you attach says so: "This model cannot see pictures." means that only you see it.
 
+## Taking a photo
+
+On a phone or tablet the paperclip offers **Take a photo** and **Choose a file**. This works over plain http too.
+
+Your browser draws a photo that you take this way again before it leaves the phone: upright, at most 2,048 points long, as a JPEG. What the camera noted in the file, such as the place and the kind of phone, is not in it, so your server never receives it. The photo is named after the time on your phone, for example "Photo 2026-12-22 14.02.jpg".
+
+If your browser cannot draw the photo again, for the reasons listed under "Smaller copies for the model", the photo is attached as it is, and the file says: "This photo still holds the place it was taken." Remove it if you do not want that. In a new chat nothing has left your phone before you send. In a chat that has begun, files go to your server as soon as you attach them, and **Remove** deletes them there.
+
+A photo that you choose with **Choose a file**, drop or paste is attached as it is, with everything that is noted in it.
+
 ## Smaller copies for the model
 
 A model gains nothing from a very large picture, and reading one takes long. So your browser makes a smaller copy when you attach a picture that is

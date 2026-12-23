@@ -21,13 +21,18 @@ export const hostAbility = (name: HostFunction["name"]): HostAbility => judge(na
 /** The reason a host function cannot be used, or null when it can. */
 export const useHostBlock = (name: HostFunction["name"]): string | null => useStore(serverInfo, ({ info }) => judge(name, info?.hostFunctions).reason);
 
-export function pickFiles(options: { accept?: string; folder?: boolean } = {}): Promise<File[]> {
+/** With `camera` a phone opens its camera for one photo. */
+export function pickFiles(options: { accept?: string; folder?: boolean; camera?: boolean } = {}): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.multiple = options.accept === undefined;
+    input.multiple = options.accept === undefined && !options.camera;
     input.webkitdirectory = options.folder ?? false;
     if (options.accept !== undefined) input.accept = options.accept;
+    if (options.camera) {
+      input.accept = "image/*";
+      input.setAttribute("capture", "environment");
+    }
     input.addEventListener("change", () => resolve([...(input.files ?? [])]));
     input.addEventListener("cancel", () => resolve([]));
     input.click();

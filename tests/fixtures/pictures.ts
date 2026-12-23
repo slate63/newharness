@@ -22,6 +22,25 @@ function cameraNotes(orientation: number, little = false, words = ""): Buffer {
 /** The same photo with a camera's notes in it. */
 export const withNotes = (photo: Buffer, orientation: number, words: string): Buffer => Buffer.concat([photo.subarray(0, 2), cameraNotes(orientation, false, words), photo.subarray(2)]);
 
+/** What a photo of a phone with the place in it notes: the maker, how it was held, latitude and longitude, and the place once more as text for other programs. */
+export const place = { maker: "Heronphone", city: "Little Heronsby", latitude: be32(52, 1, 13, 1, 4711, 100), longitude: be32(21, 1, 0, 1, 3607, 100) } as const;
+export function withPlace(photo: Buffer, orientation: number): Buffer {
+  const maker = Buffer.from(`${place.maker}\0`);
+  const entry = (tag: number, type: number, count: number, value: Buffer) => Buffer.concat([be16(tag, type), be32(count), value]);
+  // Each list is its length, its entries and the address of the next. What does not fit into an entry lies behind both lists.
+  const [first, second] = [8, 8 + 2 + 3 * 12 + 4];
+  const behind = second + 2 + 4 * 12 + 4;
+  const tiff = Buffer.concat([
+    Buffer.from("MM"), be16(42), be32(first),
+    be16(3), entry(0x010f, 2, maker.length, be32(behind + 48)), entry(0x0112, 3, 1, be16(orientation, 0)), entry(0x8825, 4, 1, be32(second)), be32(0),
+    be16(4), entry(1, 2, 2, Buffer.from("N\0\0\0")), entry(2, 5, 3, be32(behind)), entry(3, 2, 2, Buffer.from("E\0\0\0")), entry(4, 5, 3, be32(behind + 24)), be32(0),
+    place.latitude, place.longitude, maker,
+  ]);
+  const part = (...data: Buffer[]) => { const body = Buffer.concat(data); return Buffer.concat([Buffer.from([0xff, 0xe1]), be16(body.length + 2), body]); };
+  const text = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" photoshop:City="${place.city}"/></rdf:RDF></x:xmpmeta>`;
+  return Buffer.concat([photo.subarray(0, 2), part(Buffer.from("Exif\0\0"), tiff), part(Buffer.from("http://ns.adobe.com/xap/1.0/\0"), Buffer.from(text)), photo.subarray(2)]);
+}
+
 export function jpeg(width: number, height: number, { orientation, little = false }: { orientation?: number; little?: boolean } = {}): Buffer {
   return Buffer.concat([
     Buffer.from([0xff, 0xd8]), ...(orientation === undefined ? [] : [cameraNotes(orientation, little)]),

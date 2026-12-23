@@ -8,9 +8,12 @@ import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { Icon } from "../ui/icons.tsx";
 import type { ChatCommand } from "./chat-command.ts";
+import { attachPhoto, comingPhotos } from "./photo.ts";
 import { SendButton } from "./send-button.tsx";
 import { ComposerMenuList, menuAttributes, useComposerMenu } from "./composer-menu.tsx";
 import { formatBytes } from "../ui/format.ts";
+import { MenuItem, Popover } from "../ui/popover.tsx";
+import { useTouch } from "../ui/touch.ts";
 
 const words = strings.chat;
 
@@ -33,8 +36,9 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
   const menu = useComposerMenu({ draftId, incognito, projectId, workspaceId, text: draft.text, caret, mayAttach: useFeature("attachments"), inConversation: onCommand !== undefined });
   const isEmpty = draft.text.trim() === "" && draft.files.length === 0;
   const uploading = !isUnsent(draftId) && draft.files.some((entry) => !entry.uploaded);
+  const photoComing = useStore(comingPhotos, (all) => draftId in all);
   // A command is about the conversation itself, which is at work.
-  const reason = blocked ?? (onStop && menu.command ? words.busy : null) ?? (uploading ? strings.attachments.uploading : isEmpty ? words.empty : null);
+  const reason = blocked ?? (onStop && menu.command ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty ? words.empty : null);
 
   useLayoutEffect(() => {
     const element = box.current;
@@ -62,6 +66,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
           ))}
         </ul>
       )}
+      {photoComing && <p className="help" role="status">{strings.attachments.photoComing}</p>}
       <ComposerMenuList id={menuId} menu={menu} />
       <div className="composer-line">
         <textarea
@@ -87,11 +92,28 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
         {(!onStop || !isEmpty) && <SendButton blocked={reason} busy={onStop !== undefined} onFork={menu.command ? undefined : onFork} />}
       </div>
       <div className="composer-row">
-        <IconButton icon="clip" label={strings.attachments.add} blocked={noFiles} needsServer onClick={() => void pickFiles().then((files) => addFiles(draftId, files))} />
+        <Clip draftId={draftId} blocked={noFiles ?? (photoComing ? strings.attachments.photoComing : null)} />
         {beside}
         <div className="composer-controls">{controls}</div>
       </div>
     </form>
+  );
+}
+
+/** The paperclip. Where a finger is used first it offers the camera too. */
+function Clip({ draftId, blocked }: { draftId: string; blocked: string | null }) {
+  const { add, takePhoto, chooseFile } = strings.attachments;
+  const choose = (): void => void pickFiles().then((files) => addFiles(draftId, files));
+  if (!useTouch()) return <IconButton icon="clip" label={add} blocked={blocked} needsServer onClick={choose} />;
+  return (
+    <Popover menu label={add} button={{ look: "quiet", icon: "clip", "aria-label": add, hint: add, blocked, needsServer: true }}>
+      {(close) => (
+        <>
+          <MenuItem icon="camera" onSelect={() => { close(); void attachPhoto(draftId); }}>{takePhoto}</MenuItem>
+          <MenuItem icon="clip" onSelect={() => { close(); choose(); }}>{chooseFile}</MenuItem>
+        </>
+      )}
+    </Popover>
   );
 }
 
@@ -104,7 +126,7 @@ function FileChip({ draftId, entry }: { draftId: string; entry: DraftFile }) {
   // The server's note says more than the plain label, except for text, where there is nothing to explain.
   const status = uploaded ? (uploaded.delivery !== "text" && uploaded.note) || strings.attachments.delivery[uploaded.delivery] : isWaiting ? (source.type === "file" ? formatBytes(source.file.size) : strings.attachments.later) : source.type === "file" ? strings.attachments.progress(percent) : strings.attachments.fetching;
   return (
-    <li className={uploaded?.delivery === "unreadable" ? "file-chip file-chip-warn" : "file-chip"}>
+    <li className={uploaded?.delivery === "unreadable" || entry.keepsPlace ? "file-chip file-chip-warn" : "file-chip"}>
       {source.type === "file" ? <LocalPicture file={source.file} name={name} picture={uploaded?.picture ?? null} />
         : uploaded?.picture && <PictureView of={{ conversationId: draftId, attachmentId: uploaded.id }} name={name} picture={uploaded.picture} bytes={uploaded.bytes} height={40} />}
       <div className="file-chip-head">
@@ -113,6 +135,7 @@ function FileChip({ draftId, entry }: { draftId: string; entry: DraftFile }) {
         <IconButton small icon="close" label={strings.attachments.remove(name)} onClick={() => removeFile(draftId, entry.key)} />
       </div>
       <small>{status}</small>
+      {entry.keepsPlace && <small className="file-chip-place">{strings.attachments.keepsPlace}</small>}
       {!uploaded && !isWaiting && source.type === "file" && <progress value={progress} aria-label={strings.attachments.progress(percent)} />}
       {canRemember && source.type === "file" && (
         <label className="file-chip-private" title={strings.attachments.privateHelp}>

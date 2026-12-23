@@ -8,7 +8,15 @@ const jpegQuality = 0.85;
  * A smaller copy of a picture for the model, at most `side` points on its longest side: upright as it is seen, and without what a camera noted in the
  * file, such as the place. Null when this browser cannot make one, and then the original stays.
  */
-export async function smallerCopy(file: Blob, side: number): Promise<Blob | null> {
+export const smallerCopy = (file: Blob, side: number): Promise<Blob | null> => redrawn(file, side, async (canvas, pen) => {
+  const sharp = await pack(canvas, "image/png");
+  return !sharp || sharp.size < lightest ? sharp : asJpeg(canvas, pen);
+});
+/** The same for a photo that the person has just taken, which is always a JPEG. */
+export const photoCopy = (file: Blob, side: number): Promise<Blob | null> => redrawn(file, side, asJpeg);
+
+type Keep = (canvas: HTMLCanvasElement, pen: CanvasRenderingContext2D) => Promise<Blob | null>;
+async function redrawn(file: Blob, side: number, keep: Keep): Promise<Blob | null> {
   if (file.size > pictureLimits.bytes || !drawsTrue()) return null;
   const address = URL.createObjectURL(file);
   const canvas = document.createElement("canvas");
@@ -24,13 +32,7 @@ export async function smallerCopy(file: Blob, side: number): Promise<Blob | null
     if (!pen) return null;
     pen.imageSmoothingQuality = "high";
     pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
-    const sharp = await pack(canvas, "image/png");
-    if (!sharp || sharp.size < lightest) return sharp;
-    // A JPEG has no see-through points. They would turn black.
-    pen.globalCompositeOperation = "destination-over";
-    pen.fillStyle = "#fff";
-    pen.fillRect(0, 0, canvas.width, canvas.height);
-    return await pack(canvas, "image/jpeg");
+    return await keep(canvas, pen);
   } catch {
     return null;
   } finally {
@@ -40,6 +42,13 @@ export async function smallerCopy(file: Blob, side: number): Promise<Blob | null
   }
 }
 
+const asJpeg: Keep = (canvas, pen) => {
+  // A JPEG has no see-through points. They would turn black.
+  pen.globalCompositeOperation = "destination-over";
+  pen.fillStyle = "#fff";
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  return pack(canvas, "image/jpeg");
+};
 const load = (address: string): Promise<HTMLImageElement> => new Promise((resolve, reject) => {
   const picture = new Image();
   picture.onload = () => resolve(picture);

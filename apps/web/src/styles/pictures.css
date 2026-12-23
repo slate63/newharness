@@ -17,7 +17,7 @@
 
 /* In the message box it stands beside the two lines of its file, which makes the entry no higher. */
 .file-chip:has(> .picture-open) { grid-template-columns: auto minmax(0, 1fr); column-gap: 0.55rem; }
-.file-chip:has(> .picture-open) > :is(progress, .file-chip-private) { grid-column: 1 / -1; }
+.file-chip:has(> .picture-open) > :is(progress, .file-chip-place, .file-chip-private) { grid-column: 1 / -1; }
 .file-chip > .picture-open { grid-row: span 2; align-self: center; }
 .file-chip:has(> .picture-open) .file-chip-head > .icon { display: none; }
 

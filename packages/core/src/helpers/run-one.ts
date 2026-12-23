@@ -30,7 +30,7 @@ export type OneTask = {
   effort?: ReasoningEffort;
 };
 /** One task, by a helper with a conversation of its own that is gone afterwards. What stops it is the signal of its place. */
-export type RunOne = (space: UserSpace, context: Pick<ToolContext, "conversation" | "signal" | "outputCap" | "ask">, task: OneTask, place: Place, watch?: Watch) => Promise<Outcome>;
+export type RunOne = (space: UserSpace, context: Pick<ToolContext, "conversation" | "signal" | "outputCap" | "ask" | "away">, task: OneTask, place: Place, watch?: Watch) => Promise<Outcome>;
 
 type ReadSources = (space: UserSpace, conversationId: string, without: NonNullable<Parameters<typeof privateSources>[3]>) => PrivateSource[];
 /** Kept for each server, because several can run in one process. */
@@ -73,7 +73,7 @@ export function runOneWith(spaces: UserSpaces, workspaces: Workspaces, engine: (
         const turns = sharesTurns?.(space, parent.id) ? engine().turnsOf(parent.id) : undefined;
         if (signal.aborted) return { ...stopped(), turns: 0 };
         const { finished } = await engine().send(space, child.id, { text, attachments: [] }, {
-          level: engine().levelOf(parent.id), ...(turns ? { turns } : {}), ask: (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.kind } }, signal)), ...(watch ? { watch } : {}),
+          level: engine().levelOf(parent.id), ...(turns ? { turns } : {}), ask: (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.kind } }, signal)), away: (wait) => away(() => (context.away ? context.away(wait) : wait())), ...(watch ? { watch } : {}),
         });
         await finished;
         // A call that was started for it is no step of the model.

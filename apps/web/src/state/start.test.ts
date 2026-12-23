@@ -6,7 +6,7 @@ import { keepTimeZone } from "./start.ts";
 import { toasts } from "./toasts.ts";
 
 const settings: UserSettings = {
-  instructions: "", theme: "system", memory: { enabled: true, approval: true }, notifications: false, sound: false, noticeText: false, compaction: { automatic: true, at: 0.8 }, timeZone: null, web: { inNewChats: null, askBeforeResearch: true }, newChat: { model: null, effort: null },
+  instructions: "", theme: "system", memory: { enabled: true, approval: true }, notifications: false, sound: false, noticeText: false, compaction: { automatic: true, at: 0.8 }, timeZone: null, web: { inNewChats: null, askBeforeResearch: true }, pastChats: true, newChat: { model: null, effort: null },
 };
 const here = new Intl.DateTimeFormat().resolvedOptions().timeZone;
 beforeEach(() => {

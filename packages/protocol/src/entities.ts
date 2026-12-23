@@ -185,6 +185,8 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
     problem: z.string().optional(), usage: Usage.optional(), usedMemory: z.boolean().optional(), sources: z.array(z.string()).optional(),
     /** Pages of the web that the reply names. */
     webSources: z.array(WebSource).optional(),
+    /** Earlier chats that the reply drew on. `eventId`: the first message named for that chat; null opens its end. */
+    chats: z.array(z.object({ id, title: z.string(), eventId: id.nullable() })).max(5).optional(),
     /** What the program called the model that answered, when that is another one than `model`, which was asked for. */
     answeredBy: z.string().max(300).optional(),
     /** The server wrote these calls for the person. The model did not choose them. */
@@ -520,6 +522,8 @@ export const UserSettings = z.object({
   timeZone: z.string().max(100).nullable(),
   /** `inNewChats`: whether a new conversation begins with the web switched on. Null until the person has been told what that means. */
   web: z.object({ inNewChats: z.boolean().nullable(), askBeforeResearch: z.boolean() }),
+  /** Whether the assistant may search and read the person's earlier chats. */
+  pastChats: z.boolean(),
   /** For new chats and new agent work that name none. Null: the server's main model, and medium effort. A model that cannot be chosen now is passed over and kept. */
   newChat: z.object({ model: ModelRef.nullable(), effort: ReasoningEffort.nullable() }),
 });

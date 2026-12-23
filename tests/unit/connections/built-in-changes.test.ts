@@ -37,6 +37,12 @@ it("settings changed on a card are told to every page of that person, and to nob
   expect(bob.events.some((event) => event.type === "settings.changed")).toBe(false);
 });
 
+it("the user's earlier chats can be closed to the assistant", async () => {
+  const all = await start();
+  await change(all, "change_settings", { past_chats: false });
+  expect(await all.ada.call("settings.get", {})).toMatchObject({ pastChats: false, memory: { enabled: true } });
+});
+
 it("a connection that cannot be saved opens no private address, and one that can does", async () => {
   const all = await start();
   const { ada } = all;

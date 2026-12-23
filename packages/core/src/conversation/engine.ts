@@ -105,6 +105,8 @@ type Run = {
   cut?: boolean;
   /** A helper's questions go to whoever asked for the help. */
   ask?: ((request: Ask) => Promise<Answer>) | undefined;
+  /** Set with `ask`: lets others work while this one waits. */
+  away?: ToolContext["away"];
   watch?: Watch | undefined;
 };
 /** Looks on while a helper works, for the conversation that asked for the help. */
@@ -130,7 +132,7 @@ export type EngineHooks = {
   /** `vision`: whether the model can be shown pictures, as the beginning in force says. `leftOut`: pictures that a model program did not accept. */
   userContent: (space: UserSpace, ...asked: Parameters<ContentOf>) => ReturnType<ContentOf>;
   /** Facts about a finished reply: the sources and web pages it names, and whether it drew on a memory. */
-  describeReply: (space: UserSpace, conversation: StoredConversation, reply: { text: string; background: string; path: ConversationEvent[] }) => { usedMemory?: boolean; sources?: string[]; webSources?: WebSource[] };
+  describeReply: (space: UserSpace, conversation: StoredConversation, reply: { text: string; background: string; path: ConversationEvent[] }) => { usedMemory?: boolean; sources?: string[]; webSources?: WebSource[]; chats?: { id: string; title: string; eventId: string | null }[] };
   /** The task list and background commands of agent work, and the job it belongs to. */
   work: (space: UserSpace, conversation: StoredConversation) => Pick<ConversationView, "todo" | "background" | "jobId" | "helpers">;
   turnLimit: (space: UserSpace, conversation: StoredConversation) => number;
@@ -383,7 +385,7 @@ export class Engine {
     if (size > window * 0.6) throw new UserError("invalid", `That message is about ${size} tokens, too long for this model's window of ${window}. Attach it as a file or split it.`);
   }
 
-  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { eventId?: string; parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; watch?: Watch; turns?: { count: number }; /** An API key asked for it. */ quiet?: boolean } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
+  async send(space: UserSpace, id: string, body: EventOf<"user">["body"], options: { eventId?: string; parentId?: string | null; level?: Priority; notices?: EventOf<"notice">["body"][]; ask?: (request: Ask) => Promise<Answer>; away?: ToolContext["away"]; watch?: Watch; turns?: { count: number }; /** An API key asked for it. */ quiet?: boolean } = {}): Promise<{ event: EventOf<"user">; finished: Promise<void> }> {
     const level = options.level ?? priority.interactive;
     this.#refuseIfBusy(space, id, options.ask ? priority.job : level);
     const store = space.storeFor(id);
@@ -391,6 +393,7 @@ export class Engine {
     // Claim the conversation before the first await, so two quick messages cannot both start.
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
+    run.away = options.away;
     run.quiet = options.quiet ?? false;
     run.watch = options.watch;
     if (options.turns) run.turns = options.turns;
@@ -1008,7 +1011,7 @@ export class Engine {
     }
     const context: ToolContext = {
       userId: space.id, conversation, callId: call.id, signal: run.abort.signal, outputCap, ...(startedBy ? { startedBy } : {}),
-      ask: (request, signal) => this.#ask(space, run, request, signal),
+      ask: (request, signal) => this.#ask(space, run, request, signal), away: run.away,
       stream: (text) => this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: "output", text }),
     };
     try {

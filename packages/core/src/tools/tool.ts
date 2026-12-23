@@ -36,6 +36,11 @@ export type ToolContext = {
   outputCap: number;
   /** Puts a decision to the user and waits. With a signal, the question can be taken back. */
   ask: (request: Ask, signal?: AbortSignal) => Promise<Answer>;
+  /**
+   * For a helper that waits for anything but its own question, such as one that another helper asked: it gives up its place meanwhile. Without this
+   * the other could wait for that place, and neither would go on. Undefined where nobody else is kept waiting.
+   */
+  away?: (<T>(wait: () => Promise<T>) => Promise<T>) | undefined;
   /** Live output for the interface. */
   stream: (text: string) => void;
 };

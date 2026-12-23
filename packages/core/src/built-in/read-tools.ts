@@ -52,7 +52,7 @@ export const readTools: BuiltInTool[] = [
       const [own, storage, info] = [await read("settings.get"), await read("account.storage"), await read("server.info")];
       const lines = [
         `Version ${info.version}. The user is ${info.user.role === "administrator" ? "an administrator" : "a member"}. Commands ${(info.commands?.engine ?? "none") === "none" ? "cannot run on this server" : "can run"}.`,
-        `Theme: ${own.theme}`, `Memory: ${onOff(own.memory.enabled)}`, `Notifications: ${onOff(own.notifications)}`, `Auto-compact: ${own.compaction.automatic ? `on, at ${Math.round(own.compaction.at * 100)}% of the window` : "off"}`,
+        `Theme: ${own.theme}`, `Memory: ${onOff(own.memory.enabled)}`, `Looking through earlier chats: ${onOff(own.pastChats)}`, `Notifications: ${onOff(own.notifications)}`, `Auto-compact: ${own.compaction.automatic ? `on, at ${Math.round(own.compaction.at * 100)}% of the window` : "off"}`,
         `Standing instructions: ${own.instructions ? quoted(own.instructions, 1000) : "none"}`, `Storage used: ${gigabytes(storage.bytes)} of ${gigabytes(storage.mostBytes)}`,
       ];
       if (caller.user.role === "administrator") {

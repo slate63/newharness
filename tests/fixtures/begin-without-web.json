@@ -8,7 +8,7 @@
       "type": "function",
       "function": {
         "name": "read",
-        "description": "Read a text file, with line numbers, or look at a picture. Relative paths start in /workspace. Long files come in parts.",
+        "description": "Read a text file, with line numbers, or look at a picture. Relative paths start in /workspace. Long files come in parts. /conversations/... is an earlier chat that find named.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -39,7 +39,7 @@
       "type": "function",
       "function": {
         "name": "find",
-        "description": "Search what is available here. skills: instructions for kinds of tasks. tools: tools of the user's MCP servers, which reach other services, called with call_tool. knowledge: this project's reference files. memory: things remembered about the user from earlier conversations.",
+        "description": "Search what is available here. skills: instructions for kinds of tasks. tools: tools of the user's MCP servers, which reach other services, called with call_tool. knowledge: this project's reference files. memory: things remembered about the user from earlier conversations. conversations: what was said in the user's earlier chats; use it when they refer to one. The query can hold a time such as last week or 2026-11.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -49,7 +49,8 @@
                 "skills",
                 "tools",
                 "knowledge",
-                "memory"
+                "memory",
+                "conversations"
               ]
             },
             "query": {

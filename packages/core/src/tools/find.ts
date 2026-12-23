@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { defineTool, switchedOff, type ToolContext, type ToolOutput } from "./tool.ts";
 
-export type FindKind = "skills" | "tools" | "knowledge" | "memory" | "web";
+export type FindKind = "skills" | "tools" | "knowledge" | "memory" | "conversations" | "web";
 export type FindSource = {
   kind: FindKind; describe: string;
   /** Describes the argument `in`, for a kind that can search within one thing. */

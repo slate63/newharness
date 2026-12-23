@@ -147,7 +147,7 @@ const setRoles = changeTool({
 const changeSettings = changeTool({
   name: "change_settings", description: "Changes the user's own settings.",
   parameters: z.object({
-    instructions: z.string().max(20_000).optional().describe("Standing instructions for every conversation. Replaces the old ones"), theme: UserSettings.shape.theme.optional(), memory: flag("Whether the assistant may remember things"), notifications: flag("Browser notifications"),
+    instructions: z.string().max(20_000).optional().describe("Standing instructions for every conversation. Replaces the old ones"), theme: UserSettings.shape.theme.optional(), memory: flag("Whether the assistant may remember things"), past_chats: flag("Whether the assistant may look through the user's earlier chats"), notifications: flag("Browser notifications"),
     auto_compact: flag("Replace earlier messages by a summary for the model when a conversation gets long"), compact_at_percent: z.number().min(compactionLevels.lowest * 100).max(compactionLevels.highest * 100).optional().describe("How full the model's window is then"),
   }),
   plan: async (args, { read }): Promise<Plan | string> => {
@@ -156,12 +156,12 @@ const changeSettings = changeTool({
     const percent = (at: number) => `${Math.round(at * 100)}% of the window`;
     const lines = changed([
       ...(args.instructions === undefined ? [] : [{ label: "Standing instructions", from: old.instructions || "None", to: args.instructions || "None" }]), ...(args.theme === undefined ? [] : [{ label: "Theme", from: themeWords[old.theme], to: themeWords[args.theme] }]),
-      ...(args.memory === undefined ? [] : [{ label: "Memory", from: onOff(old.memory.enabled), to: onOff(args.memory) }]), ...(args.notifications === undefined ? [] : [{ label: "Notifications", from: onOff(old.notifications), to: onOff(args.notifications) }]),
+      ...(args.memory === undefined ? [] : [{ label: "Memory", from: onOff(old.memory.enabled), to: onOff(args.memory) }]), ...(args.past_chats === undefined ? [] : [{ label: "Looking through earlier chats", from: onOff(old.pastChats), to: onOff(args.past_chats) }]), ...(args.notifications === undefined ? [] : [{ label: "Notifications", from: onOff(old.notifications), to: onOff(args.notifications) }]),
       { label: "Auto-compact", from: onOff(old.compaction.automatic), to: onOff(compaction.automatic) }, { label: "Compact at", from: percent(old.compaction.at), to: percent(compaction.at) },
     ]);
     if (!lines.length) return same;
     const params = {
-      ...(args.instructions === undefined ? {} : { instructions: args.instructions }), ...(args.theme === undefined ? {} : { theme: args.theme }), ...(args.memory === undefined ? {} : { memory: { ...old.memory, enabled: args.memory } }),
+      ...(args.instructions === undefined ? {} : { instructions: args.instructions }), ...(args.theme === undefined ? {} : { theme: args.theme }), ...(args.memory === undefined ? {} : { memory: { ...old.memory, enabled: args.memory } }), ...(args.past_chats === undefined ? {} : { pastChats: args.past_chats }),
       ...(args.notifications === undefined ? {} : { notifications: args.notifications }), ...(JSON.stringify(compaction) === JSON.stringify(old.compaction) ? {} : { compaction }),
     };
     return { title: "Change your settings?", lines, calls: [{ method: "settings.update", params }], done: () => "Changed." };

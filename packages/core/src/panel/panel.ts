@@ -37,6 +37,8 @@ export class Panel {
   /** Whether a conversation holds text the person did not write, and text from the web. Set by the feature; until then what a model writes counts as both. */
   holdsOutside: (space: UserSpace, conversationId: string) => boolean = () => true;
   holdsWeb: (space: UserSpace, conversationId: string) => boolean = () => true;
+  /** Marks a conversation as holding text from the web, before its model is shown the text of an item that does. Set by the feature. */
+  markWeb: (space: UserSpace, conversationId: string) => void = () => {};
   /** Reserves room for a new version, or refuses. Who writes asks first, because the writing itself does not wait. `freshMs`: how old the count may be. */
   ensureRoom: (userId: string, bytes: number, freshMs?: number) => Promise<() => void> = async () => () => {};
   /** Told after every change, also after a removal, when the item is no longer found. */

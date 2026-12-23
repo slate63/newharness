@@ -67,9 +67,10 @@ describe("what a tool gave beside its words", () => {
 
 describe("side-panel results", () => {
   it("needs an item, and copes without a version", () => {
-    expect(panelFacts({ itemId: "i1", version: 2 })).toEqual({ itemId: "i1", version: 2 });
-    expect(panelFacts({ itemId: "i1" })).toEqual({ itemId: "i1", version: null });
-    for (const detail of [undefined, null, {}, { itemId: 3 }]) expect(panelFacts(detail)).toBeNull();
+    expect(panelFacts({ itemId: "i1", version: 2 })).toEqual({ itemId: "i1", version: 2, title: "" });
+    expect(panelFacts({ itemId: "i1" })).toEqual({ itemId: "i1", version: null, title: "" });
+    expect(panelFacts({ itemId: "i1", version: 2, title: "Plan" })).toMatchObject({ title: "Plan" });
+    for (const detail of [undefined, null, {}, { itemId: 3 }, { itemId: "i1", version: 2, read: true }]) expect(panelFacts(detail)).toBeNull();
   });
 });
 

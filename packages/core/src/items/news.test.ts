@@ -9,7 +9,7 @@ import type { Tool } from "../tools/tool.ts";
 import { knownVersions, newsOf, tellNews } from "./news.ts";
 
 const text = (lines: number, word = "line") => Array.from({ length: lines }, (_, index) => `${word} ${index + 1}`).join("\n");
-/** `edits`: with a definition that offers to read an item and to change a part of it. */
+/** `edits`: with a definition that offers to read an item and to change a part of it, which older conversations do not have. */
 async function start(edits = true) {
   const panel = new Panel();
   panel.holdsOutside = panel.holdsWeb = () => false;
@@ -17,7 +17,7 @@ async function start(edits = true) {
   const h = await createHarness(() => ({ text: "Fine." }), { tools: () => tools, atTurn: async (space, { id }, _own, append) => tellNews(needs, space, id, append) });
   const needs = { engine: h.engine, panel, spaces: h.spaces };
   const real = panelTool(h.spaces, panel, () => {});
-  tools.push(edits ? { ...real, parameters: z.object({ action: z.enum(["create", "edit", "update", "read"]) }), accepts: real.parameters } : real);
+  tools.push(edits ? real : { ...real, parameters: z.object({ action: z.enum(["create", "update"]), id: z.string().optional(), type: z.string().optional(), title: z.string().optional(), content: z.string() }), accepts: real.parameters });
   const { id } = h.create();
   /** What the model does, one for each request, and then it says "Fine." */
   const say = async (steps: (FakeReply | (() => FakeReply))[] = [], conversation = id) => {

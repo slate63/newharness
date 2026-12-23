@@ -10,38 +10,20 @@ import { sha256 } from "../storage/ids.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import type { UserSpaces } from "../users/space.ts";
 import { isBinary, textIn } from "../workspace/workspace.ts";
+import { numberedPart } from "./numbered.ts";
 import { defineTool, switchedOff, type ToolContext, type ToolOutput } from "./tool.ts";
 
 type Wanted = { start: number; count: number | undefined; outputCap: number };
-/** Numbered lines from `start` on, filled to just under the cap, so the result is never cut in the middle. `size` is what a line takes there. */
-function part(lines: readonly string[], { start, count, outputCap }: Wanted, taken = 0, size = (text: string): number => text.length): { text: string; range: string; more: string } {
-  let room = Math.floor(outputCap / 0.29) - 300 - taken;
-  // What is taken stands around the text and must not be cut away, so there even a single line has to fit.
-  const longest = taken ? Math.max(100, Math.min(2000, Math.floor(room * 0.8))) : 2000;
-  const shown: string[] = [];
-  for (const [index, line] of lines.slice(start - 1, count === undefined ? undefined : start - 1 + count).entries()) {
-    const text = `${start + index}\t${line.length > longest ? `${line.slice(0, longest)}… [line cut, ${line.length} characters]` : line}`;
-    room -= size(text) + 1;
-    if (room < 0 && shown.length) break;
-    shown.push(text);
-  }
-  const end = start + shown.length - 1;
-  return { text: shown.join("\n"), range: `lines ${start} to ${end} of ${lines.length}`, more: end < lines.length ? `\n[Lines ${start} to ${end} of ${lines.length}. Continue with start: ${end + 1}.]` : "" };
-}
 
 /** What a feature has at an address, in parts like a file. What it says about the answer stays with every part. */
 async function readAddress(address: ReadAddress, path: string, wanted: Wanted, context: ToolContext): Promise<ToolOutput> {
   const answer = await address.read(path, context);
   if (answer.ok === false) return answer;
   const { text, source, ...about } = answer;
-  const lines = text.split("\n");
-  if (lines.at(-1) === "") lines.pop();
-  if (!lines.length) return { ...about, text: `${path} is empty.` };
-  if (wanted.start > lines.length) return { ...about, text: `${path} has only ${lines.length} lines.` };
-  const mark = (inner: string) => (source ? asSource(source.name, inner, source.facts) : inner);
-  const taken = mark("").length;
-  const shown = part(lines, wanted, taken, (line) => mark(line).length - taken);
-  return { ...about, text: mark(shown.text) + shown.more, summary: `${about.summary}, ${shown.range}` };
+  const shown = numberedPart(text, { ...wanted, mark: source && ((lines) => asSource(source.name, lines, source.facts)) });
+  if (!shown.lines) return { ...about, text: `${path} is empty.` };
+  if (wanted.start > shown.lines) return { ...about, text: `${path} has only ${shown.lines} lines.` };
+  return { ...about, text: shown.text, summary: `${about.summary}, ${shown.range}` };
 }
 
 /** Keeps what was read of a picture, because the file can change, and says whether the model is shown it. The person sees it below the step. */
@@ -82,8 +64,8 @@ export const readTool = (spaces: UserSpaces, workspaces: Workspaces, addresses: 
     const file = textIn(full, bytes);
     if (file.lines === 0) return { text: `${file.path} is empty.`, summary: `read ${file.path}, empty`, detail: { path: file.path, hash: file.hash } };
     if (start > file.lines) return { ok: false, text: `${file.path} has only ${file.lines} lines.`, summary: "past the end" };
-    const shown = part(file.text.split("\n").slice(0, file.lines), wanted);
+    const shown = numberedPart(file.text, wanted);
     const warning = file.utf8 ? "" : "\n[This file is not UTF-8 text, so some characters may be wrong and it cannot be edited here.]";
-    return { text: shown.text + shown.more + warning, summary: `read ${file.path}, ${shown.range}`, detail: { path: file.path, hash: file.hash } };
+    return { text: shown.text + warning, summary: `read ${file.path}, ${shown.range}`, detail: { path: file.path, hash: file.hash } };
   },
 });

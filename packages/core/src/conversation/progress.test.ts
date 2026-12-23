@@ -70,6 +70,9 @@ describe("a look at the latest steps", () => {
     expect(look(done(true), every).still).toBeNull();
     expect(look(done(false), every).still).toBe("nothing-new");
   });
+  it("does not count reading what is in the side panel again", () => {
+    expect(look(idle().steps(39, known).step({ name: "panel", text: "known", detail: { read: true } }).path, every).still).toBe("nothing-new");
+  });
   it("counts a changed task list as something new, and the same list again not", () => {
     const todo = (state: string): Call => ({ name: "todo", args: `{"${state}":1}`, text: "Saved. 1 left.", detail: { items: [{ text: "paint", state }] } });
     const with2 = (second: string) => idle().step(todo("open")).steps(39, known).step(todo(second)).path;

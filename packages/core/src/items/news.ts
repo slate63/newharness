@@ -3,13 +3,12 @@ import { asSource, plainName, quoteTag } from "../conversation/source.ts";
 import type { EventOf } from "../conversation/store.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { markWebText } from "../conversation/web-text.ts";
+import type { Panel } from "../panel/panel.ts";
 import type { Services } from "../server/services.ts";
 import { smallDiff } from "../tools/files.ts";
-import { panelTool } from "../tools/panel.ts";
-import { toolDefinition } from "../tools/tool.ts";
 import type { UserSpace } from "../users/space.ts";
 
-type Needs = Pick<Services, "engine" | "panel" | "spaces">;
+type Needs = Pick<Services, "engine" | "panel">;
 type Notice = EventOf<"notice">["body"];
 /** `version` is 0 for an item that is gone. */
 export type News = Notice & { id: string; version: number };
@@ -45,19 +44,29 @@ function titleTold(path: readonly ConversationEvent[], id: string): string {
   return "Untitled";
 }
 
-/** Whether the model can change a part of an item and read one, by the definition of `panel` that this conversation holds, or will begin with. */
-function canEdit(s: Needs, space: UserSpace, conversationId: string): boolean {
+/** Whether the model can change a part of an item and read one. A conversation keeps the definition of `panel` that it began with, and in older ones it could not. */
+export function canEdit(space: UserSpace, conversationId: string): boolean {
   const store = space.storeFor(conversationId);
   const prefix = store.path(conversationId).findLast((event) => event.kind === "prefix");
-  const tools = prefix ? store.prefix(prefix.id).tools : [toolDefinition(panelTool(s.spaces, s.panel, () => {}), store.get(conversationId))];
-  const panel = tools.find((tool) => tool.function.name === "panel")?.function.parameters as { properties?: { action?: { enum?: string[] } } } | undefined;
+  if (!prefix) return true;
+  const panel = store.prefix(prefix.id).tools.find((tool) => tool.function.name === "panel")?.function.parameters as { properties?: { action?: { enum?: string[] } } } | undefined;
   return panel?.properties?.action?.enum?.includes("edit") ?? false;
+}
+const rewrite = "Send the whole new text with action update.";
+/** What the model has to do before it changes an item whose text it does not know. */
+export const beforeChange = (space: UserSpace, conversationId: string): string => (canEdit(space, conversationId) ? "Read it with panel, action read, before you change it." : rewrite);
+
+/** Who changed an item since the version the model knows: a model, on another branch, or only the person. Nobody when the text is the one it knows. */
+export function changedBy({ versions }: PanelItem, knows: number | undefined): "model" | "user" | undefined {
+  // Changed and put back: what the model knows is right.
+  if (versions.find((each) => each.number === knows)?.hash === versions.at(-1)?.hash) return undefined;
+  return versions.some((each) => each.number > (knows ?? 0) && each.by === "model") ? "model" : "user";
 }
 
 /** What the newest version changed of an earlier one. Nothing when that one is not kept any more, or when far too much changed. */
-function difference(s: Needs, space: UserSpace, { conversationId, id, title }: PanelItem, from: number): string | undefined {
+export function difference(panel: Panel, space: UserSpace, { conversationId, id, title }: PanelItem, from: number): string | undefined {
   try {
-    const [before, after] = [s.panel.content(space, conversationId, id, from), s.panel.content(space, conversationId, id)];
+    const [before, after] = [panel.content(space, conversationId, id, from), panel.content(space, conversationId, id)];
     return smallDiff(plainName(title), before.content, after.content, mostLines);
   } catch { return undefined; }
 }
@@ -73,9 +82,8 @@ export function newsOf(s: Needs, space: UserSpace, conversationId: string): News
   }));
   if (!changed.length) return gone;
 
-  const edits = canEdit(s, space, conversationId);
-  const rewrite = "Send the whole new text with action update.";
-  const readFirst = edits ? "Read it with panel, action read, before you change it." : rewrite;
+  const edits = canEdit(space, conversationId);
+  const readFirst = beforeChange(space, conversationId);
   const readLater = edits ? " Read it with panel, action read, when you need it." : "";
   const copied = s.panel.copied(space, conversationId);
   /** `whole`: the same with what changed in it, for as long as there is room. */
@@ -89,12 +97,12 @@ export function newsOf(s: Needs, space: UserSpace, conversationId: string): News
       if (newest?.by !== "user") return [];
       return [told("panel-added", `The user changed ${named}, which was made on another branch of this conversation.${readLater}`)];
     }
-    // Changed and put back: what the model knows is right.
-    if (versions.find((each) => each.number === knows)?.hash === newest?.hash) return [];
+    const by = changedBy(item, knows);
+    if (!by) return [];
     const named = `"${title}" (item ${id})`;
-    if (versions.some((each) => each.number > knows && each.by === "model")) return [told("panel", `${named} was changed on another branch of this conversation; it is now version ${version}. ${readFirst}`)];
+    if (by === "model") return [told("panel", `${named} was changed on another branch of this conversation; it is now version ${version}. ${readFirst}`)];
     const whole = () => {
-      const diff = difference(s, space, item, knows);
+      const diff = difference(s.panel, space, item, knows);
       return diff && `The user changed ${named} themselves; it is now version ${version}:\n${outside ? asSource(title, diff) : quoteTag(diff, "notice")}\nKeep their change.${edits ? "" : ` ${rewrite}`}`;
     };
     return [{ ...told("panel", `The user changed much of ${named}. ${readFirst}`), whole }];

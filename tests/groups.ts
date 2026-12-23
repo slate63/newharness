@@ -6,7 +6,7 @@
 const core = (...folders: string[]) => folders.map((folder) => `packages/core/src/${folder}`);
 
 export const groups: Record<string, { about: string; sources: string[] }> = {
-  chats: { about: "Conversations, models, memory, past chats, pictures and attached files", sources: [...core("chats", "comments", "conversation", "items", "knowledge", "memory", "models", "panel", "pictures", "search"), "packages/runtime"] },
+  chats: { about: "Conversations, models, memory, past chats, pictures and attached files", sources: [...core("chats", "comments", "conversation", "items", "knowledge", "memory", "models", "panel", "pictures", "search", "tools"), "packages/runtime"] },
   agents: { about: "Agent work, helpers, jobs, skills, workspaces, permissions and the sandbox's rules", sources: [...core("folders", "helpers", "jobs", "permissions", "skills", "snapshots", "starts", "workfiles", "workspace"), "packages/sandbox"] },
   connections: { about: "MCP servers, services, git hosts and signing in to them", sources: core("connectors", "git-hosts", "personal") },
   web: { about: "Searching the web, reading pages, and what may leave the server", sources: core("online", "research") },

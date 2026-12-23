@@ -12,10 +12,10 @@ export function runFacts(detail: unknown): RunFacts {
   return { exitCode: typeof facts["exitCode"] === "number" ? facts["exitCode"] : null, handle: text("handle"), outputPath: text("outputPath"), notAllowed: facts["notAllowed"] === true, timedOut: facts["timedOut"] === true };
 }
 
-/** Which side-panel item a call made or changed. */
-export function panelFacts(detail: unknown): { itemId: string; version: number | null } | null {
-  if (!isRecord(detail) || typeof detail["itemId"] !== "string" || detail["itemId"] === "") return null;
-  return { itemId: detail["itemId"], version: typeof detail["version"] === "number" ? detail["version"] : null };
+/** Which side-panel item a call made or changed. Nothing for one that was only read. */
+export function panelFacts(detail: unknown): { itemId: string; version: number | null; /** What it was called then. */ title: string } | null {
+  if (!isRecord(detail) || typeof detail["itemId"] !== "string" || detail["itemId"] === "" || detail["read"] === true) return null;
+  return { itemId: detail["itemId"], version: typeof detail["version"] === "number" ? detail["version"] : null, title: typeof detail["title"] === "string" ? detail["title"] : "" };
 }
 
 /** Earlier chats that a step found or read. `eventId` is the message that was named first. */

@@ -78,7 +78,7 @@ describe("what the stand-in for the side panel answers", () => {
     expect(answer).not.toContain("Row 3");
     expect(answer).toMatch(/The user can download it as Excel or CSV\.$/);
     const bad = panelReply([], { action: "create", type: "sheet", title: "Bad", content: `a,b\n${"1,2,3\n".repeat(9)}` });
-    expect(bad.match(/Row \d+ has/g)).toHaveLength(5);
+    expect(bad.split("\n").slice(1, -1)).toEqual([2, 3, 4].map((row) => `Row ${row} has 3 cells, the header has 2. Put text with a comma in double quotes.`).concat("6 more rows do not have as many cells as the header."));
   });
   it("names a slide with too many bullets, and what slides and documents can be downloaded as", () => {
     const content = `# One\n\n- a\n\n---\n\n# Two\n\n${"- a\n".repeat(11)}`;

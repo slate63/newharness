@@ -174,3 +174,21 @@ test("a file that the server makes is saved from the menu, with what was just ty
   await expect(page.getByText("1 formula is shown as its source.", { exact: true })).toBeVisible();
   await expect(button).not.toHaveAttribute("aria-disabled");
 });
+
+test("changing a part of an item shows its card, and reading it is a step like any other", async ({ admin: page, script }) => {
+  const calls = (...steps: Record<string, unknown>[]) => { let step = 0; script(() => { const args = steps[step++]; return args ? { calls: [{ name: "panel", args }] } : { text: "All done." }; }); };
+  calls({ action: "create", type: "markdown", title: "Plan", content: "The budget is 900 euros.\n\nTake the train." }, { action: "read" }, { action: "edit", old_text: "900 euros", new_text: "1,100 euros" }, { action: "edit", old_text: "by bus", new_text: "x" });
+  await send(page, "make it and correct it");
+  await expect(page.getByRole("article").getByText("All done.")).toBeVisible();
+  await expect(frameOf(page).getByText("The budget is 1,100 euros.")).toBeVisible();
+  await page.getByRole("button", { name: "Close the side panel", exact: true }).click();
+  // One for what was made and one for what was changed.
+  await expect(page.getByRole("button", { name: /^Plan.*Version \d/i })).toHaveCount(2);
+  const [read, failed] = [page.getByText('read "Plan", lines 1 to 3 of 3', { exact: true }), page.getByText('no match in "Plan"', { exact: true })];
+  for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme });
+    for (const line of [read, failed]) { await line.scrollIntoViewIfNeeded(); await expect(line).toBeVisible(); }
+    if (process.env.NH_SCREENSHOTS) await page.screenshot({ path: `test-results/panel-edit/steps-${width}-${colorScheme}.png`, animations: "disabled" });
+  }
+});

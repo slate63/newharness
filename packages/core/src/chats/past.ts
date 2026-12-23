@@ -348,7 +348,7 @@ function placeOf(text: string, wanted: readonly Term[], exact: string): number {
     if (near.size > best.count) best = { at, count: near.size };
   }
   // Only letters with accents and the like take another number of characters when they are folded.
-  return /[^\s -~]/.test(text) ? unfoldedPlace(text, best.at) : best.at;
+  return /[^\s!-~]/.test(text) ? unfoldedPlace(text, best.at) : best.at;
 }
 /** Half a character cannot be sent. */
 const whole = (text: string): string => text.replace(/[\ud800-\udfff]/gu, "");

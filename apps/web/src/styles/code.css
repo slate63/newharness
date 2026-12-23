@@ -1,0 +1,7 @@
+/* Only colours, so that nothing moves when they arrive. */
+.code-keyword { color: var(--code-keyword); }
+.code-string { color: var(--code-string); }
+.code-number { color: var(--code-number); }
+.code-name { color: var(--code-name); }
+.code-tag { color: var(--code-tag); }
+.code-comment { color: var(--code-comment); }

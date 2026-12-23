@@ -33,12 +33,15 @@ const text: [string, string[]][] = [
   ["text", [...surfaces, ...soft]], ["muted", [...surfaces, ...soft]], ["accent", [...surfaces, ...soft]], ["accent-text", ["accent-strong"]],
   ["danger", [...surfaces, "danger-soft"]], ["warn", [...surfaces, "warn-soft"]], ["ok", [...surfaces, "ok-soft"]],
 ];
+const code = ["code-keyword", "code-string", "code-number", "code-name", "code-tag", "code-comment"];
+const underCode = ["raised", "sunken", "ok-soft", "danger-soft"];
 const edges: [string, string[]][] = [["edge", surfaces], ["accent", surfaces], ["accent-strong", surfaces], ["danger-strong", ["page", "side", "raised"]]];
 
 describe.each([["usual", usual], ["more", strong]] as const)("colours with %s contrast", (_contrast, names) => {
   describe.each([["white", false], ["dark", true]] as const)("in the %s theme", (_theme, dark) => {
     const pairs = (list: [string, string[]][]) => list.flatMap(([front, backs]) => backs.map((back) => [front, back] as const));
     it.each(pairs(text))("%s is readable on %s", (front, back) => expect(ratio(colour(names, front, dark), colour(names, back, dark))).toBeGreaterThanOrEqual(4.5));
+    it.each(pairs(code.map((name) => [name, underCode])))("%s is readable on %s", (front, back) => expect(ratio(colour(names, front, dark), colour(names, back, dark))).toBeGreaterThanOrEqual(4.5));
     it.each(pairs(edges))("%s stands out from %s", (front, back) => expect(ratio(colour(names, front, dark), colour(names, back, dark))).toBeGreaterThanOrEqual(3));
     it("white is readable on the danger button", () => expect(ratio("ffffff", colour(names, "danger-strong", dark))).toBeGreaterThanOrEqual(4.5));
     it.each([...surfaces, "text", "muted", "line", "edge", "accent", "accent-strong", "accent-text"])("%s has no tint", (name) => expect(new Set(channels(colour(names, name, dark))).size).toBe(1));
@@ -49,4 +52,9 @@ it("gives the browser's own bars the colour of the page", () => {
   const html = readFileSync(new URL("index.html", web), "utf8");
   const bar = (scheme: string) => new RegExp(`name="theme-color" content="#([0-9a-f]{6})" media="\\(prefers-color-scheme: ${scheme}\\)"`).exec(html)?.[1];
   expect([bar("light"), bar("dark")]).toEqual([colour(usual, "page", false), colour(usual, "page", true)]);
+});
+
+it("gives code no colour but these six, and changes nothing else about it", () => {
+  const rules = [...readFileSync(new URL("src/styles/code.css", web), "utf8").matchAll(/^\.(code-[a-z]+) \{ color: var\(--(code-[a-z]+)\); \}$/gm)].map((match) => [match[1], match[2]]);
+  expect(rules).toEqual(code.map((name) => [name, name]));
 });

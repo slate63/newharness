@@ -94,6 +94,7 @@ Parts inside pdfjs-dist:
 | DOMPurify | MPL-2.0 or Apache-2.0; used under Apache-2.0 |
 | KaTeX | MIT |
 | KaTeX fonts | OFL-1.1 |
+| highlight.js | BSD-3-Clause |
 | mermaid and its `@mermaid-js` packages | MIT |
 | Chart.js, @kurkle/color | MIT |
 | D3 and its `d3-` packages, delaunator, internmap | ISC |

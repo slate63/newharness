@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { mkdirSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Connectors } from "../../packages/core/src/connectors/manager.ts";
@@ -222,8 +224,10 @@ describe("an MCP server of a workspace that something speaks against", () => {
     await h.services.network.apply();
     h.held.clear();
     expect(h.connectors.describe(h.user, id).state).toBe("ready");
+    const apply = vi.spyOn(h.services.network, "apply");
     await h.calls(work, "db.query");
     expect(h.lastResult(work)).toMatchObject({ ok: true });
+    expect(apply).toHaveBeenCalledTimes(1);
   }, 60_000);
 
   it("is not called when the reason comes while the card waits", async () => {
@@ -297,6 +301,23 @@ describe("what leaves a conversation through a server of its workspace", () => {
 describe("a program of a workspace", () => {
   /** A program that says nothing. */
   const silent = () => Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true, exitCode: null }) as unknown as ReturnType<typeof startProgram>;
+  /** A program with one tool, which keeps the calls it gets. */
+  const answering = (calls: string[]) => {
+    const [stdin, stdout] = [new PassThrough(), new PassThrough()];
+    const child = Object.assign(new EventEmitter(), { stdin, stdout, stderr: new PassThrough(), kill: () => true, exitCode: null, signalCode: null });
+    stdin.on("end", () => child.emit("close"));
+    createInterface({ input: stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line) as { id?: number; method: string; params?: { protocolVersion?: string } };
+      if (id === undefined) return;
+      if (method === "tools/call") calls.push(line);
+      const results: Record<string, unknown> = {
+        initialize: { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "db", version: "1" } },
+        "tools/list": { tools: [{ name: "query", inputSchema: { type: "object" } }] }, "tools/call": { content: [{ type: "text", text: "Said by the program." }] },
+      };
+      stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, ...(results[method] ? { result: results[method] } : { error: { code: -32601, message: "Method not found" } }) })}\n`);
+    });
+    return child as unknown as ReturnType<typeof startProgram>;
+  };
   const started = () => { const [folders, command, environment] = vi.mocked(startProgram).mock.lastCall as Parameters<typeof startProgram>; return { folders, command, environment }; };
 
   it("gets the path of its workspace at each start, whatever the person gave, and no other folder", async () => {
@@ -315,12 +336,34 @@ describe("a program of a workspace", () => {
     expect(started().folders.extra.map(({ inside }) => inside)).toEqual(["/folders/Yard"]);
   }, 60_000);
 
+  it("is stopped and not called when the reason comes after its tool was found", async () => {
+    const h = await start();
+    const calls: string[] = [];
+    vi.mocked(startProgram).mockImplementation(() => answering(calls));
+    const garden = await h.workspace("Garden");
+    const id = await h.add(garden, "db", program("db-server", []));
+    expect(await h.names(garden)).toEqual(["db.query"]);
+    const [tool] = h.connectors.readyNow(h.user, garden).filter(({ connectorId }) => connectorId === id);
+    const conversation = h.space.conversation(await h.work(garden));
+    const call = () => h.connectors.call(h.user, tool as NonNullable<typeof tool>, {}, async () => { throw new Error("Nothing is asked."); }, new AbortController().signal, conversation);
+    expect(await call()).toMatchObject({ content: [{ text: "Said by the program." }] });
+    h.held.set("db", changed);
+    await expect(call()).rejects.toThrow(changed);
+    expect(calls).toHaveLength(1);
+    h.held.clear();
+    expect(h.connectors.readyNow(h.user, garden).filter(({ connectorId }) => connectorId === id)).toEqual([]);
+  }, 60_000);
+
   it("does not start when something came to speak against it, or it was stopped, during the installation", async () => {
     const h = await start();
     vi.mocked(startProgram).mockImplementation(silent);
     const garden = await h.workspace("Garden");
     let finish = () => {};
-    vi.mocked(installPackage).mockImplementation(() => new Promise((resolve) => { finish = () => resolve({ exitCode: 0, output: "" } as never); }));
+    vi.mocked(installPackage).mockImplementation((folders) => {
+      // As the real one does, or nothing after the installation would run.
+      mkdirSync(folders.install, { recursive: true });
+      return new Promise((resolve) => { finish = () => resolve({ exitCode: 0, output: "" } as never); });
+    });
     const id = await h.add(garden, "db", program("uvx", ["db-server"]));
     await expect.poll(() => vi.mocked(installPackage).mock.calls.length).toBe(1);
     h.held.set("db", changed);

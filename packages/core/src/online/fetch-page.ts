@@ -81,7 +81,7 @@ function nextOf(response: Response, from: URL, redirects: number, blockedSites: 
 }
 
 /** Seconds a busy site asks to wait, by number or by date. */
-export function secondsToWait(response: Response): number | undefined {
+export function secondsToWait(response: Pick<Response, "headers">): number | undefined {
   const text = response.headers.get("retry-after")?.trim() ?? "";
   if (/^\d+$/.test(text)) return Number(text);
   const at = /[a-z]/i.test(text) ? Date.parse(text) : Number.NaN;

@@ -30,6 +30,8 @@ export class FileTooLarge extends UserError {
   constructor(path: string, bytes: number) { super("invalid", `${path} is ${(bytes / 1048576).toFixed(1)} MB, too large to read whole. Use run with head, tail or grep.`); this.bytes = bytes; }
 }
 
+/** Why nothing is removed in a folder that is not the server's own. */
+export const keptAll = "Nothing is deleted in this folder, because there is no undo yet.";
 export const largestText = 20 * 1024 * 1024;
 /** Whether these bytes are no text. */
 export const isBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8000).includes(0);
@@ -60,6 +62,12 @@ export interface Workspace {
   readEnd(path: string, most: number): Promise<{ bytes: Buffer; more: boolean }>;
   /** Throws a FileError with the code ECHANGED when the file is not the one that `base` names. */
   writeText(path: string, text: string, options?: ChangeOptions): Promise<{ created: boolean }>;
+  /** SHA-256 over all bytes of a file; null when there is none. */
+  hash(path: string): Promise<string | null>;
+  /** Moves one file or link, never over something that exists, and only within the workspace folder or within /tmp. */
+  move(from: string, to: string): Promise<void>;
+  /** Removes one file or link for good, and no folder. Whoever calls this keeps what it held before. */
+  remove(path: string): Promise<void>;
   /** Waits until this conversation may change files in the workspace folder, and tells `say` that it waits. Throws a UserError when it may not. Without it, nobody waits. */
   takeTurn?(signal: AbortSignal, say: (text: string) => void): Promise<void>;
   exists(path: string): Promise<boolean>;

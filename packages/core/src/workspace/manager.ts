@@ -16,6 +16,7 @@ import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { SecretStore } from "../storage/secrets.ts";
 import type { UserSpace } from "../users/space.ts";
+import type { By } from "../workfiles/kept.ts";
 import type { SandboxEgress } from "./egress.ts";
 import { FileError, type FilesCaller, openFiles, quiet, type WorkspaceFiles } from "./files.ts";
 import { isMounted, sandboxSource } from "./engines/sandbox.ts";
@@ -25,7 +26,7 @@ import { NativeGit } from "./git/native.ts";
 import { LocalWorkspace } from "./local.ts";
 import { runConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
-import type { Root } from "./workspace.ts";
+import { keptAll, type Root } from "./workspace.ts";
 
 type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trusted: boolean; bytes: number; hosts: string[]; problem: string; configHash: string;
   /** Where git stood when the instruction files were last compared with what the person agreed to. Null when that has to be done anew, and absent in a workspace from before it was noted. */
@@ -35,7 +36,6 @@ type Credential = { username: string; password: string };
 /** The kinds whose folder the server made for the workspace. Only these are ever removed, copied or given to a program. */
 const ownKinds: readonly WorkspaceInfo["kind"][] = ["clone", "upload", "scratch"];
 const onlyRead = "this folder is offered for reading only";
-const keptAll = "Nothing is deleted in this folder, because there is no undo yet.";
 /** One file that the server has no right to does not hide the rest of a workspace. */
 const cannotRead = (error: unknown): false => { if (error instanceof UserError && error.code === "refused") return false; throw error; };
 const isOverLimit = /^This workspace holds [\d.]+ GB, over its limit of /;
@@ -88,7 +88,12 @@ export class WorkspaceManager {
     if (kind !== "clone" || new URL(origin).origin !== address.origin) return null;
     return JSON.parse(this.#s.secrets.get(space.id, `workspace:${id}:git`) ?? "null") as Credential | null;
   };
+  /** Puts what stands at a path into the person's store and notes it as removed, for whoever is about to remove it. Throws when it cannot be kept. Set by the feature `workfiles`. */
+  keepBefore: (space: UserSpace, id: string, path: string, by: By) => Promise<void> = async () => { throw new Error("Nothing keeps files here."); };
+  readonly #onDelete: ((space: UserSpace, id: string) => Promise<void>)[] = [];
   constructor(services: WorkspaceServices) { this.#s = services; }
+  /** Awaited one after the other in `delete`, after its refusals and before the entry and the folder go. An error is logged and stops nothing. */
+  onDelete(listener: (space: UserSpace, id: string) => Promise<void>): void { this.#onDelete.push(listener); }
 
   /** Hosts a clone, fetch or push is using right now, for the network helper. */
   gitHosts(): string[] { return [...new Set(this.#gitHosts.values())]; }
@@ -140,7 +145,7 @@ export class WorkspaceManager {
     const { host } = root;
     this.#changed.set(id, host);
     const before = {
-      person: async () => { const doing = this.#busy.get(id); if (this.#moving.has(id) || doing === "pulling") throw new FileError("EBUSY", `This workspace is busy: ${doing ?? "cloning"}.`); },
+      person: async () => { const doing = this.#busy.get(id); if (this.#moving.has(id) || doing === "pulling" || doing === "deleting") throw new FileError("EBUSY", `This workspace is busy: ${doing ?? "cloning"}.`); },
       waits: () => this.still(id),
     };
     const waits = caller === "model" || caller === "copy" || caller === "runner";
@@ -622,6 +627,11 @@ export class WorkspaceManager {
   async delete(space: UserSpace, id: string): Promise<void> {
     const kind = this.kind(space, id);
     if (this.#busy.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id)}.`);
+    // Nothing may begin here while the listeners are waited for.
+    this.#busy.set(id, "deleting");
+    try {
+      for (const listener of this.#onDelete) try { await listener(space, id); } catch (error) { this.#s.log(`Deleting workspace ${id}: ${String(error)}`); }
+    } finally { this.#busy.delete(id); }
     space.db.run("DELETE FROM workspaces WHERE id = ?", id);
     space.db.run("DELETE FROM approval_rules WHERE workspace_id = ?", id);
     new Agreements(space.db).forgetBelow(agreedInstructions, this.#agreementOf(id));

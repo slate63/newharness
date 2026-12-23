@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +39,26 @@ describe("file tools", () => {
   });
   it.each([".git/hooks/pre-commit", ".git/config", "sub/.git/config", ".bashrc", ".mcp.json", ".claude/skills/x/SKILL.md"])("refuse to write %s", async (path) => {
     await expect(workspace.writeText(path, "x")).rejects.toThrow(/protected/);
+  });
+  it("name a content, and move and remove one file", async () => {
+    await workspace.writeText("a.txt", "one");
+    const hash = createHash("sha256").update("one").digest("hex");
+    expect([await workspace.hash("/workspace/a.txt"), await workspace.hash("none")]).toEqual([hash, null]);
+    await workspace.writeText("sub/b.txt", "two");
+    await expect(workspace.move("a.txt", "/workspace/sub/b.txt")).rejects.toThrow("/workspace/sub/b.txt exists already.");
+    await workspace.move("a.txt", "sub/a.txt");
+    expect(await workspace.hash("sub/a.txt")).toBe(hash);
+    for (const work of [workspace.remove("sub"), workspace.move("sub", "other")]) await expect(work).rejects.toThrow("/workspace/sub is a folder.");
+    for (const work of [workspace.move("sub/a.txt", ".envrc"), workspace.move("sub/a.txt", "/spill/a.txt"), workspace.move("sub/a.txt", "../a"), workspace.remove(".git/HEAD"), workspace.remove("/spill/x")]) await expect(work).rejects.toThrow(/protected|outside/);
+    await workspace.remove("sub/a.txt");
+    expect(await workspace.hash("sub/a.txt")).toBe(null);
+    await expect(workspace.remove("sub/a.txt")).rejects.toThrow("/workspace/sub/a.txt does not exist.");
+  });
+  it("remove nothing in a folder that is not the server's own", async () => {
+    await workspace.writeText("a.txt", "one");
+    const offered = new LocalWorkspace({ spillFolder: join(base, "spill"), commands: sandboxSource(() => ({ available: false, reason: "test" })), roots: () => [{ inside: "/workspace", host: join(base, "ws"), writable: true, commands: "read" }] });
+    await expect(offered.remove("a.txt")).rejects.toThrow("there is no undo yet");
+    expect(readFileSync(join(base, "ws/a.txt"), "utf8")).toBe("one");
   });
   it("do not hang on a pipe, and say what a folder holds", async () => {
     execFileSync("mkfifo", [join(base, "ws/pipe")]);

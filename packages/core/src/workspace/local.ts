@@ -6,9 +6,9 @@ import { UserError } from "../errors.ts";
 import { limitOf, mayWrite, mayWriteAll, type WritableFiles } from "../helpers/scope.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type EnginePlace, type StoppedBy } from "./engines/engine.ts";
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
-import { FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob } from "./files.ts";
+import { FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob, type WorkspaceFiles } from "./files.ts";
 import { isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
-import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, largestText, type Root, type SearchHits, textIn, type Workspace } from "./workspace.ts";
+import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, keptAll, largestText, type Root, type SearchHits, textIn, type Workspace } from "./workspace.ts";
 
 /** A person's own folder can hold files that the server has no right to, which is nothing that went wrong in it. */
 function openHere(root: string, host: string, path: string, flags: number, mode?: number): number | undefined {
@@ -117,14 +117,40 @@ export class LocalWorkspace implements Workspace {
   }
   takeTurn(signal: AbortSignal, say: (text: string) => void): Promise<void> { return this.#takeTurn(signal, say); }
   async writeText(path: string, text: string, options?: ChangeOptions): Promise<{ created: boolean }> {
+    this.#needWritable(path);
+    return this.#inFiles(path, async (files, inner) => ({ created: (await files.writeBytes(inner, Buffer.from(text), options)).created }));
+  }
+  hash(path: string): Promise<string | null> { return this.#inFiles(path, (files, inner) => files.hash(inner)); }
+  async move(from: string, to: string): Promise<void> {
+    for (const path of [from, to]) this.#needWritable(path);
+    const target = this.#locate(to);
+    if (this.#locate(from).root.inside !== target.root.inside) throw new UserError("invalid", `A file can only be moved within ${this.folder} or within another folder you can use, not from one to the other.`);
+    await this.#needNoFolder(from);
+    await this.#inFiles(to, (files, inner) => files.move(posix.relative(target.root.inside, this.#locate(from).path), inner));
+  }
+  async remove(path: string): Promise<void> {
+    this.#needWritable(path);
+    await this.#needNoFolder(path);
+    await this.#inFiles(path, (files, inner) => files.remove(inner));
+  }
+  #needWritable(path: string): void {
     const target = this.resolve(path);
     if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
-    const { root } = this.#locate(path);
-    const inner = posix.relative(root.inside, target.path);
+  }
+  async #needNoFolder(path: string): Promise<void> {
+    if ((await this.#inFiles(path, (files, inner) => files.stat(inner)))?.kind === "folder") throw new FileError("EISDIR", `${this.#locate(path).path} is a folder.`);
+  }
+  /** What fails is told with the whole path, as the model knows it. */
+  async #inFiles<T>(path: string, work: (files: WorkspaceFiles, inner: string) => Promise<T>): Promise<T> {
+    const { root, path: full } = this.#locate(path);
+    const inner = posix.relative(root.inside, full);
     // Outside the workspace folder no name acts later: nobody else works there, and the server's git never does.
-    const files = openFiles(root.host, { caller: root.inside === this.folder ? "model" : "unpack", inPlace: (file) => isMounted(join(root.host, file)), ...(root.temporary ? { temporary: root.temporary } : {}) });
-    try { return { created: (await files.writeBytes(inner, Buffer.from(text), options)).created }; }
-    catch (error) { throw error instanceof FileError ? new FileError(error.fileCode, this.#inFull(error.message, inner, target.path)) : error; }
+    const files = openFiles(root.host, {
+      caller: root.inside === this.folder ? "model" : "unpack", writable: root.writable, inPlace: (file) => isMounted(join(root.host, file)),
+      ...(root.temporary ? { temporary: root.temporary } : {}), ...(root.commands === "read" ? { keepsAll: keptAll } : {}),
+    });
+    try { return await work(files, inner); }
+    catch (error) { throw error instanceof FileError ? new FileError(error.fileCode, this.#inFull(error.message, inner, full)) : error; }
   }
   /** The files of a root name a path from there; the model knows it by its whole path. */
   #inFull(message: string, inner: string, full: string): string { return inner && message.startsWith(`${inner} `) ? full + message.slice(inner.length) : message; }

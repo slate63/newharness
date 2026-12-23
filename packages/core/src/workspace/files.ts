@@ -24,6 +24,8 @@ export interface WorkspaceFiles {
   /** Undefined when nothing is there. Says what a link is, never what it leads to. */
   stat(path: string): Promise<FileStat | undefined>;
   list(path: string): Promise<({ name: string } & FileStat)[]>;
+  /** Tells of everything below a folder, each folder before what is in it, and links as links. `named` is false for what no path here leads to, such as a name that is no text. */
+  below(path: string, visit: (found: FileStat & { path: string; named: boolean }) => void): Promise<void>;
   /** Refuses a link, a folder, and with EFBIG more than `limit` bytes. */
   readBytes(path: string, limit: number): Promise<Buffer>;
   readPart(path: string, from: number, length: number): Promise<Buffer>;
@@ -36,8 +38,11 @@ export interface WorkspaceFiles {
   writeBytes(path: string, bytes: Uint8Array, options?: { base?: string | null; executable?: boolean }): Promise<{ created: boolean; hash: string }>;
   /** Makes the folders above it too. One that is there already is fine. */
   makeFolder(path: string): Promise<void>;
-  /** A folder that holds something only with `everything`; ENOTEMPTY otherwise. A link is removed, not followed. Refused when it holds a name protected for this caller. */
-  remove(path: string, options?: { everything?: boolean }): Promise<void>;
+  /**
+   * A folder that holds something only with `everything`; ENOTEMPTY otherwise. A link is removed, not followed. Refused when it holds a name protected for this caller.
+   * With `expected`, everything is first shown to it, and ECHANGED when it does not know one of them. Should one turn up while others are being removed, it stays, and so does what was not removed yet.
+   */
+  remove(path: string, options?: { everything?: boolean; expected?: (path: string, stat: FileStat) => boolean }): Promise<void>;
   /** Never over something: EEXIST. The folder it goes to must be there. Refused when the old or the new name is protected for this caller, or the folder holds a protected name. */
   move(from: string, to: string): Promise<void>;
   /** The target is kept as it is given; nothing here ever follows it. */
@@ -85,6 +90,12 @@ const largestInPlace = 100 * 1024 * 1024;
 function plain(step: string): string {
   const name = step.normalize("NFC").toLowerCase().replace(/\u200c|\u200d|[\u200e\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, "").replace(/(?!^)[. ]+$/, "");
   return name === "git~1" ? ".git" : name;
+}
+/** The folder whose `.git` this path is, or lies in: "" for the top one. Undefined for any other path. */
+export function repositoryOf(path: string): string | undefined {
+  const steps = path.split("/");
+  const at = steps.findIndex((step) => plain(step) === ".git");
+  return at < 0 ? undefined : steps.slice(0, at).join("/");
 }
 const isOrBelow = (path: string, name: string) => path === name || path.startsWith(`${name}/`);
 export function isProtected(path: string): boolean {
@@ -192,9 +203,9 @@ export function removeTemporary(root: string, path: string): boolean {
   try { if (look(folder, name)?.isFile()) unlinkSync(pathIn(folder, name)); return true; } finally { closeSync(descriptor); }
 }
 
-const missing = (path: string) => new FileError("ENOENT", `${shown(path)} does not exist.`);
+export const missing = (path: string) => new FileError("ENOENT", `${shown(path)} does not exist.`);
 const notThrough = (path: string) => new FileError("ENOTDIR", `${path} goes through something that is not a folder.`);
-const changedSince = (path: string) => new FileError("ECHANGED", `${path} has changed since. Nothing was changed.`);
+export const changedSince = (path: string) => new FileError("ECHANGED", `${path} has changed since. Nothing was changed.`);
 /** What the disk says, as a sentence. Anything it does not know is a fault of the server and stays one. */
 function said(error: unknown, path: string, changing = false): unknown {
   if (error instanceof UserError) return error;
@@ -250,25 +261,31 @@ function setMode(descriptor: number, mode: number): void {
 /** Whoever may read a file may run it, or nobody may. */
 const runnable = (mode: number, on: boolean) => (on ? mode | 0o100 | ((mode & 0o044) >> 2) : mode & ~0o111);
 
+/** What a write that was cut short left behind. It counts for nothing, because nobody can see it. A folder of such a name is somebody else's. */
+const isLeftOver = (name: Buffer, stat: Stats) => stat.isFile() && isTemporary(name.toString());
+type Visit = (path: string, stat: Stats, name: Buffer) => void;
 /** Every name below a folder, without following a link. */
-async function eachBelow(folder: Folder, path: string, visit: (path: string, isFolder: boolean) => void): Promise<void> {
+async function eachBelow(folder: Folder, path: string, visit: Visit): Promise<void> {
   for (const name of namesIn(folder)) {
     const below = path ? `${path}/${name.toString()}` : name.toString();
     const inner = enterFound(folder, name);
-    if (!inner) { visit(below, false); continue; }
+    if (!inner) { const stat = look(folder, name); if (stat) visit(below, stat, name); continue; }
     await within(inner, async () => {
-      visit(below, true);
+      visit(below, fstatSync(inner.descriptor), name);
       // Looking through a large folder must not hold up everyone on the server.
       await breath();
       await eachBelow(inner, below, visit);
     });
   }
 }
-async function removeFound(folder: Folder, name: Buffer): Promise<void> {
+async function removeFound(folder: Folder, name: Buffer, path: string, check: Visit): Promise<void> {
   const inner = enterFound(folder, name);
+  const stat = inner ? fstatSync(inner.descriptor) : look(folder, name);
+  if (!stat) return;
+  // Nothing is awaited between the look at a file and its end.
+  try { check(path, stat, name); } catch (error) { if (inner) closeSync(inner.descriptor); throw error; }
   if (!inner) { unlinkSync(pathIn(folder, name)); return; }
-  await breath();
-  await within(inner, async () => { for (const below of namesIn(inner)) await removeFound(inner, below); });
+  await within(inner, async () => { await breath(); for (const below of namesIn(inner)) await removeFound(inner, below, `${path}/${below.toString()}`, check); });
   rmdirSync(pathIn(folder, name));
 }
 
@@ -357,10 +374,11 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     catch (error) { if (error instanceof FileError && ["ENOENT", "EISDIR", "EINVAL"].includes(error.fileCode)) return null; throw error; }
   };
   /** Nothing below a folder that is removed or moved may be closed to this caller, neither where it is nor where it goes. */
-  const permitAll = (folder: Folder, name: string, from: string, to?: string) => {
+  const permitAll = (folder: Folder, name: string, from: string, to?: string, check?: Visit) => {
     const inner = enter(folder, name);
-    return inner ? within(inner, () => eachBelow(inner, "", (below, isFolder) => {
-      if (to !== undefined && !isFolder) permitNoFolder(`${to}/${below}`);
+    return inner ? within(inner, () => eachBelow(inner, "", (below, stat, found) => {
+      check?.(`${from}/${below}`, stat, found);
+      if (to !== undefined && !stat.isDirectory()) permitNoFolder(`${to}/${below}`);
       for (const place of to === undefined ? [from] : [from, to]) {
         const path = `${place}/${below}`;
         if (isClosed(path, caller)) throw new FileError("EACCES", `${path} is protected and cannot be changed.`);
@@ -419,6 +437,9 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       const stat = look(folder, name);
       return stat ? [{ name, ...describe(stat) }] : [];
     }))),
+    below: (path, visit) => reading(path, () => within(reach(path === "" ? [] : path.split("/"), path), (folder) => eachBelow(folder, path, (below, stat, name) => {
+      if (!isLeftOver(name, stat)) visit({ path: below, named: Buffer.from(name.toString()).equals(name) && isPlainPath(below), ...describe(stat) });
+    }))),
     readBytes: (path, limit) => reading(path, () => inFile(path, constants.O_RDONLY, (descriptor, { size }) => {
       if (size > limit) throw new FileError("EFBIG", `${path} is ${(size / 1048576).toFixed(1)} MB, too large to read whole.`);
       return readAt(descriptor, 0, size);
@@ -433,21 +454,23 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, bytes, base, executable) : writeAndRename(path, bytes, base, executable);
     }),
     makeFolder: (path) => changing([path], () => within(reach(path === "" ? [] : path.split("/"), path, []), () => undefined)),
-    remove: (path, { everything = false } = {}) => changing([path], () => {
+    remove: (path, { everything = false, expected } = {}) => changing([path], () => {
+      const check: Visit = (below, stat, name) => { if (expected && !isLeftOver(name, stat) && !expected(below, describe(stat))) throw changedSince(below); };
       if (options.keepsAll) throw new FileError("EACCES", options.keepsAll);
       if (path === "") throw unusable(path);
       return inFolderOf(path, async (folder, name) => {
         const there = look(folder, name);
         if (!there) throw missing(path);
+        check(path, there, Buffer.from(name));
         if (!there.isDirectory()) { unlinkSync(`${folder.at}/${name}`); return; }
-        await permitAll(folder, name, path);
+        await permitAll(folder, name, path, undefined, check);
         const inner = enter(folder, name);
         if (!inner) throw missing(path);
         await within(inner, async () => {
           const names = namesIn(inner);
           // What a write that was cut short left behind does not count: nobody can see it.
           if (!everything && names.some((below) => !isTemporary(below.toString()))) throw new FileError("ENOTEMPTY", `${path} is not empty.`);
-          for (const below of names) await removeFound(inner, below);
+          for (const below of names) await removeFound(inner, below, `${path}/${below.toString()}`, check);
         });
         rmdirSync(`${folder.at}/${name}`);
       });

@@ -44,7 +44,7 @@ const picture = (folder = root): string[] => readdirSync(folder, { withFileTypes
 });
 /** Every function, each on the path it is given. */
 const everyFunction = (files: WorkspaceFiles, path: string): [string, () => Promise<unknown>][] => [
-  ["stat", () => files.stat(path)], ["list", () => files.list(path)], ["readBytes", () => files.readBytes(path, 100)], ["readPart", () => files.readPart(path, 0, 1)], ["hash", () => files.hash(path)],
+  ["stat", () => files.stat(path)], ["list", () => files.list(path)], ["below", () => files.below(path, () => undefined)], ["readBytes", () => files.readBytes(path, 100)], ["readPart", () => files.readPart(path, 0, 1)], ["hash", () => files.hash(path)],
   ["writeBytes", () => files.writeBytes(path, bytes("x"))], ["makeFolder", () => files.makeFolder(path)], ["remove", () => files.remove(path, { everything: true })],
   ["move from", () => files.move(path, "free")], ["move to", () => files.move("a.txt", path)], ["link", () => files.link(path, "a.txt")], ["readLink", () => files.readLink(path)], ["setExecutable", () => files.setExecutable(path, true)],
 ];
@@ -223,6 +223,29 @@ describe("folders, moving and removing", () => {
     expect(picture()).toEqual(before);
     await open("unpack").remove("app", { everything: true });
     expect(existsSync(at("app"))).toBe(false);
+  });
+  it("tells of everything below a folder, and which names lead nowhere", async () => {
+    for (const path of ["f/a.txt", "f/deep/b.txt", "f/.nh-0123456789ab.tmp", "f/.nh-ba9876543210.tmp/c.txt"]) put(path);
+    mkdirSync(at("outside"));
+    put("outside/x");
+    symlinkSync("../outside", at("f/link"));
+    const found: string[] = [];
+    await open().below("f", ({ path, kind, named }) => { found.push(`${kind} ${path}${named ? "" : " unnamed"}`); });
+    expect(found.sort()).toEqual(["file f/.nh-ba9876543210.tmp/c.txt unnamed", "file f/a.txt", "file f/deep/b.txt", "folder f/.nh-ba9876543210.tmp unnamed", "folder f/deep", "link f/link"]);
+    expect(await codeOf(open().below("f/a.txt", () => undefined))).toBe("ENOTDIR");
+  });
+  it("removes only what is expected, and nothing at all when something else is there", async () => {
+    for (const path of ["f/a.txt", "f/deep/b.txt", "f/.nh-0123456789ab.tmp"]) put(path);
+    const before = picture();
+    for (const other of ["f/deep/b.txt", "f/deep", "f"]) await expect(open().remove("f", { everything: true, expected: (path) => path !== other })).rejects.toMatchObject({ fileCode: "ECHANGED", message: `${other} has changed since. Nothing was changed.` });
+    expect(await codeOf(open().remove("f/a.txt", { expected: () => false }))).toBe("ECHANGED");
+    expect(picture()).toEqual(before);
+    const asked = new Map<string, number>();
+    // A file that turns into another one while the folder is being removed stays.
+    expect(await codeOf(open().remove("f", { everything: true, expected: (path) => { asked.set(path, (asked.get(path) ?? 0) + 1); return path !== "f/deep/b.txt" || asked.get(path) === 1; } }))).toBe("ECHANGED");
+    expect(text("f/deep/b.txt")).toBe("f/deep/b.txt");
+    await open().remove("f", { everything: true, expected: () => true });
+    expect(existsSync(at("f"))).toBe(false);
   });
   it("moves no folder to a place where a name in it would act later", async () => {
     put("new/hooks/post-commit");

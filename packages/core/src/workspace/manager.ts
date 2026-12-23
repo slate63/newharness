@@ -6,6 +6,7 @@ import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Branches, CommandStatus, FileEntry, Picture, Workspace as WorkspaceInfo } from "@newharness/protocol";
 import { Agreements } from "../agreements/agreements.ts";
+import { Turns } from "../archive/turns.ts";
 import { type ArchiveKind, archiveKind, stopped, unpack } from "../archive/unpack.ts";
 import { openBelow, passOver } from "../archive/walk.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -43,6 +44,8 @@ const gitLimit = 600_000;
 /** What an uploaded archive may hold and take, beside the size of a workspace. */
 const mostEntries = 100_000;
 const unpackLimit = 600_000;
+/** Each can take half a gigabyte of memory, which a small server does not have many times. */
+const mostUnpacking = 2;
 /** The folder of an upload that is still being unpacked, beside the workspaces. */
 const unfinished = /^(\w+)\.(new|inner)$/;
 const holdingName = /^upload-(\w+)$/;
@@ -88,6 +91,7 @@ export class WorkspaceManager {
   /** Workspaces counted within the last minute, and whether there was agent work since. */
   readonly #counting = new Map<string, { again: boolean }>();
   /** Uploads that are at work, by the id their workspace will have. */
+  readonly #unpacking = new Turns(mostUnpacking);
   readonly #uploads = new Map<string, { userId: string; stop: AbortController; over: Promise<void> }>();
   /** Whether a command runs in the sandbox on this workspace now, in any conversation. */
   commandRuns: (workspaceId: string) => boolean = () => false;
@@ -562,6 +566,7 @@ export class WorkspaceManager {
     };
     const holding = join(space.folder, "tmp", `upload-${id}`);
     const host = join(this.#s.root, space.id, id);
+    let endTurn = () => {};
     try {
       mkdirSync(holding, { recursive: true, mode: 0o700 });
       const archive = join(holding, "archive");
@@ -569,6 +574,7 @@ export class WorkspaceManager {
       const counted = async function* (parts: AsyncIterable<Buffer>) { for await (const part of parts) { size += part.length; if (size > limit) throw tooLarge(); yield part; } };
       await pipeline(body, counted, createWriteStream(archive, { flags: "wx", mode: 0o600 }), { signal });
 
+      endTurn = await this.#unpacking.take(space.id, signal, stopped);
       const [packed, form] = inSandbox ? [await this.#asTar(holding, kind, limit, setAside, signal), "tar" as ArchiveKind] : [archive, kind];
       mkdirSync(dirname(host), { recursive: true, mode: 0o700 });
       let free = () => {};
@@ -591,6 +597,7 @@ export class WorkspaceManager {
       throw error;
     } finally {
       ended = true;
+      endTurn();
       await rm(holding, { recursive: true, force: true });
       for (const free of held) free();
       this.#uploads.delete(id);

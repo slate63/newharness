@@ -69,6 +69,18 @@ describe("an uploaded project on a server without the command sandbox", () => {
     const { body } = await upload("yard.zip", Buffer.from(packZip([{ path: "yard/é.txt", bytes: text("one") }, { path: "yard/in/b.txt", bytes: text("two") }])));
     expect([body.name, file(body.id, "é.txt"), file(body.id, "in/b.txt")]).toEqual(["yard", "one", "two"]);
   });
+  it("waits for its turn when the same person sends several at once, also after one that is refused", async () => {
+    /** Folders that are being filled. There are never two for one person. */
+    let most = 0;
+    const look = setInterval(() => { most = Math.max(most, folders().filter((name) => name.endsWith(".new")).length); }, 1);
+    try {
+      const large = tar({ name: "a.bin", content: "x".repeat(900_000) }, { name: "b.txt", content: "b" });
+      const answers = await Promise.all([upload("a.tar", large), upload("b.tar", Buffer.from("no archive")), upload("c.tar", large), upload("d.tar", large)]);
+      expect(answers.map(({ status }) => status)).toEqual([200, 400, 200, 200]);
+    } finally { clearInterval(look); }
+    expect(most).toBe(1);
+    expect([folders().length, unfinished()]).toEqual([3, []]);
+  });
   it("says how much was left out", async () => {
     const { body } = await upload("a.tar", tar({ name: "k", content: "k" }, { name: "p", type: "6" }, { name: "d", type: "3" }, { name: "l", type: "2", link: "/etc/passwd" }, { name: "h", type: "1", link: "/etc/passwd" }));
     expect(body.leftOut).toBe(4);

@@ -269,7 +269,7 @@ describe("a change in the file", () => {
   it("ends an installation that still runs before the new one begins", async () => {
     const h = await start();
     vi.mocked(startProgram).mockImplementation(() => answeringProgram([]));
-    const steps: string[] = [];
+    const steps: string[] = [], finish = Promise.withResolvers<void>();
     vi.mocked(installPackage).mockImplementation((folders, command, _socket, signal) => {
       const name = command.at(-1) as string;
       steps.push(`${name} begins`);
@@ -277,7 +277,7 @@ describe("a change in the file", () => {
       return new Promise((resolve) => {
         const end = (exitCode: number | null) => { steps.push(`${name} ends`); resolve({ exitCode, output: "" } as never); };
         // The end of a program takes a moment.
-        if (name === "old") signal.addEventListener("abort", () => setTimeout(() => end(0), 100)); else end(0);
+        if (name === "old") signal.addEventListener("abort", () => setTimeout(() => end(0), 100)); else void finish.promise.then(() => end(0));
       });
     });
     h.write({ db: { command: "uvx", args: ["old"] } });
@@ -286,7 +286,11 @@ describe("a change in the file", () => {
     await expect.poll(() => steps).toEqual(["old begins"]);
     h.write({ db: { command: "uvx", args: ["new"] } });
     await h.add();
-    expect(await h.names()).toEqual(["db.query"]);
+    // Also when it is asked for only after the old one is over, while the new one is still being installed.
+    await expect.poll(() => steps).toEqual(["old begins", "old ends", "new begins"]);
+    const names = h.names();
+    setTimeout(() => finish.resolve(), 100);
+    expect(await names).toEqual(["db.query"]);
     expect(steps).toEqual(["old begins", "old ends", "new begins", "new ends"]);
     expect(vi.mocked(startProgram).mock.calls.map(([, command]) => command)).toEqual([["/install/bin/new"]]);
   }, 60_000);

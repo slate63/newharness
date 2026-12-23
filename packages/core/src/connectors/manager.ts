@@ -561,7 +561,10 @@ export class Connectors {
     const described = this.describe(userId, id);
     if (["off", "needs-values", "needs-consent"].includes(described.state)) return;
     const live = this.#state(userId, id);
-    live.starting ??= this.#start(userId, id, live).finally(() => { live.starting = undefined as never; this.#s.changed(userId); });
+    if (live.starting) return;
+    // One that was stopped can end after the next has begun, and must not pass for it.
+    const starting: Promise<void> = this.#start(userId, id, live).finally(() => { if (live.starting === starting) live.starting = undefined; this.#s.changed(userId); });
+    live.starting = starting;
   }
   async #start(userId: string, id: string, live: Live): Promise<void> {
     const generation = live.generation;

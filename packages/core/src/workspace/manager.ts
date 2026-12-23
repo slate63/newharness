@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { chmodSync, createWriteStream, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { type FileHandle, rm } from "node:fs/promises";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import type { Readable } from "node:stream";
@@ -21,7 +20,9 @@ import type { SandboxEgress } from "./egress.ts";
 import { FileError, type FilesCaller, openFiles, quiet, type WorkspaceFiles } from "./files.ts";
 import { isMounted, sandboxSource } from "./engines/sandbox.ts";
 import { type Instructions, type InstructionSource, instructionSources, instructionsHash, readInstructions } from "./instruction-files.ts";
-import { LocalWorkspace, readInside } from "./local.ts";
+import { branchOf, configHash, type GitWork, sameWork, type Stand, standOf } from "./git/git-work.ts";
+import { NativeGit } from "./git/native.ts";
+import { LocalWorkspace } from "./local.ts";
 import { runConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
 import type { Root } from "./workspace.ts";
@@ -40,7 +41,6 @@ const cannotRead = (error: unknown): false => { if (error instanceof UserError &
 const isOverLimit = /^This workspace holds [\d.]+ GB, over its limit of /;
 /** The kind of agreement to the content of instruction files. */
 const agreedInstructions = "instructions";
-const gitLimit = 600_000;
 /** What an uploaded archive may hold and take, beside the size of a workspace. */
 const mostEntries = 100_000;
 const unpackLimit = 600_000;
@@ -49,27 +49,8 @@ const mostUnpacking = 2;
 /** The folder of an upload that is still being unpacked, beside the workspaces. */
 const unfinished = /^(\w+)\.(new|inner)$/;
 const holdingName = /^upload-(\w+)$/;
-/** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
-const gitOptions = "-c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c protocol.http.allow=always -c credential.helper= -c submodule.recurse=false -c core.askPass=/ask/ask.sh";
-/** Fixed here, because a file in the repository can point git at another place for its config, where a command could have written one. */
-const ownRepository = { GIT_DIR: "/workspace/.git", GIT_COMMON_DIR: "/workspace/.git", GIT_WORK_TREE: "/workspace" };
 /** Newest first; more than this nobody looks through. */
 const mostBranches = 500;
-/** What git itself takes as a branch name. In quotes, and behind `refs/heads/`, it is nothing but a name to the shell and to git. */
-const isBranchName = (name: string) => name !== "" && name.length <= 250 && !/[\s\p{C}~^:?*[\\]|\.\.|\/\/|@\{|^[-/.]|\/\.|[/.]$|\.lock(\/|$)/u.test(name) && name !== "@" && name !== "HEAD";
-/** One that can also stand in a sentence to a model, or be given to a new branch. */
-const isPlainName = (name: string) => isBranchName(name) && !/["'`$<>|;&(){}]/.test(name);
-const branchOf = (place: string | undefined): string | null => { const name = /^refs\/heads\/(.+)$/.exec(place ?? "")?.[1]; return name && isBranchName(name) ? name : null; };
-export const shownBranch = (place: string): string | null => { const name = branchOf(place); return name && isPlainName(name) ? name : null; };
-/**
- * Where a workspace's git stands. `place`: `refs/heads/<name>`, `detached:<commit>`, or "" without git. `move`: the last time git put the files of
- * another commit there, so that a new branch made on the spot, whose files are the same, is not taken for a move.
- */
-export type Stand = { place: string; move: string };
-/** Whether what was seen at `then` are still the files of the same work: git moved to no other commit since, or it is on the same branch again. */
-export const sameWork = (then: Stand, now: Stand): boolean => then.place === now.place || then.move === now.move || then.place === "";
-/** Names repositories inside the workspace, or below a folder, where the target has a file. Git would remove them, with everything only they hold. */
-const nestedInTheWay = (target: string) => `g ls-files -sz | while IFS= read -r -d '' entry; do case "$entry" in 160000\\ *) ;; *) continue;; esac; path=\${entry#*$'\\t'}; [ -d "$path" ] && [ -n "$(ls -A -- "$path")" ] || continue; at=$path; while :; do case "$(GIT_LITERAL_PATHSPECS=1 g ls-tree ${target} -- "$at")" in 100*|120*) printf '%s\\n' "$path"; break;; esac; case "$at" in */*) at=\${at%/*};; *) break;; esac; done; done`;
 const quote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
 
 export type WorkspaceServices = {
@@ -101,6 +82,12 @@ export class WorkspaceManager {
   temporaryIn: (folder: string, path: string, there: boolean) => void = () => {};
   /** Awaited after trust in a workspace was taken back. */
   trustTaken: (userId: string, id: string) => Promise<void> = async () => {};
+  /** The sign-in for an address of a git host: the one kept for the workspace, only for the scheme, host and port it was cloned from. Another feature can answer in its place. */
+  credentialFor: (space: UserSpace, id: string, address: URL) => Credential | null = (space, id, address) => {
+    const { kind, origin } = this.#stored(space, id);
+    if (kind !== "clone" || new URL(origin).origin !== address.origin) return null;
+    return JSON.parse(this.#s.secrets.get(space.id, `workspace:${id}:git`) ?? "null") as Credential | null;
+  };
   constructor(services: WorkspaceServices) { this.#s = services; }
 
   /** Hosts a clone, fetch or push is using right now, for the network helper. */
@@ -251,47 +238,68 @@ export class WorkspaceManager {
     const id = this.#create(space, { name: input.name, kind: "clone", origin: url.href, trusted: false });
     if (input.credential) this.#s.secrets.set(space.id, `workspace:${id}:git`, JSON.stringify(input.credential));
     // The person sees the workspace at once, with what is happening to it.
-    const cloned: Promise<unknown> = this.#git(space, id, "cloning", url, `clone --no-recurse-submodules ${input.branch ? `--branch ${quote(input.branch)}` : ""} -- ${quote(url.href)} .`)
-      .then(() => this.#write(space, id, { configHash: this.#configHash(space, id) }), (error: Error) => this.#write(space, id, { problem: error.message }))
+    const cloned: Promise<unknown> = this.git(space, id).clone({ ...(input.branch ? { branch: input.branch } : {}), depth: null, progress: () => {}, signal: new AbortController().signal })
+      .then(() => this.#write(space, id, { configHash: configHash(this.folder(space, id)) }), (error: Error) => this.#write(space, id, { problem: error.message }))
       .catch(() => undefined).finally(() => { if (this.#moving.get(id) === cloned) this.#moving.delete(id); });
     // No command may run before the config is known as the clone left it.
     this.#moving.set(id, cloned);
     void cloned.then(() => this.measure(space, id)).catch(() => undefined).finally(() => this.#s.changed(space.id));
     return this.describe(space, id);
   }
-  #configHash(space: UserSpace, id: string): string {
-    const root = this.folder(space, id);
-    const config = this.#small(root, ".git/config", 10_000_000);
-    return config ? createHash("sha256").update(config).digest("hex") : "";
-  }
 
-  async #git(space: UserSpace, id: string, doing: string, url: URL, command: string): Promise<string> {
+  /** Git on this workspace, for whoever has checked that it is this person's. */
+  git(space: UserSpace, id: string): GitWork {
+    const folder = this.folder(space, id);
+    this.#needSandbox();
+    const { kind, origin } = this.#stored(space, id);
+    const address = kind === "clone" ? new URL(origin) : null;
+    return new NativeGit({
+      userId: space.id, workspaceId: id, folder, origin: address, credential: () => address && this.credentialFor(space, id, address),
+      guarded: (doing, work) => this.#guarded(space, id, doing, work), minding: (work) => this.#noteInUse(space, id).then(() => this.#minding(space, id, work)),
+    }, {
+      mount: (writable) => {
+        if (writable) this.#needOwn(space, id);
+        const { host, commands } = this.rootFor(space, id);
+        return { host, inside: "/workspace", writable, ...(commands === "read" ? { noLink: true } : {}) };
+      },
+      temporary: join(space.folder, "tmp"),
+      egressSocket: () => this.#s.egress.socket(this.#wayOut(space, id), { user: space.id, purpose: "git", hosts: () => [this.#gitHosts.get(id) ?? ""].filter(Boolean) }),
+    });
+  }
+  #wayOut(space: UserSpace, id: string): string { return `git:${space.id}:${id}`; }
+  /** The repository's own config decides where credentials go, so it must be the one the server wrote. */
+  #needSameConfig(space: UserSpace, id: string): void {
+    const { configHash: kept } = this.#stored(space, id);
+    if (!kept || kept !== configHash(this.folder(space, id))) throw new UserError("refused", "This repository's git config has changed since it was cloned, so your credentials are not sent. Clone it again.");
+  }
+  /** Every use of the origin and of the sign-in. */
+  async #guarded<T>(space: UserSpace, id: string, doing: string, work: () => Promise<T>): Promise<T> {
+    const stored = this.#stored(space, id);
+    if (stored.kind !== "clone") throw new UserError("invalid", "Only a cloned workspace has a git host to talk to.");
+    const address = this.#gitAddress(space, stored.origin);
+    const run = () => this.#withHost(space, id, doing, address, work);
+    // Before there is a config, there is none to compare.
+    if (doing === "cloning" && !stored.configHash) return run();
+    this.#needQuiet(id);
+    // First, because reading takes a moment and nothing may come between the look at the config and git.
+    await this.#noteInUse(space, id);
+    this.#needQuiet(id);
+    this.#needSameConfig(space, id);
+    // Only a pull changes files here.
+    return doing === "pulling" ? this.#minding(space, id, run) : run();
+  }
+  async #withHost<T>(space: UserSpace, id: string, doing: string, url: URL, work: () => Promise<T>): Promise<T> {
     if (this.#busy.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id)}.`);
     this.#busy.set(id, doing);
     this.#gitHosts.set(id, url.host.includes(":") ? url.host : url.hostname);
-    const ask = join(space.folder, "tmp", `ask-${id}`);
-    const key = `git:${space.id}:${id}`;
     try {
       this.#s.changed(space.id);
-      mkdirSync(ask, { recursive: true, mode: 0o700 });
-      writeFileSync(join(ask, "ask.sh"), '#!/bin/sh\ncase "$1" in Username*) printf "%s" "$NH_GIT_USERNAME";; *) printf "%s" "$NH_GIT_PASSWORD";; esac\n');
-      chmodSync(join(ask, "ask.sh"), 0o700);
       await this.#s.applyNetwork();
-      const egressSocket = await this.#s.egress.socket(key, { user: space.id, purpose: "git", hosts: () => [this.#gitHosts.get(id) ?? ""].filter(Boolean) });
-      const credential = JSON.parse(this.#s.secrets.get(space.id, `workspace:${id}:git`) ?? "null") as Credential | null;
-      const result = await runConfined([{ host: this.folder(space, id), inside: "/workspace", writable: true }, { host: ask, inside: "/ask", writable: false }], ["/bin/bash", "-c", `git ${gitOptions} ${command} 2>&1`], {
-        timeoutMs: gitLimit, ...(egressSocket ? { egressSocket } : {}), environment: { ...(doing === "cloning" ? {} : ownRepository), ...(credential ? { NH_GIT_USERNAME: credential.username, NH_GIT_PASSWORD: credential.password } : {}) },
-      });
-      if (result.exitCode !== 0) {
-        const text = result.output.trim().split("\n").filter((line) => !/^(remote: )?(Enumerating|Counting|Compressing|Receiving|Resolving)/.test(line)).slice(-4).join(" ");
-        throw new UserError("unavailable", /Authentication failed|could not read (Username|Password)|403/i.test(text) ? "The git host refused the username or token." : `Git said: ${text.slice(0, 400) || "nothing"}`);
-      }
-      return result.output;
+      return await work();
     } finally {
       this.#busy.delete(id);
       this.#gitHosts.delete(id);
-      this.#s.egress.close(key);
-      rmSync(ask, { recursive: true, force: true });
+      this.#s.egress.close(this.#wayOut(space, id));
       await this.#s.applyNetwork();
       this.#s.changed(space.id);
     }
@@ -302,19 +310,11 @@ export class WorkspaceManager {
     this.#needSandbox();
     if (stored.kind !== "clone") throw new UserError("invalid", "Only a cloned workspace has a git host to talk to.");
     this.#needQuiet(id);
-    // First, because reading takes a moment and nothing may come between the look at the config and git.
-    await this.#noteInUse(space, id);
-    // The repository's own config decides where credentials go, so it must be the one the server wrote.
-    if (!stored.configHash || stored.configHash !== this.#configHash(space, id)) throw new UserError("refused", "This repository's git config has changed since it was cloned, so your credentials are not sent. Clone it again.");
+    this.#needSameConfig(space, id);
     if (credential) this.#s.secrets.set(space.id, `workspace:${id}:git`, JSON.stringify(credential));
     const branch = this.branch(space, id);
     if (action !== "fetch" && branch === null) throw new UserError("conflict", "The workspace is on no branch, so there is nothing to pull or push. Choose or make a branch first.");
-    // Each names both sides, so that nothing has to be noted in the config.
-    const command = { fetch: "fetch --prune --no-recurse-submodules origin", pull: `pull --ff-only --no-recurse-submodules origin ${quote(`refs/heads/${branch}`)}`, push: `push --no-recurse-submodules origin ${quote(`HEAD:refs/heads/${branch}`)}` }[action];
-    const address = this.#gitAddress(space, stored.origin);
-    const work = () => this.#git(space, id, `${action}ing`, address, command);
-    // Only a pull changes files here.
-    await (action === "pull" ? this.#minding(space, id, work) : work());
+    await this.git(space, id).remote(action, { branch: branch ?? "", signal: new AbortController().signal });
     if (action !== "push") await this.measure(space, id);
     return this.describe(space, id);
   }
@@ -411,25 +411,7 @@ export class WorkspaceManager {
   /** Read from its files, so that it costs nothing to ask. Undefined when it cannot be told. */
   stand(space: UserSpace, id: string): Stand | undefined {
     this.#row(space, id);
-    try {
-      const root = this.folder(space, id);
-      if (!lstatSync(join(root, ".git"), { throwIfNoEntry: false })) return { place: "", move: "" };
-      const head = Buffer.from(this.#small(root, ".git/HEAD", 1000) ?? "").toString("utf8").trim();
-      // Git writes `.invalid` where the branch is kept in another format, which says nothing.
-      const ref = /^ref: (refs\/\S+)$/.exec(head)?.[1];
-      const place = ref && !ref.endsWith("/.invalid") ? ref : /^[0-9a-f]{40,64}$/.test(head) ? `detached:${head}` : undefined;
-      if (!place) return undefined;
-      const log = this.#small(root, ".git/logs/HEAD", 20_000_000);
-      // Without its log, any other place counts as a move.
-      if (!log) return { place, move: `none:${place}` };
-      const moves = Buffer.from(log).toString("utf8").split("\n").filter((line) => line.includes("\tcheckout: moving from ") && line.slice(0, line.indexOf(" ")) !== line.split(" ", 2)[1]);
-      return { place, move: moves.length ? sha256(moves.at(-1) as string) : "" };
-    } catch { return undefined; }
-  }
-  /** What is in the folder may have been written by a model, so links are not followed and only a plain file of a sensible size is read. */
-  #small(root: string, path: string, most: number): Uint8Array | undefined {
-    const size = lstatSync(join(root, path), { throwIfNoEntry: false })?.size;
-    return size === undefined || size > most ? undefined : readInside(root, join(root, path));
+    try { return standOf(this.folder(space, id)); } catch { return undefined; }
   }
   /** The branch it is on, or null. */
   branch(space: UserSpace, id: string): string | null { return branchOf(this.stand(space, id)?.place); }
@@ -457,87 +439,28 @@ export class WorkspaceManager {
     } finally { this.#busy.delete(id); this.#moving.delete(id); done.resolve(); }
   }
 
-  /** The server's own git on the files alone, without any network. */
-  async #gitHere(space: UserSpace, id: string, script: string, writable = false): Promise<{ exitCode: number | null; output: string }> {
-    const { host, commands } = this.rootFor(space, id);
-    if (writable) this.#needOwn(space, id);
-    // An offered folder can be a whole disk, and nobody waits minutes for the name of its branch.
-    return runConfined([{ host, inside: "/workspace", writable, ...(commands === "read" ? { noLink: true } : {}) }], ["/bin/bash", "-c", `g() { git ${gitOptions} "$@"; }; ${script}`], { timeoutMs: commands === "read" ? 10_000 : 120_000, environment: ownRepository });
-  }
   /** Git of the server changes only what is the server's own. */
   #needOwn(space: UserSpace, id: string): void {
     if (this.#place(space, id)) throw new UserError("refused", "Use git on the machine where this folder is kept.");
   }
-  /** What git answers, without its warnings, which are only for the message when it fails. */
-  async #gitSays(space: UserSpace, id: string, command: string, writable = false): Promise<string> {
-    const { exitCode, output } = await this.#gitHere(space, id, `{ ${command}; } 2>/tmp/said || { code=$?; cat /tmp/said; exit $code; }`, writable);
-    if (exitCode !== 0) throw new UserError("unavailable", `Git said: ${output.trim().slice(-400) || "nothing"}`);
-    return output;
-  }
-  #needGit(space: UserSpace, id: string): void {
-    const root = this.folder(space, id);
-    this.#needSandbox();
-    if (!lstatSync(join(root, ".git"), { throwIfNoEntry: false })?.isDirectory()) throw new UserError("unavailable", "This workspace has no git repository, so it has no branches.");
-    if (lstatSync(join(root, ".git/reftable"), { throwIfNoEntry: false })) throw new UserError("unavailable", "This repository keeps its branches in a format that is not supported here (reftable).");
-  }
   async branches(space: UserSpace, id: string): Promise<Branches> {
-    this.#needGit(space, id);
-    const lines = (await this.#gitSays(space, id, "g for-each-ref --sort=-committerdate --format='%(refname)' refs/heads refs/remotes/origin")).split("\n");
-    const found = new Map<string, boolean>();
-    for (const line of lines) {
-      const [, where, name = ""] = /^refs\/(heads|remotes\/origin)\/(.+)$/.exec(line) ?? [];
-      if (!isBranchName(name)) continue;
-      if (where === "heads") found.set(name, true);
-      else if (!found.has(name)) found.set(name, false);
-    }
-    return { current: this.branch(space, id) ?? "", more: found.size > mostBranches, branches: [...found].slice(0, mostBranches).map(([name, local]) => ({ name, local })) };
+    const found = await this.git(space, id).branches();
+    return { current: this.branch(space, id) ?? "", more: found.length > mostBranches, branches: found.slice(0, mostBranches) };
   }
   /** Moves the workspace to another branch, or to a new one made where it is now. Nothing that is only in this workspace is lost by it. */
   async switchBranch(space: UserSpace, id: string, branch: string, create: boolean, inUse: () => string | undefined): Promise<WorkspaceInfo> {
     this.#needOwn(space, id);
-    this.#needGit(space, id);
-    if (!(create ? isPlainName(branch) : isBranchName(branch))) throw new UserError("invalid", "That is not a name a branch can have.");
-    try {
-      await this.alone(id, "switching branch", inUse, () => this.#noteInUse(space, id).then(() => this.#minding(space, id, async () => {
-        const has = async (ref: string) => (await this.#gitHere(space, id, `g show-ref --verify --quiet ${quote(ref)}`)).exitCode === 0;
-        const local = await has(`refs/heads/${branch}`);
-        const onHost = await has(`refs/remotes/origin/${branch}`);
-        if (create && (local || onHost)) throw new UserError("conflict", `There is a branch named ${branch} already.`);
-        if (!create && !local && !onHost) throw new UserError("not-found", `There is no branch named ${branch} here. Fetch first if it is new on the git host.`);
-        if (!create) {
-          const changed = (await this.#gitSays(space, id, "g status --porcelain --untracked-files=no --ignore-submodules=all")).split("\n").filter(Boolean).length;
-          if (changed) throw new UserError("conflict", `${changed === 1 ? "1 file has changes that are" : `${changed} files have changes that are`} not committed. Commit them first, or make a new branch, which takes them along.`);
-          // Between branches, commits that no branch holds would be out of reach afterwards.
-          if (!this.branch(space, id) && !/^refs\//m.test(await this.#gitSays(space, id, "g for-each-ref --count=1 --contains HEAD --format='%(refname)' refs/heads refs/remotes refs/tags"))) {
-            throw new UserError("conflict", "The workspace has commits that are on no branch, and switching would lose them. Make a new branch first, which keeps them.");
-          }
-        }
-        const target = quote(local ? `refs/heads/${branch}` : `refs/remotes/origin/${branch}`);
-        if (!create) {
-          const lost = (await this.#gitSays(space, id, nestedInTheWay(target))).trim();
-          if (lost) throw new UserError("conflict", `${lost.split("\n")[0]} is a repository of its own, and ${branch} has a file in its place, so switching would delete it. Move it out of the workspace first.`);
-          // Made before any file is touched: git finds out only afterwards that a name cannot be had beside another, such as a/b beside a.
-          if (!local) await this.#gitSays(space, id, `g branch --no-track ${quote(branch)} ${target}`, true);
-        }
-        // Git also takes ignored files for something it may write over, unless told otherwise. And nothing is noted in the config, which must stay as the clone left it.
-        try { await this.#gitSays(space, id, create ? `g switch --no-overwrite-ignore --no-track -c ${quote(branch)}` : `g switch --no-overwrite-ignore --no-guess ${quote(branch)}`, true); }
-        catch (error) {
-          if (!create && !local && this.branch(space, id) !== branch) await this.#gitHere(space, id, `g update-ref -d ${quote(`refs/heads/${branch}`)}`, true);
-          throw error;
-        }
-      })));
-    } finally { this.#s.changed(space.id); }
+    const git = this.git(space, id);
+    try { await this.alone(id, "switching branch", inUse, () => git.switchTo(branch, create)); } finally { this.#s.changed(space.id); }
     await this.measure(space, id);
     return this.describe(space, id);
   }
   async #gitState(space: UserSpace, id: string): Promise<WorkspaceInfo["git"]> {
-    if (!this.#s.sandbox().available || !lstatSync(join(this.folder(space, id), ".git"), { throwIfNoEntry: false })?.isDirectory()) return null;
-    // A branch follows the one of its name on the host. One the host does not have is all to push.
-    const script = "g status --porcelain=v2 --branch --ignore-submodules=all || exit 1; b=$(g symbolic-ref -q HEAD) || exit 0; b=${b#refs/heads/}; printf '\\n# between '; g rev-list --left-right --count \"HEAD...refs/remotes/origin/$b\" -- 2>/dev/null || g rev-list --count HEAD --not --remotes=origin -- 2>/dev/null || true";
-    const { exitCode, output } = await this.#gitHere(space, id, script);
-    if (exitCode !== 0) return null;
-    const [, ahead = "0", behind = "0"] = (this.kind(space, id) === "clone" && /^# between (\d+)(?:\s+(\d+))?/m.exec(output)) || [];
-    return { branch: /^# branch\.head (.+)$/m.exec(output)?.[1] ?? "", changed: output.split("\n").filter((line) => /^[12u?] /.test(line)).length, ahead: Number(ahead), behind: Number(behind) };
+    if (!this.#s.sandbox().available) return null;
+    const state = await this.git(space, id).state();
+    if (!state) return null;
+    const { partial: _partial, ...shown } = state;
+    return shown;
   }
 
   /**

@@ -1,6 +1,6 @@
 import type { StoredConversation } from "../conversation/store.ts";
 import type { UserSpace } from "../users/space.ts";
-import { sameWork, type Stand, shownBranch } from "../workspace/manager.ts";
+import { sameWork, type Stand, shownBranch } from "../workspace/git/git-work.ts";
 import { checkpointsOf } from "./checkpoints.ts";
 import type { Services } from "./services.ts";
 

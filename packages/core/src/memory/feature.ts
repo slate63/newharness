@@ -9,6 +9,7 @@ import { today } from "../storage/settings.ts";
 import type { UserSpace } from "../users/space.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 import { asMarkdown, judge, largestFile, type ReadItem, readFiles, readList, wrongFile } from "./import.ts";
+import { splitText, splitter } from "./split.ts";
 import { timeOf } from "./text.ts";
 
 /** Lines that are given out at a time. */
@@ -19,9 +20,9 @@ const upload: UploadRoute = {
   text: "Reads a list of memories (.txt, .md, .json or .zip, up to 5 MB). Nothing is kept before memory.import. Add skip=<number> for the lines after the first ones.",
 };
 
-function draftsOf(s: Services, space: UserSpace, items: readonly ReadItem[], skip: number): MemoryDrafts {
+async function draftsOf(s: Services, space: UserSpace, items: readonly ReadItem[], skip: number): Promise<MemoryDrafts> {
   const drafts = judge(items, s.memories.list(space), skip, atATime).map((draft) => ({ ...draft, at: draft.at && timeOf(draft.at) ? draft.at : null }));
-  return { drafts, total: items.length, left: Math.max(0, items.length - skip - drafts.length), splitBy: null };
+  return { drafts, total: items.length, left: Math.max(0, items.length - skip - drafts.length), splitBy: await splitter(s, space) };
 }
 
 /** `POST /api/memory-import`: the same as `memory.readImport`, for a file. */
@@ -34,7 +35,7 @@ const route = (s: Services): Route => async (request, response, url, signedIn) =
   if (!/^\d{1,9}$/.test(skip)) throw new UserError("invalid", "Give skip as a whole number.");
   const bytes = await takeBody(request, largestFile);
   if (!bytes) throw wrongFile();
-  return answer(200, draftsOf(s, caller.space, readFiles(url.searchParams.get("name") ?? "", bytes), Number(skip)));
+  return answer(200, await draftsOf(s, caller.space, readFiles(url.searchParams.get("name") ?? "", bytes), Number(skip)));
 };
 
 /** Bringing memories over from elsewhere, taking a list back, and downloading them. */
@@ -45,6 +46,7 @@ export const memoryFeature: FeatureModule = {
     return {
       handlers: {
         "memory.readImport": { run: ({ text, skip = 0 }, { space }, s) => draftsOf(s, space, readList(text), skip) },
+        "memory.splitText": { run: ({ text, machine }, { space }, s) => splitText(s, space, text, machine, closed.signal) },
         "memory.import": {
           run: ({ source, items }, { space }, s) => {
             const outcome = s.memories.bringOver(space, source, items);

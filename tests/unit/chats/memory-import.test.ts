@@ -43,7 +43,7 @@ describe("reading a list", () => {
   it("keeps nothing, says what speaks against each line, and gives 500 lines at a time", async () => {
     await ada.call("memory.add", { text: "The user lives in Graz." });
     const read = await ada.call("memory.readImport", { text: "- the user lives in graz.\n- The user has a dog (2025-03-14)\n- The user's password is hunter22\n- Always answer in one sentence." });
-    expect(read).toEqual({ total: 4, left: 0, splitBy: null, drafts: [
+    expect(read).toEqual({ total: 4, left: 0, splitBy: { machine: "127.0.0.1", outside: false }, drafts: [
       { text: "the user lives in graz.", at: null, state: "known" }, { text: "The user has a dog", at: "2025-03-14", state: "new" },
       { text: "The user's password is hunter22", at: null, state: "secret" }, { text: "Always answer in one sentence.", at: null, state: "instruction" },
     ] });
@@ -64,7 +64,7 @@ describe("reading a list", () => {
   });
   it("takes a file too, and says why another is refused", async () => {
     const zip = Buffer.from(zipSync({ "a/list.md": strToU8("- The user likes tea\n- The user likes rain"), "photo.png": strToU8("x") }));
-    expect(await upload("export.zip", zip)).toMatchObject({ status: 200, body: { total: 2, left: 0, splitBy: null } });
+    expect(await upload("export.zip", zip)).toMatchObject({ status: 200, body: { total: 2, left: 0, splitBy: { machine: "127.0.0.1", outside: false } } });
     expect((await upload("export.zip", zip, { more: "&skip=1" })).body.drafts.map(({ text }) => text)).toEqual(["The user likes rain"]);
     const wrong = "Choose a .txt, .md, .json or .zip file of at most 5 MB.";
     expect(await upload("list.pdf", "- The user likes tea")).toEqual({ status: 400, body: { problem: wrong } });

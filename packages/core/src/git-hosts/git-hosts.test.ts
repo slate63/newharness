@@ -21,6 +21,8 @@ const [first, second, third] = ["a", "b", "c"].map((sign) => sign.repeat(40)) as
 const token = "ghp_zanzibar";
 const commit = (sha: string, more: Partial<FakeCommit> = {}): FakeCommit => ({ sha, message: `Change ${sha.slice(0, 3)}\n\nWhy.`, author: "Grace", login: "grace", at: "2026-12-23T08:00:00Z", ...more });
 const bytesOf = async (pieces: AsyncIterable<Uint8Array>) => { const all: Uint8Array[] = []; for await (const piece of pieces) all.push(piece); return Buffer.concat(all); };
+/** Asked to find out what kind of host it is. */
+const isFinding = (path: string) => /\/(?:meta|version)$/.test(path);
 const signal = new AbortController().signal;
 const git = { purpose: "git", signal } as const;
 
@@ -47,7 +49,7 @@ describe("git hosts", () => {
   const s = () => server.core.services;
   const allow = (change: { allowedPrivate?: string[]; hostList?: string[]; offline?: boolean }) => ada.confirmed("server.updateSettings", change);
   const place = (address: string) => new URL(address).host;
-  const asked = (part = "") => host.requests.filter(({ path }) => path.includes(part) && !path.endsWith("/meta"));
+  const asked = (part = "") => host.requests.filter(({ path }) => path.includes(part) && !isFinding(path));
   const open = (purpose: "git" | "plugin" = "git") => s().network.current().hosts[purpose] ?? [];
   const spaceOf = async (client: TestClient) => s().spaces.get((await client.call("server.info", {})).user.id);
   const signIn = () => { hosts.signIns = (whose) => (whose.id === space.id ? [account] : []); };
@@ -186,7 +188,7 @@ describe("git hosts", () => {
       await expect(file("src/a b.ts", 5)).rejects.toThrow("larger than 5 bytes");
     });
     it("has a limit when nobody gives one", async () => {
-      host.instead = ({ path }) => (path.endsWith("/meta") ? undefined : { body: Buffer.alloc(65_536), endless: true });
+      host.instead = ({ path }) => (isFinding(path) ? undefined : { body: Buffer.alloc(65_536), endless: true });
       const { ask } = await hosts.connect(space, repository, git);
       await expect(ask("/x")).rejects.toThrow("The answer of 127.0.0.1 is larger than 5 MB.");
     });
@@ -276,7 +278,7 @@ describe("git hosts", () => {
     it("says when another kind of server answers, or nobody", async () => {
       web.site("plain.example.org", () => ({ body: "<h1>Hello</h1>" }));
       web.site("closed.example.org", () => ({ status: 401, body: "{}" }));
-      for (const name of ["plain", "closed"]) await expect(hosts.commitOf(space, { address: `http://${name}.example.org`, path: "a/b" }, "main", git)).rejects.toThrow("This address does not answer like GitHub.");
+      for (const name of ["plain", "closed"]) await expect(hosts.commitOf(space, { address: `http://${name}.example.org`, path: "a/b" }, "main", git)).rejects.toThrow("This address does not answer like GitHub, GitLab, Forgejo or Gitea.");
       await expect(hosts.commitOf(space, { address: "http://nobody.example.org", path: "a/b" }, "main", git)).rejects.toThrow("nobody.example.org does not answer.");
       await allow({ offline: true });
       await expect(hosts.commitOf(space, repository, "main", git)).rejects.toThrow("The server's offline mode is on.");

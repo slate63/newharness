@@ -4,7 +4,8 @@ import { filesOf, groups } from "./tests/groups.ts";
 const configuration = defineConfig({
   test: {
     projects: Object.keys(groups).map((name) => ({
-      test: { name, include: filesOf(name), testTimeout: 20_000, globalSetup: "tests/fixtures/one-folder.ts" },
+      // A check that is asked again and again gives up after a second by itself, which a busy machine can need for one step.
+      test: { name, include: filesOf(name), testTimeout: 20_000, globalSetup: "tests/fixtures/one-folder.ts", expect: { poll: { timeout: 10_000 } } },
     })),
   },
 });

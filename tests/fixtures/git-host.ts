@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { zip } from "./archives.ts";
+import type { HostKind } from "../../packages/core/src/git-hosts/types.ts";
 import type { FakeAnswer } from "./fake-web.ts";
 
 export type FakeCommit = { sha: string; message: string; author: string; /** The account, when the host knows it. */ login?: string; at: string };
@@ -30,7 +31,7 @@ const json = (value: unknown, status = 200): HostAnswer => ({ status, headers: {
 
 /** A git host for tests, with a second port in the part of the storage host that archives and logs lie on. */
 export class FakeGitHost {
-  readonly kind: "github";
+  readonly kind: HostKind;
   readonly repositories: Record<string, FakeRepository> = {};
   readonly requests: FakeRequest[] = [];
   /** Accepted sign-ins. Any other is refused. */
@@ -48,7 +49,7 @@ export class FakeGitHost {
   storage = "";
   #open = 0;
   readonly #servers: Server[] = [];
-  constructor(kind: "github") { this.kind = kind; }
+  constructor(kind: HostKind) { this.kind = kind; }
 
   repository(path: string, given: Partial<FakeRepository> = {}): FakeRepository {
     return (this.repositories[path] = { defaultBranch: "main", refs: {}, commits: {}, files: {}, pulls: [], issues: [], releases: [], runs: [], logs: {}, ...given });
@@ -79,7 +80,7 @@ export class FakeGitHost {
     if (instead) return instead;
     const url = new URL(request.path, "http://host");
     if (request.storage) return this.#stored(url);
-    const answer = this.#github(request, url);
+    const answer = this.kind === "github" ? this.#github(request, url) : this.kind === "gitlab" ? this.#gitlab(request, url) : this.#forgejo(request, url);
     const tag = `"${createHash("sha256").update(answer.body ?? "").digest("hex").slice(0, 16)}"`;
     const headers = { ...answer.headers, ...this.headers };
     if (request.method !== "GET" || (answer.status ?? 200) !== 200) return { ...answer, headers };
@@ -92,8 +93,7 @@ export class FakeGitHost {
     const [, what = "", owner = "", name = "", id = ""] = url.pathname.split("/");
     const repository = this.repositories[`${owner}/${name}`];
     if (what === "logs") return { headers: { "content-type": "text/plain" }, body: repository?.logs[id] ?? "" };
-    const files = Object.entries(repository?.files[id] ?? {});
-    return { headers: { "content-type": "application/zip" }, body: zip(...files.map(([path, content]) => ({ name: `${owner}-${name}-${id.slice(0, 7)}/${path}`, content }))) };
+    return archiveOf(repository, id, `${owner}-${name}-${id.slice(0, 7)}`);
   }
   #github({ headers, method }: FakeRequest, url: URL): HostAnswer {
     const missing = json({ message: "Not Found" }, 404);
@@ -139,6 +139,81 @@ export class FakeGitHost {
     if (what === "actions" && more[0] === "jobs" && more[2] === "logs") return repository.logs[more[1] ?? ""] === undefined ? missing : this.#leadsTo(`/logs/${owner}/${name}/${more[1] ?? ""}`, this.redirects - 1);
     return method === "GET" ? missing : json({}, 201);
   }
+  /** Tells nobody its version without a sign-in, knows a project by one encoded path, and gives archives itself. */
+  #gitlab({ headers }: FakeRequest, url: URL): HostAnswer {
+    const missing = (what: string) => json({ message: `404 ${what} Not Found` }, 404);
+    if (!url.pathname.startsWith("/api/v4/")) return json({ error: "404 Not Found" }, 404);
+    const token = headers["private-token"];
+    if (token !== undefined && !this.tokens.includes(token)) return json({ message: "401 Unauthorized" }, 401);
+    const [, , , top, id = "", ...rest] = url.pathname.split("/").map(decodeURIComponent);
+    if (top === "version") return token ? json({ version: "18.7.0", revision: "ceb07b24cb0" }) : json({ message: "401 Unauthorized" }, 401);
+    const repository = top === "projects" ? this.repositories[id] : undefined;
+    if (!repository || (repository.private && !token)) return missing("Project");
+    const page = `http://${headers.host ?? "host"}/${id}/-`, asked = url.searchParams;
+    const newest = <T>(all: T[]) => all.slice(0, Number(asked.get("per_page") ?? 20));
+    const [what = "", kind = "", name = "", raw] = rest;
+    if (what === "") return json({ id: 7, path_with_namespace: id, default_branch: Object.keys(repository.refs).length ? repository.defaultBranch : null });
+    if (what === "repository" && kind === "commits" && name) {
+      const commit = commitAt(repository, name);
+      return commit ? json({ id: commit, short_id: commit.slice(0, 8) }) : missing("Commit");
+    }
+    if (what === "repository" && kind === "commits") {
+      return json(newest(repository.commits[asked.get("ref_name") ?? repository.defaultBranch] ?? []).map(({ sha, message, author, at }) => ({ id: sha, title: message.split("\n", 1)[0], message, author_name: author, authored_date: at, created_at: at, web_url: `${page}/commit/${sha}` })));
+    }
+    if (what === "repository" && kind === "archive.zip") return archiveOf(repository, asked.get("sha") ?? "", `shop-${asked.get("sha") ?? ""}`);
+    if (what === "repository" && kind === "files" && raw === "raw") {
+      const file = repository.files[asked.get("ref") ?? ""]?.[name];
+      return file === undefined ? missing("File") : { headers: { "content-type": "text/plain" }, body: file };
+    }
+    const numbered = ({ number, title, body, login, at }: FakePull) => ({ iid: number, title, description: body, author: { username: login }, created_at: at, web_url: `${page}/${what}/${number}` });
+    if (what === "merge_requests") return json(newest(repository.pulls).map(numbered));
+    if (what === "issues") return json(newest(repository.issues).map(numbered));
+    if (what === "releases") return json(newest(repository.releases).map(({ tag, name: title, body, login, draft, at }) => ({ tag_name: tag, name: title ?? tag, description: body, released_at: at, author: { username: login }, ...(draft ? { upcoming_release: true } : {}), _links: { self: `${page}/releases/${tag}` } })));
+    if (what === "pipelines") {
+      const runs = repository.runs.filter((run) => (asked.get("status") !== "failed" || run.conclusion === "failure") && (!asked.get("ref") || run.branch === asked.get("ref")));
+      return json(newest(runs).map(({ id: run, attempt = 1, name: title, branch, at }) => ({ id: run, status: "failed", ref: branch, name: title, updated_at: at.replace(/00Z$/, `0${attempt}Z`), web_url: `${page}/pipelines/${run}` })));
+    }
+    return missing("Page");
+  }
+  /** Forgejo began as a copy of Gitea and is asked in the same way. Only Forgejo knows the first address. */
+  #forgejo({ headers }: FakeRequest, url: URL): HostAnswer {
+    const missing = json({ message: "The target couldn't be found." }, 404), asked = url.searchParams;
+    if (this.kind === "forgejo" && url.pathname === "/api/forgejo/v1/version") return json({ version: "13.0.3+gitea-1.22.0" });
+    if (!url.pathname.startsWith("/api/v1/")) return { status: 404, headers: { "content-type": "text/html" }, body: "<h1>Not found</h1>" };
+    const token = /^token (.+)$/.exec(headers.authorization ?? "")?.[1];
+    if (headers.authorization !== undefined && !(token && this.tokens.includes(token))) return json({ message: "invalid username, password or token" }, 401);
+    const [, , , top, owner = "", name = "", what = "", ...more] = url.pathname.split("/").map(decodeURIComponent);
+    if (top === "version") return json({ version: this.kind === "gitea" ? "1.25.3" : "13.0.3+gitea-1.22.0" });
+    const repository = top === "repos" ? this.repositories[`${owner}/${name}`] : undefined;
+    if (!repository || (repository.private && !token)) return missing;
+    const page = `http://${headers.host ?? "host"}/${owner}/${name}`;
+    const newest = <T>(all: T[]) => all.slice(0, Math.min(50, Number(asked.get("limit") ?? 30)));
+    if (what === "") return json({ default_branch: repository.defaultBranch, empty: Object.keys(repository.refs).length === 0 });
+    if (what === "commits") {
+      if (Object.keys(repository.refs).length === 0) return json({ message: "Git Repository is empty." }, 409);
+      const ref = asked.get("sha") ?? repository.defaultBranch, commit = commitAt(repository, ref);
+      if (!commit) return missing;
+      const all = repository.commits[ref] ?? [{ sha: commit, message: "", author: "Grace", at: "2026-12-23T08:00:00Z" } as FakeCommit];
+      return json(newest(all).map(({ sha, message, author, login, at }) => ({ sha, html_url: `${page}/commit/${sha}`, commit: { message, author: { name: author, date: at } }, author: login ? { login } : null })));
+    }
+    if (what === "archive") return archiveOf(repository, (more[0] ?? "").replace(/\.zip$/, ""), "shop");
+    if (what === "raw") {
+      const file = repository.files[asked.get("ref") ?? ""]?.[more.join("/")];
+      return file === undefined ? missing : { headers: { "content-type": "application/octet-stream" }, body: file };
+    }
+    const numbered = ({ number, title, body, login, at }: FakePull) => ({ number, title, body, user: { login }, created_at: at, html_url: `${page}/${what}/${number}` });
+    // One that cannot be loaded stands there as null.
+    if (what === "pulls") return json([...newest(repository.pulls).map(numbered), null]);
+    if (what === "issues") return json(newest([...repository.issues, ...(asked.get("type") === "issues" ? [] : repository.pulls)]).map(numbered));
+    if (what === "releases") return json(newest(repository.releases.filter(({ draft }) => !draft || asked.get("draft") !== "false")).map(({ id, tag, name: title, body, login, draft = false, at }) => ({ id, tag_name: tag, name: title ?? "", body: body ?? "", draft, published_at: at, author: { login }, html_url: `${page}/releases/tag/${tag}` })));
+    return missing;
+  }
+}
+
+const commitAt = ({ refs }: FakeRepository, ref: string) => refs[`heads/${ref}`] ?? refs[`tags/${ref}`] ?? (Object.values(refs).includes(ref) ? ref : undefined);
+function archiveOf(repository: FakeRepository | undefined, commit: string, folder: string): HostAnswer {
+  const files = Object.entries(repository?.files[commit] ?? {});
+  return { headers: { "content-type": "application/zip" }, body: zip(...files.map(([path, content]) => ({ name: `${folder}/${path}`, content }))) };
 }
 
 function send(response: ServerResponse, { status = 200, headers = {}, body = "", delayMs = 0, endless = false, silent = false }: HostAnswer): void {

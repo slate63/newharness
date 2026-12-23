@@ -2,13 +2,15 @@ import { UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { github } from "./github.ts";
+import { gitlab } from "./gitlab.ts";
+import { kindOf } from "./kinds.ts";
 import { type HostPurpose, HostRequests, unknownRepository, type Waits, type Way } from "./request.ts";
 import type { HostAdapter, HostRequest, LookState, News, Repository, SignIn } from "./types.ts";
 import { type Look, lookAt } from "./watch.ts";
 
 export type { HostAdapter, HostKind, HostRequest, LookState, News, Repository, SignIn } from "./types.ts";
 
-const GitHubItself = "https://github.com", mostKnown = 1000, longestAddress = 2000;
+const GitHubItself = "https://github.com", GitLabItself = "https://gitlab.com", mostKnown = 1000, longestAddress = 2000;
 type Options = { purpose: HostPurpose; signal: AbortSignal };
 
 const isName = (name: string) => name !== "" && !/^\.{1,2}$|[\\\p{Cc}]/u.test(name);
@@ -41,7 +43,8 @@ export class GitHosts {
     // A sign that was written in another way could otherwise make two names of one.
     if (names.some((name) => name.includes("/"))) return undefined;
     const tree = names.indexOf("tree", 2), isTree = tree > 0 && tree + 1 < names.length;
-    const path = (isTree ? names.slice(0, tree) : names).join("/").replace(/\.git$/, "");
+    // GitLab puts a "-" between a project and its pages.
+    const path = (isTree ? names.slice(0, names[tree - 1] === "-" ? tree - 1 : tree) : names).join("/").replace(/\.git$/, "");
     const ref = isTree ? (names[tree + 1] ?? "") : mark, folder = isTree ? names.slice(tree + 2).join("/") : "";
     if (!isRepository(host, path) || (ref && !isPath(ref)) || (folder && !isPath(folder))) return undefined;
     return { repository: { address: host, path }, ref: ref || null, folder };
@@ -107,17 +110,12 @@ export class GitHosts {
   }
   /** The kind is found by asking, without the sign-in, because each kind takes it in another way. */
   async #adapter(way: Omit<Way, "adapter">): Promise<HostAdapter> {
-    const { origin } = way.address, known = origin === GitHubItself ? github : this.#known.get(origin);
+    const { origin } = way.address, known = origin === GitHubItself ? github : origin === GitLabItself ? gitlab : this.#known.get(origin);
     if (known) return known;
-    const unlike = () => new UserError("unavailable", "This address does not answer like GitHub.");
-    const { status, body } = await this.requests.ask({ ...way, signIn: undefined, adapter: { ...github, name: way.address.hostname } })("/meta")
-      .catch((error: unknown) => { throw error instanceof UserError && error.code === "not-found" ? unlike() : error; });
-    let answer: unknown;
-    try { answer = JSON.parse(Buffer.from(body).toString("utf8")); } catch { /* It is another kind of server. */ }
-    if (status !== 200 || typeof (answer as { verifiable_password_authentication?: unknown } | null)?.verifiable_password_authentication !== "boolean") throw unlike();
+    const found = await kindOf(this.requests, { ...way, signIn: undefined });
     if (this.#known.size >= mostKnown) this.#known.clear();
-    this.#known.set(origin, github);
-    return github;
+    this.#known.set(origin, found);
+    return found;
   }
 }
 function needCommit(commit: string): void { if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) throw new UserError("invalid", "That is not a full commit id."); }

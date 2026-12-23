@@ -7,12 +7,16 @@ import { secondsToWait, within } from "../online/fetch-page.ts";
 import type { Services } from "../server/services.ts";
 import { today } from "../storage/settings.ts";
 import type { UserSpace } from "../users/space.ts";
-import type { HostAdapter, HostRequest, SignIn } from "./types.ts";
+import type { HostAdapter, HostReply, HostRequest, SignIn } from "./types.ts";
 
 export type HostPurpose = Extract<Purpose, "git" | "plugin">;
 /** Whom a request is for, where it goes and what may be sent along. */
 export type Way = { space: UserSpace; address: URL; adapter: Pick<HostAdapter, "name" | "base" | "headers">; signIn: SignIn | undefined; purpose: HostPurpose; signal: AbortSignal };
-type Sent = Parameters<HostRequest>[1] & { mostBytes: number };
+type Sent = Parameters<HostRequest>[1] & {
+  mostBytes: number;
+  /** The first answer comes back as it is, also a refusal or one that leads on. For finding out what kind of host it is. */
+  asIs?: boolean;
+};
 /** `end` lets go of an answer that is not read to its end. */
 export type Reply = { status: number; headers: Headers; body: AsyncIterable<Uint8Array>; end: () => Promise<void> };
 type Needs = Pick<Services, "fetchFor" | "mayReach" | "network" | "settings" | "config">;
@@ -32,8 +36,9 @@ export const unknownRepository = () => new UserError("not-found", "The git host 
 /** The least time to the next request that an answer asks for, or 0. */
 export function waitOf(headers: Headers): number {
   const poll = Number(headers.get("x-poll-interval") ?? 0), after = secondsToWait({ headers }) ?? 0;
-  const until = headers.get("x-ratelimit-remaining") === "0" ? Number(headers.get("x-ratelimit-reset")) * 1000 - Date.now() : 0;
-  return Math.min(longestWaitMs, Math.max(0, ...[poll * 1000, after * 1000, until].filter(Number.isFinite)));
+  // GitLab leaves out the "x-".
+  const until = ["x-ratelimit", "ratelimit"].map((name) => (headers.get(`${name}-remaining`) === "0" ? Number(headers.get(`${name}-reset`)) * 1000 - Date.now() : 0));
+  return Math.min(longestWaitMs, Math.max(0, ...[poll * 1000, after * 1000, ...until].filter(Number.isFinite)));
 }
 
 /** The host with its port, as the network helper names it. */
@@ -82,7 +87,7 @@ export class HostRequests {
   forget(userId: string): void { for (const kept of [this.#paused, this.#changed]) for (const key of kept.keys()) if (key.startsWith(`${userId} `)) kept.delete(key); }
   close(): void { this.#closing.abort(); }
 
-  ask(way: Way): HostRequest {
+  ask(way: Way): (path: string, init?: Partial<Sent>) => Promise<HostReply> {
     return async (path, init = {}) => {
       const { status, headers, body } = await this.send(way, path, { mostBytes: largestAnswer, ...init });
       const pieces: Uint8Array[] = [];
@@ -91,7 +96,7 @@ export class HostRequests {
     };
   }
 
-  async send(way: Way, path: string, { method = "GET", body, accept, tag, mostBytes, anywhere = false }: Sent): Promise<Reply> {
+  async send(way: Way, path: string, { method = "GET", body, accept, tag, mostBytes, anywhere = false, asIs = false }: Sent): Promise<Reply> {
     const { space, address, adapter, signIn, purpose } = way, base = adapter.base(address.origin), first = new URL(base + path);
     // Dots in a name would lead to another place of the interface than the one that was meant.
     if (/\/(?:\.|%2e){1,2}(?=[/?#]|$)|\\/i.test(path) || !first.href.startsWith(`${base}/`)) throw new UserError("invalid", "That is not a name a git host knows.");
@@ -139,14 +144,14 @@ export class HostRequests {
         }), signal);
         timer.refresh();
         if (isHome) this.#notePause(account, response.headers);
-        const next = this.#nextOf(response, at, { redirects, method, anywhere, first, userId: space.id });
+        const next = asIs ? undefined : this.#nextOf(response, at, { redirects, method, anywhere, first, userId: space.id });
         if (next) {
           response.body?.cancel().catch(() => { /* It had ended already. */ });
           isHome &&= next.origin === first.origin;
           at = next;
           continue;
         }
-        const refused = await this.#refusal(response, way, account, isHome, at, signal);
+        const refused = await this.#refusal(response, way, account, { isHome, asIs, at, signal });
         if (refused) throw refused;
         return { status: response.status, headers: response.headers, body: this.#pieces(response, mostBytes, signal, () => timer.refresh(), failure, end, at), end };
       }
@@ -190,18 +195,20 @@ export class HostRequests {
   #isListedPrivate(url: URL): boolean { const host = url.hostname.replace(/^\[|\]$/g, ""); return this.#services.settings().allowedPrivate.some((entry) => hostMatches(entry, host, portOf(url))); }
 
   /** What a status means that no caller has a use for. */
-  async #refusal(response: Response, way: Way, account: string, isHome: boolean, at: URL, signal: AbortSignal): Promise<UserError | undefined> {
+  async #refusal(response: Response, way: Way, account: string, { isHome, asIs, at, signal }: { isHome: boolean; asIs: boolean; at: URL; signal: AbortSignal }): Promise<UserError | undefined> {
     const { status, headers } = response;
     if ((status >= 200 && status < 300) || [304, 404, 409, 410, 422].includes(status)) return undefined;
     if (isHome && (status === 403 || status === 429)) {
-      const asked = waitOf(headers), isLimit = asked > 0 || status === 429 || /rate limit/i.test(await beginningOf(response, signal));
+      const asked = waitOf(headers), isLimit = asked > 0 || status === 429 || (!asIs && /rate limit/i.test(await beginningOf(response, signal)));
       if (isLimit) {
         const ms = asked || waitWithoutWordMs;
         this.#paused.set(account, Date.now() + ms);
         return this.#waiting(way, ms);
       }
+      if (asIs) return undefined;
       return way.signIn ? new UserError("refused", missingRight(headers)) : unknownRepository();
     }
+    if (asIs && status < 500) return undefined;
     if (isHome && status === 401) return way.signIn ? new UserError("refused", "The git host refused the token. It may have ended. Enter a new one.") : unknownRepository();
     return new UserError("unavailable", `${at.hostname} answered with an error (${status}).`);
   }

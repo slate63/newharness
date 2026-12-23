@@ -55,10 +55,13 @@ export const ConnectionModel = z.object({
   /** Filled in by the capability probe; null until it has run. */
   tools: z.boolean().nullable(),
   reasoning: z.boolean().nullable(),
+  /** Whether it can be shown pictures: as set by hand, or else as the program last said. */
   vision: z.boolean(),
+  /** Set by a person, so the program's answer does not count. */
+  visionSet: z.boolean().default(false),
   /** The length in force, in tokens: set by hand for this model or else for the connection, or else what the program last said. */
   contextSize: z.number().nullable(),
-  /** Set by hand for this model alone. It wins over everything else, and then the program is not asked. */
+  /** Set by hand for this model alone. It wins over everything else that is known about the length. */
   contextByHand: z.number().int().min(1024).max(10_000_000).nullable().default(null),
   /** The most the model could do. Its program may well load it with less. */
   contextMaximum: z.number().nullable().default(null),

@@ -105,7 +105,7 @@ export const modelHandlers: Handlers = {
   "models.updateModel": {
     run: ({ ref, hidden, vision, sampling, contextByHand }, caller, s) => {
       const { models } = own(s, caller, ref.connectionId);
-      const updated = s.connections.updateModel(caller.user.id, ref, { ...(hidden === undefined ? {} : { hidden }), ...(vision === undefined ? {} : { vision }), ...(sampling === undefined ? {} : { sampling }) });
+      const updated = s.connections.updateModel(caller.user.id, ref, { ...(hidden === undefined ? {} : { hidden }), ...(vision === undefined ? {} : { vision, visionSet: true }), ...(sampling === undefined ? {} : { sampling }) });
       // Only a change, so that saving the rest of the form does not have the program asked anew.
       const result = contextByHand === undefined || contextByHand === (models.find((model) => model.id === ref.model)?.contextByHand ?? null) ? updated : s.connections.setLength(caller.user.id, ref, contextByHand);
       changed(s, caller, true);

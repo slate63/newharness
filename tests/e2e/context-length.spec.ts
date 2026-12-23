@@ -16,7 +16,7 @@ async function program(keeps = true) {
       switch (request.url) {
         case "/v1/models": return json({ data: Object.keys(lengths).map((id) => ({ id })) });
         case "/api/ps": return json({ models: [...loaded].map(([name, size]) => ({ name, model: name, context_length: size })) });
-        case "/api/show": return json({ model_info: { "general.architecture": "plant", "plant.context_length": lengths[model] } });
+        case "/api/show": return json({ model_info: { "general.architecture": "plant", "plant.context_length": lengths[model] }, capabilities: ["completion", ...(model === "meadow:4b" ? ["vision"] : [])] });
         case "/v1/chat/completions": {
           if (keeps) loaded.set(model, loaded.get(model) ?? 8192);
           response.writeHead(200, { "content-type": "text/event-stream" });
@@ -198,4 +198,37 @@ test("the length is found although the type was left as it was and the name is a
     await expect(page.locator(".context")).toContainText("/ 262.1k");
     await expect(page.locator(".context")).not.toContainText("~");
   } finally { studio.stop(); }
+});
+
+test("the settings say whether a model sees as its program does, until a person says otherwise", async ({ admin: page, server }) => {
+  const garden = await program();
+  try {
+    const { services } = server.core;
+    writeServerSettings(services.db, { allowedPrivate: [...readServerSettings(services.db).allowedPrivate, new URL(garden.address).host] });
+    const user = services.accounts.users()[0]?.id as string;
+    const { id } = services.connections.save(user, "shared", { name: "Garden", kind: "ollama", address: garden.address, enabled: true });
+    await services.network.apply();
+    await services.connections.refresh(user, id);
+    await page.goto(`http://localhost:${server.port}/#/settings/models`);
+    await page.reload();
+    const row = (model: string) => page.getByRole("article", { name: "Garden" }).getByRole("listitem").filter({ hasText: model });
+    const meadow = row("meadow:4b");
+    await expect(meadow).toContainText("Images: yes");
+    await expect(row("sprout:1b")).toContainText("Images: no");
+    const adjust = async (change: (dialog: ReturnType<Page["getByRole"]>) => Promise<void>) => {
+      await meadow.getByRole("button", { name: "Adjust" }).click();
+      const dialog = page.getByRole("dialog");
+      await change(dialog);
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toBeHidden();
+    };
+    const stored = () => services.connections.get(user, id).models.find((model) => model.id === "meadow:4b");
+    // Saving something else is no word about pictures.
+    await adjust((dialog) => dialog.getByLabel("Context length, in tokens").fill("50000"));
+    expect(stored()).toMatchObject({ contextByHand: 50_000, vision: true, visionSet: false });
+    await adjust((dialog) => dialog.getByRole("switch", { name: "This model can see images" }).click());
+    await expect(meadow).toContainText("Images: no");
+    await services.connections.refresh(user, id);
+    expect(stored()).toMatchObject({ vision: false, visionSet: true });
+  } finally { garden.stop(); }
 });

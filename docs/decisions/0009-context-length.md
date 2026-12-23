@@ -39,6 +39,27 @@ A number that is not whole, not positive, or above ten million is ignored.
 - **A gateway puts a word in front of the name.** `LM Studio/google/gemma-4-12b` at the gateway is `google/gemma-4-12b` in the program. A name is taken for the listed one that is the end of it after a `/`, the longest such, before one that is only alike.
 - **A person can ask.** "Check length" on a model asks its program at once, also at addresses that were missing a while ago, and says the answer in words: the length, or only the maximum, or nothing with what to do about it.
 
-**Not covered.** LiteLLM gives a length only from a table of its own, which says nothing about how a local model was loaded, so it is not used. Name the program's own address there, or set the length by hand. No program is asked to load a model only to learn its length: that takes the memory and time of a real load.
+## Whether a model sees
 
-**Checked by** `packages/runtime/src/context.test.ts`, `packages/core/test/context-length.test.ts`, `apps/web/src/state/context-length.test.ts`, `apps/web/src/state/models.test.ts` and `tests/e2e/context-length.spec.ts` (with `NH_SCREENSHOTS=1` it also saves pictures in `test-results/context-length`).
+The same answers say whether a model can be shown pictures, so since 2026-12-22 it is taken from there, and a person has to say it only where the program does not. Checked that day against the documentation or source named here.
+
+| Program | Where | Sees | Source |
+|---|---|---|---|
+| LM Studio 0.4 and later | `/api/v1/models` | `capabilities.vision`, also for a model that is not loaded | lmstudio.ai/docs/developer/rest/list, and a running copy |
+| LM Studio before | `/api/v0/models` | `type` is `vlm`; `llm` is one that does not | lmstudio.ai/docs/developer/rest/endpoints, and a running copy |
+| Ollama | `/api/show` | `capabilities` contains `vision`; an empty list is left out of the answer and says nothing | `api/types.go`, `server/images.go` |
+| llama.cpp | `/props` | `modalities.vision` | `tools/server/README.md`, `server-context.cpp` |
+| vLLM | | it does not say | `ModelCard` in `entrypoints/serve/engine/protocol.py` |
+
+- **What a person sets wins and stays.** What an earlier version stored as "sees" counts as set by a person, because nothing else could have said so then. Saving other settings of a model says nothing about pictures.
+- **A program that says nothing changes nothing.** That is not a no.
+- **llama.cpp's `/props` does not name a model.** It speaks of the one that is loaded, so it counts only when the connection has one model to chat with, those entered by hand included. With several models behind one address it does not say.
+- **A length set by hand for a connection** no longer keeps a test from asking. Only the length stays as it was set; whether the models see, and what the program calls them, is learned. Before a turn nothing is asked then, as before.
+
+**Not covered.** New versions of llama.cpp also name what a model reads in their list, as `architecture.input_modalities`. They give `["text"]` there too when they do not know, so that is not used.
+
+## Not covered for the length
+
+LiteLLM gives a length only from a table of its own, which says nothing about how a local model was loaded, so it is not used. Name the program's own address there, or set the length by hand. No program is asked to load a model only to learn its length: that takes the memory and time of a real load.
+
+**Checked by** `packages/runtime/src/context.test.ts`, `tests/unit/model-sees.test.ts`, `packages/core/test/context-length.test.ts`, `apps/web/src/state/context-length.test.ts`, `apps/web/src/state/models.test.ts` and `tests/e2e/context-length.spec.ts` (with `NH_SCREENSHOTS=1` it also saves pictures in `test-results/context-length`).

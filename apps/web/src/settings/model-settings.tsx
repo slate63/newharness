@@ -148,7 +148,8 @@ function AdjustDialog({ modelRef, model, onClose }: { modelRef: ModelRef; model:
   const save = (): Promise<unknown> =>
     attempt(async () => {
       const sampling = Object.fromEntries(samplingNames.flatMap((name) => (values[name].trim() === "" ? [] : [[name, Number(values[name])]])));
-      putModel(modelRef.connectionId, await call("models.updateModel", { ref: modelRef, vision, sampling, contextByHand }));
+      // Only a change, because what a person says about pictures counts from then on, whatever the program says.
+      putModel(modelRef.connectionId, await call("models.updateModel", { ref: modelRef, ...(vision === model.vision ? {} : { vision }), sampling, contextByHand }));
       onClose();
     });
   return (

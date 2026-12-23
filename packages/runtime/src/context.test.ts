@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { contextLength, contextLengths, type ContextLength, listedLength, slotsOffered, statedLimit } from "./context.ts";
+import { contextLength, contextLengths, type ContextLength, listedLength, programOffers, statedLimit } from "./context.ts";
 import { readFailure } from "./http.ts";
 import type { ConnectionKind, ModelEndpoint } from "./types.ts";
 
@@ -146,7 +146,7 @@ describe("a name the program does not list, but answers to", () => {
   it.each(["gemma-4-12b", "Gemma-4-12B", "gemma-4-12b.gguf", "google/gemma-4-12b@q6_k", "somebody/gemma-4-12b"])("is recognised as %s", async (name) => {
     for (const kind of kinds) expect(await contextLength((await program(lmStudio({ [as]: 100_000 }), { polite: true })).endpoint(kind, name)), kind).toEqual({ size: 100_000, maximum: 262_144, as });
     const { "/api/v1/models": _, ...before } = lmStudio({ [as]: 100_000 });
-    expect(await contextLength((await program(before)).endpoint("lmstudio", name)), "before 0.4").toEqual({ size: 100_000, maximum: 262_144, as });
+    expect(await contextLength((await program(before)).endpoint("lmstudio", name)), "before 0.4").toEqual({ size: 100_000, maximum: 262_144, vision: true, as });
   });
   it("is recognised in a list that states the length itself", async () => {
     const { endpoint } = await program(list({ id: "org/Model-7B", max_model_len: 40_960 }, { id: "org/other", max_model_len: 5 }));
@@ -347,10 +347,10 @@ describe("how many requests at once a program offers", () => {
     ["Ollama, which has no such number", "ollama", props(4), null],
   ])("%s", async (_name, kind, answers, expected) => {
     const { endpoint } = await program(answers);
-    expect(await slotsOffered(endpoint(kind, "m"))).toBe(expected);
+    expect((await programOffers(endpoint(kind, "m"))).slots).toBe(expected);
   });
   it("ignores a number that makes no sense", async () => {
-    for (const bad of [0, -1, 1.5, "4", null, 1e9]) expect(await slotsOffered((await program(props(bad))).endpoint("llamacpp", "m")), String(bad)).toBeNull();
+    for (const bad of [0, -1, 1.5, "4", null, 1e9]) expect((await programOffers((await program(props(bad))).endpoint("llamacpp", "m"))).slots, String(bad)).toBeNull();
   });
   it("leaves the length as it is, because it is stated per slot", async () => {
     const { endpoint } = await program(props(4));
@@ -366,5 +366,66 @@ describe("a name that a gateway has put its own word in front of", () => {
   it("is told apart from a model that has only the last part of the name", async () => {
     const { endpoint } = await program(list({ id: "org/m", max_model_len: 1000 }, { id: "m", max_model_len: 2000 }));
     expect(await contextLength(endpoint("openai", "gateway/org/m"))).toEqual({ size: 1000, as: "org/m" });
+  });
+});
+
+describe("whether a model sees", () => {
+  const as = "google/gemma-4-12b";
+  const props = (modalities?: unknown) => ({ "/props": { default_generation_settings: { n_ctx: 4096 }, ...(modalities === undefined ? {} : { modalities }) } });
+  const before = (type?: unknown) => ({ "/api/v0/models": { data: [{ id: as, state: "not-loaded", max_context_length: 32_768, ...(type === undefined ? {} : { type }) }] } });
+  const cases: [string, ConnectionKind, Record<string, Answer>, boolean | undefined][] = [
+    ["LM Studio with a model that sees and is not loaded", "lmstudio", lmStudioNow([], { capabilities: { vision: true, trained_for_tool_use: true } }), true],
+    ["LM Studio with a loaded one that does not", "lmstudio", lmStudioNow([{ id: as, length: 4096 }], { capabilities: { vision: false, trained_for_tool_use: true } }), false],
+    ["LM Studio without a word about it", "lmstudio", lmStudioNow([]), undefined],
+    ["LM Studio before 0.4 with one that sees", "lmstudio", before("vlm"), true],
+    ["LM Studio before 0.4 with one that does not", "lmstudio", before("llm"), false],
+    ["LM Studio before 0.4 without a type", "lmstudio", before(), undefined],
+    ["Ollama with one that sees", "ollama", ollamaWith([], { model_info: gemma, capabilities: ["completion", "vision"] }), true],
+    ["Ollama with one that does not", "ollama", ollamaWith([], { model_info: gemma, capabilities: ["completion", "tools"] }), false],
+    ["Ollama without abilities", "ollama", ollamaWith([], { model_info: gemma }), undefined],
+    ["Ollama that knows of no abilities", "ollama", ollamaWith([], { model_info: gemma, capabilities: [] }), undefined],
+    ["llama.cpp with one that sees", "llamacpp", props({ vision: true, audio: false }), true],
+    ["llama.cpp with one that does not", "llamacpp", props({ vision: false }), false],
+    ["llama.cpp without a word about it", "llamacpp", props(), undefined],
+    ["vLLM, which states only a length", "vllm", list({ id: as, max_model_len: 4096 }), undefined],
+  ];
+  it.each(cases)("is asked from %s", async (_name, kind, answers, expected) => {
+    // The type of the connection may be wrong, as for the length.
+    for (const asked of [kind, "openai"] as const) {
+      const { endpoint } = await program({ ...list({ id: as }), ...answers });
+      expect((await contextLength(endpoint(asked, as), undefined, undefined, false, true)).vision, asked).toBe(expected);
+      expect((await contextLengths(endpoint(asked, ""), [as], new Map([[as, {}]]), { alone: true })).get(as)?.vision, asked).toBe(expected);
+    }
+  });
+  it("is not known from a value that makes no sense", async () => {
+    for (const bad of ["yes", 1, null, {}, []]) for (const [kind, answers] of [
+      ["lmstudio", lmStudioNow([], { capabilities: { vision: bad } })], ["lmstudio", lmStudioNow([], { capabilities: bad })], ["lmstudio", before(bad)],
+      ["ollama", ollamaWith([], { model_info: gemma, capabilities: bad })], ["llamacpp", props({ vision: bad })], ["llamacpp", props(bad)],
+    ] as const) expect(await contextLength((await program(answers)).endpoint(kind, as), undefined, undefined, false, true), JSON.stringify([kind, bad])).not.toHaveProperty("vision");
+  });
+  it("is told of the model that a name means, and of no other", async () => {
+    const answers = { "/api/v1/models": { models: [
+      { type: "llm", key: as, loaded_instances: [{ id: as, config: { context_length: 4096 } }], max_context_length: 262_144, capabilities: { vision: true } },
+      { type: "llm", key: "org/blind", loaded_instances: [], max_context_length: 8192, capabilities: { vision: false } },
+    ] }, ...list({ id: as }, { id: "org/blind" }, { id: "listed-elsewhere" }) };
+    const sees = async (name: string) => (await contextLength((await program(answers)).endpoint("lmstudio", name))).vision;
+    expect([await sees(as), await sees("gemma-4-12b"), await sees("blind"), await sees("listed-elsewhere")]).toEqual([true, true, false, undefined]);
+  });
+  it("is not taken from llama.cpp for one of several models, because it speaks only of the one it has loaded", async () => {
+    const { endpoint } = await program({ ...list({ id: "a" }, { id: "b" }), ...props({ vision: true }) });
+    expect(await contextLength(endpoint("llamacpp", "a"))).toEqual({ size: 4096 });
+    expect(Object.fromEntries(await contextLengths(endpoint("llamacpp", ""), ["a", "b"], new Map([["a", {}], ["b", {}]])))).toEqual({ a: { size: 4096 }, b: { size: 4096 } });
+  });
+  it("comes with the number of requests at once, in one answer", async () => {
+    const { endpoint, paths } = await program({ "/props": { default_generation_settings: { n_ctx: 4096 }, total_slots: 4, modalities: { vision: true } } });
+    expect(await programOffers(endpoint("llamacpp", "m"))).toEqual({ slots: 4, vision: true });
+    expect(await programOffers(endpoint("ollama", "m"))).toEqual({ slots: null });
+    expect(paths()).toEqual(["/props"]);
+    expect(await programOffers((await program({ "/props": busy })).endpoint("llamacpp", "m"))).toEqual({ slots: undefined });
+  });
+  it("is kept from an answer that came along when the list states the length", async () => {
+    const { endpoint, paths } = await program({ ...list({ id: "a", meta: { n_ctx: 8192 } }), ...props({ vision: true }) });
+    expect(await contextLength(endpoint("llamacpp", "a"), undefined, undefined, false, true)).toEqual({ size: 8192, vision: true });
+    expect(paths()).toEqual(["/props", "/v1/models"]);
   });
 });

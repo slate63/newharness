@@ -1,5 +1,5 @@
 import { builtInEngine, type Connection, type ConnectionCustom, type ConnectionKind, type ConnectionModel, ConnectionModel as ConnectionModelSchema, type ModelRef, type ModelRoles, usualWindow } from "@newharness/protocol";
-import { cacheIsConfirmed, contextLength, type ContextLength, contextLengths, type DiscoveredModel, type Fetch, listModels, type ModelEndpoint, ModelError, probeModel, type ProbeResult, purposeOf, slotsOffered } from "@newharness/runtime";
+import { cacheIsConfirmed, contextLength, type ContextLength, contextLengths, type DiscoveredModel, type Fetch, listModels, type ModelEndpoint, ModelError, probeModel, type ProbeResult, programOffers, purposeOf } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
 import type { Database } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -66,6 +66,14 @@ function lengthAfter(before: Partial<ConnectionModel> | undefined, { size, maxim
   return { contextSize: size ?? (keep || maximum ? smaller(known?.contextSize, contextMaximum) : null), contextMaximum, listedAs };
 }
 
+/** Whether it sees: as the person set it, or else as the program says. One that says nothing changes nothing. */
+const seesAfter = (before: ConnectionModel | undefined, { vision }: ContextLength): boolean => (before?.visionSet ? before.vision : vision ?? before?.vision ?? false);
+/** The only model to chat with among those listed and those entered by hand. Undefined when there are several. */
+function onlyChat(listed: readonly { id: string; purpose: "chat" | "embedding" }[], { modelNames }: ConnectionCustom): string | undefined {
+  const chats = new Set([...listed.filter((model) => model.purpose === "chat").map((model) => model.id), ...modelNames.filter((name) => purposeOf(name) === "chat")]);
+  return chats.size === 1 ? [...chats][0] : undefined;
+}
+
 /** The name counts as looked up only if there was an answer. */
 const foundWith = (said: ContextLength, name: string | undefined): string | undefined => (said.unsure && !said.size && !said.maximum ? undefined : name);
 
@@ -118,7 +126,10 @@ export class Connections {
     const { custom = usual, offeredAtOnce = null, name, kind, address, enabled, models, problem } = JSON.parse(String(row.body)) as Omit<Stored, "custom" | "offeredAtOnce"> & Partial<Stored>;
     const id = String(row.id);
     return {
-      id, version: Number(row.version), scope, name, kind, address, enabled, models, problem, offeredAtOnce, custom, hasKey: this.#secrets.get(this.#owner(scope, userId), `connection:${id}`) !== undefined,
+      id, version: Number(row.version), scope, name, kind, address, enabled, problem,
+      // Before it was noted who set it, only a person could say that a model sees.
+      models: models.map((model) => ({ ...model, visionSet: (model as Partial<ConnectionModel>).visionSet ?? model.vision })),
+      offeredAtOnce, custom, hasKey: this.#secrets.get(this.#owner(scope, userId), `connection:${id}`) !== undefined,
       headerNames: Object.keys(this.#headers(this.#owner(scope, userId), id)),
       machine: normaliseAddress(address).hostname,
     };
@@ -216,8 +227,8 @@ export class Connections {
     // An answer that leaves the length out ends an earlier one. A program that is busy or still loading has not answered.
     const { contextSize, contextMaximum, listedAs } = lengthAfter(known, said ?? {}, !said || said.unsure === true);
     return ConnectionModelSchema.parse({
-      hidden: false, tools: null, reasoning: null, vision: false, sampling: {}, detail: "",
-      ...known, contextSize: known?.contextByHand ?? connection.custom.contextSize ?? contextSize, contextMaximum, listedAs, id, purpose: purposeOf(id), cache: cacheIsConfirmed(connection.kind) ? "confirmed" : "not confirmed",
+      hidden: false, tools: null, reasoning: null, visionSet: false, sampling: {}, detail: "",
+      ...known, vision: seesAfter(known, said ?? {}), contextSize: known?.contextByHand ?? connection.custom.contextSize ?? contextSize, contextMaximum, listedAs, id, purpose: purposeOf(id), cache: cacheIsConfirmed(connection.kind) ? "confirmed" : "not confirmed",
     });
   }
 
@@ -242,7 +253,7 @@ export class Connections {
     const endpoint = this.#asks(userId, connection, "");
     // The program has its own list, under its own names. The gateway's would only say that it knows these models.
     const own = connection.custom.programAddress ? await listModels(endpoint).catch(() => undefined) : list;
-    return contextLengths(endpoint, models, own && new Map(own.map((model) => [model.id, model.length ?? {}])), { again, answered, known });
+    return contextLengths(endpoint, models, own && new Map(own.map((model) => [model.id, model.length ?? {}])), { again, answered, known, alone: onlyChat(list ?? [], connection.custom) !== undefined });
   }
   #replied(target: string, models: readonly { id: string }[]): ReadonlyMap<string, string> {
     return new Map(models.flatMap(({ id }): [string, string][] => { const name = this.#heard.get(`${target} ${id}`)?.replied; return name === undefined ? [] : [[id, name]]; }));
@@ -260,12 +271,20 @@ export class Connections {
       const named: DiscoveredModel[] = connection.custom.modelNames.map((name) => ({ id: name, purpose: purposeOf(name) }));
       const endpoint = this.#endpoint(userId, connection, "");
       const list = await this.#listed(endpoint, connection);
-      const asking = slotsOffered(endpoint, true);
+      const asking = programOffers(endpoint, true);
       const all = [...(list ?? []), ...named.filter((entry) => !list?.some((model) => model.id === entry.id))];
       said = new Map(all.map((model) => [model.id, model.length ?? (list ? {} : { unsure: true as const })]));
-      // With a length set by hand there is nothing more to ask.
-      if (connection.custom.contextSize === null) said = new Map([...said, ...(await this.#lengths(userId, connection, all.filter((model) => model.purpose === "chat").map((model) => model.id), list, replied, true))]);
-      offered = await asking;
+      const answers = await this.#lengths(userId, connection, all.filter((model) => model.purpose === "chat").map((model) => model.id), list, replied, true);
+      for (const [model, answer] of answers) {
+        const { size: _, maximum: _most, ...others } = answer;
+        // With a length set by hand for all of them, only the rest of the answer is of use.
+        said.set(model, connection.custom.contextSize === null ? answer : { ...said.get(model), ...others });
+      }
+      const { slots, vision } = await asking;
+      offered = slots;
+      // Said of the one model that the program has loaded. What it said of a model by its name counts for more.
+      const only = onlyChat(list ?? [], connection.custom);
+      if (only !== undefined && vision !== undefined) said.set(only, { vision, ...said.get(only) });
       models = all.map((model) => this.#describeModel(connection, model.id, said?.get(model.id)));
       if (!models.length) problem = "The backend answered but offers no models. Load one there first.";
     } catch (error) {
@@ -453,7 +472,7 @@ export class Connections {
     const name = answered ?? this.#heard.get(key)?.replied;
     const connection = this.get(userId, model.ref.connectionId);
     const known = connection.models.find((entry) => entry.id === model.ref.model)?.listedAs;
-    const asking = contextLength(this.#asks(userId, connection, model.ref.model), name, known ?? undefined, again).then((said) => {
+    const asking = contextLength(this.#asks(userId, connection, model.ref.model), name, known ?? undefined, again, onlyChat(connection.models, connection.custom) !== undefined).then((said) => {
       // About a connection that has changed meanwhile it says nothing.
       if (this.#lengthKey(userId, model.ref) !== key) return;
       this.#hear(userId, model.ref, said, afterReply, name);
@@ -478,11 +497,12 @@ export class Connections {
   #noteLength(userId: string, ref: ModelRef, said: ContextLength, limit?: number): void {
     const connection = this.get(userId, ref.connectionId);
     const listed = connection.models.find((entry) => entry.id === ref.model);
-    // A model that is no longer offered is not put back on the list, and a length set by hand stays.
-    if (!listed || byHand(connection, ref.model) !== null) return;
+    // A model that is no longer offered is not put back on the list.
+    if (!listed) return;
     const noted = lengthAfter(listed, said, true);
-    const after = { ...noted, contextSize: limit ?? noted.contextSize };
-    if (after.contextSize === listed.contextSize && after.contextMaximum === (listed.contextMaximum ?? null) && after.listedAs === (listed.listedAs ?? null)) return;
+    // What a person set stays.
+    const after = { ...noted, contextSize: byHand(connection, ref.model) ?? limit ?? noted.contextSize, vision: seesAfter(listed, said) };
+    if (after.vision === listed.vision && after.contextSize === listed.contextSize && after.contextMaximum === (listed.contextMaximum ?? null) && after.listedAs === (listed.listedAs ?? null)) return;
     this.updateModel(userId, ref, after);
     this.#lengthChanged(userId, connection.scope === "shared");
   }

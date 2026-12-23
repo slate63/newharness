@@ -147,6 +147,8 @@ From inside a container, the machine that runs Docker is called `host.docker.int
 
 The last two are formats that many local programs can serve. They do not mean those companies' services: conversations go only to the address you enter.
 
+Whether a model can see pictures is taken from Ollama, LM Studio and llama.cpp (when the connection has one model to chat with). For other programs, turn on **This model can see images** under **Settings**, **Models**, **Adjust**. What you choose there always wins.
+
 llama.cpp uses port 8080 unless told otherwise, which is also this server's port. Give one of them another port.
 
 **On a Linux host** the model program must listen on more than `127.0.0.1`, because the container reaches it over Docker's network. For example, start Ollama with `OLLAMA_HOST=0.0.0.0`, llama.cpp with `--host 0.0.0.0`, or turn on LM Studio's option to serve on the local network. That can also open the program to the rest of your network, usually without a password, so use your firewall to limit who reaches it.

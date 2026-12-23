@@ -18,6 +18,10 @@ export class FakeModel {
   contextSize = 32_768;
   /** How many slots it says it has, like a llama.cpp server. Undefined: it does not say. */
   slots: number | undefined;
+  /** Whether it says it can see, like a llama.cpp server. Undefined: it does not say. */
+  vision: boolean | undefined;
+  /** Its list of models states the length too, as that of a llama.cpp server does. */
+  listsLength = false;
   /** Chat requests it is answering now. */
   working: FakeRequest[] = [];
   /** How long it takes to say which models it has. */
@@ -31,8 +35,8 @@ export class FakeModel {
   readonly fetch: Fetch = async (url, init) => {
     const { pathname } = new URL(url);
     if (pathname === "/v1/models" && this.listingMs) await new Promise((resolve) => setTimeout(resolve, this.listingMs));
-    if (pathname === "/v1/models") return Response.json({ data: [{ id: "fake-model" }, { id: "fake-embed" }] });
-    if (pathname === "/props") return Response.json({ default_generation_settings: { n_ctx: this.contextSize }, ...(this.slots === undefined ? {} : { total_slots: this.slots }) });
+    if (pathname === "/v1/models") return Response.json({ data: ["fake-model", "fake-embed"].map((id) => ({ id, ...(this.listsLength ? { meta: { n_ctx: this.contextSize } } : {}) })) });
+    if (pathname === "/props") return Response.json({ default_generation_settings: { n_ctx: this.contextSize }, ...(this.slots === undefined ? {} : { total_slots: this.slots }), ...(this.vision === undefined ? {} : { modalities: { vision: this.vision } }) });
     if (pathname.startsWith("/slots/")) {
       const slot = Number(pathname.slice(7));
       if (this.slots !== undefined && slot >= this.slots) return Response.json({ error: { message: "Invalid slot ID" } }, { status: 400 });

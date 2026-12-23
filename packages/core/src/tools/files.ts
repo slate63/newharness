@@ -168,9 +168,13 @@ export const writeTool = (spaces: UserSpaces, workspaces: Workspaces) => defineT
     const workspace = workspaces.for(space, context.conversation);
     const target = workspace.resolve(path);
     if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
+    const now = async () => ((await workspace.exists(target.path)) ? await workspace.readText(target.path) : undefined);
+    const asked = await now();
     await takeTurn(space, workspace, context, target.path);
-    const file = (await workspace.exists(target.path)) ? await workspace.readText(target.path) : undefined;
+    const file = await now();
     if (file && !file.utf8) return notUtf8(target.path);
+    // The content was made without knowing what others wrote here during the wait, and would replace all of it.
+    if (file && file.hash !== asked?.hash) return outOfDate(target.path);
     const seen = lastSeen(space, context.conversation.id, target.path);
     if (file && seen !== undefined && seen !== file.hash) return outOfDate(target.path);
     const before = file?.text;

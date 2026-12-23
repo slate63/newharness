@@ -87,6 +87,26 @@ describe("two conversations that change files in one folder", () => {
     expect(h.text("a.txt")).toBe("1\ntwo\n");
   });
 
+  it("replace nothing that was written while they waited, whether the file was there before or not", async () => {
+    const h = await begin();
+    const [hers, his] = [await h.agent(h.ada, "ask"), await h.agent(h.bob)];
+    h.plays.first = [write("a.txt", "hers"), write("new.txt", "hers")];
+    h.plays.second = [write("new.txt", "his")];
+    h.plays.third = [write("a.txt", "his")];
+    const other = await h.agent(h.bob);
+    await h.send(h.ada, hers, "first");
+    const question = await h.question(h.ada, hers);
+    await h.send(h.bob, his, "second");
+    await h.send(h.bob, other, "third");
+    await h.isWaiting(h.bob, his);
+    await h.isWaiting(h.bob, other);
+    await h.allow(h.ada, hers, question);
+    await expect.poll(() => h.text("a.txt"), { timeout: 20_000 }).toBe("hers");
+    await h.allow(h.ada, hers, await h.question(h.ada, hers));
+    for (const id of [his, other]) expect(results(await h.bob.settled(id)).at(-1)).toMatchObject({ ok: false, text: "The file changed since it was read. Read it again." });
+    expect([h.text("a.txt"), h.text("new.txt")]).toEqual(["hers", "hers"]);
+  });
+
   it("wait for no helper of their own, while others wait for it", async () => {
     const h = await begin();
     const [hers, his] = [await h.agent(h.ada, "ask"), await h.agent(h.bob)];

@@ -36,6 +36,7 @@ import { LinkGuard } from "./link-dialog.tsx";
 import { LiveReply, MarkerView, Reply, UserMessage } from "./messages.tsx";
 import { choosable, defaultModel } from "./model-menu.tsx";
 import { NextModelLine } from "./next-model.tsx";
+import { WithChatLinks } from "./past-chats.tsx";
 import { PendingCards } from "./pending.tsx";
 import { ConversationProposals } from "../memory/proposals.tsx";
 import { useProject } from "../state/projects.ts";
@@ -171,7 +172,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
             <ul className="queued" aria-label={words.queuedList}>
               {queued.map((message) => (
                 <li key={message.id} className="message message-user message-queued">
-                  <p className="user-text">{message.text}</p>
+                  <p className="user-text"><WithChatLinks text={message.text} /></p>
                   {message.attachments.length > 0 && <p className="help">{message.attachments.map((file) => file.name).join(", ")}</p>}
                   <footer className="message-foot"><span role="status">{pending.length > 0 ? words.queuedForAnswer : busy ? words.queuedMessage : words.queuedForNext}</span>{canTakeBack(message, own) && <Button look="quiet" small needsServer onClick={() => void takeBack(id, message)}>{words.takeBack}</Button>}</footer>
                 </li>
@@ -197,7 +198,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         {context && <ContextWarning id={id} context={context} busy={busy} onCompact={jump} />}
         {context && current && <NextModelLine id={id} current={current} context={context} />}
         <Composer
-          draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
+          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
           beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} onSwitch={(web) => updateConversation({ id, web })} />}
           controls={
             <>

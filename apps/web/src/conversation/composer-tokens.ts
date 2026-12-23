@@ -27,3 +27,10 @@ export function rankByName<T extends { name: string; description: string }>(list
   };
   return list.map((entry) => ({ entry, at: rank(entry) })).filter(({ at }) => at < 3).sort((a, b) => a.at - b.at || a.entry.name.localeCompare(b.entry.name)).map(({ entry }) => entry);
 }
+
+const mostChats = 20;
+/** The chats whose title holds what is typed: first those that begin with it, and the one used last before others. */
+export function chatsNamed<T extends { title: string; updatedAt: string }>(chats: readonly T[], query: string): T[] {
+  const place = ({ title }: T): number => title.toLowerCase().indexOf(query);
+  return chats.filter((chat) => place(chat) >= 0).sort((a, b) => Math.min(place(a), 1) - Math.min(place(b), 1) || b.updatedAt.localeCompare(a.updatedAt)).slice(0, mostChats);
+}

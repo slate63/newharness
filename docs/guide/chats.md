@@ -46,4 +46,12 @@ Ask as you would ask a person: "Which heater did we choose for the greenhouse?" 
 - **When the model runs outside your network,** a card asks first, because what is found is sent there. You are asked once in each chat, and again if another machine answers.
 - **To switch it off,** open **Settings, Memory** and turn off **Look through earlier chats**.
 
+### Giving it a chat yourself
+
+Type `@` and the beginning of a word of the title, and choose the chat. Its name stands in your message as a link. Before the assistant answers it is given the beginning of that chat and its newest messages, as much as fits in a twentieth of what the model can take. You can link up to three chats in one message. This also works with models that cannot search by themselves, and when **Look through earlier chats** is off.
+
+When a model of the chat runs outside your network and you have not yet agreed that earlier chats go there, it is only told which chat you mean, and a card asks you before it reads it. A chat with an attachment marked private is not given to it, and the page says so.
+
+### Links to a message
+
 If a link leads to a message that is in another version of the chat, because you edited a message or asked for another answer, the page says so and offers to show it.

@@ -1,31 +1,35 @@
-import { type Connector, isServerOf, serverNames, type Skill } from "@newharness/protocol";
+import { type Connector, type Conversation, isServerOf, serverNames, type Skill } from "@newharness/protocol";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { argumentHint, promptCommand } from "../connectors/form.ts";
 import { useSandboxProblem } from "../skills/facts.tsx";
 import { chosenSkill, slashQuery, startable } from "../skills/slash.ts";
 import { call } from "../state/calls.ts";
 import { connectors, useResources, type Resource } from "../state/connectors.ts";
+import { conversations, loadArchive } from "../state/conversations.ts";
 import { addSources, changeDraft } from "../state/drafts.ts";
 import { useSkillList } from "../state/skills.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
+import { formatWhen } from "../ui/format.ts";
 import { chatCommand, chatCommands, type ChatCommand } from "./chat-command.ts";
-import { mentionAt, rankByName, replaceMention, withoutMention } from "./composer-tokens.ts";
+import { chatsNamed, mentionAt, rankByName, replaceMention, withoutMention } from "./composer-tokens.ts";
+import { chatLink } from "./past-chats.tsx";
 
 const noSkills: Skill[] = [];
 const noConnectors: Connector[] = [];
 const noResources: Resource[] = [];
 const noFiles: string[] = [];
+const noChats: Conversation[] = [];
 
 /** One line of the menu. `mark` is what was typed to open it. */
 type Entry = { key: string; name: string; description: string; hint: string; choose: () => void };
 export type ComposerMenu = { open: boolean; mark: "/" | "@"; found: Entry[]; index: number; empty: string; onKey: (event: KeyboardEvent) => boolean; pickedHint: string; command: ChatCommand | null };
 
 /**
- * The list above the message box: `/` at the start of a message for skills and prompts, `@` anywhere for workspace files and things connectors offer.
+ * The list above the message box: `/` at the start of a message for skills and prompts, `@` anywhere for workspace files, things connectors offer and earlier chats.
  * The focus stays in the message box, which announces the highlighted line.
  */
-export function useComposerMenu({ draftId, projectId, workspaceId, text, caret, mayAttach, inConversation = false }: { inConversation?: boolean; draftId: string; projectId: string | null; workspaceId: string | null; text: string; caret: number; mayAttach: boolean }): ComposerMenu {
+export function useComposerMenu({ draftId, incognito, projectId, workspaceId, text, caret, mayAttach, inConversation = false }: { inConversation?: boolean; draftId: string; incognito: boolean; projectId: string | null; workspaceId: string | null; text: string; caret: number; mayAttach: boolean }): ComposerMenu {
   const skills = useSkillList(projectId) ?? noSkills;
   const list = useStore(connectors, (state) => state.list) ?? noConnectors;
   // The server says what a conversation has, so this shows no more and under the same names.
@@ -36,10 +40,11 @@ export function useComposerMenu({ draftId, projectId, workspaceId, text, caret, 
 
   const command = slashQuery(text);
   const offersResources = mayAttach && ready.length > 0;
-  const mention = command === null && (offersResources || workspaceId !== null) ? mentionAt(text, caret) : null;
+  const mention = command === null ? mentionAt(text, caret) : null;
   const resources = useResources(mention !== null && offersResources);
   const attachable = offersResources ? (resources ?? noResources).filter(({ connectorId }) => ready.some(({ id }) => id === connectorId)) : noResources;
   const files = useWorkspaceFiles(workspaceId, mention?.query ?? null);
+  const chats = useChats(mention?.query ?? null, { draftId, incognito, projectId });
   const mark = mention ? "@" : "/";
   const token = `${mark}${command ?? mention?.query ?? ""}`;
 
@@ -71,9 +76,14 @@ export function useComposerMenu({ draftId, projectId, workspaceId, text, caret, 
         changeDraft(draftId, (draft) => ({ ...draft, text: withoutMention(draft.text, mention) }));
         addSources(draftId, [{ name: resource.name || resource.uri, source: { type: "resource", connectorId: resource.connectorId, uri: resource.uri } }]);
       },
+    })), ...chats.map((chat) => ({
+      key: `chat ${chat.id}`, name: chat.title || strings.menu.untitled, hint: "", description: strings.chats.earlier(formatWhen(chat.updatedAt)),
+      // The server gives its text along with the message.
+      choose: () => changeDraft(draftId, (draft) => ({ ...draft, text: replaceMention(draft.text, mention, chatLink(chat.id, chat.title)) })),
     }))];
   }
-  const open = (command !== null ? commands.length > 0 : mention !== null) && dismissed !== text;
+  // Where there is nothing else to choose from, a word that begins with `@` is just a word.
+  const open = (command !== null ? commands.length > 0 : mention !== null && (offersResources || workspaceId !== null || found.length > 0)) && dismissed !== text;
   // Typing another letter starts again from the best match.
   const index = position.token === token ? Math.min(position.index, Math.max(0, found.length - 1)) : 0;
 
@@ -111,6 +121,14 @@ function useWorkspaceFiles(workspaceId: string | null, query: string | null): st
     };
   }, [workspaceId, query]);
   return workspaceId === null ? noFiles : found;
+}
+
+/** The person's chats whose title fits what is being typed. The server decides in the end which one may be given. */
+function useChats(query: string | null, { draftId, incognito, projectId }: { draftId: string; incognito: boolean; projectId: string | null }): Conversation[] {
+  const { byId, archiveLoaded } = useStore(conversations);
+  const wanted = query !== null && !incognito;
+  useEffect(() => { if (wanted && !archiveLoaded) loadArchive().catch(() => undefined /* the others are still there */); }, [wanted, archiveLoaded]);
+  return useMemo(() => (query === null || !wanted ? noChats : chatsNamed(Object.values(byId).filter((chat) => chat.id !== draftId && !chat.incognito && chat.projectId === projectId), query)), [byId, wanted, query, draftId, projectId]);
 }
 
 /** What a chosen command still takes, shown until something is typed after its name. */

@@ -19,7 +19,7 @@ import { Popover } from "../ui/popover.tsx";
 import { madeFiles } from "./describe-call.ts";
 import type { EventOf, Item, Marker, Step, Versions } from "./history.ts";
 import { ModelMenu } from "./model-menu.tsx";
-import { FromChats } from "./past-chats.tsx";
+import { FromChats, linkedChatSaid, WithChatLinks } from "./past-chats.tsx";
 import { ToolView } from "./tool-view.tsx";
 import { WebSources } from "./web-sources.tsx";
 
@@ -53,7 +53,7 @@ export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind 
     <article className="message message-user" aria-label={words.you} data-event={event.id}>
       <header className="message-head"><strong>{words.you}</strong><time dateTime={event.at}>{formatWhen(event.at)}</time></header>
       {event.body.skill && <p className="started"><Icon name="skill" size={14} />{strings.skills.startedWith(event.body.skill)}</p>}
-      {editing ? <EditMessage id={id} event={event} busy={busy} onClose={() => setEditing(false)} /> : <p className="user-text">{text}</p>}
+      {editing ? <EditMessage id={id} event={event} busy={busy} onClose={() => setEditing(false)} /> : <p className="user-text"><WithChatLinks text={text} /></p>}
       <MessagePictures id={id} files={attachments} />
       {attachments.length > 0 && (
         <ul className="chips" aria-label={strings.attachments.list}>
@@ -230,7 +230,7 @@ function NoticeView({ label, text }: { label: string; text: string }) {
   const [kind = "", name = ""] = label.split(/:(.*)/s);
   if (kind === "skill") return <details className="quiet-note"><summary>{words.loaded(name)}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
   if (label === "picture-refused") return <p className="quiet-note">{text}</p>;
-  const known = strings.agent.notices[label] ?? strings.starts.notices[label];
+  const known = strings.agent.notices[label] ?? strings.starts.notices[label] ?? linkedChatSaid[kind];
   if (known) return <p className="quiet-note" title={text}>{known}</p>;
   const said = kind === "offer" ? words.offered(name) : kind === "dismissed" ? words.dismissed(name) : label === "correction" ? words.correction : label;
   return <p className="quiet-note" title={text}>{said}</p>;

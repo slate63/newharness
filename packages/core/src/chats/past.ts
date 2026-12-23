@@ -86,13 +86,19 @@ export function lookUntil(space: UserSpace, from: StoredConversation, id: string
   return askingChat(space, from)?.id === id ? replacedIn(space, id)?.before : undefined;
 }
 
-const pathOf = (id: string): string => `/conversations/${id.slice(-8)}`;
+export const pathOf = (id: string): string => `/conversations/${id.slice(-8)}`;
 /** The chat at an address that a search named. Of two that end alike, the one used last. Nothing when there is none that may be looked at. */
 export function findPast(space: UserSpace, from: StoredConversation, path: string): StoredConversation | undefined {
   const [, end] = /^\/conversations\/([0-9a-z]{8})$/.exec(path) ?? [];
   if (!end) return undefined;
   return space.conversations.db.all("SELECT id FROM conversations WHERE right(id, 8) = ? ORDER BY updated_at DESC", end)
     .map((row) => space.conversations.get(String(row.id))).find((chat) => mayLook(space, from, chat));
+}
+
+/** The chat with this id, for whoever was given a link to it. Nothing when there is none that may be looked at. */
+export function pickPast(space: UserSpace, from: StoredConversation, id: string): StoredConversation | undefined {
+  const chat = stored(space, id);
+  return chat && mayLook(space, from, chat) ? chat : undefined;
 }
 
 // A chat as text

@@ -60,7 +60,7 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
           <ModelTrouble model={model} />
           {!picked && <OwnModelAway />}
           <Composer
-            draftId={newChat} projectId={projectId} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
+            draftId={newChat} incognito={incognito} projectId={projectId} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
             beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
             controls={<><ModelPicker selected={model} onSelect={pickModel} /><EffortPicker model={model} value={effort} onSelect={pickEffort} /></>}
           />

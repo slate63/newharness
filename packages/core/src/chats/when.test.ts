@@ -53,6 +53,11 @@ describe("times in a search", () => {
     expect(read("two weeks ago").period).toEqual({ from: midnight("2026-12-07"), to: midnight("2026-12-14") });
   });
 
+  it("reads a letter that counts as an English one as that letter", () => {
+    expect(read("thi\u017F week")).toEqual(read("this week"));
+    expect(read("\u017Fix wee\u212As ago")).toEqual(read("six weeks ago"));
+  });
+
   it("leaves the other words to be searched", () => {
     expect(read("heating last week")).toEqual({ rest: "heating", period: { from: midnight("2026-12-14"), to: midnight("2026-12-21") } });
     expect(read("budget 2026")).toEqual({ rest: "budget", period: { from: midnight("2026-01-01"), to: midnight("2027-01-01") } });

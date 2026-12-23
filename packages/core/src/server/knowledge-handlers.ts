@@ -3,6 +3,7 @@ import type { ProjectFile } from "@newharness/protocol";
 import { largestAttachment } from "../attachments/attachments.ts";
 import { UserError } from "../errors.ts";
 import { modelName } from "../files/made.ts";
+import { helpersOf } from "../helpers/own.ts";
 import type { UserSpace } from "../users/space.ts";
 import { readBody } from "./body.ts";
 import type { Route } from "./http.ts";
@@ -29,6 +30,7 @@ export const knowledgeHandlers: Handlers = {
       }
       s.skills.library(space).removeProject(id);
       s.projects.delete(space, id);
+      if (helpersOf(s).removePlace(space, id)) s.bus.toUser(space.id, { type: "helpers.changed" });
       projectsChanged(s, space);
       return {};
     },

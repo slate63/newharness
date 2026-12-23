@@ -177,7 +177,7 @@ export class Memories {
     // Where there is no more room it waits as a card, so that the person learns why.
     const fits = input.scope === "project" || this.#count(space) < most;
     if (!space.settings().memory.approval && !input.untrusted && fits) { this.#keep(space, input.scope, input.projectId, text, input.conversationId); return "kept"; }
-    space.db.run("INSERT INTO memory_proposals VALUES (?, ?, ?, ?, ?, ?, ?)", newId(), input.scope, input.scope === "project" ? input.projectId : null, text, input.conversationId, now(), input.reason);
+    space.db.run("INSERT INTO memory_proposals (id, scope, project_id, text, conversation_id, created_at, reason) VALUES (?, ?, ?, ?, ?, ?, ?)", newId(), input.scope, input.scope === "project" ? input.projectId : null, text, input.conversationId, now(), input.reason);
     return "waiting";
   }
   #keep(space: UserSpace, scope: string, projectId: string | null, text: string, conversationId: string): void {

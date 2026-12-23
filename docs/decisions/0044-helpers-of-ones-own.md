@@ -20,3 +20,15 @@ Skills written for other tools can say `context: fork`: run this apart from the 
 **What is given up.** The person sees that the skill is at work, but not the helper's single steps, as they do for `delegate`.
 
 Checked by `tests/unit/agents/skill-apart.test.ts`, `tests/unit/agents/run-one.test.ts` and `packages/core/src/skills/skills.test.ts`.
+
+## Helpers that people describe
+
+A person can keep helpers of their own, each one file with its instructions. They belong to the person or to one of their projects. Files directly in `.agents/agents/` of a workspace are helpers too.
+
+- **A helper in a workspace is a stranger's.** It is not read before the workspace is trusted, and then it is off. Switching it on is an agreement to exactly this file, kept with its hash. When one byte differs it is off until the person looks again. The hash that comes with the text is the one to send back, so nobody agrees to a file that changed while they read.
+- **Files are compared by their bytes, and one that is not plain text is refused,** so that two files never look the same. A file with characters nobody sees gets a warning. Links are not followed.
+- **One name, one helper.** A project's goes before the person's, that before a workspace's, then those of plugins and of the administrator. One that is switched off hides nobody. Of two files in one folder with the same name the first counts, and it is off if it is not the one that was agreed to.
+- **What the person set stands apart from the file.** For a helper that lies elsewhere the server keeps only the switch, the pin and the notes. They go when the workspace or project is deleted, and the agreements with them.
+- **There are limits:** 50 helpers in each place, and 20 at work in one conversation, pinned ones first.
+
+Checked by `tests/unit/agents/own-helpers.test.ts`.

@@ -22,7 +22,8 @@ export type HelperFile = {
   unused: string[]; warnings: string[];
 };
 
-const mostBytes = 32 * 1024;
+export const mostBytes = 32 * 1024;
+export const tooLarge = () => new UserError("invalid", "This file is too large for a helper: at most 32 KB.");
 const manyTokens = 2000;
 const mostTokens = 8000;
 const mostSkills = 3;
@@ -90,7 +91,7 @@ const squeezed = (word: string): string => word.toLowerCase().replace(/[-_]/g, "
 
 /** Reads the file of a helper. Files written for other tools must load, so a word nobody knows is a warning. It never gives more than the file would without it. */
 export function parseHelper(text: string, origin: HelperOrigin): HelperFile {
-  if (Buffer.byteLength(text) > mostBytes) throw new UserError("invalid", "This file is too large for a helper: at most 32 KB.");
+  if (Buffer.byteLength(text) > mostBytes) throw tooLarge();
   const parts = splitHeader(text);
   if (!parts) throw new UserError("invalid", "The file of a helper must begin with a header between two lines of ---.");
   const warnings: string[] = [];

@@ -4,6 +4,14 @@ import type { MethodName, Params, PushedEvent, Result, SignInState } from "../..
 
 type Reply = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
 
+/** Says in the log what a test still waits for, long before the test runs out of time: that alone would not tell where it stood. Gives the function that ends it. */
+const longWait = 12_000;
+function sayIfLate(what: () => string): () => void {
+  const timer = setTimeout(() => { console.error(`Still waiting after ${longWait / 1000} s: ${what()}`); }, longWait);
+  timer.unref();
+  return () => { clearTimeout(timer); };
+}
+
 /** A protocol client for tests; `origin` and headers can be forged. */
 export class TestClient {
   readonly port: number;
@@ -22,7 +30,8 @@ export class TestClient {
   constructor(port: number, origin = `http://localhost:${port}`, host = `localhost:${port}`) { this.port = port; this.origin = origin; this.host = host; }
 
   http(method: string, path: string, body?: string | Buffer, headers: Record<string, string> = {}): Promise<Reply> {
-    return new Promise((resolve, reject) => {
+    const answered = sayIfLate(() => `no answer to ${method} ${path}.`);
+    return new Promise<Reply>((resolve, reject) => {
       const sent = request({ host: "127.0.0.1", port: this.port, method, path, headers: { host: this.host, origin: this.origin, "x-nh-request": "1", ...(this.cookie ? { cookie: this.cookie } : {}), ...headers } }, async (response) => {
         const chunks: Buffer[] = [];
         for await (const chunk of response) chunks.push(chunk as Buffer);
@@ -30,7 +39,7 @@ export class TestClient {
       });
       sent.on("error", reject);
       sent.end(body);
-    });
+    }).finally(answered);
   }
   async signIn(action: "setup" | "signin" | "invitation" | "reset", body: object, headers: Record<string, string> = {}): Promise<SignInState & { status: number }> {
     const reply = await this.http("POST", `/api/${action}`, JSON.stringify(body), headers);
@@ -40,7 +49,8 @@ export class TestClient {
   }
   /** `through` is another port to dial, for a relay in between; the server is still addressed by its own name. */
   connect(origin = this.origin, through = this.port): Promise<void> {
-    return new Promise((resolve, reject) => {
+    const greeted = sayIfLate(() => "the connection was not greeted.");
+    return new Promise<void>((resolve, reject) => {
       const socket = new WebSocket(`ws://127.0.0.1:${through}/api/protocol`, { headers: { host: this.host, origin, cookie: this.cookie } });
       this.#socket = socket;
       socket.on("error", reject);
@@ -55,13 +65,14 @@ export class TestClient {
         if (message.error) waiting.reject(Object.assign(new Error(message.error.message), { code: message.error.code }));
         else waiting.resolve(message.result);
       });
-    });
+    }).finally(greeted);
   }
   raw(method: string, params: unknown, confirm?: { password: string; secondFactor?: string }): Promise<unknown> {
     const id = this.#next++;
     return new Promise((resolve, reject) => {
       if (this.#socket?.readyState !== WebSocket.OPEN) return reject(new Error("The connection is closed."));
-      this.#waiting.set(id, { resolve, reject });
+      const answered = sayIfLate(() => `no answer to ${method} ${JSON.stringify(params).slice(0, 200)}. The connection is ${this.#socket?.readyState === WebSocket.OPEN ? "open" : "not open"}.`);
+      this.#waiting.set(id, { resolve: (value) => { answered(); resolve(value); }, reject: (error) => { answered(); reject(error); } });
       this.#socket?.send(JSON.stringify({ id, method, params, ...(confirm ? { confirm } : {}) }));
     });
   }
@@ -75,11 +86,15 @@ export class TestClient {
     return this.settled(id);
   }
   async settled(id: string): Promise<Result<"conversations.open">> {
-    for (let i = 0; i < 2400; i++) {
-      const view = await this.call("conversations.open", { id });
-      if (view.conversation.activity === "idle") return view;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    throw new Error("The conversation did not settle.");
+    let view: Result<"conversations.open"> | undefined;
+    const settled = sayIfLate(() => `a conversation is ${view?.conversation.activity}, with ${view?.pending.length} questions open, after ${JSON.stringify(view?.events.slice(-3).map(({ kind, at, body }) => [kind, at, JSON.stringify(body).slice(0, 300)]))}`);
+    try {
+      for (let i = 0; i < 2400; i++) {
+        view = await this.call("conversations.open", { id });
+        if (view.conversation.activity === "idle") return view;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      throw new Error("The conversation did not settle.");
+    } finally { settled(); }
   }
 }

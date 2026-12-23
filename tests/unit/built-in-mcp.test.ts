@@ -35,6 +35,8 @@ describe("looking", () => {
     expect(said.map((result) => result.ok), JSON.stringify(said)).toEqual(Array(7).fill(true));
     expect(said[0]?.text).toContain("newharness.setup_status");
     expect(said[1]?.text).toMatch(/^<source name="newharness\.setup_status">\n[\s\S]*Connect a model and test it: TO DO\. Tool: test_model\. Screen: #\/settings\/models/);
+    // What is ready-made comes first there too.
+    expect(said[1]?.text).toMatch(/Connect other services with MCP servers: optional, not done\. Tool: list_services\./);
     expect(said[2]?.text).toContain("Server settings:");
     expect(said[3]?.text).toContain("fake-model");
     expect(said[6]?.text).toContain("docker compose stop");

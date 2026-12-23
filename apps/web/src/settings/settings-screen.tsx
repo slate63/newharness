@@ -11,6 +11,7 @@ import { AuditLog, ConnectionLog } from "./logs.tsx";
 import { GeneralSettings } from "./general.tsx";
 import { ModelSettings } from "./model-settings.tsx";
 import { PermissionSettings } from "./permissions.tsx";
+import { PhoneSettings } from "./phone-settings.tsx";
 import { StorageSettings } from "./storage.tsx";
 import { ServerSettingsScreen } from "./server-settings.tsx";
 
@@ -19,7 +20,7 @@ const words = strings.settings;
 export function SettingsScreen({ section }: { section: SettingsSection }) {
   const administrator = useIsAdministrator();
   const screens: Record<SettingsSection, ReactNode> = {
-    general: <GeneralSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />, api: <ApiSettings />,
+    general: <GeneralSettings />, phone: <PhoneSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />, api: <ApiSettings />,
     users: administrator ? <UsersSettings /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     server: administrator ? <ServerSettingsScreen /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     audit: administrator ? <AuditLog /> : <Notice tone="warn">{words.notAllowed}</Notice>,

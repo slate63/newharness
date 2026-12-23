@@ -176,6 +176,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set. When it splits work up between helpers, you can watch each of them and stop one without the others.
 - Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
 - Jobs that go on when the browser is closed, by hand or on a schedule.
+- [Notifications on a phone](docs/guide/notifications.md) through ntfy, or in a program of yours through a webhook, when no page is open. Off until the administrator allows a server for them.
 - Memory across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
 
@@ -198,6 +199,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
 - [Chats](docs/guide/chats.md): choosing a model of your own for new chats, and what happens when it is not there.
 - [Folders you already have](docs/guide/folders.md): letting the assistant work in a folder of your NAS, step by step.
+- [Notifications](docs/guide/notices.md): what you are told, and where. [On a phone](docs/guide/notifications.md): setting up ntfy or a webhook, and who reads the text.
 - [Pictures](docs/guide/pictures.md): where they are shown, and what to do when one is not.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.

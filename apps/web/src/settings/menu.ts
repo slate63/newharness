@@ -24,7 +24,7 @@ const groups: MenuGroup[] = [
   },
   {
     key: "yours",
-    entries: [section("general", "settings"), section("models", "chip", "models"), section("permissions", "shield", "tools"), section("account", "person", "account"), section("privacy", "lock", "privacy"), section("storage", "disk", "account"), section("api", "link", "api")],
+    entries: [section("general", "settings"), section("phone", "bell"), section("models", "chip", "models"), section("permissions", "shield", "tools"), section("account", "person", "account"), section("privacy", "lock", "privacy"), section("storage", "disk", "account"), section("api", "link", "api")],
   },
   { key: "administration", entries: [section("users", "people", "users"), section("server", "server"), section("audit", "list")] },
 ];

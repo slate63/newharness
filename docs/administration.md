@@ -397,10 +397,11 @@ Each person can switch it off for themselves. To switch it off for everyone, ope
 
 ## Model connections and the network
 
-The server contacts another machine only by the routes in [privacy.md](privacy.md). Three settings under Server settings control them:
+The server contacts another machine only by the routes in [privacy.md](privacy.md). Three settings under Server settings and one list beside them control them:
 
 - **Allowed private addresses.** The server refuses loopback, private and link-local addresses unless they are listed, so nobody can use it to look around your network. One per line, such as `host.docker.internal:11434`. When you add a connection, ticking **Allow this private address** adds it here. Members cannot do that.
 - **Hosts that can be offered.** The hosts that members may use for their own model connections, MCP servers, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one. An MCP server that the `.mcp.json` of a workspace names follows the same list: a member can add it only when its host is on it. See [MCP servers that a workspace names](guide/files.md#mcp-servers-that-a-workspace-names).
+- **What notifications may use.** The hosts for notifications to phones and programs. This list has a place of its own, under **Phone and notifications**, see [below](#notifications-to-phones-and-programs).
 - **Offline mode.** Stops every route except connections to models at listed private addresses. A model program on your own network therefore keeps working.
 
 Everything the server sent, or refused to send, is in the connection log under **Privacy**. Members see their own entries, administrators all of them.
@@ -414,6 +415,17 @@ Whichever machine runs the model receives the text of the conversations that use
 - On a llama.cpp server, set the number with `--parallel`. The window given with `--ctx-size` is then split among the slots, so make it larger too: `--parallel 4 --ctx-size 131072` gives each request 32,768 tokens.
 - Jobs run side by side up to this number, and up to the limit **Running jobs**. While another person's job waits for the same model program, nobody gets a second place on it.
 - Requests of two people never run together on one model. When another person's turn comes, the running requests end first. A llama.cpp server is then also told to empty all its slots, which it only does if it was started with `--slot-save-path`.
+
+## Notifications to phones and programs
+
+People can be told through an ntfy server or a webhook when they are not at a page of NewHarness. Nothing is sent until you allow a host. The [guide](guide/notifications.md) has the steps for them and for you.
+
+- The list stands in **Settings**, **Phone and notifications**, under **What notifications may use**. An entry is one host with one port, such as `192.168.1.20:8090`. Without a port it is 443. There are no entries for a whole domain.
+- **This is in my home network** lets the server reach a private address there. A host in this list is open for notifications alone: nobody can use it for a model connection or an MCP server. The other way round, a host under **Allowed private addresses** is not open for notifications.
+- Every member can add devices at the hosts you allow. A member who names another one is told that it is not on the list.
+- A change of the list needs your password and is in the audit log. So is every device that somebody adds or removes, with its kind and host, but not its topic or its full address.
+- When all sessions of a person end at once, for example after a new password, their devices pause until that person presses **Test** in a browser.
+- **Offline mode** stops notifications. What comes up meanwhile is not sent later.
 
 ## The web
 

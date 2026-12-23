@@ -1,0 +1,13 @@
+.notice-device .facts { overflow-wrap: anywhere; }
+.notice-said { display: grid; gap: 0.2rem; max-width: 40rem; }
+.notice-said:not(:empty) { margin-top: 0.3rem; }
+.notice-example { display: block; }
+.notice-example b { display: block; font-weight: 600; }
+.notice-blocked { cursor: not-allowed; }
+.notice-blocked strong { color: var(--muted); }
+.notice-quiet { display: grid; gap: 0.4rem; }
+.notice-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.6rem; }
+.notice-host { display: grid; gap: 0.6rem; width: 100%; max-width: 36rem; }
+.notice-host > :empty { display: none; }
+.dialog .radio input { flex: none; }
+.dialog .radio span { min-width: 0; }

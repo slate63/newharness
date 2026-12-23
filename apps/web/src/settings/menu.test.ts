@@ -9,14 +9,14 @@ describe("the settings menu", () => {
   it("holds everything in three groups for an administrator", () => {
     expect(keys(all, true)).toEqual([
       ["assistant", ["skills", "connectors", "memory", "workspaces", "jobs"]],
-      ["yours", ["general", "models", "permissions", "account", "privacy", "storage", "api"]],
+      ["yours", ["general", "phone", "models", "permissions", "account", "privacy", "storage", "api"]],
       ["administration", ["users", "server", "audit"]],
     ]);
   });
   it("leaves out administration for a member, and whatever the server does not offer", () => {
     expect(keys(all, false).map(([key]) => key)).toEqual(["assistant", "yours"]);
-    expect(keys([], false)).toEqual([["yours", ["general"]]]);
-    expect(keys(["agent"], true)).toEqual([["assistant", ["workspaces"]], ["yours", ["general"]], ["administration", ["server", "audit"]]]);
+    expect(keys([], false)).toEqual([["yours", ["general", "phone"]]]);
+    expect(keys(["agent"], true)).toEqual([["assistant", ["workspaces"]], ["yours", ["general", "phone"]], ["administration", ["server", "audit"]]]);
   });
   it("leads every entry to a screen that marks the same entry", () => {
     for (const { entries } of menuGroups(all, true)) for (const { key, to } of entries) expect(entryOf(parseRoute(routeAddress(to)))).toBe(key);

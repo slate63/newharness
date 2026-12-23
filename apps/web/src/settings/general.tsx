@@ -3,6 +3,7 @@ import { lacksCertificate, prepareNotifications, useHostBlock } from "../host.ts
 import { attempt } from "../state/calls.ts";
 import { SetupOffer } from "../setup/setup-offer.tsx";
 import { chooseTheme, preferences, updatePreferences } from "../state/preferences.ts";
+import { routeAddress } from "../state/route.ts";
 import { unlockSound } from "../state/sound.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
@@ -57,6 +58,7 @@ function GeneralForm({ settings }: { settings: UserSettings }) {
         <Switch label={strings.notices.beginning} help={strings.notices.beginningHelp} checked={settings.noticeText} onChange={(noticeText) => attempt(() => updatePreferences({ noticeText }))} />
         <Switch label={strings.notices.sound} help={strings.notices.soundHelp} checked={settings.sound} onChange={(sound) => { if (sound) unlockSound(); return attempt(() => updatePreferences({ sound })); }} />
         {noCertificate && <Notice>{strings.notices.noCertificate}</Notice>}
+        <a className="button button-small" href={routeAddress({ screen: "settings", section: "phone" })}>{strings.notices.otherDevices}</a>
       </Part>
     </>
   );

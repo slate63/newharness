@@ -1,4 +1,4 @@
 export const settings = {
-  title: "Settings", sections: { general: "General", models: "Models", permissions: "Permissions", account: "Account and sessions", privacy: "Privacy", server: "Server settings", audit: "Audit log", users: "Users", storage: "Storage", api: "API" }, menuGroups: { assistant: "Assistant", yours: "Your settings", administration: "Administration" }, backToMenu: "Settings, back to the menu",
+  title: "Settings", sections: { general: "General", phone: "Phone and notifications", models: "Models", permissions: "Permissions", account: "Account and sessions", privacy: "Privacy", server: "Server settings", audit: "Audit log", users: "Users", storage: "Storage", api: "API" }, menuGroups: { assistant: "Assistant", yours: "Your settings", administration: "Administration" }, backToMenu: "Settings, back to the menu",
   unsaved: "Not saved yet", backToChat: "Back to chat", notAllowed: "Only the administrator can see this screen.",
 } as const;

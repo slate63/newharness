@@ -14,6 +14,8 @@ The title of the tab begins with the number of chats you have not looked at sinc
 
 You are not told about a reply that took less than five seconds, that you stopped, or that a program started with an API key. A question is always told. A chat you were not told about still gets its dot and counts in the tab if you did not see the reply end.
 
+To hear of something when you are not at a page of NewHarness, for example on your phone, see [Notifications on a phone](notifications.md).
+
 ## Settings
 
 Open **Settings**, **General**. The three switches hold for you on every device.
@@ -32,4 +34,4 @@ Open **Settings**, **General**. The three switches hold for you on every device.
 | "This browser shows notifications only for an installed app." | Most browsers on phones. The number in the tab, the messages in the page and the sound still work. |
 | "The browser is blocking notifications for this address." | You, or someone before you, answered no when the browser asked. Allow them in the browser's settings for this address. |
 
-Nothing is shown once every page of NewHarness is closed.
+Your browser shows nothing once every page of NewHarness is closed. To be told then too, see [Notifications on a phone](notifications.md).

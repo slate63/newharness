@@ -122,6 +122,20 @@ export function speakableEnd(text: string, from: number): number {
   return match ? from + match[0].length : -1;
 }
 
+const labelOfComments = /^comments:(\d+)$/;
+/** How many comments on lines went along with a message. They stand among the things the model was told right after it. */
+export function commentsWith(events: ConversationEvent[], messageId: string): number {
+  const byId = new Map(events.map((event) => [event.id, event]));
+  for (const event of events) {
+    const [, count] = (event.kind === "notice" && labelOfComments.exec(event.body.label)) || [];
+    if (count === undefined) continue;
+    let from: ConversationEvent | undefined = event;
+    while (from?.kind === "notice" && from.parentId !== null) from = byId.get(from.parentId);
+    if (from?.id === messageId) return Number(count);
+  }
+  return 0;
+}
+
 /** Reading out Markdown marks and whole code blocks helps nobody. */
 export function speakableText(markdown: string, codeBlock: string): string {
   return withoutLinks(withoutTags(withoutCode(markdown, codeBlock)))

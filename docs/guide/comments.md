@@ -1,0 +1,40 @@
+# Comments on changes
+
+In agent work you can write to the assistant about certain lines, as you would in the margin of a page. The assistant gets the lines and what you wrote about them, so you do not have to describe where something is.
+
+## Writing a comment
+
+1. Open **Changes** at the top of the conversation, and then the file.
+2. Choose a line number. For several lines, drag over their numbers.
+3. Write what should be different, and press **Add comment**.
+
+With the keyboard, Tab leads from the text of a file to its line numbers. The arrow keys move along them, Shift with an arrow key chooses several lines, and Enter opens the box.
+
+If only removed lines are among those you choose, perhaps with unchanged ones, the comment is about the text as it was. Otherwise it is about the text as it is now. The box shows the lines before you write.
+
+A comment can have 2,000 characters, and its lines 4,000. If you choose more lines than that, the box says which of them the comment is about.
+
+## Sending them
+
+Above the message box stands how many comments wait:
+
+- **Show** lists them. You can change or delete each.
+- **Discard** deletes all of them, after a question.
+- **Send** sends them together with what is in the message box. If it is empty, the message says "Please act on my comments."
+
+They also go along when you send a message in the usual way. A copy of the conversation begins without them.
+
+The comments wait on your server, so they are still there after you reload the page, and on your other devices. Up to 50 can wait in one conversation. If there is more than fits into one message, the rest follows in a second one.
+
+When you send them, the server looks for the lines again, because the file may have changed since. The assistant is told their new numbers, or that they are no longer in the file. It gets the lines as you saw them either way.
+
+In the conversation, the comments stand below your message, for example as **3 comments**. Open it to read what the assistant was told.
+
+## When a message is taken back or changed
+
+- **Take back,** while the message has not been read: its comments wait again.
+- **Sending fails:** the text and the comments stay.
+- **Edit message,** or in agent work going back to before a message: its comments are not sent again. The page says so, and you can write in the message what still counts. You find the earlier version with its comments through the arrows below the message.
+- **Answer again:** the assistant gets the comments again.
+
+If a comment was changed on another device while you were changing it too, yours is not saved and the page says so. Copy your text, close the box and open the comment again.

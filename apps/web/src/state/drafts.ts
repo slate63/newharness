@@ -3,6 +3,7 @@ import { smallerCopy } from "../pictures/smaller.ts";
 import { RequestError, uploadFile, uploadPictureView } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { attempt, call, explain } from "./calls.ts";
+import { loadComments, takeComments } from "./comments.ts";
 import { putConversation } from "./conversations.ts";
 import { go } from "./route.ts";
 import { onLeft, session } from "./session.ts";
@@ -101,7 +102,7 @@ async function upload(id: string, entry: DraftFile): Promise<Uploaded | null> {
   }
 }
 
-/** The last messages with files that were sent from this page, in case one is taken back while it waits. */
+/** The last messages with files, or with nothing but comments, that were sent from this page, in case one is taken back while it waits. */
 export const sentDrafts = createStore<Record<string, Draft>>({});
 onLeft(() => sentDrafts.set({}));
 /** A message with files can only be taken back where they were chosen. */
@@ -123,20 +124,26 @@ const putBack = (id: string, draft: Draft): void => {
   changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files] }));
 };
 
-/** Clears the draft at once and puts it back if the message could not be sent. */
+/** Clears the draft at once and puts it back if the message could not be sent. The comments that wait go with it. What does not fit follows in messages of its own. */
 export async function sendDraft(id: string): Promise<void> {
   const draft = draftOf(drafts.get(), id);
   changeDraft(id, () => emptyDraft);
-  await sendNow(id, draft);
+  const [first, ...others] = takeComments(id);
+  let went = await sendNow(id, draft, first);
+  for (const part of others) went &&= await sendNow(id, emptyDraft, part);
+  if (!went && first) await loadComments(id);
 }
-async function sendNow(id: string, draft: Draft): Promise<void> {
+async function sendNow(id: string, draft: Draft, comments: string[] = []): Promise<boolean> {
   try {
     const attachments = draft.files.flatMap(({ uploaded }) => partsOf(uploaded));
-    const { eventId } = await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }) });
-    if (draft.files.length) sentDrafts.set((all) => Object.fromEntries([...Object.entries(all), [eventId, draft]].slice(-maxFiles)));
+    const { eventId } = await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }), ...(comments.length > 0 && { comments }) });
+    // Without words of its own such a message says something that the person did not write.
+    if (draft.files.length || !draft.text.trim()) sentDrafts.set((all) => Object.fromEntries([...Object.entries(all), [eventId, draft]].slice(-maxFiles)));
+    return true;
   } catch (error) {
-    putBack(id, draft);
+    if (draft !== emptyDraft) putBack(id, draft);
     showToast("error", explain(error));
+    return false;
   }
 }
 

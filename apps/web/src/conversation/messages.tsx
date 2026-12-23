@@ -9,7 +9,7 @@ import { fileNamed, files, showFile } from "../state/files.ts";
 import { answeredLabel, modelLabel, models, sameModel } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
 import { routeAddress } from "../state/route.ts";
-import type { Partial } from "../state/open-conversation.ts";
+import { openConversation, type Partial } from "../state/open-conversation.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { formatRate, formatTokens, formatWhen } from "../ui/format.ts";
@@ -19,7 +19,7 @@ import { Popover } from "../ui/popover.tsx";
 import { canSpeak } from "../voice/device-voice.ts";
 import { read } from "../voice/player.ts";
 import { madeFiles } from "./describe-call.ts";
-import type { EventOf, Item, Marker, Step, Versions } from "./history.ts";
+import { commentsWith, type EventOf, type Item, type Marker, type Step, type Versions } from "./history.ts";
 import { ModelMenu } from "./model-menu.tsx";
 import { FromChats, linkedChatSaid, WithChatLinks } from "./past-chats.tsx";
 import { ToolView } from "./tool-view.tsx";
@@ -90,6 +90,7 @@ function MessagePictures({ id, files }: { id: string; files: Attachment[] }) {
 function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<"user">; busy: boolean; onClose: () => void }) {
   const [text, setText] = useState(event.body.text);
   const attachments = event.body.attachments.map((file) => file.id);
+  const comments = useStore(openConversation, ({ current }) => (current?.id === id ? commentsWith(current.events, event.id) : 0));
   const send = (): Promise<unknown> =>
     attempt(async () => {
       await call("conversations.send", { id, text, parentId: event.parentId, ...(attachments.length > 0 && { attachments }) });
@@ -98,7 +99,7 @@ function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<
   return (
     <div className="edit">
       <textarea value={text} rows={Math.min(12, text.split("\n").length + 1)} aria-label={words.editMessage} autoFocus onChange={(change) => setText(change.target.value)} onKeyDown={(key) => key.key === "Escape" && onClose()} />
-      <p className="help">{words.editHelp}</p>
+      <p className="help">{words.editHelp}{comments > 0 && ` ${strings.comments.notSentAgain(comments)}`}</p>
       <div className="card-actions">
         <ActionButton small look="primary" blocked={busy ? words.busy : text.trim() ? null : words.empty} busyLabel={words.sending} action={send}>{words.sendEdited}</ActionButton>
         <Button small onClick={onClose}>{strings.cancel}</Button>
@@ -234,6 +235,7 @@ function NoticeView({ label, text }: { label: string; text: string }) {
   const [kind = "", name = ""] = label.split(/:(.*)/s);
   if (kind === "skill") return <details className="quiet-note"><summary>{words.loaded(name)}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
   if (kind === "background") return <details className="quiet-note"><summary>{strings.commands.news(name.split(":")[0] ?? "")}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
+  if (kind === "comments") return <details className="quiet-note"><summary>{strings.comments.count(Number(name))}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
   if (label === "picture-refused") return <p className="quiet-note">{text}</p>;
   const known = strings.agent.notices[label] ?? strings.starts.notices[label] ?? linkedChatSaid[kind];
   if (known) return <p className="quiet-note" title={text}>{known}</p>;

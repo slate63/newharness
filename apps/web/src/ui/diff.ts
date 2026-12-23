@@ -36,6 +36,14 @@ export function hunksOf(lines: DiffLine[]): DiffLine[][] {
   return hunks;
 }
 
+/** The lines from one place in a diff to another, with their numbers. They are read from the text after, unless only removed lines are among them: then they are the earlier ones. */
+export function linesPicked(lines: readonly DiffLine[], from: number, to: number): { side: "old" | "new"; from: number; to: number; quote: string } {
+  const picked = lines.slice(from, to + 1);
+  const isOld = picked.some(({ kind }) => kind === "removed") && !picked.some(({ kind }) => kind === "added");
+  const own = picked.flatMap(({ before, after, text }) => { const number = isOld ? before : after; return number === null ? [] : [{ number, text }]; });
+  return { side: isOld ? "old" : "new", from: own.at(0)?.number ?? 1, to: own.at(-1)?.number ?? 1, quote: own.map(({ text }) => text).join("\n") };
+}
+
 type Sides<Of> = { before: Of; after: Of };
 const isCode = ({ kind }: DiffLine): boolean => kind !== "place" && kind !== "note";
 

@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { commentsWith } from "../conversation/history.ts";
 import { attempt, call } from "../state/calls.ts";
 import { changes, loadChanges, whyNoUndo } from "../state/changes.ts";
 import { changeDraft } from "../state/drafts.ts";
+import { openConversation } from "../state/open-conversation.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -17,6 +19,7 @@ const unknown = { overview: null, problem: null };
 export function RewindDialog({ id, eventId, text, onClose }: { id: string; eventId: string; text: string; onClose: () => void }) {
   // Where files cannot be put back, only the conversation goes back.
   const { overview, problem } = useStore(changes, (state) => (state.conversationId === id ? state : unknown));
+  const comments = useStore(openConversation, ({ current }) => (current?.id === id ? commentsWith(current.events, eventId) : 0));
   const noFiles = overview !== null && !overview.rewind;
   const [chosen, setWhat] = useState<What>("both");
   const what = noFiles ? "conversation" : chosen;
@@ -45,6 +48,7 @@ export function RewindDialog({ id, eventId, text, onClose }: { id: string; event
           </fieldset>
           {noFiles && <p className="help">{whyNoUndo(overview) ?? strings.files.changes.nothingToGoBackTo}</p>}
           {what !== "conversation" && <p className="help">{words.rewindLimits}</p>}
+          {what !== "files" && comments > 0 && <p className="help">{strings.comments.notBack(comments)}</p>}
           <div className="dialog-actions">
             <Button onClick={onClose}>{strings.cancel}</Button>
             <ActionButton look="danger" action={rewind}>{words.rewind}</ActionButton>

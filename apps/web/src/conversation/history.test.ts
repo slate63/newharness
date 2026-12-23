@@ -1,6 +1,6 @@
 import type { ConversationEvent } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { buildItems, isAnswered, mergeEvents, speakableEnd, speakableText, visiblePath, type EventOf } from "./history.ts";
+import { buildItems, commentsWith, isAnswered, mergeEvents, speakableEnd, speakableText, visiblePath, type EventOf } from "./history.ts";
 
 const model = { connectionId: "c1", model: "m" };
 let seq = 0;
@@ -42,6 +42,14 @@ describe("a reply under another name than the one asked for", () => {
     const noted = (head: string) => buildItems(events, head).flatMap((item) => (item.type === "reply" ? item.steps : [])).map((step) => (step.type === "assistant" ? step.otherName : undefined));
     expect(noted("f")).toEqual([{ name: "other", asked: "m" }, undefined, { name: "m", asked: "m" }]);
     expect(noted("g")).toEqual([undefined]);
+  });
+});
+
+describe("the comments that went with a message", () => {
+  const notice = (id: string, parentId: string, label: string): EventOf<"notice"> => ({ ...base(id, parentId), kind: "notice", body: { label, text: "" } });
+  it("are found behind other things the model was told, on any branch, and only for that message", () => {
+    const events = [user("a", null), notice("b", "a", "mode"), notice("c", "b", "comments:3"), assistant("d", "c"), user("e", "d"), user("f", null)];
+    expect(["a", "e", "f"].map((id) => commentsWith(events, id))).toEqual([3, 0, 0]);
   });
 });
 

@@ -2,6 +2,7 @@ import type { ChangesOverview, FileChange } from "@newharness/protocol";
 import { useState } from "react";
 import { attempt } from "../state/calls.ts";
 import { changes, loadChanges, revertFile, whyNoUndo } from "../state/changes.ts";
+import { openComment } from "../state/comments.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -9,6 +10,7 @@ import { ConfirmDialog } from "../ui/dialog.tsx";
 import { DiffCount, DiffView } from "../ui/diff-view.tsx";
 import { formatDay } from "../ui/format.ts";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
+import { useTouch } from "../ui/touch.ts";
 import { PanelHead } from "./side-panel.tsx";
 
 const words = strings.agent;
@@ -26,6 +28,7 @@ function whyNoLines({ binary, diff, added, removed, status }: FileChange, source
 /** Every file the conversation changed, with what changed in it, and why it may not be undone. */
 export function ChangesPanel({ conversationId }: { conversationId: string }) {
   const { overview, problem } = useStore(changes);
+  const isTouch = useTouch();
   const list = overview?.changes ?? null;
   const why = overview && whyNoUndo(overview);
   const [reverting, setReverting] = useState<FileChange | null>(null);
@@ -44,12 +47,13 @@ export function ChangesPanel({ conversationId }: { conversationId: string }) {
         {overview?.since && <p className="help">{more.since(formatDay(overview.since))}</p>}
         {overview?.why === "nothing-yet" && <p className="help">{more.nothingYet}</p>}
         {list && list.length > 0 && <p className="help" role="status">{words.files(list.length)} <DiffCount {...total} /></p>}
+        {overview?.changes.some((change) => change.diff) && <p className="help">{strings.comments.help}{!isTouch && ` ${strings.comments.helpKeys}`}</p>}
         {overview?.changes.map((change) => {
           const none = whyNoLines(change, overview.source);
           return (
             <details key={change.path} className="change" open={overview.changes.length === 1}>
               <summary><code className="change-path">{change.path}</code>{change.status !== "modified" && <Badge tone={tones[change.status]}>{words.statuses[change.status]}</Badge>}{!change.binary && <DiffCount added={change.added} removed={change.removed} />}</summary>
-              {none ? <p className="help">{none}</p> : <DiffView diff={change.diff} label={change.path} />}
+              {none ? <p className="help">{none}</p> : <DiffView diff={change.diff} label={change.path} onPick={(picked) => openComment({ kind: "change", path: change.path, hash: "", ...picked })} />}
               {change.undo && <Button small needsServer onClick={() => setReverting(change)}>{words.revert}</Button>}
             </details>
           );

@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { CommentBar } from "../comments/comment-bar.tsx";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { LocalPicture, PictureView } from "../pictures/picture.tsx";
+import { useWaitingComments } from "../state/comments.ts";
 import { addFiles, changeDraft, draftOf, drafts, isUnsent, removeFile, setPrivate, type DraftFile } from "../state/drafts.ts";
 import { useFeature } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
@@ -36,9 +38,13 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
   const menu = useComposerMenu({ draftId, incognito, projectId, workspaceId, text: draft.text, caret, mayAttach: useFeature("attachments"), inConversation: onCommand !== undefined });
   const isEmpty = draft.text.trim() === "" && draft.files.length === 0;
   const uploading = !isUnsent(draftId) && draft.files.some((entry) => !entry.uploaded);
+  const waiting = useWaitingComments(draftId);
   const photoComing = useStore(comingPhotos, (all) => draftId in all);
   // A command is about the conversation itself, which is at work.
-  const reason = blocked ?? (onStop && menu.command ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty ? words.empty : null);
+  const reason = blocked ?? (onStop && menu.command ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty && waiting.length === 0 ? words.empty : null);
+
+  /** On a phone this would throw the keyboard over the conversation. */
+  const focusBox = (): void => { if (matchMedia("(pointer: fine)").matches) box.current?.focus({ preventScroll: true }); };
 
   useLayoutEffect(() => {
     const element = box.current;
@@ -46,10 +52,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
     element.style.height = "auto";
     element.style.height = `${element.scrollHeight}px`;
   }, [draft.text]);
-  useEffect(() => {
-    // On a phone this would throw the keyboard over the conversation.
-    if (matchMedia("(pointer: fine)").matches) box.current?.focus({ preventScroll: true });
-  }, [draftId]);
+  useEffect(() => focusBox(), [draftId]);
 
   return (
     <form className="composer" onSubmit={(event) => { 
@@ -59,6 +62,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
       changeDraft(draftId, (current) => ({ ...current, text: "" }));
       onCommand(menu.command);
     }}>
+      <CommentBar conversationId={draftId} waiting={waiting} blocked={reason} onGone={focusBox} />
       {draft.files.length > 0 && (
         <ul className="chips" aria-label={strings.attachments.list}>
           {draft.files.map((entry) => (
@@ -89,7 +93,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
           }}
         />
         {onStop && <Button look={isEmpty ? "primary" : "plain"} icon="stop" needsServer onClick={onStop} {...(isEmpty ? { children: words.stop } : { "aria-label": words.stop, hint: words.stop })} />}
-        {(!onStop || !isEmpty) && <SendButton blocked={reason} busy={onStop !== undefined} onFork={menu.command ? undefined : onFork} />}
+        {(!onStop || !isEmpty) && <SendButton blocked={reason} busy={onStop !== undefined} forkBlocked={isEmpty ? words.empty : null} onFork={menu.command ? undefined : onFork} />}
       </div>
       <div className="composer-row">
         <Clip draftId={draftId} blocked={noFiles ?? (photoComing ? strings.attachments.photoComing : null)} />

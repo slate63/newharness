@@ -2,6 +2,7 @@ import { Component, useEffect, useRef, type MouseEvent, type ReactNode } from "r
 import { NewAgent } from "./agent/new-agent.tsx";
 import { JobsScreen } from "./jobs/jobs-screen.tsx";
 import { WorkspacesScreen } from "./workspaces/workspaces-screen.tsx";
+import { CommentBox } from "./comments/comment-box.tsx";
 import { ConnectorsScreen } from "./connectors/connectors-screen.tsx";
 import { ConversationScreen } from "./conversation/conversation-screen.tsx";
 import { NewChat } from "./conversation/new-chat.tsx";
@@ -113,6 +114,8 @@ function Shell() {
         {ready && known ? <FramedScreen route={current} /> : <Loading label={strings.connection.connecting} />}
       </main>
       {side && <SidePanel kind={side.kind} conversationId={side.id} sheet={isNarrow} inert={drawer} />}
+      {/* Out here, because on a phone the page behind the side panel is inert. */}
+      {current.screen === "conversation" && <CommentBox key={current.id} conversationId={current.id} />}
       <ScanDialog />
       <PasswordDialog />
     </div>

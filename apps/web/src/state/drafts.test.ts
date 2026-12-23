@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { addSources, attachMade, changeDraft, draftOf, drafts, newChat, removeFile, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
 import { RequestError } from "../protocol-client.ts";
+import { comments } from "./comments.ts";
 import { client, session } from "./session.ts";
+import type { LineComment } from "@newharness/protocol";
 import { toasts } from "./toasts.ts";
 
 const asked: [string, unknown][] = [];
@@ -9,6 +11,7 @@ let answer: { resolve: (value: unknown) => void; reject: (error: Error) => void 
 beforeEach(() => {
   asked.length = 0;
   drafts.set({});
+  comments.set({ conversationId: null, list: [] });
   toasts.set({ list: [] });
   session.set({ phase: "signed-in", notice: null });
   vi.stubGlobal("location", { hash: "" });
@@ -127,4 +130,56 @@ it("counts every part of a resource towards the files of a message, and lets go 
   changeDraft("a", (draft) => ({ ...draft, files: [...draft.files, { ...file, key: 103, uploaded: parts("last", 1) }] }));
   addSources("a", [{ name: "one more", source: file.source }]);
   expect(draftOf(drafts.get(), "a").files).toHaveLength(3);
+});
+
+const comment = (index: number, quote = "x"): LineComment => ({ id: `c${index}`, version: 1, conversationId: "a", target: { kind: "file", path: "a.ts", side: "new", from: 1, to: 1, quote, hash: "" }, text: "y", state: "draft", eventId: null });
+const waiting = (count: number, quote?: string) => comments.set({ conversationId: "a", list: Array.from({ length: count }, (_, index) => comment(index, quote)) });
+const sent = () => asked.flatMap(([method, params]) => (method === "conversations.send" ? [params as { id: string; text: string; comments?: string[] }] : []));
+
+it("sends the comments that wait along with the message, more than fit into one in several", async () => {
+  waiting(60);
+  write("a", "look at these");
+  await sendDraft("a");
+  expect(sent().map(({ text, comments: with_ }) => [text, with_?.length])).toEqual([["look at these", 50], ["", 10]]);
+  expect(new Set(sent().flatMap((each) => each.comments)).size).toBe(60);
+  // At once, so that a second click does not send them again.
+  expect(comments.get().list.filter((each) => each.state === "draft")).toEqual([]);
+
+  asked.length = 0;
+  waiting(20, "q".repeat(3999));
+  await sendDraft("a");
+  expect(sent().map((each) => each.comments?.length)).toEqual([10, 10]);
+});
+
+it("leaves the comments of another conversation alone", async () => {
+  waiting(1);
+  write("b", "hello");
+  await sendDraft("b");
+  expect(sent()).toEqual([{ id: "b", text: "hello" }]);
+});
+
+it("stops at the part that fails, puts the message back only when none of it went, and asks which comments still wait", async () => {
+  for (const [failing, left] of [[1, "first"], [2, ""]] as const) {
+    asked.length = 0;
+    drafts.set({});
+    waiting(120);
+    write("a", "first");
+    vi.mocked(client.request).mockImplementation(((method: string, params: unknown) => {
+      asked.push([method, params]);
+      if (method === "comments.list") return Promise.resolve([comment(1)]);
+      return method === "conversations.send" && sent().length === failing ? Promise.reject(new RequestError("invalid", "No.")) : Promise.resolve({ eventId: "e" });
+    }) as never);
+    await sendDraft("a");
+    expect(sent()).toHaveLength(failing);
+    expect(textOf("a")).toBe(left);
+    await vi.waitFor(() => expect(comments.get().list).toHaveLength(1));
+  }
+});
+
+it("leaves the box empty when a message that was only comments is taken back", async () => {
+  waiting(1);
+  vi.mocked(client.request).mockImplementation((() => Promise.resolve({ eventId: "e" })) as never);
+  await sendDraft("a");
+  await takeBack("a", { id: "e", text: "Please act on my comments.", attachments: [] });
+  expect(textOf("a")).toBe("");
 });

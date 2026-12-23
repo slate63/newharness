@@ -13,11 +13,11 @@ const slip = 10;
  * Sends on a click. Resting the mouse on it offers the other way to send; so do an arrow key while it has the focus, and a long press
  * on a touch screen, which is timed here because Safari on a phone does not report one. The writing goes on meanwhile: a menu that a mouse opened does not take the focus.
  */
-type Props = { blocked: string | null; /** The model works, so the message waits for its step to end. */ busy: boolean };
-export const SendButton = ({ blocked, busy, onFork }: Props & { onFork?: (() => void) | undefined }) =>
-  onFork ? <SendWithMenu blocked={blocked} busy={busy} onFork={onFork} /> : <Button type="submit" look="primary" icon="up" needsServer blocked={blocked} hint={words.sendHint} aria-label={words.send} />;
+type Props = { blocked: string | null; /** The model works, so the message waits for its step to end. */ busy: boolean; /** Why nothing can go to a copy alone. Comments that wait do not go there. */ forkBlocked: string | null };
+export const SendButton = ({ blocked, busy, forkBlocked, onFork }: Props & { onFork?: (() => void) | undefined }) =>
+  onFork ? <SendWithMenu blocked={blocked} busy={busy} forkBlocked={forkBlocked} onFork={onFork} /> : <Button type="submit" look="primary" icon="up" needsServer blocked={blocked} hint={words.sendHint} aria-label={words.send} />;
 
-function SendWithMenu({ blocked, busy, onFork }: Props & { onFork: () => void }) {
+function SendWithMenu({ blocked, busy, forkBlocked, onFork }: Props & { onFork: () => void }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -65,7 +65,7 @@ function SendWithMenu({ blocked, busy, onFork }: Props & { onFork: () => void })
         onKeyDown={moveInMenu}
       >
         <MenuItem icon="up" blocked={reason} onSelect={() => { hide(); button.current?.form?.requestSubmit(); }}>{words.send}{busy && <small>{words.sendWhileBusy}</small>}</MenuItem>
-        <MenuItem icon="branch" blocked={reason} onSelect={() => { hide(); onFork(); }}>{words.sendToFork}<small>{words.sendToForkHelp}</small></MenuItem>
+        <MenuItem icon="branch" blocked={reason ?? forkBlocked} onSelect={() => { hide(); onFork(); }}>{words.sendToFork}<small>{words.sendToForkHelp}</small></MenuItem>
       </div>
     </span>
   );

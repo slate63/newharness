@@ -46,7 +46,7 @@
 .command-actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
 .command-output { max-height: 60dvh; margin: 0.6rem 0; }
 
-.changes { display: grid; align-content: start; gap: 0.6rem; }
+.changes { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.6rem; }
 .change { border: 1px solid var(--line); border-radius: var(--radius); background: var(--page); }
 .change > summary { display: flex; align-items: center; gap: 0.6rem; min-height: 2.2rem; padding: 0.3rem 0.7rem; font-size: var(--small); }
 .change-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }

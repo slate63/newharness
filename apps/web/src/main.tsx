@@ -8,6 +8,7 @@ import "./styles/chats.css";
 import "./styles/panel.css";
 import "./styles/connectors.css";
 import "./styles/agent.css";
+import "./styles/comments.css";
 import "./styles/settings.css";
 import "./styles/import.css";
 import "./styles/appearance.css";

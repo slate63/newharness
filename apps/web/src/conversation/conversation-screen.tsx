@@ -9,6 +9,7 @@ import { isOpen } from "../jobs/states.ts";
 import { changeJob, useJob } from "../state/jobs.ts";
 import { attempt, call } from "../state/calls.ts";
 import { changes, loadChanges } from "../state/changes.ts";
+import { loadComments } from "../state/comments.ts";
 import { conversations, updateConversation } from "../state/conversations.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
 import { addFiles, canTakeBack, sendDraft, sentDrafts, sendToFork, takeBack } from "../state/drafts.ts";
@@ -129,7 +130,9 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
     if (isAgent && online) void loadChanges(id);
   }, [isAgent, online, id]);
   useEffect(() => {
-    if (online) void loadFiles(id);
+    if (!online) return;
+    void loadFiles(id);
+    void loadComments(id);
   }, [online, id]);
   const made = useStore(files, (state) => (state.conversationId === id ? state.list : null));
   const present = made?.filter((file) => !file.gone).length ?? 0;

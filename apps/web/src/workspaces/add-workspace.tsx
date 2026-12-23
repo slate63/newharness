@@ -64,7 +64,7 @@ function CloneForm({ onClose, onMade }: FormProps) {
       <TextField label={words.url} type="url" value={url} onChange={setUrl} help={words.urlHelp} spellCheck={false} autoComplete="off" maxLength={2000} problem={url.length > 10 && !isWeb ? words.badUrl : null} />
       <TextField label={words.name} value={name} onChange={setName} placeholder={nameFromUrl(url)} maxLength={120} />
       <TextField label={words.branch} value={branch} onChange={setBranch} help={words.branchHelp} spellCheck={false} autoComplete="off" maxLength={200} />
-      <Switch label={words.private} needsServer={false} checked={credential !== null} onChange={(on) => setCredential(on ? { username: "", password: "" } : null)} />
+      <Switch label={words.private} help={strings.pulls.cloneHelp} needsServer={false} checked={credential !== null} onChange={(on) => setCredential(on ? { username: "", password: "" } : null)} />
       {credential && <CredentialFields value={credential} onChange={setCredential} />}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>

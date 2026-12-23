@@ -1,3 +1,4 @@
+import type { GitHost } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
@@ -16,7 +17,7 @@ type Options = { purpose: HostPurpose; signal: AbortSignal };
 const isName = (name: string) => name !== "" && !/^\.{1,2}$|[\\\p{Cc}]/u.test(name);
 const isPath = (path: string) => path.split("/").every(isName);
 /** Only what a host's own address consists of. */
-function hostOf(address: string): URL | undefined {
+export function hostOf(address: string): URL | undefined {
   const url = URL.parse(address);
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return undefined;
   url.hostname = url.hostname.replace(/\.$/, "");
@@ -32,6 +33,8 @@ export class GitHosts {
   readonly #known = new Map<string, HostAdapter>();
   /** The saved accounts of a person. */
   signIns: (space: UserSpace) => readonly SignIn[] = () => [];
+  /** The account that would be used for a repository, without its token. */
+  accountFor: (space: UserSpace, repository: Repository) => GitHost | undefined = () => undefined;
   constructor(services: ConstructorParameters<typeof HostRequests>[0], waits?: Partial<Waits>) { this.requests = new HostRequests(services, waits); }
 
   /** From https://host/owner/name, with `.git`, `#ref` or `/tree/<ref>/<folder>`. Undefined when it is no such address. */
@@ -99,6 +102,11 @@ export class GitHosts {
     const way = { space, address, signIn, ...options }, adapter = await this.#adapter(way);
     const its = { ...way, adapter };
     return { adapter, ask: this.requests.ask(its), way: its, repository: { address: address.origin, path: given.path }, signIn };
+  }
+  /** The same for a host itself, with a sign-in that need not be saved yet. */
+  async at(space: UserSpace, signIn: SignIn, signal: AbortSignal): Promise<{ adapter: HostAdapter; ask: HostRequest }> {
+    const way = { space, address: new URL(signIn.address), signIn, purpose: "git" as const, signal }, adapter = await this.#adapter(way);
+    return { adapter, ask: this.requests.ask({ ...way, adapter }) };
   }
   #signIn(space: UserSpace, address: URL, hostId: string | null | undefined): SignIn | undefined {
     if (hostId === null) return undefined;

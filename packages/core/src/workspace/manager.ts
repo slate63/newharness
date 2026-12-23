@@ -8,6 +8,7 @@ import { Agreements } from "../agreements/agreements.ts";
 import { Turns } from "../archive/turns.ts";
 import { type ArchiveKind, archiveKind, stopped, unpack } from "../archive/unpack.ts";
 import { openBelow, passOver } from "../archive/walk.ts";
+import { portOf } from "../connectors/config.ts";
 import { notFound, UserError } from "../errors.ts";
 import type { OfferedFolders, OfferedPlace } from "../folders/offered.ts";
 import { folderBytes } from "../server/upkeep.ts";
@@ -20,7 +21,7 @@ import type { SandboxEgress } from "./egress.ts";
 import { FileError, type FilesCaller, openFiles, quiet, type WorkspaceFiles } from "./files.ts";
 import { isMounted, sandboxSource } from "./engines/sandbox.ts";
 import { type Instructions, type InstructionSource, instructionSources, instructionsHash, readInstructions } from "./instruction-files.ts";
-import { branchOf, configHash, type GitWork, sameWork, type Stand, standOf } from "./git/git-work.ts";
+import { branchOf, configHash, type Credential, type GitWork, sameWork, type Stand, standOf } from "./git/git-work.ts";
 import { NativeGit } from "./git/native.ts";
 import { LocalWorkspace } from "./local.ts";
 import { runConfined } from "./programs.ts";
@@ -31,7 +32,6 @@ type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trust
   /** Where git stood when the instruction files were last compared with what the person agreed to. Null when that has to be done anew, and absent in a workspace from before it was noted. */
   checkedStand?: Stand | null;
 };
-type Credential = { username: string; password: string };
 /** The kinds whose folder the server made for the workspace. Only these are ever removed, copied or given to a program. */
 const ownKinds: readonly WorkspaceInfo["kind"][] = ["clone", "upload", "scratch"];
 const onlyRead = "this folder is offered for reading only";
@@ -54,7 +54,7 @@ const quote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
 
 export type WorkspaceServices = {
   root: string; secrets: SecretStore; egress: SandboxEgress; sandbox: () => SandboxStatus; applyNetwork: () => Promise<void>; limitBytes: () => number;
-  mayReach: (userId: string, host: string) => boolean; hostList: () => string[];
+  mayReach: (userId: string, host: string, port?: number) => boolean; hostList: () => string[];
   /** Where the commands of agents in this workspace run. */
   commands: (space: UserSpace, id: string) => CommandStatus; changed: (userId: string) => void; log: (line: string) => void;
 };
@@ -232,7 +232,7 @@ export class WorkspaceManager {
     if (!URL.canParse(text) || !/^https?:$/.test(new URL(text).protocol)) throw new UserError("invalid", "Use the repository's https address, like https://github.com/owner/name.git.");
     const url = new URL(text);
     if (url.username || url.password) throw new UserError("invalid", "Put the username and token in their own fields, not in the address.");
-    if (!this.#s.mayReach(space.id, url.hostname)) throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
+    if (!this.#s.mayReach(space.id, url.hostname, portOf(url))) throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
     return url;
   }
   async clone(space: UserSpace, input: { name: string; url: string; branch?: string | undefined; credential?: Credential | undefined }): Promise<WorkspaceInfo> {
@@ -295,8 +295,10 @@ export class WorkspaceManager {
   }
   async #withHost<T>(space: UserSpace, id: string, doing: string, url: URL, work: () => Promise<T>): Promise<T> {
     if (this.#busy.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id)}.`);
+    // With a token for the whole host, no other port is open, not even the one of plain http.
+    const place = url.port ? url.host : this.credentialFor(space, id, url)?.ofHost ? `${url.hostname}:${portOf(url)}` : url.hostname;
     this.#busy.set(id, doing);
-    this.#gitHosts.set(id, url.host.includes(":") ? url.host : url.hostname);
+    this.#gitHosts.set(id, place);
     try {
       this.#s.changed(space.id);
       await this.#s.applyNetwork();

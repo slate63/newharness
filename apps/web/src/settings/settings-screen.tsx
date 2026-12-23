@@ -10,6 +10,7 @@ import { AccountSettings } from "./account.tsx";
 import { ApiSettings } from "./api-settings.tsx";
 import { AuditLog, ConnectionLog } from "./logs.tsx";
 import { GeneralSettings } from "./general.tsx";
+import { GitHostSettings } from "./git-hosts.tsx";
 import { ModelSettings } from "./model-settings.tsx";
 import { PermissionSettings } from "./permissions.tsx";
 import { PhoneSettings } from "./phone-settings.tsx";
@@ -21,7 +22,7 @@ const words = strings.settings;
 export function SettingsScreen({ section }: { section: SettingsSection }) {
   const administrator = useIsAdministrator();
   const screens: Record<SettingsSection, ReactNode> = {
-    helpers: <HelpersScreen />, general: <GeneralSettings />, phone: <PhoneSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />, api: <ApiSettings />,
+    helpers: <HelpersScreen />, general: <GeneralSettings />, phone: <PhoneSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, "git-hosts": <GitHostSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />, api: <ApiSettings />,
     users: administrator ? <UsersSettings /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     server: administrator ? <ServerSettingsScreen /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     audit: administrator ? <AuditLog /> : <Notice tone="warn">{words.notAllowed}</Notice>,

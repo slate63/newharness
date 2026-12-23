@@ -5,7 +5,7 @@ import type { Mount } from "@newharness/sandbox";
 import { UserError } from "../../errors.ts";
 import { isTemporary, temporaryGlob } from "../files.ts";
 import { runConfined } from "../programs.ts";
-import { branchOf, type GitAuthor, type GitCommit, type GitFile, type GitPlace, type GitState, type GitWork, isBranchName, isPlainName, readSmall, standOf } from "./git-work.ts";
+import { branchOf, type Credential, type GitAuthor, type GitCommit, type GitFile, type GitPlace, type GitState, type GitWork, isBranchName, isPlainName, readSmall, standOf } from "./git-work.ts";
 
 const gitLimit = 600_000;
 /** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
@@ -27,6 +27,23 @@ if [ -n "$NH_GIT_SCHEME" ]; then
 fi
 case "$1" in Username*) printf "%s" "$NH_GIT_USERNAME";; *) printf "%s" "$NH_GIT_PASSWORD";; esac
 `;
+
+/** A host can repeat what it was sent: the password, or the header it travels in. */
+export function without(credential: Credential | null, text: string): string {
+  if (!credential?.password) return text;
+  const { username, password } = credential;
+  return text.replaceAll(Buffer.from(`${username}:${password}`).toString("base64"), "...").replaceAll(password, "...");
+}
+
+/**
+ * For a sign-in that belongs to a whole host: git follows no redirect, so that nothing but this address sees it. Some hosts lead on from an address
+ * without `.git`, so that is asked for with it. The repository's config keeps the address as it is.
+ */
+export function onlyThere(origin: URL): Record<string, string> {
+  const path = origin.pathname.replace(/\/+$/, ""), wanted = `${origin.origin}${path}.git`;
+  const settings = [["http.followRedirects", "false"], ...(path.endsWith(".git") || origin.search || origin.hash ? [] : [[`url.${wanted}.insteadOf`, origin.href]])];
+  return Object.fromEntries([["GIT_CONFIG_COUNT", String(settings.length)], ...settings.flatMap(([key = "", value = ""], at) => [[`GIT_CONFIG_KEY_${at}`, key], [`GIT_CONFIG_VALUE_${at}`, value]])]) as Record<string, string>;
+}
 
 /** Lists and diffs can be long. */
 const mostOutput = 64 * 1024 * 1024;
@@ -68,13 +85,14 @@ export class NativeGit implements GitWork {
       const egressSocket = await this.#s.egressSocket();
       const credential = this.#place.credential();
       const result = await runConfined([this.#s.mount(true), { host: ask, inside: "/ask", writable: false }], ["/bin/bash", "-c", `git ${gitOptions} ${command} 2>&1`], {
-        timeoutMs: gitLimit, signal, ...(egressSocket ? { egressSocket } : {}), environment: { ...(cloning ? {} : ownRepository), ...(credential && origin ? { NH_GIT_SCHEME: `${origin.protocol}//`, NH_GIT_HOST: origin.host, NH_GIT_USERNAME: credential.username, NH_GIT_PASSWORD: credential.password } : {}) },
+        timeoutMs: gitLimit, signal, ...(egressSocket ? { egressSocket } : {}), environment: { ...(cloning ? {} : ownRepository), ...(credential && origin ? { NH_GIT_SCHEME: `${origin.protocol}//`, NH_GIT_HOST: origin.host, NH_GIT_USERNAME: credential.username, NH_GIT_PASSWORD: credential.password, ...(credential.ofHost ? onlyThere(origin) : {}) } : {}) },
       });
       if (signal.aborted) throw new UserError("unavailable", "This was stopped.");
       if (result.exitCode !== 0) {
-        if (origin && result.output.includes(otherAddress)) throw new UserError("unavailable", `The git host sends this repository on to another address, and your sign-in is only for ${origin.origin}. Clone it again from its new address.`);
-        const text = result.output.trim().split("\n").filter((line) => !/^(remote: )?(Enumerating|Counting|Compressing|Receiving|Resolving)/.test(line)).slice(-4).join(" ");
-        throw new UserError("unavailable", /Authentication failed|could not read (Username|Password)|403/i.test(text) ? "The git host refused the username or token." : `Git said: ${text.slice(0, 400) || "nothing"}`);
+        const { output } = result;
+        if (origin && (output.includes(otherAddress) || (credential?.ofHost && /returned error: 30[1278]\b/.test(output)))) throw new UserError("unavailable", `The git host sends this repository on to another address, and your sign-in is only for ${origin.origin}. Clone it again from its new address.`);
+        const text = output.trim().split("\n").filter((line) => !/^(remote: )?(Enumerating|Counting|Compressing|Receiving|Resolving)/.test(line)).slice(-4).join(" ");
+        throw new UserError("unavailable", /Authentication failed|could not read (Username|Password)|403/i.test(text) ? "The git host refused the username or token." : `Git said: ${without(credential, text).slice(0, 400) || "nothing"}`);
       }
     } finally { rmSync(ask, { recursive: true, force: true }); }
   }

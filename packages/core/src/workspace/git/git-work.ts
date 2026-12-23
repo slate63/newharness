@@ -42,11 +42,14 @@ export interface GitWork {
   commit(o: { message: string; author: GitAuthor; paths: string[] }): Promise<string>;
 }
 
+/** `ofHost`: saved for every repository of the host, and used at exactly the address that is asked. */
+export type Credential = { username: string; password: string; ofHost?: true };
+
 /** What git is told about the workspace it works on. */
 export type GitPlace = {
   userId: string; workspaceId: string; folder: string; /** Null when it was not cloned. */ origin: URL | null;
   /** Asked at each request, and answered for the stored `origin`, so a sign-in belongs to one scheme, host and port. */
-  credential: () => { username: string; password: string } | null;
+  credential: () => Credential | null;
   /**
    * Around `work` that uses the origin or the sign-in: refuses when the config is not as the clone left it, marks the workspace as busy, and opens the
    * origin's host until the work ends. `doing` is the word for a busy workspace, such as "fetching".

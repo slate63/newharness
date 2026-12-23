@@ -1,7 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { expect, it } from "vitest";
+import { GitHttp } from "../../../../../tests/fixtures/git-http.ts";
 import { isBranchName, isPlainName } from "./git-work.ts";
-import { answerer, changesIn } from "./native.ts";
+import { answerer, changesIn, onlyThere, without } from "./native.ts";
 
 const answer = (prompt: string, sign: Record<string, string> = { NH_GIT_SCHEME: "https://", NH_GIT_HOST: "git.example", NH_GIT_USERNAME: "ada", NH_GIT_PASSWORD: "token" }) => {
   const { status, stdout } = spawnSync("/bin/sh", ["-c", answerer, "ask.sh", prompt], { env: { PATH: process.env.PATH ?? "", ...sign }, encoding: "utf8" });
@@ -17,6 +22,29 @@ it("answers git's question for the sign-in only for the address it belongs to", 
   }
   // Nobody signed in: git gets nothing, and the host's refusal is what is told.
   expect(answer("Username for 'https://git.example': ", {})).toEqual([0, ""]);
+});
+
+it("asks for a repository with .git, and follows a host with a saved token nowhere", async () => {
+  const [host, other] = [await new GitHttp().listen(), await new GitHttp().listen()];
+  try {
+    for (const each of [host, other]) execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@b.example", "commit-tree", "-m", "one", execFileSync("git", ["mktree"], { cwd: each.repository("x.git"), input: "", encoding: "utf8" }).trim()], { cwd: join(each.folder, "x.git") });
+    const list = (address: string) => promisify(execFile)("git", ["ls-remote", address], { cwd: mkdtempSync(join(tmpdir(), "nh-no-repository-")), env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0", ...onlyThere(new URL(address)) } });
+    for (const address of [host.address("x"), host.address("x/"), host.address("x.git")]) {
+      host.requests.length = 0;
+      await list(address);
+      expect(host.requests.length).toBeGreaterThan(0);
+      expect(host.requests.filter(({ path }) => !path.startsWith("/x.git/")), address).toEqual([]);
+    }
+    host.instead = ({ path }) => ({ status: 302, headers: { location: other.address(path.slice(1)) } });
+    await expect(list(host.address("x"))).rejects.toThrow(/returned error: 302/);
+    expect(other.requests).toEqual([]);
+  } finally { host.close(); other.close(); }
+});
+
+it("shows nothing of a sign-in that a host repeats", () => {
+  const credential = { username: "ada", password: "kingfisher-one" }, header = Buffer.from("ada:kingfisher-one").toString("base64");
+  expect(without(credential, `remote: Basic ${header} kingfisher-one is unknown`)).toBe("remote: Basic ... ... is unknown");
+  expect(without(null, "remote: unknown")).toBe("remote: unknown");
 });
 
 it("reads git's lists and diffs together, by their order", () => {

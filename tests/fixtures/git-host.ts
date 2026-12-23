@@ -36,6 +36,8 @@ export class FakeGitHost {
   readonly requests: FakeRequest[] = [];
   /** Accepted sign-ins. Any other is refused. */
   tokens: string[] = [];
+  /** Whose tokens they are, and what they may do. Without `scopes` the host does not say, as for a fine-grained token. */
+  account: { login: string; scopes?: string } = { login: "ada" };
   /** Sent with every answer of the first port. */
   headers: Record<string, string> = {};
   /** Asked first, on both ports. */
@@ -101,6 +103,7 @@ export class FakeGitHost {
     const token = /^Bearer (.+)$/.exec(headers.authorization ?? "")?.[1];
     if (headers.authorization !== undefined && !(token && this.tokens.includes(token))) return json({ message: "Bad credentials" }, 401);
     if (path === "/meta") return json({ verifiable_password_authentication: true, installed_version: "3.17.0" });
+    if (path === "/user") return token ? { ...json({ login: this.account.login }), headers: { "content-type": "application/json", ...(this.account.scopes === undefined ? {} : { "x-oauth-scopes": this.account.scopes }) } } : json({ message: "Requires authentication" }, 401);
     const [, repos, owner = "", name = "", ...rest] = path.split("/").map(decodeURIComponent);
     const repository = repos === "repos" ? this.repositories[`${owner}/${name}`] : undefined;
     if (!repository || (repository.private && !token)) return missing;

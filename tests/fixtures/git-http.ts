@@ -13,10 +13,14 @@ export class GitHttp {
   signIn = "";
   /** Awaited before each answer. */
   before: () => Promise<void> = async () => {};
+  /** Asked first: an answer that is not git's. */
+  instead: ((request: { path: string; headers: Record<string, string> }) => { status?: number; headers?: Record<string, string>; body?: string | Buffer } | undefined) | undefined;
   readonly #server: Server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://host");
     const { authorization } = request.headers;
     this.requests.push({ method: request.method ?? "", path: url.pathname, authorization });
+    const other = this.instead?.({ path: request.url ?? "", headers: Object.fromEntries(Object.entries(request.headers).map(([key, value]) => [key, String(value)])) });
+    if (other) { response.writeHead(other.status ?? 200, other.headers).end(other.body); return; }
     void this.before().then(() => {
       if (this.signIn && authorization !== `Basic ${Buffer.from(this.signIn).toString("base64")}`) { response.writeHead(401, { "www-authenticate": 'Basic realm="git"' }).end(); return; }
       const cgi = spawn("git", ["http-backend"], { stdio: ["pipe", "pipe", "ignore"], env: {

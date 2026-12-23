@@ -31,6 +31,7 @@ export class WaitError extends UserError {
   readonly waitMs: number;
   constructor(message: string, waitMs: number) { super("unavailable", message); this.waitMs = waitMs; }
 }
+export const refusedToken = "The git host refused the token. It may have ended. Enter a new one.";
 export const unknownRepository = () => new UserError("not-found", "The git host does not know this repository, or the token may not see it.");
 
 /** The least time to the next request that an answer asks for, or 0. */
@@ -77,6 +78,8 @@ export class HostRequests {
   /** By person and host: when the last change was sent. */
   readonly #changed = new Map<string, number>();
   readonly #closing = new AbortController();
+  /** Told when a host refuses the token of a sign-in. */
+  refused: (space: UserSpace, signIn: SignIn) => void = () => {};
   constructor(services: Needs, waits: Partial<Waits> = {}) {
     this.#services = services;
     this.#waits = { withoutProgressMs: 30_000, betweenChangesMs: 1000, ...waits };
@@ -209,7 +212,11 @@ export class HostRequests {
       return way.signIn ? new UserError("refused", missingRight(headers)) : unknownRepository();
     }
     if (asIs && status < 500) return undefined;
-    if (isHome && status === 401) return way.signIn ? new UserError("refused", "The git host refused the token. It may have ended. Enter a new one.") : unknownRepository();
+    if (isHome && status === 401) {
+      if (!way.signIn) return unknownRepository();
+      this.refused(way.space, way.signIn);
+      return new UserError("refused", refusedToken);
+    }
     return new UserError("unavailable", `${at.hostname} answered with an error (${status}).`);
   }
 

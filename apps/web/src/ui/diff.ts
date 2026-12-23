@@ -1,3 +1,5 @@
+import type { Mark } from "../code/marks.ts";
+
 /** Reading a unified diff. */
 export type DiffLine = { kind: "added" | "removed" | "same" | "place" | "note"; text: string; before: number | null; after: number | null };
 
@@ -21,6 +23,57 @@ export function parseDiff(diff: string): DiffLine[] {
     else lines.push({ kind: "same", text: line.startsWith(" ") ? line.slice(1) : line, before: inside ? before++ : null, after: inside ? after++ : null });
   }
   return lines;
+}
+
+/** The passages of a diff. Between two of them a part of the file is left out. */
+export function hunksOf(lines: DiffLine[]): DiffLine[][] {
+  const hunks: DiffLine[][] = [];
+  for (const line of lines) {
+    const last = hunks.at(-1);
+    if (last && line.kind !== "place") last.push(line);
+    else hunks.push([line]);
+  }
+  return hunks;
+}
+
+type Sides<Of> = { before: Of; after: Of };
+const isCode = ({ kind }: DiffLine): boolean => kind !== "place" && kind !== "note";
+
+/** The text before and the text after, and for every line the side it is read from and where it begins there. A line that is the same on both is read from the text after. */
+export function sidesOf(lines: DiffLine[]): Sides<string> & { at: { side: "before" | "after"; from: number }[] } {
+  const parts: Sides<string[]> = { before: [], after: [] };
+  const length = { before: 0, after: 0 };
+  const at = lines.map((line) => {
+    const side = line.kind === "removed" ? "before" as const : "after" as const;
+    const place = { side, from: length[side] };
+    if (!isCode(line)) return place;
+    for (const each of ["before", "after"] as const) {
+      if (each !== side && line.kind !== "same") continue;
+      parts[each].push(line.text, "\n");
+      length[each] += line.text.length + 1;
+    }
+    return place;
+  });
+  return { before: parts.before.join(""), after: parts.after.join(""), at };
+}
+
+/** The marks of both sides handed to the lines they are in, by their places in the line. Places in the file and notes are no code and get none. */
+export function marksByLine(lines: DiffLine[], { at }: Pick<ReturnType<typeof sidesOf>, "at">, marks: Sides<readonly Mark[]>): Mark[][] {
+  const next = { before: 0, after: 0 };
+  return lines.map((line, index) => {
+    const place = at[index];
+    const found: Mark[] = [];
+    if (!place || !line.text || !isCode(line)) return found;
+    const { side, from } = place;
+    const to = from + line.text.length;
+    while ((marks[side][next[side]]?.to ?? Infinity) <= from) next[side]++;
+    for (let i = next[side]; i < marks[side].length; i++) {
+      const mark = marks[side][i];
+      if (!mark || mark.from >= to) break;
+      found.push({ from: Math.max(mark.from, from) - from, to: Math.min(mark.to, to) - from, kind: mark.kind });
+    }
+    return found;
+  });
 }
 
 export function countDiff(diff: string): { added: number; removed: number } {

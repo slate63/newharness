@@ -1,15 +1,16 @@
 .diff { max-height: 24rem; overflow: auto; border-radius: var(--radius); background: var(--sunken); font-size: 0.8125rem; line-height: 1.5; }
 .diff pre { width: max-content; min-width: 100%; }
 .diff pre code { display: block; font-size: inherit; white-space: normal; }
+.diff-part { display: block; }
 .diff-line { display: flex; }
 .diff-number { flex: none; width: 3.2em; padding-inline-end: 0.6em; color: var(--muted); text-align: end; user-select: none; }
 .diff-text { flex: 1; padding-inline: 0.4em 1em; white-space: pre; }
 .diff-added { background: var(--ok-soft); }
-.diff-added .diff-text { color: var(--ok); }
+.diff-added .diff-sign { color: var(--ok); }
 .diff-removed { background: var(--danger-soft); }
-.diff-removed .diff-text { color: var(--danger); }
+.diff-removed .diff-sign { color: var(--danger); }
 .diff-place .diff-text, .diff-note .diff-text { color: var(--muted); }
-.diff-place + .diff-line, .diff-line + .diff-place { border-top: 1px solid var(--line); }
+.diff-part + .diff-part > .diff-place, .diff-place + .diff-line { border-top: 1px solid var(--line); }
 .diff-count { flex: none; font-family: var(--mono); font-size: 0.75rem; font-weight: 600; }
 .count-added { color: var(--ok); }
 .count-removed { color: var(--danger); }

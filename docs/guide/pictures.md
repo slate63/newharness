@@ -16,6 +16,26 @@ NewHarness shows PNG, JPEG, GIF, WebP, AVIF, BMP and SVG. The beginning of the f
 
 Whether the model can see a picture is another question. The file you attach says so: "This model cannot see pictures." means that only you see it.
 
+## Smaller copies for the model
+
+A model gains nothing from a very large picture, and reading one takes long. So your browser makes a smaller copy when you attach a picture that is
+
+- longer than 1,024 points on one side, or 1,568 for a model that can read 64,000 tokens or more
+- heavier than 1.5 MB
+- neither PNG nor JPEG, because not every model program takes other kinds
+
+The file you attach then says, for example: "The model sees a smaller copy, 1,024 × 768." The copy stands upright, and what the camera noted in the photo, such as the place, is not in it. You still see your own picture. Of a moving picture the model sees one frame.
+
+If your browser cannot make the copy, your message goes out all the same, and the model is shown the original if it can be. This happens when
+
+- the browser does not know the kind of picture. Photos of an iPhone (HEIC) can be copied in Safari, but not in most other browsers
+- the browser disturbs what pages draw, to protect you from being recognised
+- the picture has more than 50 million points or more than 25 MB
+
+Small details can be lost in a copy. For small print, attach only the part of the picture that matters.
+
+## When a model program refuses a picture
+
 Some model programs refuse a kind of picture, such as WebP, although the model can see. Then your message goes to the model without it, and the chat says: "The model program did not accept photo.webp, so the model has not seen it." The picture is not sent again in this chat. Attach it as PNG or JPEG instead.
 
 ## Moving pictures

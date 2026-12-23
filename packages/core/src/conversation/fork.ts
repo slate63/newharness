@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { copiedUpTo, type ConversationEvent } from "@newharness/protocol";
 import { filesOf, wasRead } from "../attachments/attachments.ts";
 import { UserError } from "../errors.ts";
@@ -14,7 +14,7 @@ import type { StoredConversation } from "./store.ts";
 import { holdsWebText } from "./web-text.ts";
 
 /** What a conversation keeps in its folder that its history speaks of, beside its attachments. Snapshots stay behind, and what is temporary. */
-const folders = ["edits", "panel", "received", "scratch", "skills", "spill", "web"];
+const folders = ["edits", "panel", "received", "scratch", "skills", "spill", "views", "web"];
 
 const everywhere = <T>(value: T, change: (text: string) => string): T => {
   if (typeof value === "string") return change(value) as T;
@@ -97,8 +97,13 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
     renameNotes(to, ids);
     // Deleted meanwhile, and its files with it: the copy would have holes.
     if (!space.has(id)) throw new UserError("not-found", "The conversation was deleted before its copy was ready.");
-    const panel = join(to, "panel");
-    if (existsSync(panel)) for (const name of readdirSync(panel)) if (ids.has(name)) renameSync(join(panel, name), join(panel, fresh(name))); else rmSync(join(panel, name), { recursive: true, force: true });
+    // What is named after something that has another id here.
+    for (const folder of [join(to, "panel"), join(to, "views")]) {
+      if (existsSync(folder)) for (const file of readdirSync(folder)) {
+        const { name, ext } = parse(file);
+        if (ids.has(name)) renameSync(join(folder, file), join(folder, `${fresh(name)}${ext}`)); else rmSync(join(folder, file), { recursive: true, force: true });
+      }
+    }
     const place = space.conversationFolder(forkId, incognito);
     if (existsSync(to)) renameSync(to, place);
     try {

@@ -4,6 +4,7 @@ import type { UserSettings } from "@newharness/protocol";
 import { ConversationStore, type StoredConversation } from "../conversation/store.ts";
 import { notFound } from "../errors.ts";
 import { MadeFiles } from "../files/made.ts";
+import { Pictures } from "../pictures/pictures.ts";
 import type { Database, Store } from "../storage/database.ts";
 import { newId } from "../storage/ids.ts";
 import { readUserSettings, writeUserSettings } from "../storage/settings.ts";
@@ -81,6 +82,7 @@ export class UserSpace {
 export class UserSpaces {
   /** The files that conversations made. The files feature gives it what it needs. */
   readonly made = new MadeFiles();
+  readonly pictures = new Pictures(this.made);
   readonly #removed = new Set<string>();
   readonly #spaces = new Map<string, UserSpace>();
   readonly #dataDir: string;

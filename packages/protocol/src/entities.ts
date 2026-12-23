@@ -154,6 +154,10 @@ export const Attachment = z.object({
   delivery: z.enum(["text", "image", "stored", "unreadable"]), note: z.string(),
   /** By its bytes, whatever its name says. Null for no picture, and absent on older ones. */
   picture: Picture.nullable().optional(),
+  /** The smaller copy that the model is shown in place of the picture. */
+  view: Picture.optional(),
+  /** Only in the answer to an upload: the longest side of a smaller copy that the model should be shown. The page that uploaded the picture makes it. */
+  wantsView: z.number().int().optional(),
 });
 export type Attachment = z.infer<typeof Attachment>;
 

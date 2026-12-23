@@ -1,12 +1,15 @@
 import type { FileHandle } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import { Readable } from "node:stream";
 import { pictureLimits } from "@newharness/protocol";
+import { openBelow } from "../archive/walk.ts";
 import { UserError } from "../errors.ts";
 import type { Route } from "../server/http.ts";
 import type { Caller, Services } from "../server/services.ts";
 import { sendDownload } from "../server/tickets.ts";
 import { sha256 } from "../storage/ids.ts";
 import { pictureIn } from "./header.ts";
+import { viewOf } from "./pictures.ts";
 
 export const picturePath = "/api/picture";
 const pieceBytes = 65_536;
@@ -21,8 +24,16 @@ type Found = { name: string; file: FileHandle; /** Of an incognito conversation.
 async function find(s: Services, { space }: Caller, asked: URLSearchParams): Promise<Found | undefined> {
   const [conversation, attachment, made, workspace, path] = ["conversation", "attachment", "file", "workspace", "path"].map((name) => asked.get(name));
   const gone = () => new UserError("not-found", "This picture is no longer there.");
+  /** The smaller copy, where it is preferred and there is one. */
+  const smaller = async (conversationId: string, id: string) => {
+    const view = asked.get("view") === "1" ? viewOf(space, conversationId, id) : undefined;
+    return view && openBelow(dirname(view.path), basename(view.path));
+  };
   if (conversation && attachment) {
     const { incognito } = space.conversation(conversation);
+    const { name } = space.storeFor(conversation).attachment(conversation, attachment);
+    const view = await smaller(conversation, attachment);
+    if (view) return { name, file: view, hidden: incognito };
     const found = await s.attachments.open(space, conversation, attachment);
     if (!found) throw gone();
     return { ...found, hidden: incognito };
@@ -30,6 +41,8 @@ async function find(s: Services, { space }: Caller, asked: URLSearchParams): Pro
   if (conversation && made) {
     const { incognito } = space.conversation(conversation);
     const { name } = s.spaces.made.get(space, conversation, made);
+    const view = await smaller(conversation, made);
+    if (view) return { name, file: view, hidden: incognito };
     const found = await s.spaces.made.open(space, conversation, made);
     if (!found) throw gone();
     return { name, file: found.file, hidden: incognito };

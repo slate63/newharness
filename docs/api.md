@@ -99,6 +99,7 @@ Files go in as the plain body of a `POST` to an address of their own, with the s
 | Address | What it takes |
 |---|---|
 | `/api/upload?conversation=<id>&name=<file name>` | A file for a message. Name the `id` it answers with in `attachments` of `conversations.send` |
+| `/api/picture-view?conversation=<id>&attachment=<id>` | A smaller copy of a picture for the model: PNG or JPEG, up to 3 MB and 1,568 points on its longest side. With `file` in place of `attachment` it is for a file the conversation made |
 | `/api/project-file?project=<id>&name=<file name>` | A reference file for a project |
 | `/api/skill?name=<file name>` | A skill. It is scanned, and `skills.install` installs it |
 | `/api/connector-bundle?name=<file name>` | A `.mcpb` bundle. It is read, and `connectors.save` saves it |
@@ -108,6 +109,8 @@ Files go in as the plain body of a `POST` to an address of their own, with the s
 curl "http://localhost:8080/api/project-file?project=$PROJECT&name=plan.md" \
   -H "Authorization: Bearer $NEWHARNESS_KEY" --data-binary @plan.md
 ```
+
+When the answer to an upload holds `wantsView`, the picture is large or of a kind that not every model program takes. The number is the longest side the model should be shown. Make a smaller copy and send it to `/api/picture-view` before you send the message; afterwards it is refused with 409. Without a copy the model is shown the original, if it can be.
 
 Methods that produce a file answer with a `ticket`. It works once, for a minute, with a key of the same person:
 
@@ -123,7 +126,7 @@ curl "http://localhost:8080/api/picture?workspace=$WORKSPACE&path=chart.png" \
   -H "Authorization: Bearer $NEWHARNESS_KEY" -o chart.png
 ```
 
-It gives PNG, JPEG, GIF, WebP, AVIF, BMP and SVG, told by the first bytes and not by the name. Anything else is refused with 415, and a picture over 25 MB or 50 million points with 413. Other files come as a download.
+It gives PNG, JPEG, GIF, WebP, AVIF, BMP and SVG, told by the first bytes and not by the name. Anything else is refused with 415, and a picture over 25 MB or 50 million points with 413. Other files come as a download. With `view=1` you get the smaller copy that the model is shown, where there is one.
 
 For these addresses a refusal is `{"problem": "..."}`.
 

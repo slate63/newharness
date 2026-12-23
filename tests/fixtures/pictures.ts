@@ -12,13 +12,19 @@ export const png = (width: number, height: number, { frames }: { frames?: number
   Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", be32(width, height), Buffer.from([8, 6, 0, 0, 0])), ...(frames === undefined ? [] : [chunk("acTL", be32(frames, 0))]), chunk("IDAT"), chunk("IEND"),
 ]);
 
-/** `orientation`: as a camera notes how it was held, in either order of bytes. */
-export function jpeg(width: number, height: number, { orientation, little = false }: { orientation?: number; little?: boolean } = {}): Buffer {
+/** What a camera notes in a JPEG: how it was held, in either order of bytes, and `words`, such as where that was. */
+function cameraNotes(orientation: number, little = false, words = ""): Buffer {
   const [two, four] = little ? [le16, le32] : [be16, be32];
-  const tiff = Buffer.concat([Buffer.from(little ? "II" : "MM"), two(42), four(8), two(1), two(0x0112, 3), four(1), two(orientation ?? 1, 0), four(0)]);
+  const tiff = Buffer.concat([Buffer.from(little ? "II" : "MM"), two(42), four(8), two(1), two(0x0112, 3), four(1), two(orientation, 0), four(0), Buffer.from(words)]);
   const exif = Buffer.concat([Buffer.from("Exif\0\0"), tiff]);
+  return Buffer.concat([Buffer.from([0xff, 0xe1]), be16(exif.length + 2), exif]);
+}
+/** The same photo with a camera's notes in it. */
+export const withNotes = (photo: Buffer, orientation: number, words: string): Buffer => Buffer.concat([photo.subarray(0, 2), cameraNotes(orientation, false, words), photo.subarray(2)]);
+
+export function jpeg(width: number, height: number, { orientation, little = false }: { orientation?: number; little?: boolean } = {}): Buffer {
   return Buffer.concat([
-    Buffer.from([0xff, 0xd8]), ...(orientation === undefined ? [] : [Buffer.from([0xff, 0xe1]), be16(exif.length + 2), exif]),
+    Buffer.from([0xff, 0xd8]), ...(orientation === undefined ? [] : [cameraNotes(orientation, little)]),
     Buffer.from([0xff, 0xc0]), be16(11), Buffer.from([8]), be16(height, width), Buffer.from([1, 1, 0x11, 0]), Buffer.from([0xff, 0xda, 0, 2, 0xff, 0xd9]),
   ]);
 }

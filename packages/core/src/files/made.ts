@@ -17,6 +17,9 @@ import { cleanName, fittingName, numbered } from "./names.ts";
 type Place = MadeFile["place"];
 type Found = { path: string; bytes: number; modified: Date; picture?: Picture | undefined };
 type Known = Map<string, Row>;
+/** As a row holds it. The smaller copy is of this very content, so it is forgotten together with it when the file changes. */
+type Noted = Partial<Picture> & { view?: Picture };
+const notedIn = ({ picture }: Row): Noted => (picture === null ? {} : (JSON.parse(String(picture)) as Noted));
 export type Kept = { name: string; bytes: Buffer; /** Null while the step's event is not written yet, which is usual for a tool. */ eventId: string | null; place: "tool" };
 
 const largestKept = 100 * 1024 * 1024;
@@ -41,6 +44,13 @@ const isNew = (known: Known, { path, bytes, modified }: Found): boolean => { con
 export function modelName(name: string): string {
   const plain = name.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(/\[/g, "(").replace(/\]/g, ")");
   return quoteTag([...plain].slice(0, 120).join(""), "notice");
+}
+
+/** What is known of the smaller copy of a made file that the model is shown in its place. */
+export function viewOfMade(space: UserSpace, conversationId: string, id: string): Picture | undefined {
+  const root = rootOf(space, conversationId);
+  const row = space.storeFor(root).db.get("SELECT picture FROM made_files WHERE id = ? AND conversation_id = ?", id, root);
+  return row && notedIn(row).view;
 }
 
 /**
@@ -177,6 +187,12 @@ export class MadeFiles {
     return { files, bytes: files.reduce((sum, file) => sum + (file.gone ? 0 : file.bytes), 0), more: rows.length > mostListed };
   }
   get(space: UserSpace, conversationId: string, id: string): MadeFile { return this.#shown(space, this.#row(space, conversationId, id)); }
+  /** Notes that there is a smaller copy of the file. */
+  noteView(space: UserSpace, conversationId: string, id: string, view: Picture): MadeFile {
+    const row = this.#row(space, conversationId, id);
+    space.storeFor(String(row.conversation_id)).db.run("UPDATE made_files SET picture = ? WHERE id = ?", JSON.stringify({ ...notedIn(row), view } satisfies Noted), id);
+    return this.get(space, conversationId, id);
+  }
   /** Opened without following a link; undefined when it is gone. The caller closes it. */
   async open(space: UserSpace, conversationId: string, id: string): Promise<{ file: FileHandle; bytes: number } | undefined> {
     const row = this.#row(space, conversationId, id);
@@ -233,10 +249,11 @@ export class MadeFiles {
   #shown(space: UserSpace, row: Row, present = false): MadeFile {
     const place = row.place as Place;
     const path = String(row.path);
+    const { view: _view, ...picture } = notedIn(row);
     const there = present ? { bytes: Number(row.bytes) } : this.#onDisk(space, String(row.conversation_id), place, path);
     return {
       id: String(row.id), conversationId: String(row.conversation_id), eventId: row.event_id === null ? null : String(row.event_id), place, name: basename(path), path: `${inside[place]}/${path}`,
-      mediaType: String(row.media_type), bytes: there?.bytes ?? Number(row.bytes), picture: row.picture === null ? null : (JSON.parse(String(row.picture)) as Picture), changedAt: String(row.changed_at), gone: there === undefined,
+      mediaType: String(row.media_type), bytes: there?.bytes ?? Number(row.bytes), picture: picture.mediaType === undefined ? null : (picture as Picture), changedAt: String(row.changed_at), gone: there === undefined,
     };
   }
 }

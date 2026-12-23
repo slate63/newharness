@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { extname, join, posix } from "node:path";
-import { Attachment, type ConversationEvent, type ModelRef } from "@newharness/protocol";
+import { Attachment, type ConversationEvent, type ModelRef, type Picture } from "@newharness/protocol";
 import { completeChat, historyArguments } from "@newharness/runtime";
 import { openBelow } from "../archive/walk.ts";
 import type { Engine } from "../conversation/engine.ts";
@@ -17,6 +17,7 @@ import { readFile } from "../knowledge/read-file.ts";
 import { type Connections, windowOf, windowSizes } from "../models/connections.ts";
 import { priority } from "../models/queue.ts";
 import { pictureOf } from "../pictures/header.ts";
+import { keepView, viewPath, wantedSide } from "../pictures/pictures.ts";
 import { newId, now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
@@ -27,12 +28,13 @@ const messageShare = 0.4;
 const mostPages = 8;
 /** A picture has to be smaller than this for a model to be shown it. */
 const largestPicture = 15_000_000;
+const notSeen = "This model cannot see pictures. Choose one that can.";
 export const largestAttachment = 100 * 1024 * 1024;
 
 /** What the server knows beyond what the interface is told. */
 type Stored = Attachment & { file: string; /** When it came. Absent on older ones. */ addedAt?: string; textFile?: string; /** Of one that is sent in full. */ tokens?: number; summary?: string; pages?: string[] };
-/** Whether a model that sees is shown this file: a picture, also one added while the model could not see, or a scan with pictures of its pages. */
-export const isShown = ({ delivery, mediaType, bytes }: Attachment): boolean => delivery === "image" || (delivery === "unreadable" && mediaType.startsWith("image/") && bytes < largestPicture);
+/** Whether a model that sees is shown this file: a picture, also one added while the model could not see, one with a smaller copy, or a scan with pictures of its pages. */
+export const isShown = ({ delivery, mediaType, bytes, view }: Attachment): boolean => delivery === "image" || (delivery === "unreadable" && (view !== undefined || (mediaType.startsWith("image/") && bytes < largestPicture)));
 /** The names it has in the attachments folder. */
 export const filesOf = (attachment: Attachment): string[] => { const { file, textFile, pages = [] } = attachment as Stored; return [file, ...(textFile ? [textFile] : []), ...pages]; };
 
@@ -121,15 +123,15 @@ export class Attachments {
     const base = { id: newId(), addedAt, name: file, file, mediaType: mediaType(file), bytes: bytes.length, private: isPrivate, picture: pictureOf(bytes) ?? null };
     const read = await readFile(bytes, file);
     const vision = this.#vision(space, conversation);
+    const window = windowOf(windowSizes[conversation.window], this.#connections.lengthOf(space.id, this.#model(space, conversation)));
     let stored: Stored;
     if (read.kind === "image") {
-      stored = vision && bytes.length < largestPicture ? { ...base, delivery: "image", note: "The model sees this picture." } : { ...base, delivery: "unreadable", note: vision ? "This picture is too large for the model." : "This model cannot see pictures. Choose one that can." };
+      stored = vision && bytes.length < largestPicture ? { ...base, delivery: "image", note: "The model sees this picture." } : { ...base, delivery: "unreadable", note: vision ? "This picture is too large for the model." : notSeen };
     } else if (read.kind === "text") {
       const plain = [".docx", ".xlsx", ".pptx", ".pdf"].includes(extension.toLowerCase());
       const textFile = plain ? `${file}.txt` : file;
       if (plain) writeFileSync(join(folder, textFile), read.text);
       const tokens = estimateTokens(read.text);
-      const window = windowOf(windowSizes[conversation.window], this.#connections.lengthOf(space.id, this.#model(space, conversation)));
       const together = tokens + this.#waiting(space, conversationId);
       // Saved before anything else can be added, so that files that arrive together count each other.
       stored = tokens <= window * inlineShare && together <= window * messageShare
@@ -140,7 +142,27 @@ export class Attachments {
       stored = pages.length ? { ...base, delivery: "image", pages, note: `A scan: the model sees pictures of ${pages.length} of its ${read.pages} pages.` } : { ...base, delivery: "unreadable", note: "This PDF is a scan without text, and this model cannot see pictures." };
     } else stored = { ...base, delivery: "unreadable", note: read.kind === "failed" ? `It could not be read: ${read.reason}` : "This kind of file cannot be read as text. Commands can still use it." };
     space.storeFor(conversationId).saveAttachment(conversationId, stored);
-    return Attachment.parse(stored);
+    const side = read.kind === "text" || read.kind === "scan" ? undefined : wantedSide(stored, window);
+    return { ...Attachment.parse(stored), ...(side === undefined ? {} : { wantsView: side }) };
+  }
+
+  /** Takes a smaller copy of an attached picture, which the model is shown in its place. Only before the message is sent, because what the model was sent never changes. */
+  keepView(space: UserSpace, conversationId: string, id: string, bytes: Buffer, view: Picture): Attachment {
+    const store = space.storeFor(conversationId);
+    const stored = store.attachment(conversationId, id) as Stored;
+    // One that is read as text, or as the pages of a scan, needs no copy.
+    if (stored.pages || (stored.delivery !== "image" && stored.delivery !== "unreadable")) throw new UserError("invalid", "The model reads this file in another way.");
+    if (this.#isSent(space, conversationId, id)) throw new UserError("conflict", "This picture was sent already.");
+    keepView(space, conversationId, stored, bytes, view);
+    const [width, height] = [view.width, view.height].map((side) => side.toLocaleString("en-US"));
+    const seen = this.#vision(space, store.get(conversationId)) ? { delivery: "image" as const, note: `The model sees a smaller copy, ${width} × ${height}.` } : { delivery: "unreadable" as const, note: notSeen };
+    const next: Stored = { ...stored, view, ...seen };
+    store.saveAttachment(conversationId, next);
+    return Attachment.parse(next);
+  }
+  /** Whether a message holds it, also one that waits for its turn. */
+  #isSent(space: UserSpace, conversationId: string, id: string): boolean {
+    return this.#engine().queuedFiles(space, conversationId).includes(id) || space.storeFor(conversationId).events(conversationId).some((event) => event.kind === "user" && event.body.attachments.some((entry) => entry.id === id));
   }
 
   /** The file as it was given, or undefined when it is not there. The caller closes it. */
@@ -203,10 +225,11 @@ export class Attachments {
     const store = space.storeFor(conversationId);
     const stored = store.attachment(conversationId, id) as Stored;
     const events = store.events(conversationId);
-    if (this.#engine().queuedFiles(space, conversationId).includes(id) || events.some((event) => event.kind === "user" && event.body.attachments.some((entry) => entry.id === id))) throw new UserError("conflict", "That file is part of a message. Delete the conversation to remove it.");
+    if (this.#isSent(space, conversationId, id)) throw new UserError("conflict", "That file is part of a message. Delete the conversation to remove it.");
     // What the model has read stays in the conversation without the file.
     if (wasRead(events, stored)) store.update(conversationId, { filesRead: [...new Set([...(store.get(conversationId).filesRead ?? []), stored.name])] });
     for (const file of filesOf(stored)) rmSync(join(this.#folder(space, conversationId), file), { force: true });
+    if (stored.view) rmSync(viewPath(space, conversationId, id, stored.view), { force: true });
     store.deleteAttachment(id);
   }
 
@@ -229,10 +252,12 @@ export class Attachments {
       else if (stored.delivery === "stored") parts.push(source(`This file is too long to include. Read the sections you need with the read tool. Summary:\n${stored.summary}`));
       else if (!leftOut.has(id) && (vision === undefined ? stored.delivery === "image" : vision && isShown(stored))) {
         parts.push(`[Picture attached: ${stored.name}]`);
-        for (const file of stored.pages ?? [stored.file]) pictures.push({
+        const { view } = stored;
+        if (view) pictures.push({ type: "picture", id, name: stored.name, path: viewPath(space, event.conversationId, id, view), mediaType: view.mediaType, width: view.width, height: view.height });
+        else for (const file of stored.pages ?? [stored.file]) pictures.push({
           type: "picture", id, name: stored.name, path: join(folder, file), ...(stored.pages ? { mediaType: "image/jpeg", width: null, height: null } : { mediaType: stored.mediaType, width: stored.picture?.width ?? null, height: stored.picture?.height ?? null }),
         });
-      } else if ((vision !== undefined || leftOut.has(id)) && (stored.delivery === "image" || stored.mediaType.startsWith("image/"))) parts.push(`[The user attached ${stored.name}, a picture that you cannot be shown. It is at /attachments/${stored.file}.]`);
+      } else if ((vision !== undefined || leftOut.has(id)) && (stored.delivery === "image" || stored.view || stored.mediaType.startsWith("image/"))) parts.push(`[The user attached ${stored.name}, a picture that you cannot be shown. It is at /attachments/${stored.file}.]`);
       else parts.push(`[The user attached ${stored.name}, which cannot be shown to you. It is at /attachments/${stored.file}.]`);
     }
     const whole = [text, ...parts].filter(Boolean).join("\n\n");

@@ -1,5 +1,6 @@
 import type { Attachment, Conversation, MadeFile, Params, QueuedMessage } from "@newharness/protocol";
-import { RequestError, uploadFile } from "../protocol-client.ts";
+import { smallerCopy } from "../pictures/smaller.ts";
+import { RequestError, uploadFile, uploadPictureView } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { attempt, call, explain } from "./calls.ts";
 import { putConversation } from "./conversations.ts";
@@ -71,11 +72,18 @@ export function setPrivate(id: string, entry: DraftFile, isPrivate: boolean): vo
   if (!isUnsent(id)) void upload(id, next);
 }
 
+/** The model is shown a smaller copy of a large picture. Without one it is shown the original, so a failure here stops nothing. */
+async function withSmallerCopy(id: string, file: File, uploaded: Attachment): Promise<Attachment> {
+  if (uploaded.wantsView === undefined) return uploaded;
+  const copy = await smallerCopy(file, uploaded.wantsView);
+  return copy ? uploadPictureView(id, uploaded.id, copy).catch(() => uploaded) : uploaded;
+}
+
 async function upload(id: string, entry: DraftFile): Promise<Uploaded | null> {
   try {
     const { source } = entry;
     const uploaded = source.type === "file"
-      ? await uploadFile(id, source.file, entry.private, (progress) => changeFile(id, entry.key, { progress }))
+      ? await withSmallerCopy(id, source.file, await uploadFile(id, source.file, entry.private, (progress) => changeFile(id, entry.key, { progress })))
       : source.type === "made" ? await call("files.attach", { conversationId: id, id: await madeIn(id, source.file) })
         : await call("connectors.attachResource", { id: source.connectorId, uri: source.uri, conversationId: id });
     // Meanwhile the file may have been removed, or be on its way again with another privacy.

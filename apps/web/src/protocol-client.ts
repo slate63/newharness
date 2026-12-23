@@ -68,6 +68,9 @@ export type Progress = (share: number) => void;
 
 export const uploadFile = (conversationId: string, file: File, isPrivate: boolean, progress: Progress): Promise<Attachment> =>
   sendFile(`/api/upload?conversation=${encodeURIComponent(conversationId)}&name=${encodeURIComponent(file.name)}&private=${isPrivate ? 1 : 0}`, file, Attachment, progress);
+/** Gives the server a smaller copy of an attached picture, which the model is shown in its place. */
+export const uploadPictureView = (conversationId: string, attachmentId: string, copy: Blob): Promise<Attachment> =>
+  sendFile(`/api/picture-view?${new URLSearchParams({ conversation: conversationId, attachment: attachmentId })}`, copy, Attachment, () => undefined);
 export const uploadProjectFile = (projectId: string, file: File, progress: Progress): Promise<ProjectFile> =>
   sendFile(`/api/project-file?project=${encodeURIComponent(projectId)}&name=${encodeURIComponent(file.name)}`, file, ProjectFile, progress);
 /** Sends a skill to be checked. Nothing is installed until the check is confirmed. */
@@ -79,7 +82,7 @@ export const uploadWorkspace = (file: File, progress: Progress): Promise<Uploade
 export const uploadBundle = (file: File): Promise<ConnectorDraft> => sendFile(`/api/connector-bundle?name=${encodeURIComponent(file.name)}`, file, ConnectorDraft, () => undefined);
 
 /** `fetch` cannot say how much of a body has been sent, so uploads use the older request object. */
-function sendFile<T>(path: string, file: File, schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }, progress: Progress): Promise<T> {
+function sendFile<T>(path: string, file: Blob, schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }, progress: Progress): Promise<T> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", path);

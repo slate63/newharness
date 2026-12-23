@@ -2,6 +2,7 @@ import type { Result } from "@newharness/protocol";
 import { useEffect, useState } from "react";
 import { saveTicket, useHostBlock } from "../host.ts";
 import { attempt, call } from "../state/calls.ts";
+import { myFolders } from "../state/folders.ts";
 import { serverInfo, useIsAdministrator } from "../state/server-info.ts";
 import { start } from "../state/session.ts";
 import { useStore } from "../state/store.ts";
@@ -16,6 +17,9 @@ import { Part } from "./part.tsx";
 
 const words = strings.account;
 const storage = strings.storage;
+
+/** What "Delete everything" does. Whoever may use a folder of the server's machine is told that its files stay. */
+const useDeleteHelp = (): string => (useStore(myFolders).length > 0 ? `${words.deleteHelp} ${strings.folders.notDeleted}` : words.deleteHelp);
 
 /** What a person has on the server, how to take it away, and for administrators how to keep it safe. */
 export function StorageSettings() {
@@ -54,11 +58,13 @@ function Used() {
 function DataPart({ username }: { username: string }) {
   const [asking, setAsking] = useState(false);
   const noSaving = useHostBlock("save-file");
+  const hasFolders = useStore(myFolders).length > 0;
+  const deleteHelp = useDeleteHelp();
   const save = (): Promise<unknown> => attempt(async () => { saveTicket((await call("account.export", {})).ticket); showToast("info", words.exportStarted); });
   return (
     <>
-      <Part title={words.export} help={words.exportHelp}><ActionButton icon="down" blocked={noSaving} action={save}>{words.exportAction}</ActionButton></Part>
-      <Part title={words.delete} help={words.deleteHelp}><Button look="danger" needsServer onClick={() => setAsking(true)}>{words.deleteAction}</Button></Part>
+      <Part title={words.export} help={hasFolders ? `${words.exportHelp} ${strings.folders.notExported}` : words.exportHelp}><ActionButton icon="down" blocked={noSaving} action={save}>{words.exportAction}</ActionButton></Part>
+      <Part title={words.delete} help={deleteHelp}><Button look="danger" needsServer onClick={() => setAsking(true)}>{words.deleteAction}</Button></Part>
       {asking && <DeleteEverything username={username} onClose={() => setAsking(false)} />}
     </>
   );
@@ -66,6 +72,7 @@ function DataPart({ username }: { username: string }) {
 
 function DeleteEverything({ username, onClose }: { username: string; onClose: () => void }) {
   const [typed, setTyped] = useState("");
+  const deleteHelp = useDeleteHelp();
   const remove = (): Promise<unknown> =>
     attempt(async () => {
       await call("account.deleteEverything", { username: typed });
@@ -75,7 +82,7 @@ function DeleteEverything({ username, onClose }: { username: string; onClose: ()
     });
   return (
     <Dialog title={words.deleteTitle} onClose={onClose}>
-      <p>{words.deleteHelp}</p>
+      <p>{deleteHelp}</p>
       <TextField label={words.deleteConfirm(username)} value={typed} onChange={setTyped} autoComplete="off" spellCheck={false} />
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>

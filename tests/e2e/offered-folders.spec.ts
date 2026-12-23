@@ -171,6 +171,19 @@ test("the entry of a folder says what it is, and removing it leaves every file w
   await expect(dialog).toContainText("Every file in it is deleted from the server");
 });
 
+test("the storage page says that such files are neither exported nor deleted, to whoever may use them", async ({ admin: page, server }) => {
+  const notDeleted = "Files in folders of the server's machine stay where they are.";
+  await visit(page, server, "settings/storage");
+  const shown = page.getByRole("main");
+  await expect(page.getByRole("button", { name: "Delete everything" })).toBeVisible();
+  await expect(shown).not.toContainText("folders of the server's machine");
+  await offered(server, { name: "papers", writable: true });
+  await expect(shown).toContainText("Folders of the server's machine are not in it either: only single files can be downloaded there.");
+  await expect(shown).toContainText(notDeleted);
+  await page.getByRole("button", { name: "Delete everything" }).click();
+  await expect(page.locator("dialog[open]")).toContainText(notDeleted);
+});
+
 test("git is left to the machine that keeps the folder", async ({ admin: page, server }) => {
   const ada = await offered(server, { name: "papers", writable: true });
   // Git runs only in the sandbox, which this computer may not have: this stands in for it.

@@ -3,6 +3,7 @@ import { newConversation } from "../server/conversation-handlers.ts";
 import type { Caller, Handlers, Services } from "../server/services.ts";
 import { exportItem } from "./export/export-item.ts";
 import { busyConverting } from "./export/run-export.ts";
+import { keepItem } from "./keep.ts";
 import { listLibrary } from "./library.ts";
 import { shelfOf } from "./shelf.ts";
 
@@ -82,6 +83,7 @@ export const itemHandlers: Handlers = {
       return { ...s.tickets.issue(user.id, { name, mediaType, open: () => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length), done: () => { held -= bytes.length; } }), lost };
     },
   },
+  "panel.keep": { run: (params, { space }, s) => keepItem(s, space, params) },
   "library.list": { run: (params, { space }, s) => listLibrary(s, space, params) },
   "library.attachment": {
     run: async ({ conversationId, id }, { user, space }, s) => {

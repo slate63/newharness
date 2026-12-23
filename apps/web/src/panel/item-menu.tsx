@@ -14,6 +14,7 @@ import { TextField } from "../ui/field.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
 import { useDark } from "../ui/theme.ts";
+import { KeepItemDialog } from "./keep-dialog.tsx";
 import { setPlainEditor, usePlainEditor } from "./plain-editor.ts";
 
 const words = strings.items.menu;
@@ -21,7 +22,7 @@ const titleOf = (title: string): string => title || strings.panel.untitled;
 
 /** What can be done with an item beside reading and writing it. `onEditAsText` is there for kinds that are not edited as text otherwise; `editBlock` says why it cannot be now. `version` is an earlier one that is shown. */
 export function ItemMenu({ item, version, onEditAsText, editBlock = null }: { item: PanelItem; version?: number | undefined; onEditAsText?: (() => void) | undefined; editBlock?: string | null }) {
-  const [dialog, setDialog] = useState<"rename" | "copy" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "keep" | "copy" | "delete" | null>(null);
   const away = useServerBlock();
   const isPlain = usePlainEditor();
   const title = titleOf(item.title);
@@ -37,6 +38,7 @@ export function ItemMenu({ item, version, onEditAsText, editBlock = null }: { it
               <MenuItem icon="edit" blocked={away} onSelect={then(() => setDialog("rename"))}>{words.rename}</MenuItem>
               {onEditAsText && <MenuItem icon="list" blocked={away ?? editBlock} onSelect={then(onEditAsText)}>{words.asText}</MenuItem>}
               <MenuItem checked={isPlain} onSelect={then(() => setPlainEditor(!isPlain))}>{words.plain}</MenuItem>
+              <MenuItem icon="folder" blocked={away} onSelect={then(() => setDialog("keep"))}>{words.keepIn}</MenuItem>
               <MenuItem icon="copy" blocked={away} onSelect={then(() => setDialog("copy"))}>{words.copyTo}</MenuItem>
               <MenuItem icon="close" danger blocked={away} onSelect={then(() => setDialog("delete"))}>{words.delete}</MenuItem>
             </>
@@ -44,6 +46,7 @@ export function ItemMenu({ item, version, onEditAsText, editBlock = null }: { it
         }}
       </Popover>
       {dialog === "rename" && <RenameDialog item={item} onClose={onClose} />}
+      {dialog === "keep" && <KeepItemDialog item={item} onClose={onClose} />}
       {dialog === "copy" && <CopyDialog item={item} onClose={onClose} />}
       {dialog === "delete" && <DeleteDialog item={item} onClose={onClose} />}
     </>

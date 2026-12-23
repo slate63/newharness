@@ -13,6 +13,10 @@ export const LibraryEntry = z.discriminatedUnion("kind", [
 export type LibraryEntry = z.infer<typeof LibraryEntry>;
 /** The formats that suit each kind of item, whether or not this server can make them yet. */
 export const exportsOf: Readonly<Record<e.PanelType, readonly e.ExportFormat[]>> = { markdown: ["docx", "md"], slides: ["pptx", "md"], sheet: ["xlsx", "csv"], code: [], html: [], svg: [], diagram: [] };
+/** A project, or a folder of a workspace, with "" for its top. */
+const KeepTo = z.union([z.object({ projectId: id }), z.object({ workspaceId: id, folder: z.string().max(1000) })]);
+const paper = z.enum(["a4", "letter"]).optional();
+const pictures = z.array(z.string().max(2_500_000)).max(40).optional();
 const TextChange = z.tuple([z.number().int().min(0), z.number().int().min(0), z.string()]);
 
 export const itemsMethods = {
@@ -25,13 +29,15 @@ export const itemsMethods = {
   /** Copies the newest version. The original stays. */
   "panel.copyTo": method(z.object({ conversationId: id, id, to: z.discriminatedUnion("place", [z.object({ place: z.literal("chat"), id }), z.object({ place: z.literal("new-chat") }), z.object({ place: z.literal("library") })]) }), e.PanelItem),
   /** Makes a file of an item. `pictures`: its diagrams as PNG in base64, in their order, with an empty text for one that could not be drawn. A diagram without a picture is written as its source. `lost` says what is not in the file as it is on the screen. */
-  "panel.export": method(z.object({ conversationId: id, id, version: z.number().int().optional(), format: e.ExportFormat, paper: z.enum(["a4", "letter"]).optional(), pictures: z.array(z.string().max(2_500_000)).max(40).optional() }), z.object({ ticket: z.string(), lost: z.array(z.string()).max(20) })),
+  "panel.export": method(z.object({ conversationId: id, id, version: z.number().int().optional(), format: e.ExportFormat, paper, pictures }), z.object({ ticket: z.string(), lost: z.array(z.string()).max(20) })),
+  /** Puts the newest version as a file into a project or a workspace, made as by `panel.export`, or with `source` its text as it is. It replaces nothing, and `name` is the one that was free. */
+  "panel.keep": method(z.object({ conversationId: id, id, format: z.enum([...e.ExportFormat.options, "source"]), paper, pictures, to: KeepTo }), z.object({ name: z.string(), lost: z.array(z.string()).max(20) })),
   /** Items and files of all conversations that are not incognito and of all projects, the last changed first. `query` looks in titles and texts of items and in names of files. `after`: `next` of the answer before, with everything else as it was. */
   "library.list": method(z.object({ query: z.string().max(300).optional(), kinds: z.array(LibraryKind).max(8).optional(), /** Null: those without a project. */ projectId: id.nullable().optional(), after: z.string().max(100).optional() }), z.object({ entries: z.array(LibraryEntry), next: z.string().nullable() })),
   /** Downloads an attached file. */
   "library.attachment": method(z.object({ conversationId: id, id }), z.object({ ticket: z.string() })),
 };
-export const itemsAccess = { "panel.create": "change", "panel.save": "change", "panel.update": "change", "panel.delete": "change", "panel.copyTo": "change", "panel.export": "read", "library.list": "read", "library.attachment": "read" } as const satisfies AccessOf<typeof itemsMethods>;
+export const itemsAccess = { "panel.create": "change", "panel.save": "change", "panel.update": "change", "panel.delete": "change", "panel.copyTo": "change", "panel.export": "read", "panel.keep": "change", "library.list": "read", "library.attachment": "read" } as const satisfies AccessOf<typeof itemsMethods>;
 export const itemsEvents = [
   z.object({ type: z.literal("panel.deleted"), conversationId: id, id }),
 ] as const;

@@ -8,7 +8,7 @@ export const files = {
   of: (action: string, name: string) => `${action}: ${name}`,
   keep: "Keep", keepTitle: (name: string) => `Keep ${name}`, keepText: "This makes a copy. It replaces nothing: where the name is taken, the copy gets a number.", keepWhere: "Where to",
   places: { project: "A project", workspace: "A folder of a workspace", panel: "The side panel" }, placeHelp: { project: "As a reference file for every chat in it", workspace: "Where agent work can use it", panel: "Shown beside this conversation. It is deleted with it" },
-  project: "Project", folder: "Folder", folderHelp: "Leave it empty for the top. A folder that does not exist is made.", nowhere: "You have no project and no workspace yet. Make one, and you can keep files in it.",
+  project: "Project", folder: "Folder", folderHelp: "Leave it empty for the top. A folder that does not exist is made.", nowhere: "There is no project and no workspace yet that you can keep files in. Make one first.",
   kept: (name: string, place: string) => `Kept in ${place} as ${name}.`, inPanel: "the side panel",
   copyToWorkspace: (count: number) => (count === 1 ? "Copy the file into the workspace" : `Copy the ${count} files into the workspace`), copyHelp: "The copies go into the folder from-chat.",
   sizes: {

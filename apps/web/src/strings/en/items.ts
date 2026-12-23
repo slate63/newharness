@@ -43,8 +43,12 @@ export const items = {
     making: "Making the file",
     formats: { docx: "Word", pptx: "PowerPoint", xlsx: "Excel", csv: "CSV", md: "Markdown", pdf: "PDF", page: "Web page", png: "PNG", svg: "SVG", source: "Source" },
   },
+  keep: {
+    title: (title: string) => `Keep ${title}`, help: "This makes a file of the newest version. It replaces nothing: where the name is taken, the file gets a number.", kind: "Kind of file",
+    fromIncognito: "This chat is incognito. The file stays when you close the chat.", kept: (name: string, place: string) => `Kept as ${name} in ${place}.`,
+  },
   menu: {
-    more: (title: string) => `More for ${title}`, rename: "Rename", renameTitle: "Rename this item", name: "Name", asText: "Edit as text", plain: "Plain text field", copyTo: "Copy to a chat", delete: "Delete",
+    more: (title: string) => `More for ${title}`, rename: "Rename", renameTitle: "Rename this item", name: "Name", asText: "Edit as text", plain: "Plain text field", keepIn: "Keep in…", copyTo: "Copy to a chat", delete: "Delete",
     deleteTitle: "Delete this item?", deleteText: (title: string, versions: number) => (versions === 1 ? `Delete “${title}”? This cannot be undone.` : `Delete “${title}” and its ${versions} versions? This cannot be undone.`),
     copyHelp: "The copy holds the newest version. This one stays as it is.", copyWhere: "Where to", newChat: "A new chat", search: "Search your chats", noChat: "No chat has this in its title.", copyAction: "Copy",
     fromIncognito: "This chat is incognito. The copy stays in the other chat when you close this one.",

@@ -342,3 +342,28 @@ test("nothing is cut off on a phone or a wide window, in light and dark", async 
   await expect(page.getByRole("button", { name: /^AGENTS\.md/ })).toBeVisible();
   await fits(page, "workspace", () => page.getByRole("region", { name: "Workspaces", exact: true }));
 });
+
+test("an item is kept only in a folder that may be changed, and the others say why not", async ({ admin: page, server, machine }) => {
+  const ada = await offered(server, { name: "papers", writable: true }, { name: "music", writable: false });
+  await makeEntry(ada, "music");
+  await send(page, "hello");
+  await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
+  await ada.call("panel.create", { conversationId: /#\/c\/([^/]+)/.exec(page.url())?.[1] as string, type: "code", language: "text", title: "letter", content: "Dear Cleo," });
+  const dialog = page.getByRole("dialog", { name: "Keep letter" });
+  const open = async () => { await page.getByRole("button", { name: "More for letter" }).click(); await page.getByRole("menuitem", { name: "Keep in…" }).click(); };
+  await open();
+  await expect(dialog).toContainText("There is no project and no workspace yet that you can keep files in.");
+  await page.keyboard.press("Escape");
+
+  await makeEntry(ada, "papers");
+  await open();
+  const choice = dialog.getByLabel("Workspace", { exact: true });
+  await expect(choice.locator("option:checked")).toHaveText("papers");
+  await expect(choice.locator("option", { hasText: "music" })).toHaveText("music: Read only");
+  await expect(choice.locator("option", { hasText: "music" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(page.getByText("Kept as letter.txt in papers.")).toBeVisible();
+  expect(readFileSync(join(machine, "papers/letter.txt"), "utf8")).toBe("Dear Cleo,");
+  expect(readdirSync(join(machine, "music"))).toEqual(["list.txt"]);
+  ada.close();
+});

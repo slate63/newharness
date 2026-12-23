@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import type { FileHandle } from "node:fs/promises";
 import { extname, posix } from "node:path";
-import type { MadeFile, PanelType } from "@newharness/protocol";
+import type { MadeFile, PanelType, Params } from "@newharness/protocol";
 import { entriesOf, writeArchive } from "../archive/archive.ts";
 import { archivesOf } from "../archive/places.ts";
 import type { Entry } from "../archive/walk.ts";
@@ -12,6 +12,7 @@ import { largestItem } from "../panel/panel.ts";
 import { tellOfReferenceFile } from "../server/knowledge-handlers.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
+import { sayChanged } from "../workfiles/news.ts";
 import { FileError, refusalFor } from "../workspace/files.ts";
 import { fittingName, numbered } from "./names.ts";
 
@@ -46,7 +47,7 @@ async function withRoom<T>(s: Services, space: UserSpace, bytes: number, work: (
   try { return await work(); } finally { release(); }
 }
 
-/** Writes a file under the first name that is free there, and answers the name. As for the model, because it may have written both content and name. */
+/** Writes a file under the first name that is free there, and answers its path. As for the model, because it may have written both content and name. */
 async function intoWorkspace(s: Services, space: UserSpace, workspaceId: string, folder: string, name: string, bytes: Buffer): Promise<string> {
   const files = s.workspaceManager.filesFor(space, workspaceId, "model");
   const place = folder.replace(/^\/workspace(?=\/|$)/, "").replace(/^\/+|\/+$/g, "");
@@ -65,9 +66,26 @@ async function intoWorkspace(s: Services, space: UserSpace, workspaceId: string,
         throw error;
       }
       s.workspaceManager.measureAfterWork(space, workspaceId);
-      return file;
+      return at(file);
     }
   });
+}
+
+type Place = Params<"panel.keep">["to"];
+/** Throws unless the project or the workspace is this person's. */
+export function mustBeOwn(s: Services, space: UserSpace, to: Place): void {
+  if ("projectId" in to) s.projects.get(space, to.projectId); else s.workspaceManager.folder(space, to.workspaceId);
+}
+/** Puts a file beside what is in a project or a workspace, and answers the name that was free. */
+export async function keepIn(s: Services, space: UserSpace, to: Place, name: string, bytes: Buffer): Promise<string> {
+  if ("workspaceId" in to) {
+    const path = await intoWorkspace(s, space, to.workspaceId, to.folder, name, bytes);
+    sayChanged(s, space, to.workspaceId, [path], "person");
+    return posix.basename(path);
+  }
+  const file = await withRoom(s, space, bytes.length, () => s.projects.addFile(space, to.projectId, name, bytes, { beside: true }));
+  tellOfReferenceFile(s, space, to.projectId, file);
+  return file.name;
 }
 
 /** The files that a conversation takes along into a workspace. Refuses before anything else is done for it. */
@@ -156,12 +174,9 @@ export const fileHandlers: Handlers = {
         return { name: item.title };
       }
       // What it goes to must be the person's own, which is asked before the file is read.
-      if ("projectId" in to) s.projects.get(space, to.projectId); else s.workspaceManager.folder(space, to.workspaceId);
+      mustBeOwn(s, space, to);
       const bytes = await contentOf(s, space, conversationId, id, largestAttachment, "That file is larger than 100 MB, so it was not kept.");
-      if ("workspaceId" in to) return { name: await intoWorkspace(s, space, to.workspaceId, to.folder, name, bytes) };
-      const file = await withRoom(s, space, bytes.length, () => s.projects.addFile(space, to.projectId, name, bytes, { beside: true }));
-      tellOfReferenceFile(s, space, to.projectId, file);
-      return { name: file.name };
+      return { name: await keepIn(s, space, to, name, bytes) };
     },
   },
   "files.attach": {

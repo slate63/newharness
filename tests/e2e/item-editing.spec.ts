@@ -336,6 +336,50 @@ test("an item is renamed, copied to another chat and deleted from its menu", asy
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 });
 
+test("an item is kept as a file in a project and in a workspace, with what was typed just before", async ({ admin: page, script, server }) => {
+  await makePlan(page, script);
+  const { client } = await ada(server, page);
+  const dialog = page.getByRole("dialog", { name: "Keep Plan" });
+  await choose(page, "Keep in…");
+  await expect(dialog).toContainText("There is no project and no workspace yet that you can keep files in.");
+  await expect(dialog.getByRole("button", { name: "Keep", exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // A document that can be Word too is Word first.
+  const isChoice = (await client.call("server.info", {})).exports?.includes("docx");
+  const project = await client.call("projects.create", { name: "Trips" });
+  const { id: workspaceId } = await client.call("workspaces.create", { kind: "scratch", name: "Website" });
+  await edit(page);
+  await typeAfter(page, "budget", " Fresh.");
+  for (const name of ["Plan.md", "Plan (2).md"]) {
+    await choose(page, "Keep in…");
+    if (isChoice) await dialog.getByLabel("Kind of file").selectOption("Markdown");
+    await dialog.getByRole("button", { name: "Keep", exact: true }).click();
+    await expect(page.getByText(`Kept as ${name} in Trips.`)).toBeVisible();
+  }
+  await choose(page, "Keep in…");
+  await dialog.getByRole("radio", { name: /A folder of a workspace/ }).check();
+  if (isChoice) await dialog.getByLabel("Kind of file").selectOption("Markdown");
+  await dialog.getByLabel("Folder", { exact: true }).fill("docs");
+  await dialog.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(page.getByText("in Website, docs.")).toBeVisible();
+  const { services } = server.core;
+  const space = services.spaces.get((await client.call("server.info", {})).user.id);
+  expect(services.projects.get(space, project.id).files.map(({ name }) => name).toSorted()).toEqual(["Plan (2).md", "Plan.md"]);
+  expect((await client.call("workspaces.file", { id: workspaceId, path: "docs/Plan.md" })).text).toContain("900 euros. Fresh.");
+  client.close();
+});
+
+test("a file kept from an incognito chat is said to stay", async ({ admin: page, script, server }) => {
+  await page.getByRole("switch", { name: "Incognito" }).click();
+  await makePlan(page, script);
+  const { client } = await ada(server, page);
+  await client.call("projects.create", { name: "Trips" });
+  await choose(page, "Keep in…");
+  await expect(page.getByRole("dialog", { name: "Keep Plan" })).toContainText("This chat is incognito. The file stays when you close the chat.");
+  client.close();
+});
+
 test("an earlier version is not edited, and a plain text field saves in the same way", async ({ admin: page, script, server }) => {
   await makePlan(page, script);
   await edit(page);
@@ -433,6 +477,12 @@ test("nothing is cut off, in light and dark, on a phone and on a wide screen", a
   await picture("menu");
   await page.getByRole("menuitem", { name: "Copy to a chat" }).click();
   await picture("copy");
+  await page.keyboard.press("Escape");
+  await client.call("projects.create", { name: "Trips" });
+  await client.call("workspaces.create", { kind: "scratch", name: "Website" });
+  await choose(page, "Keep in…");
+  await page.getByRole("radio", { name: /A folder of a workspace/ }).check();
+  await picture("keep");
   await page.keyboard.press("Escape");
   await fill(client);
   await typeAfter(page, "budget", " Too much.");

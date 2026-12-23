@@ -18,6 +18,8 @@ Every tool asks you first. Where **Let the assistant read without asking** is of
 
 **For administrators.** **Everyone** adds the service for all people on the server. Each of them signs in or gives a key of their own, so nobody works in your account. Members can use a service only when its hosts are on the list of allowed hosts. **Let members use this service** adds them. Commands in members' workspaces may then reach these hosts too.
 
+**Asking the assistant.** You can also write "connect" and the name of a service in a chat. The assistant looks it up in the same list and puts up a card with its name, its address, every host it contacts, the access it gets and who can use it. Nothing is contacted or saved before you agree and enter your password. The access is **Read only** where the service offers that, unless you ask for more. A key is typed into the card, never into a message, and the assistant does not see it. You sign in yourself, on the screen of the MCP server. Services that need an app of your own or an address are added on the screen, and the assistant tells you where.
+
 | What you see | What to do |
 |---|---|
 | "Your administrator has to allow ... first." | Ask an administrator to add that host under **Hosts that can be offered** in the server settings. |

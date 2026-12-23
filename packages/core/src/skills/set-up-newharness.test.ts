@@ -17,6 +17,9 @@ it("the setup skill is short, names only tools that exist, and covers every step
   expect(estimateTokens(instructions)).toBeLessThan(1200);
   const named = [...instructions.matchAll(/newharness\.(\w+)/g)].map((match) => match[1] as string);
   expect(named.filter((name) => !tools.includes(name))).toEqual([]);
+  // What is ready-made is looked for before anybody has to know an address.
+  expect(named.indexOf("list_services")).toBeGreaterThan(-1);
+  expect(named.indexOf("list_services")).toBeLessThan(named.indexOf("add_mcp_server"));
   for (const step of ["Model and test", "Which model does what", "Certificate", "Second factor", "Invite people", "MCP servers", "Project", "Memory", "Backup"]) expect(instructions).toContain(`| ${step} |`);
 });
 

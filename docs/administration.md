@@ -386,12 +386,12 @@ docker compose exec server node apps/server/src/reset-password.ts <username> --r
 
 ## Letting the assistant help with setup
 
-NewHarness has an MCP server of its own, listed as **Built in** among the MCP servers. With it you can ask in a conversation what is left to set up, or ask the assistant to add a model connection, change a setting, or make a project, workspace, job or schedule.
+NewHarness has an MCP server of its own, listed as **Built in** among the MCP servers. With it you can ask in a conversation what is left to set up, or ask the assistant to add a model connection, connect a service from the list of ready-made ones, change a setting, or make a project, workspace, job or schedule.
 
 - It has the rights of the person who is asking. Members cannot reach the server's settings with it.
 - It looks things up without asking. Before every change it shows a card with the old and the new values, also in auto-run and in jobs, and a job waits for the answer. This cannot be turned off.
 - Passwords and keys are typed into the card, never into a message. The assistant does not see them. The card says where a key will be sent. Your NewHarness password belongs only in the field **Your password**.
-- It cannot touch accounts, passwords, second factors, permissions or itself, and it cannot agree to run an MCP server for you.
+- It cannot touch accounts, passwords, second factors, permissions or itself, and it cannot agree to run an MCP server for you. A service from the list is connected when you agree to a card that names its address, every host it contacts and the access it gets.
 
 Each person can switch it off for themselves. To switch it off for everyone, open it in the list and turn off **Available on this server**. Changes it made for the whole server are in the audit log.
 

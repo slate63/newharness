@@ -10,7 +10,9 @@ The owner asked for an MCP server inside NewHarness, over the same requests as t
 
 **Passwords and keys** are typed into the card and go straight to the server. The model gets only the result. The model chooses the names of an MCP server's private values, so a name that could ask for the person's own password or code is refused, and every such field says where the value will be sent. An argument that looks like a password or key is refused, though it stays in the conversation because the model wrote it there. That check goes by names and shapes, so it cannot catch every secret.
 
-**What it never offers:** passwords, the second factor, sessions, API keys, accounts, exports, deleting everything, the audit log, approval rules, tool permissions, answering its own cards, approving plans, auto-run, agreeing to an MCP server's command or address, accepting memories, installing skills, and anything about itself.
+**What it never offers:** passwords, the second factor, sessions, API keys, accounts, exports, deleting everything, the audit log, approval rules, tool permissions, answering its own cards, approving plans, auto-run, agreeing to an MCP server's command or address (but for a service of the server's own list, see below), accepting memories, installing skills, and anything about itself.
+
+**A service from the list of ready-made ones** (record 0029) is connected with one card. The assistant names only the service and whether it may change things. Address, hosts and permissions come from the list on the server, and the card shows the address, every host and the access before anything is contacted. The person agrees to the hosts with that card and their password. It is always added for that person alone, and every tool starts by asking. The sign-in is the person's own. Services that need an address or an app of one's own are added on the screen. Services nobody has tried are not named to the assistant, also when it asks for one by name.
 
 **Given up.** Someone who agrees to a card without reading it can still be misled. A setup of many steps means many cards.
 

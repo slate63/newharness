@@ -1,10 +1,11 @@
-import { compactionLevels, type Connection, ConnectionKind, type ConnectionModel, type ConnectorTransport, type ModelRef, mostRequestsAtOnce, ServerSettings, UserSettings } from "@newharness/protocol";
+import { compactionLevels, type Connection, ConnectionKind, type ConnectionModel, type ConnectorTransport, type ModelRef, mostRequestsAtOnce, type Result, serverSlug, ServerSettings, UserSettings } from "@newharness/protocol";
 import { z } from "zod";
+import { services as entries } from "../connectors/services.ts";
 import { UserError } from "../errors.ts";
 import { nextRun, parseCron } from "../jobs/cron.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
 import { looksPrivate, memberMayUse, purposeOfRole, unfit } from "../server/model-handlers.ts";
-import { type BuiltInTool, type ChangeLine, changeTool, type Desk, ForeignError, isHeld, pick, type Plan } from "./tool.ts";
+import { type BuiltInTool, type ChangeLine, changeTool, type Desk, ForeignError, isHeld, noServices, pick, type Plan, quickWay } from "./tool.ts";
 import { holdsSecret, isForeignName, plainAddress, quoted, secretProblem, splitLine } from "./words.ts";
 
 const same = "Nothing to change: it is already like that.";
@@ -274,6 +275,53 @@ const addServer = changeTool({
   },
 });
 
+const howWords: Record<string, string> = { register: "You sign in there afterwards", key: "With a key that you type in here", none: "Without signing in" };
+/** The service's own name, or the same with a number when an MCP server has it. */
+function freeName(name: string, taken: string[]): string {
+  const used = new Set(taken.map(serverSlug));
+  let free = name;
+  for (let number = 2; used.has(serverSlug(free)); number++) free = `${name} ${number}`;
+  return free;
+}
+const addReadyService = changeTool({
+  name: "add_service", description: "Connects a ready-made service from list_services. The user signs in on its screen afterwards.",
+  parameters: z.object({ service: z.string().max(100).describe("Id from list_services"), change: flag("Also let it change things, not only read") }),
+  plan: async ({ service: wanted, change = false }, { read }): Promise<Plan | string> => {
+    const offered = await read("connectors.services");
+    if (!offered.length) throw new UserError("not-found", noServices);
+    const service = pick(offered, wanted, "ready-made service");
+    const servers = await read("connectors.list");
+    const there = servers.find((each) => each.serviceId === service.id);
+    if (there) return `${same} ${service.name} is there as ${quoted(there.name)}, ${there.state.replaceAll("-", " ")}. Its screen is #/mcp/${there.id}. To connect it once more or with other access, the user opens MCP and chooses Add an MCP server.`;
+    if (service.blocked) throw new UserError("refused", service.blocked);
+    const way = quickWay(service);
+    if (!way) return `This needs steps on the screen. Tell the user: open MCP, choose Add an MCP server, then ${service.name}.`;
+    const access = service.access.find(({ id }) => id === (change ? "change" : "read")) ?? service.access[0];
+    // What people are sent leaves out that an access can have an address of its own. The card has to show the one that is contacted.
+    const entry = entries.find(({ id }) => id === service.id);
+    if (!access || !entry) throw new UserError("not-found", noServices);
+    const address = entry.access.find(({ id }) => id === access.id)?.address ?? entry.address;
+    const name = freeName(service.name, servers.map((each) => each.name));
+    const steps = way.steps.map(({ text, copy, url }) => [text, copy, url].filter(Boolean).join(" "));
+    return {
+      title: `Connect ${service.name}?`,
+      lines: [added("Name", name), added("Address", address), added("Contacts", service.hosts.join(", ")), added("How", howWords[way.way] ?? way.way), added("Access", access.title), added("Who can use it", who(false))],
+      secrets: way.wanted.map(({ name: value, title, help, required }) => ({ name: value, label: title, help: `${help} ${sentTo(new URL(address).host)}`.trim(), required })),
+      note: [
+        ...steps, service.sees, "The assistant asks you before it uses any of its tools.",
+        ...(service.access.length === 1 ? [`${service.name} offers no other access.`] : []), ...(service.checked ? [] : ["Nobody has reported yet that this works."]),
+      ].join(" "),
+      calls: [{ method: "connectors.addService", params: { serviceId: service.id, name, scope: "personal", way: way.way, access: access.id, values: {}, readWithoutAsking: false }, withSecrets: (values) => ({ values }) }],
+      done: ([result]) => {
+        const { connector } = result as Result<"connectors.addService">;
+        if (!connector) return "Nothing was saved. The user can add it on the screen: open MCP and choose Add an MCP server.";
+        const screen = `#/mcp/${connector.id}`;
+        return way.way === "register" ? `Added. It works once the user has signed in to ${service.name}. You cannot do that for them. Tell them to open the screen ${screen} and sign in there.` : `Added. It is being connected now. See with list_mcp_servers whether it works. Its screen is ${screen}.`;
+      },
+    };
+  },
+});
+
 const switchServer = changeTool({
   name: "switch_mcp_server", description: "Switches one of the user's MCP servers on or off.", parameters: z.object({ server: z.string().describe("Name or id"), on: z.boolean() }),
   plan: async ({ server, on }, { read }): Promise<Plan | string> => {
@@ -351,4 +399,4 @@ const createSchedule = changeTool({
   },
 });
 
-export const changeTools: BuiltInTool[] = [saveConnection, testModel, removeConnection, setRoles, changeSettings, changeServer, addServer, switchServer, switchSkill, createProject, createWorkspace, createJob, createSchedule];
+export const changeTools: BuiltInTool[] = [saveConnection, testModel, removeConnection, setRoles, changeSettings, changeServer, addReadyService, addServer, switchServer, switchSkill, createProject, createWorkspace, createJob, createSchedule];

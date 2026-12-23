@@ -1,4 +1,5 @@
 import { afterEach, expect } from "vitest";
+import { type ServiceEntry, services } from "../../packages/core/src/connectors/services.ts";
 import type { PendingRequest } from "../../packages/protocol/src/index.ts";
 import { TestClient } from "./client.ts";
 import type { FakeReply, FakeRequest } from "./fake-model.ts";
@@ -6,7 +7,23 @@ import { startTestServer, type TestServer } from "./server.ts";
 
 /** For tests in which the assistant asks for a change with the built-in MCP server. */
 const running: TestServer[] = [];
-afterEach(async () => { await Promise.all(running.splice(0).map((server) => server.stop())); });
+const offered: ServiceEntry[] = [];
+afterEach(async () => {
+  for (const entry of offered.splice(0)) services.splice(services.indexOf(entry), 1);
+  await Promise.all(running.splice(0).map((server) => server.stop()));
+});
+/** Puts an entry into the list of ready-made services for one test. Without changes it needs a sign-in, and people see it. */
+export function offerService(change: Partial<ServiceEntry> = {}): ServiceEntry {
+  const entry: ServiceEntry = {
+    id: "heron-issues", name: "Heron", category: "work", summary: "Issues and projects", kind: "remote", address: "https://mcp.heron.example/mcp", asksAddress: false, hosts: ["mcp.heron.example"], shareable: true,
+    ways: [{ way: "register", steps: [], wanted: [] }], access: [{ id: "read", title: "Read only", headers: {}, scopes: [] }, { id: "change", title: "Read and change", headers: {}, scopes: [] }],
+    reads: ["issues", "comments"], changes: ["comments"], sees: "Heron sees what the assistant asks for.", manageUrl: "", checked: "2026-12-22", quietTools: [], ...change,
+  };
+  services.push(entry);
+  offered.push(entry);
+  return entry;
+}
+export const keyWay: ServiceEntry["ways"] = [{ way: "key", steps: [{ text: "Make a key in the settings there.", url: "https://heron.example/keys" }], wanted: [{ name: "key", title: "API key", help: "", secret: true, required: true, initial: "" }] }];
 
 export type Call = { tool: string; args?: Record<string, unknown> };
 export const callsTool = ({ tool, args = {} }: Call): FakeReply => ({ calls: [{ name: "call_tool", args: { name: `newharness.${tool}`, arguments: args } }] });

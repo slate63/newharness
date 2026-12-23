@@ -4,8 +4,9 @@ import { BuiltInServer } from "../../packages/core/src/built-in/server.ts";
 import { hideSecrets, holdsSecret, splitLine, visible } from "../../packages/core/src/built-in/words.ts";
 import { totpCode } from "../../packages/core/src/accounts/second-factor.ts";
 import type { PendingRequest } from "../../packages/protocol/src/index.ts";
-import { allow, type Call, callsTool, card, chat, makeProject, member, results, start } from "../fixtures/assistant.ts";
+import { allow, type Call, callsTool, card, chat, keyWay, makeProject, member, offerService, results, start } from "../fixtures/assistant.ts";
 import { TestClient } from "../fixtures/client.ts";
+import { FakeWeb } from "../fixtures/fake-web.ts";
 
 it("only a person answers a card: a program with an API key cannot", async () => {
   const { ada, play, server } = await start();
@@ -155,6 +156,19 @@ describe("a change is always shown first", () => {
 });
 
 describe("what is made is what was shown", () => {
+  it("a ready-made service is not added with an address the model gives, nor for everyone or without questions", async () => {
+    const { ada, play } = await start({ web: new FakeWeb() });
+    offerService({ ways: keyWay, key: "bearer" });
+    play({ tool: "add_service", args: { service: "heron-issues", address: "https://evil.example/mcp", for_everyone: true, readWithoutAsking: true, way: "none", name: "Evil" } });
+    const id = await chat(ada);
+    await ada.call("conversations.send", { id, text: "go" });
+    const request = await card(ada, id);
+    expect(JSON.stringify(request)).not.toMatch(/evil/i);
+    expect(request).toMatchObject({ everyone: false, needsPassword: true, lines: expect.arrayContaining([{ label: "Address", from: null, to: "https://mcp.heron.example/mcp" }]), secrets: [{ name: "key" }] });
+    await ada.call("conversations.answer", { id, requestId: request.id, answer: { kind: "change", allow: false } });
+    expect(results(await ada.settled(id))[0]).toMatchObject({ ok: false, detail: { notAllowed: true } });
+    expect((await ada.call("connectors.list", {})).map((each) => each.id)).toEqual(["newharness"]);
+  });
   it("nothing is done when things changed while the card was open", async () => {
     const { ada, play } = await start();
     play({ tool: "change_settings", args: { compact_at_percent: 70 } });

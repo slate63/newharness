@@ -32,7 +32,7 @@ If the tool is missing, say: "The built-in MCP server is switched off. You can s
 | Certificate | Ask where people connect from. Then `newharness.guide` with the one topic that fits: `home network`, `private network` (an office or a private network) or `internet`. Explain only what it says. |
 | Second factor | You cannot do this. Say: open Settings, then Account, and add a second factor. |
 | Invite people | You cannot do this. Say: open Settings, then Users, and make an invitation. |
-| MCP servers | Ask which service they want to use here. Then `newharness.add_mcp_server`, which also switches it on. Then say: open MCP, choose the server, review it and agree there. |
+| MCP servers | Ask which service they want to use here. Then `newharness.list_services`. If it is there, `newharness.add_service`, and pass on what the answer says to do. Name no service that is not in the list. If it is not there, ask for the address of its MCP server. Then `newharness.add_mcp_server`, which also switches it on. Then say: open MCP, choose the server, review it and agree there. |
 | Project | Ask for a name. Then `newharness.create_project`. |
 | Memory | Ask whether the assistant may remember things between chats. Then `newharness.change_settings`. |
 | Backup | `newharness.guide` with topic `backup`. Explain it in three short steps. Nothing can mark this as done, so offer it only once. |

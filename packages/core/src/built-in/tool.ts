@@ -1,4 +1,4 @@
-import type { Connector, MethodName, Params, PendingRequest, Result } from "@newharness/protocol";
+import type { Connector, MethodName, Params, PendingRequest, Result, Service } from "@newharness/protocol";
 import { nearestNames } from "@newharness/runtime";
 import type { z } from "zod";
 import { UserError } from "../errors.ts";
@@ -6,8 +6,8 @@ import type { Caller, Services } from "../server/services.ts";
 import { quoted } from "./words.ts";
 
 /** Every method the built-in tools may use. What is not here cannot be reached through the assistant, whatever a tool does. */
-export const readMethods = ["server.info", "setup.status", "settings.get", "account.storage", "server.settings", "models.connections", "models.roles", "connectors.list", "projects.list", "workspaces.list", "jobs.list", "schedules.list", "skills.list"] as const satisfies readonly MethodName[];
-export const changeMethods = ["settings.update", "server.updateSettings", "models.saveConnection", "models.deleteConnection", "models.probe", "models.setRoles", "connectors.save", "connectors.enable", "skills.update", "projects.create", "workspaces.create", "jobs.create", "schedules.save"] as const satisfies readonly MethodName[];
+export const readMethods = ["server.info", "setup.status", "settings.get", "account.storage", "server.settings", "models.connections", "models.roles", "connectors.list", "connectors.services", "projects.list", "workspaces.list", "jobs.list", "schedules.list", "skills.list"] as const satisfies readonly MethodName[];
+export const changeMethods = ["settings.update", "server.updateSettings", "models.saveConnection", "models.deleteConnection", "models.probe", "models.setRoles", "connectors.save", "connectors.enable", "connectors.addService", "skills.update", "projects.create", "workspaces.create", "jobs.create", "schedules.save"] as const satisfies readonly MethodName[];
 export type ReadMethod = (typeof readMethods)[number];
 export type ChangeMethod = (typeof changeMethods)[number];
 
@@ -46,6 +46,11 @@ export const changeTool = <S extends z.ZodObject>(tool: Omit<ChangeTool, "kind" 
 
 /** Whether an MCP server is off because something speaks against it, and not because somebody switched it off. Its problem says what. */
 export const isHeld = ({ state, problem }: Pick<Connector, "state" | "problem">): boolean => state === "off" && problem !== "";
+
+/** How the assistant can connect a ready-made service: by a sign-in afterwards, with a key typed into the card, or with nothing. Everything else needs steps on the screen. */
+export const quickWay = ({ kind, asksAddress, ways }: Service): Service["ways"][number] | undefined => (kind === "account" || asksAddress ? undefined : ways.find(({ way }) => way === "register" || way === "key" || way === "none"));
+/** Said when nothing is offered. It does not tell which services are known but were not tried yet. */
+export const noServices = "There is no ready-made service to choose on this server yet. A service can still be connected by the address of its MCP server, which it gives in its own help pages. Ask the user for that address, then use add_mcp_server.";
 
 /** Finds what the model means by an id, a name, or a part of a name that fits only one. */
 export function pick<T extends { id: string; name: string }>(list: readonly T[], wanted: string, what: string): T {

@@ -12,6 +12,21 @@ What you write within about ten minutes becomes one new version. The arrows besi
 
 > The assistant is not yet told what you changed. Say so in your message if it matters. If it writes the item anew, your version stays among the earlier ones.
 
+## Fill in a sheet
+
+A sheet is a table you can write in at once, without pressing **Edit**. Every change is saved by itself.
+
+- **Choose a cell** with a click or the arrow keys, and type. A click on the chosen cell, a double click, Enter or F2 opens it with what it holds.
+- **Enter** saves the cell and goes down, **Tab** goes right, **Escape** leaves the cell as it was. Shift and Enter begin a new line within the cell.
+- **Yes or no** is a tick. Dates and columns with fixed choices have a field of their own.
+- **Formulas** begin with `=`, for example `=SUM(B2:B9)`. The letter of a column stands beside its name, the number of a row at its left. You see the result; the open cell shows the formula.
+- **Press the name of a column** to sort by it, again for the other direction, and once more for the original order. Only what you see is sorted. The sheet keeps its order.
+- **Row** and **Column** above the table add and remove rows and columns, at the chosen cell. Formulas follow. The arrow beside them takes back your last change.
+
+If something in the sheet does not fit, a message above it says what and in which row. **Edit as text** shows the text the sheet is made of. There you can also rename a column.
+
+If the assistant or another window changes the same cell while you write in it, yours replaces it. What the assistant wrote stays among the earlier versions.
+
 ## When something else changes the same item
 
 If the assistant or another window of yours changes the item while you write, both changes are put together. If both changed the same line, both lines stay, and a message leads you there. Delete the one you do not want.
@@ -59,8 +74,8 @@ An earlier version of a sheet is shown as a table with the results of its formul
 - **Copy to a chat** puts a copy of the newest version into another chat or a new one. From an incognito chat, the copy stays in the other chat when you close the incognito one.
 - **Delete** removes it with all its versions. This cannot be undone.
 - **Plain text field** replaces the editor with the browser's own text field. Try it if dictation, a screen reader or your keyboard has trouble with the editor. The choice counts for this browser.
-- **Edit as text** is there for sheets.
+- **Edit as text** is there for sheets, which otherwise are written in as a table.
 
 A text of more than 1,000,000 characters is too long to edit here. You can still download it.
 
-With the keyboard: Tab leaves the editor until you have typed something in it. After that, press Escape and then Tab.
+With the keyboard: Tab leaves the editor until you have typed something in it. After that, press Escape and then Tab. In a sheet, Tab leaves the table at the end of a row.

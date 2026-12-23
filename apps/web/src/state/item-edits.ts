@@ -32,8 +32,8 @@ const newestHash = (item: PanelItem): string => item.versions.at(-1)?.hash ?? ""
 
 export const textOf = (id: string): string => held.get(id)?.saver.text() ?? "";
 export const editorOf = (id: string): Held["editor"] | undefined => held.get(id)?.editor;
-/** Whether somebody is writing in the panel now. Then nothing else takes its place by itself. */
-export const isWriting = (): boolean => [...held.values()].some(({ isOpen }) => isOpen);
+/** Whether somebody is writing in the panel now. Then nothing else takes its place by itself. The grid of a sheet is open whenever the sheet is shown, so there it takes the focus as well. */
+export const isWriting = (): boolean => [...held].some(([id, { isOpen, saver }]) => isOpen && (itemEdits.get()[id]?.item.type !== "sheet" || saver.isUnsaved() || document.activeElement?.closest(".item-editor") != null));
 const isUnsaved = (id: string): boolean => held.get(id)?.saver.isUnsaved() ?? false;
 
 function drop(id: string): void {

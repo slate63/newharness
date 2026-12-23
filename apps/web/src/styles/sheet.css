@@ -1,0 +1,51 @@
+/* Every row has the same height, because only the rows in view are drawn and the others are reckoned. */
+.sheet { --sheet-row: 2rem; --sheet-number: 3.25rem; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--page); font-size: var(--small); }
+.sheet > .notice { flex: none; border-radius: 0; }
+.sheet-bar, .sheet-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem; min-height: 2.5rem; padding: 0.25rem 0.75rem; }
+.sheet-bar { border-bottom: 1px solid var(--line); }
+.sheet-bar .save-state { padding-inline: 0.5rem; }
+.sheet-foot { border-top: 1px solid var(--line); }
+.sheet-tabs { display: flex; min-width: 0; overflow-x: auto; }
+.sheet-tabs > .button { flex: none; max-width: 12rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-tabs > .button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
+.sheet-tabs > .button:focus-visible { outline-offset: -2px; }
+.sheet-sorted { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.5rem; padding: 0.25rem 0.75rem; border-bottom: 1px solid var(--line); color: var(--muted); }
+.sheet-sorted[hidden] { display: none; }
+
+.sheet-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; font-variant-numeric: tabular-nums; scroll-padding: var(--sheet-row) 0 0 calc(var(--sheet-number) + var(--sheet-first)); }
+/* Rows that are placed by themselves do not make the sheet wider, and what stays in place stays only within its row. */
+.sheet-head, .sheet-body { position: relative; width: max(100%, var(--sheet-width)); }
+.sheet-head { position: sticky; top: 0; z-index: 3; }
+.sheet-body .sheet-row { position: absolute; inset-inline: 0; }
+.sheet-row { display: grid; grid-template-columns: var(--sheet-number) var(--sheet-columns); height: var(--sheet-row); }
+.sheet-row-open { z-index: 2; }
+.sheet-number, .sheet-cell { min-width: 0; height: var(--sheet-row); padding: 0 0.5rem; border: solid var(--line); border-width: 0 1px 1px 0; background: var(--page); line-height: calc(var(--sheet-row) - 1px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-number { position: sticky; left: 0; z-index: 1; color: var(--muted); background: var(--raised); text-align: end; font-size: var(--tiny); }
+.sheet-cell { position: relative; cursor: cell; }
+.sheet-cell:nth-child(2) { position: sticky; left: var(--sheet-number); z-index: 1; }
+.sheet-cell:focus { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 0; }
+.sheet-amount { text-align: end; }
+.sheet-error { color: var(--danger); }
+.sheet-name { padding: 0; background: var(--raised); }
+.sheet-name > button { display: flex; align-items: center; gap: 0.25rem; width: 100%; height: 100%; padding: 0 0.5rem; border: 0; background: none; font-weight: 600; text-align: start; cursor: pointer; }
+.sheet-name > button:hover { background: var(--hover); }
+.sheet-name > button:focus-visible { outline-offset: -2px; border-radius: 0; }
+.sheet-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sheet-name small { margin-inline-start: auto; color: var(--muted); font-weight: 400; }
+.sheet-tick { display: grid; place-items: center; height: 100%; margin-inline: -0.5rem; cursor: pointer; }
+.sheet-tick input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); }
+.sheet-tick input[aria-disabled="true"] { opacity: 0.55; }
+
+.sheet-cell:has(> .sheet-place) { overflow: visible; z-index: 2; }
+.sheet-place { position: absolute; inset: 0 0 auto; }
+.sheet-field { display: block; width: 100%; height: calc(var(--sheet-row) - 1px); margin: 0; padding: 0 0.5rem; border: 0; border-radius: 0; background: var(--page); color: var(--text); line-height: 1.4; }
+.sheet-field, .sheet-field:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 0; }
+textarea.sheet-field { field-sizing: content; height: auto; min-height: calc(var(--sheet-row) - 1px); max-height: 12rem; padding-block: calc((var(--sheet-row) - 1px - 1.4em) / 2); resize: none; }
+
+@media (max-width: 800px), (pointer: coarse) { .sheet { --sheet-row: max(2.75rem, 44px); } }
+@media (max-width: 800px) {
+  .sheet { --sheet-number: 2.75rem; }
+  /* There is room for one thing that stays, and that is what the row is about. */
+  .sheet-number { position: static; }
+  .sheet-cell:nth-child(2) { left: 0; }
+}

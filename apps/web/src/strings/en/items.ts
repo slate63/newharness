@@ -15,6 +15,16 @@ export const items = {
       "Go to line": "Go to line", go: "Go", "Control character": "Control character", "Selection deleted": "The marked text was deleted",
     },
   },
+  grid: {
+    label: (title: string) => `Cells of ${title}`, cell: (column: string, row: number) => `${column}, row ${row}`, sheets: "Sheets",
+    row: (row: number) => `Row ${row}`, rowAbove: "Add a row above", rowBelow: "Add a row below", removeRow: (row: number) => `Remove row ${row}`, addRow: "Add a row",
+    column: (letters: string) => `Column ${letters}`, columnBefore: "Add a column before", columnAfter: "Add a column after", removeColumn: (name: string) => `Remove “${name}”`, lastColumn: "A sheet needs at least one column.",
+    mostRows: (rows: number) => `A sheet has at most ${rows.toLocaleString("en-US")} rows.`, mostColumns: (columns: number) => `A sheet has at most ${columns} columns.`,
+    newColumn: "Add a column", name: "Name", kind: "What it holds", kinds: { text: "Text", number: "Numbers", date: "Dates", "yes/no": "Yes or no", choice: "One of several choices" }, choices: "Choices", choicesHelp: "Separate them with commas.", add: "Add",
+    undo: "Undo", nothingToUndo: "There is nothing to undo.", sortHint: (name: string) => `Sort by ${name}`, sorted: (name: string) => `Sorted by ${name}. The sheet itself keeps its order.`, unsorted: "Original order",
+    unreadable: "This sheet could not be read. Correct it as text.", rowGone: "The row you were writing in was removed. What you wrote is not in the sheet.",
+    clash: (byModel: boolean, row: number) => (byModel ? `The assistant changed the same row. Both are kept; look at row ${row}.` : `This row was changed in another window as well. Both are kept; look at row ${row}.`), goToRow: "Show the row",
+  },
   edit: {
     done: "Done", doneHint: "Close the editor. What you wrote is saved.", label: (title: string) => `Text of ${title}`, sides: "What is shown", text: "Text", result: "Result",
     tooLong: "Too long to edit here. Download it instead.", earlier: "Make this the newest first.", chooseFirst: "First choose what happens to your unsaved text.",

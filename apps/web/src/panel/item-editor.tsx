@@ -9,14 +9,17 @@ import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
+import { rowOfLine } from "./grid-text.ts";
 import { usePlainEditor } from "./plain-editor.ts";
+import { SheetGrid } from "./sheet-grid.tsx";
 
 const words = strings.items.edit;
 /** From this width on there is room for the text and what it becomes beside each other. */
 const roomForBoth = 900;
 
-/** The text of an item, saved by itself while it is written, and beside it the item as it is drawn. */
-export function ItemEditor({ item, result }: { item: PanelItem; result: ReactNode }) {
+type Grid = { onEditAsText?: () => void };
+/** The text of an item, saved by itself while it is written, and beside it the item as it is drawn. With `grid` a sheet is written in as cells, which are the result as well. */
+export function ItemEditor({ item, result = null, grid }: { item: PanelItem; result?: ReactNode; grid?: Grid | undefined }) {
   const { id } = item;
   const edit = useStore(itemEdits, (all) => all[id]);
   const [problem, setProblem] = useState<string | null>(null);
@@ -28,21 +31,23 @@ export function ItemEditor({ item, result }: { item: PanelItem; result: ReactNod
     return () => { isWanted = false; };
   }, [isReady, item]);
   if (problem) return <Notice tone="error">{problem}</Notice>;
-  return edit ? <Open key={id} item={item} state={edit.state} result={result} /> : <Loading />;
+  return edit ? <Open key={id} item={item} state={edit.state} result={result} grid={grid} /> : <Loading />;
 }
 
-function Open({ item, state: { status, problem, clash }, result }: { item: PanelItem; state: NonNullable<ReturnType<typeof itemEdits.get>[string]>["state"]; result: ReactNode }) {
+function Open({ item, state: { status, problem, clash }, result, grid }: { item: PanelItem; state: NonNullable<ReturnType<typeof itemEdits.get>[string]>["state"]; result: ReactNode; grid: Grid | undefined }) {
   const { id, title } = item;
   const place = useRef<HTMLDivElement>(null);
   const [isWide, setIsWide] = useState(false);
   const [side, setSide] = useState<"text" | "result">("text");
   const isPlain = usePlainEditor();
   const group = useId();
+  const isGrid = grid !== undefined;
   useEffect(() => {
     openEditor(id);
-    editorOf(id)?.current?.focus();
+    // A grid is there as soon as its item is shown, and must not take the focus from somebody who writes a message.
+    if (!isGrid) editorOf(id)?.current?.focus();
     return () => leaveEditor(id);
-  }, [id]);
+  }, [id, isGrid]);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => { if (entry) setIsWide(entry.contentRect.width >= roomForBoth); });
     observer.observe(place.current!);
@@ -57,35 +62,46 @@ function Open({ item, state: { status, problem, clash }, result }: { item: Panel
     setSide(next);
     if (next === "result") flushEdit(id);
   };
+  // Only trouble is read out. That something was saved would interrupt whoever writes every few seconds.
+  const saving = !isGone && (
+    <>
+      <span className={trouble ? "save-state save-trouble" : "save-state"}>{!trouble && (status === "saved" ? strings.saved : strings.saving)}<span role="status">{trouble}</span></span>
+      {status === "refused" && <ActionButton small action={() => retrySave(id)}>{strings.retry}</ActionButton>}
+    </>
+  );
+  const readOnly = isGone ? words.deleted : null;
   return (
     <div ref={place} className="item-editor">
-      {!isGone && (
+      {!isGone && !isGrid && (
         <div className="item-editor-bar">
           {!isWide && (
             <div className="segments" role="radiogroup" aria-label={words.sides}>
               {(["text", "result"] as const).map((each) => <label key={each} className="segment"><input type="radio" name={group} checked={side === each} onChange={choose(each)} /><span>{words[each]}</span></label>)}
             </div>
           )}
-          {/* Only trouble is read out. That something was saved would interrupt whoever writes every few seconds. */}
-          <span className={trouble ? "save-state save-trouble" : "save-state"}>{!trouble && (status === "saved" ? strings.saved : strings.saving)}<span role="status">{trouble}</span></span>
-          {status === "refused" && <ActionButton small action={() => retrySave(id)}>{strings.retry}</ActionButton>}
+          {saving}
         </div>
       )}
       {clash && !isGone && (
-        <Notice tone="warn" action={<Button small onClick={() => { flushSync(() => { setSide("text"); clashSeen(id); }); const editor = editorOf(id)?.current; editor?.reveal(clash.line); editor?.focus(); }}>{words.goToLine}</Button>}>
-          <span role="status">{words.clash(clash.by === "model", clash.line)}</span>
+        <Notice tone="warn" action={<Button small onClick={() => { flushSync(() => { setSide("text"); clashSeen(id); }); const editor = editorOf(id)?.current; editor?.reveal(clash.line); editor?.focus(); }}>{isGrid ? strings.items.grid.goToRow : words.goToLine}</Button>}>
+          <span role="status">{isGrid ? strings.items.grid.clash(clash.by === "model", rowOfLine(textOf(id), clash.line).row + 2) : words.clash(clash.by === "model", clash.line)}</span>
         </Notice>
       )}
-      <div className="item-editor-sides">
+      {grid ? (
+        <SheetGrid
+          text={textOf(id)} label={strings.items.grid.label(title || strings.panel.untitled)} readOnly={readOnly} aside={saving} handle={editorOf(id)!} onEditAsText={isGone ? undefined : grid.onEditAsText}
+          onChange={({ changes }) => { changeEdit(id, changes); flushEdit(id); }}
+        />
+      ) : <div className="item-editor-sides">
         {/* The editor stays while the result is shown, and with it what can be undone. */}
         <div className="item-editor-text" hidden={!showsText}>
           <TextEditor
-            text={textOf(id)} language={item.type === "html" ? "html" : languageOfItem(item)} label={words.label(title || strings.panel.untitled)} plain={isPlain} readOnly={isGone ? words.deleted : null}
+            text={textOf(id)} language={item.type === "html" ? "html" : languageOfItem(item)} label={words.label(title || strings.panel.untitled)} plain={isPlain} readOnly={readOnly}
             handle={editorOf(id)!} onChange={({ changes }) => changeEdit(id, changes)} onSave={() => flushEdit(id)}
           />
         </div>
         {showsResult && result}
-      </div>
+      </div>}
     </div>
   );
 }

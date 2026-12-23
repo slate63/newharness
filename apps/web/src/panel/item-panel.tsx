@@ -38,7 +38,7 @@ function Gone({ item }: { item: PanelItem }) {
     <>
       <PanelHead><h2 title={item.title}>{item.title || words.untitled}</h2></PanelHead>
       <div className="item-bar"><span className="item-type">{words.types[item.type]}</span><span className="item-actions"><CopyButton text={textOf(item.id)} label={editing.copyText} /></span></div>
-      <ItemEditor item={item} result={null} />
+      <ItemEditor item={item} grid={item.type === "sheet" ? {} : undefined} />
     </>
   );
 }
@@ -48,7 +48,7 @@ function Item({ conversationId, item, items, version }: { conversationId: string
   const [reloads, setReloads] = useState(0);
   // Text that was left unsaved goes on in the editor.
   const isHeld = useStore(itemEdits, (all) => all[item.id] !== undefined);
-  const [isEditing, setIsEditing] = useState(isHeld);
+  const [isEditing, setIsEditing] = useState(isHeld && item.type !== "sheet");
   const [hasDraft, setHasDraft] = useState(() => draftOf(item.id) !== null);
   const tooLong = useTooLong(item);
   const { id, type, versions, language } = item;
@@ -64,6 +64,8 @@ function Item({ conversationId, item, items, version }: { conversationId: string
   };
   const isOpen = isEditing && isNewest;
   const editBlock = !isNewest ? editing.earlier : hasDraft ? editing.chooseFirst : tooLong ? editing.tooLong : null;
+  /** A sheet is written in as it stands, without pressing anything first. */
+  const isGrid = type === "sheet" && !isOpen && !source && editBlock === null;
   const edit = (): void => { setSource(false); setIsEditing(true); };
   const drawn = useAtMostEvery(current?.hash ?? "", drawnEvery);
   const params = { conversationId, id, ...(number !== undefined && { version: number }) };
@@ -94,7 +96,7 @@ function Item({ conversationId, item, items, version }: { conversationId: string
               <Button small look="quiet" aria-pressed={source} onClick={() => setSource(!source)}>{source ? words.showItem : words.showSource}</Button>
             </>
           )}
-          <CopyLaterButton label={words.copy} load={async () => (isOpen ? textOf(id) : (await call("panel.content", params)).content)} />
+          <CopyLaterButton label={words.copy} load={async () => (isOpen || isGrid ? textOf(id) : (await call("panel.content", params)).content)} />
           <DownloadMenu item={item} params={{ conversationId, id, ...(!isNewest && number !== undefined && { version: number }) }} />
           <IconButton small icon="retry" label={words.reload} needsServer onClick={() => setReloads(reloads + 1)} />
           <ItemMenu item={item} version={isNewest ? undefined : number} onEditAsText={type === "sheet" && !isOpen ? edit : undefined} editBlock={editBlock} />
@@ -103,9 +105,10 @@ function Item({ conversationId, item, items, version }: { conversationId: string
       {!isNewest && number !== undefined && (
         <Notice action={<ActionButton small action={() => attempt(() => restoreVersion(conversationId, id, number))}>{words.restore}</ActionButton>}>{words.earlier(current ? formatWhen(current.at) : "")}</Notice>
       )}
-      {hasDraft && isNewest && <DraftOffer item={item} onUse={() => { setHasDraft(false); edit(); }} onDone={() => setHasDraft(false)} />}
+      {hasDraft && isNewest && <DraftOffer item={item} onUse={() => { setHasDraft(false); if (type !== "sheet") edit(); }} onDone={() => setHasDraft(false)} />}
       {/* A new key gives every version a frame of its own, so nothing is left over from the one before. Beside the editor the one before stays until the next is drawn. */}
       {isOpen ? <ItemEditor item={item} result={<ItemFrame key={reloads} params={{ conversationId, id }} type={type} title={title} hash={drawn} />} />
+        : isGrid ? <ItemEditor key={reloads} item={item} grid={{ onEditAsText: edit }} />
         : source ? <Source key={`${number}-${reloads}`} params={params} hash={current?.hash} language={languageOfItem(item)} /> : <ItemFrame key={`${number}-${reloads}`} params={params} type={type} title={title} hash={current?.hash} />}
     </>
   );

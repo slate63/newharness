@@ -43,7 +43,7 @@ import { editTool, searchTool, writeTool } from "./tools/files.ts";
 import { todoOn, todoTool } from "./tools/todo.ts";
 import { atMessage, atTurn, isMarked } from "./server/session-place.ts";
 import { workspaceHandlers, workspaceUpload } from "./server/workspace-handlers.ts";
-import { readInstructionFiles } from "./workspace/instruction-files.ts";
+import { writeInstructions } from "./workspace/instruction-files.ts";
 import { WorkspaceManager } from "./workspace/manager.ts";
 import { Jobs, placeOn } from "./jobs/jobs.ts";
 import { jobHandlers } from "./server/job-handlers.ts";
@@ -175,8 +175,9 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   const workspaceManager: WorkspaceManager = new WorkspaceManager({
     root: config.workspacesDir, secrets, egress, sandbox: () => sandbox, applyNetwork: () => network.apply(), limitBytes: () => settings().limits.workspaceBytes, mayReach, hostList: () => settings().hostList,
     commands: (space, id) => commandsFor(space, { kind: "agent", workspaceId: id }),
-    changed: (userId) => bus.toUser(userId, { type: "workspaces.changed" }),
+    changed: (userId) => bus.toUser(userId, { type: "workspaces.changed" }), log: config.log,
   });
+  workspaceManager.trustTaken = (userId, id) => connectors.stopOfWorkspace(userId, id);
   workspaceManager.commandRuns = (id) => workspaces.commandRuns(id);
   const workspaceExists = (space: UserSpace, id: string) => workspaceManager.has(space, id);
   network.addSource("git", () => workspaceManager.gitHosts());
@@ -226,8 +227,8 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       prefixParts: async (space, conversation, first) => [
         ...(conversation.helper ? [{ name: "Helper", text: helperBrief(conversation.helper, commandsFor(space, conversation).engine !== "none") }] : []),
         ...projects.prefixParts(space, conversation.projectId),
-        ...(conversation.kind === "agent" && conversation.workspaceId && workspaceManager.trusted(space, conversation.workspaceId)
-          ? [{ name: "Instruction files", text: await readInstructionFiles(workspaces.for(space, conversation), 2500) }].filter((part) => part.text) : []),
+        ...(conversation.kind === "agent" && conversation.workspaceId
+          ? [{ name: "Instruction files", text: writeInstructions(await workspaceManager.instructionsFor(space, conversation.workspaceId), 2500) }].filter((part) => part.text) : []),
         ...(mayUse(conversation, "call_tool") ? [...(await connectedServices(connectors, space.id)), ...(await alwaysLoaded(connectors, space.id, conversation.kind === "agent" ? 1000 : 500))] : []),
         ...(mayUse(conversation, "activate_skill") ? await skills.catalogue(space, conversation, first) : []),
         ...(await features.hooks.prefixParts(space, conversation, first)),
@@ -356,6 +357,8 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   for (const { id } of accounts.users()) try { spaces.get(id).clearUnfinished(); } catch (error) { config.log(`Unfinished copies of account ${id}: ${String(error)}`); }
   // Before jobs go on, because their work may use one.
   features.start();
+  // Before any work begins, and once offered folders are known.
+  for (const { id } of accounts.users()) try { await workspaceManager.noteInstructions(spaces.get(id)); } catch (error) { config.log(`Instruction files of account ${id}: ${String(error)}`); }
   // Without a model yet, jobs wait for that answer: one may be a moment away, and a job without a model fails for good.
   if (connections.defaultModel(SERVER_OWNER)) jobs.start();
   else {

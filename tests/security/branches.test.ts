@@ -160,3 +160,16 @@ it("clones, fetches, pulls and counts what is to be pushed, with a config that s
   await expect(ada.call("workspaces.git", { id, action: "push" })).rejects.toThrow(/username or token/);
   expect(text(".git/config")).toBe(config);
 }, 90_000);
+
+it("asks for trust again when a branch brings other instructions, and not when it brings the same", async () => {
+  const { spaces, accounts } = server.core.services;
+  const space = spaces.get(accounts.users()[0]?.id as string);
+  writeFileSync(join(folder, "AGENTS.md"), "Say heron.\n"); git("add -A"); git("commit -qm rules");
+  git("switch -qc same"); git("switch -qc other"); writeFileSync(join(folder, "AGENTS.md"), "Say magpie.\n"); git("commit -qam others"); git("switch -q main");
+  const { body } = space.db.get("SELECT body FROM workspaces WHERE id = ?", id) as { body: string };
+  space.db.run("UPDATE workspaces SET body = ? WHERE id = ?", JSON.stringify({ ...JSON.parse(body), kind: "upload", trusted: false }), id);
+  await ada.call("workspaces.update", { id, trusted: true, instructionsHash: (await ada.call("workspaces.instructions", { id })).hash });
+  expect((await switchTo("same")).trusted).toBe(true);
+  expect((await switchTo("other")).trusted).toBe(false);
+  expect(await ada.call("workspaces.instructions", { id })).toMatchObject({ files: [{ path: "AGENTS.md", text: "Say magpie.\n" }], changed: true });
+});

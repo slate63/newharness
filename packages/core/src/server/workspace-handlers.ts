@@ -42,6 +42,7 @@ export const workspaceHandlers: Handlers = {
     else if (change.trusted) s.bus.toUser(space.id, { type: "connectors.changed" });
     return updated;
   } },
+  "workspaces.instructions": { run: ({ id }, { space }, s) => s.workspaceManager.instructions(space, id) },
   "workspaces.hostChoices": { run: (_p, _c, s) => s.workspaceManager.hostChoices() },
   "workspaces.git": { run: ({ id, action, credential }, { space }, s) => s.workspaceManager.gitAction(space, id, action, credential) },
   "workspaces.branches": { run: ({ id }, { space }, s) => s.workspaceManager.branches(space, id) },

@@ -227,7 +227,12 @@ export const coreMethods = {
     /** For a private repository. Kept in the secret store and used only by clone, fetch and push. */
     credential: z.object({ username: z.string().max(200), password: z.string().max(2000) }).optional(),
   }), e.Workspace),
-  "workspaces.update": method(z.object({ id, name: z.string().min(1).max(120).optional(), trusted: z.boolean().optional(), hosts: z.array(z.string().max(300)).max(50).optional() }), e.Workspace),
+  "workspaces.update": method(z.object({ id, name: z.string().min(1).max(120).optional(), trusted: z.boolean().optional(), hosts: z.array(z.string().max(300)).max(50).optional(), instructionsHash: z.string().length(64).optional() }), e.Workspace),
+  /**
+   * What the question about trust shows: every instruction file and what it imports, whole, and the hash over them, which `workspaces.update` takes back with
+   * `trusted`, so that nobody trusts anything they were not shown. `changed`: the person agreed to other files of this workspace before, and not to these.
+   */
+  "workspaces.instructions": method(z.object({ id }), z.object({ files: z.array(z.object({ path: z.string(), text: z.string() })), hash: z.string().length(64), changed: z.boolean() })),
   /** Hosts a person may choose from. */
   "workspaces.hostChoices": method(none, z.array(z.string())),
   "workspaces.git": method(z.object({ id, action: z.enum(["fetch", "pull", "push"]), credential: z.object({ username: z.string().max(200), password: z.string().max(2000) }).optional() }), e.Workspace),

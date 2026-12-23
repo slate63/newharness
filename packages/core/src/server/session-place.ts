@@ -1,6 +1,6 @@
 import type { StoredConversation } from "../conversation/store.ts";
 import type { UserSpace } from "../users/space.ts";
-import { type Stand, shownBranch } from "../workspace/manager.ts";
+import { sameWork, type Stand, shownBranch } from "../workspace/manager.ts";
 import { checkpointsOf } from "./checkpoints.ts";
 import type { Services } from "./services.ts";
 
@@ -12,8 +12,7 @@ import type { Services } from "./services.ts";
 
 export const said = (place: string): string => { const name = shownBranch(place); return name ? `the git branch "${name}"` : place.startsWith("detached:") ? "a commit that is on no branch" : place === "" ? "no git branch" : "another git branch"; };
 
-/** Whether what was seen at `then` are still the files of the same work: git moved to no other commit since, or it is on the same branch again. */
-export const sameWork = (then: Stand, now: Stand): boolean => then.place === now.place || then.move === now.move || then.place === "";
+export { sameWork };
 
 export function standNow(s: Services, space: UserSpace, { kind, workspaceId }: StoredConversation): Stand | undefined {
   return kind === "agent" && workspaceId && s.workspaceExists(space, workspaceId) ? s.workspaceManager.stand(space, workspaceId) : undefined;

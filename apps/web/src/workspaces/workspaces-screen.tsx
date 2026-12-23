@@ -1,9 +1,9 @@
-import type { Workspace } from "@newharness/protocol";
-import { useState } from "react";
+import type { Result, Workspace } from "@newharness/protocol";
+import { useEffect, useState } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { Part } from "../settings/part.tsx";
 import { useSandboxProblem } from "../skills/facts.tsx";
-import { attempt, call } from "../state/calls.ts";
+import { attempt, call, explain } from "../state/calls.ts";
 import { aboutFolder } from "../state/folders.ts";
 import { go, routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
@@ -14,7 +14,7 @@ import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
 import { TextField } from "../ui/field.tsx";
 import { formatBytes, formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
-import { ActionButton, Badge, Loading } from "../ui/parts.tsx";
+import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
 import { AddWorkspaceDialog, CredentialFields, type Credential } from "./add-workspace.tsx";
 import { BranchPicker } from "./place.tsx";
 import { FileBrowser } from "./file-browser.tsx";
@@ -109,14 +109,41 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
   );
 }
 
-/** Asked once for files that came from elsewhere, before anything in them can speak to the model. */
-export function TrustQuestion({ workspace: { id, instructionFiles } }: { workspace: Workspace }) {
+/** Asked for files that came from elsewhere, before anything in them can speak to the model, and again when they are others. What is agreed to is what is shown here. */
+export function TrustQuestion({ workspace }: { workspace: Workspace }) {
+  const { id, instructionFiles, busy, offered } = workspace;
+  const [found, setFound] = useState<Result<"workspaces.instructions"> | null>(null);
+  const [problem, setProblem] = useState("");
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    // Half of the files say nothing yet.
+    if (busy) return;
+    let wanted = true;
+    call("workspaces.instructions", { id }).then((next) => { if (wanted) { setFound(next); setProblem(""); } }, (error: unknown) => { if (wanted) { setFound(null); setProblem(explain(error)); } });
+    return () => {
+      wanted = false;
+    };
+  }, [id, busy, workspace, round]);
+  const files = found?.files ?? [];
+  const others = instructionFiles.filter((name) => !files.some(({ path }) => path === name));
+  const trust = async (): Promise<void> => {
+    // They can have changed while somebody read them, so they are shown anew.
+    if (found && !(await changeWorkspace(call("workspaces.update", { id, trusted: true, instructionsHash: found.hash })))) setRound((before) => before + 1);
+  };
   return (
     <section className="card trust" aria-label={words.trustTitle}>
       <p className="card-title">{words.trustTitle}</p>
+      {found?.changed && <Notice tone="warn">{words.trustChanged[offered ? "folder" : "branch"]}</Notice>}
       <p>{words.trustText}</p>
-      {instructionFiles.length > 0 ? <div><p className="card-label">{words.trustFiles}</p><ul className="names">{instructionFiles.map((file) => <li key={file}><code>{file}</code></li>)}</ul></div> : <p className="help">{words.noInstructionFiles}</p>}
-      <div className="card-actions"><ActionButton action={() => changeWorkspace(call("workspaces.update", { id, trusted: true }))}>{words.trust}</ActionButton></div>
+      {problem && <Notice tone="error">{problem}</Notice>}
+      {files.length + others.length > 0 ? (
+        <div>
+          <p className="card-label">{words.trustFiles}</p>
+          {files.map(({ path, text }) => <details key={path} className="file" open={found?.changed}><summary><code>{path}</code></summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>)}
+          {others.length > 0 && <ul className="names">{others.map((file) => <li key={file}><code>{file}</code></li>)}</ul>}
+        </div>
+      ) : found && <p className="help">{words.noInstructionFiles}</p>}
+      <div className="card-actions"><ActionButton blocked={busy ? words.gitBusy : found ? null : problem || words.trustReading} action={trust}>{words.trust}</ActionButton></div>
     </section>
   );
 }

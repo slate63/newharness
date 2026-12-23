@@ -3,6 +3,7 @@ import { chmodSync, createWriteStream, lstatSync, mkdirSync, readdirSync, rename
 import type { IncomingMessage } from "node:http";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Branches, CommandStatus, FileEntry, Workspace as WorkspaceInfo } from "@newharness/protocol";
+import { Agreements } from "../agreements/agreements.ts";
 import { notFound, UserError } from "../errors.ts";
 import type { OfferedFolders, OfferedPlace } from "../folders/offered.ts";
 import { folderBytes } from "../server/upkeep.ts";
@@ -13,12 +14,16 @@ import type { UserSpace } from "../users/space.ts";
 import type { SandboxEgress } from "./egress.ts";
 import { FileError, type FilesCaller, openFiles, quiet, type WorkspaceFiles } from "./files.ts";
 import { isMounted, sandboxSource } from "./engines/sandbox.ts";
+import { type Instructions, type InstructionSource, instructionSources, instructionsHash, readInstructions } from "./instruction-files.ts";
 import { LocalWorkspace, readInside } from "./local.ts";
 import { runConfined, streamConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
 import type { Root } from "./workspace.ts";
 
-type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trusted: boolean; bytes: number; hosts: string[]; problem: string; configHash: string };
+type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trusted: boolean; bytes: number; hosts: string[]; problem: string; configHash: string;
+  /** Where git stood when the instruction files were last compared with what the person agreed to. Null when that has to be done anew, and absent in a workspace from before it was noted. */
+  checkedStand?: Stand | null;
+};
 type Credential = { username: string; password: string };
 /** The kinds whose folder the server made for the workspace. Only these are ever removed, copied or given to a program. */
 const ownKinds: readonly WorkspaceInfo["kind"][] = ["clone", "upload", "scratch"];
@@ -27,6 +32,8 @@ const keptAll = "Nothing is deleted in this folder, because there is no undo yet
 /** One file that the server has no right to does not hide the rest of a workspace. */
 const cannotRead = (error: unknown): false => { if (error instanceof UserError && error.code === "refused") return false; throw error; };
 const isOverLimit = /^This workspace holds [\d.]+ GB, over its limit of /;
+/** The kind of agreement to the content of instruction files. */
+const agreedInstructions = "instructions";
 const gitLimit = 600_000;
 /** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
 const gitOptions = "-c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c protocol.http.allow=always -c credential.helper= -c submodule.recurse=false -c core.askPass=/ask/ask.sh";
@@ -45,6 +52,8 @@ export const shownBranch = (place: string): string | null => { const name = bran
  * another commit there, so that a new branch made on the spot, whose files are the same, is not taken for a move.
  */
 export type Stand = { place: string; move: string };
+/** Whether what was seen at `then` are still the files of the same work: git moved to no other commit since, or it is on the same branch again. */
+export const sameWork = (then: Stand, now: Stand): boolean => then.place === now.place || then.move === now.move || then.place === "";
 /** Names repositories inside the workspace, or below a folder, where the target has a file. Git would remove them, with everything only they hold. */
 const nestedInTheWay = (target: string) => `g ls-files -sz | while IFS= read -r -d '' entry; do case "$entry" in 160000\\ *) ;; *) continue;; esac; path=\${entry#*$'\\t'}; [ -d "$path" ] && [ -n "$(ls -A -- "$path")" ] || continue; at=$path; while :; do case "$(GIT_LITERAL_PATHSPECS=1 g ls-tree ${target} -- "$at")" in 100*|120*) printf '%s\\n' "$path"; break;; esac; case "$at" in */*) at=\${at%/*};; *) break;; esac; done; done`;
 const quote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
@@ -53,7 +62,7 @@ export type WorkspaceServices = {
   root: string; secrets: SecretStore; egress: SandboxEgress; sandbox: () => SandboxStatus; applyNetwork: () => Promise<void>; limitBytes: () => number;
   mayReach: (userId: string, host: string) => boolean; hostList: () => string[];
   /** Where the commands of agents in this workspace run. */
-  commands: (space: UserSpace, id: string) => CommandStatus; changed: (userId: string) => void;
+  commands: (space: UserSpace, id: string) => CommandStatus; changed: (userId: string) => void; log: (line: string) => void;
 };
 
 /** A person's workspaces: folders on the server, each inside that person's own tree. */
@@ -73,6 +82,8 @@ export class WorkspaceManager {
   offered: OfferedFolders | undefined;
   /** Told of each temporary file in such a folder before it is made and when it is gone. */
   temporaryIn: (folder: string, path: string, there: boolean) => void = () => {};
+  /** Awaited after trust in a workspace was taken back. */
+  trustTaken: (userId: string, id: string) => Promise<void> = async () => {};
   constructor(services: WorkspaceServices) { this.#s = services; }
 
   /** Hosts a clone, fetch or push is using right now, for the network helper. */
@@ -141,7 +152,7 @@ export class WorkspaceManager {
   async describe(space: UserSpace, id: string): Promise<WorkspaceInfo> {
     const row = this.#row(space, id);
     const stored = JSON.parse(String(row.body)) as Stored;
-    const { configHash: _hash, ...shown } = stored;
+    const { configHash: _hash, checkedStand: _checked, ...shown } = stored;
     const busy = this.#busy.get(id) ?? "";
     const offered = stored.kind === "offered" ? this.#describeOffered(space, stored.origin) : undefined;
     const looked = { instructionFiles: [] as string[], git: null as WorkspaceInfo["git"] };
@@ -173,7 +184,7 @@ export class WorkspaceManager {
   allHosts(space: UserSpace): string[] { return space.db.all("SELECT id FROM workspaces").flatMap((row) => this.hosts(space, String(row.id))); }
   touch(space: UserSpace, id: string): void { space.db.run("UPDATE workspaces SET last_used_at = ? WHERE id = ?", now(), id); }
 
-  #create(space: UserSpace, stored: Omit<Stored, "bytes" | "hosts" | "problem" | "configHash">): string {
+  #create(space: UserSpace, stored: Omit<Stored, "bytes" | "hosts" | "problem" | "configHash" | "checkedStand">): string {
     const id = newId();
     const body = JSON.stringify({ ...stored, bytes: 0, hosts: [], problem: "", configHash: "" });
     space.db.run("INSERT INTO workspaces VALUES (?, 1, ?, ?, ?, ?, ?)", id, sha256(body), now(), now(), now(), body);
@@ -275,10 +286,99 @@ export class WorkspaceManager {
     if (action !== "fetch" && branch === null) throw new UserError("conflict", "The workspace is on no branch, so there is nothing to pull or push. Choose or make a branch first.");
     // Each names both sides, so that nothing has to be noted in the config.
     const command = { fetch: "fetch --prune --no-recurse-submodules origin", pull: `pull --ff-only --no-recurse-submodules origin ${quote(`refs/heads/${branch}`)}`, push: `push --no-recurse-submodules origin ${quote(`HEAD:refs/heads/${branch}`)}` }[action];
-    await this.#git(space, id, `${action}ing`, this.#gitAddress(space, stored.origin), command);
+    const address = this.#gitAddress(space, stored.origin);
+    this.#needQuiet(id);
+    await this.#minding(space, id, () => this.#git(space, id, `${action}ing`, address, command));
     if (action !== "push") await this.measure(space, id);
     return this.describe(space, id);
   }
+
+  /** Trust holds for what the instruction files say, so it is asked for again when they came from elsewhere. In a workspace made here it is not asked for. */
+  #asksTrust({ kind }: Stored): boolean { return kind !== "scratch"; }
+  #agreementOf(id: string, hash = ""): string { return `${id}/${hash}`; }
+  #standFor(space: UserSpace, id: string): Stand | null { return this.offeredName(space, id) === undefined ? (this.stand(space, id) ?? null) : null; }
+  /** Whether other files can stand there than when they were last looked at. Others write into an offered folder at any time. */
+  #mayDiffer(space: UserSpace, id: string): boolean {
+    const { kind, checkedStand } = this.#stored(space, id);
+    if (kind === "offered" || !checkedStand || this.#busy.get(id) === "pulling") return true;
+    const now = this.stand(space, id);
+    return !now || !sameWork(checkedStand, now);
+  }
+  /** Compares what was read with what the person agreed to, and takes trust back when it is something else. True when it did. */
+  async #judge(space: UserSpace, id: string, stand: Stand | null, sources: readonly InstructionSource[] | undefined): Promise<boolean> {
+    const stored = this.#stored(space, id);
+    if (!stored.trusted || !this.#asksTrust(stored)) return false;
+    const agreements = new Agreements(space.db);
+    const hash = sources && instructionsHash(sources);
+    // Trusted before contents were noted: what stands there now is what was in use.
+    if (hash && stored.checkedStand === undefined) agreements.agree(agreedInstructions, this.#agreementOf(id, hash), hash);
+    if (hash && agreements.agreed(agreedInstructions, this.#agreementOf(id, hash), hash)) {
+      // In the middle of a pull the next file can be another.
+      const checkedStand = this.#busy.get(id) === "pulling" ? null : stand;
+      if (JSON.stringify(stored.checkedStand) !== JSON.stringify(checkedStand)) this.#write(space, id, { checkedStand });
+      return false;
+    }
+    // A disk that went away while it was read says nothing about its files.
+    this.folder(space, id);
+    this.#write(space, id, { trusted: false, checkedStand: null });
+    this.#s.changed(space.id);
+    try { await this.trustTaken(space.id, id); } catch (error) { this.#s.log(`Trust taken back in workspace ${id}: ${String(error)}`); }
+    return true;
+  }
+  /** Takes trust back when the instruction files are not ones that the person agreed to. True when it did. */
+  async checkInstructions(space: UserSpace, id: string): Promise<boolean> {
+    const stored = this.#stored(space, id);
+    if (!stored.trusted || !this.#asksTrust(stored)) return false;
+    const stand = this.#standFor(space, id);
+    return this.#judge(space, id, stand, (await this.#readable(space, id))?.sources);
+  }
+  /** Undefined when they are too long. */
+  async #readable(space: UserSpace, id: string): Promise<Instructions | undefined> {
+    const files = this.files(space, id);
+    try { return await readInstructions(files); } catch (error) { if (error instanceof UserError) return undefined; throw error; }
+  }
+  /** What new work here reads of the instruction files: nothing without trust. When others may stand there than before, trust is looked at first, on the very texts that are given out. */
+  async instructionsFor(space: UserSpace, id: string): Promise<Instructions["whole"]> {
+    if (!this.trusted(space, id)) return [];
+    try {
+      const stand = this.#standFor(space, id);
+      const found = await this.#readable(space, id);
+      if (this.#asksTrust(this.#stored(space, id)) && this.#mayDiffer(space, id)) await this.#judge(space, id, stand, found?.sources);
+      return this.trusted(space, id) ? (found?.whole ?? []) : [];
+    } catch (error) {
+      // A folder of the server's machine can be away. The work goes on and is told so when it needs a file.
+      if (error instanceof UserError && this.has(space, id)) return [];
+      throw error;
+    }
+  }
+  /** What a person looks at before they trust a workspace. */
+  async instructions(space: UserSpace, id: string): Promise<{ files: InstructionSource[]; hash: string; changed: boolean }> {
+    const files = await instructionSources(this.files(space, id));
+    const hash = instructionsHash(files);
+    const agreements = new Agreements(space.db);
+    return { files, hash, changed: agreements.anyBelow(agreedInstructions, this.#agreementOf(id)) && !agreements.agreed(agreedInstructions, this.#agreementOf(id, hash), hash) };
+  }
+  /** The server's own git at work on the files: what the person has in use counts as agreed to before, and what it brings is looked at after. */
+  async #minding<T>(space: UserSpace, id: string, work: () => Promise<T>): Promise<T> {
+    if (!this.trusted(space, id) || !this.#asksTrust(this.#stored(space, id))) return work();
+    const found = this.#mayDiffer(space, id) ? undefined : (await this.#readable(space, id))?.sources;
+    if (found) { const hash = instructionsHash(found); new Agreements(space.db).agree(agreedInstructions, this.#agreementOf(id, hash), hash); }
+    else await this.checkInstructions(space, id);
+    // Should the server stop in between, the files have to be looked at before anything reads them.
+    if (this.trusted(space, id)) this.#write(space, id, { checkedStand: null });
+    try { return await work(); } finally {
+      await this.checkInstructions(space, id).catch((error: unknown) => this.#s.log(`Instruction files of workspace ${id}: ${String(error)}`));
+    }
+  }
+  /** Workspaces that were trusted before contents were noted: what stands in them when the server starts counts as agreed to. */
+  async noteInstructions(space: UserSpace): Promise<void> {
+    for (const { id } of space.db.all("SELECT id FROM workspaces")) {
+      if (this.#stored(space, String(id)).checkedStand !== undefined) continue;
+      // One that is away now is noted when it is used next.
+      try { await this.checkInstructions(space, String(id)); } catch (error) { if (!(error instanceof UserError)) this.#s.log(`Instruction files of workspace ${String(id)}: ${String(error)}`); }
+    }
+  }
+
   /** Read from its files, so that it costs nothing to ask. Undefined when it cannot be told. */
   stand(space: UserSpace, id: string): Stand | undefined {
     this.#row(space, id);
@@ -311,9 +411,10 @@ export class WorkspaceManager {
       await Promise.race([this.#moving.get(id), ...(signal ? [new Promise<void>((resolve) => { signal.addEventListener("abort", () => resolve(), { once: true }); })] : [])]);
     }
   }
+  #needQuiet(id: string): void { if (this.#busy.has(id) || this.#moving.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id) ?? "cloning"}.`); }
   /** Does something to all of a workspace's files, with nobody else at work in it. `inUse` is asked once nothing new can start. */
   async alone<T>(id: string, doing: string, inUse: () => string | undefined, work: () => Promise<T>): Promise<T> {
-    if (this.#busy.has(id) || this.#moving.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id) ?? "cloning"}.`);
+    this.#needQuiet(id);
     this.#busy.set(id, doing);
     const done = Promise.withResolvers<void>();
     this.#moving.set(id, done.promise);
@@ -368,7 +469,7 @@ export class WorkspaceManager {
     this.#needGit(space, id);
     if (!(create ? isPlainName(branch) : isBranchName(branch))) throw new UserError("invalid", "That is not a name a branch can have.");
     try {
-      await this.alone(id, "switching branch", inUse, async () => {
+      await this.alone(id, "switching branch", inUse, () => this.#minding(space, id, async () => {
         const has = async (ref: string) => (await this.#gitHere(space, id, `g show-ref --verify --quiet ${quote(ref)}`)).exitCode === 0;
         const local = await has(`refs/heads/${branch}`);
         const onHost = await has(`refs/remotes/origin/${branch}`);
@@ -395,7 +496,7 @@ export class WorkspaceManager {
           if (!create && !local && this.branch(space, id) !== branch) await this.#gitHere(space, id, `g update-ref -d ${quote(`refs/heads/${branch}`)}`, true);
           throw error;
         }
-      });
+      }));
     } finally { this.#s.changed(space.id); }
     await this.measure(space, id);
     return this.describe(space, id);
@@ -481,12 +582,31 @@ export class WorkspaceManager {
       this.#counting.delete(id);
     })();
   }
-  async update(space: UserSpace, id: string, change: { name?: string | undefined; trusted?: boolean | undefined; hosts?: string[] | undefined }): Promise<WorkspaceInfo> {
+  async update(space: UserSpace, id: string, change: { name?: string | undefined; trusted?: boolean | undefined; hosts?: string[] | undefined; instructionsHash?: string | undefined }): Promise<WorkspaceInfo> {
+    const { instructionsHash: shown, ...stored } = change;
     for (const host of change.hosts ?? []) if (!this.#s.mayReach(space.id, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts.`);
-    this.#write(space, id, Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)));
+    const checked = change.trusted ? await this.#agree(space, id, shown) : {};
+    // Without trust, nothing that was agreed to before stands for anything later.
+    if (change.trusted === false) new Agreements(space.db).forgetBelow(agreedInstructions, this.#agreementOf(id));
+    this.#write(space, id, { ...Object.fromEntries(Object.entries(stored).filter(([, value]) => value !== undefined)), ...checked });
     await this.#s.applyNetwork();
     this.#s.changed(space.id);
     return this.describe(space, id);
+  }
+  /** The person agrees to the instruction files as they are now, which must be those they were shown. A program that names none agrees to what is there. */
+  async #agree(space: UserSpace, id: string, shown: string | undefined): Promise<Partial<Stored>> {
+    // Half a clone is nothing anyone could agree to.
+    this.#needQuiet(id);
+    const stand = this.#standFor(space, id);
+    const asks = this.#asksTrust(this.#stored(space, id));
+    if (!asks && shown === undefined) return {};
+    const hash = instructionsHash(await instructionSources(this.files(space, id)));
+    if (shown !== undefined && shown !== hash) throw new UserError("conflict", "These files changed while you looked. Look again.");
+    this.#needQuiet(id);
+    this.#row(space, id);
+    if (!asks) return {};
+    new Agreements(space.db).agree(agreedInstructions, this.#agreementOf(id, hash), hash);
+    return { checkedStand: stand };
   }
   /** Removes the entry, and the files only when the server made their folder itself, in this person's own place. An offered folder stays as it is. */
   async delete(space: UserSpace, id: string): Promise<void> {
@@ -494,6 +614,7 @@ export class WorkspaceManager {
     if (this.#busy.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id)}.`);
     space.db.run("DELETE FROM workspaces WHERE id = ?", id);
     space.db.run("DELETE FROM approval_rules WHERE workspace_id = ?", id);
+    new Agreements(space.db).forgetBelow(agreedInstructions, this.#agreementOf(id));
     this.#s.secrets.delete(space.id, `workspace:${id}:git`);
     this.#changed.delete(id);
     const own = resolve(this.#s.root, space.id);

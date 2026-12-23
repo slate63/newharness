@@ -106,7 +106,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
           </div>
           {chosen && <Busy workspace={chosen} />}
           {folder && !folder.problem && <p className="help">{aboutFolder(folder)}</p>}
-          {folder && isUntrusted(chosen) && <TrustQuestion workspace={chosen} />}
+          {chosen && isUntrusted(chosen) && <TrustQuestion key={chosen.id} workspace={chosen} />}
           <div className="new-chat-options" role="group" aria-label={words.options}>
             <ModeChoice value={mode} onChange={setMode} />
             <Switch label={strings.chat.incognito} help={words.incognitoHelp} needsServer={false} checked={incognito} onChange={setIncognito} />

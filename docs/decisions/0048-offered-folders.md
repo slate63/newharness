@@ -20,13 +20,15 @@ People keep their files on the same NAS that runs the server. Until now agent wo
 
 **A file is replaced and not written into.** So a full disk or a crash never leaves half a file. The price is that a changed file belongs to the server's user afterwards. Its permissions stay. The right to the folder decides, so a file marked as read-only can be replaced too. The guide says both.
 
+**Trust holds for the instructions a person saw.** `AGENTS.md`, `CLAUDE.md` and what they import are hashed before the beginning of every conversation. When the hash is not one this person agreed to, their trust is taken back, their MCP servers of this folder stop, and they are asked again. Otherwise one person, or their agent, could give orders to the agent of another. Trust that was given before this check existed counts for what is in the folder when the server starts with it for the first time.
+
 **What is given up.**
 
 - Sizes are not counted, and there is no download as a whole and no export of these folders.
 - Git's fetch, pull, push and switching of branches are refused there.
 - MCP servers that are programs do not get such a folder, and no copy is made of it.
-- A person who trusts the instruction files of a folder is not asked again when somebody changes them. In a folder that several people can change, this matters more than elsewhere. The guide warns of it.
+- A person who changes the instruction files of a folder themselves is asked about them again, like after a change by anybody else. The server cannot tell who wrote a file there.
 
 **Not tried yet:** a real NAS. Open are whether a NAS with access lists of its own shows the mounts in a way that lets the server recognise its own data, and whether an account of the NAS can open, change and delete a file that the server made. If it cannot, files in these folders would have to be written in place, which keeps the owner and loses the safety of replacing.
 
-Checked by `tests/unit/offered-folders.test.ts`, `tests/unit/offered-workspace.test.ts`, `tests/unit/offered-delete.test.ts`, `tests/unit/offered-turns.test.ts`, `packages/core/src/folders/mounts.test.ts`, `tests/security/offered.test.ts`, `tests/e2e/offered-folders.spec.ts` and `tests/container/readme-commands.sh`. Code: `packages/core/src/folders/`.
+Checked by `tests/unit/offered-folders.test.ts`, `tests/unit/offered-workspace.test.ts`, `tests/unit/offered-delete.test.ts`, `tests/unit/offered-turns.test.ts`, `tests/unit/instructions-trust.test.ts`, `packages/core/src/folders/mounts.test.ts`, `tests/security/offered.test.ts`, `tests/e2e/offered-folders.spec.ts` and `tests/container/readme-commands.sh`. Code: `packages/core/src/folders/`.

@@ -50,6 +50,14 @@ Snapshots need the command sandbox, which many NAS systems do not have. Without 
 | "Since" and a day | An undo goes back to how the files were on that day, not to the beginning of the conversation |
 | "Too large to show here." | The changes to this file are too much to send to the page. The counts are right |
 
+## Instructions that a workspace brings
+
+A repository or an upload can have the files `AGENTS.md` and `CLAUDE.md`, which tell the assistant how to work there. They are read only after you trust the workspace. The question shows them, with every file they import, so that you know what you agree to.
+
+You are asked again when a pull or another branch brings other instructions, also when a command of the assistant changed the branch. New work does not use them before you agree, and the MCP servers of the workspace stop until then. Instructions you agreed to once are remembered, so going back to an earlier branch asks nothing. What you or the assistant change in these files without changing the branch is used without a question.
+
+In a folder of the server's machine you are asked after every change, whoever made it. See [Folders of the server's machine](folders.md).
+
 ## MCP servers that a workspace names
 
 A repository can have a file `.mcp.json` in its top folder that names the MCP servers its people use. NewHarness reads that file only after you trust the workspace, and trusting it starts no new server.

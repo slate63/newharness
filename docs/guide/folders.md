@@ -92,7 +92,7 @@ If something is missing, the page says what. [When something is wrong](#when-som
 
 1. Press **Agent** at the side.
 2. Press **Location**, and choose **On the server:** with the name of the folder.
-3. The first time you are asked whether you trust what is in it. This is about `AGENTS.md`, `CLAUDE.md` and `.mcp.json`, files with which a folder can give the assistant instructions or name MCP servers. If you do not know them, you need not agree: the work goes on without them.
+3. The first time you are asked whether you trust what is in it. This is about `AGENTS.md`, `CLAUDE.md` and `.mcp.json`, files with which a folder can give the assistant instructions or name MCP servers. You can open the instructions there and read them. If you do not know them, you need not agree: the work goes on without them.
 4. Write what should be done, for example "Correct the spelling in letter.md".
 
 With **Ask**, which is chosen at first, you see each change before it is made and allow it or not. **Because there is no undo, stay with Ask.** With **Accept edits** and **Auto-run**, files are changed without a question.
@@ -130,7 +130,7 @@ Everybody you ticked sees the same files, and what one of them changes is change
 
 Only one conversation changes files in a folder at a time. Another waits, and says "Other work is changing files here. This waits until it has finished." It waits also while the first one has a question open that nobody answers. After ten minutes it gives up, changes nothing and says so. Reading and searching never wait.
 
-**Trust only a folder whose people you trust.** The instructions in `AGENTS.md` and `CLAUDE.md` are read anew for each conversation. If somebody changes these files after you agreed, you are not asked again.
+**Trust only a folder whose people you trust.** You agree to the instructions in `AGENTS.md` and `CLAUDE.md`, and in the files they import, exactly as they are shown to you. They are compared before each new conversation and with each message you send. When anybody has changed them, also you or your own assistant, they are not used until you have looked at them and agreed again: the page says "The instructions for the assistant in this folder changed." Each person agrees for themselves. All other files in the folder can change without a question, and the assistant reads them as they are.
 
 ## Taking a folder away
 

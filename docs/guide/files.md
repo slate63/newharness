@@ -6,7 +6,7 @@ When the assistant runs a command in a chat and it makes files, they appear as c
 
 The button **Files** at the top of the chat lists them all, newest first, up to 500. **Download all** gives the listed files as one `.zip` with the name of the chat. The name of a file in a reply opens it too, when only one listed file has that name.
 
-Text up to 1 MB opens beside the chat, as plain text. Everything else, pictures too, can be downloaded.
+[Pictures](pictures.md) are shown on their cards and open beside the chat. Text up to 1 MB opens there too, as plain text. Everything else can be downloaded.
 
 The files are deleted with the chat, or when you close an incognito one. **Keep** makes a copy somewhere else:
 

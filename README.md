@@ -196,6 +196,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
 - [Chats](docs/guide/chats.md): choosing a model of your own for new chats, and what happens when it is not there.
 - [Folders you already have](docs/guide/folders.md): letting the assistant work in a folder of your NAS, step by step.
+- [Pictures](docs/guide/pictures.md): where they are shown, and what to do when one is not.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
 - [The HTTP API](docs/api.md): using the server from your own programs.

@@ -1,0 +1,34 @@
+# Pictures
+
+## Where you see them
+
+| Where | What is shown |
+|---|---|
+| The message box | A small square beside the name, as soon as you attach a picture |
+| A message you sent | The picture, up to 240 points high |
+| Below a step that made one | The picture on its card |
+| **Files** beside a chat | A small square in the list, and the picture when you open the file |
+| A file of a workspace | The picture when you choose the file |
+
+Choose a picture to see it as large as the window allows. **Escape** or **Close** goes back to where you were.
+
+NewHarness shows PNG, JPEG, GIF, WebP, AVIF, BMP and SVG. The beginning of the file decides what it is, not its name. A picture without a background stands on white, in the dark theme too. For an SVG file the source is shown below the drawing.
+
+Whether the model can see a picture is another question. The file you attach says so: "This model cannot see pictures." means that only you see it.
+
+## Moving pictures
+
+A moving picture has a button **Stop** below it, and **Play** to go on. If your device is set to show less motion, it stands still from the start. In the small squares nothing moves. An SVG drawing that moves by itself has no such button.
+
+## When a picture is not shown
+
+| What you see | What it means |
+|---|---|
+| "Too large to show here:" and its size | It has more than 50 million points or more than 25 MB, which can be too much for a browser. Where there is a download, open it with a program on your device |
+| "This picture cannot be shown." | The file is damaged, is no picture although its name says so, or your browser does not know its kind |
+
+## What is protected
+
+- A picture that an answer names on another site is never loaded, because that site would learn that you are reading. You see a link instead.
+- An SVG file can hold scripts and outside addresses. Neither works when it is shown here.
+- The server reads only the beginning of a picture to learn its kind and size. Drawing it is left to your browser.

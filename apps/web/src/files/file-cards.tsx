@@ -2,6 +2,7 @@ import type { MadeFile } from "@newharness/protocol";
 import { useState } from "react";
 import { useAttachBlock } from "../conversation/composer.tsx";
 import { useHostBlock } from "../host.ts";
+import { PictureView } from "../pictures/picture.tsx";
 import { attachMade } from "../state/drafts.ts";
 import { downloadFile, files, showFile } from "../state/files.ts";
 import { useStore } from "../state/store.ts";
@@ -33,10 +34,11 @@ export function FileCards({ conversationId, ids }: { conversationId: string; ids
 }
 
 function Card({ file }: { file: MadeFile }) {
-  const { id, conversationId, name, bytes, gone } = file;
+  const { id, conversationId, name, bytes, gone, picture, changedAt } = file;
   const noSaving = useHostBlock("save-file");
   return (
     <li className="made-card">
+      {!gone && picture && <div className="made-card-picture"><PictureView of={{ conversationId, fileId: id }} name={name} picture={picture} bytes={bytes} version={changedAt} height={112} /></div>}
       <p className="made-card-head"><Icon name="skill" size={16} /><strong title={file.path}><bdi>{name}</bdi></strong>{!gone && <small>{formatBytes(bytes)}</small>}</p>
       {gone ? <p className="help">{words.gone}</p> : (
         <div className="made-card-actions">

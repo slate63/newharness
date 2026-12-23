@@ -1,5 +1,6 @@
 import type { FileHandle } from "node:fs/promises";
 import { Readable } from "node:stream";
+import { pictureLimits } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import type { Route } from "../server/http.ts";
 import type { Caller, Services } from "../server/services.ts";
@@ -8,8 +9,6 @@ import { sha256 } from "../storage/ids.ts";
 import { pictureIn } from "./header.ts";
 
 export const picturePath = "/api/picture";
-/** Beyond either, a browser would take too long or too much memory to draw it. */
-const largest = { bytes: 25_000_000, points: 50_000_000 };
 const pieceBytes = 65_536;
 
 /** Whatever the picture is, opened by itself it is saved and not shown, and nothing in it runs. */
@@ -76,7 +75,7 @@ export const pictureRoute = (s: Services): Route => async (request, response, ur
     if (!picture) return refuse(415, "This is not a picture that can be shown.");
     const bytes = Number(stat.size);
     const { width, height, mediaType } = picture;
-    if (bytes > largest.bytes || width * height > largest.points) return refuse(413, `Too large to show here: ${width.toLocaleString("en-US")} × ${height.toLocaleString("en-US")}. Download it.`);
+    if (bytes > pictureLimits.bytes || width * height > pictureLimits.points) return refuse(413, `Too large to show here: ${width.toLocaleString("en-US")} × ${height.toLocaleString("en-US")}. Download it.`);
     const etag = `"${sha256([stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":"))}"`;
     const headers = { ...guarded, ...(hidden ? { "cache-control": "no-store" } : { "cache-control": "private, no-cache", etag }) };
     // A proxy in between may have marked it as weak.

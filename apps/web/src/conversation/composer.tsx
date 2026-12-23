@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { pickFiles, useHostBlock } from "../host.ts";
+import { LocalPicture, PictureView } from "../pictures/picture.tsx";
 import { addFiles, changeDraft, draftOf, drafts, isUnsent, removeFile, setPrivate, type DraftFile } from "../state/drafts.ts";
 import { useFeature } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
@@ -104,6 +105,8 @@ function FileChip({ draftId, entry }: { draftId: string; entry: DraftFile }) {
   const status = uploaded ? (uploaded.delivery !== "text" && uploaded.note) || strings.attachments.delivery[uploaded.delivery] : isWaiting ? (source.type === "file" ? formatBytes(source.file.size) : strings.attachments.later) : source.type === "file" ? strings.attachments.progress(percent) : strings.attachments.fetching;
   return (
     <li className={uploaded?.delivery === "unreadable" ? "file-chip file-chip-warn" : "file-chip"}>
+      {source.type === "file" ? <LocalPicture file={source.file} name={name} picture={uploaded?.picture ?? null} />
+        : uploaded?.picture && <PictureView of={{ conversationId: draftId, attachmentId: uploaded.id }} name={name} picture={uploaded.picture} bytes={uploaded.bytes} height={40} />}
       <div className="file-chip-head">
         <Icon name={source.type === "resource" ? "connector" : "clip"} size={14} />
         <span className="chip-name" title={name}>{name}</span>

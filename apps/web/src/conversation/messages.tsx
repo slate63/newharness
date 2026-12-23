@@ -1,8 +1,9 @@
-import type { ModelRef } from "@newharness/protocol";
+import type { Attachment, ModelRef } from "@newharness/protocol";
 import { Fragment, memo, useMemo, useState } from "react";
 import { FileCards } from "../files/file-cards.tsx";
 import { Markdown, type OnFile } from "../markdown/markdown.tsx";
 import { withSources } from "../markdown/page-numbers.ts";
+import { PictureView } from "../pictures/picture.tsx";
 import { attempt, call } from "../state/calls.ts";
 import { fileNamed, files, showFile } from "../state/files.ts";
 import { answeredLabel, modelLabel, models } from "../state/models.ts";
@@ -52,6 +53,7 @@ export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind 
       <header className="message-head"><strong>{words.you}</strong><time dateTime={event.at}>{formatWhen(event.at)}</time></header>
       {event.body.skill && <p className="started"><Icon name="skill" size={14} />{strings.skills.startedWith(event.body.skill)}</p>}
       {editing ? <EditMessage id={id} event={event} busy={busy} onClose={() => setEditing(false)} /> : <p className="user-text">{text}</p>}
+      <MessagePictures id={id} files={attachments} />
       {attachments.length > 0 && (
         <ul className="chips" aria-label={strings.attachments.list}>
           {attachments.map((file) => <li key={file.id} className="chip" title={file.note}><Icon name="clip" size={14} /><span className="chip-name">{file.name}</span><small>{strings.attachments.delivery[file.delivery]}{file.private && `, ${strings.attachments.makePrivate.toLowerCase()}`}</small></li>)}
@@ -68,6 +70,19 @@ export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind 
     </article>
   );
 });
+
+/** One attached before the server told pictures by their bytes says so only by its name. */
+const isPicture = ({ picture, mediaType }: Attachment): boolean => (picture === undefined ? mediaType.startsWith("image/") : picture !== null);
+
+function MessagePictures({ id, files }: { id: string; files: Attachment[] }) {
+  const shown = files.filter(isPicture);
+  if (shown.length === 0) return null;
+  return (
+    <ul className="message-pictures" aria-label={strings.pictures.list}>
+      {shown.map((file) => <li key={file.id}><PictureView of={{ conversationId: id, attachmentId: file.id }} name={file.name} picture={file.picture ?? null} bytes={file.bytes} height={240} canDownload={false} /></li>)}
+    </ul>
+  );
+}
 
 function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<"user">; busy: boolean; onClose: () => void }) {
   const [text, setText] = useState(event.body.text);

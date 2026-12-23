@@ -2,6 +2,7 @@ import type { FileEntry, Result } from "@newharness/protocol";
 import { useEffect, useState } from "react";
 import { saveTicket, useHostBlock } from "../host.ts";
 import { useSandboxProblem } from "../skills/facts.tsx";
+import { PictureView } from "../pictures/picture.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
@@ -68,14 +69,15 @@ function Folder({ id, path, version, chosen, onOpen }: { id: string; path: strin
 }
 
 function FileView({ id, path, version, blocked, onDownload, onClose }: { id: string; path: string; version: number; blocked: string | null; onDownload: () => void; onClose: () => void }) {
-  const [state, setState] = useState<{ file: Result<"workspaces.file"> | null; problem: string | null }>({ file: null, problem: null });
+  const [state, setState] = useState<{ file: Result<"workspaces.file"> | null; problem: string | null; /** Commands change files without a word, so each look is a new one. */ looked: number }>({ file: null, problem: null, looked: 0 });
   useEffect(() => {
     let wanted = true;
-    call("workspaces.file", { id, path }).then((file) => wanted && setState({ file, problem: null }), (error: unknown) => wanted && setState({ file: null, problem: explain(error) }));
+    call("workspaces.file", { id, path }).then((file) => wanted && setState({ file, problem: null, looked: Date.now() }), (error: unknown) => wanted && setState({ file: null, problem: explain(error), looked: 0 }));
     return () => {
       wanted = false;
     };
   }, [id, path, version]);
+  const { file } = state;
   return (
     <section className="file-view" aria-label={path}>
       <header>
@@ -87,7 +89,8 @@ function FileView({ id, path, version, blocked, onDownload, onClose }: { id: str
           <IconButton small icon="close" label={words.closeFile} onClick={onClose} />
         </span>
       </header>
-      {state.problem ? <Notice tone="error">{state.problem}</Notice> : !state.file ? <Loading /> : state.file.text === null ? <p className="empty">{words.binary}</p> : <pre className="subject" tabIndex={0}><code>{state.file.text}</code></pre>}
+      {!state.problem && file?.picture && <div className="picture-place"><PictureView of={{ workspaceId: id, path }} name={path.split("/").at(-1) ?? path} picture={file.picture} bytes={file.bytes} version={String(state.looked)} height={file.text === null ? 480 : 240} /></div>}
+      {state.problem ? <Notice tone="error">{state.problem}</Notice> : !file ? <Loading /> : file.text !== null ? <pre className="subject" tabIndex={0}><code>{file.text}</code></pre> : !file.picture && <p className="empty">{words.binary}</p>}
     </section>
   );
 }

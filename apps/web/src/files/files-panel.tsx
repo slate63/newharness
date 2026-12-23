@@ -2,6 +2,7 @@ import type { MadeFile, Result } from "@newharness/protocol";
 import { useEffect, useRef, useState } from "react";
 import { useHostBlock } from "../host.ts";
 import { PanelHead } from "../panel/side-panel.tsx";
+import { PictureView } from "../pictures/picture.tsx";
 import { call, explain } from "../state/calls.ts";
 import { conversations } from "../state/conversations.ts";
 import { downloadFile, files, loadFiles, showFile } from "../state/files.ts";
@@ -11,6 +12,7 @@ import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { formatBytes, formatWhen } from "../ui/format.ts";
 import { useNarrow } from "../ui/narrow.ts";
+import { Icon } from "../ui/icons.tsx";
 import { ActionButton, CopyButton, Loading, Notice } from "../ui/parts.tsx";
 import { AttachButton } from "./file-cards.tsx";
 import { KeepDialog } from "./keep-dialog.tsx";
@@ -64,10 +66,12 @@ function List({ conversationId, onKeep }: { conversationId: string; onKeep: (fil
 const folderOf = (file: MadeFile): string => file.path.split("/").slice(2, -1).join("/");
 
 function Row({ file, noSaving, onKeep }: { file: MadeFile; noSaving: string | null; onKeep: () => void }) {
-  const { id, conversationId, name, bytes, changedAt, gone } = file;
+  const { id, conversationId, name, bytes, changedAt, gone, picture } = file;
+  const mark = <Icon name="skill" />;
   const folder = folderOf(file);
   return (
     <li className="made-row">
+      <div className="made-row-mark">{!gone && picture ? <PictureView of={{ conversationId, fileId: id }} name={name} picture={picture} bytes={bytes} version={changedAt} height={40} instead={mark} /> : mark}</div>
       <div className="made-row-text">
         {gone ? <strong><bdi>{name}</bdi></strong> : <button type="button" className="link-button" onClick={() => showFile(id)}><bdi>{name}</bdi></button>}
         <p className="help">{folder && <><bdi>{folder}</bdi>, </>}{gone ? words.gone : `${formatBytes(bytes)}, ${formatWhen(changedAt)}`}</p>
@@ -83,7 +87,7 @@ function Row({ file, noSaving, onKeep }: { file: MadeFile; noSaving: string | nu
 }
 
 function OneFile({ file, onKeep }: { file: MadeFile; onKeep: () => void }) {
-  const { id, conversationId, name, bytes, changedAt, gone } = file;
+  const { id, conversationId, name, bytes, changedAt, gone, picture, mediaType } = file;
   const back = useRef<HTMLButtonElement>(null);
   const narrow = useNarrow();
   const noSaving = useHostBlock("save-file");
@@ -99,6 +103,8 @@ function OneFile({ file, onKeep }: { file: MadeFile; onKeep: () => void }) {
     return () => { wanted = false; };
   }, [conversationId, id, gone, changedAt]);
   const { content, problem } = state;
+  // A file that is called a picture and has no readable beginning gets the words for a damaged one.
+  const isPicture = picture !== null || (content?.text === null && mediaType.startsWith("image/"));
   return (
     <>
       <PanelHead><IconButton ref={back} icon="chevronLeft" label={words.back} onClick={() => showFile(null)} /><h2 title={file.path}><bdi>{name}</bdi></h2></PanelHead>
@@ -113,9 +119,10 @@ function OneFile({ file, onKeep }: { file: MadeFile; onKeep: () => void }) {
           </span>
         </div>
       )}
+      {!gone && !problem && isPicture && <div className="picture-place"><PictureView of={{ conversationId, fileId: id }} name={name} picture={picture} bytes={bytes} version={changedAt} height={content?.text == null ? 480 : 240} /></div>}
       {gone || problem ? <div className="panel-body"><Notice tone={gone ? "warn" : "error"}>{gone ? words.gone : problem}</Notice></div>
         : !content ? <div className="panel-body"><Loading /></div>
-          : content.text === null ? <div className="panel-body"><p className="empty">{words.notShown}</p></div>
+          : content.text === null ? !isPicture && <div className="panel-body"><p className="empty">{words.notShown}</p></div>
             : <pre className="item-source" tabIndex={0} role="region" aria-label={name}><code>{content.text}</code></pre>}
     </>
   );

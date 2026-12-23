@@ -1,4 +1,5 @@
 /** Small pictures made on the spot: headers as the formats want them, and as little behind them as a test needs. */
+import { crc32, deflateSync } from "node:zlib";
 
 const be32 = (...values: number[]) => { const bytes = Buffer.alloc(4 * values.length); values.forEach((value, index) => bytes.writeUInt32BE(value, 4 * index)); return bytes; };
 const be16 = (...values: number[]) => { const bytes = Buffer.alloc(2 * values.length); values.forEach((value, index) => bytes.writeUInt16BE(value, 2 * index)); return bytes; };
@@ -53,3 +54,36 @@ export function avif(width: number, height: number, { moving = false, turns = 0,
 }
 
 export const svg = (attributes: string, inside = ""): Buffer => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${inside}</svg>`);
+
+/** A PNG that a browser can draw: a light field with a dark frame and a band of colour across it. */
+export function drawnPng(width: number, height: number, colour: [number, number, number] = [37, 125, 224]): Buffer {
+  const rows = Buffer.alloc(height * (1 + 3 * width), 250);
+  for (let y = 0; y < height; y++) {
+    const row = y * (1 + 3 * width);
+    rows[row] = 0;
+    for (let x = 0; x < width; x++) {
+      const edge = Math.min(x, y, width - 1 - x, height - 1 - y) < Math.min(width, height) / 40;
+      if (edge) rows.fill(40, row + 1 + 3 * x, row + 4 + 3 * x);
+      else if (Math.abs(y / height - 1 + x / width) < 0.12) rows.set(colour, row + 1 + 3 * x);
+    }
+  }
+  const part = (type: string, data: Buffer) => { const body = Buffer.concat([Buffer.from(type), data]); return Buffer.concat([be32(data.length), body, be32(crc32(body))]); };
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), part("IHDR", Buffer.concat([be32(width, height), Buffer.from([8, 2, 0, 0, 0])])), part("IDAT", deflateSync(rows)), part("IEND", Buffer.alloc(0))]);
+}
+
+/** A GIF that a browser can draw: one plain frame after another, each a tenth of a second, over and over. */
+export function drawnGif(width: number, height: number, colours: [number, number, number][]): Buffer {
+  const frames = colours.map((_, colour) => {
+    // Forgetting what was seen after every second point keeps all codes three bits long.
+    const codes: number[] = [];
+    for (let point = 0; point < width * height; point++) { if (point % 2 === 0) codes.push(4); codes.push(colour); }
+    codes.push(5);
+    const data = Buffer.alloc(Math.ceil((3 * codes.length) / 8));
+    codes.forEach((code, index) => { for (let bit = 0; bit < 3; bit++) if (code & (1 << bit)) { const at = 3 * index + bit; data[at >> 3] = (data[at >> 3] ?? 0) | (1 << (at & 7)); } });
+    const pieces: Buffer[] = [];
+    for (let at = 0; at < data.length; at += 255) { const piece = data.subarray(at, at + 255); pieces.push(Buffer.from([piece.length]), piece); }
+    return Buffer.concat([Buffer.from([0x21, 0xf9, 4, 4, 10, 0, 0, 0, 0x2c]), le16(0, 0, width, height), Buffer.from([0, 2]), ...pieces, Buffer.from([0])]);
+  });
+  const table = Buffer.from([0, 1, 2, 3].flatMap((index) => colours[index] ?? [0, 0, 0]));
+  return Buffer.concat([Buffer.from("GIF89a"), le16(width, height), Buffer.from([0x81, 0, 0]), table, Buffer.from([0x21, 0xff, 11]), Buffer.from("NETSCAPE2.0"), Buffer.from([3, 1, 0, 0, 0]), ...frames, Buffer.from([0x3b])]);
+}

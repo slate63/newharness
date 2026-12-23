@@ -1,63 +1,13 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { enginesOf } from "../../packages/core/src/workspace/engines/engines.ts";
-import type { CommandStatus } from "../../packages/protocol/src/index.ts";
-import { TestClient } from "../fixtures/client.ts";
-import type { FakeRequest } from "../fixtures/fake-model.ts";
-import type { TestServer } from "../fixtures/server.ts";
-import { box, expect, password, send, test } from "./helpers.ts";
+import { expect, send, test } from "./helpers.ts";
+import { fits, last, setup, wideLetters } from "./making.ts";
 
-const last = (request: FakeRequest) => request.messages.at(-1);
 const reply = (page: Page) => page.getByRole("article", { name: "Assistant" });
 const panel = (page: Page) => page.getByRole("complementary", { name: "Side panel" });
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 const table = "month,rain\nMay,<b>12</b>\n";
-/** The letters of the narrowest test are as wide as they get on any system. */
-const wideLetters = (page: Page) => page.addStyleTag({ content: ":root { --sans: Verdana, 'DejaVu Sans', sans-serif !important; --mono: Verdana, 'DejaVu Sans Mono', monospace !important; }" });
-/** What is wider than its place. */
-const tooWide = `(() => {
-  const inner = [...document.querySelectorAll(".transcript, .panel-body, dialog[open], .panel-head, .item-bar, .made-card, .conversation > .screen-head")].filter((each) => each.scrollWidth > each.clientWidth);
-  return [document.documentElement.scrollWidth > innerWidth ? "page" : "", ...inner.map((each) => each.className)].filter(Boolean);
-})()`;
-const fits = async (page: Page) => expect(await page.evaluate(tooWide)).toEqual([]);
-
-/** Commands need a sandbox, which this computer may not have: this one only puts files into the chat's folder. */
-async function setup(page: Page, server: TestServer) {
-  const ada = new TestClient(server.port);
-  await ada.signIn("signin", { username: "ada", password });
-  await ada.connect();
-  const { services } = server.core, space = services.spaces.get((await ada.call("server.info", {})).user.id);
-  const status: CommandStatus = { engine: "sandbox", reason: "", background: true, network: false, device: null };
-  /** Null takes the file away. */
-  const makes: { files: Record<string, string | Buffer | null> } = { files: {} };
-  enginesOf(services).set("sandbox", { status: () => status, open: (place) => ({
-    status: () => status, longestMs: 1000, background: () => [], close: async () => {}, runInBackground: async () => ({ handle: "bg1", outputPath: "/spill/bg1.txt" }),
-    run: async () => {
-      const folder = place.roots().find((root) => root.inside === "/workspace")?.host as string;
-      for (const [name, content] of Object.entries(makes.files)) {
-        if (content === null) { rmSync(join(folder, name)); continue; }
-        mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), content);
-      }
-      return { exitCode: 0, output: "done\n", timedOut: false, stopped: false };
-    },
-  }) });
-  const chat = async () => {
-    const { id } = await ada.call("conversations.create", { kind: "chat" });
-    space.storeFor(id).update(id, { consents: ["run"] });
-    await page.goto(`http://localhost:${server.port}/#/c/${id}`);
-    await expect(box(page)).toBeVisible();
-    return id;
-  };
-  /** One reply that runs a command, which makes these files, and then says this. */
-  const making = async (files: typeof makes.files, text: string) => {
-    makes.files = files;
-    server.model.script = (request) => (last(request)?.role === "tool" ? { text } : { calls: [{ name: "run", args: { command: "python3 make_report.py" } }] });
-    await send(page, "make it");
-  };
-  return { ada, services, space, chat, making, folderOf: (id: string) => join(space.conversationFolder(id), "scratch") };
-}
-
 test("files a chat made are shown under their step, opened, kept, attached, and said to be gone", async ({ admin: page, server }) => {
   const { ada, services, space, chat, making, folderOf } = await setup(page, server);
   const project = await ada.call("projects.create", { name: "Garden" });
@@ -80,14 +30,17 @@ test("files a chat made are shown under their step, opened, kept, attached, and 
   await expect(panel(page).getByRole("region", { name: "report.csv" })).toHaveText(table);
   await reply(page).getByRole("button", { name: "the chart" }).click();
   await expect(panel(page).getByRole("heading", { name: "chart.png" })).toBeVisible();
-  await expect(panel(page).getByText("This kind of file cannot be shown here. Download it.")).toBeVisible();
+  await expect(panel(page).getByRole("img", { name: "chart.png" })).toBeVisible();
 
   // The list, with what a tool hands over.
-  await services.spaces.made.keep(space, id, { name: "invoice.pdf", bytes: Buffer.from("%PDF-1.4 "), eventId: null, place: "tool" });
+  await services.spaces.made.keep(space, id, { name: "invoice.pdf", bytes: Buffer.from("%PDF-1.4 \0"), eventId: null, place: "tool" });
   await expect(page.getByRole("button", { name: "Files (3)" })).toBeVisible();
   await panel(page).getByRole("button", { name: "All files" }).click();
   await expect(panel(page).getByRole("listitem")).toHaveCount(3);
   await expect(panel(page)).toContainText("These files go when the chat is deleted.");
+  await panel(page).getByRole("button", { name: "invoice.pdf", exact: true }).click();
+  await expect(panel(page).getByText("This kind of file cannot be shown here. Download it.")).toBeVisible();
+  await panel(page).getByRole("button", { name: "All files" }).click();
   for (const [button, name] of [["Download: invoice.pdf", "invoice.pdf"], ["Download all", /\.zip$/]] as const) {
     const download = page.waitForEvent("download");
     await panel(page).getByRole("button", { name: button }).click();

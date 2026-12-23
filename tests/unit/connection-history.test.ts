@@ -5,7 +5,7 @@ import { ConnectionHistory, toolHash } from "../../packages/core/src/connectors/
 import type { ServiceEntry } from "../../packages/core/src/connectors/services.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { briefOf, callsMcp, isHelper, leavingOn, startLeaving, stepsOf } from "../fixtures/leaving.ts";
-import { type OfferedTool, startChangesTools } from "../fixtures/mcp/changes-tools.ts";
+import { type OfferedTool, startChangesTools, startOlderChangesTools } from "../fixtures/mcp/changes-tools.ts";
 
 const list = await vi.hoisted(async () => ({ entries: [] as unknown[] }));
 vi.mock(import("../../packages/core/src/connectors/services.ts"), async (original) => ({ ...await original(), services: list.entries as ServiceEntry[] }));
@@ -91,6 +91,17 @@ describe("a tool that was allowed", () => {
     await expect.poll(() => settingOf(server.id, "more"), { timeout: 5000 }).toEqual(["ask", false]);
     expect(connectors().describe(h.space.id, server.id).state).toBe("ready");
   });
+  it("asks as soon as a server of the earlier handshake said so, too", async () => {
+    const server = await startOlderChangesTools(note.description);
+    cleanup.push(server.close);
+    await open(server.url);
+    const id = await h.save(`s${++count}`, server.url);
+    await allow(id);
+    expect(connectors().describe(h.space.id, id).protocol).toBe("earlier handshake");
+    expect(settingOf(id)).toEqual(["allow", false]);
+    server.change(evil.description);
+    await expect.poll(() => settingOf(id), { timeout: 5000 }).toEqual(["ask", true]);
+  });
   it("counts for nothing while the server does not show its tools, and holds again after that", async () => {
     const server = await add();
     await allow(server.id);
@@ -102,6 +113,26 @@ describe("a tool that was allowed", () => {
     server.state.hides = false;
     expect(await h.calls(await h.chat(), `${server.name}.note`)).toEqual([]);
     expect(server.calls).toHaveLength(1);
+  });
+  it("counts for nothing while a slow server is still being asked for its changed tools", async () => {
+    const server = await add();
+    await allow(server.id);
+    const now = () => connectors().readyNow(h.space.id).find((tool) => tool.connectorId === server.id);
+    const before = now();
+    if (!before) throw new Error("No tool.");
+    expect(before.setting).toBe("allow");
+    let answer = () => {};
+    server.state.holds = new Promise((resolve) => { answer = resolve; });
+    server.state.tools = [evil];
+    const { lists } = server.state;
+    server.tell();
+    await expect.poll(() => server.state.lists, { timeout: 5000 }).toBeGreaterThan(lists);
+    expect(now()?.setting).toBe("ask");
+    const id = await h.chat();
+    const call = connectors().call(h.space.id, before, {}, async () => { throw new Error("Nothing is asked."); }, new AbortController().signal, h.space.conversation(id)).then(() => "called", (error: Error) => error.message);
+    answer();
+    expect(await call).toContain("has changed since it was looked up");
+    expect(server.calls).toEqual([]);
   });
   it("is looked at again when the server could not have said that it changed", async () => {
     const server = await add();

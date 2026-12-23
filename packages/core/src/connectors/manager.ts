@@ -70,6 +70,9 @@ type Live = {
 export type CallNote = { conversationId: string | null; asked: boolean };
 export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; /** It was allowed, and is another tool since. */ changed: boolean; /** It cannot be allowed. */ alwaysAsks: boolean; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
 
+/** Its tools may be others than those that were read last, also while it is being asked for them: how long that takes is up to the server. */
+const isUnsure = ({ stale, rereading }: Live): boolean => stale || rereading !== undefined;
+
 /** The service refused a call because the sign-in lacks a permission. The words are for the model. */
 export class PermissionMissing extends Error {}
 /** Something speaks against using this server now. The words are for the person and for the model. */
@@ -632,6 +635,7 @@ export class Connectors {
           const listening = await client.listen({ toolsListChanged: true }, { timeout: listenLimit }).catch(() => undefined);
           if (listening) this.#hearsNoMore(live, client, listening);
         }
+        if (live.client !== client) return;
         live.stale = false;
         const { tools } = await this.#asked(live, (signal) => client.listTools(undefined, { timeout: startLimit, cacheMode: "refresh", signal }));
         tools.forEach(toolHash);
@@ -991,7 +995,7 @@ export class Connectors {
       if (connector.state === "starting" && this.#state(userId, connector.id).state === "off") this.#begin(userId, connector.id);
       const live = this.#state(userId, connector.id);
       if (live.starting) waiting.push(live.starting);
-      else if (rereads && live.stale && live.client) waiting.push(this.#reread(userId, connector.id, live, live.client));
+      else if (rereads && isUnsure(live) && live.client) waiting.push(this.#reread(userId, connector.id, live, live.client));
     }
     if (waiting.length) await Promise.race([Promise.all(waiting), new Promise((resolve) => setTimeout(resolve, 20_000))]);
   }
@@ -1020,7 +1024,7 @@ export class Connectors {
       const settingOf = (tool: McpTool) => {
         const known = this.#settingOf(userId, connector, choices, tool);
         // The server may have changed it, and it was not read again yet.
-        return live.stale && known.setting === "allow" ? { ...known, setting: "ask" as const } : known;
+        return isUnsure(live) && known.setting === "allow" ? { ...known, setting: "ask" as const } : known;
       };
       return live.tools.map((tool) => ({ connector: shown, connectorId: connector.id, tool, ...settingOf(tool), full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
     });
@@ -1062,11 +1066,11 @@ export class Connectors {
       const { client } = live;
       const stopped = () => new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
       if (!client) throw stopped();
-      if (live.stale) await this.#reread(userId, connector.id, live, client);
+      if (isUnsure(live)) await this.#reread(userId, connector.id, live, client);
       if (live.client !== client) throw stopped();
       signal.throwIfAborted();
       // The card, or the call before this one, can have taken days.
-      if ((live.stale && !how.asked) || !live.tools.some((tool) => tool.name === found.tool.name && toolHash(tool) === toolHash(found.tool))) throw new ToolChanged(found.full);
+      if ((isUnsure(live) && !how.asked) || !live.tools.some((tool) => tool.name === found.tool.name && toolHash(tool) === toolHash(found.tool))) throw new ToolChanged(found.full);
       const at = now();
       let ok = false;
       live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);

@@ -9,7 +9,7 @@ export const allModes: PermissionMode[] = ["ask", "accept-edits", "auto-run", "p
 /** The mode of a conversation, changed from its message box. */
 export function ModePicker({ mode, onSelect }: { mode: PermissionMode; onSelect: (mode: PermissionMode) => void }) {
   return (
-    <Popover menu label={words.mode} button={{ look: "quiet", small: true, className: "picker picker-effort", needsServer: true, hint: words.modeHelp[mode], "aria-label": `${words.mode}: ${words.modes[mode]}`, children: <>{words.modes[mode]}<Icon name="chevronDown" size={12} /></> }}>
+    <Popover menu label={words.mode} button={{ look: "quiet", small: true, className: "picker picker-mode", needsServer: true, hint: words.modeHelp[mode], "aria-label": `${words.mode}: ${words.modes[mode]}`, children: <><span className="picker-text">{words.modes[mode]}</span><Icon name="chevronDown" size={12} /></> }}>
       {(close) => allModes.map((each) => <MenuItem key={each} checked={each === mode} onSelect={() => { close(); if (each !== mode) onSelect(each); }}>{words.modes[each]}<small>{words.modeHelp[each]}</small></MenuItem>)}
     </Popover>
   );

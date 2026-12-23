@@ -77,6 +77,11 @@
 @container (max-width: 34rem) {
   .picker-fixed, .picker-effort .only-wide { display: none; }
   .picker-effort .only-narrow { display: inline !important; }
+  .composer-controls .picker-mode { flex: 0 1 auto; }
+}
+/* On the narrowest phones the globe leaves less room for the controls beside it. */
+@container (max-width: 22rem) {
+  .web-switch + .composer-controls .button { padding-inline: 0.3rem; }
 }
 
 .job-bar { flex: none; display: grid; gap: 0.5rem; padding: 0.5rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--raised); }

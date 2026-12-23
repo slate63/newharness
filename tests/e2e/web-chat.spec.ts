@@ -255,6 +255,31 @@ test("the globe goes away when the administrator switches the web off, and moves
   await without(await places());
 });
 
+test("on a phone the globe lies under none of the controls of agent work, where a long name gives way", async ({ admin: page, server }) => {
+  const ada = await client(server);
+  await ada.confirmed("web.saveSettings", { pages: true });
+  const { connections } = server.core.services;
+  const [connection] = connections.list((await import("../../packages/core/src/storage/secrets.ts")).SERVER_OWNER);
+  connections.updateModel("ada", { connectionId: connection?.id as string, model: "fake-model" }, { reasoning: true });
+  await page.goto(`http://localhost:${server.port}/#/agent`);
+  await page.reload();
+  await send(page, "hello");
+  await replied(page, "Hello from the model.");
+  await expect(page.locator(".composer .meter")).toBeVisible();
+  const [work] = await ada.call("conversations.list", {});
+  for (const mode of ["ask", "accept-edits"] as const) {
+    await ada.call("conversations.update", { id: work?.id as string, mode });
+    await expect(page.getByRole("button", { name: mode === "ask" ? /: Ask$/ : /: Accept edits$/ })).toBeVisible();
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 640 });
+      const places = await page.locator(".composer-row button").filter({ visible: true }).evaluateAll((all) => all.map((each) => { const { left, right } = each.getBoundingClientRect(); return { left, right }; }));
+      expect(places).toHaveLength(5);
+      for (const [index, { left }] of places.entries()) expect(left, `${mode}, control ${index} at ${width} pixels`).toBeGreaterThanOrEqual((places[index - 1]?.right ?? 0) - 0.5);
+      if (mode === "ask") expect(await page.locator(".composer-row .picker-text").evaluateAll((all) => all.filter((each) => each.scrollWidth > each.clientWidth).map((each) => each.textContent)), `cut off at ${width} pixels`).toEqual([]);
+    }
+  }
+});
+
 test("a job and a schedule use the web only when their form says so", async ({ admin: page, server, web }) => {
   const ada = await searching(server, web);
   await page.goto(`http://localhost:${server.port}/#/jobs`);

@@ -115,7 +115,7 @@
 .chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .chip small { color: var(--muted); white-space: nowrap; }
 .picker { max-width: 16rem; min-width: 0; }
-.composer-controls .meter, .composer-controls .picker-effort { flex: none; }
+.composer-controls .meter, .composer-controls .picker-effort, .picker-mode { flex: none; }
 .picker-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-fixed { max-width: 14rem; padding: 0 0.55rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--small); }
 .meter { font-variant-numeric: tabular-nums; }

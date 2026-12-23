@@ -19,6 +19,13 @@ export function expand(text: string, values: Record<string, string>): string {
   return text.replace(/\$\{([A-Za-z_][\w.]*)(?::-([^}]*))?\}/g, (_whole, name: string, fallback?: string) => values[name] ?? fallback ?? "");
 }
 
+/** A host as it is agreed to, which may name one port: `nas.example`, `nas.example:8123`, `[::1]:8123`. */
+export function hostAndPort(entry: string): [host: string, port?: number] {
+  const [, host, port] = /^(.*):(\d{1,5})$/.exec(entry) ?? [];
+  return host === undefined || (host.includes(":") && !host.endsWith("]")) ? [entry] : [host, Number(port)];
+}
+export const portOf = (url: URL): number => Number(url.port) || (url.protocol === "https:" ? 443 : 80);
+
 type Entry = { command?: unknown; args?: unknown; env?: unknown; url?: unknown; serverUrl?: unknown; headers?: unknown; type?: unknown; disabled?: unknown };
 const record = (value: unknown): Record<string, string> => (value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, String(entry)])) : {});
 

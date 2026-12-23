@@ -97,6 +97,7 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
         ...(value("NH_SEED") ? { seed: Number(value("NH_SEED")) } : {}),
         updateUrl: value("NH_UPDATE_URL") ?? null,
         firstLimits,
+        untriedServices: value("NH_UNTRIED_SERVICES") === "1",
         version: (JSON.parse(readFileSync(join(root, "apps/server/package.json"), "utf8")) as { version: string }).version,
       },
       helper: { runDir, port, bind: value("NH_BIND") ?? "0.0.0.0", hosts: address.hosts, homeNetwork, trustedProxies, ...(certFile && keyFile ? { certFile, keyFile } : {}), ...(storage.address ? { database: storage.address } : {}) },

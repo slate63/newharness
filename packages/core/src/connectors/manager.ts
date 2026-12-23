@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type CallToolResult, Client, discoverOAuthServerInfo, extractWWWAuthenticateParams, InsufficientScopeError, LATEST_PROTOCOL_VERSION, OAuthError, OAuthErrorCode, type OAuthDiscoveryState, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
+import { auth, type CallToolResult, Client, discoverOAuthServerInfo, extractWWWAuthenticateParams, InsufficientScopeError, LATEST_PROTOCOL_VERSION, OAuthError, OAuthErrorCode, type OAuthDiscoveryState, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { type Connector, type ConnectorTransport, isServerOf, serverNames, serverSlug as slug, type ToolSetting } from "@newharness/protocol";
 import type { Fetch } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
@@ -15,8 +15,9 @@ import { type BuiltInServer, builtInId, builtInName, isBuiltInName } from "../bu
 import type { SandboxEgress } from "../workspace/egress.ts";
 import { installPackage, type ProgramFolders, startProgram } from "../workspace/programs.ts";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
-import { expand, namesWorkspace, packageRunner } from "./config.ts";
+import { expand, hostAndPort, namesWorkspace, packageRunner, portOf } from "./config.ts";
 import { ConnectorSignIn, documentAddress, returnAddress, scopeNames, sendsCodeInTheClear, type SignInStart, type WayBack, wayBack } from "./sign-in.ts";
+import { services } from "./services.ts";
 import { ProgramTransport } from "./transport.ts";
 
 const callLimit = 300_000;
@@ -33,7 +34,7 @@ export const packageHosts = ["registry.npmjs.org", "pypi.org", "files.pythonhost
 /** What named a server, when the person did not add it themselves. `shown` is what they read when they agreed to it. */
 export type ConnectorSource = { kind: "workspace"; id: string; key: string; shown: string };
 /** Saved once, by whoever added it. `wanted` names the values each user must give. */
-type Stored = { name: string; transport: ConnectorTransport; sharedCredential: boolean; bundleId: string | null; wanted: { name: string; required: boolean }[]; source?: ConnectorSource | null };
+type Stored = { name: string; transport: ConnectorTransport; sharedCredential: boolean; bundleId: string | null; wanted: { name: string; required: boolean }[]; source?: ConnectorSource | null; /** The entry of the list of services it was added from. */ serviceId?: string };
 /** One person's choices. */
 type Choices = { enabled: boolean; alwaysLoad: boolean; consent: string; hosts: string[]; workspaces: string[]; tools: Record<string, ToolSetting>; signedIn: boolean;
   /** The permissions chosen at the last sign-in. */
@@ -59,6 +60,11 @@ function isInstalled(marker: string): boolean {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
+}
+/** `Basic ${name}:${key}` in a header is sent the way such a pair travels, so that a person never has to encode theirs. */
+function basic(header: string, values: Record<string, string>): string | undefined {
+  const pair = /^Basic (\$\{\w+\}:\$\{\w+\})$/.exec(header)?.[1];
+  return pair && `Basic ${Buffer.from(expand(pair, values)).toString("base64")}`;
 }
 export { slug };
 const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [] };
@@ -89,8 +95,8 @@ function addressOf({ transport }: Stored, values: Record<string, string>): { ser
 export type ConnectorServices = {
   server: Database; userDb: (userId: string) => Database; userFolder: (userId: string) => string; dataDir: string; secrets: SecretStore; origin: string;
   egress: SandboxEgress; sandbox: () => SandboxStatus; fetchFor: (userId: string) => Fetch; applyNetwork: () => Promise<void>;
-  /** Hosts this person may let something reach: anything for an administrator, else the administrator's list. */
-  mayReach: (userId: string, host: string) => boolean;
+  /** Hosts this person may let something reach: anything for an administrator, else the administrator's list. Without a port, the usual ones of the web count. */
+  mayReach: (userId: string, host: string, port?: number) => boolean;
   /** This app's own MCP server. Left out where there is none. */
   builtIn?: BuiltInServer;
   workspaceMount: (userId: string, workspaceId: string) => { host: string; inside: string } | undefined;
@@ -226,7 +232,7 @@ export class Connectors {
     const workspaceId = workspaceOf(connector.stored);
     const state = !enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
-      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, ...(workspaceId !== null && { workspaceId }),
+      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }),
       state, problem: held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
       tools: held === undefined ? live.tools.map((tool) => ({ name: tool.name, description: tool.description ?? "", setting: choices.tools[tool.name] ?? "ask" })) : [], prompts: held === undefined ? live.prompts : [], protocol: live.protocol, log: live.log.slice(-200),
     };
@@ -235,7 +241,7 @@ export class Connectors {
   /** What a server reported, without this person's saved values should they be quoted in it. */
   withoutSecrets(userId: string, id: string, text: string): string { return Object.values(this.#values(userId, this.#get(userId, id))).reduce((clean, value) => (value.length > 3 ? clean.replaceAll(value, "[hidden]") : clean), text); }
 
-  async save(userId: string, input: { id?: string | undefined; name: string; scope: "shared" | "personal"; transport: ConnectorTransport; sharedCredential?: boolean | undefined; bundleId?: string | null | undefined; values?: Record<string, string> | undefined; wanted?: Stored["wanted"]; /** Never from outside: only the server itself says that something else named this one. */ source?: Stored["source"] }): Promise<Connector> {
+  async save(userId: string, input: { id?: string | undefined; name: string; scope: "shared" | "personal"; transport: ConnectorTransport; sharedCredential?: boolean | undefined; bundleId?: string | null | undefined; values?: Record<string, string> | undefined; wanted?: Stored["wanted"]; /** Never from outside: only the server itself says that something else named this one. */ source?: Stored["source"]; /** Never from outside either. */ serviceId?: string }): Promise<Connector> {
     const existing = input.id ? this.#get(userId, input.id) : undefined;
     if (existing && existing.scope !== input.scope) throw new UserError("invalid", "An MCP server cannot change between shared and personal. Add a new one.");
     if (this.#s.builtIn && isBuiltInName(input.name)) throw new UserError("conflict", "That name belongs to the MCP server built into NewHarness. Choose another.");
@@ -249,6 +255,9 @@ export class Connectors {
     const named = [...text.matchAll(/\$\{([A-Za-z_]\w*)(:-[^}]*)?\}/g)].map((match) => ({ name: match[1] as string, required: match[2] === undefined })).filter(({ name }) => source?.kind !== "workspace" || !namesWorkspace(name));
     const wanted = [...(existing?.stored.wanted ?? []).filter((entry) => named.some((other) => other.name === entry.name)), ...named].filter((entry, index, all) => all.findIndex((other) => other.name === entry.name) === index);
     const stored: Stored = { name: input.name, transport: input.transport, sharedCredential: input.scope === "shared" && input.sharedCredential === true, bundleId: input.bundleId ?? existing?.stored.bundleId ?? null, wanted, ...(source && { source }) };
+    // At another address it is no longer that service.
+    const serviceId = input.serviceId ?? (existing && serviceOf(existing.stored) === serviceOf(stored) ? existing.stored.serviceId : undefined);
+    if (serviceId !== undefined) stored.serviceId = serviceId;
     const id = existing?.id ?? newId();
     const connector: Definition = { id, version: 1, scope: input.scope, stored };
     if (existing) this.#leaveOldAddress(userId, existing, connector, input.values);
@@ -381,7 +390,8 @@ export class Connectors {
     const connector = this.#get(userId, id);
     if (consent !== this.#consentText(connector)) throw new UserError("conflict", "The MCP server changed since you looked. Read it again before you agree.");
     const { transport } = connector.stored;
-    for (const host of [...hosts, ...(transport.type === "remote" ? [new URL(transport.url).hostname] : [])]) if (!this.#s.mayReach(userId, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
+    const own = transport.type === "remote" ? new URL(transport.url) : undefined;
+    for (const [host, port] of [...hosts.map(hostAndPort), ...(own ? [[own.hostname, portOf(own)] as const] : [])]) if (!this.#s.mayReach(userId, host, port)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
     // Another address is another service, where the permissions of the old one mean nothing.
     this.#choose(userId, id, { consent, hosts, workspaces, ...(consent !== this.#choices(userId, id).consent && { scopes: [], added: [] }) });
     return this.restart(userId, id);
@@ -465,6 +475,7 @@ export class Connectors {
       if (connector.stored.source) { await this.#s.applyNetwork(); refuse(); }
       const client = connector.stored.transport.type === "program" ? await this.#startProgram(userId, connector, live, log, set, refuse) : await this.#connectRemote(userId, connector, live);
       if (live.generation !== generation) { await client.close(); return; }
+      if (this.#asksLate(userId, connector)) { await client.close(); throw new UnauthorizedError("Nobody has signed in yet."); }
       client.onclose = () => { if (live.generation === generation && live.client === client) { Object.assign(live, { state: "failed", problem: "The MCP server stopped. Restart it to try again.", client: undefined }); this.#s.changed(userId); } };
       const capabilities = client.getServerCapabilities();
       const tools = capabilities?.tools ? (await client.listTools(undefined, { timeout: startLimit })).tools : [];
@@ -622,7 +633,7 @@ export class Connectors {
       for (let hop = 0; hop < 5; hop++) {
         const held = this.#held(userId, connector);
         if (held !== undefined) throw new ServerHeld(held);
-        if (url.hostname !== home && !this.#choices(userId, connector.id).hosts.includes(url.hostname)) throw new HostNeeded(url.hostname);
+        if (url.hostname !== home && !this.#choices(userId, connector.id).hosts.some((host) => host === url.hostname || host === `${url.hostname}:${portOf(url)}`)) throw new HostNeeded(url.hostname);
         const headers = Object.fromEntries(new Headers(init?.headers));
         const response = await fetch(url.href, { method: init?.method ?? "GET", headers, ...(init?.body ? { body: String(init.body) } : {}), ...(init?.signal ? { signal: init.signal } : {}) });
         const next = [301, 302, 307, 308].includes(response.status) && (init?.method ?? "GET") === "GET" ? response.headers.get("location") : null;
@@ -641,7 +652,12 @@ export class Connectors {
   #provider(userId: string, connector: Defined, start?: SignInStart): ConnectorSignIn {
     const { transport } = connector.stored;
     const clientSecret = this.#hasAppSecret(connector.stored) ? this.#values(userId, connector)[appSecret] : undefined;
-    return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", clientSecret, start, isSame: () => this.#movesOf(userId, connector.id) === connector.moves });
+    return new ConnectorSignIn({ secrets: this.#s.secrets, owner: this.#owner(userId, connector), connectorId: connector.id, clientId: transport.type === "remote" ? transport.clientId : "", clientSecret, start, isSame: () => this.#movesOf(userId, connector.id) === connector.moves, extras: services.find(({ id }) => id === connector.stored.serviceId)?.authorizeExtras });
+  }
+  /** Some services answer strangers and want a sign-in only once a tool is called. A client ID says that there is one, and nobody has signed in yet. */
+  #asksLate(userId: string, connector: Defined): boolean {
+    const { transport } = connector.stored;
+    return transport.type === "remote" && transport.clientId !== "" && !this.#ownKey(connector) && !this.#provider(userId, connector).tokens();
   }
   /** Whether it is reached with a key of its own, so that there is nothing to sign in to. */
   #ownKey({ stored: { transport } }: Defined): boolean { return transport.type === "remote" && [...Object.keys(transport.headers), ...transport.secretHeaders].some((name) => name.toLowerCase() === "authorization"); }
@@ -672,7 +688,7 @@ export class Connectors {
     const { transport } = connector.stored;
     if (transport.type !== "remote") throw new Error("not remote");
     const values = this.#values(userId, connector);
-    const headers = Object.fromEntries([...Object.entries(transport.headers).map(([name, value]) => [name, expand(value, values)]), ...transport.secretHeaders.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
+    const headers = Object.fromEntries([...Object.entries(transport.headers).map(([name, value]) => [name, basic(value, values) ?? expand(value, values)]), ...transport.secretHeaders.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
     return { url: new URL(expand(transport.url, values)), headers, fetch: this.#remoteFetch(userId, connector) };
   }
   async #connectRemote(userId: string, connector: Defined, live: Live, provider = this.#provider(userId, connector)): Promise<Client> {
@@ -717,6 +733,7 @@ export class Connectors {
       provider = this.#provider(userId, connector, { redirectUrl, origin, client: before?.provider.registered, document: way === "itself" && this.#parts.reach() === "public" ? documentAddress(origin) : undefined });
       const client = await this.#connectRemote(userId, connector, live, provider);
       await client.close();
+      if (!provider.address && connector.stored.transport.clientId && !this.#ownKey(connector)) { const { url, fetch } = this.#remote(userId, connector); await auth(provider, { serverUrl: url, fetchFn: fetch }); }
     } catch (error) {
       this.#refuseMoved(userId, connector);
       const cause = findCause(error);
@@ -758,7 +775,7 @@ export class Connectors {
     const response = await fetch(url, { method: "POST", headers: { ...headers, accept: "application/json, text/event-stream", "content-type": "application/json" }, body: JSON.stringify(hello), signal });
     const { resourceMetadataUrl } = extractWWWAuthenticateParams(response);
     await response.body?.cancel();
-    if (response.status !== 401) return undefined;
+    if (response.status !== 401 && !(connector.stored.transport.type === "remote" && connector.stored.transport.clientId)) return undefined;
     const found = await discoverOAuthServerInfo(url, { ...(resourceMetadataUrl && { resourceMetadataUrl }), fetchFn: (input, init) => fetch(input, { signal, ...init }) });
     const discovery: OAuthDiscoveryState = { ...found, authorizationServerUrl: String(found.authorizationServerUrl), ...(resourceMetadataUrl && { resourceMetadataUrl: resourceMetadataUrl.href }) };
     provider.saveDiscoveryState(discovery);

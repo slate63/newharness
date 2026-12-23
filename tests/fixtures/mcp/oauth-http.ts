@@ -21,13 +21,15 @@ type Options = {
   secret?: string;
   /** A sign-in counts for the whole host, and not only for the address of the connector. */
   wholeHost?: boolean;
+  /** Answers strangers too, until they call a tool. */
+  asksLate?: boolean;
   /** Awaited before a request for a token is answered. */
   beforeToken?: () => Promise<void>;
 };
 /** As many services do: no way back over plain http but to the person's own computer, and that only for an app that calls itself native. */
 const mayRegister = ({ redirect_uris, application_type }: { redirect_uris?: string[]; application_type?: string }) => (redirect_uris ?? []).every((each) => { const { protocol, hostname } = new URL(each); return hostname === "localhost" ? application_type === "native" : protocol === "https:"; });
 /** `redirect` is the one address the provider sends people back to. */
-export async function startSignInConnector(redirect: string, { scopes, needs, readsDocuments, metadata, secret, wholeHost, beforeToken }: Options = {}) {
+export async function startSignInConnector(redirect: string, { scopes, needs, readsDocuments, metadata, secret, wholeHost, asksLate, beforeToken }: Options = {}) {
   const codes = new Map<string, { challenge: string; scope: string | null }>();
   /** Each token with the permissions it was given for. */
   const tokens = new Map<string, string | null>();
@@ -94,7 +96,7 @@ export async function startSignInConnector(redirect: string, { scopes, needs, re
     const wellKnown = "/.well-known/oauth-protected-resource";
     if (request.url?.startsWith(wellKnown)) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ resource: wholeHost ? address : `${address}${request.url.slice(wellKnown.length) || "/mcp"}`, authorization_servers: [provider], ...(scopes && { scopes_supported: scopes }) }));
     const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "";
-    if (!tokens.has(token)) return void response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${address}${wellKnown}${request.url}"` }).end();
+    if (!tokens.has(token) && !(asksLate && !token && request.headers["mcp-method"] !== "tools/call")) return void response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${address}${wellKnown}${request.url}"` }).end();
     if (!needs) return void handler(request, response);
     void (async () => {
       const body = request.method === "POST" ? (JSON.parse(await read(request)) as { method?: string; params?: { name?: string } }) : undefined;

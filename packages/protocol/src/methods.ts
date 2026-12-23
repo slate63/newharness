@@ -188,7 +188,7 @@ export const coreMethods = {
   /** Reads a config file's text in the common `mcpServers` shape. Saves nothing. */
   "connectors.readConfig": method(z.object({ text: z.string().max(500_000) }), z.array(e.ConnectorDraft)),
   "connectors.save": method(z.object({
-    id: id.optional(), name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/, "Use up to 60 letters, digits, spaces, dots, dashes or underscores."), scope: z.enum(["shared", "personal"]), transport: e.ConnectorTransport,
+    id: id.optional(), name: e.ConnectorName, scope: z.enum(["shared", "personal"]), transport: e.ConnectorTransport,
     sharedCredential: z.boolean().optional(), bundleId: z.string().max(64).nullable().optional(),
     /** Values for `secretEnvironment`, `secretHeaders` and the wanted values of a draft. Left out ones keep what was saved. */
     values: z.record(z.string(), z.string().max(20_000)).optional(),

@@ -101,6 +101,7 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_JOB_TURNS` | Steps in one task, 1 to 500 | `200` |
 | `NH_JOB_MINUTES` | Minutes in one task, 1 to 10000 | `240` |
 | `NH_RUNNING_JOBS` | Jobs one person can have running, 1 to 50 | `2` |
+| `NH_UNTRIED_SERVICES` | `1`: the list of ready-made services also shows those that nobody has signed in to and tried yet | only tried ones |
 | `NH_UPDATE_URL` | The file that names the newest version. See [Update check](#update-check) | none |
 | `NH_DATABASE` | `internal`: PostgreSQL runs inside the container. `external`: it is a server of yours. See [The database](#the-database) | `internal` |
 | `NH_DATABASE_HOST`, `NH_DATABASE_PORT` | Where your PostgreSQL server is | none, `5432` |

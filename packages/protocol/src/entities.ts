@@ -300,6 +300,7 @@ export const ConnectorTransport = z.discriminatedUnion("type", [
     scopes: z.array(z.string().max(300)).max(50).optional() }),
 ]);
 export type ConnectorTransport = z.infer<typeof ConnectorTransport>;
+export const ConnectorName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/, "Use up to 60 letters, digits, spaces, dots, dashes or underscores.");
 export const Connector = z.object({
   id, version: z.number(), name: z.string(), scope: z.enum(["shared", "personal"]),
   /** `built-in` is this app's own MCP server, which can be switched off but not changed or removed. */
@@ -318,6 +319,8 @@ export const Connector = z.object({
   protocol: z.string(), log: z.array(z.string()),
   /** The workspace whose file named it. Only conversations of that workspace have it. */
   workspaceId: id.nullable().optional(),
+  /** The entry of the list of services it was added from. */
+  serviceId: z.string().optional(),
 });
 export type Connector = z.infer<typeof Connector>;
 /** A connector found in an imported config or bundle, not saved yet. */

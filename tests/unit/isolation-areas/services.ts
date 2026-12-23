@@ -1,3 +1,7 @@
 import type { IsolationArea } from "./index.ts";
 
-export const area: IsolationArea = { own: async () => {}, attacks: (made) => ({ "connectors.finishSignIn": { id: made.connector, address: "http://localhost:47813/return?code=x&state=y" } }), ownOnly: [] };
+export const area: IsolationArea = { own: async () => {}, attacks: (made) => ({
+  "connectors.finishSignIn": { id: made.connector, address: "http://localhost:47813/return?code=x&state=y" },
+  // For everyone, which is the administrator's to decide.
+  "connectors.addService": { serviceId: "github", name: "Z", scope: "shared", way: "key", access: "read", values: { key: "x" }, readWithoutAsking: false },
+}), ownOnly: ["connectors.services"] };

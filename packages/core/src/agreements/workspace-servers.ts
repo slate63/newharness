@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { Connector, ConnectorDraft, ConnectorTransport, WorkspaceServer } from "@newharness/protocol";
-import { cleanName, expand, type FileEntry, fileLimits, looksSecret, namesWorkspace, packageRunner, readEntries, tooLarge, unusable, variables } from "../connectors/config.ts";
+import { cleanName, expand, type FileEntry, fileLimits, looksSecret, namesWorkspace, packageRunner, portOf, readEntries, tooLarge, unusable, variables } from "../connectors/config.ts";
 import type { ConnectorSource } from "../connectors/manager.ts";
 import { UserError } from "../errors.ts";
 import { readable } from "../online/characters.ts";
@@ -193,8 +193,8 @@ export async function addServer(s: Services, space: UserSpace, shown: Shown & { 
   const refusal = draft ? blockedHere(s, space, id, draft, mountOf(s, space, id)) : problem;
   if (!draft || refusal) throw new UserError("refused", refusal);
   const { name, transport, wanted } = draft;
-  const host = transport.type === "remote" ? new URL(transport.url).hostname : undefined;
-  if (host !== undefined && !s.mayReach(space.id, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
+  const url = transport.type === "remote" ? new URL(transport.url) : undefined;
+  if (url && !s.mayReach(space.id, url.hostname, portOf(url))) throw new UserError("refused", `${url.hostname} is not on the administrator's list of hosts. Ask them to add it.`);
   const secret = new Set(withoutSecrets(draft).wanted.filter((value) => value.secret).map((value) => value.name));
   const values = Object.fromEntries(wanted.flatMap((value) => {
     const text = (Object.hasOwn(given, value.name) && given[value.name]) || (secret.has(value.name) ? value.initial : "");

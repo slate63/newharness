@@ -69,6 +69,7 @@ export class ConnectorSignIn implements OAuthClientProvider {
   readonly #clientId: string;
   readonly #clientSecret: string | undefined;
   readonly #start: SignInStart | undefined;
+  readonly #extras: Record<string, string>;
   readonly #isSame: () => boolean;
   /** The sign-in under way. */
   readonly #own: Kept | undefined;
@@ -76,13 +77,14 @@ export class ConnectorSignIn implements OAuthClientProvider {
   /** The token this connection works with. */
   #inUse: string | undefined;
 
-  constructor(options: { secrets: SecretStore; owner: string; connectorId: string; clientId: string; clientSecret?: string | undefined; start?: SignInStart | undefined; isSame?: () => boolean }) {
+  constructor(options: { secrets: SecretStore; owner: string; connectorId: string; clientId: string; clientSecret?: string | undefined; start?: SignInStart | undefined; isSame?: () => boolean; /** What the sign-in address gets on top. An empty text takes away what the library put there. */ extras?: Record<string, string> | undefined }) {
     this.#secrets = options.secrets;
     this.#owner = options.owner;
     this.#name = `connector:${options.connectorId}:sign-in`;
     this.#clientId = options.clientId;
     this.#clientSecret = options.clientSecret;
     this.#start = options.start;
+    this.#extras = options.extras ?? {};
     this.#isSame = options.isSame ?? (() => true);
     this.redirectUrl = options.start?.redirectUrl ?? pasteReturn;
     if (!options.start) return;
@@ -159,7 +161,11 @@ export class ConnectorSignIn implements OAuthClientProvider {
   codeVerifier(): string { return this.#verifier; }
   saveDiscoveryState(discovery: OAuthDiscoveryState): void { if (this.#own) this.#own.discovery = discovery; else this.#write({ discovery }); }
   discoveryState(): OAuthDiscoveryState | undefined { return (this.#own ?? this.#read()).discovery; }
-  redirectToAuthorization(address: URL): void { if (this.#own) this.address = address; }
+  redirectToAuthorization(address: URL): void {
+    if (!this.#own) return;
+    for (const [name, value] of Object.entries(this.#extras)) if (value) address.searchParams.set(name, value); else address.searchParams.delete(name);
+    this.address = address;
+  }
   invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery"): void {
     if (this.#own) {
       // The service no longer knows the app, so the next sign-in registers it anew.

@@ -29,6 +29,8 @@ export type CoreConfig = {
   updateUrl: string | null;
   /** Limits for each person on a new server, until the administrator changes them. */
   firstLimits: Partial<ServerSettings["limits"]>;
+  /** Also offers the services on the list that nobody has tried yet. */
+  untriedServices?: boolean;
   /** How long a conversation is quiet before it is reviewed for things to remember. */
   idleReviewMs?: number;
   /** Makes a model's replies repeatable, for the scripted goals. */

@@ -20,4 +20,24 @@ Turned down: codes typed in on another device, which the large services do not o
 
 **Another address is another service.** When the scheme, host or port of an MCP server changes, also through a value in its address, everything given for the old one is deleted for everyone who has it: sign-ins, the registered app and all values. Changing it back does not bring them back. Another name keeps the sign-in, and so does another path, unless the service gave the sign-in for that path only.
 
-Checked by `tests/unit/paste-sign-in.test.ts`, `tests/unit/changed-address.test.ts` and `tests/unit/connectors.test.ts`. Code: `packages/core/src/connectors/sign-in.ts`, `packages/core/src/connectors/manager.ts` and `packages/core/src/address/reach.ts`.
+## The list of ready-made services
+
+**What a request may say.** To add a service from the list, a request names the entry, the way to connect, the access and the person's values. Address, headers, hosts and permissions come from the list on the server. Otherwise a page or a key could name a well-known service and lead the person's key somewhere else. Only a service at home, or a GitLab of one's own, takes an address.
+
+**One password, all or nothing.** Everything is looked at before anything is saved. When a later step fails, the MCP server, its values and what was added to the administrator's lists are removed again. Nothing is contacted before that, not even to show the list.
+
+**A tool is allowed only by name.** "Read without asking" allows the tools that somebody saw to only look. What a service says about its own tools does not count, because the service could say anything.
+
+**Nobody works in the administrator's account.** One added for everyone has each person sign in or give a key of their own. A Google project of the "personal" kind works for one account only, so those can only be added for oneself.
+
+**Untried entries stay hidden.** Addresses, permissions and steps were read in the services' documentation and in what their sign-ins say in public. That does not prove that a sign-in works from here. An entry is shown once it names the day somebody used it, or with `NH_UNTRIED_SERVICES=1`.
+
+**Left out.** Figma lets only programs from its own catalogue connect. Canva wants each program registered with it as a product. Microsoft 365 for work names itself differently in its sign-in data than the address it is found at, which the MCP library refuses, rightly, as a mix-up of sign-in servers. Outlook.com and OneDrive for private people have no address for this.
+
+**Services that answer strangers.** Google's servers list their tools to anyone and want a sign-in only when a tool is called. An MCP server with a client ID therefore shows "Needs sign-in" until somebody has signed in, also when the service lets the connection through.
+
+**A port in a list of hosts counts.** An MCP server at `nas.example:8123` needs `nas.example` or `nas.example:8123` on the administrator's list. Hosts agreed to for a sign-in can name a port as well.
+
+`scripts/check-services.ts` compares the list with what the services say in public now. It is run by hand and is no part of the tests, which contact none of them.
+
+Checked by `tests/unit/paste-sign-in.test.ts`, `tests/unit/changed-address.test.ts`, `tests/unit/services.test.ts` and `tests/unit/connectors.test.ts`. Code: `packages/core/src/connectors/services.ts`, `packages/core/src/connectors/add-service.ts`, `packages/core/src/connectors/sign-in.ts`, `packages/core/src/connectors/manager.ts` and `packages/core/src/address/reach.ts`.

@@ -42,12 +42,25 @@ export const limits = {
 class TooMuch extends Error {}
 class PassageTooMuch extends Error {}
 
+/** What was used of the limits so far. Texts that belong together, such as the slides of one presentation, share one, or each would have the limits anew. */
+export class Work {
+  lines = 0;
+  lists = 0;
+  blocks = 0;
+  lookedAhead = 0;
+  quotes = 0;
+  passages = 0;
+  missingCells = 0;
+  repeated = 0;
+  formulas = 0;
+}
+
 /** For each pattern where it was found last, counted from the end of the text, which stays the same while the beginning is taken away. */
 type Found = Map<RegExp, { from: number; at: number | null }>;
 
 /** The beginning of the text in which the lines do not begin with too many marks of lists and quotes. */
-function readableLines(source: string): string {
-  let work = 0, listWork = 0, list = -1, indent = 0, depth = 0;
+function readableLines(source: string, work: Work): string {
+  let list = -1, indent = 0, depth = 0;
   for (let from = 0; from < source.length; ) {
     const end = source.indexOf("\n", from), next = end < 0 ? source.length : end + 1;
     let markers = 0, first = from, at = from;
@@ -63,9 +76,9 @@ function readableLines(source: string): string {
       indent = first - from;
       depth = markers;
     } else if (source.charAt(at) === "\n" && markers === 0) list = -1;
-    work += markers * (next - from);
-    if (list >= 0) listWork += (from - list) * depth;
-    if (work > limits.lineWork || listWork > limits.listWork) return source.slice(0, from);
+    work.lines += markers * (next - from);
+    if (list >= 0) work.lists += (from - list) * depth;
+    if (work.lines > limits.lineWork || work.lists > limits.listWork) return source.slice(0, from);
     from = next;
   }
   return source;
@@ -113,19 +126,14 @@ export class CarefulLexer extends Lexer {
   #found: Found = new Map();
   #blockDepth = 0;
   #inlineDepth = 0;
-  #blockWork = 0;
-  #lookedAhead = 0;
-  #quoteWork = 0;
   #passageWork = 0;
-  #passagesWork = 0;
-  #missingCells = 0;
-  #repeated = 0;
-  #formulas = 0;
+  readonly #work: Work;
   /** What is left of the whole text at the block that is being read. */
   #rest = "";
 
-  constructor(options: MarkedOptions) {
+  constructor(options: MarkedOptions, work = new Work()) {
     super(options);
+    this.#work = work;
     const { rules } = this.tokenizer, count = (work: number): void => this.#workOnPassage(work);
     const { emStrongLDelim, emStrongRDelimAst, emStrongRDelimUnd, delRDelim } = rules.inline;
     this.tokenizer.rules = {
@@ -143,7 +151,7 @@ export class CarefulLexer extends Lexer {
 
   read(text: string): Token[] {
     const source = text.replace(/\r\n|\r/g, "\n");
-    const readable = readableLines(source);
+    const readable = readableLines(source, this.#work);
     let rest = source.slice(readable.length);
     try {
       this.blockTokens(readable, this.tokens);
@@ -183,8 +191,8 @@ export class CarefulLexer extends Lexer {
   }
 
   workOnBlocks(characters: number): void {
-    this.#blockWork += characters;
-    if (this.#blockWork > limits.blockWork) throw new TooMuch();
+    this.#work.blocks += characters;
+    if (this.#work.blocks > limits.blockWork) throw new TooMuch();
   }
 
   lookAhead(source: string): void {
@@ -194,13 +202,13 @@ export class CarefulLexer extends Lexer {
 
   workOnQuote(source: string): void {
     const end = this.next(emptyLine, source, 0);
-    this.#quoteWork += end < 0 ? source.length : end;
-    if (this.#quoteWork > limits.quoteWork) throw new TooMuch();
+    this.#work.quotes += end < 0 ? source.length : end;
+    if (this.#work.quotes > limits.quoteWork) throw new TooMuch();
   }
 
   #look(characters: number): void {
-    this.#lookedAhead += characters;
-    if (this.#lookedAhead > limits.lookingAhead) throw new TooMuch();
+    this.#work.lookedAhead += characters;
+    if (this.#work.lookedAhead > limits.lookingAhead) throw new TooMuch();
   }
 
   override inlineTokens(source: string, tokens: Token[] = []): Token[] {
@@ -225,7 +233,8 @@ export class CarefulLexer extends Lexer {
       tokens.push(plainToken(source));
       return tokens;
     }
-    this.#workOnPassage(workOn(source, limits.passageWork));
+    // Counting takes time as well, so it stops where nothing is left.
+    this.#workOnPassage(workOn(source, Math.min(limits.passageWork, limits.allPassagesWork - this.#work.passages)));
     const found = this.#found;
     this.#found = new Map();
     this.#inlineDepth++;
@@ -239,28 +248,28 @@ export class CarefulLexer extends Lexer {
 
   #workOnPassage(work: number): void {
     this.#passageWork += work;
-    this.#passagesWork += work;
-    if (this.#passageWork > limits.passageWork || this.#passagesWork > limits.allPassagesWork) throw new PassageTooMuch();
+    this.#work.passages += work;
+    if (this.#passageWork > limits.passageWork || this.#work.passages > limits.allPassagesWork) throw new PassageTooMuch();
   }
 
   /** Whether a table may be drawn with so many cells that it does not write. */
   fillsCells(missing: number): boolean {
-    if (this.#missingCells + missing > limits.missingCells) return false;
-    this.#missingCells += missing;
+    if (this.#work.missingCells + missing > limits.missingCells) return false;
+    this.#work.missingCells += missing;
     return true;
   }
 
   /** Whether an address of so many characters may be drawn once more. */
   repeats(characters: number): boolean {
-    if (this.#repeated + characters > limits.repeatedAddresses) return false;
-    this.#repeated += characters;
+    if (this.#work.repeated + characters > limits.repeatedAddresses) return false;
+    this.#work.repeated += characters;
     return true;
   }
 
   /** Whether a formula of so many characters may be drawn. */
   drawsFormula(characters: number): boolean {
-    if (characters > limits.formula || this.#formulas + characters > limits.allFormulas) return false;
-    this.#formulas += characters;
+    if (characters > limits.formula || this.#work.formulas + characters > limits.allFormulas) return false;
+    this.#work.formulas += characters;
     return true;
   }
 

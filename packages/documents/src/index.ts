@@ -3,3 +3,4 @@ export type { MarkedToken, Token, Tokens } from "marked";
 export { type Block, blocksOf, escapeHtml, isDrawn, languageOf, markdownReader, type MarkdownReader, mathBlockClass, mathClass, plainClass, safeLink, simpleTagsOnly } from "./blocks.ts";
 export type { PlainToken } from "./careful-lexer.ts";
 export { applyChanges, type TextChange } from "./changes.ts";
+export { checkSlides, type Slide, splitSlides } from "./slides.ts";

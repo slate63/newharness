@@ -1,5 +1,5 @@
 import { Marked, type Token, type Tokens } from "marked";
-import { CarefulLexer, CarefulTokenizer, plainToken, type PlainToken } from "./careful-lexer.ts";
+import { CarefulLexer, CarefulTokenizer, plainToken, type PlainToken, type Work } from "./careful-lexer.ts";
 
 export const mathClass = "nh-math";
 export const mathBlockClass = "nh-math-block";
@@ -68,7 +68,8 @@ const simpleTag = /^\s*<\/?(?:br|b|strong|i|em|u|s|del|sub|sup|mark|kbd)\s*\/?>\
 /** For `html` where no sanitiser follows. One tag that only changes how words look stays when it has no attributes; everything else is escaped, so it is read as text. */
 export const simpleTagsOnly = (source: string): string => (simpleTag.test(source) ? source : escapeHtml(source));
 
-export type MarkdownReader = { lexer: (text: string) => Token[]; parser: (tokens: Token[]) => string };
+/** `work` is shared by texts that are read one after the other and belong together. */
+export type MarkdownReader = { lexer: (text: string, work?: Work) => Token[]; parser: (tokens: Token[]) => string };
 
 /**
  * The one Markdown reader with this app's rules for formulas and links. `image` gives the HTML that stands in place of a picture.
@@ -129,7 +130,7 @@ export function markdownReader({ image, html }: { image: (address: string, descr
     });
   }
   return {
-    lexer: (text) => new CarefulLexer({ ...markdown.defaults, tokenizer: new CarefulTokenizer() }).read(text),
+    lexer: (text, work) => new CarefulLexer({ ...markdown.defaults, tokenizer: new CarefulTokenizer() }, work).read(text),
     parser: (tokens) => String(markdown.parser(tokens)),
   };
 }
@@ -163,10 +164,13 @@ function placeOf(raw: string, text: string, at: number): { from: number; end: nu
  * The top-level blocks in order, one for each that is drawn. Offsets are UTF-16 positions.
  * The empty lines after a block do not belong to it, and definitions of links lie between blocks.
  */
-export function blocksOf(markdown: string): Block[] {
-  const blocks: Block[] = [];
+export const blocksOf = (markdown: string): Block[] => readBlocks(markdown).map(({ block }) => block);
+
+/** The same, each with what the library read. */
+export function readBlocks(markdown: string, work?: Work): { block: Block; token: Token }[] {
+  const blocks: { block: Block; token: Token }[] = [];
   let at = 0;
-  for (const token of plainReader.lexer(markdown)) {
+  for (const token of plainReader.lexer(markdown, work)) {
     const { from, end } = placeOf(token.raw, markdown, at);
     at = end;
     if (!isDrawn(token)) continue;
@@ -177,7 +181,7 @@ export function blocksOf(markdown: string): Block[] {
     if (token.type === "heading") Object.assign(block, { text: token.text, level: token.depth });
     else if (token.type === "code") Object.assign(block, { text: token.text, language: languageOf(token.lang) });
     else if (token.type === "blockMath") block.text = (token as MathToken).tex;
-    blocks.push(block);
+    blocks.push({ block, token });
   }
   return blocks;
 }

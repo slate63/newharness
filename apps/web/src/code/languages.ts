@@ -1,3 +1,5 @@
+import type { PanelItem } from "@newharness/protocol";
+
 /** Endings of files for each language, by the names the colours know. */
 const endings = new Map(Object.entries({
   bash: "sh bash zsh ksh", c: "c h", cpp: "cpp cc cxx hpp hh hxx ino", csharp: "cs csx", css: "css", diff: "diff patch", dockerfile: "dockerfile", go: "go", graphql: "graphql gql",
@@ -20,4 +22,9 @@ export function languageOf(path: string): string {
   if (name.startsWith("dockerfile.")) return "dockerfile";
   const dot = name.lastIndexOf(".");
   return dot < 0 ? "" : (endings.get(name.slice(dot + 1)) ?? "");
+}
+
+/** The language the source of a side-panel item is written in. */
+export function languageOfItem({ type, language }: Pick<PanelItem, "type" | "language">): string {
+  return { code: language, markdown: "markdown", html: "xml", svg: "xml", diagram: "" }[type];
 }

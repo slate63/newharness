@@ -119,17 +119,17 @@ export function argument(call: ToolCall, name: string): string {
 }
 
 /** The one argument that says most about a call, and all of them written out for reading. */
-export function describeCall(call: ToolCall): { subject: string; pretty: string } {
+export function describeCall(call: ToolCall): { subject: string; pretty: string; /** What `pretty` is written in, for its colours. */ language: "json" | "" } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(call.arguments);
   } catch {
-    return { subject: "", pretty: call.arguments };
+    return { subject: "", pretty: call.arguments, language: "json" };
   }
-  if (typeof parsed !== "object" || parsed === null) return { subject: "", pretty: call.arguments };
+  if (typeof parsed !== "object" || parsed === null) return { subject: "", pretty: call.arguments, language: "json" };
   const entries = Object.entries(parsed);
   const found = telling.map((name) => entries.find(([key, value]) => key === name && typeof value === "string")?.[1] as string | undefined).find(Boolean) ?? "";
   // A lone text argument reads better as itself than as JSON.
   const only = entries.length === 1 && typeof entries[0]?.[1] === "string" ? entries[0][1] : null;
-  return { subject: found.split("\n")[0]?.slice(0, 200) ?? "", pretty: only ?? JSON.stringify(parsed, null, 2) };
+  return { subject: found.split("\n")[0]?.slice(0, 200) ?? "", pretty: only ?? JSON.stringify(parsed, null, 2), language: only === null ? "json" : "" };
 }

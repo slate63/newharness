@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Code } from "../code/code.tsx";
 import { Markdown } from "../markdown/markdown.tsx";
 import { PanelCard } from "../panel/panel-card.tsx";
 import { draftFolder } from "../skills/slash.ts";
@@ -8,6 +9,7 @@ import { strings } from "../strings.ts";
 import { countDiff } from "../ui/diff.ts";
 import { DiffCount, DiffView } from "../ui/diff-view.tsx";
 import { Icon } from "../ui/icons.tsx";
+import { useNear } from "../ui/near.ts";
 import { ActionButton, Badge, CopyButton } from "../ui/parts.tsx";
 import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, panelFacts, pastChats, runFacts } from "./describe-call.ts";
 import { HelpersCard, useHelperRows } from "./helpers-view.tsx";
@@ -25,7 +27,7 @@ const shortChange = 12;
 export function ToolView({ conversationId, use, running, waiting }: { conversationId: string; use: ToolUse; running: boolean; waiting: boolean }) {
   const { call, result } = use;
   const helpers = useHelperRows(use, running);
-  const { pretty } = describeCall(call);
+  const { pretty, language } = describeCall(call);
   const { subject, state } = headline(use);
   const isRun = call.name === "run";
   const command = argument(call, "command");
@@ -49,7 +51,7 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
         </summary>
         <div className="tool-body">
           {delegated && result ? <><p className="tool-label">{words.summary}{delegated.turns !== null && ` (${words.steps(delegated.turns)})`}</p><Markdown text={result.body.text} /></> : null}
-          <Block label={isRun && command ? words.command : words.request} text={isRun && command ? command : pretty} />
+          <Block label={isRun && command ? words.command : words.request} text={isRun && command ? command : pretty} language={isRun && command ? "bash" : language} />
           {facts.handle && <p className="help">{words.backgroundHelp(facts.handle, facts.outputPath)}</p>}
           {delegated ? null : result ? <Block label={isRun ? words.printed : words.result} text={result.body.text} /> : !running && <p className="help">{words.noResult}</p>}
           {result?.body.spill && <p className="help">{words.spilled}</p>}
@@ -74,11 +76,15 @@ function ChangeCard({ path, diff, created }: { path: string; diff: string; creat
   );
 }
 
-function Block({ label, text }: { label: string; text: string }) {
+const nothing = (): void => undefined;
+
+function Block({ label, text, language = "" }: { label: string; text: string; language?: string }) {
+  // A chat can hold hundreds of steps, and hardly any is opened. The others ask for no colours.
+  const [ref, isNear] = useNear<HTMLPreElement>(nothing);
   return (
     <>
       <p className="tool-label">{label}<CopyButton iconOnly small text={text} /></p>
-      <pre tabIndex={0}><code>{text}</code></pre>
+      <pre ref={ref} tabIndex={0}><code><Code text={text} language={isNear ? language : ""} /></code></pre>
     </>
   );
 }

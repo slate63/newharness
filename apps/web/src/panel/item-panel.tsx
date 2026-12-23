@@ -1,5 +1,7 @@
 import type { PanelItem, Result } from "@newharness/protocol";
 import { useEffect, useState } from "react";
+import { Code } from "../code/code.tsx";
+import { languageOfItem } from "../code/languages.ts";
 import { saveTicket, useHostBlock } from "../host.ts";
 import { attempt, call, explain } from "../state/calls.ts";
 import { openItem, panel, restoreVersion, showVersion } from "../state/panel.ts";
@@ -69,13 +71,13 @@ function Item({ conversationId, item, items, version }: { conversationId: string
         <Notice action={<ActionButton small action={() => attempt(() => restoreVersion(conversationId, id, number))}>{words.restore}</ActionButton>}>{words.earlier(current ? formatWhen(current.at) : "")}</Notice>
       )}
       {/* A new key gives every version a frame of its own, so nothing is left over from the one before. */}
-      {source ? <Source key={`${number}-${reloads}`} params={params} /> : <ItemFrame key={`${number}-${reloads}`} params={params} type={type} title={title} />}
+      {source ? <Source key={`${number}-${reloads}`} params={params} language={languageOfItem(item)} /> : <ItemFrame key={`${number}-${reloads}`} params={params} type={type} title={title} />}
     </>
   );
 }
 
-/** The item's text, put into the page as text and nothing else. */
-function Source({ params }: { params: { conversationId: string; id: string; version?: number } }) {
+/** The item's text, put into the page as text with colours and nothing else. */
+function Source({ params, language }: { params: { conversationId: string; id: string; version?: number }; language: string }) {
   const [state, setState] = useState<{ content: Result<"panel.content"> | null; problem: string | null }>({ content: null, problem: null });
   const { conversationId, id, version } = params;
   useEffect(() => {
@@ -86,5 +88,5 @@ function Source({ params }: { params: { conversationId: string; id: string; vers
     };
   }, [conversationId, id, version]);
   if (state.problem) return <Notice tone="error">{state.problem}</Notice>;
-  return state.content ? <pre className="item-source" tabIndex={0} aria-label={words.showSource}><code>{state.content.content}</code></pre> : <Loading />;
+  return state.content ? <pre className="item-source" tabIndex={0} aria-label={words.showSource}><code><Code text={state.content.content} language={language} /></code></pre> : <Loading />;
 }

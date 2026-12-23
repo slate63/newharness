@@ -34,7 +34,7 @@ const text: [string, string[]][] = [
   ["danger", [...surfaces, "danger-soft"]], ["warn", [...surfaces, "warn-soft"]], ["ok", [...surfaces, "ok-soft"]],
 ];
 const code = ["code-keyword", "code-string", "code-number", "code-name", "code-tag", "code-comment"];
-const underCode = ["raised", "sunken", "ok-soft", "danger-soft"];
+const underCode = ["page", "raised", "sunken", "accent-soft", "ok-soft", "danger-soft"];
 const edges: [string, string[]][] = [["edge", surfaces], ["accent", surfaces], ["accent-strong", surfaces], ["danger-strong", ["page", "side", "raised"]]];
 
 describe.each([["usual", usual], ["more", strong]] as const)("colours with %s contrast", (_contrast, names) => {

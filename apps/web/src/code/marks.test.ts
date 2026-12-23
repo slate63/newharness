@@ -1,6 +1,6 @@
 import hljs from "highlight.js/lib/common";
 import { describe, expect, it, vi } from "vitest";
-import { languageOf } from "./languages.ts";
+import { languageOf, languageOfItem } from "./languages.ts";
 import { type Mark, marksOf } from "./marks.ts";
 import { coloured } from "./pieces.ts";
 
@@ -146,3 +146,4 @@ describe("the language of a file", () => {
   ])("%s is %s", (path, language) => expect(languageOf(path)).toBe(language));
   it.each(["notes.txt", "LICENSE", "", "/", "py", "src.py/readme", "a.constructor", "archive.zip", "x."])("%j has none", (path) => expect(languageOf(path)).toBe(""));
 });
+it.each([["html", "", "xml"], ["svg", "", "xml"], ["markdown", "", "markdown"], ["code", "ts", "ts"], ["code", "", ""], ["diagram", "", ""]] as const)("the source of an item of the type %s in the language %j is coloured as %j", (type, language, expected) => expect(languageOfItem({ type, language })).toBe(expected));

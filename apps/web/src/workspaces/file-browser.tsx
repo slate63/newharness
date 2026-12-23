@@ -1,5 +1,7 @@
 import type { FileEntry, Result } from "@newharness/protocol";
 import { useEffect, useState } from "react";
+import { Code } from "../code/code.tsx";
+import { languageOf } from "../code/languages.ts";
 import { saveTicket, useHostBlock } from "../host.ts";
 import { useSandboxProblem } from "../skills/facts.tsx";
 import { PictureView } from "../pictures/picture.tsx";
@@ -90,7 +92,7 @@ function FileView({ id, path, version, blocked, onDownload, onClose }: { id: str
         </span>
       </header>
       {!state.problem && file?.picture && <div className="picture-place"><PictureView of={{ workspaceId: id, path }} name={path.split("/").at(-1) ?? path} picture={file.picture} bytes={file.bytes} version={String(state.looked)} height={file.text === null ? 480 : 240} /></div>}
-      {state.problem ? <Notice tone="error">{state.problem}</Notice> : !file ? <Loading /> : file.text !== null ? <pre className="subject" tabIndex={0}><code>{file.text}</code></pre> : !file.picture && <p className="empty">{words.binary}</p>}
+      {state.problem ? <Notice tone="error">{state.problem}</Notice> : !file ? <Loading /> : file.text !== null ? <pre className="subject" tabIndex={0}><code><Code text={file.text} language={languageOf(path)} /></code></pre> : !file.picture && <p className="empty">{words.binary}</p>}
     </section>
   );
 }

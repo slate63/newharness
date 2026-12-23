@@ -70,12 +70,12 @@ describe("side-panel results", () => {
 
 describe("describing a tool call", () => {
   it("shows the telling argument, and a lone text argument as itself", () => {
-    expect(call('{"command":"ls -la\\npwd"}')).toEqual({ subject: "ls -la", pretty: "ls -la\npwd" });
-    expect(call('{"kind":"memory","query":"tea"}')).toEqual({ subject: "tea", pretty: '{\n  "kind": "memory",\n  "query": "tea"\n}' });
+    expect(call('{"command":"ls -la\\npwd"}')).toEqual({ subject: "ls -la", pretty: "ls -la\npwd", language: "" });
+    expect(call('{"kind":"memory","query":"tea"}')).toEqual({ subject: "tea", pretty: '{\n  "kind": "memory",\n  "query": "tea"\n}', language: "json" });
   });
   it("survives arguments that are not an object", () => {
-    expect(call("{broken")).toEqual({ subject: "", pretty: "{broken" });
-    expect(call("3")).toEqual({ subject: "", pretty: "3" });
-    expect(call("{}")).toEqual({ subject: "", pretty: "{}" });
+    expect(call("{broken")).toEqual({ subject: "", pretty: "{broken", language: "json" });
+    expect(call("3")).toEqual({ subject: "", pretty: "3", language: "json" });
+    expect(call("{}")).toEqual({ subject: "", pretty: "{}", language: "json" });
   });
 });

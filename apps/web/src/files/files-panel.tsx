@@ -1,5 +1,7 @@
 import type { MadeFile, Result } from "@newharness/protocol";
 import { useEffect, useRef, useState } from "react";
+import { Code } from "../code/code.tsx";
+import { languageOf } from "../code/languages.ts";
 import { useHostBlock } from "../host.ts";
 import { PanelHead } from "../panel/side-panel.tsx";
 import { PictureView } from "../pictures/picture.tsx";
@@ -123,7 +125,7 @@ function OneFile({ file, onKeep }: { file: MadeFile; onKeep: () => void }) {
       {gone || problem ? <div className="panel-body"><Notice tone={gone ? "warn" : "error"}>{gone ? words.gone : problem}</Notice></div>
         : !content ? <div className="panel-body"><Loading /></div>
           : content.text === null ? !isPicture && <div className="panel-body"><p className="empty">{words.notShown}</p></div>
-            : <pre className="item-source" tabIndex={0} role="region" aria-label={name}><code>{content.text}</code></pre>}
+            : <pre className="item-source" tabIndex={0} role="region" aria-label={name}><code><Code text={content.text} language={languageOf(name)} /></code></pre>}
     </>
   );
 }

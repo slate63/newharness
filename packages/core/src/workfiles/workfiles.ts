@@ -365,6 +365,7 @@ export class WorkFiles {
     if (!this.#manager.has(space, workspaceId)) throw notFound("workspace");
     return this.#kept.byPerson(space, workspaceId, since);
   }
+  lastOf(space: UserSpace, workspaceId: string, paths: readonly string[]): ReturnType<Kept["lastOf"]> { return this.#kept.lastOf(space, workspaceId, paths); }
   /** When the person last changed a file here. */
   lastByPerson(space: UserSpace, workspaceId: string): string | undefined { return this.#kept.lastByPerson(space, workspaceId); }
 }

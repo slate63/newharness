@@ -62,6 +62,7 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | diff | BSD-3-Clause |
 | docx, fflate, ignore, marked, robots-parser, undici, ws, yazl, zod | MIT |
 | buffer-crc32 (used by yazl) | MIT |
+| fast-xml-parser, with @nodable/entities, anynum, fast-xml-builder, is-unsafe, path-expression-matcher, strnum, xml-naming | MIT |
 | nanoid (used by docx), parse5, parse5-htmlparser2-tree-adapter (inside docx) | MIT |
 | pdfjs-dist | Apache-2.0; see below for its parts |
 | yaml | ISC |

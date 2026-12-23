@@ -16,10 +16,11 @@ const path = (name: string) => `${config.runDir}/${name}`;
 const here = (address: string) => address.startsWith("127.") || address === "::1";
 
 const home = config.homeNetwork ? createHomeIngress({ coreSocket: path("core.sock"), hosts: config.hosts }) : undefined;
-const control = createControlServer(home && { useAddress: home.use });
+const resolve = async (host: string) => (isIP(host) ? [host] : lookUp(web.folder, host) ?? (host === "localhost" ? ["127.0.0.1"] : []));
+const control = createControlServer({ resolve, ...(home ? { useAddress: home.use } : {}) });
 const egress = createEgressServer({
   policy: control.policy, record: control.record,
-  resolve: async (host) => (isIP(host) ? [host] : lookUp(web.folder, host) ?? (host === "localhost" ? ["127.0.0.1"] : [])),
+  resolve,
   // The scripted model really is on this computer. Every other address belongs to the pretended web, so nothing leaves the computer.
   dial: (addresses, port) => (addresses.every(here) ? connectFirst(addresses, port) : connectFirst(["127.0.0.1"], web.port)),
 });

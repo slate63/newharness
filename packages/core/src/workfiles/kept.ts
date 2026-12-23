@@ -212,6 +212,11 @@ export class Kept {
     return space.db.all("SELECT act, at, made_by, what, undoable FROM kept_files WHERE workspace_id = ? AND path IN (?, ?) ORDER BY at DESC, id DESC LIMIT ?", workspaceId, path, `${path}/`, mostShown)
       .map((row) => ({ act: String(row.act), at: String(row.at), by: row.made_by as FileAct["by"], what: row.what as FileAct["what"], undoable: Boolean(row.undoable) }));
   }
+  /** Who made the newest change that is known of each of these files, and what it left there. */
+  lastOf(space: UserSpace, workspaceId: string, paths: readonly string[]): Map<string, { by: By["who"]; after: string | null }> {
+    return new Map(space.db.all("SELECT DISTINCT ON (path) path, made_by, after_hash FROM kept_files WHERE workspace_id = ? AND path IN (SELECT jsonb_array_elements_text(?::jsonb)) ORDER BY path, at DESC, id DESC", workspaceId, JSON.stringify(paths))
+      .map((row) => [String(row.path), { by: row.made_by as By["who"], after: row.after_hash as string | null }]));
+  }
   byPerson(space: UserSpace, workspaceId: string, since: string): string[] {
     return space.db.all("SELECT path, MAX(at) AS last FROM kept_files WHERE workspace_id = ? AND made_by = 'person' AND at > ? GROUP BY path ORDER BY last, path", workspaceId, since).map((row) => String(row.path));
   }

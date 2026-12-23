@@ -5,9 +5,12 @@ import { webChosen } from "../online/switch.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import { readServerValue, writeServerSettings, writeServerValue } from "../storage/settings.ts";
 import { endAddress, forgetAddresses, newSecret, settleAddress, startRoute, withAddress } from "./address.ts";
+import { feedHosts, feedSource } from "./feed.ts";
 import { addToFirst, holdsLastRun, privateLastRun } from "./first-message.ts";
+import { folderSource } from "./folder.ts";
 import { provideStarts, type Starts, startsOf } from "./starts.ts";
 import { nameTools, unattended } from "./unattended.ts";
+import { provideWatcher, watcherOf } from "./watcher.ts";
 
 /** It can change things, and nobody is asked then. */
 const unasked = ({ does, tools }: StartDraft): boolean => (does.kind === "agent" && does.mode === "auto-run") || tools.length > 0;
@@ -24,12 +27,16 @@ const handlers: Handlers = {
       if (start.model) s.connections.get(user.id, start.model.connectionId);
       if (start.does.kind === "agent" || start.does.kind === "chat") webChosen(s, start.does.web);
       const before = input.id === undefined ? [] : startsOf(s).namedTools(space, input.id);
-      const saved = startsOf(s).save(space, input, await nameTools(s, user.id, start, before));
+      const named = await nameTools(s, user.id, start, before), watcher = watcherOf(s);
+      await watcher.refuse(space, start);
+      const old = input.id === undefined ? undefined : startsOf(s).get(space, input.id), saved = startsOf(s).save(space, input, named);
       settleAddress(s, user.id, saved);
+      watcher.saved(space, old, saved);
+      if ([old, saved].some((each) => each?.when.kind === "feed")) await s.network.apply();
       return withAddress(s, caller, saved);
     },
   },
-  "starts.delete": { run: ({ id }, { user, space }, s) => { startsOf(s).delete(space, id); endAddress(s, user.id, id); return {}; } },
+  "starts.delete": { run: async ({ id }, { user, space }, s) => { startsOf(s).delete(space, id); endAddress(s, user.id, id); await s.network.apply(); return {}; } },
   "starts.newSecret": { sensitive: true, run: ({ id }, caller, s) => newSecret(s, caller, id) },
   "starts.runNow": { sensitive: ({ id }, { space }, s) => unasked(startsOf(s).get(space, id)), run: ({ id }, { space }, s) => startsOf(s).runNow(space, id) },
   "conversations.goOn": {
@@ -64,10 +71,17 @@ export const startsFeature: FeatureModule = {
   create: (services) => {
     const starts = provideStarts(services);
     services.jobs.starter = starts;
+    const watcher = provideWatcher(services, starts), closing = new AbortController();
+    watcher.register("feed", feedSource(services, closing.signal));
+    watcher.register("files", folderSource(services, closing.signal));
+    watcher.switchedOff = () => { services.network.apply().catch((error: unknown) => services.config.log(`Feeds: ${String(error)}`)); };
+    starts.watch = (spaces, at) => watcher.tick(spaces, at);
     return {
       handlers,
       routes: [startRoute(services)],
       remove: (userId) => forgetAddresses(services, userId),
+      hosts: [{ purpose: "feed", list: () => feedHosts(services) }],
+      close: () => { watcher.close(); closing.abort(); },
       hooks: { beforeTurn: async (space, conversation, event, append) => { addToFirst(services, space, conversation, event, append); }, unattended: unattended(services) },
       outsideText: holdsLastRun,
       privateText: privateLastRun,

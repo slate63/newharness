@@ -1,10 +1,10 @@
 /** Runs in its own thread, which is ended from outside when a pattern takes too long. Follows no link. */
-import { closeSync, constants, fstatSync, readdirSync, readSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, readdirSync, readSync } from "node:fs";
+import { join, relative } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { openInside } from "@newharness/sandbox";
 import { isTemporary } from "./files.ts";
-import { nameTest, type SearchAsk, type SearchCut, type SearchMessage } from "./search.ts";
+import { type FileStamp, nameTest, type SearchAsk, type SearchCut, type SearchMessage } from "./search.ts";
 
 const mostFiles = 50_000;
 const largestFile = 2 * 1024 * 1024;
@@ -14,6 +14,11 @@ const send = (message: SearchMessage) => parentPort?.postMessage(message);
 let found = 0;
 /** Sent at once, so that it is not lost when the next line is the one that never ends. */
 const hit = (text: string) => { send({ hit: text }); found++; };
+/** Size and time of each file, where they are asked for. Looked up in the opened folder, so that no link leads elsewhere. */
+const sizes = new Map<string, string>();
+/** All of them are sent together, because there can be many. */
+const stamps: string[] = [];
+const stamp = (...given: FileStamp) => { stamps.push(JSON.stringify(given)); if (given[1] !== null) found++; };
 /** One more than was asked for shows that there are more. */
 const enough = () => found > ask.limit;
 
@@ -24,11 +29,18 @@ function open(root: string, path: string, flags: number): number | undefined {
 /** Folders end with a slash. Links and special files are left out. */
 function entries(root: string, folder: string): string[] {
   const descriptor = open(root, folder, constants.O_RDONLY | constants.O_DIRECTORY);
-  if (descriptor === undefined) return [];
+  const closed = () => { if (ask.mode === "stamps") stamp(relative(root, folder), null); return []; };
+  if (descriptor === undefined) return closed();
+  const at = process.platform === "linux" ? `/proc/self/fd/${descriptor}` : folder;
   try {
-    return readdirSync(process.platform === "linux" ? `/proc/self/fd/${descriptor}` : folder, { withFileTypes: true })
+    const names = readdirSync(at, { withFileTypes: true })
       .flatMap((entry) => (isTemporary(entry.name) ? [] : entry.isDirectory() ? [`${entry.name}/`] : entry.isFile() ? [entry.name] : [])).sort();
-  } catch { return []; } finally { closeSync(descriptor); }
+    if (ask.mode === "stamps") for (const name of names) {
+      const stat = name.endsWith("/") ? undefined : lstatSync(join(at, name), { throwIfNoEntry: false });
+      if (stat) sizes.set(join(folder, name), `${stat.size} ${stat.mtimeMs}`);
+    }
+    return names;
+  } catch { return closed(); } finally { closeSync(descriptor); }
 }
 function textOf(root: string, path: string): string | undefined {
   // Non-blocking, so a named pipe that took the file's place cannot hold the search up.
@@ -71,6 +83,12 @@ function search(): SearchCut {
     return "";
   }
   if ("names" in ask) return "";
+  if (ask.mode === "stamps") {
+    const wanted = nameTest(ask.pattern);
+    const cut = walk(join(ask.root, ask.folder), ask.root, (name, path) => { const size = sizes.get(path); sizes.delete(path); if (size !== undefined && wanted(name)) stamp(name, size); });
+    send({ hits: stamps });
+    return cut;
+  }
   const { root, folder } = ask;
   const expression = new RegExp(ask.pattern);
   return walk(join(root, folder), root, (name, path) => {

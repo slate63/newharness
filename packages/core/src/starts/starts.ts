@@ -56,6 +56,8 @@ const isNothing = (answer: string): boolean => /^nothing\.?$/i.test(answer.trim(
 export class Starts implements Starter {
   readonly #s: StartServices;
   readonly #clock: () => number;
+  /** Called at every look at the clock, for the starts that watch something. */
+  watch: (spaces: readonly UserSpace[], at: number) => void = () => {};
   constructor(services: StartServices) { this.#s = services; this.#clock = services.clock ?? Date.now; }
 
   // Reading
@@ -239,11 +241,16 @@ export class Starts implements Starter {
     const failures = Number(space.db.get("SELECT failures FROM start_state WHERE start_id = ?", start.id)?.failures ?? 0) + 1;
     this.#setFailures(space, start.id, failures);
     if (failures < mostFailures || !this.#body(this.#row(space, start.id)).enabled) return false;
-    const problem = `${start.name} failed five times and is switched off.`;
-    this.#change(space, start.id, { enabled: false, nextRunAt: null, problem });
-    this.#s.engine.notices.tell(space, { kind: "schedule", title: start.name, state: problem, text: "" });
+    this.switchOff(space, start, `${start.name} failed five times and is switched off.`);
     return true;
   }
+  /** Switches it off and tells the person why. */
+  switchOff(space: UserSpace, { id, name }: Start, problem: string): void {
+    this.#change(space, id, { enabled: false, nextRunAt: null, problem });
+    this.#s.engine.notices.tell(space, { kind: "schedule", title: name, state: problem, text: "" });
+  }
+  /** Why it does not do its work now, though it is on; empty when it does. */
+  setProblem(space: UserSpace, id: string, problem: string): void { if ((this.#body(this.#row(space, id)).problem ?? "") !== problem) this.#change(space, id, { problem }); }
 
   /**
    * One run. When the last one still goes, it is left out, or waits for it. `content` is what came from outside. It is kept in the history, and the
@@ -284,7 +291,7 @@ export class Starts implements Starter {
       if (does.kind === "tell") {
         this.#setRun(space, id, "finished", "");
         this.#change(space, start.id, { lastRunAt });
-        this.#s.engine.notices.tell(space, { kind: "schedule", title: name, state: "It is time.", text: prompt });
+        this.#s.engine.notices.tell(space, { kind: "schedule", title: name, ...(content === undefined ? { state: "It is time.", text: prompt } : { state: "Something new came in.", text: prompt.trim() || content.slice(0, 1000) }) });
         return { run: this.#readRun(space, id) };
       }
       if (does.kind === "research") throw new UserError("unavailable", "Research cannot start by itself on this server yet.");
@@ -421,6 +428,7 @@ export class Starts implements Starter {
         this.#s.log(`Starts of account ${space.id}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       }
     }
+    this.watch(spaces, at);
   }
   #look(space: UserSpace, at: number): void {
     this.#tidy(space);

@@ -5,7 +5,7 @@ import { type AccessOf, done, id, method, none } from "../method.ts";
 const time = z.string();
 const minutes = (least: number) => z.number().int().min(least).max(10_080);
 
-/** What makes work start. This server can do `repeat`, `once` and `address` so far and refuses to save the others. */
+/** What makes work start. This server can do `repeat`, `once`, `address`, `feed` and `files` so far and refuses to save the others. */
 export const StartWhen = z.discriminatedUnion("kind", [
   /** Five cron fields: minute hour day month weekday, in `timeZone`. */
   z.object({ kind: z.literal("repeat"), cron: z.string().max(100), timeZone: z.string().max(100) }),
@@ -54,7 +54,7 @@ export const StartRun = z.object({
   content: z.string().nullable(),
 });
 export type StartRun = z.infer<typeof StartRun>;
-/** Work that starts by itself. `problem` says why the server switched it off, or is empty. */
+/** Work that starts by itself. `problem` says why the server switched it off, or why it cannot look at what it watches now, or is empty. */
 export const Start = StartDraft.extend({ id, version: z.number(), nextRunAt: time.nullable(), last: StartRun.nullable(), address: z.string().nullable(), problem: z.string() });
 export type Start = z.infer<typeof Start>;
 

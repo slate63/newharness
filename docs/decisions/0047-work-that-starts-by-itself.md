@@ -44,4 +44,21 @@ The secret stands for `whsec_` keys as well: what follows `st_` is the key itsel
 
 Checked by `tests/unit/agents/start-address.test.ts` and `packages/core/src/starts/signatures.test.ts`.
 
+## Watching feeds and files
+
+Added 2026-12-23.
+
+A start can watch a feed or the files of a workspace. The server asks regularly, and one run begins with everything that is new.
+
+- **The first look starts nothing.** It notes where things stand. So does the first look after a start was switched on again or was given something else to watch.
+- **It asks politely.** At most two requests run at once, and one for each host. Marks that say "not changed" are used, and a host that asks to wait is not asked before. After failures the wait doubles up to a day. After ten in a row, or when the feed says that it is gone, the start is switched off and the person is told.
+- **What keeps it from looking for now is no failure:** the offline switch, a host that is no longer allowed, a folder that is not mounted. The start stays on, shows why, and goes on from where it was.
+- **What is new and the run it begins are written in one step,** so that a restart neither loses it nor starts work twice.
+- **A feed has its own way out.** Only the hosts of feeds that are switched on are open, each with its port. A feed that leads to another site is not followed: the person sees the new address and decides. A private address has to be listed by the administrator.
+- **A feed is read in a process of its own,** with a limit on time and memory. A thread would not do, because one that runs out of memory can end the server. A feed with a document type is refused.
+- **What the app wrote does not count,** or work would start itself. In a folder of the server's machine that is what a file tool left there, in the work of any person the folder is offered to, because two people's starts could otherwise set each other off. In a workspace that the server keeps, only what the person changed in the app counts, because commands, git and MCP servers leave no word of what they wrote.
+- **Names of files count as private, entries of a feed do not.**
+
+Checked by `tests/unit/agents/watcher.test.ts` and `packages/core/src/starts/feed.test.ts`.
+
 Work without anybody there is checked by `tests/unit/agents/unattended.test.ts`.

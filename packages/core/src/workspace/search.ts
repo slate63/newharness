@@ -5,11 +5,15 @@ import type { SearchHits } from "./workspace.ts";
 
 /** Folders that some storage systems make beside a person's own: small pictures, deleted files and older versions. */
 export const madeByStorage: readonly string[] = ["@eaDir", "#recycle", "#snapshot"];
-/** `folder` is relative to `root`, a folder on this machine; "" is the root itself. `passedOver` names folders that are not looked into. Or the names are known already. */
-export type SearchAsk = { mode: "names" | "content"; pattern: string; limit: number } & ({ root: string; folder: string; passedOver?: readonly string[] } | { names: string[] });
+/**
+ * "stamps" gives every wanted file as a `FileStamp` in JSON, and folders that could not be opened without a stamp.
+ * `folder` is relative to `root`, a folder on this machine; "" is the root itself. `passedOver` names folders that are not looked into. Or the names are known already.
+ */
+export type SearchAsk = { mode: "names" | "content" | "stamps"; pattern: string; limit: number } & ({ root: string; folder: string; passedOver?: readonly string[] } | { names: string[] });
+export type FileStamp = [path: string, stamp: string | null];
 export type SearchCut = "" | "time" | "files";
 /** What the thread sends: each hit as soon as it is found, then one of the others. */
-export type SearchMessage = { hit: string } | { done: SearchCut } | { wrong: true };
+export type SearchMessage = { hit: string } | { hits: string[] } | { done: SearchCut } | { wrong: true };
 
 const longestMs = 10_000;
 const mostAtOnce = 2;
@@ -52,6 +56,7 @@ export function searchInWorker(ask: SearchAsk, signal: AbortSignal): Promise<Sea
       signal.addEventListener("abort", stop, { once: true });
       worker.on("message", (message: SearchMessage) => {
         if ("hit" in message) { hits.push(message.hit); return; }
+        if ("hits" in message) { for (const each of message.hits) hits.push(each); return; }
         end();
         if ("done" in message) finish(message.done);
         else reject(new UserError("invalid", "That pattern is not a valid regular expression."));

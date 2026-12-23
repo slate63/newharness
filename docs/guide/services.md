@@ -68,7 +68,7 @@ A picture or a file in the answer of a tool is kept with the conversation and st
 
 Of one answer at most 10 files are kept, each up to 25 MB and together up to 50 MB. The assistant is told which were left out, and that also when you have no storage left. An answer larger than 64 MB is cut off, and the call fails with "The answer was too large."
 
-A resource that you attach yourself can have several parts, such as a folder of notes. Up to 10 of them come along. They stand in the message box as one entry, and are sent and removed together.
+A resource that you attach yourself can have several parts, such as a folder of notes. Up to 10 of them come along. They stand in the message box as one entry, and are sent and removed together. Each part counts towards the 20 files that a message can carry.
 
 ## When an allowed tool still asks
 

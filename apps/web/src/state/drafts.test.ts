@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { attachMade, changeDraft, draftOf, drafts, newChat, removeFile, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
+import { addSources, attachMade, changeDraft, draftOf, drafts, newChat, removeFile, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
 import { RequestError } from "../protocol-client.ts";
 import { client, session } from "./session.ts";
 import { toasts } from "./toasts.ts";
@@ -114,4 +114,17 @@ it("sends all parts of a resource with the message, and removes them together", 
   changeDraft("a", () => ({ text: "", files: [{ ...file, uploaded }] }));
   removeFile("a", file.key);
   expect(asked.map(([method, params]) => [method, (params as { id: string }).id])).toEqual([["attachments.remove", "one"], ["attachments.remove", "two"], ["attachments.remove", "three"]]);
+});
+
+it("counts every part of a resource towards the files of a message, and lets go of one that is too many", async () => {
+  const parts = (name: string, count: number) => ({ id: `${name}0`, others: Array.from({ length: count - 1 }, (_, index) => ({ id: `${name}${index + 1}` })) }) as DraftFile["uploaded"];
+  changeDraft("a", () => ({ text: "", files: [{ ...file, key: 101, uploaded: parts("first", 10) }, { ...file, key: 102, uploaded: parts("second", 9) }] }));
+  vi.mocked(client.request).mockImplementation(((method: string, params: unknown) => { asked.push([method, params]); return Promise.resolve(method === "connectors.attachResource" ? parts("third", 2) : {}); }) as never);
+  addSources("a", [{ name: "notes", source: file.source }]);
+  await vi.waitFor(() => expect(toasts.get().list).toHaveLength(1));
+  expect(draftOf(drafts.get(), "a").files.map(({ key }) => key)).toEqual([101, 102]);
+  expect(asked.filter(([method]) => method === "attachments.remove").map(([, params]) => (params as { id: string }).id)).toEqual(["third0", "third1"]);
+  changeDraft("a", (draft) => ({ ...draft, files: [...draft.files, { ...file, key: 103, uploaded: parts("last", 1) }] }));
+  addSources("a", [{ name: "one more", source: file.source }]);
+  expect(draftOf(drafts.get(), "a").files).toHaveLength(3);
 });

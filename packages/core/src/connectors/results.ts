@@ -52,12 +52,14 @@ export async function readResult(result: CallToolResult, tool: string, places: R
       throw error;
     }
   };
-  const link = (uri: string, title: string): string => {
+  const link = (uri: string, givenTitle: string): string => {
+    // Cut first, because it can be as long as the whole answer.
+    const title = givenTitle.slice(0, 200).toWellFormed();
     const reason = uri.length > longestAddress ? "too long" : links.length >= mostLinks ? "too many links" : undefined;
     if (reason) return `[Link not kept: ${modelName(title)}. ${reason}]`;
     let key = newKey();
     while (links.some((each) => each.key === key)) key = newKey();
-    links.push({ key, uri, title: title.slice(0, 200).toWellFormed() });
+    links.push({ key, uri, title });
     return `[Link: ${modelName(title)}. To see it, use read with /links/${key}]`;
   };
   const words = async (part: Part): Promise<string> => {

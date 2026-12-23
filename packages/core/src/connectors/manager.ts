@@ -17,7 +17,7 @@ import { installPackage, type ProgramFolders, startProgram } from "../workspace/
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import { expand, hostAndPort, namesWorkspace, packageRunner, portOf } from "./config.ts";
 import { ConnectorSignIn, documentAddress, returnAddress, scopeNames, sendsCodeInTheClear, type SignInStart, type WayBack, wayBack } from "./sign-in.ts";
-import { answerTooLarge, limited } from "./answer-size.ts";
+import { limited } from "./answer-size.ts";
 import { resourceName } from "./results.ts";
 import { services } from "./services.ts";
 import { ProgramTransport } from "./transport.ts";
@@ -667,7 +667,7 @@ export class Connectors {
     const tooLarge = new AbortController();
     live.waiting.add(tooLarge);
     try { return await request(signal ? AbortSignal.any([signal, tooLarge.signal]) : tooLarge.signal); } catch (error) {
-      if (tooLarge.signal.aborted && !signal?.aborted) throw new UserError("unavailable", answerTooLarge);
+      if (tooLarge.signal.aborted && !signal?.aborted) throw new UserError("unavailable", "The answer was too large.");
       throw error;
     } finally { live.waiting.delete(tooLarge); }
   }

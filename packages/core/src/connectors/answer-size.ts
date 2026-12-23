@@ -1,6 +1,6 @@
 /** Of an answer as a whole. A stream can go on for days, so there each event counts for itself. */
 const largestAnswer = 64 * 1024 * 1024;
-export const answerTooLarge = "The answer was too large.";
+const answerTooLarge = "The answer was too large.";
 
 /** Counts bytes up to the end of an event, which is an empty line. A line ends with \n, \r or both. */
 function eventCounter(): (chunk: Uint8Array, most: number) => boolean {

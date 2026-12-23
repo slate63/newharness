@@ -21,6 +21,8 @@ export const newChat = "new";
 export const newAgent = "new-agent";
 /** Drafts whose conversation does not exist yet. */
 export const isUnsent = (id: string): boolean => id === newChat || id === newAgent;
+/** What the files take of a message's room. One that is still on its way counts as one. */
+const partsIn = ({ files }: Draft): number => files.reduce((sum, { uploaded }) => sum + (partsOf(uploaded).length || 1), 0);
 const emptyDraft: Draft = { text: "", files: [] };
 const maxFiles = 20;
 const retryAfter = 500;
@@ -43,7 +45,7 @@ export function removeFile(id: string, key: number): void {
 export const addFiles = (id: string, files: File[]): void => addSources(id, files.map((file) => ({ name: file.name, source: { type: "file", file } })));
 
 export function addSources(id: string, sources: Pick<DraftFile, "name" | "source">[]): void {
-  if (sources.length + draftOf(drafts.get(), id).files.length > maxFiles) return showToast("error", strings.attachments.tooMany);
+  if (sources.length + partsIn(draftOf(drafts.get(), id)) > maxFiles) return showToast("error", strings.attachments.tooMany);
   const added = sources.map((each): DraftFile => ({ ...each, key: nextKey++, uploaded: null, private: false, progress: 0 }));
   changeDraft(id, (draft) => ({ ...draft, files: [...draft.files, ...added] }));
   if (!isUnsent(id)) for (const entry of added) void upload(id, entry);
@@ -77,8 +79,11 @@ async function upload(id: string, entry: DraftFile): Promise<Uploaded | null> {
       : source.type === "made" ? await call("files.attach", { conversationId: id, id: await madeIn(id, source.file) })
         : await call("connectors.attachResource", { id: source.connectorId, uri: source.uri, conversationId: id });
     // Meanwhile the file may have been removed, or be on its way again with another privacy.
-    if (fileIn(id, entry.key)?.private === entry.private) changeFile(id, entry.key, { uploaded });
-    else forget(id, uploaded);
+    if (fileIn(id, entry.key)?.private === entry.private) {
+      changeFile(id, entry.key, { uploaded });
+      // How many parts a resource has is known only now.
+      if (partsOf(uploaded).length > 1 && partsIn(draftOf(drafts.get(), id)) > maxFiles) throw new RequestError("invalid", strings.attachments.tooMany);
+    } else forget(id, uploaded);
     return uploaded;
   } catch (error) {
     if (fileIn(id, entry.key)?.private !== entry.private) return null;

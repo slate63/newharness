@@ -21,6 +21,8 @@ Open a text file and write in it. **Edited** at the top says that something is n
 
 If you leave the file, the panel or the page before that, you are asked first: **Leave** gives up what you wrote, **Stay** keeps it. If your session ends, your text waits on the page until you sign in again.
 
+Beside a conversation you can also select lines and press **Comment**, to tell the assistant what should be different there. See [Comments on lines](comments.md).
+
 Line ends and other marks of a file stay as they were. A file that mixes two kinds of line ends gets one kind when you save it, and the page says so before.
 
 **If the file has changed meanwhile,** nothing is written. You see what the file holds now and your own text, side by side or, where there is little room, one below the other. The lines that differ are marked. You can go on writing in your own text, and side by side an arrow takes over single places. **Keep mine** then saves your text, and **Take theirs** drops it. If the file was deleted, **Save it again** puts it back with your text.

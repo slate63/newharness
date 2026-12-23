@@ -12,6 +12,7 @@
 .text-editor .cm-editor .cm-line { padding: 0 0.75rem 0 0.5rem; }
 .text-editor .cm-editor .cm-gutters { border: 0; background: var(--page); color: var(--muted); }
 .text-editor .cm-editor .cm-lineNumbers .cm-gutterElement { min-width: 2.25rem; padding: 0 0.4rem 0 0.5rem; }
+.text-editor .cm-editor.editor-chosen-numbers .cm-lineNumbers .cm-gutterElement { cursor: pointer; }
 .text-editor .cm-editor .cm-specialChar { color: var(--danger); }
 
 .text-editor .cm-editor .cm-panels { color: var(--text); background: var(--raised); }

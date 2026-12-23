@@ -1,5 +1,5 @@
 import type { WebSource } from "@newharness/protocol";
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Code } from "../code/code.tsx";
 import { LinkRules } from "../conversation/link-dialog.tsx";
@@ -21,14 +21,18 @@ type Named = { sources?: readonly WebSource[] | undefined; conversationId?: stri
 /** What opens the file of the conversation that a text names exactly, if there is one. */
 export type OnFile = (name: string) => (() => void) | null;
 
-/** Model or user text as sanitised Markdown. Finished blocks keep their nodes while the rest streams in. With `sources` the numbers of pages in it become buttons, and with `onFile` the files it names. */
-export function Markdown({ text, streaming = false, sources, conversationId, onFile }: { text: string; streaming?: boolean; onFile?: OnFile | undefined } & Named) {
+/** Model or user text as sanitised Markdown. Finished blocks keep their nodes while the rest streams in. With `sources` the numbers of pages in it become buttons, and with `onFile` the files it names. `beside` gives what stands beside each block. */
+export function Markdown({ text, streaming = false, sources, conversationId, onFile, beside }: { text: string; streaming?: boolean; onFile?: OnFile | undefined; beside?: ((index: number) => ReactNode) | undefined } & Named) {
   const blocks = useBlocks(text, streaming);
   const shown = useMemo(() => (sources?.some(({ places }) => places) ? sourcesOfBlocks(blocks, sources) : undefined), [blocks, sources]);
   return (
-    <div className="markdown">
-      {blocks.map((block, index) =>
-        block.type === "html" ? <HtmlBlock key={block.key} html={block.html} growing={streaming && index === blocks.length - 1} sources={sources} shown={shown?.[index]} conversationId={conversationId} onFile={onFile} /> : <CodeBlock key={block.key} text={block.text} language={block.language} complete={block.complete} />)}
+    <div className={beside ? "markdown markdown-beside" : "markdown"}>
+      {blocks.map((block, index) => (
+        <Fragment key={block.key}>
+          {block.type === "html" ? <HtmlBlock html={block.html} growing={streaming && index === blocks.length - 1} sources={sources} shown={shown?.[index]} conversationId={conversationId} onFile={onFile} /> : <CodeBlock text={block.text} language={block.language} complete={block.complete} />}
+          {beside?.(index)}
+        </Fragment>
+      ))}
     </div>
   );
 }

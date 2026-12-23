@@ -17,7 +17,7 @@ export type EditorHandle = {
   focus: () => void;
 };
 /** `onSave` says whether anybody saves, or the browser's own command would be lost for nothing. */
-export type EditorEvents = { onChange: (change: EditorChange) => void; onSelect: (range: { from: number; to: number } | null) => void; onSave: () => boolean };
+export type EditorEvents = { onChange: (change: EditorChange) => void; onSelect: (range: { from: number; to: number } | null) => void; onSave: () => boolean; /** Line numbers can be chosen when this is there: one by a press, several by a drag. The range is that of the lines. */ onLines?: (range: { from: number; to: number }) => void };
 type Create = typeof import("./editor.ts").createEditor;
 
 /**
@@ -27,7 +27,7 @@ type Create = typeof import("./editor.ts").createEditor;
  */
 export function TextEditor({ text, language, label, plain = false, readOnly = null, handle, ...listeners }: {
   text: string; language: string; label: string; plain?: boolean; readOnly?: string | null; onChange: (change: EditorChange) => void;
-  onSelect?: (range: { from: number; to: number } | null) => void; onSave?: () => void; handle?: { current: EditorHandle | null };
+  onSelect?: (range: { from: number; to: number } | null) => void; onSave?: () => void; onLines?: EditorEvents["onLines"]; handle?: { current: EditorHandle | null };
 }) {
   const [create, setCreate] = useState<Create | "failed" | null>(null);
   const now = useRef(text);
@@ -40,6 +40,7 @@ export function TextEditor({ text, language, label, plain = false, readOnly = nu
     onChange: (change) => { now.current = change.text; heard.current.onChange(change); },
     onSelect: (range) => heard.current.onSelect?.(range),
     onSave: () => { heard.current.onSave?.(); return heard.current.onSave !== undefined; },
+    ...(listeners.onLines && { onLines: (range) => heard.current.onLines?.(range) }),
   }));
 
   useImperativeHandle(handle, () => {

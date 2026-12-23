@@ -1,6 +1,6 @@
 import type { CommentTarget } from "@newharness/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { commentBox, comments, fitting, loadComments, openComment } from "./comments.ts";
+import { commentBox, comments, fitting, linesAt, loadComments, openComment, partsOfPlan } from "./comments.ts";
 import { openConversation, type OpenConversation } from "./open-conversation.ts";
 import { client } from "./session.ts";
 import { toasts } from "./toasts.ts";
@@ -38,4 +38,20 @@ it("shows the newest answer, also when an older one arrives after it", async () 
   answers[0]?.([{ id: "old" }]);
   await Promise.all(both);
   expect(comments.get().list).toEqual([{ id: "new" }]);
+});
+
+it("takes whole lines, and not the one that a choice only reaches the beginning of", () => {
+  const text = "one\ntwo\n\nfour";
+  expect(linesAt(text, 1, 2)).toEqual({ from: 1, to: 1, quote: "one" });
+  expect(linesAt(text, 0, 4)).toEqual({ from: 1, to: 1, quote: "one" });
+  expect(linesAt(text, 2, 5)).toEqual({ from: 1, to: 2, quote: "one\ntwo" });
+  expect(linesAt(text, 8, 8)).toEqual({ from: 3, to: 3, quote: "" });
+  expect(linesAt(text, 9, text.length)).toEqual({ from: 4, to: 4, quote: "four" });
+  expect(linesAt("", 0, 0)).toEqual({ from: 1, to: 1, quote: "" });
+});
+
+it("knows the lines of each part of a plan, also where a line between them is not drawn", () => {
+  const plan = "\n# Plan\n\n1. Remove the table\n2. Test\n\n[docs]: https://example.com\n\n```sh\nmake\n```\n";
+  expect(partsOfPlan("reply", plan).map(({ from, to, quote }) => [from, to, quote])).toEqual([[2, 2, "# Plan"], [4, 5, "1. Remove the table\n2. Test"], [9, 11, "```sh\nmake\n```"]]);
+  expect(partsOfPlan("reply", plan)[0]).toMatchObject({ kind: "plan", path: "", side: "new", hash: "", eventId: "reply" });
 });

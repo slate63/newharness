@@ -1,10 +1,12 @@
-import type { Attachment, ModelRef, OtherName } from "@newharness/protocol";
+import type { Attachment, CommentTarget, ModelRef, OtherName } from "@newharness/protocol";
 import { Fragment, memo, useMemo, useState } from "react";
+import { CommentOnPart } from "../agent/plan-card.tsx";
 import { FileCards } from "../files/file-cards.tsx";
 import { Markdown, type OnFile } from "../markdown/markdown.tsx";
 import { withSources } from "../markdown/page-numbers.ts";
 import { PictureView } from "../pictures/picture.tsx";
 import { attempt, call } from "../state/calls.ts";
+import { partsOfPlan } from "../state/comments.ts";
 import { fileNamed, files, showFile } from "../state/files.ts";
 import { answeredLabel, modelLabel, models, sameModel } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
@@ -110,9 +112,10 @@ function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<
   );
 }
 
-/** A finished reply, or one still growing when `live` is set. `newest`: no message or reply comes after it. */
-export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest, lastModel }: { id: string; item: Of<"reply">; live: boolean; waiting: boolean; busy: boolean; newest: boolean; lastModel: ModelRef | null }) {
+/** A finished reply, or one still growing when `live` is set. `newest`: no message or reply comes after it. `isPlan`: it ends with a plan that waits for an answer. */
+export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest, isPlan, lastModel }: { id: string; item: Of<"reply">; live: boolean; waiting: boolean; busy: boolean; newest: boolean; isPlan: boolean; lastModel: ModelRef | null }) {
   const { steps, last, versions, userEventId } = item;
+  const parts = useMemo(() => (isPlan && last ? partsOfPlan(last.id, last.body.text) : undefined), [isPlan, last]);
   const texts = steps.flatMap((step) => (step.type === "assistant" && step.event.body.text ? [{ eventId: step.event.id, text: step.event.body.text }] : []));
   const text = texts.map((each) => each.text).join("\n\n");
   const webSources = steps.flatMap((step) => (step.type === "assistant" ? (step.event.body.webSources ?? []) : []));
@@ -122,7 +125,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
   return (
     <article className="message message-reply" aria-label={words.assistant}>
       <header className="message-head"><strong>{label}</strong>{last && <time dateTime={last.at}>{formatWhen(last.at)}</time>}</header>
-      <Steps id={id} steps={steps} live={live} waiting={waiting} />
+      <Steps id={id} steps={steps} live={live} waiting={waiting} plan={parts} />
       {!live && last && (
         <>
           <Ending last={last} retry={userEventId ? () => regenerate(id, userEventId) : null} goOn={newest ? () => attempt(() => call("conversations.goOn", { id })) : null} busy={busy} />
@@ -159,7 +162,7 @@ function useOnFile(conversationId: string): OnFile | undefined {
   }, [list]);
 }
 
-function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps: Step[]; live: boolean; waiting: boolean }) {
+function Steps({ id: conversationId, steps, live, waiting, plan }: { id: string; steps: Step[]; live: boolean; waiting: boolean; /** The parts of the plan in the last step. */ plan: CommentTarget[] | undefined }) {
   const onFile = useOnFile(conversationId);
   return steps.map((step, index) => {
     if (step.type === "marker") return <MarkerView key={step.event.id} event={step.event} />;
@@ -169,7 +172,7 @@ function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps
       <div key={id} className="step" data-event={id}>
         {step.otherName && <OtherNameLine {...step.otherName} />}
         {body.reasoning && <Reasoning text={body.reasoning} live={false} />}
-        {body.text && <Markdown text={body.text} sources={body.webSources} conversationId={conversationId} onFile={onFile} />}
+        {body.text && <Markdown text={body.text} sources={body.webSources} conversationId={conversationId} onFile={onFile} beside={plan?.[0]?.eventId === id ? (at) => plan[at] && <CommentOnPart target={plan[at]} /> : undefined} />}
         {step.tools.map((use) => (
           <Fragment key={use.call.id}>
             <ToolView conversationId={conversationId} use={use} running={current && !use.result} waiting={waiting} />

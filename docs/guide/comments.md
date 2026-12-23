@@ -1,8 +1,8 @@
-# Comments on changes
+# Comments on lines
 
-In agent work you can write to the assistant about certain lines, as you would in the margin of a page. The assistant gets the lines and what you wrote about them, so you do not have to describe where something is.
+In agent work you can write to the assistant about certain lines of a change, a file or a plan, as you would in the margin of a page. The assistant gets the lines and what you wrote about them, so you do not have to describe where something is.
 
-## Writing a comment
+## Writing a comment on a change
 
 1. Open **Changes** at the top of the conversation, and then the file.
 2. Choose a line number. For several lines, drag over their numbers.
@@ -11,6 +11,20 @@ In agent work you can write to the assistant about certain lines, as you would i
 With the keyboard, Tab leads from the text of a file to its line numbers. The arrow keys move along them, Shift with an arrow key chooses several lines, and Enter opens the box.
 
 If only removed lines are among those you choose, perhaps with unchanged ones, the comment is about the text as it was. Otherwise it is about the text as it is now. The box shows the lines before you write.
+
+## Writing one on a file
+
+1. Press **Workspace** at the top of the conversation, and open the file.
+2. Choose a line number, or drag over several. You can also select text, with the keyboard too, and press **Comment** above the file. The comment is then about the whole lines that the selection touches.
+3. Write what should be different, and press **Add comment**.
+
+If you have changed the file, save it first, so that the assistant finds the same lines. On the workspace's own page there is no **Comment**, because a comment belongs to a conversation. A file that cannot be edited here cannot be commented on either.
+
+## Writing one on a plan
+
+When the assistant has made a plan, each part of it, such as a paragraph, a list or a table, has a button with a speech bubble beside it: **Comment on this part**. The assistant goes on planning when you send your comments, and changes nothing before you press **Approve plan**. You can comment only on the plan that waits for your answer.
+
+## How long one can be
 
 A comment can have 2,000 characters, and its lines 4,000. If you choose more lines than that, the box says which of them the comment is about.
 

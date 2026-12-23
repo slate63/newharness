@@ -1,4 +1,4 @@
-import { type Ref, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { applyChanges } from "@newharness/documents";
 import { moved, onlyChange } from "./rebase.ts";
 import type { EditorEvents, EditorHandle } from "./text-editor.tsx";
@@ -31,6 +31,17 @@ export function PlainEditor({ ref, begin, label, isReadOnly, events }: { ref: Re
     },
     focus: () => field.current?.focus(),
   }), []);
+  // React hears of a selection only from the keyboard and the mouse, and not when a finger moves its ends.
+  useEffect(() => {
+    const look = (): void => {
+      const area = field.current;
+      if (!area || document.activeElement !== area) return;
+      const { selectionStart: from, selectionEnd: to } = area;
+      events.onSelect(from === to ? null : { from, to });
+    };
+    document.addEventListener("selectionchange", look);
+    return () => document.removeEventListener("selectionchange", look);
+  }, [events]);
   return (
     <textarea
       ref={field} className="text-editor-plain" aria-label={label} defaultValue={text} readOnly={isReadOnly}
@@ -39,7 +50,6 @@ export function PlainEditor({ ref, begin, label, isReadOnly, events }: { ref: Re
         now.current = target.value;
         if (change) events.onChange({ text: target.value, changes: [change] });
       }}
-      onSelect={({ currentTarget: { selectionStart: from, selectionEnd: to } }) => events.onSelect(from === to ? null : { from, to })}
       onKeyDown={(event) => { if (event.key.toLowerCase() === "s" && (event.metaKey || event.ctrlKey) && !event.altKey && events.onSave()) event.preventDefault(); }}
     />
   );

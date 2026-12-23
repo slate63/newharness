@@ -48,6 +48,41 @@ async function support(language: LanguageDescription | null): Promise<Extension>
   return markdown({ base: markdownLanguage, codeLanguages: languages });
 }
 
+/** Line numbers that mark their lines while they are pressed, and then say which ones. */
+function chosenNumbers(onLines: NonNullable<EditorEvents["onLines"]>): Extension {
+  /** The place in the text where the press began. */
+  let began: number | null = null;
+  const mark = (view: EditorView, at: number): void => {
+    const [first, last] = [view.state.doc.lineAt(Math.min(began ?? at, at)), view.state.doc.lineAt(Math.max(began ?? at, at))];
+    view.dispatch({ selection: { anchor: first.from, head: last.to } });
+  };
+  return [EditorView.editorAttributes.of({ class: "editor-chosen-numbers" }), lineNumbers({
+    domEventHandlers: {
+      mousedown(view, { from }, event) {
+        if ((event as MouseEvent).button !== 0) return false;
+        began = from;
+        mark(view, from);
+        return true;
+      },
+      mousemove(view, { from }, event) {
+        // Released somewhere else.
+        if ((event as MouseEvent).buttons !== 1) began = null;
+        if (began === null) return false;
+        mark(view, from);
+        return true;
+      },
+      // Not when the button is released: the click that follows would land in what opens then.
+      click(view, { from }) {
+        mark(view, from);
+        began = null;
+        const { main } = view.state.selection;
+        onLines({ from: main.from, to: main.to });
+        return true;
+      },
+    },
+  })];
+}
+
 /** What a view needs to be an editor, and what can be done with it once it is there. A comparison makes its two views itself. */
 export function prepare(first: EditorLook, events: EditorEvents): { extensions: Extension; open: (view: EditorView) => Editor } {
   const [appearance, grammar] = [new Compartment(), new Compartment()];
@@ -78,7 +113,7 @@ export function prepare(first: EditorLook, events: EditorEvents): { extensions: 
     ])),
     appearance.of(lookOf(first)), grammar.of([]),
     EditorState.phrases.of(strings.items.editor.phrases),
-    lineNumbers(), highlightSpecialChars(), history(), search({ top: true }), syntaxHighlighting(colours),
+    events.onLines ? chosenNumbers(events.onLines) : lineNumbers(), highlightSpecialChars(), history(), search({ top: true }), syntaxHighlighting(colours),
     keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap]),
     EditorView.updateListener.of((update) => {
       if (update.transactions.some((each) => each.isUserEvent("input"))) isTyping = true;

@@ -12,5 +12,5 @@ export const agent = {
   rewindHelp: { both: "The workspace and the conversation are as they were just before this message.", files: "The workspace goes back; the conversation stays.", conversation: "The conversation goes back; files stay as they are now." },
   rewindLimits: "Not covered: files your ignore rules leave out, workspaces over 2 GB or 200,000 files, and effects outside the workspace, such as something that was pushed or sent.",
   notices: { mode: "The permissions changed", reverted: "You undid the changes to a file", rewound: "You put the files back as they were earlier", "web-off": "You switched the web off", "web-on": "You switched the web on again", panel: "You went back to an earlier version of an item", "panel-outside": "You went back to an earlier version of an item" } as Record<string, string>,
-  planTitle: "Carry out this plan?", planHelp: "Choose how much to approve along the way. To change the plan, write a message instead.", approvePlan: "Approve plan",
+  planTitle: "Carry out this plan?", planHelp: "Choose how much to approve along the way. To change the plan, comment on a part of it or write a message.", approvePlan: "Approve plan",
 } as const;

@@ -151,6 +151,8 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
   const queued = (opened.queued ?? []).filter((message) => !events.some((event) => event.id === message.id));
   const own = useStore(sentDrafts, (all) => all);
   const last = history.at(-1);
+  /** The conversation ends with a plan, and nobody has said yet what becomes of it. */
+  const isPlan = isAgent && conversation.mode === "plan" && !busy && last?.type === "reply" && last.last?.body.finish === "stop";
   const lastSaid = history.findLast((item) => item.type !== "marker");
   const lastUser = history.findLast((item) => item.type === "user")?.event ?? null;
   const working = activity === "running" || activity === "queued" || partial !== null;
@@ -175,7 +177,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
       {conversation.incognito && <div className="incognito-bar"><Icon name="incognito" />{words.incognitoOn}</div>}
       <div className="transcript" ref={scroller} tabIndex={-1} id="conversation">
         <div className="transcript-inner" ref={content}>
-          {history.map((item) => <ItemView key={item.key} id={id} item={item} busy={busy} live={busy && item === last} newest={item === lastSaid} conversation={conversation} onRewind={isAgent ? setRewinding : null} />)}
+          {history.map((item) => <ItemView key={item.key} id={id} item={item} busy={busy} live={busy && item === last} newest={item === lastSaid} isPlan={isPlan && item === last} conversation={conversation} onRewind={isAgent ? setRewinding : null} />)}
           {working && (partial !== null || pending.length === 0) && !(last?.type === "reply" && activity === "running" && partial === null && (hasRunningTool(last) || (answered && !context?.compacting))) && (
             <LiveReply partial={partial} model={model} showHead={last?.type !== "reply"} waiting={activity === "queued" ? words.queued : context?.compacting ? strings.context.compactingNow : words.reading} />
           )}
@@ -199,7 +201,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         {!following && <Button small icon="down" className="jump" onClick={jump}>{words.jump}</Button>}
         {eventId !== undefined && elsewhere && <OtherVersion id={id} eventId={eventId} busy={busy} onClose={dismiss} />}
         <PendingCards pending={pending} />
-        {isAgent && conversation.mode === "plan" && !busy && last?.type === "reply" && last.last?.body.finish === "stop" && <PlanCard id={id} />}
+        {isPlan && <PlanCard id={id} />}
         <WorkStrip id={id} todo={opened.todo} background={opened.background} saving={opened.saving ?? false} />
         <ResearchCards conversationId={id} asked={lastUser?.at ?? null} />
         <ConversationProposals id={id} />
@@ -233,10 +235,10 @@ const hasRunningTool = (item: Extract<Item, { type: "reply" }>): boolean => {
   return step?.type === "assistant" && step.tools.some((use) => !use.result);
 };
 
-function ItemView({ id, item, busy, live, newest, conversation, onRewind }: { id: string; item: Item; busy: boolean; live: boolean; newest: boolean; conversation: Conversation; onRewind: ((event: EventOf<"user">) => void) | null }) {
+function ItemView({ id, item, busy, live, newest, isPlan, conversation, onRewind }: { id: string; item: Item; busy: boolean; live: boolean; newest: boolean; isPlan: boolean; conversation: Conversation; onRewind: ((event: EventOf<"user">) => void) | null }) {
   if (item.type === "user") return <UserMessage id={id} item={item} busy={busy} onRewind={onRewind} />;
   if (item.type === "marker") return <MarkerView event={item.event} />;
-  return <Reply id={id} item={item} busy={busy} live={live} newest={newest} waiting={conversation.activity === "waiting"} lastModel={conversation.nextModel ?? conversation.model} />;
+  return <Reply id={id} item={item} busy={busy} live={live} newest={newest} isPlan={isPlan} waiting={conversation.activity === "waiting"} lastModel={conversation.nextModel ?? conversation.model} />;
 }
 
 /** The connection of the model that answers next is switched off, so the server would refuse. */

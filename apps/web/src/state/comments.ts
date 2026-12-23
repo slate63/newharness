@@ -1,9 +1,11 @@
+import { blocksOf } from "@newharness/documents";
 import type { CommentTarget, LineComment } from "@newharness/protocol";
 import { useMemo } from "react";
 import { RequestError } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { call, explain } from "./calls.ts";
 import { openConversation } from "./open-conversation.ts";
+import { route } from "./route.ts";
 import { onLeft, onPushed } from "./session.ts";
 import { createStore, useStore } from "./store.ts";
 import { showToast } from "./toasts.ts";
@@ -76,6 +78,22 @@ export function fitting(target: CommentTarget): CommentTarget | null {
   const quote = target.quote.slice(0, end);
   return { ...target, quote, to: target.from + quote.split("\n").length - 1 };
 }
+
+/** The whole lines that a choice in a text touches, counted from 1. One that ends at the beginning of a line does not touch it. */
+export function linesAt(text: string, from: number, to: number): Pick<CommentTarget, "from" | "to" | "quote"> {
+  const last = to > from && text.charAt(to - 1) === "\n" ? to - 1 : to;
+  const start = from === 0 ? 0 : text.lastIndexOf("\n", from - 1) + 1;
+  const end = text.indexOf("\n", last);
+  const quote = text.slice(start, end < 0 ? text.length : end);
+  const first = text.slice(0, start).split("\n").length;
+  return { from: first, to: first + quote.split("\n").length - 1, quote };
+}
+/** What a comment on each part of a plan is about, one for each block that is drawn. */
+export const partsOfPlan = (eventId: string, text: string): CommentTarget[] =>
+  blocksOf(text).map((block) => ({ kind: "plan", path: "", side: "new", hash: "", eventId, ...linesAt(text, block.from, block.to) }));
+
+/** Whether a conversation is on the screen that a comment could belong to. The last one stays open behind other pages. */
+export const useCanComment = (): boolean => useStore(route, ({ screen }) => screen === "conversation");
 
 /** Opens the box for a comment on these lines in the open conversation, or for one that is there already. */
 export function openComment(target: CommentTarget, comment: LineComment | null = null): void {

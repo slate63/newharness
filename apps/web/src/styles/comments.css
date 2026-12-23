@@ -7,6 +7,12 @@
 @media (pointer: coarse) { .diff-line:has(> .line-number) { line-height: 2.2; } }
 @media (forced-colors: active) { .line-picked { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
 
+/* The parts of a plan, each with its button beside it. */
+.markdown-beside { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.75rem 0.5rem; }
+.markdown-beside > *, .markdown-beside > .markdown-block > :first-child { margin-top: 0; }
+.markdown-beside > .markdown-block, .markdown-beside > .code { grid-column: 1; min-width: 0; }
+.comment-on-part { align-self: start; }
+
 .comment-place { font-size: var(--small); font-weight: 600; overflow-wrap: anywhere; }
 .comment-quote { max-height: 9rem; font-size: 0.8125rem; line-height: 1.5; }
 .comment-list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }

@@ -16,10 +16,12 @@ What the model made in the side panel could be looked at and downloaded, and onl
 
 **The editor shows an item's text in the interface as text only.** What is drawn from it is still drawn inside the isolated frame. While somebody writes, that frame is replaced by a new one. The page may tell it how far it was scrolled, and the frame may say so. The number is checked like everything else the frame says.
 
+**Slides are presented in a tab of their own.** It is a real link, because browsers block tabs that a page opens by itself, and because a tab can be put on a second screen. The tab has the same rules as the frame: no origin, no session, no connections, and only the app's own script. Its address is given out for slides only. The source of a model's page is never the document of a tab. Links in slides do not open there, because the page that asks before an unknown address is opened is not around it. Speaker's notes appear in the same tab, so the audience sees them, too. There is no second window for the speaker, because this page may open none.
+
 **A passage to be changed will go with the person's next message.** That is not built yet. A hidden request of its own would push the chat out of the model program's cache, and the person would not see what was asked.
 
 **Documents for other programs will be made by the server itself, without the command sandbox.** That is not built yet either. Many home servers have no sandbox, and making a Word file from text needs no commands.
 
 **Not tried yet:** the editor on a real iPhone and Android phone, with dictation, and with VoiceOver and NVDA. Until then the plain text field is there for whoever has trouble with it.
 
-Checked by `apps/web/src/panel/save-item.test.ts`, `apps/web/src/editor/rebase.test.ts`, `tests/unit/chats/side-panel.test.ts` and `tests/e2e/item-editing.spec.ts`.
+Checked by `apps/web/src/panel/save-item.test.ts`, `apps/web/src/editor/rebase.test.ts`, `tests/unit/chats/side-panel.test.ts`, `tests/e2e/item-editing.spec.ts` and `tests/e2e/slides.spec.ts`.

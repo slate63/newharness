@@ -68,6 +68,7 @@
 .popover:focus-visible { outline: none; }
 .popover-menu { padding: 0.3rem; min-width: 12rem; }
 .menu-item { display: flex; align-items: center; gap: 0.55rem; width: 100%; min-height: 2.1rem; padding: 0.3rem 0.6rem; border: 0; border-radius: 5px; background: none; text-align: start; cursor: pointer; }
+a.menu-item { text-decoration: none; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--hover); }
 .menu-item:focus-visible { outline-offset: -2px; }
 .menu-item[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }

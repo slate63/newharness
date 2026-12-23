@@ -1,6 +1,7 @@
 import type { Conversation, PanelItem } from "@newharness/protocol";
-import { useId, useState } from "react";
-import { attempt, call } from "../state/calls.ts";
+import { useEffect, useId, useState } from "react";
+import { useHostBlock } from "../host.ts";
+import { attempt, call, explain } from "../state/calls.ts";
 import { conversations } from "../state/conversations.ts";
 import { saveNow } from "../state/item-edits.ts";
 import { deleteItem, goToItem } from "../state/panel.ts";
@@ -10,14 +11,16 @@ import { strings } from "../strings.ts";
 import { Button, useServerBlock } from "../ui/button.tsx";
 import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
 import { TextField } from "../ui/field.tsx";
+import { Icon } from "../ui/icons.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
+import { useDark } from "../ui/theme.ts";
 import { setPlainEditor, usePlainEditor } from "./plain-editor.ts";
 
 const words = strings.items.menu;
 const titleOf = (title: string): string => title || strings.panel.untitled;
 
-/** What can be done with an item beside reading and writing it. `onEditAsText` is there for kinds that are not edited as text otherwise; `editBlock` says why it cannot be now. */
-export function ItemMenu({ item, onEditAsText, editBlock = null }: { item: PanelItem; onEditAsText?: (() => void) | undefined; editBlock?: string | null }) {
+/** What can be done with an item beside reading and writing it. `onEditAsText` is there for kinds that are not edited as text otherwise; `editBlock` says why it cannot be now. `version` is an earlier one that is shown. */
+export function ItemMenu({ item, version, onEditAsText, editBlock = null }: { item: PanelItem; version?: number | undefined; onEditAsText?: (() => void) | undefined; editBlock?: string | null }) {
   const [dialog, setDialog] = useState<"rename" | "copy" | "delete" | null>(null);
   const away = useServerBlock();
   const isPlain = usePlainEditor();
@@ -30,6 +33,7 @@ export function ItemMenu({ item, onEditAsText, editBlock = null }: { item: Panel
           const then = (action: () => void) => () => { close(); action(); };
           return (
             <>
+              {item.type === "slides" && <PresentLink item={item} version={version} away={away} onOpen={close} />}
               <MenuItem icon="edit" blocked={away} onSelect={then(() => setDialog("rename"))}>{words.rename}</MenuItem>
               {onEditAsText && <MenuItem icon="list" blocked={away ?? editBlock} onSelect={then(onEditAsText)}>{words.asText}</MenuItem>}
               <MenuItem checked={isPlain} onSelect={then(() => setPlainEditor(!isPlain))}>{words.plain}</MenuItem>
@@ -43,6 +47,31 @@ export function ItemMenu({ item, onEditAsText, editBlock = null }: { item: Panel
       {dialog === "copy" && <CopyDialog item={item} onClose={onClose} />}
       {dialog === "delete" && <DeleteDialog item={item} onClose={onClose} />}
     </>
+  );
+}
+
+/** A real link, so that every browser lets it open a tab. Its address works for a short while only, so each opening of the menu asks for a new one. */
+function PresentLink({ item, version, away, onOpen }: { item: PanelItem; version: number | undefined; away: string | null; onOpen: () => void }) {
+  const { conversationId, id } = item;
+  const theme = useDark() ? "dark" : "light";
+  const noTab = useHostBlock("open-browser");
+  const [url, setUrl] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    let isWanted = true;
+    // What was just typed belongs to the talk.
+    saveNow(id).then(() => call("panel.frame", { conversationId, id, theme, mode: "present", ...(version !== undefined && { version }) })).then((found) => { if (isWanted) { setUrl(found.url); setProblem(null); } }, (error: unknown) => { if (isWanted) setProblem(explain(error)); });
+    return () => { isWanted = false; };
+  }, [conversationId, id, version, theme]);
+  const block = noTab ?? away ?? problem;
+  const address = block === null && url !== null ? url : undefined;
+  return (
+    <a
+      className="menu-item" role="menuitem" tabIndex={-1} aria-disabled={address === undefined || undefined} href={address} target="_blank" rel="noopener noreferrer" onClick={onOpen}
+      onKeyDown={(event) => { if (event.key === " ") { event.preventDefault(); event.currentTarget.click(); } }}
+    >
+      <Icon name="play" size={16} /><span className="menu-text">{words.present}<small>{block ?? words.presentHint}</small></span>
+    </a>
   );
 }
 

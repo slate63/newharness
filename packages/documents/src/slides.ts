@@ -3,11 +3,11 @@ import { type Block, readBlocks } from "./blocks.ts";
 import { Work } from "./careful-lexer.ts";
 
 /**
- * `text.slice(from, to)` is the source of the slide with its notes. The places in `blocks` count in the whole text, too.
+ * `text.slice(from, to)` is the source of the slide with its notes, and `text.slice(from, end)` without them. The places in `blocks` count in the whole text, too.
  * `blocks` holds everything but the notes, also the heading that gives the title. A column begins with its own heading, and
  * what stands before the first one is only in `blocks`.
  */
-export type Slide = { from: number; to: number; title: string; blocks: Block[]; columns: [Block[], Block[]] | null; notes: string };
+export type Slide = { from: number; end: number; to: number; title: string; blocks: Block[]; columns: [Block[], Block[]] | null; notes: string };
 
 type Line = { from: number; /** Without the blanks at its end. */ to: number; text: string };
 
@@ -91,7 +91,7 @@ function* readSlides(text: string): Generator<ReadSlide> {
     const [left = 0, right = 0, ...more] = blocks.flatMap(({ kind, level }, index) => (kind === "heading" && level === 3 ? [index] : []));
     yield {
       slide: {
-        from, to, blocks, notes,
+        from, end, to, blocks, notes,
         title: heading ? wordsOf(heading.token).replace(/\s+/g, " ").trim() : "",
         columns: right > 0 && more.length === 0 ? [blocks.slice(left, right), blocks.slice(right)] : null,
       },

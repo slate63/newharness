@@ -97,7 +97,7 @@ function Item({ conversationId, item, items, version }: { conversationId: string
           <CopyLaterButton label={words.copy} load={async () => (isOpen ? textOf(id) : (await call("panel.content", params)).content)} />
           <DownloadMenu item={item} params={{ conversationId, id, ...(!isNewest && number !== undefined && { version: number }) }} />
           <IconButton small icon="retry" label={words.reload} needsServer onClick={() => setReloads(reloads + 1)} />
-          <ItemMenu item={item} onEditAsText={type === "sheet" && !isOpen ? edit : undefined} editBlock={editBlock} />
+          <ItemMenu item={item} version={isNewest ? undefined : number} onEditAsText={type === "sheet" && !isOpen ? edit : undefined} editBlock={editBlock} />
         </span>
       </div>
       {!isNewest && number !== undefined && (

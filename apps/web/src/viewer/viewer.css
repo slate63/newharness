@@ -13,3 +13,54 @@ html, body { min-height: 100%; }
 .drawing { background: #fff; }
 .code { margin: 0; }
 .markdown-block pre { overflow-x: auto; margin-top: 0.4rem; padding: 0.6rem 0.75rem; border-radius: var(--radius); background: var(--sunken); }
+
+/* The page itself scrolls both ways, so that the header and the first column can stay in place. */
+.sheets { width: max-content; min-width: 100%; padding: 0 0 2rem; }
+.sheets h2, .sheet-problems, .sheet-more { position: sticky; inset-inline-start: 0; width: max-content; max-width: 100vw; padding: 1rem 1rem 0.5rem; }
+.sheets h2 { font-size: 1.0625rem; }
+.sheet-problems { color: var(--warn); font-size: var(--small); }
+.sheet-more { color: var(--muted); }
+.sheet-table { min-width: 100%; border-collapse: separate; border-spacing: 0; }
+.sheet-table th, .sheet-table td { max-width: 24rem; padding: 0.4rem 0.75rem; border-inline-end: 1px solid var(--line); overflow-wrap: anywhere; white-space: pre-wrap; }
+.sheet-table th { position: sticky; inset-block-start: 0; z-index: 1; background: var(--raised); white-space: nowrap; }
+.sheet-table :is(th, td):first-child { position: sticky; inset-inline-start: 0; background: var(--page); }
+.sheet-table th:first-child { z-index: 2; background: var(--raised); }
+.sheet-error { color: var(--danger); }
+/* On a phone it would leave too little room for the others. */
+@media (max-width: 480px) { .sheet-table :is(th, td):first-child { max-width: 45vw; } .sheet-table th:first-child { white-space: normal; } }
+
+.slides { display: grid; gap: 1.5rem; max-width: 64rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
+.slides-more { color: var(--muted); }
+.slide { min-width: 0; }
+/* Everything on a slide is measured by its width, so it looks the same in the panel and on a wall. */
+.slide-box { position: relative; container-type: inline-size; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: var(--radius); background: var(--page); overflow: hidden; }
+.slide-body { position: absolute; inset: 0; padding: 5cqw 6cqw; overflow: hidden; font-size: calc(2.8cqw * var(--fit, 1)); line-height: 1.4; }
+.slide-full { overflow-y: auto; }
+.slide-body > * + *, .slide-columns > * > * + *, .slide-body .markdown-block > * + * { margin-top: 0.7em; }
+.slide-body :is(h1, h2, h3, h4, h5, h6) { margin: 0; font-size: 1.15em; }
+.slide-body h1 { font-size: 1.8em; }
+.slide-body h2 { font-size: 1.55em; }
+.slide-body :is(ul, ol) { padding-inline-start: 1.3em; }
+.slide-body :is(li + li, li > ul, li > ol) { margin-top: 0.35em; }
+.slide-body table { font-size: 0.85em; }
+.slide-body :is(th, td) { padding: 0.35em 1em 0.35em 0; }
+.slide-body .code pre { padding: 0.6em 0.8em; }
+.slide-body .diagram { padding: 0; }
+.slide-body .diagram svg { max-height: 36cqw; }
+.slide-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 4cqw; }
+.slide-columns > * { min-width: 0; }
+.slide-cover { display: grid; align-content: center; justify-items: center; text-align: center; }
+.slide-cover h1 { font-size: 2.4em; }
+.slide-number { position: absolute; inset: auto 2cqw 1.5cqw auto; color: var(--muted); font-size: max(1.6cqw, 0.625rem); }
+.slide-notes { padding: 0.6rem 0.25rem 0; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+.slide-notes p { white-space: pre-wrap; }
+
+.present { display: grid; height: 100dvh; overflow: hidden; cursor: default; -webkit-tap-highlight-color: transparent; }
+.present .slides { display: contents; }
+.present .slide { --tall: 100dvh; display: grid; align-content: center; justify-items: center; height: 100dvh; }
+.present .slide[hidden] { display: none; }
+.present .slide-box { width: min(100vw, var(--tall) * 16 / 9); border: 0; border-radius: 0; }
+.present :is(.slide-number, .slides-more, .slide-notes) { display: none; }
+.present-notes .slide { --tall: 70dvh; align-content: start; }
+.present-notes .slide-notes { display: block; width: 100%; max-width: 64rem; max-height: 30dvh; padding: 0.75rem 4rem 0.75rem 1.25rem; overflow-y: auto; color: var(--text); font-size: 1rem; cursor: auto; }
+.present-number { position: fixed; inset: auto calc(1rem + var(--bar-right)) calc(0.75rem + var(--bar-bottom)) auto; color: var(--muted); font-variant-numeric: tabular-nums; }

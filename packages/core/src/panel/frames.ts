@@ -30,8 +30,8 @@ export class PanelFrames {
 }
 
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, " ");
-function viewerPage({ type, title, language, content }: Shown, theme: Frame["theme"], origin: string): string {
-  return `<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Item</title><link rel="stylesheet" href="${origin}/panel-lib/viewer.css" crossorigin></head><body><script type="application/json" id="item">${json({ type, title, language, content, theme })}</script><script type="module" src="${origin}/panel-lib/viewer.js" crossorigin></script></body></html>`;
+function viewerPage({ type, title, language, content }: Shown, { theme, mode }: Pick<Frame, "theme" | "mode">, origin: string): string {
+  return `<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Item</title><link rel="stylesheet" href="${origin}/panel-lib/viewer.css" crossorigin></head><body><script type="application/json" id="item">${json({ type, title, language, content, theme, mode })}</script><script type="module" src="${origin}/panel-lib/viewer.js" crossorigin></script></body></html>`;
 }
 const libraryTypes: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
 
@@ -58,9 +58,10 @@ export const panelRoutes = (s: Services, frames: PanelFrames): Route => async (r
   }
   const frame = frames.take(url.pathname.slice("/panel/".length));
   const shown = frame?.load();
-  if (!frame || !shown) { response.writeHead(404, { "content-type": "text/plain", "content-security-policy": "sandbox; default-src 'none'" }).end("This view has expired. Reload the item.\n"); return true; }
+  // The source of a page is never the document of a tab of its own.
+  if (!frame || !shown || (frame.mode === "present" && shown.type !== "slides")) { response.writeHead(404, { "content-type": "text/plain", "content-security-policy": "sandbox; default-src 'none'" }).end("This view has expired. Open the item again.\n"); return true; }
   const scripts = shown.type !== "html" ? "viewer" : frame.scripts !== false && pageScriptsAllowed(String(request.headers["user-agent"] ?? "")) ? "page" : "none";
   response.writeHead(200, { ...panelHeaders({ origin, panelOrigin, scripts }), "content-type": "text/html; charset=utf-8" });
-  response.end(shown.type === "html" ? shown.content : viewerPage(shown, frame.theme, panelOrigin));
+  response.end(shown.type === "html" ? shown.content : viewerPage(shown, frame, panelOrigin));
   return true;
 };

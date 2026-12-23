@@ -1,7 +1,7 @@
 /** Reading documents. Pure functions that the interface and the server share: no files, no network, no clock. */
 export type { MarkedToken, Token, Tokens } from "marked";
 export { type Block, blocksOf, escapeHtml, isDrawn, languageOf, markdownReader, type MarkdownReader, mathBlockClass, mathClass, plainClass, safeLink, simpleTagsOnly } from "./blocks.ts";
-export type { PlainToken } from "./careful-lexer.ts";
+export { type PlainToken, Work } from "./careful-lexer.ts";
 export { applyChanges, type TextChange } from "./changes.ts";
 export { checkSlides, type Slide, splitSlides } from "./slides.ts";
 export { changeCell, type Column, evaluate, insertColumn, insertRow, parseSheet, removeColumn, removeRow, type Sheet, type Value, valueText } from "./sheet.ts";

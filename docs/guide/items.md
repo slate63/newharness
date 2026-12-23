@@ -33,8 +33,28 @@ Unsaved text is kept for a reload in the same tab only. It is gone when you clos
 
 The server makes the file itself, without a model and without asking another service. If something could not be put into the file as you see it, a message says what.
 
+## Slides
+
+Slides stand below each other, each with its notes. A slide that holds too much gets smaller type, and scrolls when even that is not enough.
+
+To show them to others, open the menu of the item and choose **Present**. They open in a new tab, one at a time. If an earlier version is open in the panel, that one is presented.
+
+| To | Press or tap |
+|---|---|
+| Go on | Right arrow, Space, Page Down, or the right half of the screen |
+| Go back | Left arrow, Page Up, or the left half |
+| Go to the first or last slide | Home or End |
+| Show or hide the notes | N. Whoever sees your screen sees them, too |
+
+Links do not open while you present. The tab goes on without a connection, but its address works for ten minutes only. If you load it again after that, open it again from the menu.
+
+## Sheets
+
+An earlier version of a sheet is shown as a table with the results of its formulas. What the sheet cannot read is named above the table.
+
 ## The menu of an item
 
+- **Present** is there for slides.
 - **Rename** gives it another name.
 - **Copy to a chat** puts a copy of the newest version into another chat or a new one. From an incognito chat, the copy stays in the other chat when you close the incognito one.
 - **Delete** removes it with all its versions. This cannot be undone.

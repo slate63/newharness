@@ -38,6 +38,12 @@ export const items = {
     deleteTitle: "Delete this item?", deleteText: (title: string, versions: number) => (versions === 1 ? `Delete “${title}”? This cannot be undone.` : `Delete “${title}” and its ${versions} versions? This cannot be undone.`),
     copyHelp: "The copy holds the newest version. This one stays as it is.", copyWhere: "Where to", newChat: "A new chat", search: "Search your chats", noChat: "No chat has this in its title.", copyAction: "Copy",
     fromIncognito: "This chat is incognito. The copy stays in the other chat when you close this one.",
+    present: "Present", presentHint: "Opens in a new tab. Go on with the arrow keys or a tap; N shows the notes.",
     copied: (chat: string) => `Copied to “${chat}”.`, copiedNew: "Copied to a new chat.",
+  },
+  sheet: { more: (shown: number, all: number) => `The first ${shown.toLocaleString("en-US")} of ${all.toLocaleString("en-US")} rows are shown. The download has all of them.` },
+  slides: {
+    slide: (number: number, count: number) => `Slide ${number} of ${count}`, number: (number: number, count: number) => `${number} / ${count}`, notes: "Notes", noNotes: "This slide has no notes.",
+    none: "There are no slides in this item yet.", more: (shown: number, all: number) => `The first ${shown} of ${all.toLocaleString("en-US")} slides are shown.`,
   },
 } as const;

@@ -13,6 +13,8 @@ describe("splitting a text into slides", () => {
     expect(slides.map(({ from, to }) => text.slice(from, to))).toEqual(["# A\n\nOne", "# B\n- two", "# C"]);
     expect(slides.map(({ blocks }) => sources(text, blocks))).toEqual([["# A", "One"], ["# B", "- two"], ["# C"]]);
     expect(slides[0]?.blocks.map(({ kind }) => kind)).toEqual(["heading", "paragraph"]);
+    const [noted] = splitSlides("# A\n\n[x]: https://a.b\nNotes:\nSay it.\n---\n# B"), alone = splitSlides("# A\nNotes:")[0];
+    expect([noted?.end, alone?.end]).toEqual(["# A\n\n[x]: https://a.b".length, "# A".length]);
   });
   it("does not split at other lines, or inside a code fence", () => {
     for (const text of [

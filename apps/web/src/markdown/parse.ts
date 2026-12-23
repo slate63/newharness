@@ -1,4 +1,4 @@
-import { escapeHtml, isDrawn, languageOf, markdownReader, safeLink, type Token, type Tokens } from "@newharness/documents";
+import { escapeHtml, isDrawn, languageOf, markdownReader, safeLink, type Token, type Tokens, type Work } from "@newharness/documents";
 import { strings } from "../strings.ts";
 
 export { escapeHtml, mathBlockClass, mathClass, plainClass, safeLink } from "@newharness/documents";
@@ -24,16 +24,16 @@ export function fenceClosed(raw: string): boolean {
   return last.length >= opening.length && last === opening.charAt(0).repeat(last.length);
 }
 
-/** The tokens of a text that are drawn, one for each block that `parseBlocks` gives. */
-export const tokensOf = (text: string): Token[] => markdown.lexer(text).filter(isDrawn);
+/** The tokens of a text that are drawn, one for each block that `parseBlocks` gives. Texts that belong together share one `work`. */
+export const tokensOf = (text: string, work?: Work): Token[] => markdown.lexer(text, work).filter(isDrawn);
 
 /**
  * Splits a reply into blocks that can be drawn on their own, so a streaming reply redraws only its last one.
  * `streaming` says that text may still be added at the end.
  */
-export function parseBlocks(text: string, streaming: boolean): Block[] {
+export function parseBlocks(text: string, streaming: boolean, work?: Work): Block[] {
   const blocks: Block[] = [];
-  for (const token of tokensOf(text)) {
+  for (const token of tokensOf(text, work)) {
     const key = String(blocks.length);
     if (isCode(token)) {
       blocks.push({ key, type: "code", text: token.text, language: languageOf(token.lang), complete: !streaming || fenceClosed(token.raw) });

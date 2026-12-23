@@ -315,6 +315,23 @@ describe("the address of a frame", () => {
     for (const each of [await policy(), await policy(false)]) expect(each).toMatch(/sandbox[^;]*;.*default-src 'none';.*webrtc 'block'/);
     expect((await open(`http://x/panel/${frames.issue({ theme: "light", mode: "show", load: () => undefined })}`)).status).toBe(404);
   });
+  it("presents slides and nothing else", async () => {
+    const id = await chat();
+    const { panel, frames } = server.core.services;
+    const slides = panel.create(space, id, { type: "slides", title: "Talk", content: "# A", language: "" }, "user");
+    const present = { conversationId: id, theme: "light", mode: "present" } as const;
+    const shown = await open((await ada.call("panel.frame", { ...present, id: slides.id })).url);
+    expect(shown.body).toContain('"mode":"present"');
+    const rules = String(shown.headers["content-security-policy"]);
+    expect(rules).toMatch(/^sandbox allow-scripts; script-src [^ ;']+\/panel-lib\/; default-src 'none'/);
+    for (const type of ["html", "markdown", "code", "svg", "diagram", "sheet"] as const) {
+      const other = panel.create(space, id, { ...page("x"), type }, "user");
+      await expect(ada.call("panel.frame", { ...present, id: other.id })).rejects.toMatchObject({ code: "invalid" });
+      for (const mode of ["show", "point", "print"] as const) expect((await open((await ada.call("panel.frame", { ...present, id: other.id, mode })).url)).status).toBe(200);
+    }
+    // Whoever hands out the address: the source of a page is never the document of a tab.
+    expect((await open(`http://x/panel/${frames.issue({ theme: "light", mode: "present", load: () => ({ ...page("<script>1</script>"), type: "html" }) })}`)).status).toBe(404);
+  });
   it("keeps no text in memory", async () => {
     setFlagsFromString("--expose-gc");
     const collect = runInNewContext("gc") as () => void;

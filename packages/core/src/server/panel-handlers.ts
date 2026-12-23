@@ -8,8 +8,9 @@ export const panelHandlers = (frames: PanelFrames): Handlers => ({
   "panel.list": { run: ({ conversationId }, { space }, s) => s.panel.list(space, conversationId) },
   "panel.content": { run: ({ conversationId, id, version }, { space }, s) => s.panel.content(space, conversationId, id, version) },
   "panel.frame": {
-    run: ({ conversationId, id, version, theme }, { user, space, browser, panelOrigin }, s) => {
+    run: ({ conversationId, id, version, theme, mode = "show" }, { user, space, browser, panelOrigin }, s) => {
       const item = s.panel.get(space, conversationId, id);
+      if (mode === "present" && item.type !== "slides") throw new UserError("invalid", "Only slides can be presented.");
       const number = version ?? item.versions.at(-1)?.number;
       if (!item.versions.some((entry) => entry.number === number)) throw notFound("version");
       // The address stays with this version, and with the person: what they can no longer see, it no longer shows.
@@ -21,7 +22,7 @@ export const panelHandlers = (frames: PanelFrames): Handlers => ({
           return { type, title, language, content: s.panel.content(own, conversationId, id, number).content };
         } catch (error) { if (error instanceof UserError && error.code === "not-found") return undefined; throw error; }
       };
-      const token = frames.issue({ theme, mode: "show", load });
+      const token = frames.issue({ theme, mode, load });
       const scripts = item.type !== "html" || pageScriptsAllowed(browser);
       return { url: `${panelOrigin}/panel/${token}`, scripts, reason: scripts ? "" : scriptsOffReason };
     },

@@ -165,6 +165,10 @@ export const Attachment = z.object({
 });
 export type Attachment = z.infer<typeof Attachment>;
 
+/** The passage of a side-panel item that a message is about, as it was when the message was sent. `from`: where it began in that version; null when it only describes a part of a page. */
+export const MessageAbout = z.object({ itemId: id, version: z.number().int(), title: z.string(), text: z.string().max(8000), from: z.number().int().nullable(), /** It may hold text the person did not write. */ outside: z.boolean() });
+export type MessageAbout = z.infer<typeof MessageAbout>;
+
 /** One entry of a conversation's append-only history. `parentId` makes branches. */
 const base = { id, conversationId: id, seq: z.number().int(), parentId: id.nullable(), at: time };
 export const ConversationEvent = z.discriminatedUnion("kind", [
@@ -181,6 +185,7 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
     text: z.string(), attachments: z.array(Attachment), skill: z.string().optional(),
     /** A call that the person asks for with this message. The server makes it before the model is asked. */
     start: z.object({ tool: z.enum(["delegate", "activate_skill"]), arguments: z.string().max(100_000) }).optional(),
+    about: MessageAbout.optional(),
   }) }),
   z.object({ ...base, kind: z.literal("assistant"), body: z.object({
     text: z.string(), reasoning: z.string(), toolCalls: z.array(ToolCall), model: z.string(), finish: z.enum(["stop", "tools", "length", "stopped", "failed"]),
@@ -522,7 +527,7 @@ export const Schedule = z.object({
 export type Schedule = z.infer<typeof Schedule>;
 
 /** A message sent while the model works. It becomes the event with this id once the step under way is done. */
-export const QueuedMessage = z.object({ id, text: z.string(), attachments: z.array(Attachment) });
+export const QueuedMessage = z.object({ id, text: z.string(), attachments: z.array(Attachment), about: MessageAbout.optional() });
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
 export const ConversationView = z.object({

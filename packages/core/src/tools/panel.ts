@@ -2,11 +2,12 @@ import { checkSlides, parseSheet } from "@newharness/documents";
 import type { PanelItem } from "@newharness/protocol";
 import { z } from "zod";
 import { asSource, plainName, quoteOutside, unquoteOutside } from "../conversation/source.ts";
+import { pointedAt, stillStands } from "../items/about.ts";
 import { beforeChange, canEdit, changedBy, difference, knownVersions } from "../items/news.ts";
 import type { Panel } from "../panel/panel.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { numberedPart } from "./numbered.ts";
-import { replaceOnce } from "./replace.ts";
+import { type Replaced, replaceOnce } from "./replace.ts";
 import { defineTool, type ToolOutput } from "./tool.ts";
 
 /** What the model is told of the tool. How well a model uses these words is measured by `tests/conformance/panel.ts`, which takes them from here. */
@@ -41,6 +42,7 @@ export function muchShorter(before: number, after: number, edits = true): string
   return before > 2000 && after < before / 2 ? [`It is now ${number(after)} characters, before ${number(before)}.${edits ? " Put back with edit what was left out by mistake." : ""}`] : [];
 }
 
+const noOldText = "Give old_text: a passage copied exactly.";
 const missing = (text: string): ToolOutput => ({ ok: false, text, summary: "something is missing" });
 const nameOf = ({ title }: PanelItem): string => `"${plainName(title)}"`;
 const newestOf = ({ versions }: PanelItem): number => versions.at(-1)?.number ?? 1;
@@ -97,13 +99,27 @@ export const panelTool = (spaces: UserSpaces, panel: Panel, changed: (userId: st
     return shown(space, panel.update(space, conversationId, id, content, title), "updated", muchShorter(before, content.length, canEdit(space, conversationId)));
   }
 
-  function replace(space: UserSpace, item: PanelItem, oldText: string, newText: string, title: string | undefined, most: number): ToolOutput {
+  /** The text with the passage that the person marked replaced. That passage and no other, or none. */
+  function replacePointed(space: UserSpace, { conversationId, id, versions }: PanelItem, content: string, newText: string): Replaced {
+    const pointed = pointedAt(space.storeFor(conversationId).path(conversationId), id);
+    if (!pointed) return { problem: noOldText, summary: "something is missing" };
+    const { about, used } = pointed;
+    const before = versions.some(({ number }) => number === about.version) ? panel.content(space, conversationId, id, about.version).content : undefined;
+    if (used || before === undefined || !stillStands(about, before, content)) return { problem: "The passage the user pointed at has changed. Give old_text.", summary: "the passage has changed" };
+    // Such tags had lost their meaning in what the model was shown.
+    const next = quoteOutside(about.text) === about.text ? newText : unquoteOutside(newText);
+    if (next === about.text) return { problem: "new_text is the same as the passage, so there is nothing to change.", summary: "no change" };
+    return { after: content.slice(0, about.from) + next + content.slice(about.from + about.text.length) };
+  }
+
+  /** Without `oldText` it is the passage that the person marked. */
+  function replace(space: UserSpace, item: PanelItem, oldText: string | undefined, newText: string, title: string | undefined, most: number): ToolOutput {
     const { conversationId, id, outside } = item;
     const { content } = panel.content(space, conversationId, id);
     const options = { name: nameOf(item), show: (passage: string) => { const fits = passage.slice(0, Math.max(200, most)); return outside ? asSource(item.title, fits) : fits; } };
-    let replaced = replaceOnce(content, oldText, newText, options);
+    let replaced = oldText ? replaceOnce(content, oldText, newText, options) : replacePointed(space, item, content, newText);
     // The model copied what it was shown, in which tags that could pass for the app's own had lost their meaning.
-    if (outside && "problem" in replaced && replaced.matches === 0 && unquoteOutside(oldText) !== oldText) {
+    if (oldText && outside && "problem" in replaced && replaced.matches === 0 && unquoteOutside(oldText) !== oldText) {
       const again = replaceOnce(content, unquoteOutside(oldText), unquoteOutside(newText), options);
       if (!("problem" in again) || again.matches !== 0) replaced = again;
     }
@@ -113,7 +129,8 @@ export const panelTool = (spaces: UserSpaces, panel: Panel, changed: (userId: st
     // Room is left for what may be wrong in the new text.
     const news = meanwhile(space, item, most - 800);
     const lines = news ? [news.text, ...(news.differs && news.by === "user" ? ["Keep their change."] : [])] : [];
-    return shown(space, panel.update(space, conversationId, id, replaced.after, title), "changed", lines, outside && news?.differs);
+    const done = shown(space, panel.update(space, conversationId, id, replaced.after, title), "changed", lines, outside && news?.differs);
+    return oldText ? done : { ...done, detail: { ...(done.detail as object), pointed: true } };
   }
 
   return defineTool({
@@ -148,7 +165,7 @@ export const panelTool = (spaces: UserSpaces, panel: Panel, changed: (userId: st
         return withRoom(Buffer.byteLength(content), () => rewrite(space, now(), content, title, most));
       }
       if (new_text === undefined) return missing("Give new_text: the passage as it should be. Leave it empty to remove the passage.");
-      if (!old_text) return missing("Give old_text: a passage copied exactly.");
+      if (!old_text && !pointedAt(space.storeFor(conversation.id).path(conversation.id), found.id)) return missing(noOldText);
       return withRoom(found.bytes + Buffer.byteLength(new_text), () => replace(space, now(), old_text, new_text, title, most));
     },
   });

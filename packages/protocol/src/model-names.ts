@@ -8,9 +8,24 @@ const day = "(?:0[1-9]|[12]\\d|3[01])";
 /** What programs put behind a name: a tag or the number of a loaded copy, or the date of a version, which some write as year and month alone. */
 const addition = new RegExp(`^(?::.*|-(?:20\\d{2}-${month}-${day}|20\\d{2}${month}${day}|${month}${day}|2\\d${month}))$`, "s");
 
-/** Endings that say how a file was packed or made smaller, or that the newest version is meant, but not which model it is. They stand at the end or before a tag. */
-const packing = /(?:[-.](?:gguf|mlx|awq|gptq|ud|i1|i?q\d\w*|b?f16|fp16|f32|fp8|int[48]|\d{1,2}bit|latest))+(?=:|$)/;
-const unpacked = (name: string): string => bareModelName(name).replace(packing, "");
+/** Endings that say how a file was packed or made smaller, or that the newest version is meant, but not which model it is. */
+const packing = /^(?:gguf|mlx|awq|gptq|ud|i1|i?q\d\w*|b?f16|fp16|f32|fp8|int[48]|\d{1,2}bit|latest)$/;
+/** Without all such endings, each of which has a hyphen or a dot before it. Looked at from the end piece by piece, so that a very long name takes no longer than reading it. */
+function withoutPacking(name: string): string {
+  let end = name.length;
+  for (let at = end - 1; at >= 0; at--) {
+    if (name[at] !== "-" && name[at] !== ".") continue;
+    if (!packing.test(name.slice(at + 1, end))) break;
+    end = at;
+  }
+  return name.slice(0, end);
+}
+/** They stand before a tag or at the end. */
+function unpacked(name: string): string {
+  const [model = "", ...tag] = bareModelName(name).split(/(?=:)/);
+  const plain = withoutPacking(model);
+  return plain === model ? withoutPacking([model, ...tag].join("")) : [plain, ...tag].join("");
+}
 
 /** Whether two names mean the same model: programs write the name they were asked for a little differently. */
 export function sameModelName(a: string, b: string): boolean {

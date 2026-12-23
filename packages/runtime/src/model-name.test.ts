@@ -14,4 +14,10 @@ describe("two names", () => {
     ["gemma3:4b", "gemma3:12b"], ["llama-3", "llama-3-70b"], ["gpt-x", "gpt-x-mini"], ["gpt-x-2026-08-01", "gpt-x-2026-09-01"], ["gpt-x", "gpt-x-9999"], ["gpt-x", "gpt-x-0801-mini"], ["gpt-x", "gpt-xy"], ["gpt-x", ""], ["gpt-x", "maker/"],
     ["gemma-3-4b-Q4_K_M", "gemma-3-12b-Q4_K_M"], ["gemma-3-12b-GGUF:Q4_K_M", "gemma-3-4b-GGUF:Q4_K_M"], ["qwen3", "qwen3-coder-GGUF"], ["-GGUF", "gpt-x"],
   ])("%s and %s are not", (a, b) => { expect(both(a, b)).toEqual([false, false]); });
+  it.each(["-i1", "-gguf", "-q4_k_m", ".4bit", "-latest", ":", "@", "/", "-"])("are compared at once also when they repeat %s without end", (piece) => {
+    const long = `gpt-x${piece.repeat(200_000)}`;
+    const begun = performance.now();
+    sameModelName(long, `${long}!`);
+    expect(performance.now() - begun).toBeLessThan(2000);
+  });
 });

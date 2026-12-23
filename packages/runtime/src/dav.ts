@@ -23,7 +23,7 @@ export interface Dav {
 }
 
 const megabyte = 1024 * 1024;
-const most = { bytes: 10 * megabyte, /** Lists are read by a parser that holds everything up meanwhile. */ listBytes: 2 * megabyte, redirects: 5, collections: 500, ms: 120_000 };
+const most = { bytes: 10 * megabyte, /** Lists are read by a parser that holds everything up meanwhile. */ listBytes: 2 * megabyte, redirects: 5, collections: 500, ms: 120_000, linkMs: 30_000 };
 /** What may be asked a second time at another place. */
 const onlyReads = new Set(["GET", "HEAD", "OPTIONS", "PROPFIND", "REPORT"]);
 const properties = { "d:displayname": {}, "d:resourcetype": {}, "c:supported-calendar-component-set": {} };
@@ -128,6 +128,36 @@ export async function readEntries({ status, headers, body }: DavAnswer): Promise
     const [size, time] = [typeof bytes === "number" || (typeof bytes === "string" && bytes) ? Number(bytes) : NaN, new Date(typeof changed === "string" ? changed : NaN)];
     return [{ href, isFolder: Object.hasOwn(asObject(props.resourcetype), "collection"), bytes: Number.isSafeInteger(size) && size >= 0 ? size : null, changed: Number.isNaN(time.getTime()) ? null : time }];
   });
+}
+
+/**
+ * Reads a calendar that is only a link. Whoever knows such an address can read it, so it stands in no error here, and no sign-in goes with it.
+ * `fetch` belongs to the caller.
+ */
+export async function readLink(fetch: Fetch, address: string, limitBytes = most.bytes): Promise<string> {
+  let url = URL.parse(address);
+  if (url?.protocol !== "https:") throw new AccountError("invalid", "The address of the calendar has to start with https://.");
+  const { hostname, origin } = url;
+  const signal = AbortSignal.timeout(most.linkMs);
+  try {
+    for (let redirects = 0; ; redirects++) {
+      const response = await fetch(url.href, { method: "GET", headers: { accept: "text/calendar", "accept-encoding": "identity" }, signal });
+      const target = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+      if (target === null) {
+        if (response.ok) return (await readUpTo(response, limitBytes, hostname)).toString();
+        await response.body?.cancel();
+        throw new AccountError(response.status === 404 || response.status === 410 ? "gone" : "refused", `${hostname} did not give the calendar: it answered ${response.status}. Its address may have been changed there.`);
+      }
+      await response.body?.cancel();
+      const next: URL | null = URL.parse(target, url);
+      // Another server would learn the address.
+      if (next?.origin !== origin || redirects >= most.redirects) throw new AccountError("refused", `${hostname} sent the request on to another place. The address of the calendar was not sent there.`);
+      url = next;
+    }
+  } catch (error) {
+    if (signal.aborted) throw new AccountError("unreachable", `${hostname} did not answer in time.`);
+    throw accountError(error, hostname);
+  }
 }
 
 async function readUpTo(response: Response, limit: number, host: string): Promise<Buffer> {

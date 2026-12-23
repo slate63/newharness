@@ -11,7 +11,7 @@ import { Agreements } from "../agreements/agreements.ts";
 import { safeTransport } from "../agreements/workspace-servers.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import type { AccountDefinition, AccountServers } from "../personal/account-server.ts";
-import { checkAccount, checkFurtherHosts, isFingerprint } from "../personal/account-rules.ts";
+import { checkAccount, checkFurtherHosts, checkLink, isFingerprint, needsPassword } from "../personal/account-rules.ts";
 import type { Answer, Ask, ToolContext } from "../tools/tool.ts";
 import { quoteOutside } from "../conversation/source.ts";
 import { type BuiltInServer, builtInId, builtInName, isBuiltInName } from "../built-in/server.ts";
@@ -125,7 +125,9 @@ const shownTransport = ({ source, transport }: Stored): ConnectorTransport => (s
 /** The workspace a server belongs to, if it does. */
 const workspaceOf = ({ source }: Stored): string | null => (source?.kind === "workspace" ? source.id : null);
 
-const passwordName = "password";
+const passwordName = "password", linkName = "calendar_link";
+/** The secrets of an account: its password, and the address of a calendar that is only a link. */
+const accountSecrets = (transport: AccountTransport): string[] => [...(needsPassword(transport) ? [passwordName] : []), ...(transport.calendar?.link ? [linkName] : [])];
 const accountsOnlyFromList = () => new UserError("refused", "Add accounts from the list of services.");
 
 /** What stands for values in an address. */
@@ -273,7 +275,7 @@ export class Connectors {
   }
   #hasAppSecret({ transport }: Stored): boolean { return transport.type === "remote" && transport.clientSecret === true; }
   #needed(stored: Stored): { name: string; required: boolean }[] {
-    if (stored.transport.type === "account") return [{ name: passwordName, required: true }];
+    if (stored.transport.type === "account") return accountSecrets(stored.transport).map((name) => ({ name, required: true }));
     const named = stored.transport.type === "program" ? stored.transport.secretEnvironment : stored.transport.secretHeaders;
     const own = [...new Set([...named, ...(this.#hasAppSecret(stored) ? [appSecret] : [])])];
     // The path of its workspace is filled in at each start, so nobody is asked for it.
@@ -356,6 +358,7 @@ export class Connectors {
       if (input.scope === "shared") throw new UserError("invalid", "An account is always yours alone.");
       checkAccount(input.transport);
       if (input.transport.certificate !== null && !isFingerprint(input.transport.certificate)) throw new UserError("invalid", "That is not the SHA-256 of a certificate.");
+      if (input.values?.[linkName] !== undefined) checkLink(input.transport, input.values[linkName]);
     }
     if (existing && existing.scope !== input.scope) throw new UserError("invalid", "An MCP server cannot change between shared and personal. Add a new one.");
     if (this.#s.builtIn && isBuiltInName(input.name)) throw new UserError("conflict", "That name belongs to the MCP server built into NewHarness. Choose another.");
@@ -464,7 +467,11 @@ export class Connectors {
     const connector = this.#get(userId, id);
     const onlyAppSecret = this.#hasAppSecret(connector.stored) && Object.keys(values).join() === appSecret;
     if (connector.scope === "shared" && connector.stored.sharedCredential && !onlyAppSecret) throw new UserError("refused", "The administrator supplies the credential for this MCP server.");
-    if (connector.stored.transport.type === "account" && Object.keys(values).some((name) => name !== passwordName)) throw new UserError("invalid", "Only the password of an account can be changed. Remove the account and add it again for anything else.");
+    const { transport } = connector.stored;
+    if (transport.type === "account") {
+      if (Object.keys(values).some((name) => !accountSecrets(transport).includes(name))) throw new UserError("invalid", "Only the password of an account can be changed. Remove the account and add it again for anything else.");
+      if (values[linkName] !== undefined) checkLink(transport, values[linkName]);
+    }
     // A value can stand in the address too.
     this.#leaveOldAddress(userId, connector, connector, values);
     this.#saveValues(userId, connector, values);
@@ -605,9 +612,10 @@ export class Connectors {
     if (!connector || transport?.type !== "account") throw new UserError("not-found", "That account is no longer connected.");
     const choices = this.#choices(userId, id);
     if (!choices.enabled || choices.consent !== this.#consentText(connector) || this.#ending.has(`${userId}:${id}`)) throw new UserError("unavailable", "This account is switched off.");
-    const { [passwordName]: password } = this.#values(userId, connector);
-    if (!password) throw new UserError("unavailable", "The password of this account is missing. Enter it on the page of the account.");
-    return { transport, password, hosts: this.#accountHosts(transport, choices) };
+    const { [passwordName]: password = "", [linkName]: calendarLink = "" } = this.#values(userId, connector);
+    if (transport.calendar?.link && !calendarLink) throw new UserError("unavailable", "The address of this account's calendar is missing. Enter it on the page of the account.");
+    if (!password && needsPassword(transport)) throw new UserError("unavailable", "The password of this account is missing. Enter it on the page of the account.");
+    return { transport, password, hosts: this.#accountHosts(transport, choices), ...(transport.calendar?.link && { calendarLink }) };
   }
 
   // Running

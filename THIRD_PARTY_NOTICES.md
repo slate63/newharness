@@ -78,6 +78,10 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | encoding-japanese, iconv-lite, ip-address, libbase64, libmime, libqp, safer-buffer, smart-buffer, socks (used by imapflow) | MIT |
 | pino and its parts (@pinojs/redact, atomic-sleep, on-exit-leak-free, pino-abstract-transport, pino-std-serializers, process-warning, quick-format-unescaped, real-require, safe-stable-stringify, sonic-boom, thread-stream; used by imapflow, whose log is switched off) | MIT |
 | debug, ms, xml-js (used by tsdav) | MIT |
+| node-ical | Apache-2.0 |
+| The table of time zone names inside node-ical, made from the Unicode CLDR | Unicode-3.0 |
+| rrule-temporal, temporal-polyfill, temporal-utils (used by node-ical) | MIT |
+| temporal-spec (used by rrule-temporal and temporal-polyfill) | Apache-2.0 |
 | sax (used by xml-js) | BlueOak-1.0.0 |
 | css-select, css-what, domelementtype, domhandler, domutils, entities, nth-check | BSD-2-Clause |
 

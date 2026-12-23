@@ -6,7 +6,7 @@ People want the assistant to read their mail and calendar. MCP servers for that 
 
 This record covers the connections and what an account is on this server. No service in the list offers one yet.
 
-**Four libraries, none of which may connect.** The network helper is the only way out, so a library is used only if it works on a connection it is given. Before anything was built, `net.connect`, `tls.connect`, every name lookup, `fetch` and the function below them all were replaced by ones that throw. imapflow, nodemailer and tsdav logged in, searched, stored, moved, sent and listed calendars all the same. The tests keep running that way, and also show that the same libraries do trip the wire when they are left to connect by themselves. node-ical, which will read calendars, comes with the code that needs it and has to pass too. Its function that fetches an address is already forbidden by `pnpm lint`, which also keeps the other three inside `packages/runtime/src/mail.ts` and `dav.ts`.
+**Four libraries, none of which may connect.** The network helper is the only way out, so a library is used only if it works on a connection it is given. Before anything was built, `net.connect`, `tls.connect`, every name lookup, `fetch` and the function below them all were replaced by ones that throw. imapflow, nodemailer and tsdav logged in, searched, stored, moved, sent and listed calendars all the same. The tests keep running that way, and also show that the same libraries do trip the wire when they are left to connect by themselves. node-ical reads calendars and passed as well. Its function that fetches an address is already forbidden by `pnpm lint`, which also keeps the other three inside `packages/runtime/src/mail.ts` and `dav.ts`.
 
 **We encrypt, not the libraries.** One function wraps a connection for mail and for the rest, and nobody may write before it has looked at the certificate. imapflow has a place for such a function. nodemailer has none: for STARTTLS it calls `tls.connect` itself on the connection it was given, and greets the server before anybody could compare the certificate. So the three lines before the encryption are spoken here, and nodemailer gets a connection that is already encrypted.
 
@@ -38,10 +38,19 @@ This record covers the connections and what an account is on this server. No ser
 
 **Files are listed, fetched, stored and moved, and never deleted.** A path is always below the address of the account: `.`, `..` and a slash in disguise are refused before anything is sent. Whether something is already at a place is looked up first, and the server is also told not to replace anything, because some file servers ignore that. Replacing a file has to be asked for by the assistant in so many words, and the card for handing over a file shows it. That card comes every time. So that nothing gets around it, a field marked for a file takes only the path of a file, for every MCP server, and not contents that the model wrote out itself. A folder is listed up to 500 names, and one whose list is longer than 2 MB not at all, because reading it would hold up everybody.
 
+**Calendars.** The assistant can list, add, change and delete events.
+
+- *Events with guests are left alone.* A calendar server writes to the guests by itself when such an event changes or goes, and nobody would have agreed to that. So the text of the event is looked at right before each change, also for a guest hidden behind a folded line, small letters or a single carriage return. Events that repeat are left alone too.
+- *Only the version that was seen is changed.* An id holds a short mark of the version the assistant read, and the server is told which version it may replace. An id counts only for a file directly inside one of the person's calendars. Otherwise a wrong one could delete a whole calendar, because the password could.
+- *Times* are written as UTC and whole days as dates. A time without a zone, or with one that nobody here knows, counts as the person's own, and the list says so for the second.
+- *Reading happens in a process of its own,* with five seconds and 512 MB, as for web pages. That includes the server's list around the events. A series is worked out for the days asked for and at most 2,000 times.
+- *node-ical* reads the events and works out series. It passed the test above, and it runs where no network can be reached. Changes are made to the lines of the event itself, so alarms, colours and whatever else this app does not know stay as they were.
+- *A calendar that is only a link* can be read by anyone who has the address. So the address is a secret like the password: it is encrypted, taken out of every answer, and entered again rather than shown. What was agreed to and what is shown is only its server. It is fetched without a sign-in, follows no redirect to another server, and is kept in memory for 15 minutes.
+
 **What the servers learn about us.** The name NewHarness for mailboxes. Not the name, system or version of the machine.
 
 Turned down: `ical.js`, for its licence, and `webdav`, which brings its own connections.
 
 Not shown yet: no real provider was contacted. The tests use small servers of their own.
 
-Checked by `tests/unit/connections/accounts.test.ts`, `tests/unit/connections/account-files.test.ts`, `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.
+Checked by `tests/unit/connections/accounts.test.ts`, `tests/unit/connections/account-files.test.ts`, `tests/unit/connections/account-calendar.test.ts`, `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.

@@ -23,8 +23,18 @@ export function checkAccount({ mail, calendar, contacts, files, certificate }: A
     if (url.protocol === "http:" && !isAtHome(url.hostname)) throw new UserError("refused", `${url.hostname} is not in your home network, so the password is not sent there without encryption. Use an address that starts with https://.`);
   }
   for (const entry of [mail?.imap, mail?.smtp]) if (entry && !isPort(hostAndPort(entry)[1])) throw new UserError("invalid", "A mail server needs its name and port, like imap.example.com:993.");
+  if (calendar?.link) {
+    const url = new URL(calendar.url);
+    if (url.protocol !== "https:" || url.href !== `${url.origin}/`) throw new UserError("invalid", "The address of a calendar link is a secret. Only its server is saved here, and it has to start with https://.");
+  }
   if (certificate === null) return;
   if (!accountHosts({ mail, calendar, contacts, files } as AccountTransport).some((entry) => isAtHome(hostAndPort(entry)[0]))) throw new UserError("refused", "A certificate that nobody vouches for is accepted only from a server in your home network.");
+}
+/** A calendar that is only a link has no sign-in. An account with nothing else needs no password. */
+export const needsPassword = ({ mail, calendar, contacts, files }: AccountTransport): boolean => Boolean(mail ?? contacts ?? files) || (calendar !== null && !calendar.link);
+/** The secret address has to lie at the server that was agreed to. */
+export function checkLink({ calendar }: AccountTransport, address: string): void {
+  if (!calendar?.link || URL.parse(address)?.origin !== new URL(calendar.url).origin) throw new UserError("invalid", "The address of this calendar belongs to another server. Remove the account and add it again.");
 }
 /** A certificate as it is saved. Before that, an empty one asks a server at home to show its own. */
 export const isFingerprint = (certificate: string): boolean => fingerprint.test(certificate);

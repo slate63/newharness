@@ -291,7 +291,11 @@ export const Project = z.object({
   workspaceId: id.nullable(),
 });
 export type Project = z.infer<typeof Project>;
-export const Memory = z.object({ id, version: z.number(), text: z.string(), createdAt: time, conversationId: id.nullable(), conversationTitle: z.string() });
+export const Memory = z.object({
+  id, version: z.number(), text: z.string(), createdAt: time, conversationId: id.nullable(), conversationTitle: z.string(),
+  /** Where it was brought over from, and with which list. Null for the others. */
+  source: z.string().nullable().default(null), importId: id.nullable().default(null),
+});
 export type Memory = z.infer<typeof Memory>;
 export const MemoryProposal = z.object({ id, scope: z.enum(["project", "everywhere"]), projectId: id.nullable(), text: z.string(), conversationId: id, createdAt: time });
 export type MemoryProposal = z.infer<typeof MemoryProposal>;

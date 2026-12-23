@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AccessOf } from "../method.ts";
+import { type AccessOf, id, method, none } from "../method.ts";
 
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/);
 /** One line of a list of memories that was read and is not kept yet. */
@@ -16,6 +16,16 @@ export const MemoryDrafts = z.object({
 });
 export type MemoryDrafts = z.infer<typeof MemoryDrafts>;
 
-export const importMethods = {};
-export const importAccess = {} as const satisfies AccessOf<typeof importMethods>;
+export const importMethods = {
+  /** Saves nothing. A file is read with `POST /api/memory-import?name=<file name>&skip=<number>`, which answers the same. */
+  "memory.readImport": method(z.object({ text: z.string().min(1).max(200_000), skip: z.number().int().min(0).optional() }), MemoryDrafts),
+  /** Keeps exactly these. A line that cannot be kept is named with the reason and does not stop the others. */
+  "memory.import": method(
+    z.object({ source: z.string().trim().min(1).max(60), items: z.array(z.object({ text: z.string().min(1).max(2000), at: day.nullable().optional() })).min(1).max(500) }),
+    z.object({ importId: id, kept: z.number().int(), known: z.number().int(), refused: z.array(z.object({ text: z.string(), why: z.string() })) })),
+  /** Removes what came with one list, except what was edited since. */
+  "memory.undoImport": method(z.object({ importId: id }), z.object({ removed: z.number().int(), left: z.number().int() })),
+  "memory.export": method(none, z.object({ ticket: z.string() })),
+};
+export const importAccess = { "memory.readImport": "read", "memory.import": "change", "memory.undoImport": "change", "memory.export": "read" } as const satisfies AccessOf<typeof importMethods>;
 export const importEvents = [] as const;

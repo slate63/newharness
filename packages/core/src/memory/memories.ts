@@ -2,14 +2,19 @@ import type { Memory, MemoryProposal } from "@newharness/protocol";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { notFound, UserError } from "../errors.ts";
-import { type Embedder, fromBlob, toBlob } from "../knowledge/embedder.ts";
+import { type Embedded, type Embedder, fromBlob, toBlob } from "../knowledge/embedder.ts";
+import { priority } from "../models/queue.ts";
 import { cosine, lexicalScores, mergeRankings, rankByScore, terms } from "../search/rank.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
+import { clean, joined, longestMemory, timeOf, wording } from "./text.ts";
 
 const budget = 1000;
-const longestMemory = 500;
+/** One person keeps no more. Whoever has more already keeps them. */
+const most = 2000;
+/** Vectors made in one go in the background, and in all while somebody waits. */
+const [perBatch, whileWaiting] = [32, 64];
 const withTitles = "SELECT m.*, c.title AS conversation_title FROM memories m LEFT JOIN conversations c ON c.id = m.conversation_id";
 
 /** Things that look like credentials are never kept, even when the person or the model asks. */
@@ -19,22 +24,38 @@ const secrets = [
 ];
 export const looksSecret = (text: string): boolean => secrets.some((pattern) => pattern.test(text));
 
+const tooMany = () => new UserError("refused", "You have 2,000 memories, the most this server keeps. Delete some first.");
+/** What speaks against keeping a line of a list. Nothing is cut short, because the person agreed to the whole line. */
+function against(text: string): UserError | undefined {
+  if (!text) return new UserError("invalid", "There is nothing in this line.");
+  if (looksSecret(text)) return new UserError("refused", "Looks like a password, so it is not kept.");
+  return text.length > longestMemory ? new UserError("invalid", "Too long. Shorten it to 500 characters.") : undefined;
+}
+
 export class Memories {
   readonly #embedder: Embedder;
+  /** Whose missing vectors are being made in the background. */
+  readonly #filling = new Set<string>();
   constructor(embedder: Embedder) { this.#embedder = embedder; }
 
   #memory(row: Row): Memory {
     const conversationId = row.conversation_id === null ? null : String(row.conversation_id);
-    return { id: String(row.id), version: Number(row.version), text: String(row.text), createdAt: String(row.created_at), conversationId, conversationTitle: String(row.conversation_title ?? "") };
+    return {
+      id: String(row.id), version: Number(row.version), text: String(row.text), createdAt: String(row.created_at), conversationId, conversationTitle: String(row.conversation_title ?? ""),
+      source: row.source === null ? null : String(row.source), importId: row.import_id === null ? null : String(row.import_id),
+    };
   }
   list(space: UserSpace): Memory[] { return space.db.all(`${withTitles} ORDER BY m.created_at DESC, m.id DESC`).map((row) => this.#memory(row)); }
 
+  #count(space: UserSpace): number { return Number(space.db.get("SELECT count(*) AS count FROM memories")?.count); }
+
   add(space: UserSpace, given: string, conversationId: string | null): Memory {
-    const text = given.replace(/\s+/g, " ").trim().slice(0, longestMemory);
+    const text = joined(given).slice(0, longestMemory);
     if (!text) throw new UserError("invalid", "Write something to remember.");
     if (looksSecret(text)) throw new UserError("refused", "That looks like a password, key or account number, so it is not kept.");
     const same = space.db.get(`${withTitles} WHERE lower(m.text) = lower(?)`, text);
     if (same) return this.#memory(same);
+    if (this.#count(space) >= most) throw tooMany();
     const id = newId();
     space.db.run("INSERT INTO memories (id, version, hash, updated_at, created_at, text, conversation_id) VALUES (?, 1, ?, ?, ?, ?, ?)", id, sha256(text), now(), now(), text, conversationId);
     return this.#memory(space.db.get(`${withTitles} WHERE m.id = ?`, id) as Row);
@@ -46,6 +67,39 @@ export class Memories {
   }
   delete(space: UserSpace, id: string): void { if (!space.db.run("DELETE FROM memories WHERE id = ?", id)) throw notFound("memory"); }
   forgetEverything(space: UserSpace): void { space.db.transaction(() => { space.db.run("DELETE FROM memories"); space.db.run("DELETE FROM memory_proposals"); }); }
+
+  /** Keeps a list that the person looked through. Sending it is their consent, so it holds only what they chose. All of it is written, or nothing. */
+  bringOver(space: UserSpace, from: string, items: readonly { text: string; at?: string | null | undefined }[]): { importId: string; kept: number; known: number; refused: { text: string; why: string }[] } {
+    const source = clean(from).toWellFormed();
+    if (!source) throw new UserError("invalid", "Say where the list is from.");
+    const importId = newId();
+    const at = now();
+    return space.db.transaction(() => {
+      const there = new Set(space.db.all("SELECT text FROM memories").map((row) => wording(String(row.text))));
+      const refused: { text: string; why: string }[] = [];
+      const rows: { id: string; hash: string; created_at: string; text: string }[] = [];
+      for (const item of items) {
+        const text = clean(item.text).toWellFormed();
+        const problem = against(text);
+        if (problem) { refused.push({ text: item.text, why: problem.message }); continue; }
+        if (there.has(wording(text))) continue;
+        there.add(wording(text));
+        rows.push({ id: newId(), hash: sha256(text), created_at: (item.at && timeOf(item.at)) || at, text });
+      }
+      if (rows.length && this.#count(space) + rows.length > most) throw tooMany();
+      // One statement for all, because everybody waits for the database.
+      if (rows.length) space.db.run(`INSERT INTO memories (id, version, hash, updated_at, created_at, text, source, import_id)
+        SELECT id, 1, hash, ?, created_at, text, ?, ? FROM json_to_recordset(?) AS given(id TEXT, hash TEXT, created_at TEXT, text TEXT)`, at, source, importId, JSON.stringify(rows));
+      return { importId, kept: rows.length, known: items.length - refused.length - rows.length, refused };
+    });
+  }
+  /** Removes what came with one list. What was edited since is the person's own by now, and stays. */
+  takeBack(space: UserSpace, importId: string): { removed: number; left: number } {
+    return space.db.transaction(() => {
+      const removed = space.db.run("DELETE FROM memories WHERE import_id = ? AND version = 1", importId);
+      return { removed, left: Number(space.db.get("SELECT count(*) AS count FROM memories WHERE import_id = ?", importId)?.count) };
+    });
+  }
 
   /** Whether memory is on for this person and, if there is one, this project. */
   enabled(space: UserSpace, projectId: string | null, incognito: boolean): boolean {
@@ -60,21 +114,39 @@ export class Memories {
     let byMeaning: number[] = [];
     const model = this.#embedder.model;
     if (model) {
-      const stale = rows.filter((row) => row.embedding_model !== model);
+      const stale = rows.filter((row) => row.embedding_model !== model).slice(0, whileWaiting);
       const made = stale.length ? await this.#embedder.embed(space.id, stale.map((row) => String(row.text)), "passage") : undefined;
-      made?.vectors.forEach((vector, index) => {
-        const row = stale[index] as Row;
-        space.db.run("UPDATE memories SET embedding = ?, embedding_model = ? WHERE id = ? AND text = ?", toBlob(vector), made.model, String(row.id), String(row.text));
-        (row as Record<string, unknown>).embedding = toBlob(vector);
-        row.embedding_model = made.model;
-      });
+      if (made) this.#keepVectors(space, stale, made);
       const asked = await this.#embedder.embed(space.id, [query], "query", AbortSignal.timeout(20_000));
-      if (asked) byMeaning = rows.map((row, index) => ({ index, score: row.embedding ? cosine(asked.vectors[0] as Float32Array, fromBlob(row.embedding)) : 0 })).filter((entry) => entry.score > 0.3).sort((a, b) => b.score - a.score).map((entry) => entry.index);
+      if (asked) byMeaning = rows.map((row, index) => ({ index, score: row.embedding && row.embedding_model === asked.model ? cosine(asked.vectors[0] as Float32Array, fromBlob(row.embedding)) : 0 })).filter((entry) => entry.score > 0.3).sort((a, b) => b.score - a.score).map((entry) => entry.index);
     }
     const found = mergeRankings([byWords, byMeaning], count).map((index) => String(rows[index]?.id));
     // The person may have deleted or changed some while the model was asked.
     const present = new Map(this.list(space).map((memory) => [memory.id, memory]));
     return found.flatMap((id) => present.get(id) ?? []);
+  }
+
+  /** Only for texts that are still the same. A memory that was deleted meanwhile stays deleted. */
+  #keepVectors(space: UserSpace, rows: Row[], made: Embedded): void {
+    made.vectors.forEach((vector, index) => {
+      const row = rows[index] as Row;
+      space.db.run("UPDATE memories SET embedding = ?, embedding_model = ? WHERE id = ? AND text = ?", toBlob(vector), made.model, String(row.id), String(row.text));
+      (row as Record<string, unknown>).embedding = toBlob(vector);
+      row.embedding_model = made.model;
+    });
+  }
+  /** Makes the vectors that are missing, a few at a time and after everything a person waits for. What is not made here, a search makes. */
+  async fillVectors(space: UserSpace, signal: AbortSignal): Promise<void> {
+    if (this.#filling.has(space.id)) return;
+    this.#filling.add(space.id);
+    try {
+      for (let model = this.#embedder.model; model && !signal.aborted && space.settings().memory.enabled; model = this.#embedder.model) {
+        const rows = space.db.all("SELECT id, text FROM memories WHERE embedding_model IS DISTINCT FROM ? ORDER BY created_at DESC, id DESC LIMIT ?", model, perBatch);
+        const made = rows.length ? await this.#embedder.embed(space.id, rows.map((row) => String(row.text)), "passage", AbortSignal.any([signal, AbortSignal.timeout(300_000)]), priority.utility) : undefined;
+        if (!made || signal.aborted) return;
+        this.#keepVectors(space, rows, made);
+      }
+    } finally { this.#filling.delete(space.id); }
   }
 
   /** The most relevant memories, then the newest, within the budget. */
@@ -96,13 +168,15 @@ export class Memories {
   // Proposals: nothing is kept until the person agrees, unless they turned approval off.
 
   propose(space: UserSpace, input: { scope: "project" | "everywhere"; projectId: string | null; text: string; conversationId: string; untrusted: boolean; reason: "model" | "review" }): "kept" | "waiting" | "secret" | "known" {
-    const text = input.text.replace(/\s+/g, " ").trim().slice(0, longestMemory);
+    const text = joined(input.text).slice(0, longestMemory);
     if (!text || looksSecret(text)) return "secret";
     const known = input.scope === "everywhere"
       ? space.db.get("SELECT 1 AS one FROM memories WHERE lower(text) = lower(?)", text)
       : space.db.get("SELECT 1 AS one FROM projects WHERE id = ? AND strpos(notes, ?) > 0", input.projectId, text);
     if (known || space.db.get("SELECT 1 AS one FROM memory_proposals WHERE lower(text) = lower(?) AND scope = ?", text, input.scope)) return "known";
-    if (!space.settings().memory.approval && !input.untrusted) { this.#keep(space, input.scope, input.projectId, text, input.conversationId); return "kept"; }
+    // Where there is no more room it waits as a card, so that the person learns why.
+    const fits = input.scope === "project" || this.#count(space) < most;
+    if (!space.settings().memory.approval && !input.untrusted && fits) { this.#keep(space, input.scope, input.projectId, text, input.conversationId); return "kept"; }
     space.db.run("INSERT INTO memory_proposals VALUES (?, ?, ?, ?, ?, ?, ?)", newId(), input.scope, input.scope === "project" ? input.projectId : null, text, input.conversationId, now(), input.reason);
     return "waiting";
   }

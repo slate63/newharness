@@ -1,3 +1,4 @@
 import type { IsolationArea } from "./index.ts";
 
-export const area: IsolationArea = { own: async () => {}, attacks: () => ({}), ownOnly: [] };
+/** Taking back a list of another person's answers that nothing was removed. `tests/unit/memory-import.test.ts` tries that, and reading too. */
+export const area: IsolationArea = { own: async () => {}, attacks: () => ({}), ownOnly: ["memory.readImport", "memory.import", "memory.undoImport", "memory.export"] };

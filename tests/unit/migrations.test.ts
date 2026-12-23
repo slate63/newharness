@@ -26,3 +26,17 @@ it.each(["server", "user"])("every change to the tables of the %s has a number o
   const sharing = Object.values(Object.groupBy(files, (file) => file.slice(0, 3))).filter((same) => (same?.length ?? 0) > 1);
   expect(sharing, "These files begin with the same number").toEqual([]);
 });
+
+it("memories that were there before they could be brought over stay, and belong to no list", () => {
+  const open = () => new Store({ kind: "embedded", folder: null, prefix: "beforelists_" }).user("ada");
+  const tables = open();
+  const all = versions(tables);
+  // As on a server that has a later step already.
+  tables.run("ALTER TABLE memories DROP COLUMN source, DROP COLUMN import_id");
+  tables.run("DELETE FROM schema_version WHERE version = 5");
+  expect(versions(tables)).toContain(8);
+  tables.run("INSERT INTO memories (id, version, hash, updated_at, created_at, text) VALUES ('m', 1, '', '', '', 'The user likes tea')");
+  const again = open();
+  expect(versions(again)).toEqual(all);
+  expect(again.all("SELECT id, text, source, import_id FROM memories")).toEqual([{ id: "m", text: "The user likes tea", source: null, import_id: null }]);
+});

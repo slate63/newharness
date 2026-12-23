@@ -1,6 +1,6 @@
 import { embed } from "@newharness/runtime";
 import type { Connections } from "../models/connections.ts";
-import type { ModelQueue } from "../models/queue.ts";
+import { type ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { sha256 } from "../storage/ids.ts";
 
 export type Embedded = { model: string; vectors: Float32Array[] };
@@ -25,7 +25,7 @@ export class Embedder {
 
   get model(): string | undefined { return this.#connections.roles().embedding?.model; }
 
-  async embed(userId: string, texts: readonly string[], use: "query" | "passage", signal: AbortSignal = AbortSignal.timeout(300_000)): Promise<Embedded | undefined> {
+  async embed(userId: string, texts: readonly string[], use: "query" | "passage", signal: AbortSignal = AbortSignal.timeout(300_000), level: Priority = priority.interactive): Promise<Embedded | undefined> {
     const ref = this.#connections.roles().embedding;
     if (!ref || !texts.length) return undefined;
     const prepared = texts.map((text) => phrase(ref.model, text, use));
@@ -36,7 +36,7 @@ export class Embedder {
       if (!model) return undefined;
       for (let start = 0; start < missing.length; start += batch) {
         const part = missing.slice(start, start + batch);
-        const lease = await this.#queue(`embedding:${model.queueKey}`).acquire(userId, 0, signal);
+        const lease = await this.#queue(`embedding:${model.queueKey}`).acquire(userId, level, signal);
         try {
           const vectors = await embed(model.endpoint, part.map((index) => prepared[index] as string), signal);
           part.forEach((index, place) => this.#cache.set(keys[index] as string, Float32Array.from(vectors[place] ?? [])));

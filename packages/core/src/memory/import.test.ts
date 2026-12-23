@@ -6,7 +6,7 @@ import { asMarkdown, judge, readFiles, readList } from "./import.ts";
 const texts = (text: string) => readList(text).map((item) => item.text);
 const file = (name: string, text: string) => readFiles(name, strToU8(text));
 const zip = (files: Record<string, string>) => readFiles("memories.zip", zipSync(Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)]))));
-const memory = (text: string, more: Partial<Memory> & { source?: string } = {}): Memory => ({ id: text, version: 1, text, createdAt: "2025-03-14T12:00:00.000Z", conversationId: null, conversationTitle: "", ...more });
+const memory = (text: string, more: Partial<Memory> = {}): Memory => ({ id: text, version: 1, text, createdAt: "2025-03-14T12:00:00.000Z", conversationId: null, conversationTitle: "", source: null, importId: null, ...more });
 const states = (lines: string[], memories: string[] = []) => judge(lines.map((text) => ({ text, at: null })), memories.map((text) => memory(text))).map((draft) => draft.state);
 
 const nothing = "Nothing in this looks like a memory. Paste a list with one fact on each line.";

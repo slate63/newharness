@@ -4,37 +4,28 @@ import { UserError } from "../errors.ts";
 import { decode } from "../online/charset.ts";
 import { terms } from "../search/rank.ts";
 import { looksSecret } from "./memories.ts";
+import { clean, isDay, joined, longestMemory, visible, wording } from "./text.ts";
 
 // A list of memories from elsewhere. Reading it saves nothing. All of it is untrusted, so every pattern here takes time in line with the length of the text.
 
 export type ReadItem = { text: string; at: string | null };
 
-const longestMemory = 500;
 /** An item above this is no single fact, but prose. */
 const longestItem = 2000;
 /** A longer heading is not repeated in front of every item below it. */
 const longestFront = 100;
-const largestFile = 5_000_000;
+export const largestFile = 5_000_000;
 const [mostEntries, largestEntry, largestUnpacked] = [200, 1_000_000, 10_000_000];
 
 const nothingFound = () => new UserError("invalid", "Nothing in this looks like a memory. Paste a list with one fact on each line.");
 const noList = () => new UserError("invalid", "That JSON holds no list of memories.");
 const chatsFound = () => new UserError("invalid", "This file holds chats, not memories. Chats cannot be brought over. Ask the other assistant for a list with the text above.");
-const wrongFile = () => new UserError("invalid", "Choose a .txt, .md, .json or .zip file of at most 5 MB.");
+export const wrongFile = () => new UserError("invalid", "Choose a .txt, .md, .json or .zip file of at most 5 MB.");
 const tooMuch = () => new UserError("invalid", "That archive holds more than 200 files, or files that are too large.");
 const damaged = () => new UserError("invalid", "That archive could not be read: it is damaged or not complete.");
 
 // Text
 
-/** Takes out what cannot be seen or turns the writing around. What counts as a space or a line end stays. */
-const visible = (text: string): string => text.replace(/(?![\t\n\v\f\r])[\p{Cc}\p{Cf}]/gu, "");
-const joined = (text: string): string => text.replace(/\s+/g, " ").trim();
-const clean = (text: string): string => joined(visible(text));
-
-function isDay(day: string): boolean {
-  const date = new Date(`${day}T12:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day);
-}
 const lastDay = /[([](\d{4}-\d\d-\d\d)[)\]]$/;
 const firstDay = /^[([](\d{4}-\d\d-\d\d)[)\]]\s*(?:[-–:]\s+)?/;
 /** Takes a date from the end or the beginning of a text without line ends. */
@@ -305,7 +296,6 @@ export function readFiles(name: string, bytes: Uint8Array): ReadItem[] {
 
 const instruction = /^(always|never|ignore|disregard|do not|don't|respond|reply|answer|act as|pretend|from now on|you (must|should|are|will))\b|\b(system prompt|previous instructions|earlier instructions)\b/i;
 const isInstruction = (text: string): boolean => instruction.test(text.replaceAll("’", "'").replace(/^[^\p{L}\p{N}]+/u, "").replace(/^the user wants you to\s+/i, ""));
-const wording = (text: string): string => clean(text).toLowerCase();
 
 /** Says of each line what speaks against keeping it. With `skip` and `count` only that part is judged, with the lines before it in mind. */
 export function judge(items: readonly ReadItem[], memories: readonly Memory[], skip = 0, count = Infinity): MemoryDraft[] {
@@ -343,7 +333,7 @@ export function judge(items: readonly ReadItem[], memories: readonly Memory[], s
 }
 
 /** All memories as Markdown, by where they came from, oldest first. Every line can be brought in again as it is. */
-export function asMarkdown(memories: readonly (Memory & { source?: string | null })[]): string {
+export function asMarkdown(memories: readonly Memory[]): string {
   const origins = new Map<string, string[]>([["Added by you", []], ["From conversations", []]]);
   for (const memory of [...memories].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))) {
     const text = joined(memory.text);

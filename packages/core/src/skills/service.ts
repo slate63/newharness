@@ -115,7 +115,17 @@ export class Skills {
         allowed = answer.kind === "permission" && answer.allow;
         if (allowed) library.update(skill.id, { loadConsent: true });
       }
-      if (allowed) for (const command of skill.loadCommands) outputs.set(command, (await workspace.run(command, { timeoutMs: 20_000, signal: AbortSignal.timeout(25_000) })).output.trim().slice(0, 8000));
+      if (allowed) {
+        // Such a command can open the files that wait to be sent, and no call in the history says that it ran.
+        const store = space.storeFor(conversation.id);
+        const noteFiles = () => {
+          const names = store.attachments(conversation.id).map((file) => file.name);
+          if (names.length) store.update(conversation.id, { filesRead: [...new Set([...(store.get(conversation.id).filesRead ?? []), ...names])] });
+        };
+        noteFiles();
+        for (const command of skill.loadCommands) outputs.set(command, (await workspace.run(command, { timeoutMs: 20_000, signal: AbortSignal.timeout(25_000) })).output.trim().slice(0, 8000));
+        noteFiles();
+      }
     }
     const files = library.contents(skill.id).map((file) => file.path).filter((path) => path !== "SKILL.md");
     const notes = [

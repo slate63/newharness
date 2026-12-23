@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join, posix } from "node:path";
 import { Attachment, type ConversationEvent, type ModelRef } from "@newharness/protocol";
-import { completeChat, type ContentPart } from "@newharness/runtime";
+import { completeChat, type ContentPart, historyArguments } from "@newharness/runtime";
 import type { Engine } from "../conversation/engine.ts";
 import { asSource } from "../conversation/source.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
@@ -34,6 +34,8 @@ export const filesOf = (attachment: Attachment): string[] => { const { file, tex
 
 /** One spelling for paths that a file system may take for the same. */
 const alike = (path: string) => path.normalize("NFC").toLowerCase();
+/** The tool that a call under way will reach, because small slips in a name are mended. */
+const askedFor = (name: string) => name.toLowerCase().replace(/^functions?[.:/]/, "").replace(/[^a-z0-9]/g, "");
 /**
  * Whether the model has read something of a file by a call, on any branch, as it can before the file is sent:
  * - `read` gave a part of it, or a `search` showed lines of it;
@@ -46,9 +48,8 @@ export function wasRead(events: readonly ConversationEvent[], attachment: Attach
   const read = (name: string, given: string, result?: EventOf<"tool">): boolean => {
     const detail = (result?.body.detail ?? {}) as { invalid?: boolean; notAllowed?: boolean; path?: unknown; count?: number; handle?: string };
     if (detail.invalid || detail.notAllowed) return false;
-    let args: { path?: unknown; mode?: unknown; command?: unknown; handle?: unknown; background?: unknown };
-    // What cannot be understood may have asked for the file.
-    try { args = (JSON.parse(given || "{}") ?? {}) as typeof args; } catch { args = { path: "/attachments", mode: "content", command: given }; }
+    // Mended as they are before the call is made. What cannot be mended is refused then.
+    const args = JSON.parse(historyArguments(given)) as { path?: unknown; mode?: unknown; command?: unknown; handle?: unknown };
     const path = alike(posix.resolve("/workspace", String(args.path ?? "")));
     if (name === "read") return result ? result.body.ok && paths.includes(alike(String(detail.path ?? ""))) : path === "/attachments" || paths.includes(path);
     if (name === "search") {
@@ -69,7 +70,7 @@ export function wasRead(events: readonly ConversationEvent[], attachment: Attach
     if (step) answered.add(`${step.id} ${event.body.callId}`);
     if (read(event.body.name, call?.arguments ?? "", event)) return true;
   }
-  return events.some((event) => event.kind === "assistant" && event.body.toolCalls.some((call) => !answered.has(`${event.id} ${call.id}`) && read(call.name, call.arguments)));
+  return events.some((event) => event.kind === "assistant" && event.body.toolCalls.some((call) => !answered.has(`${event.id} ${call.id}`) && read(askedFor(call.name), call.arguments)));
 }
 /** Whether it waits to be sent and the model has not looked at it, so the conversation holds nothing of it yet. */
 export const isUnread = (events: readonly ConversationEvent[], attachment: Attachment): boolean =>

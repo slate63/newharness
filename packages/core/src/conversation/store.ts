@@ -19,7 +19,7 @@ export type StoredConversation = Omit<Conversation, "activity" | "commands"> & {
   helper: Helper | null;
   /** The summary of the chat this agent conversation continues. */
   seed: string;
-  /** Names of files that the model read while they waited to be sent, and that are not here any more. Absent when there are none. */
+  /** Names of files that count as read whatever becomes of them: read before they were taken away or left behind by a fork, or there while a skill ran its commands. Absent when there are none. */
   filesRead?: string[];
 };
 

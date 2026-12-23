@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { webOf } from "../../packages/core/src/online/web.ts";
 import type { PermissionAsk } from "../../packages/core/src/permissions/leaving.ts";
 import { privateMaterial, privateSources } from "../../packages/core/src/permissions/private-material.ts";
+import type { Workspace } from "../../packages/core/src/workspace/workspace.ts";
 import type { PendingRequest } from "../../packages/protocol/src/index.ts";
 import { results, start } from "../fixtures/assistant.ts";
 import { FakeWeb } from "../fixtures/fake-web.ts";
@@ -167,6 +168,41 @@ describe("a file that waits to be sent", () => {
       await takeAway(id, await attach(id));
       expect(names(id), JSON.stringify(detail)).toEqual(counts ? ["file report.txt"] : []);
     }
+  });
+
+  it("counts when the call had small slips that were mended", async () => {
+    const { engine, space, chat, attach, takeAway, names } = await online();
+    const twice = (args: object) => JSON.stringify(JSON.stringify(args));
+    const command = { command: "cat /attachments/*" };
+    for (const [name, given, detail] of [["run", twice(command), command], ["functions.run", JSON.stringify(command)], ["Read", twice(read)], ["read", '{"path": "/attachments/report.txt",}']] as const) {
+      const id = await chat();
+      const file = await attach(id);
+      engine.append(space, id, "assistant", { text: "", reasoning: "", toolCalls: [{ id: "call_0", name, arguments: given }], model: "m", finish: "tools" });
+      if (detail) engine.append(space, id, "tool", { callId: "call_0", name, ok: true, text: "text", summary: "", detail });
+      await takeAway(id, file);
+      expect(names(id), `${name} ${given}`).toEqual(["file report.txt"]);
+    }
+  });
+
+  it("counts when a skill ran its commands while it was there", async () => {
+    const { services, space, chat, attach, takeAway, fork, names } = await online();
+    const library = services.skills.library(space);
+    const { stagingId } = library.stageFiles({ "count/SKILL.md": new TextEncoder().encode("---\nname: count\ndescription: Counts.\n---\nCosts: !`cat /attachments/*`") }, "count");
+    const skill = library.update(library.install(stagingId, null).id, { loadConsent: true });
+    const real = services.workspaces.for.bind(services.workspaces);
+    vi.spyOn(services.workspaces, "for").mockImplementation((user, conversation) => {
+      const workspace = real(user, conversation);
+      return Object.defineProperties(Object.create(workspace) as Workspace, { commands: { value: { engine: "sandbox" } }, run: { value: async () => ({ output: "The roses cost 400." }) } });
+    });
+    const id = await chat();
+    const file = await attach(id);
+    expect(await services.skills.activate(space, space.conversation(id), library.get(skill.id), "", "user")).toContain("Costs: The roses cost 400.");
+    expect(names(await fork(id))).toEqual(["file report.txt"]);
+    await takeAway(id, file);
+    expect(names(id)).toEqual(["file report.txt"]);
+    // One that comes afterwards was not there.
+    await takeAway(id, await attach(id, "later.txt"));
+    expect(names(id)).toEqual(["file report.txt"]);
   });
 
   it("is not passed on as read by a helper that only worked while it waited", async () => {

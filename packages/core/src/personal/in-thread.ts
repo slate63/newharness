@@ -2,15 +2,16 @@ import { join } from "node:path";
 import { apart, type Outcome } from "../apart.ts";
 import { UserError } from "../errors.ts";
 import type { CalendarRange, ReadCalendar } from "./read-calendar.ts";
+import type { ContactSearch, ReadContacts } from "./read-contacts.ts";
 
 /** What each kind of text becomes, and what its reader has to know. */
-export type Parsed = { calendar: ReadCalendar };
-type How = { calendar: CalendarRange };
+export type Parsed = { calendar: ReadCalendar; contacts: ReadContacts };
+type How = { calendar: CalendarRange; contacts: ContactSearch };
 export type ParseKind = keyof Parsed;
 export type ParseInput<Kind extends ParseKind> = { kind: Kind; text: string; how: How[Kind] };
 
 const read = apart<ParseInput<ParseKind>, { result: Parsed[ParseKind] | null }>(join(import.meta.dirname, "parse-worker.ts"), { megabytes: 512, longestMs: 5000 });
-const names: Record<ParseKind, string> = { calendar: "calendar" };
+const names: Record<ParseKind, string> = { calendar: "calendar", contacts: "address book" };
 
 /**
  * Reads the answer of a calendar or contacts server, or one such file, where it can do no harm: apart from this server, and ended after five

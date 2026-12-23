@@ -47,10 +47,12 @@ This record covers the connections and what an account is on this server. No ser
 - *node-ical* reads the events and works out series. It passed the test above, and it runs where no network can be reached. Changes are made to the lines of the event itself, so alarms, colours and whatever else this app does not know stay as they were.
 - *A calendar that is only a link* can be read by anyone who has the address. So the address is a secret like the password: it is encrypted, taken out of every answer, and entered again rather than shown. What was agreed to and what is shown is only its server. It is fetched without a sign-in, follows no redirect to another server, and is kept in memory for 15 minutes.
 
+**Contacts** can be found by name, address or company, and not changed. A small reader of our own takes names, addresses, numbers, company and birthday out of the cards, in the versions 2.1, 3.0 and 4.0. It runs in the same process apart as the calendar. The whole address book is fetched for each search and looked through here, because a server need not find "Müller" when asked for "Muller". Only the fields that are shown or searched are asked for. A server that ignores this sends the pictures as well, and an address book that is then larger than 10 MB cannot be read. At most 20 people are shown. Groups are left out.
+
 **What the servers learn about us.** The name NewHarness for mailboxes. Not the name, system or version of the machine.
 
 Turned down: `ical.js`, for its licence, and `webdav`, which brings its own connections.
 
 Not shown yet: no real provider was contacted. The tests use small servers of their own.
 
-Checked by `tests/unit/connections/accounts.test.ts`, `tests/unit/connections/account-files.test.ts`, `tests/unit/connections/account-calendar.test.ts`, `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.
+Checked by `tests/unit/connections/accounts.test.ts`, `tests/unit/connections/account-files.test.ts`, `tests/unit/connections/account-calendar.test.ts`, `tests/unit/connections/account-contacts.test.ts`, `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.

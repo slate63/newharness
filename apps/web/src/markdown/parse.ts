@@ -85,14 +85,16 @@ export function fenceClosed(raw: string): boolean {
   return last.length >= opening.length && last === opening.charAt(0).repeat(last.length);
 }
 
+/** The tokens of a text that are drawn, one for each block that `parseBlocks` gives. */
+export const tokensOf = (text: string): Token[] => markdown.lexer(text).filter(({ type }) => type !== "space" && type !== "def");
+
 /**
  * Splits a reply into blocks that can be drawn on their own, so a streaming reply redraws only its last one.
  * `streaming` says that text may still be added at the end.
  */
 export function parseBlocks(text: string, streaming: boolean): Block[] {
   const blocks: Block[] = [];
-  for (const token of markdown.lexer(text)) {
-    if (token.type === "space" || token.type === "def") continue;
+  for (const token of tokensOf(text)) {
     const key = String(blocks.length);
     if (isCode(token)) {
       const language = (token.lang ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";

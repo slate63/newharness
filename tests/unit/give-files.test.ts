@@ -221,6 +221,21 @@ describe("what cannot be handed over", () => {
     expect(last(id)).toMatchObject({ ok: false, text: "drive.upload_file cannot be used any more. Nothing was sent." });
   });
 
+  it("is anything once plan mode came on while the card was open", async () => {
+    const workspaceId = (await h.ada.call("workspaces.create", { name: "Later", kind: "scratch" })).id;
+    const { id } = await h.ada.confirmed("conversations.create", { kind: "agent", mode: "auto-run", workspaceId });
+    writeFileSync(join(h.services.workspaceManager.folder(h.space, workspaceId), "report.pdf"), pdf);
+    const before = drive.calls.length;
+    const card = await asked(id, upload("report.pdf"));
+    await h.ada.call("conversations.update", { id, mode: "plan" });
+    await yes(id, card);
+    await h.ada.settled(id);
+    expect(drive.calls).toHaveLength(before);
+    // The notice of plan mode makes the scripted model try once more, so the first result counts.
+    const first = h.space.storeFor(id).path(id).find((each) => each.kind === "tool");
+    expect(first?.body).toMatchObject({ ok: false, text: "drive.upload_file cannot be used any more. Nothing was sent." });
+  });
+
   it("is anything once the MCP server leads to another address than when the card came", async () => {
     const other = await startTakesFiles();
     cleanup.push(other.close);

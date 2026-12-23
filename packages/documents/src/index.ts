@@ -4,3 +4,4 @@ export { type Block, blocksOf, escapeHtml, isDrawn, languageOf, markdownReader, 
 export type { PlainToken } from "./careful-lexer.ts";
 export { applyChanges, type TextChange } from "./changes.ts";
 export { checkSlides, type Slide, splitSlides } from "./slides.ts";
+export { changeCell, type Column, evaluate, insertColumn, insertRow, parseSheet, removeColumn, removeRow, type Sheet, type Value, valueText } from "./sheet.ts";

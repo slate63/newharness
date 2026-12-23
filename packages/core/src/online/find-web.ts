@@ -28,7 +28,7 @@ const longestSnippet = 300, wordsInSummary = 80;
 type Seen = { page: WebPage; title: string; snippet: string };
 
 /** The results to look at: at most two of one site, those whose title and snippet say most about the words first. */
-function chosen(words: string, results: readonly FoundPage[]): FoundPage[] {
+export function chosen(words: string, results: readonly FoundPage[]): FoundPage[] {
   const known = new Set<string>(), sites = new Map<string, number>();
   const few = results.filter(({ address }) => {
     const site = new URL(address).hostname.replace(/^www\./, ""), count = sites.get(site) ?? 0;

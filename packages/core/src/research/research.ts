@@ -144,7 +144,8 @@ export class Researches {
     const { state, plan } = readResearch(space, id);
     if (state !== "paused" && state !== "failed") throw new UserError("conflict", "Only paused or failed research can be continued.");
     this.#refuseIfNotReady(space);
-    this.#goOn(space, id, plan !== null, {});
+    // One that was made to finish before there was anything to report would only fail again.
+    this.#goOn(space, id, plan !== null, state === "failed" ? { finishNow: false } : {});
     return this.get(space, id);
   }
   #goOn(space: UserSpace, id: string, planned: boolean, change: Partial<StoredResearch>): void {

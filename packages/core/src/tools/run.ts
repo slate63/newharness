@@ -1,6 +1,10 @@
 import type { CommandStatus } from "@newharness/protocol";
 import { z } from "zod";
+import { writableFiles } from "../helpers/kinds.ts";
+import { askToLeave, cardLine, consentsOf } from "../permissions/leaving.ts";
+import { asLook, looksOnly } from "../permissions/looks-only.ts";
 import { decide, destructiveReason, ruleAllows, ruleFor } from "../permissions/permissions.ts";
+import { privateMaterial } from "../permissions/private-material.ts";
 import { ApprovalRules } from "../permissions/rules.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { modelName } from "../files/made.ts";
@@ -12,7 +16,46 @@ import { defineTool, type Tool, type ToolContext } from "./tool.ts";
 
 const foregroundLimit = 120_000;
 
-async function permit(command: string, reason: string, context: ToolContext, spaces: UserSpaces): Promise<string | undefined> {
+/** Whether a command of agent work does nothing but look. That of a helper with limits on its files is never taken for one, and git only where its config is known. */
+function onlyLooks(command: string, context: ToolContext, spaces: UserSpaces, engine: CommandStatus["engine"], services?: () => Services): boolean {
+  const { conversation, userId } = context;
+  if (conversation.kind !== "agent" || !conversation.workspaceId || writableFiles(conversation)) return false;
+  if (looksOnly(command, { git: false })) return true;
+  // The built-in shell has a git of its own, which starts no programs. For the others the config is read, so only when it matters.
+  return looksOnly(command, { git: true }) && (engine === "built-in" || services?.().workspaceManager.hasOwnConfig(spaces.get(userId), conversation.workspaceId) === true);
+}
+
+const titleOf = (destructive: string | undefined) => (destructive ? `Allow a command that could destroy work (${destructive})?` : "Allow this command?");
+/** Asks when a command could carry something of the person's own to a host. `asked`: they said yes to this command. */
+async function askToSend(command: string, context: ToolContext, space: UserSpace, allowHost?: AllowHost, services?: () => Services): Promise<{ asked: boolean; refusal?: string }> {
+  const { id } = context.conversation;
+  if (!allowHost || !services) return { asked: false };
+  let agreed: string[] | undefined;
+  for (;;) {
+    const hosts = allowHost.hosts(space, space.conversation(id)).toSorted();
+    // While a card waits, another host can be allowed. The yes was not for that one.
+    if (hosts.every((host) => agreed?.includes(host))) break;
+    const consent = `leaving:commands:${hosts.join(",")}`;
+    // That commands work in the workspace is what its hosts were allowed for.
+    const names = privateMaterial(services(), space, id).filter((name) => !name.startsWith("workspace ")).map((name) => cardLine(name));
+    if (!names.length || consentsOf(space, id).includes(consent)) break;
+    const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
+    const destructive = destructiveReason(command);
+    const said = await askToLeave(space, id, {
+      ok: false, consent,
+      ask: {
+        kind: "permission", tool: "run", title: titleOf(destructive), subject: command, subjectKind: "command", reason: `This conversation holds ${names.slice(0, 3).join(", ")}${more}, and commands here may reach ${hosts.join(", ")}.`,
+        rule: null, destructive: destructive !== undefined, remember: "Do not ask again in this conversation",
+      },
+    }, context);
+    if (!said.ok) return { asked: true, refusal: `${said.text} Do not try it another way; ask what they would like instead.` };
+    agreed = hosts;
+  }
+  return { asked: agreed !== undefined };
+}
+
+const planned = "Plan mode is on: commands are not run. Finish the plan and ask the user to approve it.";
+async function permit(command: string, looks: boolean, reason: string, context: ToolContext, spaces: UserSpaces, allowHost?: AllowHost, services?: () => Services): Promise<string | undefined> {
   const space = spaces.get(context.userId);
   const { conversation } = context;
   const refused = (feedback?: string) => `The user did not allow this command.${feedback ? ` They said: ${feedback}` : ""} Do not try it another way; ask what they would like instead.`;
@@ -24,15 +67,20 @@ async function permit(command: string, reason: string, context: ToolContext, spa
     space.storeFor(conversation.id).update(conversation.id, { consents: [...space.conversation(conversation.id).consents, "run"] });
     return undefined;
   }
-  const { mode } = space.conversation(conversation.id);
-  const verdict = decide({ kind: "command", command }, mode);
-  if (verdict === "allow") return undefined;
-  if (verdict === "block") return "Plan mode is on: commands are not run. Finish the plan and ask the user to approve it.";
+  const verdictNow = () => decide({ kind: "command", command, looks }, space.conversation(conversation.id).mode);
+  if (verdictNow() === "block") return planned;
+  if (!looks) {
+    const { asked, refusal } = await askToSend(command, context, space, allowHost, services);
+    if (refusal) return refusal;
+    // One card for a command, unless plan mode was switched on while it waited.
+    if (asked) return verdictNow() === "block" ? planned : undefined;
+  }
+  if (verdictNow() === "allow") return undefined;
   const rules = new ApprovalRules(space.db);
   if (ruleAllows(rules.for(conversation.workspaceId), command)) return undefined;
   const destructive = destructiveReason(command);
   const rule = ruleFor(command);
-  const answer = await context.ask({ kind: "permission", tool: "run", title: destructive ? `Allow a command that could destroy work (${destructive})?` : "Allow this command?", subject: command, subjectKind: "command", reason, rule, destructive: destructive !== undefined });
+  const answer = await context.ask({ kind: "permission", tool: "run", title: titleOf(destructive), subject: command, subjectKind: "command", reason, rule, destructive: destructive !== undefined });
   if (answer.kind !== "permission" || !answer.allow) return refused(answer.kind === "permission" ? answer.feedback : undefined);
   if (answer.always && rule) rules.add(conversation.workspaceId, rule);
   return undefined;
@@ -95,14 +143,17 @@ export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: 
     }
     if (!command?.trim()) return { ok: false, text: "Give a command to run.", summary: "no command" };
     if (place.engine === "none") throw cannotRun(place);
-    const refusal = await permit(command, reason ?? "", context, spaces);
+    // What runs in the background goes on when nobody waits for it, so it is no look.
+    const looks = !background && onlyLooks(command, context, spaces, workspace.commands.engine, services);
+    const refusal = await permit(command, looks, reason ?? "", context, spaces, allowHost, services);
     if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { command, notAllowed: true } };
     const short = command.replace(/\s+/g, " ").slice(0, 100);
     if (background) {
       const started = await workspace.runInBackground(command);
       return { text: `Started in the background as ${started.handle}. Its output goes to ${started.outputPath}; read that file to check on it.`, summary: `started ${started.handle}: ${short}`, detail: { command, ...started } };
     }
-    const result = await workspace.run(command, { timeoutMs: foregroundLimit, signal: context.signal, onOutput: context.stream });
+    const { command: line, environment } = looks && workspace.commands.engine !== "built-in" ? asLook(command) : { command, environment: {} };
+    const result = await workspace.run(line, { timeoutMs: foregroundLimit, signal: context.signal, onOutput: context.stream, environment });
     if (result.stopped) throw new Error("Stopped.");
     const network = await offerHosts(workspace.refusedHosts(), context, spaces, allowHost);
     const made = await madeBy(context, spaces, services);

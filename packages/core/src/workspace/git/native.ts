@@ -11,7 +11,7 @@ const gitLimit = 600_000;
 /** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
 const gitOptions = "-c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c protocol.http.allow=always -c credential.helper= -c submodule.recurse=false -c core.askPass=/ask/ask.sh";
 /** Fixed here, because a file in the repository can point git at another place for its config, where a command could have written one. */
-const ownRepository = { GIT_DIR: "/workspace/.git", GIT_COMMON_DIR: "/workspace/.git", GIT_WORK_TREE: "/workspace" };
+export const ownRepository = { GIT_DIR: "/workspace/.git", GIT_COMMON_DIR: "/workspace/.git", GIT_WORK_TREE: "/workspace" };
 /** Names repositories inside the workspace, or below a folder, where the target has a file. Git would remove them, with everything only they hold. */
 const nestedInTheWay = (target: string) => `g ls-files -sz | while IFS= read -r -d '' entry; do case "$entry" in 160000\\ *) ;; *) continue;; esac; path=\${entry#*$'\\t'}; [ -d "$path" ] && [ -n "$(ls -A -- "$path")" ] || continue; at=$path; while :; do case "$(GIT_LITERAL_PATHSPECS=1 g ls-tree ${target} -- "$at")" in 100*|120*) printf '%s\\n' "$path"; break;; esac; case "$at" in */*) at=\${at%/*};; *) break;; esac; done; done`;
 const quote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;

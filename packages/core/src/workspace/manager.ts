@@ -267,10 +267,11 @@ export class WorkspaceManager {
     });
   }
   #wayOut(space: UserSpace, id: string): string { return `git:${space.id}:${id}`; }
+  /** Whether the repository's config is still the one that the server's clone left. */
+  hasOwnConfig(space: UserSpace, id: string): boolean { const { configHash: kept } = this.#stored(space, id); return kept !== "" && kept === configHash(this.folder(space, id)); }
   /** The repository's own config decides where credentials go, so it must be the one the server wrote. */
   #needSameConfig(space: UserSpace, id: string): void {
-    const { configHash: kept } = this.#stored(space, id);
-    if (!kept || kept !== configHash(this.folder(space, id))) throw new UserError("refused", "This repository's git config has changed since it was cloned, so your credentials are not sent. Clone it again.");
+    if (!this.hasOwnConfig(space, id)) throw new UserError("refused", "This repository's git config has changed since it was cloned, so your credentials are not sent. Clone it again.");
   }
   /** Every use of the origin and of the sign-in. */
   async #guarded<T>(space: UserSpace, id: string, doing: string, work: () => Promise<T>): Promise<T> {

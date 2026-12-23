@@ -24,7 +24,7 @@ const roleWords = { main: "Main model", utility: "Utility model", embedding: "Em
 const usualPorts: Record<string, string> = { "11434": "ollama", "1234": "lmstudio", "8000": "vllm", "8080": "llamacpp" };
 /** Modes a job may be given here. Running everything without asking is something a person turns on themselves. */
 const modes = ["ask", "accept-edits", "plan"] as const;
-const modeWords = { ask: "Asks before it changes files or runs commands", "accept-edits": "Changes files by itself, asks before it runs commands", plan: "Only looks and makes a plan" };
+const modeWords = { ask: "Asks before it changes files or runs commands that do more than look", "accept-edits": "Changes files by itself, asks before it runs commands that do more than look", plan: "Only looks and makes a plan" };
 const mode = z.enum(modes).optional().describe("ask: asks before each change. accept-edits: edits files freely. plan: only plans");
 
 /** The model a name stands for, with or without that of its connection, among those that can do what is asked. Says why when the name fits only others. */

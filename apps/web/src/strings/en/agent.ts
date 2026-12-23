@@ -1,7 +1,7 @@
 export const agent = {
   kind: "Agent work", newTitle: "New agent work", newShort: "Agent", newLead: "What should be done?", options: "Options for this work", mode: "Permissions",
   modes: { ask: "Ask", "accept-edits": "Accept edits", "auto-run": "Auto-run", plan: "Plan" },
-  modeHelp: { ask: "You approve every change and command.", "accept-edits": "Files change freely; you approve commands.", "auto-run": "Runs without asking, except for commands that can destroy data. Needs your password.", plan: "Only reads and writes a plan. You approve it before anything changes." },
+  modeHelp: { ask: "You approve every change, and every command that does more than look.", "accept-edits": "Files change freely; you approve commands that do more than look.", "auto-run": "Runs without asking, except for commands that can destroy data or send out something of yours. Needs your password.", plan: "Only reads and writes a plan. You approve it before anything changes." },
   incognitoHelp: "The conversation is wiped when you close it. Files it changed in the workspace stay.",
   continueItem: "Continue as agent work", continueTitle: "Continue as agent work", continueText: "This makes a new agent conversation that starts from a summary of this chat. The chat stays as it is.", continueAction: "Continue", continuing: "Summarising the chat",
   mentionMenu: "Files, things and chats you can add", workspaceFile: "In the workspace", noFile: "No file has that name.",

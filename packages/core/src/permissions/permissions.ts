@@ -4,7 +4,7 @@ import patterns from "./destructive.json" with { type: "json" };
 export type Action =
   | { kind: "look" }
   | { kind: "change-file"; path: string }
-  | { kind: "command"; command: string }
+  | { kind: "command"; command: string; /** It only looks at files, see `looksOnly`. */ looks?: boolean }
   | { kind: "connector"; name: string; setting: "ask" | "allow" | "block" }
   | { kind: "propose-memory" }
   | { kind: "new-host"; host: string }
@@ -26,6 +26,7 @@ export function decide(action: Action, mode: PermissionMode): Verdict {
     case "change-file": return plan ? "block" : mode === "ask" ? "ask" : "allow";
     case "command":
       if (plan) return "block";
+      if (action.looks) return "allow";
       if (destructiveReason(action.command)) return "ask";
       return mode === "auto-run" ? "allow" : "ask";
     case "connector": return plan || action.setting === "block" ? "block" : action.setting;

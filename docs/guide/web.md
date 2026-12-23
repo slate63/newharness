@@ -118,7 +118,7 @@ This is what remains:
 - **Which of the known pages the assistant opens is itself a signal.** Someone who has prepared very many pages could learn about a dozen characters with each of your messages this way, or the answer to a yes-or-no question, for example about something remembered.
 - **The search service sees all search words.**
 - **What you agree to on a card goes out.** A yes to a link also covers where that link leads on to.
-- **Commands in agent work can send something to the hosts you allowed for that workspace.** With **Auto-run** they do so without asking, also after a page was read. For work that reads the web, allow only hosts that you would trust with the files.
+- **Commands in agent work can send something to the hosts you allowed for that workspace.** With **Auto-run** they do so without asking, also after a page was read, unless the conversation holds something of yours besides the workspace, such as an attached file or what an MCP server answered: then each such command asks first. For work that reads the web, allow only hosts that you would trust with the files.
 - **A device at home can have a public address,** which is common with IPv6. To the server such an address looks like any other on the internet, so a page on that device could be opened if the server can reach it. Protect what is not meant for everybody with a password.
 - **A page can still mislead.** It can make the assistant say something false, or leave something out.
 - **Some hidden text stays.** The app does not load the style sheets of a page, so it cannot know what they hide. The assistant may read text there that you would not see in a browser.

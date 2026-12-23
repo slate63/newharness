@@ -208,3 +208,22 @@ test("a link in a helper's report and in the summary of a job asks first", async
   await page.getByRole("region", { name: "Job" }).locator("summary").click();
   await asksFirst(page, page.getByRole("region", { name: "Job" }).getByRole("button", { name: "its link" }));
 });
+
+test("what is open at a number stays open when the next reply names another page", async ({ admin: page, server, script, web }) => {
+  const { ada, chat } = await online(page, server, web);
+  const id = await chat();
+  script(readsThen(`It sails every hour [1], says [this one](${evil}).`));
+  await send(page, "Look at http://ferry.example/times");
+  await reply(page).getByRole("button", { name: /^Web page 1,/ }).click();
+  await page.getByRole("button", { name: "Show the saved text" }).click();
+  const saved = page.getByRole("dialog", { name: "Web page 1", exact: true });
+  await expect(saved).toContainText("1,250 crowns");
+  web.site("other.example", () => ({ headers: { "content-type": "text/html" }, body: `<html><head><title>Another</title></head><body><article><p>${"Another ferry sails at night. ".repeat(20)}</p></article></body></html>` }));
+  script(readsThen("Another sails at night [2].", "http://other.example/"));
+  await ada.settled(id);
+  await ada.say(id, "And http://other.example/ ?");
+  await expect(page.locator(".web-sources").last()).toContainText("Another");
+  await expect(saved).toBeVisible();
+  await page.keyboard.press("Escape");
+  await asksFirst(page, reply(page).getByRole("button", { name: "this one" }));
+});

@@ -30,6 +30,7 @@ const nowhere: PagePlace[] = [];
 
 const HtmlBlock = memo(function HtmlBlock({ html, sources, conversationId = "" }: { html: string } & Named) {
   const element = useRef<HTMLDivElement>(null);
+  const links = useRef<Link[]>([]);
   const rules = useContext(LinkRules);
   const [places, setPlaces] = useState(nowhere);
   useLayoutEffect(() => {
@@ -40,29 +41,39 @@ const HtmlBlock = memo(function HtmlBlock({ html, sources, conversationId = "" }
     const found = sources?.length ? placePageNumbers(content, sources) : nowhere;
     setPlaces(found.length ? found : nowhere);
     prepare(content);
-    if (rules) askFirst(content, rules);
+    links.current = [...content.querySelectorAll("a")].flatMap((link) => (link.hasAttribute("href") ? [{ link, now: link }] : []));
     const math = hasMath(content) && !drawLoaded(content);
     target.replaceChildren(content);
     if (math) void drawMath(target, () => current);
     return () => {
       current = false;
     };
-  }, [html, sources, rules]);
+  }, [html, sources]);
+  // Before anything is painted, and on its own: another known address must not draw the text again, which would close what is open at its numbers.
+  useLayoutEffect(() => askFirst(links.current, rules), [html, sources, rules]);
   return <><div ref={element} className="markdown-block" />{places.map(({ holder, source }, index) => createPortal(<PageNumber conversationId={conversationId} source={source} />, holder, String(index)))}</>;
 });
 
-/** Each link that is not known becomes a button without an address in the page, so that no middle click, menu or dragging gets past the question. */
-function askFirst(content: DocumentFragment, { known, ask }: NonNullable<LinkRules>): void {
-  for (const link of content.querySelectorAll("a")) {
-    const address = link.getAttribute("href");
-    if (address === null || known(address)) continue;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "link-button";
-    button.title = address;
-    button.append(...link.childNodes);
-    button.addEventListener("click", () => ask(address));
-    link.replaceWith(button);
+/** A link of the text, and what stands in its place now: itself, or the button that asks first. */
+type Link = { link: HTMLElement; now: HTMLElement };
+
+/** Each link that is not known becomes a button without an address in the page, so that no middle click, menu or dragging gets past the question. One that has become known is a link again. */
+function askFirst(links: Link[], rules: LinkRules): void {
+  for (const each of links) {
+    const address = each.link.getAttribute("href") ?? "";
+    let next = each.link;
+    if (rules && !rules.known(address)) {
+      const button = each.now instanceof HTMLButtonElement ? each.now : document.createElement("button");
+      button.type = "button";
+      button.className = "link-button";
+      button.title = address;
+      button.onclick = () => rules.ask(address);
+      next = button;
+    }
+    if (next === each.now) continue;
+    next.append(...each.now.childNodes);
+    each.now.replaceWith(next);
+    each.now = next;
   }
 }
 

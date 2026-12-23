@@ -1,6 +1,6 @@
 import type { ModelRef, ReasoningEffort } from "@newharness/protocol";
 import { useState } from "react";
-import { modelLabel, models } from "../state/models.ts";
+import { modelLabel, models, sameModel } from "../state/models.ts";
 import { preferences } from "../state/preferences.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
@@ -21,6 +21,8 @@ export function OwnModelAway() {
   const own = useStore(preferences, ({ settings }) => settings?.newChat.model);
   if (!own || !connections || !roles || isChoosable(connections, own)) return null;
   const instead = defaultModel(connections, roles);
+  // The main model counts for everyone, also when it can no longer be chosen. Then nothing takes its place.
+  if (sameModel(own, instead)) return null;
   const machine = connections.find(({ id }) => id === instead?.connectionId)?.machine;
   return <Notice>{instead && machine !== undefined ? strings.chats.awayInstead(modelLabel(own), modelLabel(instead), machine) : strings.chats.awayAlone(modelLabel(own))}</Notice>;
 }

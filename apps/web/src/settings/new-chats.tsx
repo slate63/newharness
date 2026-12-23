@@ -1,4 +1,5 @@
 import { ReasoningEffort, type UserSettings } from "@newharness/protocol";
+import { useState } from "react";
 import { choosable, isChoosable } from "../conversation/model-menu.tsx";
 import { OwnModelAway } from "../conversation/own-default.tsx";
 import { attempt } from "../state/calls.ts";
@@ -13,10 +14,17 @@ const words = strings.chats;
 
 /** The model and the effort this person's new chats and new agent work begin with. */
 export function NewChats() {
-  const own = useStore(preferences, ({ settings }) => settings?.newChat);
+  const saved = useStore(preferences, ({ settings }) => settings?.newChat);
+  // What was picked, until the server has it. The two are saved together, so a second choice builds on the first.
+  const [picked, setPicked] = useState<UserSettings["newChat"] | null>(null);
+  const own = picked ?? saved;
   const connections = useStore(models, (state) => state.connections);
   if (!own || !connections) return null;
-  const save = (change: Partial<UserSettings["newChat"]>): void => void attempt(() => updatePreferences({ newChat: { ...own, ...change } }));
+  const save = (change: Partial<UserSettings["newChat"]>): void => {
+    const newChat = { ...own, ...change };
+    setPicked(newChat);
+    void attempt(() => updatePreferences({ newChat })).finally(() => setPicked((now) => (now === newChat ? null : now)));
+  };
   return (
     <>
       <SelectField label={words.ownModel} help={words.ownModelHelp} value={encode(own.model)} onChange={(value) => save({ model: decode(value) })}>

@@ -66,6 +66,19 @@ test("a model and an effort chosen in the settings begin new chats and new agent
   await expect(page.getByRole("article").getByText("Hello from the model.", { exact: true })).toBeVisible();
   expect((await ada.call("conversations.list", {}))[0]).toMatchObject({ model: own, effort: "high" });
 
+  // One right after the other, before the server has answered: neither undoes the other.
+  await open(page, server, "settings/general");
+  await expect(effort(page).locator("option:checked")).toHaveText("High");
+  await page.evaluate(async ([first, second]) => {
+    for (const [label, value] of [[first, ""], [second, "low"]] as const) {
+      const select = [...document.querySelectorAll("select")].find((each) => each.labels[0]?.textContent === label) as HTMLSelectElement;
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    }
+  }, ["Model for new chats", "Reasoning effort for new chats"] as const);
+  await expect.poll(async () => (await ada.call("settings.get", {})).newChat).toEqual({ model: null, effort: "low" });
+
   // Back to what counts for everyone.
   await open(page, server, "settings/general");
   await settings(page).selectOption({ label: "The server's main model" });
@@ -105,4 +118,11 @@ test("a model that is not there any more stops nothing, and the page says which 
   await expect(picker(page)).toHaveAccessibleName(`Model: ${own.model}`);
   await expect(away(page)).toHaveCount(0);
   await expect(box(page)).toBeVisible();
+
+  // The main model itself, chosen and then hidden, still counts for everyone. It does not take its own place.
+  await ada.call("settings.update", { newChat: { model: main, effort: null } });
+  await ada.call("models.updateModel", { ref: main as NonNullable<typeof main>, hidden: true });
+  await open(page, server, "");
+  await expect(picker(page)).toHaveAccessibleName("Model: fake-model");
+  await expect(away(page)).toHaveCount(0);
 });

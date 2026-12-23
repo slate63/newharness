@@ -6,4 +6,6 @@ export const area: IsolationArea = { own: async () => {}, attacks: (made) => ({
   "connectors.finishSignIn": { id: made.connector, address: "http://localhost:47813/return?code=x&state=y" },
   // For everyone, which is the administrator's to decide.
   "connectors.addService": { serviceId: "github", name: "Z", scope: "shared", way: "key", access: "read", values: { key: "x" }, readWithoutAsking: false },
+  // At a private address that is not on the list. Whose sign-in it is stands in add-account.test.ts.
+  "connectors.nextcloudStart": { address: "http://127.0.0.1:1" },
 }), ownOnly: ["connectors.services"] };

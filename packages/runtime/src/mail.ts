@@ -350,18 +350,12 @@ export async function handOver(connect: Connect, server: MailServer, login: Mail
   noLineBreak("An address or subject", envelope.from, ...envelope.to);
   if (!envelope.to.length || ![envelope.from, ...envelope.to].every(isAddress)) throw new AccountError("invalid", "A mail needs a sender and receivers with bare addresses.");
   if (envelope.to.length > most.receivers) throw new AccountError("limit", "A mail can go to at most 50 people.");
-  const { host, port } = server;
+  const { host } = server;
   const ms = limits.opening ?? opening.ms;
   const socket = await dial(connect, server, ms);
   let handed = false;
   try {
-    const smtp = await within(socket, host, { bytes: opening.bytes, ms }, async () => {
-      const secure = await encryptOutgoing(socket, server);
-      const connection = new SMTPConnection({ connection: secure, secure: true, secured: true, host, port, name: ownName, connectionTimeout: ms, greetingTimeout: ms, socketTimeout: large.ms, maxResponseSize: 64 * 1024 });
-      await new Promise<void>((resolve, reject) => { connection.on("error", reject); connection.connect((error) => { if (error) reject(error); else resolve(); }); });
-      await new Promise<void>((resolve, reject) => { connection.login({ credentials: { user: login.user, pass: login.password } }, (error) => { if (error) reject(error); else resolve(); }); });
-      return connection;
-    });
+    const smtp = await signInOutgoing(socket, server, login, ms);
     // nodemailer notes on this object which receivers were turned down, and asks for the mail only after that.
     const wanted: { from: string; to: string[]; size: number; use8BitMime: boolean; rejected?: string[] } = { ...envelope, size: bytes.length, use8BitMime: bytes.some((byte) => byte > 127) };
     let at = 0;
@@ -388,6 +382,22 @@ export async function handOver(connect: Connect, server: MailServer, login: Mail
     throw mailError(error, host);
   } finally { socket.destroy(); }
 }
+
+/** Signs in to the outgoing server and leaves again, to see whether mails could be sent. */
+export async function tryOutgoing(connect: Connect, server: MailServer, login: MailLogin): Promise<void> {
+  noLineBreak("A user name or password", login.user, login.password);
+  const socket = await dial(connect, server, opening.ms);
+  try { await signInOutgoing(socket, server, login, opening.ms); } catch (error) { throw mailError(error, server.host); } finally { socket.destroy(); }
+}
+
+const signInOutgoing = (socket: Socket, server: MailServer, login: MailLogin, ms: number): Promise<SMTPConnection> => within(socket, server.host, { bytes: opening.bytes, ms }, async () => {
+  const { host, port } = server;
+  const secure = await encryptOutgoing(socket, server);
+  const connection = new SMTPConnection({ connection: secure, secure: true, secured: true, host, port, name: ownName, connectionTimeout: ms, greetingTimeout: ms, socketTimeout: large.ms, maxResponseSize: 64 * 1024 });
+  await new Promise<void>((resolve, reject) => { connection.on("error", reject); connection.connect((error) => { if (error) reject(error); else resolve(); }); });
+  await new Promise<void>((resolve, reject) => { connection.login({ credentials: { user: login.user, pass: login.password } }, (error) => { if (error) reject(error); else resolve(); }); });
+  return connection;
+});
 
 /**
  * The connection to the outgoing server, encrypted. Asking for the encryption is done here and not by nodemailer:

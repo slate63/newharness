@@ -52,13 +52,15 @@ export const servicesMethods = {
     serviceId: z.string().max(60), name: ConnectorName, scope: z.enum(["shared", "personal"]), way: z.string().max(40), access: z.enum(["read", "change"]),
     /** Only for a service that asks for it. */
     address: z.string().max(2000).optional(),
-    /** What the way wants: `client_id`, `client_secret`, `key`, `email`. */
+    /** What the way wants: `client_id`, `client_secret`, `key`, `email`. For an account `user`, `password`, `calendar_link`, `waitId`, and for another provider its servers. Also `certificate`, once the person agreed to it. */
     values: z.record(z.string().max(60), z.string().max(20_000)),
     /** Allows the tools that are known to only look. */
     readWithoutAsking: z.boolean(),
     /** Administrators: lets the server reach this address in the private network, and lets members use the hosts of the service. */
     allowPrivate: z.boolean().optional(), offerToMembers: z.boolean().optional(),
   }), AddedService),
+  /** Asks a Nextcloud for a page where the person agrees. `connectors.addService` with `values.waitId` then ends it, within 20 minutes. */
+  "connectors.nextcloudStart": method(z.object({ address: z.string().max(2000), /** Administrators: lets the server reach this address in the private network, only for this. */ allowPrivate: z.boolean().optional() }), z.object({ url: z.string(), waitId: id })),
 };
-export const servicesAccess = { "connectors.history": "read", "connectors.setPictures": "change", "connectors.finishSignIn": "browser", "connectors.services": "read", "connectors.addService": "change" } as const satisfies AccessOf<typeof servicesMethods>;
+export const servicesAccess = { "connectors.history": "read", "connectors.setPictures": "change", "connectors.finishSignIn": "browser", "connectors.services": "read", "connectors.addService": "change", "connectors.nextcloudStart": "browser" } as const satisfies AccessOf<typeof servicesMethods>;
 export const servicesEvents = [] as const;

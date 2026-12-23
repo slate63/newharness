@@ -344,7 +344,7 @@ const place = z.object({ url: z.string().max(2000) }).nullable();
 /** Mail, calendars, contacts and files at a provider, which the server's own code speaks to. The password is a secret and stands nowhere in here. */
 export const AccountTransport = z.object({
   type: z.literal("account"), provider: z.string().max(60), user: z.string().max(300),
-  mail: z.object({ imap: hostPort, smtp: hostPort.nullable(), smtpSecurity: z.enum(["tls", "starttls"]), from: z.string().max(300) }).nullable(),
+  mail: z.object({ imap: hostPort, smtp: hostPort.nullable(), smtpSecurity: z.enum(["tls", "starttls"]), from: z.string().max(300), /** The name for the mailbox, where that is another than for the rest. */ user: z.string().max(300).optional() }).nullable(),
   /** With `link`, only the server of a calendar that is read through a secret address. The address itself is a secret like the password. */
   calendar: z.object({ url: z.string().max(2000), link: z.literal(true).optional() }).nullable(), contacts: place, files: place,
   /** SHA-256 of a home server's own certificate that the person agreed to. */

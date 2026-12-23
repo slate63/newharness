@@ -16,6 +16,7 @@ const ask = (input: string | URL, init?: RequestInit) => fetch(input, { ...init,
 const list = (names: string[]) => names.join(", ") || "none";
 
 async function check(entry: ServiceEntry): Promise<string[]> {
+  if (entry.kind === "account") return ["not asked: an account says nothing in public"];
   const example = examples[entry.id] ?? "";
   if (entry.asksAddress && !example) return ["not asked: the person gives its address"];
   const wanted = entry.hosts.map((host) => host.replace("{host}", example));

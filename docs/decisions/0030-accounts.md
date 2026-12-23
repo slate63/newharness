@@ -4,7 +4,7 @@ Date: 2026-12-23
 
 People want the assistant to read their mail and calendar. MCP servers for that are mostly programs, and those need the command sandbox, which many home servers do not have. Signing in the way Google and Microsoft prefer needs an app registered with them. An app password needs neither. So the server speaks to these servers itself: IMAP and SMTP for mail, CalDAV, CardDAV and WebDAV for the rest.
 
-This record covers the connections and what an account is on this server. No service in the list offers one yet.
+This record covers the connections and what an account is on this server. People add one from the list of services, where an entry is shown once somebody has signed in with it and used it.
 
 **Four libraries, none of which may connect.** The network helper is the only way out, so a library is used only if it works on a connection it is given. Before anything was built, `net.connect`, `tls.connect`, every name lookup, `fetch` and the function below them all were replaced by ones that throw. imapflow, nodemailer and tsdav logged in, searched, stored, moved, sent and listed calendars all the same. The tests keep running that way, and also show that the same libraries do trip the wire when they are left to connect by themselves. node-ical reads calendars and passed as well. Its function that fetches an address is already forbidden by `pnpm lint`, which also keeps the other three inside `packages/runtime/src/mail.ts` and `dav.ts`.
 
@@ -27,6 +27,16 @@ This record covers the connections and what an account is on this server. No ser
 **An account is a kind of connection.** It stands beside the MCP servers, is switched on, agreed to and removed as they are, and to the rest of the app it is one more of them, inside the server and without a process. So permissions, cards, history and rules about what may leave a conversation hold without a second version of each.
 
 **An account is always one person's own.** It cannot be shared, by an administrator either, and only the list of services adds one. It cannot be edited: what it names was agreed to together with the password, so another server means another account. The password can be entered again. If the servers or the user name of a saved account change, its password is deleted first.
+
+**Adding one tries it first.** Every part, that is mail, calendars, contacts and files, is signed in to at the same time and has 20 seconds. The parts that work are saved, and the answer says of each what was found or what is wrong. When none works, nothing is saved. Mail that can be read but not sent is saved for reading.
+
+- *Open only for the trial.* The hosts, and a private address that an administrator ticked, are let through in the network helper's memory while the trial runs. They reach the saved lists only when the account is saved, and then only those of the parts that work.
+- *An unknown certificate at home* comes back as a question with its SHA-256. The password was not sent. One account can have one such certificate. A public server never leads to that question.
+- *The servers of a provider come from the list on this server,* never from the request. Only "Another provider" names its own. A calendar link has to lie at the provider it is given for.
+- *Nextcloud* has a page of its own for this, where the person agrees and an app password is made. The addresses that it names have to be at the server that was asked, otherwise the person would be led elsewhere to sign in, or the password sent there. What it gave is kept in memory for 20 minutes at most, for the person who began, because it gives it only once.
+- *Not sent without encryption* outside the home network, and at home only to a listed address. The screen says so before.
+
+Not offered: calendars at GMX and WEB.DE and files at Fastmail and mailbox.org, whose addresses nobody has confirmed. Mail at Outlook.com and Microsoft 365 takes no app password, so only a published calendar can be read there.
 
 **Each connection is compared with what this person agreed to.** The network helper keeps one list for everybody. If that were enough, an account of one person could reach a host that only another one opened. So the host and the port are looked at before anything is dialled. The account is looked up again for each use, so switching it off counts at once, also for a call that waited on a card.
 
@@ -65,4 +75,4 @@ Turned down: `ical.js`, for its licence, and `webdav`, which brings its own conn
 
 Not shown yet: no real provider was contacted. The tests use small servers of their own.
 
-Checked by `tests/unit/connections/accounts.test.ts`, `tests/unit/connections/account-send.test.ts`, `packages/core/src/personal/read-draft.test.ts`, `tests/security/mail.test.ts`, `tests/unit/connections/account-files.test.ts`, `tests/unit/connections/account-calendar.test.ts`, `tests/unit/connections/account-contacts.test.ts`, `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.
+Checked by `tests/unit/connections/accounts.test.ts`, `tests/unit/connections/add-account.test.ts`, `tests/unit/connections/account-send.test.ts`, `packages/core/src/personal/read-draft.test.ts`, `tests/security/mail.test.ts`, `tests/unit/connections/account-files.test.ts`, `tests/unit/connections/account-calendar.test.ts`, `tests/unit/connections/account-contacts.test.ts`, `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.

@@ -136,7 +136,7 @@ describe("API keys", () => {
     const tries: [MethodName, object][] = [
       ["apiKeys.create", { name: "again", access: "change" }], ["apiKeys.list", {}], ["apiKeys.remove", { id }], ["account.changePassword", { password: "another password" }], ["account.startSecondFactor", {}], ["account.finishSecondFactor", { code: "000000" }],
       ["account.removeSecondFactor", {}], ["users.resetCode", { id: bobId }], ["users.removeSecondFactor", { id: bobId }],
-      ["connectors.finishSignIn", { id: "x", address: "http://localhost:47813/return?code=x&state=y" }],
+      ["connectors.finishSignIn", { id: "x", address: "http://localhost:47813/return?code=x&state=y" }], ["connectors.nextcloudStart", { address: "https://cloud.example" }],
       ["folders.list", {}], ["folders.save", { name: "papers", writable: false, people: [bobId] }],
       ["presence.set", { looking: true, conversationId: null }], ["notices.addDevice", { kind: "ntfy", name: "x", url: "https://ntfy.sh" }], ["notices.updateDevice", { id: "x" }], ["notices.removeDevice", { id: "x" }], ["notices.setServer", { push: false, hosts: [] }],
       ["gitHosts.save", { address: "https://git.example", token: "x" }], ["gitHosts.remove", { id: "x" }], ["gitHosts.test", { id: "x" }],

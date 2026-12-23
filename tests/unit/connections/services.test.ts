@@ -76,6 +76,13 @@ describe("the list of services", () => {
       // The name is what the MCP server is called at first.
       expect(ConnectorName.safeParse(entry.name).success, id).toBe(true);
       expect(asksAddress, id).toBe(address.includes("{host}"));
+      if (entry.kind === "account") {
+        const { account } = entry;
+        expect([entry.shareable, ways.map(({ way }) => way), entry.checked, entry.quietTools, address], id).toEqual([false, ["app-password"], "", [], asksAddress ? "https://{host}/" : ""]);
+        for (const host of hosts) expect(host, id).toMatch(/^(\{host\}|(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+:\d+)$/);
+        for (const url of [account?.calendar, account?.contacts, account?.files]) if (url !== undefined) expect(url, id).toMatch(/^https:\/\/[^/]+\/(.*\/)?$/);
+        continue;
+      }
       for (const each of [address, ...access.flatMap((one) => one.address ?? [])]) {
         if (!asksAddress) expect(new URL(each).protocol, id).toBe("https:");
         expect(hosts, id).toContain(asksAddress ? "{host}" : new URL(each).host);
@@ -316,12 +323,10 @@ describe("adding a service", () => {
     expect(await settings("Quiet", true)).toEqual({ look: "ask", post: "allow" });
     expect(await settings("Asks", false)).toEqual({ look: "ask", post: "ask" });
   });
-  it("adds one that belongs to a single account only for that person, and no accounts yet", async () => {
+  it("adds one that belongs to a single account only for that person", async () => {
     offer({ shareable: false });
-    offer({ id: "mail", kind: "account" });
     const { ada } = await home();
     await expect(ada.confirmed("connectors.addService", input({ scope: "shared" }))).rejects.toMatchObject({ code: "invalid", message: "Test notes can only be added for yourself." });
-    await expect(ada.confirmed("connectors.addService", input({ serviceId: "mail" }))).rejects.toMatchObject({ code: "unavailable", message: "Accounts cannot be added yet." });
     for (const change of [{ serviceId: "nothing" }, { way: "key" }, { values: { key: "x" } }]) await expect(ada.confirmed("connectors.addService", input(change)), JSON.stringify(change)).rejects.toMatchObject({ code: expect.stringMatching(/not-found|invalid/) as string });
     expect(await list(ada)).toEqual([]);
   });

@@ -5,6 +5,8 @@ import { UserError } from "../errors.ts";
 import type { FeatureModule } from "../feature.ts";
 import { today } from "../storage/settings.ts";
 import { type AccountTool, AccountServers, accountTools, provideAccounts } from "./account-server.ts";
+import { forgetNextcloudOf } from "./nextcloud.ts";
+import { openForTrials } from "./try-account.ts";
 
 /** The accounts of this server, with these tools. */
 export const personalWith = (tools: AccountTool[]): FeatureModule => ({
@@ -23,7 +25,11 @@ export const personalWith = (tools: AccountTool[]): FeatureModule => ({
     });
     provideAccounts(services, servers);
     connectors.equip({ accounts: servers });
-    return { remove: (userId) => servers.closeAll(userId), close: () => servers.closeAll() };
+    const open = () => openForTrials(services);
+    return {
+      hosts: [{ purpose: "connector", list: () => open().flatMap(({ hosts }) => hosts), private: () => open().flatMap(({ home }) => home) }],
+      remove: (userId) => { servers.closeAll(userId); forgetNextcloudOf(services, userId); }, close: () => servers.closeAll(),
+    };
   },
 });
 export const personalFeature = personalWith(accountTools);

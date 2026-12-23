@@ -1,7 +1,7 @@
 import { type CallToolResult, InMemoryTransport, Server, type Transport } from "@modelcontextprotocol/server";
 import { hostMatches } from "@newharness/nethelper";
 import type { AccountTransport } from "@newharness/protocol";
-import { AccountError, type Connect, type Dav, type Fetch, fetchThrough, handOver, type Mailbox, type MailServer, openDav, openMailbox, readLink } from "@newharness/runtime";
+import { AccountError, type Connect, type Dav, type Fetch, fetchThrough, handOver, type Mailbox, type MailServer, openDav, openMailbox, readLink, tryOutgoing } from "@newharness/runtime";
 import { z } from "zod";
 import { hostAndPort } from "../connectors/config.ts";
 import type { StoredConversation } from "../conversation/store.ts";
@@ -50,6 +50,8 @@ export type OpenAccount = {
   linkedCalendar: () => Promise<string>;
   /** Sends a whole mail as it is. */
   handOver: (envelope: { from: string; to: string[] }, bytes: Buffer) => Promise<"sent" | "uncertain">;
+  /** Signs in where mails are handed over, and sends none. */
+  trySending: () => Promise<void>;
 };
 export type AccountDefinition = { transport: AccountTransport; password: string; /** All that the person agreed to, each as `host:port` or `*.suffix:port`. */ hosts: string[]; /** The secret address of the calendar, when that is only a link. */ calendarLink?: string };
 export type AccountParts = {
@@ -71,7 +73,7 @@ const linkFresh = 15 * 60_000;
 function passwordForms({ transport: { user, mail }, password }: AccountDefinition): string[] {
   if (!password) return [];
   const base64 = (each: string) => Buffer.from(each).toString("base64");
-  return [...new Set([user, mail?.from ?? user].flatMap((name) => [base64(`${name}:${password}`), base64(`\0${name}\0${password}`)])), base64(password), encodeURIComponent(password), JSON.stringify(password).slice(1, -1), password];
+  return [...new Set([user, mail?.from ?? user, mail?.user ?? user].flatMap((name) => [base64(`${name}:${password}`), base64(`\0${name}\0${password}`)])), base64(password), encodeURIComponent(password), JSON.stringify(password).slice(1, -1), password];
 }
 /** The secret address of a calendar, whole and in the parts that are enough to put it together again. */
 function linkForms({ calendarLink }: AccountDefinition): string[] {
@@ -83,7 +85,7 @@ function linkForms({ calendarLink }: AccountDefinition): string[] {
   return [calendarLink as string, url.href, ...(path.length > 1 ? [path] : []), ...parts].flatMap((form) => { try { return [form, decodeURIComponent(form)]; } catch { return [form]; } });
 }
 /** Takes the secrets of an account out of a text. A server can repeat what it was sent. */
-function withoutSecrets(text: string, definition: AccountDefinition): string {
+export function withoutSecrets(text: string, definition: AccountDefinition): string {
   const forms = [...passwordForms(definition), ...linkForms(definition)];
   if (!forms.length) return text;
   const clean = forms.reduce((rest, form) => rest.replaceAll(form, "[hidden]"), text);
@@ -139,7 +141,7 @@ class Session {
     this.#dial = dial;
     this.#mail = new Kept(this.#now, idleMs, async ({ transport, password }, ended) => {
       if (!transport.mail) throw new UserError("unavailable", "This account has no mail.");
-      return await openMailbox(this.#connect(ended), mailServer(transport, transport.mail.imap, "tls"), { user: transport.user, password });
+      return await openMailbox(this.#connect(ended), mailServer(transport, transport.mail.imap, "tls"), { user: transport.mail.user ?? transport.user, password });
     });
     const dav = (part: DavPart) => new Kept<Dav>(this.#now, idleMs, async ({ transport, password }) => {
       const url = transport[part]?.url;
@@ -200,12 +202,14 @@ class Session {
       transport, timeZone, agreed: this.agreed, linkedCalendar: () => this.#linkedCalendar(),
       mailbox: async () => { await mail.use(async () => {}); return mailbox; },
       dav: (part) => { const kept = this.#dav[part]; return { request: (...args) => kept.use((dav) => dav.request(...args)), collections: (kind) => kept.use((dav) => dav.collections(kind)), close: closing(kept) }; },
-      handOver: async (envelope, bytes) => {
-        const { transport: now, password } = this.#now();
-        if (!now.mail?.smtp) throw new UserError("unavailable", "This account cannot send mail.");
-        return await handOver(this.#connect(), mailServer(now, now.mail.smtp, now.mail.smtpSecurity), { user: now.user, password }, envelope, bytes);
-      },
+      handOver: async (envelope, bytes) => await handOver(this.#connect(), ...this.#outgoing(), envelope, bytes),
+      trySending: async () => { await tryOutgoing(this.#connect(), ...this.#outgoing()); },
     };
+  }
+  #outgoing(): [MailServer, { user: string; password: string }] {
+    const { transport, password } = this.#now();
+    if (!transport.mail?.smtp) throw new UserError("unavailable", "This account cannot send mail.");
+    return [mailServer(transport, transport.mail.smtp, transport.mail.smtpSecurity), { user: transport.user, password }];
   }
   close(): void { this.#linked = undefined; for (const kept of [this.#mail, ...Object.values(this.#dav)]) kept.close(); }
 }
@@ -265,8 +269,7 @@ export class AccountServers {
   /** The client's end of a new connection to one account. */
   async connect(userId: string, connectorId: string): Promise<Transport> {
     const { transport } = this.#parts.account(userId, connectorId);
-    // A calendar that is only a link can be read and nothing else.
-    const offered = [...this.#tools.values()].filter(({ part, looks }) => transport[part] !== null && (looks || part !== "calendar" || !transport.calendar?.link));
+    const offered = offeredTools([...this.#tools.values()], transport);
     const [client, own] = InMemoryTransport.createLinkedPair();
     const server = new Server({ name: "NewHarness account", version: "1" }, { capabilities: { tools: {} } });
     server.setRequestHandler("tools/list", async () => ({
@@ -327,6 +330,8 @@ export class AccountServers {
   }
 }
 
+/** The tools for the parts that this account has. A calendar that is only a link can be read and nothing else. */
+export const offeredTools = (tools: readonly AccountTool[], transport: AccountTransport): AccountTool[] => tools.filter(({ part, looks }) => transport[part] !== null && (looks || part !== "calendar" || !transport.calendar?.link));
 /** Every tool an account can have. Each part has a file of its own. */
 export const accountTools: AccountTool[] = [...mailTools, ...sendTools, ...calendarTools, ...contactTools, ...fileTools];
 

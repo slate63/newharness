@@ -1,7 +1,7 @@
-import type { Service } from "@newharness/protocol";
+import { accountHosts, type Service } from "@newharness/protocol";
 
 /** Where an account of a provider lives, for services that are spoken to by the usual protocols of mail, calendars and files. */
-export type AccountPreset = { imap?: string; smtp?: string; smtpSecurity?: "tls" | "starttls"; calendar?: string; contacts?: string; files?: string; hosts: string[]; /** Sent mail is filed by the provider itself. */ filesSent?: true; user?: "before-at" };
+export type AccountPreset = { imap?: string; smtp?: string; smtpSecurity?: "tls" | "starttls"; calendar?: string; contacts?: string; files?: string; /** Where the servers above send a person on to, beside themselves. */ hosts: string[]; /** Where a secret address of a calendar can lie. */ linkHosts?: string[]; /** Sent mail is filed by the provider itself. */ filesSent?: true; /** The mailbox knows a person by what stands before the @. */ user?: "before-at" };
 /** How a service gets a file that one of its tools works with: it names an address, the file is sent there, and the tool is given a reference to it. */
 export type Upload = {
   /** The tool the model calls, and the argument that names the file. */
@@ -29,6 +29,8 @@ export type ServiceEntry = Omit<Service, "access" | "blocked" | "quiet"> & {
   /** Only what was tried with a real account. */
   uploads?: Upload[];
 };
+/** The entry that signs in by a page of the person's own server. */
+export const nextcloudId = "nextcloud";
 type Way = ServiceEntry["ways"][number];
 type Access = ServiceEntry["access"][number];
 
@@ -60,6 +62,21 @@ function google(id: string, name: string, category: ServiceEntry["category"], ho
   };
 }
 
+const optional = (name: string, title: string, help: string, initial = ""): Way["wanted"][number] => ({ ...plain(name, title, help), required: false, initial });
+const appPassword = [plain("user", "Mail address"), secret("password", "App password")];
+const calendarLink = (help: string): Way["wanted"][number] => ({ ...optional("calendar_link", "Secret address of a calendar", help), secret: true });
+/** Spoken to by this server itself. Which tools there are is this app's own to say, so none are named here. */
+function account(id: string, name: string, category: ServiceEntry["category"], summary: string, reads: string[], changes: string[], preset: AccountPreset | undefined, way: Omit<Way, "way">, rest: Partial<ServiceEntry> = {}): ServiceEntry {
+  const place = (url: string | undefined) => (url === undefined ? null : { url });
+  const { imap, smtp, calendar, contacts, files, hosts = [], linkHosts = [] } = preset ?? {};
+  const own = accountHosts({ type: "account", provider: id, user: "", certificate: null, mail: imap ? { imap, smtp: smtp ?? null, smtpSecurity: "tls", from: "" } : null, calendar: place(calendar), contacts: place(contacts), files: place(files) });
+  return {
+    ...untried, id, name, category, summary, kind: "account", address: "", shareable: false, hosts: [...own, ...hosts, ...linkHosts], ways: [{ way: "app-password", ...way }], access: [changes.length ? change() : read()],
+    reads, changes, sees: `${name} sees which mails, events and files the assistant looks for and what it writes there.`, ...(preset && { account: preset }), ...rest,
+  };
+}
+const mailChanges = ["drafts", "folders of mails", "sent mails, each after you agreed to it"];
+
 const slackReads = ["search:read.public", "search:read.private", "search:read.mpim", "search:read.im", "search:read.files", "search:read.users", "files:read", "emoji:read", "channels:history", "groups:history", "mpim:history", "im:history", "reactions:read", "pins:read", "canvases:read", "users:read", "users:read.email", "channels:read", "groups:read", "mpim:read", "im:read", "lists:read", "todos:read"];
 const slackChanges = ["chat:write", "channels:write", "groups:write", "im:write", "mpim:write", "reactions:write", "pins:write", "canvases:write", "lists:write", "todos:write", "files:write"];
 const dropboxReads = ["account_info.read", "files.metadata.read", "files.content.read", "sharing.read", "file_requests.read"];
@@ -75,6 +92,49 @@ const airtableReads = ["data.records:read", "schema.bases:read", "data.recordCom
  */
 export const services: ServiceEntry[] = [
   google("gmail", "Gmail", "mail", "gmailmcp.googleapis.com", "Mail at Google", ["mail", "labels", "drafts"], ["drafts", "labels"], ["gmail.readonly"], ["gmail.readonly", "gmail.compose", "gmail.modify"]),
+  account("icloud", "iCloud", "mail", "Mail, calendars and contacts at Apple", ["mail", "calendars", "contacts"], [...mailChanges, "events"],
+    { imap: "imap.mail.me.com:993", smtp: "smtp.mail.me.com:587", smtpSecurity: "starttls", user: "before-at", calendar: "https://caldav.icloud.com/", contacts: "https://contacts.icloud.com/", hosts: ["*.icloud.com:443"] },
+    {
+      steps: [{ text: "Open your Apple account. Two-factor authentication has to be on there.", url: "https://account.apple.com" }, { text: "Under Sign-In and Security, make an app-specific password with this name.", copy: "NewHarness" }, { text: "Paste it below." }],
+      wanted: [plain("user", "iCloud Mail address", "The one that ends in @icloud.com, @me.com or @mac.com."), secret("password", "App-specific password")],
+    }, { sees: "Apple sees which mails, events and contacts the assistant looks for and what it writes there.", manageUrl: "https://account.apple.com" }),
+  account("gmail-account", "Gmail with an app password", "mail", "Mail at Google without an app of your own, and one calendar to read", ["mail", "one calendar"], mailChanges,
+    { imap: "imap.gmail.com:993", smtp: "smtp.gmail.com:465", smtpSecurity: "tls", hosts: [], linkHosts: ["calendar.google.com:443"], filesSent: true },
+    {
+      steps: [{ text: "2-Step Verification has to be on in your Google account. Most accounts of a company or school do not allow app passwords." }, { text: "Make an app password with this name.", url: "https://myaccount.google.com/apppasswords", copy: "NewHarness" }, { text: "Paste it below." }],
+      wanted: [plain("user", "Gmail address"), secret("password", "App password"), calendarLink("Not needed for mail. In Google Calendar, open the settings of a calendar and copy its secret address in iCal format. It can only be read.")],
+    }, { sees: "Google sees which mails the assistant looks for and what it writes there.", manageUrl: "https://myaccount.google.com/apppasswords" }),
+  account("fastmail-account", "Fastmail with an app password", "mail", "Mail, calendars and contacts at Fastmail", ["mail", "calendars", "contacts"], [...mailChanges, "events"],
+    { imap: "imap.fastmail.com:993", smtp: "smtp.fastmail.com:465", smtpSecurity: "tls", calendar: "https://caldav.fastmail.com/", contacts: "https://carddav.fastmail.com/", hosts: [] },
+    { steps: [{ text: "In Fastmail, open Settings, Privacy & Security, and make an app password for mail, contacts and calendars. The Basic plan has none." }], wanted: appPassword }),
+  account("gmx", "GMX", "mail", "Mail at GMX", ["mail"], mailChanges,
+    { imap: "imap.gmx.net:993", smtp: "mail.gmx.net:465", smtpSecurity: "tls", hosts: [] },
+    { steps: [{ text: "In the settings of your GMX mailbox, allow access by IMAP." }, { text: "Switch on two-factor authentication there, and make an app password." }], wanted: appPassword }),
+  account("web-de", "WEB.DE", "mail", "Mail at WEB.DE", ["mail"], mailChanges,
+    { imap: "imap.web.de:993", smtp: "smtp.web.de:587", smtpSecurity: "starttls", hosts: [] },
+    { steps: [{ text: "In the settings of your WEB.DE mailbox, allow access by IMAP." }, { text: "Switch on two-factor authentication there, and make an app password." }], wanted: appPassword }),
+  account("mailbox-org", "mailbox.org", "mail", "Mail, calendars and contacts at mailbox.org", ["mail", "calendars", "contacts"], [...mailChanges, "events"],
+    { imap: "imap.mailbox.org:993", smtp: "smtp.mailbox.org:465", smtpSecurity: "tls", calendar: "https://dav.mailbox.org/", contacts: "https://dav.mailbox.org/carddav/", hosts: [] },
+    { steps: [{ text: "In mailbox.org, open the settings, then Security, and make an application password that covers mail, calendars and contacts." }], wanted: appPassword }),
+  account("outlook-calendar", "Outlook calendar", "mail", "One calendar at Outlook.com or Microsoft 365, to read", ["one calendar"], [],
+    { hosts: [], linkHosts: ["outlook.live.com:443", "outlook.office365.com:443"] },
+    {
+      steps: [{ text: "Mail at Outlook.com and Microsoft 365 cannot be connected, because Microsoft takes no app passwords for it." }, { text: "In Outlook on the web, open Settings, Calendar, Shared calendars. Publish a calendar and copy its ICS link." }],
+      wanted: [{ ...calendarLink("Whoever has this address can read the calendar."), title: "ICS link", required: true }],
+    }, { sees: "Microsoft sees when the calendar is read." }),
+  account(nextcloudId, "Nextcloud", "files", "Files, calendars and contacts on your own Nextcloud", ["files", "calendars", "contacts"], ["files", "events"], undefined,
+    { steps: [{ text: "Enter the address of your Nextcloud, sign in there, and agree that NewHarness may use your account." }], wanted: [plain("waitId", "Sign-in at your Nextcloud")] },
+    { address: "https://{host}/", asksAddress: true, hosts: ["{host}"], sees: "It stays between this server and your Nextcloud." }),
+  account("other-account", "Another provider", "mail", "Mail, calendars, contacts or files at any provider, also on a server at home", ["mail", "calendars", "contacts", "files"], [...mailChanges, "events", "files"], undefined,
+    {
+      steps: [{ text: "Look up the servers in the help pages of your provider, and use an app password if there are any. On a Synology, make a user of its own for this." }, { text: "Fill in only what you want to connect." }],
+      wanted: [
+        optional("user", "User name", "Often your whole mail address."), { ...secret("password", "Password"), required: false }, optional("imap", "Incoming mail (IMAP)", "Like imap.example.com:993. The connection is always encrypted."), optional("smtp", "Outgoing mail (SMTP)", "Like smtp.example.com:465."),
+        optional("smtp_security", "Encryption for sending", "tls or starttls. Without it, starttls is used at port 587 and tls elsewhere."), optional("from", "Your mail address", "Only when it is not the user name."),
+        optional("calendar", "Calendars (CalDAV)", "Like https://nas.local:5001/caldav/ada."), optional("contacts", "Contacts (CardDAV)", "Like https://nas.local:5001/carddav/ada."), optional("files", "Files (WebDAV)", "Like https://nas.local:5006."),
+        calendarLink("In place of the calendars above: a link that needs no password. It can only be read."),
+      ],
+    }, { sees: "Your provider sees what the assistant looks for and what it writes there." }),
   google("google-calendar", "Google Calendar", "mail", "calendarmcp.googleapis.com", "Calendars at Google", ["calendars", "events", "free time"], ["events"], ["calendar.calendarlist.readonly", "calendar.events.freebusy", "calendar.events.readonly"], ["calendar.calendarlist.readonly", "calendar.events.freebusy", "calendar.events.readonly", "calendar.events"]),
   google("google-contacts", "Google Contacts", "mail", "people.googleapis.com", "People you know at Google", ["contacts", "your profile", "the directory of your organisation"], [], ["directory.readonly", "userinfo.profile", "contacts.readonly"], []),
   google("google-drive", "Google Drive", "files", "drivemcp.googleapis.com", "Files at Google", ["files", "folders"], ["files the assistant made or opened"], ["drive.readonly"], ["drive.readonly", "drive.file"]),

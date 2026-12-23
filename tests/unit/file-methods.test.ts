@@ -51,8 +51,8 @@ describe("the files of a conversation", () => {
   it("are listed with what they take, and at most 500 at once", async () => {
     const id = await chat();
     for (let index = 0; index < 501; index++) put(id, `f${index}.txt`, "ab");
-    const { files, bytes, more } = await list(id);
-    expect([files.length, bytes, more]).toEqual([500, 1000, true]);
+    // One look ends after half a second, and the next one goes on. A busy computer needs more than one.
+    await expect.poll(async () => { const { files, bytes, more } = await list(id); return [files.length, bytes, more]; }, { timeout: 10_000 }).toEqual([500, 1000, true]);
     expect(await list(await chat())).toEqual({ files: [], bytes: 0, more: false });
   });
 

@@ -136,7 +136,7 @@ export class MadeFiles {
         // A name that is no text could not be found again by the text it is kept as.
         if (entry.file && entry.bytes > 0 && Buffer.from(path).equals(entry.path)) {
           const file: Found = { path, bytes: entry.bytes, modified: entry.modified };
-          found.push(isNew(known, file) ? { ...file, picture: (await pictureIn(entry.file)).picture } : file);
+          found.push(isNew(known, file) ? { ...file, picture: (await pictureIn(entry.file, entry.bytes)).picture } : file);
         }
         if (++entries >= lookEntries) { ended = false; break; }
       }

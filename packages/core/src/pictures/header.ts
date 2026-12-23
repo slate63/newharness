@@ -16,17 +16,24 @@ export function pictureOf(start: Uint8Array): Picture | undefined {
   return size && size.width > 0 && size.height > 0 ? { mediaType: kind, width: size.width, height: size.height, moving: size.moving ?? false } : undefined;
 }
 
-/** The same for an opened file, with the bytes it was read from. A file that cannot be a picture is not read further than its first bytes. */
-export async function pictureIn(file: FileHandle): Promise<{ start: Buffer; picture: Picture | undefined }> {
-  const start = Buffer.alloc(headBytes);
-  let length = 0;
-  for (let wanted = firstBytes; length < wanted;) {
-    const { bytesRead } = await file.read(start, length, wanted - length, length);
+/** The same for an opened file, with the bytes it was read from. A file that cannot be a picture is not read further than its first bytes. `size` spares the question whether there is more. */
+export async function pictureIn(file: FileHandle, size = Number.POSITIVE_INFINITY): Promise<{ start: Buffer; picture: Picture | undefined }> {
+  let start = await fill(file, Buffer.alloc(0), Math.min(firstBytes, size));
+  // The large buffer is only for pictures: a folder can hold thousands of other files.
+  if (start.length === firstBytes && kindOf(start)) start = await fill(file, start, Math.min(headBytes, size));
+  return { start, picture: pictureOf(start) };
+}
+/** Reads on until there are `wanted` bytes or the file ends. */
+async function fill(file: FileHandle, begun: Buffer, wanted: number): Promise<Buffer> {
+  if (begun.length >= wanted) return begun;
+  const bytes = Buffer.alloc(wanted);
+  let length = begun.copy(bytes);
+  while (length < wanted) {
+    const { bytesRead } = await file.read(bytes, length, wanted - length, length);
     if (!bytesRead) break;
     length += bytesRead;
-    if (length >= firstBytes && kindOf(start.subarray(0, length))) wanted = headBytes;
   }
-  return { start: start.subarray(0, length), picture: pictureOf(start.subarray(0, length)) };
+  return bytes.subarray(0, length);
 }
 
 const readers = { "image/png": png, "image/jpeg": jpeg, "image/gif": gif, "image/webp": webp, "image/avif": avif, "image/bmp": bmp, "image/svg+xml": svg };

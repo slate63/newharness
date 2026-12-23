@@ -1,4 +1,5 @@
 import type { FeatureModule } from "../feature.ts";
+import { webOf } from "../online/web.ts";
 import { researchHandlers } from "./handlers.ts";
 import { provideResearch } from "./research.ts";
 
@@ -14,7 +15,11 @@ export const researchFeature: FeatureModule = {
         settled: () => { research.next(); },
       },
       outsideText: (space, id) => space.storeFor(id).path(id).some((event) => event.kind === "notice" && event.body.label.startsWith("research:")),
-      start: () => { research.begin(); },
+      start: () => {
+        // It is offered only when this server can do it, and when something protects what it reads.
+        if (research.steps && webOf(services).guard) services.features.add("research");
+        research.begin();
+      },
       remove: (userId) => research.leave(userId),
       close: () => research.close(),
     };

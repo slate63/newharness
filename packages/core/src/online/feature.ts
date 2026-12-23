@@ -27,7 +27,7 @@ export const onlineFeature: FeatureModule = {
         describeReply: (space, { id }, { text }) => { const sources = webSources(web, space, id, text); return sources ? { webSources: sources } : {}; },
         background: async (space, { id }, _first, compacting) => pagesRead(web, space, id, compacting),
       },
-      start: () => { if (web.guard) for (const name of ["web", "research"]) services.features.add(name); },
+      start: () => { if (web.guard) services.features.add("web"); },
       upkeep: () => web.upkeep(),
       remove: (userId) => web.remove(userId),
     };

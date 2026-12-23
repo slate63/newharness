@@ -1,7 +1,12 @@
+import type { ModelRef } from "@newharness/protocol";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { CommentBar } from "../comments/comment-bar.tsx";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { LocalPicture, PictureView } from "../pictures/picture.tsx";
+import { ResearchDialog } from "../research/research-dialog.tsx";
+import { useResearchReady } from "../state/research.ts";
+import { webStatus } from "../state/web.ts";
 import { useWaitingComments } from "../state/comments.ts";
 import { addFiles, changeDraft, draftOf, drafts, isUnsent, removeFile, setPrivate, type DraftFile } from "../state/drafts.ts";
 import { useFeature } from "../state/server-info.ts";
@@ -27,8 +32,8 @@ export function useAttachBlock(): string | null {
 }
 
 /** The message box with its controls. `draftId` says whose draft it edits; `controls` are the pickers below the send button. */
-export function Composer({ draftId, incognito, projectId = null, workspaceId = null, agent = false, blocked, onSend, onFork, onCommand, onStop, beside, controls }: {
-  draftId: string; incognito: boolean; projectId?: string | null; workspaceId?: string | null; agent?: boolean; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; /** Stands beside the paperclip. */ beside?: ReactNode; controls: ReactNode;
+export function Composer({ draftId, incognito, projectId = null, workspaceId = null, agent = false, model = null, blocked, onSend, onFork, onCommand, onStop, beside, controls }: {
+  draftId: string; incognito: boolean; projectId?: string | null; workspaceId?: string | null; agent?: boolean; /** What answers in a chat that does not exist yet. */ model?: ModelRef | null; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; /** Stands beside the paperclip. */ beside?: ReactNode; controls: ReactNode;
 }) {
   const draft = useStore(drafts, (all) => draftOf(all, draftId));
   const box = useRef<HTMLTextAreaElement>(null);
@@ -40,6 +45,10 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
   const uploading = !isUnsent(draftId) && draft.files.some((entry) => !entry.uploaded);
   const waiting = useWaitingComments(draftId);
   const photoComing = useStore(comingPhotos, (all) => draftId in all);
+  const researchReady = useResearchReady();
+  const webProblem = useStore(webStatus, (status) => status?.problem || null);
+  const [researching, setResearching] = useState(false);
+  const research = researchReady && !agent && !incognito ? { blocked: blocked ?? webProblem, open: () => setResearching(true) } : null;
   // A command is about the conversation itself, which is at work.
   const reason = blocked ?? (onStop && menu.command ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty && waiting.length === 0 ? words.empty : null);
 
@@ -96,25 +105,38 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
         {(!onStop || !isEmpty) && <SendButton blocked={reason} busy={onStop !== undefined} forkBlocked={isEmpty ? words.empty : null} onFork={menu.command ? undefined : onFork} />}
       </div>
       <div className="composer-row">
-        <Clip draftId={draftId} blocked={noFiles ?? (photoComing ? strings.attachments.photoComing : null)} />
+        <Clip draftId={draftId} blocked={noFiles ?? (photoComing ? strings.attachments.photoComing : null)} research={research} />
         {beside}
         <div className="composer-controls">{controls}</div>
       </div>
+      {/* Outside this form, which Return in the dialog would send. */}
+      {research && researching && createPortal(<ResearchDialog draftId={draftId} projectId={projectId} model={model} onClose={() => setResearching(false)} />, document.body)}
     </form>
   );
 }
 
-/** The paperclip. Where a finger is used first it offers the camera too. */
-function Clip({ draftId, blocked }: { draftId: string; blocked: string | null }) {
+type ResearchOffer = { blocked: string | null; open: () => void };
+/** The paperclip and research. Where a finger is used first both are in one menu, which offers the camera too. */
+function Clip({ draftId, blocked, research }: { draftId: string; blocked: string | null; research: ResearchOffer | null }) {
   const { add, takePhoto, chooseFile } = strings.attachments;
   const choose = (): void => void pickFiles().then((files) => addFiles(draftId, files));
-  if (!useTouch()) return <IconButton icon="clip" label={add} blocked={blocked} needsServer onClick={choose} />;
+  const researchTitle = strings.research.title;
+  if (!useTouch()) {
+    return (
+      <>
+        <IconButton icon="clip" label={add} blocked={blocked} needsServer onClick={choose} />
+        {research && <IconButton icon="research" label={researchTitle} aria-haspopup="dialog" blocked={research.blocked} needsServer onClick={research.open} />}
+      </>
+    );
+  }
+  const label = research ? strings.research.attachOr : add;
   return (
-    <Popover menu label={add} button={{ look: "quiet", icon: "clip", "aria-label": add, hint: add, blocked, needsServer: true }}>
+    <Popover menu label={label} button={{ look: "quiet", icon: "clip", "aria-label": label, hint: label, blocked, needsServer: true }}>
       {(close) => (
         <>
           <MenuItem icon="camera" onSelect={() => { close(); void attachPhoto(draftId); }}>{takePhoto}</MenuItem>
           <MenuItem icon="clip" onSelect={() => { close(); choose(); }}>{chooseFile}</MenuItem>
+          {research && <MenuItem icon="research" blocked={research.blocked} onSelect={() => { close(); research.open(); }}>{researchTitle}</MenuItem>}
         </>
       )}
     </Popover>

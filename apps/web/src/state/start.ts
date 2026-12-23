@@ -19,6 +19,7 @@ import { loadProposals } from "./memory.ts";
 import { loadProjects } from "./projects.ts";
 import { loadSkills } from "./skills.ts";
 import { loadWebStatus } from "./web.ts";
+import { loadResearch } from "./research.ts";
 import { refreshInfo } from "./info.ts";
 import { client, onLeft, onOpened, onPushed, start } from "./session.ts";
 import { takeShared, watchShared } from "./shared.ts";
@@ -58,6 +59,7 @@ export async function catchUp(): Promise<void> {
   has("agent", loadFolders);
   has("jobs", loadJobs);
   has("web", loadWebStatus);
+  has("research", loadResearch);
 }
 
 /** Shows what the server decided this page should tell: as a notification of the browser, or in the page where that is not wanted or not possible. */

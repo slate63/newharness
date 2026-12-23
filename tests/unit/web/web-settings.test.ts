@@ -369,7 +369,7 @@ describe("what everybody may know", () => {
     const bob = await member(server, ada);
     const status = () => bob.call("web.status", {});
     const step = async (client: TestClient) => (await client.call("setup.status", {})).steps.find((each) => each.id === "web");
-    expect([services.features.has("web"), services.features.has("research")]).toEqual([true, true]);
+    expect(services.features.has("web")).toBe(true);
     expect(await status()).toEqual({ pages: false, provider: "none", service: "", searchesLeftToday: 0, problem: "" });
     expect(await step(ada)).toMatchObject({ title: "Let the assistant use the web", state: "optional" });
     expect(await step(bob)).toMatchObject({ state: "not-yours" });

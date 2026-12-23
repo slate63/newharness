@@ -1,0 +1,15 @@
+.research-card:focus { outline: none; }
+.research-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4rem 1rem; }
+.research-head > .card-title { flex: 1 1 14rem; min-width: 0; }
+.research-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.9rem; font-size: var(--small); font-variant-numeric: tabular-nums; }
+.research-pages > summary { width: fit-content; font-size: var(--small); font-weight: 600; cursor: pointer; }
+.research-pages > .web-pages { max-height: 30dvh; margin-top: 0.4rem; overflow-y: auto; }
+.research-plan { display: grid; gap: 0.7rem; min-width: 0; }
+.research-part { position: relative; display: grid; gap: 0.5rem; min-width: 0; margin: 0; padding: 0.6rem 0.7rem 0.7rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.research-part > .button { position: absolute; top: 0.2rem; right: 0.2rem; }
+.research-part textarea { field-sizing: content; }
+.research-add { justify-self: start; }
+.research-sizes { display: grid; gap: 0.4rem; }
+.research-sizes .radio-card { padding: 0.4rem 0.7rem; }
+/* The plan is often longer than the card, and Start has to stay in sight. */
+.research-plan > .card-actions { position: sticky; bottom: -0.85rem; margin-bottom: -0.85rem; padding: 0.6rem 0 0.85rem; background: var(--page); }

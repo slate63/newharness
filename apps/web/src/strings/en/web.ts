@@ -3,7 +3,7 @@ export const web = {
   here: {
     use: "Use the web", isOn: "The web is switched on here", title: "Use the web here", switchOn: "Switch on", inNewChats: "Also in new chats",
     searches: (service: string) => `Search words go to ${service}, and the sites the assistant reads see this server's address.`, opens: "The sites the assistant opens see this server's address.",
-    administrator: "The administrator can see which sites were opened.", readsAgain: "The model then reads this conversation once again, which can take a while.", cannotCall: "This model cannot look things up by itself.",
+    administrator: "The administrator can see which sites were opened.", readsAgain: "The model then reads this conversation once again, which can take a while.", cannotCall: "This model cannot look things up by itself.", cannotCallButResearch: "This model cannot look things up by itself. Research still works.",
   },
   row: {
     doing: { search: (query: string) => `Searching the web for ${query}`, look: (query: string, place: string) => `Looking for ${query} in ${place}`, open: (place: string) => `Opening ${place}` },

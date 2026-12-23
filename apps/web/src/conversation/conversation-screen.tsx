@@ -44,6 +44,7 @@ import { PendingCards } from "./pending.tsx";
 import { ConversationProposals } from "../memory/proposals.tsx";
 import { useProject } from "../state/projects.ts";
 import { routeAddress } from "../state/route.ts";
+import { ResearchCards } from "../research/research-card.tsx";
 import { SkillBar } from "./skill-bar.tsx";
 import { useFollowing } from "./use-following.ts";
 import { useSpokenReply } from "./use-spoken-reply.ts";
@@ -199,6 +200,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         <PendingCards pending={pending} />
         {isAgent && conversation.mode === "plan" && !busy && last?.type === "reply" && last.last?.body.finish === "stop" && <PlanCard id={id} />}
         <WorkStrip id={id} todo={opened.todo} background={opened.background} saving={opened.saving ?? false} />
+        <ResearchCards conversationId={id} asked={lastUser?.at ?? null} />
         <ConversationProposals id={id} />
         <SkillBar id={id} projectId={conversation.projectId} active={conversation.skills} suggested={opened.suggested} last={lastUser} busy={busy} />
         <ModelTrouble model={next} />
@@ -209,7 +211,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         <ReadingBar scroller={scroller} />
         <Composer
           draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} agent={isAgent} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
-          beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} onSwitch={(web) => updateConversation({ id, web })} />}
+          beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} research={!isAgent && !conversation.incognito} onSwitch={(web) => updateConversation({ id, web })} />}
           controls={
             <>
               <ModelPicker selected={next ?? model} onSelect={(ref) => void updateConversation({ id, model: ref })} />

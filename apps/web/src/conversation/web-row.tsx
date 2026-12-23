@@ -33,7 +33,7 @@ export function WebRow({ use, running, waiting }: { use: ToolUse; running: boole
 }
 
 /** The title and the problem can hold words of the site. */
-function PageLine({ page: { number, site, title, state, problem } }: { page: PageFacts }) {
+export function PageLine({ page: { number, site, title, state, problem } }: { page: PageFacts }) {
   return (
     <li>
       <p className="web-page"><span className="help">[{number}]</span><strong>{site}</strong><Badge tone={state === "failed" ? "warn" : "plain"}>{words.states[state]}</Badge></p>

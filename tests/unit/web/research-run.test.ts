@@ -1,12 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { sizeLimits } from "../../../apps/web/src/research/sizes.ts";
 import { UserError } from "../../../packages/core/src/errors.ts";
+import { featureModules } from "../../../packages/core/src/features.ts";
 import type { SearchAdapter } from "../../../packages/core/src/online/search/adapter.ts";
 import { webOf } from "../../../packages/core/src/online/web.ts";
 import { type Researches, researchOf } from "../../../packages/core/src/research/research.ts";
-import type { Run, Steps } from "../../../packages/core/src/research/run.ts";
+import { type Run, sizes, type Steps } from "../../../packages/core/src/research/run.ts";
 import { type ResearchStep, workedMs } from "../../../packages/core/src/research/store.ts";
+import type { Services } from "../../../packages/core/src/server/services.ts";
 import { DatabaseError } from "../../../packages/core/src/storage/database.ts";
 import type { UserSpace } from "../../../packages/core/src/users/space.ts";
 import type { Params, Research, ResearchPlan } from "../../../packages/protocol/src/index.ts";
@@ -242,6 +245,25 @@ describe("research that lasts", () => {
     await t.reaches(other.id, "running");
     expect(await t.ada.call("research.cancel", { id: other.id })).toMatchObject({ state: "cancelled", endedAt: expect.any(String) as string });
     await expect(t.ada.call("research.cancel", { id: other.id })).rejects.toMatchObject({ code: "conflict" });
+  });
+});
+
+describe("whether research is offered", () => {
+  const offered = async (steps: Steps | undefined, guarded = true) => {
+    const made = { name: "made", create: (services: Services) => { researchOf(services).steps = steps; if (!guarded) webOf(services).guard = undefined; return {}; } };
+    const server = await startTestServer({ features: [...featureModules, made] });
+    running.push(server);
+    const { features } = await (await server.administrator()).call("server.info", {});
+    return features.includes("research");
+  };
+  const steps: Steps = { plan: async () => plan, work: async () => ({ title: "", summary: "", report: "" }) };
+  it("only by a server that can do it and that protects what it reads", async () => {
+    expect(await offered(undefined)).toBe(false);
+    expect(await offered(steps, false)).toBe(false);
+    expect(await offered(steps)).toBe(true);
+  });
+  it("with the limits that the interface names", () => {
+    expect(sizeLimits).toEqual(Object.fromEntries(Object.entries(sizes).map(([size, { gaps: _gaps, ...limits }]) => [size, limits])));
   });
 });
 

@@ -130,7 +130,7 @@ test("where files cannot go back, only the conversation is offered to, and it do
   await expect(panel(page).getByText(nothingYet)).toBeVisible();
 });
 
-test("changing a message takes what was written after it off the list", async ({ admin: page, server, script }) => {
+test("answering again takes what the earlier answer wrote off the list", async ({ admin: page, server, script }) => {
   sandboxIs(server, false);
   await agent(page, server);
   writes(script, "hello.txt", "good morning\n");

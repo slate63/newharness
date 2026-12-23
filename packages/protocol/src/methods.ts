@@ -218,7 +218,7 @@ export const coreMethods = {
   "connectors.resources": method(z.object({ id }), z.array(z.object({ uri: z.string(), name: z.string(), description: z.string() }))),
   "connectors.attachResource": method(z.object({ id, uri: z.string().max(4000), conversationId: id }), e.Attachment),
 
-  /** An uploaded folder or archive becomes a workspace: `POST /api/workspace?name=<file name>` (.zip, .tar, .tar.gz), which returns a `Workspace`. */
+  /** An uploaded folder or archive becomes a workspace: `POST /api/workspace?name=<file name>` (.zip, .tar, .tar.gz), which returns an `UploadedWorkspace`. */
   "workspaces.list": method(none, z.array(e.Workspace)),
   "workspaces.create": method(z.object({
     name: z.string().min(1).max(120), kind: z.enum(["scratch", "clone", "offered"]), url: z.string().max(2000).optional(), branch: z.string().max(200).optional(),

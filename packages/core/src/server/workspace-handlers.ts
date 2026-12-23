@@ -175,5 +175,6 @@ export const workspaceUpload = (s: Services): Route => async (request, response,
   const answer = (status: number, body: unknown) => { response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body)); return true; };
   const caller = fromOwnPageOrKey(s.config, request) ? signedIn() : undefined;
   if (!caller) return answer(401, { problem: "Sign in first." });
-  return answer(200, await s.workspaceManager.upload(caller.space, url.searchParams.get("name") ?? "upload.zip", request));
+  const { space } = caller;
+  return answer(200, await s.workspaceManager.upload(space, url.searchParams.get("name") ?? "upload.zip", request, { bytes: Number(request.headers["content-length"]), room: (bytes) => s.disk.ensureRoom(space.id, bytes, 60_000) }));
 };

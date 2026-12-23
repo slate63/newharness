@@ -354,6 +354,9 @@ export const Workspace = z.object({
   offered: z.object({ name: z.string(), writable: z.boolean(), problem: z.string(), undo: z.boolean() }).optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
+/** A workspace made from an archive. `leftOut` counts what no workspace gets: devices, hard links and links that lead out of it. */
+export const UploadedWorkspace = Workspace.extend({ leftOut: z.number() });
+export type UploadedWorkspace = z.infer<typeof UploadedWorkspace>;
 /** Newest work first; `more` when there are others that are not in the list. `local` is false for a branch that so far is only on the git host, as of the last fetch. */
 export const Branches = z.object({ current: z.string(), more: z.boolean(), branches: z.array(z.object({ name: z.string(), local: z.boolean() })) });
 export type Branches = z.infer<typeof Branches>;

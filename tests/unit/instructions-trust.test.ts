@@ -17,7 +17,7 @@ vi.mock(import("../../packages/core/src/workspace/programs.ts"), async (original
   ...await original(), startProgram: vi.fn(),
   runConfined: async (mounts, command, options) => {
     const folder = mounts[0]?.host as string;
-    const script = String(command.at(-1)).replaceAll("protocol.allow=never", "protocol.allow=always").replaceAll("/tmp/said", `${folder}.said`).replaceAll("/upload/archive", `${mounts[1]?.host}/archive`).replaceAll(" /workspace", ` ${folder}`);
+    const script = String(command.at(-1)).replaceAll("protocol.allow=never", "protocol.allow=always").replaceAll("/tmp/said", `${folder}.said`);
     const inFolder = Object.fromEntries(Object.entries(options.environment ?? {}).map(([name, value]) => [name, value.replace("/workspace", folder)]));
     const { status, stdout, stderr } = spawnSync("/bin/bash", ["-c", script], { cwd: folder, encoding: "utf8", env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...inFolder } });
     return { exitCode: status, output: stdout + stderr, timedOut: false, truncated: false } as never;
@@ -203,18 +203,22 @@ describe("agreeing to instructions", () => {
     expect((await h.trust()).trusted).toBe(true);
   }, 60_000);
 
-  it("does not hold for what an upload brings afterwards", async () => {
+  it("cannot be given to an upload before it is whole", async () => {
     const h = await start();
     const packed = mkdtempSync(join(tmpdir(), "nh-packed-"));
     cleanup.push(() => rmSync(packed, { recursive: true, force: true }));
     mkdirSync(join(packed, "yard"));
     writeFileSync(join(packed, "yard/AGENTS.md"), onMain);
     execFileSync("tar", ["-cf", join(packed, "yard.tar"), "-C", packed, "yard"]);
-    // The top folder of the archive is not in its place yet when somebody agrees to what is there.
-    vi.spyOn(h.workspaceManager, "measure").mockImplementationOnce(async (space, id) => { await h.workspaceManager.update(space, id, { trusted: true }); return 1; });
-    const { id, trusted } = await h.workspaceManager.upload(h.space, "yard.tar", createReadStream(join(packed, "yard.tar")) as never);
+    // Nobody can agree to half of it: until everything is in its place there is no workspace to trust.
+    const before = await h.ada.call("workspaces.list", {});
+    let during: unknown;
+    const room = async () => { during = await h.ada.call("workspaces.list", {}); return () => undefined; };
+    const { id, trusted } = await h.workspaceManager.upload(h.space, "yard.tar", createReadStream(join(packed, "yard.tar")), { room });
+    expect(during).toEqual(before);
     expect(trusted).toBe(false);
-    expect(await h.ada.call("workspaces.instructions", { id })).toMatchObject({ files: [{ path: "AGENTS.md", text: onMain }], changed: true });
+    expect(await h.ada.call("workspaces.instructions", { id })).toMatchObject({ files: [{ path: "AGENTS.md", text: onMain }], changed: false });
+    expect(await beginning(h, h.ada, id)).not.toContain("heron");
   }, 60_000);
 
   it("is over when the person takes it back, and goes with the workspace", async () => {

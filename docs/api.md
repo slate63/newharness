@@ -102,7 +102,7 @@ Files go in as the plain body of a `POST` to an address of their own, with the s
 | `/api/project-file?project=<id>&name=<file name>` | A reference file for a project |
 | `/api/skill?name=<file name>` | A skill. It is scanned, and `skills.install` installs it |
 | `/api/connector-bundle?name=<file name>` | A `.mcpb` bundle. It is read, and `connectors.save` saves it |
-| `/api/workspace?name=<file name>` | An archive that becomes a workspace |
+| `/api/workspace?name=<file name>` | A `.zip`, `.tar` or `.tar.gz` that becomes a workspace. The answer comes when everything is unpacked, and `leftOut` in it counts links that lead out, devices and the like, which no workspace gets |
 
 ```bash
 curl "http://localhost:8080/api/project-file?project=$PROJECT&name=plan.md" \

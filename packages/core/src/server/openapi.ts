@@ -10,7 +10,7 @@ const files: Omit<UploadRoute, "access">[] = [
   { path: "/api/project-file", id: "projectFile", result: protocol.ProjectFile, text: "Adds a reference file to a project.", query: ["project", "name"] },
   { path: "/api/skill", id: "skill", result: protocol.SkillScan, text: "Scans a skill (.zip, .skill or SKILL.md). Nothing is installed before skills.install.", query: ["name"] },
   { path: "/api/connector-bundle", id: "connectorBundle", result: protocol.ConnectorDraft, text: "Reads a bundle (.mcpb). Nothing is saved before connectors.save.", query: ["name"] },
-  { path: "/api/workspace", id: "workspace", result: protocol.Workspace, text: "Makes a workspace from an archive (.zip, .tar or .tar.gz).", query: ["name"] },
+  { path: "/api/workspace", id: "workspace", result: protocol.UploadedWorkspace, text: "Makes a workspace from an archive (.zip, .tar or .tar.gz).", query: ["name"] },
 ];
 
 /** An OpenAPI 3.1 description of every method a key may use, made from the schemas that check the requests. */

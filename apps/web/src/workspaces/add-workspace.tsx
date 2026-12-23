@@ -7,6 +7,7 @@ import { zipFolder } from "../skills/files.ts";
 import { belongsInWorkspace, mostZipBytes, mostZipFiles } from "../skills/zip.ts";
 import { attempt, call, explain } from "../state/calls.ts";
 import { go } from "../state/route.ts";
+import { serverInfo } from "../state/server-info.ts";
 import { showToast } from "../state/toasts.ts";
 import { putWorkspace } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
@@ -23,7 +24,8 @@ type FormProps = { onClose: () => void; onMade: (workspace: Workspace) => void }
 
 /** The new workspace is opened, unless `onMade` takes it. */
 export function AddWorkspaceDialog({ onClose, onMade }: { onClose: () => void; onMade?: (workspace: Workspace) => void }) {
-  const [way, setWay] = useState<Way>("clone");
+  // Cloning needs the command sandbox.
+  const [way, setWay] = useState<Way>(() => (serverInfo.get().info?.sandbox.available === false ? "upload" : "clone"));
   const isHere = useStillHere();
   const made = (workspace: Workspace): void => {
     putWorkspace(workspace);
@@ -88,7 +90,9 @@ function UploadForm({ onClose, onMade }: FormProps) {
   const noFile = useHostBlock("pick-file");
   const send = async (file: File): Promise<void> => {
     setProgress({ name: file.name, share: 0 });
-    onMade(await uploadWorkspace(file, (share) => setProgress({ name: file.name, share })));
+    const { leftOut, ...workspace } = await uploadWorkspace(file, (share) => setProgress({ name: file.name, share }));
+    if (leftOut) showToast("info", words.leftOut(leftOut));
+    onMade(workspace);
   };
   const run = async (work: () => Promise<void>): Promise<void> => {
     try {
@@ -106,7 +110,7 @@ function UploadForm({ onClose, onMade }: FormProps) {
     await send(await zipFolder(picked, belongsInWorkspace));
   });
   const archive = (): Promise<void> => run(async () => {
-    const [file] = await pickFiles({ accept: ".zip,.tar.gz,.tgz,application/zip,application/gzip" });
+    const [file] = await pickFiles({ accept: ".zip,.tar,.tar.gz,.tgz,application/zip,application/x-tar,application/gzip" });
     if (file) await send(file);
   });
   const blocked = progress ? strings.attachments.uploading : null;

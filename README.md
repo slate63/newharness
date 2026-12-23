@@ -32,7 +32,7 @@ docker compose logs server | grep "Setup code"
 
 On x86-64 you can use the published image instead of building one: leave out `docker build`, and put `NH_IMAGE=ghcr.io/slate63/newharness-server:edge` in `apps/server/.env` before `docker compose up -d`.
 
-On Ubuntu, Debian and other hosts with AppArmor, load one profile first or the assistant cannot run commands. It takes a minute: see [AppArmor](docs/administration.md#apparmor-ubuntu-debian-and-others). Without it, workspaces also have no cloning, upload, snapshots or download as a whole. Everything else works.
+On Ubuntu, Debian and other hosts with AppArmor, load one profile first or the assistant cannot run commands. It takes a minute: see [AppArmor](docs/administration.md#apparmor-ubuntu-debian-and-others). Without it, workspaces also have no cloning, snapshots or download as a whole. Everything else works.
 
 Then:
 
@@ -105,7 +105,7 @@ docker run -d \
   -v /volume1/papers:/offered/papers \
 ```
 
-On many NAS systems the assistant cannot run commands, skill scripts or MCP servers that are programs, because the kernel cannot confine them, and the log says `Command sandbox: not available`. Workspaces then have no cloning, upload, snapshots or download as a whole. Everything else works.
+On many NAS systems the assistant cannot run commands, skill scripts or MCP servers that are programs, because the kernel cannot confine them, and the log says `Command sandbox: not available`. Workspaces then have no cloning, snapshots or download as a whole. You can upload a project instead of cloning it. Everything else works.
 
 **An extra protection, if the log mentions it.** The server sends everything through one logged way out. Normally the kernel enforces that as well, so that even a flaw in the server could not get round it. Many NAS kernels let only root set that up. Add `--cap-add SYS_ADMIN` to the command, and a [small program](apps/server/launch.c) uses that right once, to put the part that holds your data where there is no network. It gives up root and every right before the server starts.
 

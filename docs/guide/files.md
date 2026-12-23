@@ -26,6 +26,24 @@ Commands need the command sandbox. On a server without it, chats make no files t
 
 **Continue as agent work** in the menu of a chat offers to copy its files into the workspace. They go into the folder `from-chat`. Without the tick they stay in the chat only.
 
+## Uploading a project
+
+**Workspaces**, **Add a workspace**, **Upload** makes a workspace from a project on your device: a folder, or a `.zip`, `.tar`, `.tar.gz` or `.tgz` file. This works on every server. If everything lies in one folder, the workspace holds what is in that folder.
+
+The workspace appears once everything is unpacked. If something goes wrong, nothing of it is kept, and you are told why:
+
+| What you see | What it means |
+|---|---|
+| "This archive holds a file that would land outside the workspace" | A name in it leads to another place on the server. An honest program does not make such an archive |
+| "This archive holds more than 100,000 files." | Leave out what tools can make again, such as `node_modules` |
+| "Unpacked, that is larger than a workspace may be" | The administrator sets how large a workspace may be |
+| "This .zip has a password." | Unpack it on your device, and upload it without one |
+| "This server cannot open .tar.xz files." | These, and `.tar.bz2`, need the command sandbox |
+| "The archive could not be unpacked: it is damaged or not complete." | Make it again, and look whether it opens on your device |
+| "3 special files were left out." | The workspace is there. Devices, hard links and links that lead out of the project are not taken along |
+
+Of the rights of a file only "executable" is kept.
+
 ## Files in agent work
 
 A new file that the assistant writes with its own tool is listed too. It lies in the workspace, so it stays there when the conversation is deleted. What commands make in a workspace is not listed here. Where the server can take snapshots, [**Changes**](#what-the-assistant-changed) shows it.

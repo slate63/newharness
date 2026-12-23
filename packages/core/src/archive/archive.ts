@@ -120,7 +120,7 @@ const lineOf = (path: string, reason: string): string => `${path.replace(/[\p{Cc
 /** What is not text, and what Windows would take for the end of a folder's name, becomes "_". */
 const cleaned = (name: Buffer): string => name.toString().replace(/[\\\uFFFD]/g, "_");
 /** Goes by the words of the link alone. After a name a step up is refused, because the name may be a link itself and the step then leads elsewhere. */
-function staysInside(path: Buffer, target: string): boolean {
+export function staysInside(path: Buffer, target: string): boolean {
   if (target.startsWith("/")) return false;
   const steps = target.split("/").filter((step) => step && step !== ".");
   const down = steps.findIndex((step) => step !== "..");

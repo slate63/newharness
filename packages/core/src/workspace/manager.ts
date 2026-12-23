@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { chmodSync, createWriteStream, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import type { FileHandle } from "node:fs/promises";
-import type { IncomingMessage } from "node:http";
+import { chmodSync, createWriteStream, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { type FileHandle, rm } from "node:fs/promises";
 import { basename, dirname, join, posix, resolve } from "node:path";
+import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { Branches, CommandStatus, FileEntry, Picture, Workspace as WorkspaceInfo } from "@newharness/protocol";
 import { Agreements } from "../agreements/agreements.ts";
+import { type ArchiveKind, archiveKind, stopped, unpack } from "../archive/unpack.ts";
 import { openBelow, passOver } from "../archive/walk.ts";
 import { notFound, UserError } from "../errors.ts";
 import type { OfferedFolders, OfferedPlace } from "../folders/offered.ts";
@@ -38,6 +40,12 @@ const isOverLimit = /^This workspace holds [\d.]+ GB, over its limit of /;
 /** The kind of agreement to the content of instruction files. */
 const agreedInstructions = "instructions";
 const gitLimit = 600_000;
+/** What an uploaded archive may hold and take, beside the size of a workspace. */
+const mostEntries = 100_000;
+const unpackLimit = 600_000;
+/** The folder of an upload that is still being unpacked, beside the workspaces. */
+const unfinished = /^(\w+)\.(new|inner)$/;
+const holdingName = /^upload-(\w+)$/;
 /** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
 const gitOptions = "-c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c protocol.http.allow=always -c credential.helper= -c submodule.recurse=false -c core.askPass=/ask/ask.sh";
 /** Fixed here, because a file in the repository can point git at another place for its config, where a command could have written one. */
@@ -79,6 +87,8 @@ export class WorkspaceManager {
   readonly #changed = new Map<string, string>();
   /** Workspaces counted within the last minute, and whether there was agent work since. */
   readonly #counting = new Map<string, { again: boolean }>();
+  /** Uploads that are at work, by the id their workspace will have. */
+  readonly #uploads = new Map<string, { userId: string; stop: AbortController; over: Promise<void> }>();
   /** Whether a command runs in the sandbox on this workspace now, in any conversation. */
   commandRuns: (workspaceId: string) => boolean = () => false;
   /** The folders of the server's machine, and whom they are offered to; set by their feature. Without it none can be reached. */
@@ -187,11 +197,12 @@ export class WorkspaceManager {
   allHosts(space: UserSpace): string[] { return space.db.all("SELECT id FROM workspaces").flatMap((row) => this.hosts(space, String(row.id))); }
   touch(space: UserSpace, id: string): void { space.db.run("UPDATE workspaces SET last_used_at = ? WHERE id = ?", now(), id); }
 
-  #create(space: UserSpace, stored: Omit<Stored, "bytes" | "hosts" | "problem" | "configHash" | "checkedStand">): string {
-    const id = newId();
+  /** With an `id`, its folder is there already. */
+  #create(space: UserSpace, stored: Omit<Stored, "bytes" | "hosts" | "problem" | "configHash" | "checkedStand">, made?: string): string {
+    const id = made ?? newId();
     const body = JSON.stringify({ ...stored, bytes: 0, hosts: [], problem: "", configHash: "" });
     space.db.run("INSERT INTO workspaces VALUES (?, 1, ?, ?, ?, ?, ?)", id, sha256(body), now(), now(), now(), body);
-    if (stored.kind !== "offered") mkdirSync(this.folder(space, id), { recursive: true, mode: 0o700 });
+    if (stored.kind !== "offered" && made === undefined) mkdirSync(this.folder(space, id), { recursive: true, mode: 0o700 });
     return id;
   }
   /** The workspace that stands for an offered folder. A person has one for each, however often it is asked for. Nothing is made in the folder. */
@@ -521,47 +532,99 @@ export class WorkspaceManager {
     return { branch: /^# branch\.head (.+)$/m.exec(output)?.[1] ?? "", changed: output.split("\n").filter((line) => /^[12u?] /.test(line)).length, ahead: Number(ahead), behind: Number(behind) };
   }
 
-  /** Unpacks an uploaded archive in the sandbox, so nothing in it can land elsewhere. */
-  async upload(space: UserSpace, fileName: string, request: IncomingMessage): Promise<WorkspaceInfo> {
-    this.#needSandbox();
-    const kind = /\.zip$/i.test(fileName) ? "zip" : /\.(tar|tar\.gz|tgz|tar\.bz2|tar\.xz)$/i.test(fileName) ? "tar" : undefined;
+  /**
+   * An uploaded archive becomes a workspace once it is unpacked as a whole. Until then there is none, and nothing of it is left when anything fails.
+   * `bytes` is the size that was announced. `room` sets that much aside on the disk until its answer is called.
+   */
+  async upload(space: UserSpace, fileName: string, body: Readable, { bytes = 0, room }: { bytes?: number; room?: (bytes: number) => Promise<() => void> } = {}): Promise<WorkspaceInfo & { leftOut: number }> {
+    const kind = archiveKind(fileName);
     if (!kind) throw new UserError("invalid", "Upload a .zip, .tar or .tar.gz file.");
+    const inSandbox = kind === "tar.bz2" || kind === "tar.xz";
+    if (inSandbox && !this.#s.sandbox().available) throw new UserError("unavailable", `This server cannot open .${kind} files. Upload a .zip or .tar.gz file.`);
     const limit = this.#s.limitBytes();
-    const holding = join(space.folder, "tmp", `upload-${newId()}`);
-    mkdirSync(holding, { recursive: true, mode: 0o700 });
+    const tooLarge = () => new UserError("invalid", `That is larger than a workspace may be (${(limit / 1e9).toFixed(1)} GB).`);
+    if (bytes > limit) throw tooLarge();
+
+    const id = newId();
+    const stop = new AbortController();
+    const { signal } = stop;
+    const { promise: over, resolve: end } = Promise.withResolvers<void>();
+    this.#uploads.set(id, { userId: space.id, stop, over });
+    /** Room that is set aside now. What was written into it counts by itself from then on. */
+    const held = new Set<() => void>();
+    let ended = false;
+    const setAside = async (more: number): Promise<() => void> => {
+      const free = await room?.(more) ?? (() => {});
+      const once = () => { held.delete(once); free(); };
+      // The answer can come after everything is over.
+      if (ended) free(); else held.add(once);
+      return once;
+    };
+    const holding = join(space.folder, "tmp", `upload-${id}`);
+    const host = join(this.#s.root, space.id, id);
     try {
+      mkdirSync(holding, { recursive: true, mode: 0o700 });
+      const archive = join(holding, "archive");
       let size = 0;
-      const file = createWriteStream(join(holding, "archive"));
-      for await (const chunk of request) {
-        size += (chunk as Buffer).length;
-        if (size > limit) { file.destroy(); throw new UserError("invalid", `That is larger than a workspace may be (${(limit / 1e9).toFixed(1)} GB).`); }
-        if (!file.write(chunk)) await new Promise((resolve) => file.once("drain", resolve));
-      }
-      await new Promise<void>((resolve, reject) => file.end((error?: Error | null) => (error ? reject(error) : resolve())));
-      const name = basename(fileName).replace(/\.(zip|tar|tgz|tar\.\w+)$/i, "").slice(0, 120) || "Upload";
-      const id = this.#create(space, { name, kind: "upload", origin: basename(fileName).slice(0, 200), trusted: false });
-      const host = this.folder(space, id);
-      const unpack = kind === "zip" ? "unzip -q -o /upload/archive -d /workspace" : "tar --no-same-owner --no-same-permissions -xf /upload/archive -C /workspace";
-      const result = await runConfined([{ host, inside: "/workspace", writable: true }, { host: holding, inside: "/upload", writable: false }], ["/bin/bash", "-c", `ulimit -f ${Math.ceil(limit / 1024)}; ${unpack} 2>&1; code=$?; chmod -R u+rwX /workspace; exit $code`], { timeoutMs: gitLimit });
-      const bytes = await this.measure(space, id);
-      if (result.exitCode !== 0 || bytes > limit) {
-        await this.delete(space, id);
-        throw new UserError("invalid", bytes > limit ? `Unpacked, that is larger than a workspace may be (${(limit / 1e9).toFixed(1)} GB).` : `The archive could not be unpacked: ${result.output.trim().slice(-300)}`);
-      }
-      // An archive of one folder becomes that folder's contents.
-      // macOS adds `._name` and `__MACOSX` companions, which are not part of anyone's work.
-      const top = readdirSync(host).filter((entry) => entry !== "__MACOSX" && !entry.startsWith("._"));
-      if (top.length === 1 && statSync(join(host, top[0] as string)).isDirectory()) {
-        const inner = `${host}.inner`;
-        renameSync(join(host, top[0] as string), inner);
-        rmSync(host, { recursive: true, force: true });
-        renameSync(inner, host);
-      }
-      // Somebody can have agreed to a folder that was still half empty.
-      await this.checkInstructions(space, id);
+      const counted = async function* (parts: AsyncIterable<Buffer>) { for await (const part of parts) { size += part.length; if (size > limit) throw tooLarge(); yield part; } };
+      await pipeline(body, counted, createWriteStream(archive, { flags: "wx", mode: 0o600 }), { signal });
+
+      const [packed, form] = inSandbox ? [await this.#asTar(holding, kind, limit, setAside, signal), "tar" as ArchiveKind] : [archive, kind];
+      mkdirSync(dirname(host), { recursive: true, mode: 0o700 });
+      let free = () => {};
+      const { leftOut } = await unpack(packed, form, `${host}.new`, { entries: mostEntries, bytes: limit, ms: unpackLimit }, { signal, room: async (more) => { free(); free = await setAside(more); } });
+      try {
+        // Between the last look and the entry nothing else can happen.
+        if (signal.aborted) throw stopped();
+        renameSync(`${host}.new`, host);
+        this.#create(space, { name: basename(fileName).replace(/\.(zip|tar|tgz|tar\.\w+)$/i, "").slice(0, 120) || "Upload", kind: "upload", origin: basename(fileName).slice(0, 200), trusted: false }, id);
+      } catch (error) { for (const folder of [`${host}.new`, host]) await rm(folder, { recursive: true, force: true }); throw error; }
+      await this.measure(space, id);
       this.#s.changed(space.id);
-      return await this.describe(space, id);
-    } finally { rmSync(holding, { recursive: true, force: true }); }
+      return { ...await this.describe(space, id), leftOut };
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (error instanceof UserError) throw error;
+      if (code === "ENOSPC" || code === "EDQUOT") throw new UserError("unavailable", "There is no room left. Nothing was changed.");
+      // Whoever sent it went away, or the server is closing.
+      if (signal.aborted || code === "ECONNRESET" || code === "ERR_STREAM_PREMATURE_CLOSE") throw stopped();
+      throw error;
+    } finally {
+      ended = true;
+      await rm(holding, { recursive: true, force: true });
+      for (const free of held) free();
+      this.#uploads.delete(id);
+      end();
+    }
+  }
+  /** What only other programs can open is made an ordinary .tar, confined like any command. Gives the path of that file, which can be as large as a workspace. */
+  async #asTar(holding: string, kind: "tar.bz2" | "tar.xz", limit: number, setAside: (bytes: number) => Promise<() => void>, signal: AbortSignal): Promise<string> {
+    await setAside(limit);
+    const made = join(holding, "made");
+    mkdirSync(made, { mode: 0o700 });
+    const most = Math.ceil(limit / 1024);
+    const script = `import shutil, sys, ${kind === "tar.xz" ? "lzma" : "bz2"} as packed; shutil.copyfileobj(packed.open("/upload/archive"), sys.stdout.buffer, 1048576)`;
+    const { exitCode, timedOut } = await runConfined([{ host: made, inside: "/made", writable: true }, { host: join(holding, "archive"), inside: "/upload/archive", writable: false }], ["/bin/bash", "-c", `ulimit -f ${most}; exec python3 -I -c ${quote(script)} > /made/archive.tar`], { timeoutMs: unpackLimit, signal });
+    if (signal.aborted) throw stopped();
+    const tar = join(made, "archive.tar");
+    if (exitCode === 0) return tar;
+    if (timedOut) throw new UserError("invalid", "This took too long, so nothing was unpacked. Leave out what can be made again, such as node_modules.");
+    if ((lstatSync(tar, { throwIfNoEntry: false })?.size ?? 0) >= most * 1024) throw new UserError("invalid", `Unpacked, that is larger than a workspace may be (${(limit / 1e9).toFixed(1)} GB).`);
+    throw new UserError("invalid", "The archive could not be unpacked: it is damaged or not complete.");
+  }
+  /** Ends the uploads that are at work, of one person or of all, and waits until nothing of them is left. */
+  async stopUploads(userId?: string): Promise<void> {
+    const theirs = [...this.#uploads.values()].filter((upload) => userId === undefined || upload.userId === userId);
+    for (const { stop } of theirs) stop.abort();
+    await Promise.all(theirs.map(({ over }) => over));
+  }
+  /** Removes what uploads left behind when the server was stopped in the middle of them. */
+  async removeUnfinished(space: UserSpace): Promise<void> {
+    for (const [folder, pattern] of [[join(this.#s.root, space.id), unfinished], [join(space.folder, "tmp"), holdingName]] as const) {
+      let names: string[];
+      try { names = readdirSync(folder); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") continue; throw error; }
+      for (const name of names) { const id = pattern.exec(name)?.[1]; if (id !== undefined && !this.#uploads.has(id)) await rm(join(folder, name), { recursive: true, force: true }); }
+    }
   }
 
   /** Counts what a workspace holds; the limit is checked at upload and clone, and after agent work. */
@@ -634,7 +697,10 @@ export class WorkspaceManager {
     if (ownKinds.includes(kind) && dirname(folder) === own) rmSync(folder, { recursive: true, force: true });
     this.#s.changed(space.id);
   }
-  removeAll(userId: string): void { rmSync(join(this.#s.root, userId), { recursive: true, force: true }); }
+  async removeAll(userId: string): Promise<void> {
+    await this.stopUploads(userId);
+    rmSync(join(this.#s.root, userId), { recursive: true, force: true });
+  }
 
   async browse(space: UserSpace, id: string, path: string): Promise<FileEntry[]> { return this.files(space, id).list(path || "/workspace"); }
   async file(space: UserSpace, id: string, path: string): Promise<{ text: string | null; bytes: number; picture: Picture | null }> {

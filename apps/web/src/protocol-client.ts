@@ -1,5 +1,5 @@
 import {
-  Attachment, ConnectorDraft, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, Workspace,
+  Attachment, ConnectorDraft, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
   type ErrorCode, type MethodName, type Params, type PushedEvent, type RequestMessage, type Result,
 } from "@newharness/protocol";
 
@@ -73,7 +73,7 @@ export const uploadProjectFile = (projectId: string, file: File, progress: Progr
 /** Sends a skill to be checked. Nothing is installed until the check is confirmed. */
 export const uploadSkill = (file: File): Promise<SkillScan> => sendFile(`/api/skill?name=${encodeURIComponent(file.name)}`, file, SkillScan, () => undefined);
 
-export const uploadWorkspace = (file: File, progress: Progress): Promise<Workspace> => sendFile(`/api/workspace?name=${encodeURIComponent(file.name)}`, file, Workspace, progress);
+export const uploadWorkspace = (file: File, progress: Progress): Promise<UploadedWorkspace> => sendFile(`/api/workspace?name=${encodeURIComponent(file.name)}`, file, UploadedWorkspace, progress);
 
 /** Reads a connector bundle. Nothing is saved until the user chooses to. */
 export const uploadBundle = (file: File): Promise<ConnectorDraft> => sendFile(`/api/connector-bundle?name=${encodeURIComponent(file.name)}`, file, ConnectorDraft, () => undefined);

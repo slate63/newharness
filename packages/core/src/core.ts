@@ -268,8 +268,8 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
         try { await disk.ensureRoom(space.id, 0, 60_000); return undefined; } catch (error) { if (error instanceof UserError) return error.message; throw error; }
       }, chatLimit: () => settings().limits.openChats, sharedSlots: new SharedSlots(),
       settled: (space, conversation, model) => {
+        if (conversation.kind === "agent" && conversation.workspaceId) workspaceManager.measureAfterWork(space, conversation.workspaceId);
         if (conversation.kind === "agent" && conversation.workspaceId && sandbox.available) {
-          void workspaceManager.measure(space, conversation.workspaceId).catch(() => undefined);
           bus.toOpen(space.id, conversation.id, { type: "changes.changed", conversationId: conversation.id });
         }
         void writeTitle(engine, connections, space, conversation, model).catch(() => undefined);

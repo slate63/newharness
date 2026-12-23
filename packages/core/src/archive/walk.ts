@@ -1,5 +1,5 @@
 import { constants, type Stats } from "node:fs";
-import { access, type FileHandle, lstat, open, readdir, readlink } from "node:fs/promises";
+import { access, chmod, type FileHandle, lstat, open, readdir, readlink } from "node:fs/promises";
 
 export type Entry = {
   /** Below the root, in bytes as the disk has it, parts joined by "/". Names are bytes on Linux, and not always readable as text. */
@@ -31,7 +31,7 @@ const reasonOf = (error: NodeJS.ErrnoException): string => {
   return error.code === "EACCES" || error.code === "EPERM" ? "The server has no right to read it." : "It was changed or removed meanwhile.";
 };
 /** A command can nest folders without end, and each one above an entry is held open. No path on Linux is longer than this. */
-const longestPath = 4096;
+export const longestPath = 4096;
 
 /** Fails for a link. Non-blocking, so that a named pipe left by a command cannot hang the server. */
 const openEntry = (path: string | Buffer, flags = 0): Promise<FileHandle> => open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | flags);
@@ -56,6 +56,26 @@ export async function placeOf(opened: FileHandle): Promise<string> {
   if (process.platform === "linux") return `/proc/self/fd/${opened.fd}`;
   const { dev, ino } = await opened.stat({ bigint: true });
   return `/.vol/${dev}/${ino}`;
+}
+const pathOnly = 0o10000000; // O_PATH, which needs no right to what it opens
+/**
+ * A folder of the server's own, never a link to one. A command may have taken away the right to look inside; the owner gets it back,
+ * so that nothing can be hidden. Never for a folder that belongs to a person. The caller closes it.
+ */
+export async function openOwnFolder(path: string | Buffer): Promise<FileHandle> {
+  const seen = process.platform === "linux" ? await openEntry(path, pathOnly | constants.O_DIRECTORY) : undefined;
+  try {
+    let place: string;
+    if (seen) place = await placeOf(seen);
+    else {
+      const stat = await lstat(path, { bigint: true });
+      if (!stat.isDirectory()) throw Object.assign(new Error("This is no folder."), { code: "ENOTDIR" });
+      place = `/.vol/${stat.dev}/${stat.ino}`;
+    }
+    await access(place, constants.R_OK | constants.X_OK).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EACCES") throw error; return chmod(place, 0o700); });
+    // The descriptor itself counts as a link, the folder's own "." does not.
+    return await openFolder(seen ? `${place}/.` : place);
+  } finally { await seen?.close(); }
 }
 export const namesIn = async (folder: FileHandle): Promise<Buffer[]> => readdir(await placeOf(folder), { encoding: "buffer" });
 const kindOf = (stat: Stats): Entry["kind"] => (stat.isFile() ? "file" : stat.isDirectory() ? "folder" : stat.isSymbolicLink() ? "link" : "other");

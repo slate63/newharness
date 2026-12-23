@@ -1,8 +1,9 @@
-import { constants, type Dirent, rmSync } from "node:fs";
-import { access, chmod, lstat, readdir } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { type FileHandle, lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import type { Fetch } from "@newharness/runtime";
 import type { UpdateState } from "@newharness/protocol";
+import { longestPath, namesIn, openOwnFolder, placeOf } from "../archive/walk.ts";
 import { UserError } from "../errors.ts";
 import { checkpointsOf } from "./checkpoints.ts";
 import type { Services } from "./services.ts";
@@ -38,25 +39,41 @@ export async function forgetOldCheckpoints(s: Services, before = Date.now() - 30
   return count;
 }
 
-/** What the files under a folder take. `whole` is false when some of it could not be read. */
-export async function folderBytes(folder: string): Promise<{ bytes: number; whole: boolean }> {
+/**
+ * What the files under a folder of the server's own take. `whole` is false when some of it could not be read. A command may be changing
+ * the folder meanwhile, so every step is opened from its opened parent and no link is followed. With `once`, a file with several names counts once.
+ */
+export async function folderBytes(folder: string, { once = false } = {}): Promise<{ bytes: number; whole: boolean }> {
   let bytes = 0;
   let whole = true;
-  const waiting = [folder];
-  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
-    // One folder that cannot be read, or that goes away meanwhile, leaves out only itself.
-    let entries: Dirent[];
-    // A command may have taken away the right to look inside; the owner gets it back, so nothing can be hidden from the count.
-    try {
-      await access(next, constants.R_OK | constants.X_OK).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EACCES") throw error; return chmod(next, 0o700); });
-      entries = await readdir(next, { withFileTypes: true });
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") whole = false; continue; }
-    for (const entry of entries) {
-      const path = join(next, entry.name);
-      if (entry.isDirectory()) waiting.push(path);
-      else if (entry.isFile()) bytes += (await lstat(path).catch(() => undefined))?.size ?? 0;
+  const counted = new Set<string>();
+  // One folder that cannot be read, or that goes away meanwhile, leaves out only itself.
+  const leftOut = (error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") whole = false; return undefined; };
+  /** The folders above the present entry, with the names in them that are still to come. */
+  const above: { opened: FileHandle; length: number; names: Iterator<Buffer> }[] = [];
+  const enter = async (path: string | Buffer, length: number) => {
+    const opened = await openOwnFolder(path);
+    try { above.push({ opened, length, names: (await namesIn(opened)).values() }); } catch (error) { await opened.close(); throw error; }
+  };
+  try {
+    await realpath(folder).then((path) => enter(path, 0)).catch(leftOut);
+    for (let level = above.at(-1); level; level = above.at(-1)) {
+      const next = level.names.next();
+      if (next.done) { above.pop(); await level.opened.close(); continue; }
+      const path = Buffer.concat([Buffer.from(`${await placeOf(level.opened)}/`), next.value]);
+      const stat = await lstat(path).catch(leftOut);
+      if (stat?.isFile()) {
+        const id = `${stat.dev}:${stat.ino}`;
+        if (once && stat.nlink > 1) { if (counted.has(id)) continue; counted.add(id); }
+        bytes += stat.size;
+      } else if (stat?.isDirectory()) {
+        // Each folder above is held open, and a command can nest them without end.
+        const length = level.length + next.value.length + 1;
+        if (length > longestPath) whole = false;
+        else await enter(path, length).catch(leftOut);
+      }
     }
-  }
+  } finally { await Promise.all(above.map(({ opened }) => opened.close())); }
   return { bytes, whole };
 }
 
@@ -73,7 +90,7 @@ export class DiskUse {
   bytes(userId: string, freshMs = 60_000): Promise<number> {
     const known = this.#known.get(userId);
     if (known && Date.now() - known.at < freshMs) return known.bytes;
-    const bytes = Promise.all(this.#folders(userId).map(folderBytes)).then((sizes) => {
+    const bytes = Promise.all(this.#folders(userId).map((folder) => folderBytes(folder))).then((sizes) => {
       const counted = sizes.reduce((sum, size) => sum + size.bytes, this.#tableBytes(userId));
       // Hiding a folder from the count does not make room.
       const total = sizes.every((size) => size.whole) ? counted : Math.max(counted, this.#last.get(userId) ?? 0);

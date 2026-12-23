@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import { basename, join } from "node:path";
 import type { Branches, CommandStatus, FileEntry, Workspace as WorkspaceInfo } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
+import { folderBytes } from "../server/upkeep.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { SecretStore } from "../storage/secrets.ts";
@@ -17,6 +18,7 @@ import type { SandboxStatus } from "./sandbox-status.ts";
 
 type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trusted: boolean; bytes: number; hosts: string[]; problem: string; configHash: string };
 type Credential = { username: string; password: string };
+const isOverLimit = /^This workspace holds [\d.]+ GB, over its limit of /;
 const gitLimit = 600_000;
 /** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
 const gitOptions = "-c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c protocol.http.allow=always -c credential.helper= -c submodule.recurse=false -c core.askPass=/ask/ask.sh";
@@ -55,6 +57,8 @@ export class WorkspaceManager {
   readonly #gitHosts = new Map<string, string>();
   /** Folders of workspaces whose files were opened for changes. */
   readonly #changed = new Map<string, string>();
+  /** Workspaces counted within the last minute, and whether there was agent work since. */
+  readonly #counting = new Map<string, { again: boolean }>();
   /** Whether a command runs in the sandbox on this workspace now, in any conversation. */
   commandRuns: (workspaceId: string) => boolean = () => false;
   constructor(services: WorkspaceServices) { this.#s = services; }
@@ -363,12 +367,32 @@ export class WorkspaceManager {
     } finally { rmSync(holding, { recursive: true, force: true }); }
   }
 
-  /** Counts what a workspace holds; the limit is checked at upload and clone, and after commands. */
+  /** Counts what a workspace holds; the limit is checked at upload and clone, and after agent work. */
   async measure(space: UserSpace, id: string): Promise<number> {
-    const result = await runConfined([{ host: this.folder(space, id), inside: "/workspace", writable: false }], ["du", "-sb", "/workspace"], { timeoutMs: 60_000 });
-    const bytes = Number.parseInt(result.output, 10) || 0;
-    this.#write(space, id, { bytes, ...(bytes > this.#s.limitBytes() ? { problem: `This workspace holds ${(bytes / 1e9).toFixed(1)} GB, over its limit of ${(this.#s.limitBytes() / 1e9).toFixed(1)} GB. Delete something in it.` } : {}) });
+    const counted = await folderBytes(this.folder(space, id), { once: true });
+    const stored = this.#stored(space, id);
+    // Hiding a folder from the count does not make the workspace smaller.
+    const bytes = counted.whole ? counted.bytes : Math.max(counted.bytes, stored.bytes);
+    const limit = this.#s.limitBytes();
+    const problem = bytes > limit ? `This workspace holds ${(bytes / 1e9).toFixed(1)} GB, over its limit of ${(limit / 1e9).toFixed(1)} GB. Delete something in it.` : isOverLimit.test(stored.problem) ? "" : stored.problem;
+    this.#write(space, id, { bytes, problem });
     return bytes;
+  }
+  /** Counts it now, or a minute after the last count, so that a busy agent does not keep the disk at work and its last change is still counted. */
+  measureAfterWork(space: UserSpace, id: string): void {
+    const counting = this.#counting.get(id);
+    if (counting) { counting.again = true; return; }
+    const now = { again: true };
+    this.#counting.set(id, now);
+    void (async () => {
+      while (now.again) {
+        now.again = false;
+        // Deleted meanwhile, or the server is closing: there is nothing to count.
+        try { await this.measure(space, id); this.#s.changed(space.id); } catch { break; }
+        await new Promise<void>((resolve) => { setTimeout(resolve, 60_000).unref(); });
+      }
+      this.#counting.delete(id);
+    })();
   }
   async update(space: UserSpace, id: string, change: { name?: string | undefined; trusted?: boolean | undefined; hosts?: string[] | undefined }): Promise<WorkspaceInfo> {
     for (const host of change.hosts ?? []) if (!this.#s.mayReach(space.id, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts.`);

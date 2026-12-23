@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { auth, type CallToolResult, Client, discoverOAuthServerInfo, extractWWWAuthenticateParams, InsufficientScopeError, LATEST_PROTOCOL_VERSION, OAuthError, OAuthErrorCode, type OAuthDiscoveryState, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
+import { auth, type CallToolResult, Client, discoverOAuthServerInfo, extractWWWAuthenticateParams, InsufficientScopeError, LATEST_PROTOCOL_VERSION, OAuthError, OAuthErrorCode, type OAuthDiscoveryState, type ReadResourceResult, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { type Connector, type ConnectorTransport, isServerOf, serverNames, serverSlug as slug, type ToolSetting } from "@newharness/protocol";
 import type { Fetch } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
@@ -44,7 +44,9 @@ type Choices = { enabled: boolean; alwaysLoad: boolean; consent: string; hosts: 
   /** The permissions chosen at the last sign-in. */
   scopes: string[];
   /** Those among them that the service asked for only later, by refusing something. */
-  added: string[] };
+  added: string[];
+  /** When its address last became that of another service. */
+  movedAt?: string };
 type Definition = { id: string; version: number; scope: "shared" | "personal"; stored: Stored };
 type Defined = Definition & { /** Counts how often this person's address of it has changed since the server started. */ moves: number };
 type Live = {
@@ -307,7 +309,7 @@ export class Connectors {
       // What is still under way for the old address can store nothing from here on.
       this.#moves.set(`${person}:${id}`, this.#movesOf(person, id) + 1);
       for (const [state, entry] of this.#signIns) if (entry.userId === person && entry.connectorId === id) this.#signIns.delete(state);
-      if (signIn && this.#s.userDb(person).get("SELECT 1 AS one FROM connector_choices WHERE connector_id = ?", id)) this.#choose(person, id, { signedIn: false, ...(everything && { scopes: [], added: [] }) });
+      if (signIn && this.#s.userDb(person).get("SELECT 1 AS one FROM connector_choices WHERE connector_id = ?", id)) this.#choose(person, id, { signedIn: false, ...(everything && { scopes: [], added: [], movedAt: now() }) });
       for (const owner of everything ? [person, ...owners] : owners) { if (signIn) going.push({ owner, name: "sign-in" }); if (everything) going.push({ owner, name: "values" }); }
     }
     for (const { owner, name } of going) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
@@ -962,17 +964,28 @@ export class Connectors {
   }
   /** Every part of it that holds something, up to ten. */
   async readResource(userId: string, id: string, uri: string): Promise<{ name: string; bytes: Buffer }[]> {
-    await this.#mayUse(userId, this.#get(userId, id));
-    const live = this.#state(userId, id);
-    const { client } = live;
-    if (!client) throw new UserError("unavailable", "That MCP server is not running.");
-    const { contents } = await this.#asked(live, (signal) => client.readResource({ uri }, { timeout: 60_000, signal }));
-    const parts = contents.map((part) => {
+    const parts = (await this.resourceContents(userId, id, uri)).map((part) => {
       const name = resourceName(part.uri || uri);
       return "text" in part ? { name: /\.\w{1,5}$/.test(name) ? name : `${name}.txt`, bytes: Buffer.from(part.text) } : { name, bytes: Buffer.from(part.blob, "base64") };
     }).filter(({ bytes }) => bytes.length > 0).slice(0, mostParts);
     if (!parts.length) throw new UserError("not-found", "That resource is empty.");
     return parts;
+  }
+  /** All that the server answers for this address. `given` is when it named the address itself: one that has become another service since is not asked. */
+  async resourceContents(userId: string, id: string, uri: string, { signal, given }: { signal?: AbortSignal; given?: string } = {}): Promise<ReadResourceResult["contents"]> {
+    const connector = this.#get(userId, id);
+    await this.#mayUse(userId, connector);
+    const { movedAt } = this.#choices(userId, id);
+    if (given !== undefined && movedAt !== undefined && given <= movedAt) throw new ServerHeld(`The MCP server ${connector.stored.name} has another address since it gave this link, so the link is not read. Call the tool again for a new one.`);
+    const live = this.#state(userId, id);
+    const { client } = live;
+    if (!client) throw new UserError("unavailable", "That MCP server is not running.");
+    try {
+      return (await this.#asked(live, (either) => client.readResource({ uri }, { timeout: 60_000, signal: either }), signal)).contents;
+    } catch (error) {
+      const cause = findCause(error);
+      throw cause instanceof InsufficientScopeError ? this.#permissionMissing(userId, connector, live, cause) : error;
+    }
   }
 }
 

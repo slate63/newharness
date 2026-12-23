@@ -1,5 +1,9 @@
 import type { Page } from "@playwright/test";
-import { confirmPassword, expect, test } from "./helpers.ts";
+import { writeServerSettings } from "../../packages/core/src/storage/settings.ts";
+import { startMailServer } from "../fixtures/mail-server.ts";
+import { makeCertificate } from "../fixtures/sealed.ts";
+import { stepsOf } from "../fixtures/leaving.ts";
+import { confirmPassword, expect, send, test } from "./helpers.ts";
 import { fits } from "./making.ts";
 
 /** The dialog underneath has a password field too, so the one that asks has to be there first. */
@@ -56,4 +60,38 @@ test("an account is agreed to with its servers, gets another password, and has n
   await confirm(page);
   await expect(dialog).toHaveCount(0);
   expect(connectors.account(userId, id).password).toBe("second");
+});
+
+test("a mail is shown whole before it goes out, and goes out once", async ({ admin: page, server, script }) => {
+  const certificate = makeCertificate("DNS:mail.test,IP:127.0.0.1");
+  const mail = await startMailServer({ certificate, security: "tls" });
+  try {
+    const { connectors, accounts } = server.core.services;
+    const userId = accounts.users()[0]?.id as string;
+    const hosts = [`127.0.0.1:${mail.imap}`, `127.0.0.1:${mail.smtp}`] as const;
+    const { id } = await connectors.save(userId, { name: "Mail", scope: "personal", serviceId: "test", values: { password: "secret" }, transport: { type: "account", provider: "test", user: "ada", mail: { imap: hosts[0], smtp: hosts[1], smtpSecurity: "tls", from: "ada@example.com" }, calendar: null, contacts: null, files: null, certificate: certificate.fingerprint } });
+    writeServerSettings(server.core.services.db, { allowedPrivate: [...server.core.services.settings().allowedPrivate, ...hosts] });
+    await connectors.enable(userId, id, true);
+    await connectors.consent(userId, id, connectors.describe(userId, id).consent as string);
+    await expect.poll(() => connectors.describe(userId, id).state).toBe("ready");
+    connectors.setTool(userId, id, "draft_mail", "allow");
+    const words = `Hello Grace,\n\nFriday works. ${"I will bring the plan and we can go through each part of it. ".repeat(8)}\n\nAda`;
+    script((request) => {
+      const call = (name: string, args: object) => ({ calls: [{ name: "call_tool", args: { name: `mail.${name}`, arguments: args } }] });
+      if (stepsOf(request) === 0) return call("draft_mail", { to: ["Grace Hopper <grace@example.com>"], cc: ["bob@example.org"], subject: "Friday", text: words });
+      if (stepsOf(request) === 1) return call("send_mail", { draft: /^id: (\S+)$/m.exec(String(request.messages.at(-1)?.content))?.[1] });
+      return { text: "I sent it." };
+    });
+    await page.goto(`http://localhost:${server.port}/#/`);
+    await send(page, "Tell Grace that Friday works");
+    const card = page.getByRole("group").filter({ hasText: "Send this mail from ada@example.com?" });
+    await expect(card).toContainText("To: grace@example.com (Grace Hopper)");
+    await expect(card).toContainText("Friday works.");
+    await expect(card.getByRole("checkbox")).toHaveCount(0);
+    await shots(page, "send-mail");
+    expect(mail.sent).toEqual([]);
+    await card.getByRole("button", { name: /^Allow/ }).click();
+    await expect(page.getByRole("article").getByText("I sent it.")).toBeVisible();
+    expect(mail.sent.map(({ to }) => to)).toEqual([["grace@example.com", "bob@example.org"]]);
+  } finally { await mail.close(); }
 });

@@ -44,7 +44,7 @@ export const secretProblem = "That looks like a password or key, so nothing was 
 export const splitLine = (line: string): string[] => (line.match(/(?:[^\s"']|"[^"]*"|'[^']*'|["'])+/g) ?? []).map((word) => word.replace(/"([^"]*)"|'([^']*)'/g, (_whole, double?: string, single?: string) => double ?? single ?? ""));
 
 /** Shows characters that would otherwise be invisible or turn text around, so that a card cannot say one thing and mean another. */
-export const visible = (text: string): string => text.replace(/[\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Co}\u115f\u1160\u3164\uffa0]/gu, (character) => (character === "\n" || character === "\t" ? character : `[U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`));
+export const visible = (text: string): string => text.replace(/[\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Co}]|(?!\ufe0f)\p{Default_Ignorable_Code_Point}/gu, (character) => (character === "\n" || character === "\t" ? character : `[U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`));
 
 /** Text somebody else may have written, as data: in quotes, on one line, short, and unable to close the block it stands in. */
 export const quoted = (text: string, longest = 200): string => { const line = visible(hideSecrets(text)).replace(/\s+/g, " ").replace(/</g, "‹").replace(/>/g, "›").trim(); return JSON.stringify(line.length > longest ? `${line.slice(0, longest)}…` : line); };

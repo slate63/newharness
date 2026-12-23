@@ -14,9 +14,14 @@ import { calendarTools } from "./calendar.ts";
 import { contactTools } from "./contacts.ts";
 import { fileTools } from "./files.ts";
 import { mailTools } from "./mail.ts";
+import { sendTools } from "./send-mail.ts";
 
 /** One call that the assistant makes, and the conversation it makes it in. */
-export type AccountTalk = { userId: string; conversation: StoredConversation; ask: ToolContext["ask"]; signal: AbortSignal };
+export type AccountTalk = {
+  userId: string; conversation: StoredConversation; ask: ToolContext["ask"]; signal: AbortSignal;
+  /** Whether the conversation holds text that this person did not write, which can be why the assistant does this. When left out, it counts as if it did. */
+  outsideText?: () => boolean;
+};
 export type AccountTool = {
   name: string; description: string; parameters: z.ZodObject;
   /** Only offered when the account has this part. */
@@ -51,6 +56,7 @@ export type AccountParts = {
   /** The account as it is now. Throws when this person has none with that id, or when it is switched off. */
   account: (userId: string, connectorId: string) => AccountDefinition;
   dial: (userId: string) => Connect; timeZone: (userId: string) => string; log: (line: string) => void; tools: AccountTool[];
+  outsideText?: (userId: string, conversationId: string) => boolean;
   /** How long a connection stays open unused. A minute when left out. */
   idleMs?: number;
 };
@@ -298,7 +304,7 @@ export class AccountServers {
     const clean = (text: string) => (definition ? withoutSecrets(text, definition) : text);
     try {
       definition = this.#parts.account(userId, connectorId);
-      const result = await tool.run(args, this.openFor(userId, connectorId), { ...talk, ask, signal });
+      const result = await tool.run(args, this.openFor(userId, connectorId), { ...talk, ask, signal, outsideText: () => this.#parts.outsideText?.(userId, talk.conversation.id) ?? true });
       // A calendar can hold its own address.
       return result.isError || definition.calendarLink !== undefined ? { ...result, content: result.content.map((part) => (part.type === "text" ? { ...part, text: clean(part.text) } : part)) } : result;
     } catch (error) {
@@ -315,7 +321,7 @@ export class AccountServers {
 }
 
 /** Every tool an account can have. Each part has a file of its own. */
-export const accountTools: AccountTool[] = [...mailTools, ...calendarTools, ...contactTools, ...fileTools];
+export const accountTools: AccountTool[] = [...mailTools, ...sendTools, ...calendarTools, ...contactTools, ...fileTools];
 
 /** Kept for each server, because several can run in one process. */
 const known = new WeakMap<Services["spaces"], AccountServers>();

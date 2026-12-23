@@ -28,7 +28,7 @@ export type FolderUse = "all" | "drafts" | "sent" | "bin" | "inbox";
 export interface Mailbox {
   folders(): Promise<{ path: string; use: FolderUse | null }[]>;
   search(folder: string, query: MailQuery, limit: number): Promise<{ validity: string; mails: MailHead[] }>;
-  text(folder: string, uid: number): Promise<{ head: MailHead; plain: string | null; html: string | null; messageId: string; references: string[] }>;
+  text(folder: string, uid: number): Promise<{ head: MailHead; plain: string | null; html: string | null; messageId: string; references: string[]; /** Who an answer is meant for, when the mail names somebody. */ replyTo: string[] }>;
   /** `number` counts from 1 and follows `files` of the head. */
   file(folder: string, uid: number, number: number): Promise<Buffer>;
   whole(folder: string, uid: number): Promise<Buffer>;
@@ -157,7 +157,7 @@ class OpenMailbox implements Mailbox {
       const { mail, headers, contents } = await this.#measured(uid);
       const read = async (part: MessageStructureObject | null) => (part ? (await this.#part(uid, part, true)).toString() : null);
       const [plain, html] = [await read(contents.plain), await read(contents.html)];
-      return { head: headOf(mail, headers), plain, html, messageId: ids(field(headers, "message-id"))[0] ?? "", references: ids(field(headers, "references")) };
+      return { head: headOf(mail, headers), plain, html, messageId: ids(field(headers, "message-id"))[0] ?? "", references: ids(field(headers, "references")), replyTo: everyone(mail.envelope?.replyTo) };
     });
   }
 
@@ -171,7 +171,8 @@ class OpenMailbox implements Mailbox {
 
   whole(folder: string, uid: number) {
     return this.#in(folder, large, async () => {
-      await this.#measured(uid);
+      // A draft that another program replaced can stay there with this mark, and without UIDPLUS so does one that was sent.
+      if ((await this.#measured(uid)).mail.flags?.has("\\Deleted")) throw gone();
       const mail = await this.#client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
       if (!mail || !mail.source) throw gone();
       return mail.source;
@@ -291,7 +292,6 @@ const fileName = (part: MessageStructureObject) => said(part.dispositionParamete
 
 function headOf(mail: FetchMessageObject, headers: string): MailHead {
   const { envelope, flags, size, uid, bodyStructure } = mail;
-  const everyone = (people: MessageAddressObject[] | undefined) => (people ?? []).map(person).filter(Boolean);
   const dates = [envelope?.date, mail.internalDate].map((date) => new Date(date ?? Number.NaN)).filter((date) => !Number.isNaN(date.getTime()));
   return {
     uid, from: everyone(envelope?.from)[0] ?? "", to: everyone(envelope?.to), cc: everyone(envelope?.cc), subject: oneLine(envelope?.subject ?? "").slice(0, 1000), date: dates[0]?.toISOString() ?? "",
@@ -304,6 +304,7 @@ function headOf(mail: FetchMessageObject, headers: string): MailHead {
     notice: field(headers, "x-newharness").toLowerCase() === "notice",
   };
 }
+const everyone = (people: MessageAddressObject[] | undefined): string[] => (people ?? []).map(person).filter(Boolean);
 function person({ name, address }: MessageAddressObject): string {
   const [shown, bare] = [said(name ?? ""), said(address ?? "")];
   if (!shown || shown === bare) return bare;

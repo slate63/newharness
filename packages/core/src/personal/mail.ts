@@ -17,6 +17,8 @@ export function readMailId(id: string): MailPlace {
   if (!name || /\p{Cc}/u.test(folder) || uid > lastUid || mailId(folder, validity, uid) !== id) throw new UserError("invalid", "That is not the id of a mail. Use one from search_mail.");
   return { folder, validity, uid };
 }
+/** The address alone, to compare it. */
+export const bare = (person: string): string => (/<([^<>]*)>$/.exec(person)?.[1] ?? person).trim().toLowerCase();
 const gone = () => new UserError("not-found", "That mail is no longer there. Search again.");
 
 /** Does something with mails that were found before. */
@@ -50,11 +52,11 @@ export async function textOf({ plain, html }: { plain: string | null; html: stri
 }
 
 /** Nothing that a person cannot see goes to the model, whoever wrote it. */
-const answer = (text: string): CallToolResult => ({ content: [{ type: "text", text: readable(text) }] });
+export const answer = (text: string): CallToolResult => ({ content: [{ type: "text", text: readable(text) }] });
 const mails = (count: number) => `${count} ${count === 1 ? "mail" : "mails"}`;
 const firstFew = (all: string[], most: number) => `${all.slice(0, most).join(", ")}${all.length > most ? ` and ${all.length - most} more` : ""}`;
 /** A time as the person's clock shows it. */
-const onClock = (iso: string, timeZone: string) => (iso ? new Date(iso).toLocaleString("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" }) : "unknown");
+export const onClock = (iso: string, timeZone: string) => (iso ? new Date(iso).toLocaleString("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" }) : "unknown");
 const subjectOf = ({ subject }: MailHead, longest = 1000) => firstOf(subject, longest) || "(none)";
 
 const tool = <Shape extends z.ZodRawShape>(name: string, description: string, shape: Shape, rights: { looks: boolean; quiet: boolean }, run: (args: z.output<z.ZodObject<Shape>>, account: OpenAccount, talk: AccountTalk) => Promise<CallToolResult>): AccountTool =>

@@ -1,13 +1,27 @@
-import { AccountError } from "@newharness/runtime";
+import { AccountError, composeMail } from "@newharness/runtime";
+import { UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
 import { firstOf } from "../online/characters.ts";
 import { accountsOf } from "./account-server.ts";
-import { folderNamed, mailId, textOf } from "./mail.ts";
+import { bare, folderNamed, mailId, textOf } from "./mail.ts";
+import { newMessageId } from "./send-mail.ts";
 
 export type NewMail = { id: string; from: string; subject: string; /** ISO, or empty when the mail names none that can be read. */ date: string; text: string };
 const mostMails = 20, mostCharacters = 20_000;
 
-const bare = (person: string) => (/<([^<>]*)>$/.exec(person)?.[1] ?? person).trim().toLowerCase();
+/**
+ * Writes to the person at the account's own address and to nobody else, which is why it needs no card. It is tried once: when the connection
+ * breaks after the mail was handed over, it may have arrived, and that counts as sent.
+ */
+export async function sendMail(services: Pick<Services, "spaces">, userId: string, accountId: string, { subject, text }: { subject: string; text: string }): Promise<void> {
+  const account = accountsOf(services).openFor(userId, accountId), from = account.transport.mail?.from;
+  if (from === undefined) throw new UserError("unavailable", "This account has no mail.");
+  const own = /<([^<>]*)>$/.exec(from)?.[1] ?? from;
+  // The subject can be the title of a chat. A line break in it is no reason to tell the person nothing.
+  const line = firstOf(subject.replace(/[\p{Cc}\s]+/gu, " ").trim(), 1000);
+  const bytes = await composeMail({ from, to: [own], cc: [], subject: line, text: firstOf(text, 50_000), messageId: newMessageId(from), files: [], notice: true });
+  await account.handOver({ from: own, to: [own] }, bytes);
+}
 
 /**
  * The mails that came to a folder since the cursor, oldest first, at most 20. Without a cursor, or when the folder counts anew, it begins at the present end.

@@ -429,6 +429,7 @@ class Smtp {
       } else if (command === "AUTH") { if (others[1]) this.#signIn(others[1]); else { this.#signingIn = true; this.#say("334 "); } }
       else if (command === "MAIL") { this.#from = address; this.#to = []; this.#say("250 ok"); }
       else if (command === "RCPT") { const refused = this.#options.refuses?.includes(address); if (!refused) this.#to.push(address); this.#say(refused ? "550 nobody here has that name" : "250 ok"); }
+      else if (command === "DATA" && !this.#to.length) this.#say("554 nobody to send this to");
       else if (command === "DATA") { this.#say("354 go on"); this.#inData = true; }
       else if (command === "QUIT") { this.#say("221 bye"); this.#socket.end(); return; }
       else this.#say("250 ok");

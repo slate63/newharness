@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { createDialer } from "@newharness/nethelper";
+import { holdsOutsideText } from "../conversation/outside-text.ts";
 import { UserError } from "../errors.ts";
 import type { FeatureModule } from "../feature.ts";
 import { today } from "../storage/settings.ts";
@@ -13,6 +14,7 @@ export const personalWith = (tools: AccountTool[]): FeatureModule => ({
     const dial = createDialer(join(config.runDir, "egress.sock"));
     const servers = new AccountServers({
       account: (userId, id) => connectors.account(userId, id), timeZone: (userId) => today(spaces.get(userId)).timeZone, log: config.log, tools,
+      outsideText: (userId, conversationId) => holdsOutsideText(services, spaces.get(userId), conversationId),
       dial: (userId) => async ({ host, port }) => {
         // The administrator can have taken it from the list since it was agreed to.
         if (!mayReach(userId, host, port)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);

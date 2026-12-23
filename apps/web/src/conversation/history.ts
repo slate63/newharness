@@ -153,13 +153,28 @@ function withoutCode(text: string, codeBlock: string): string {
 /** Taking one tag out can join the text around it into another, which goes too. */
 function withoutTags(text: string): string {
   let left = text;
-  // Nobody writes more tags into each other than this. Behind the last bracket no tag ends, so none is looked for there.
+  // Nobody writes more tags into each other than this.
   for (let times = 0; times < 20; times++) {
-    const before = left, end = left.lastIndexOf(">") + 1;
-    left = left.slice(0, end).replace(/<\/?[a-z][^>]*>/gi, "") + left.slice(end);
+    const before = left;
+    left = withoutTagsOnce(left);
     if (left === before) return left;
   }
   return withoutNestedTags(left);
+}
+
+/** Takes out what runs from the beginning of a tag to the next closing bracket. */
+function withoutTagsOnce(text: string): string {
+  let read = "", from = 0;
+  for (let open = text.indexOf("<"); open >= 0; open = text.indexOf("<", open + 1)) {
+    if (!/[a-z]/i.test(text.charAt(text.charAt(open + 1) === "/" ? open + 2 : open + 1))) continue;
+    const close = text.indexOf(">", open);
+    // Behind the last closing bracket no tag ends.
+    if (close < 0) break;
+    read += text.slice(from, open);
+    from = close + 1;
+    open = close;
+  }
+  return read + text.slice(from);
 }
 
 function withoutNestedTags(text: string): string {

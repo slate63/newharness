@@ -109,6 +109,8 @@ describe("text for screen readers", () => {
   it("leaves out code and marks", () => {
     expect(speakableText('Press <kbd>Esc</kbd> <img src="x"> if a < b', "")).toBe("Press Esc  if a < b");
     expect(speakableText("one <<b>script>two<</b>/script> three", "")).toBe("one two three");
+    expect(speakableText(`one ${"<b".repeat(40)}${">".repeat(40)} two`, "")).not.toMatch(/<\/?[a-z][^>]*>/i);
+    expect(speakableText(`${"<".repeat(40)}${"b>".repeat(40)}two`, "")).toBe("two");
     expect(speakableText("# Title\n**bold** [link](https://a.b)\n```js\nx()\n```\nend", "Code block.")).toBe("Title\nbold link\nCode block.\nend");
   });
 });

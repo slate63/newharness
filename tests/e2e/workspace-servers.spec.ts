@@ -141,6 +141,35 @@ test("what cannot be added says why and has no button", async ({ admin: page, se
   await expect(row(page, "pack").getByRole("button")).toHaveCount(0);
 });
 
+test("an added server that is blocked later is not said to have changed, and is called what its sentences call it", async ({ admin: page, server }) => {
+  const mcp = await counted(server);
+  const work = await brought(page, server, { "@team/db": { url: mcp.url } });
+  await work.open();
+  await page.getByRole("button", { name: "Trust this workspace" }).click();
+  await row(page, "team-db").getByRole("button", { name: "Add team-db" }).click();
+  await dialog(page, "Add team-db").getByRole("button", { name: "Add", exact: true }).click();
+  await confirmAbove(page);
+  await expect(row(page, "team-db")).toContainText("Added");
+
+  // The same program as before, which only the computer cannot run any more.
+  sandboxIs(server, true);
+  work.write({ "@team/db": { command: "npx", args: ["-y", "db-server"] } });
+  const { connectors } = server.core.services;
+  const id = work.only();
+  const transport = { type: "program" as const, command: "npx", args: ["-y", "db-server"], environment: {}, secretEnvironment: [] };
+  await connectors.save(work.space.id, { id, name: "team-db", scope: "personal", transport, source: { kind: "workspace", id: work.id, key: "@team/db", shown: "Program npx -y db-server" } });
+  sandboxIs(server, false);
+  await work.open();
+  await expect(row(page, "team-db")).toContainText(`Programs cannot run on this server: ${reason}`);
+  await expect(row(page, "team-db")).toContainText("Program npx -y db-server");
+  await expect(row(page, "team-db")).not.toContainText("Something changed");
+
+  work.write({});
+  await work.open();
+  await expect(row(page, "team-db")).toContainText("team-db is no longer in this workspace's file.");
+  mcp.close();
+});
+
 test("the MCP screen names the workspace of a server, links to it, and leaves its definition alone", async ({ admin: page, server }) => {
   const mcp = await counted(server);
   const work = await brought(page, server, { db: { url: mcp.url } });

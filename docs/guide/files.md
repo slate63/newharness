@@ -39,7 +39,7 @@ Open **Workspaces**, choose the workspace and look under **MCP servers in this w
 - **Add** asks for the values the server wants and for your password, and switches it on. Only work in this workspace can use it. A program runs in the sandbox and can read and change the workspace's files.
 - **Not now** puts it aside until the file says something else about it.
 
-If the file changes, for example after a pull, the server stops and is marked **Changed**. You see what was there before and what is there now, and add it again if you agree. Values you gave stay unless the address is another. For a secret that the file holds itself, the file's value is used again, so enter your own once more if you had given one.
+If the file changes, for example after a pull, the server stops and is marked **Changed**. You see what was there before and what is there now, and add it again if you agree. Values you gave stay unless the file now names another host or port. For a secret that the file holds itself, the file's value is used again, so enter your own once more if you had given one.
 
 If a server cannot be added, the page says why:
 

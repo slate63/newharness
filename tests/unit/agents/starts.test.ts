@@ -317,3 +317,33 @@ it("a chat runs without a workspace, with the tools of a chat", async () => {
   await t.ada.call("starts.delete", { id });
   expect(t.space.db.get("SELECT 1 AS one FROM start_runs")).toBeUndefined();
 });
+
+describe("what a page is told", () => {
+  it("lets a start with the web be changed and switched off while the administrator has the web off, but gives the web to no other", async () => {
+    const t = await setUp();
+    const withWeb = chat({ does: { kind: "chat", projectId: null, web: true } }), refused = "The administrator has not switched the web on.";
+    await expect(t.ada.call("starts.save", { start: withWeb })).rejects.toThrow(refused);
+    // As it was saved while the web was on.
+    const { id } = await t.ada.call("starts.save", { start: chat() });
+    const row = JSON.parse(String(t.space.db.get("SELECT body FROM schedules WHERE id = ?", id)?.body)) as { does: object };
+    t.space.db.run("UPDATE schedules SET body = ? WHERE id = ?", JSON.stringify({ ...row, does: { ...row.does, web: true } }), id);
+    expect(await t.ada.call("starts.save", { id, start: { ...withWeb, enabled: false, name: "Later" } })).toMatchObject({ enabled: false, name: "Later", does: { web: true } });
+    await t.ada.call("starts.save", { id, start: chat() });
+    await expect(t.ada.call("starts.save", { id, start: withWeb })).rejects.toThrow(refused);
+  });
+  it("names the conversation of agent work that is a job, and no other", async () => {
+    const t = await setUp();
+    const sent: { id: string; isJob?: boolean | undefined }[] = [];
+    const toUser = t.services.bus.toUser.bind(t.services.bus);
+    t.services.bus.toUser = (userId, event) => { if (event.type === "conversation.changed") sent.push(event.conversation); toUser(userId, event); };
+    const { id } = await t.ada.call("starts.save", { start: t.agent() });
+    await t.ada.call("starts.runNow", { id });
+    await t.until(id, ["finished"]);
+    const { conversationId } = t.starts.history(t.space, id)[0]!;
+    const own = await t.ada.call("conversations.create", { kind: "agent", workspaceId: t.workspace.id });
+    await t.ada.call("conversations.update", { id: own.id, title: "Mine" });
+    const marks = (of: string | null) => new Set(sent.filter((each) => each.id === of).map(({ isJob }) => isJob));
+    expect(marks(conversationId)).toEqual(new Set([true]));
+    expect(marks(own.id)).toEqual(new Set([undefined]));
+  });
+});

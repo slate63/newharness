@@ -10,7 +10,7 @@ import { WorkspaceSelect } from "../workspaces/workspace-select.tsx";
 
 const words = strings.jobs;
 
-/** What a job and a schedule have in common. Limits are text while they are typed; empty means the server's own. */
+/** What a job is begun with. Limits are text while they are typed; empty means the server's own. */
 export type Work = { title: string; prompt: string; workspace: string; mode: PermissionMode; model: ModelRef | null; turns: string; minutes: string; web: boolean };
 const highest: JobLimits = { turns: 1000, minutes: 10_000 };
 
@@ -28,16 +28,37 @@ function decode(value: string): ModelRef | null {
   return { connectionId, model };
 }
 
-/** Nobody is there when it searches, so agreeing here agrees to all its searches. Where the web is off for everyone it can only be switched off. */
-function WebChoice({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+/**
+ * Nobody is there when it searches, so agreeing here agrees to all its searches, unless they ask because what starts it is private. Where the web is
+ * off for everyone it can only be switched off.
+ */
+export function WebChoice({ on, asks = false, onChange }: { on: boolean; asks?: boolean; onChange: (on: boolean) => void }) {
   const ready = useWebReady("pages");
   const service = useStore(webStatus)?.service ?? "";
   const { use, searches, opens, off } = strings.web.work;
-  return (ready || on) && <Switch label={use} help={!ready ? off : service ? searches(service) : opens} needsServer={false} checked={on} onChange={onChange} />;
+  return (ready || on) && <Switch label={use} help={!ready ? off : !service ? opens : asks ? strings.starts.webPrivate : searches(service)} needsServer={false} checked={on} onChange={onChange} />;
+}
+
+export function ModelField({ value, onChange }: { value: ModelRef | null; onChange: (model: ModelRef | null) => void }) {
+  const choices = choosable(useStore(models, (state) => state.connections));
+  return (
+    <SelectField label={strings.chat.model} value={encode(value)} onChange={(next) => onChange(decode(next))}>
+      <option value="">{words.mainModel}</option>
+      {choices.map(({ connection, models: list }) => <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{nameAmong(model.id, connection.models)}</option>)}</optgroup>)}
+    </SelectField>
+  );
+}
+
+export function LimitFields({ turns, minutes, help, onChange }: Pick<Work, "turns" | "minutes"> & { help?: string; onChange: (change: Partial<Pick<Work, "turns" | "minutes">>) => void }) {
+  return (
+    <div className="grid-two">
+      <TextField label={words.turns} help={help} inputMode="numeric" value={turns} onChange={(next) => onChange({ turns: next })} problem={limitProblem(turns, highest.turns)} />
+      <TextField label={words.minutes} help={words.minutesHelp} inputMode="numeric" value={minutes} onChange={(next) => onChange({ minutes: next })} problem={limitProblem(minutes, highest.minutes)} />
+    </div>
+  );
 }
 
 export function WorkFields({ work, titleLabel, titleHelp, onChange }: { work: Work; titleLabel: string; titleHelp?: string; onChange: (change: Partial<Work>) => void }) {
-  const choices = choosable(useStore(models, (state) => state.connections));
   return (
     <>
       <TextArea label={words.prompt} help={words.promptHelp} rows={5} maxLength={100_000} value={work.prompt} onChange={(prompt) => onChange({ prompt })} />
@@ -46,14 +67,8 @@ export function WorkFields({ work, titleLabel, titleHelp, onChange }: { work: Wo
       <ModeChoice value={work.mode} onChange={(mode) => onChange({ mode })} />
       <p className="help">{words.modeNote}</p>
       <WebChoice on={work.web} onChange={(web) => onChange({ web })} />
-      <SelectField label={strings.chat.model} value={encode(work.model)} onChange={(value) => onChange({ model: decode(value) })}>
-        <option value="">{words.mainModel}</option>
-        {choices.map(({ connection, models: list }) => <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{nameAmong(model.id, connection.models)}</option>)}</optgroup>)}
-      </SelectField>
-      <div className="grid-two">
-        <TextField label={words.turns} help={words.limitHelp} inputMode="numeric" value={work.turns} onChange={(turns) => onChange({ turns })} problem={limitProblem(work.turns, highest.turns)} />
-        <TextField label={words.minutes} help={words.minutesHelp} inputMode="numeric" value={work.minutes} onChange={(minutes) => onChange({ minutes })} problem={limitProblem(work.minutes, highest.minutes)} />
-      </div>
+      <ModelField value={work.model} onChange={(model) => onChange({ model })} />
+      <LimitFields turns={work.turns} minutes={work.minutes} help={words.limitHelp} onChange={onChange} />
     </>
   );
 }

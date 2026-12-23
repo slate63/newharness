@@ -138,6 +138,8 @@ export const Conversation = z.object({
   webText: z.boolean().optional(),
   /** A fork of a job's conversation, or of such a fork. Its first message is the job's task, which the assistant may have written. */
   fromJob: z.boolean().optional(),
+  /** Agent work that is a job. It stands among the jobs and not in the list of conversations. */
+  isJob: z.boolean().optional(),
   /** Something in it ended while no page showed it, and nobody has looked since. */
   unread: z.boolean().optional(),
 });

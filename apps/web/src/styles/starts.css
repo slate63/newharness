@@ -1,0 +1,9 @@
+.start-tools > [role="group"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: 0.1rem 0.9rem; max-height: 14rem; margin-top: 0.4rem; overflow-y: auto; }
+.start-tools summary { width: fit-content; font-weight: 600; font-size: var(--small); }
+.start-tools .radio input { flex: none; }
+.start-tools .radio span { min-width: 0; overflow-wrap: anywhere; }
+.start-runs > li { padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.start-runs summary { width: fit-content; font-size: var(--small); }
+.start-runs pre { max-height: 14rem; margin-top: 0.4rem; padding: 0.6rem 0.8rem; overflow: auto; border-radius: var(--radius); background: var(--sunken); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.secret > .help { grid-column: 1 / -1; }
+.starts-head { margin-bottom: 0.8rem; }

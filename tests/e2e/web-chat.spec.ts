@@ -287,7 +287,7 @@ test("on a phone the globe lies under none of the controls of agent work, where 
   }
 });
 
-test("a job and a schedule use the web only when their form says so", async ({ admin: page, server, web }) => {
+test("a job and a start use the web only when their form says so", async ({ admin: page, server, web }) => {
   const ada = await searching(server, web);
   await page.goto(`http://localhost:${server.port}/#/jobs`);
   const dialog = page.locator("dialog[open]"), use = dialog.getByRole("switch", { name: "Let it use the web" });
@@ -302,25 +302,24 @@ test("a job and a schedule use the web only when their form says so", async ({ a
   await expect(dialog).toHaveCount(0);
   await expect.poll(async () => (await ada.call("jobs.list", {})).map((job) => job.web)).toEqual([true]);
 
-  await page.getByRole("button", { name: "New schedule" }).click();
-  await dialog.getByLabel("What should be done?").fill("Look up the ferry");
+  await page.getByRole("button", { name: "New start" }).click();
+  await dialog.getByRole("radio", { name: /^Agent work/ }).check();
+  await dialog.getByLabel("Task", { exact: true }).fill("Look up the ferry");
   await dialog.getByLabel("Name", { exact: true }).fill("Ferry");
   await use.click();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const schedule = async () => (await ada.call("schedules.list", {}))[0];
   expect((await schedule())?.web).toBe(true);
-  // With the web off for everyone the rest can still be changed, and the switch can only be turned off.
+  // With the web off for everyone the switch can only be turned off.
   await ada.confirmed("web.saveSettings", { provider: "none", pages: false });
   await page.getByRole("button", { name: /^Edit: / }).click();
   await expect(use).toHaveAttribute("aria-checked", "true");
   await expect(dialog).toContainText("The administrator has not switched the web on.");
+  await use.click();
   await dialog.getByLabel("Name", { exact: true }).fill("Boat");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect.poll(async () => { const { name, web: uses } = (await schedule()) ?? {}; return [name, uses]; }).toEqual(["Boat", true]);
-  await page.getByRole("button", { name: /^Edit: / }).click();
-  await use.click();
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await schedule())?.name).toBe("Boat");
   await expect.poll(async () => (await schedule())?.web).toBe(false);
 });

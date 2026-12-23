@@ -55,7 +55,7 @@ export function groupConversations(all: Conversation[], now = new Date()): Group
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const groups: Record<Group["key"], Conversation[]> = { incognito: [], pinned: [], today: [], earlier: [] };
   for (const conversation of all.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
-    if (conversation.archived) continue;
+    if (conversation.archived || conversation.isJob) continue;
     const recent = Date.parse(conversation.updatedAt) >= midnight;
     groups[conversation.incognito ? "incognito" : conversation.pinned ? "pinned" : recent ? "today" : "earlier"].push(conversation);
   }

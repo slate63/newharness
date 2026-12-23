@@ -62,7 +62,7 @@ test("a job waits for an answer, says so, and finishes", async ({ admin: page, s
   await expect(page.getByText(/finished/i).first()).toBeVisible();
 });
 
-test("a chat that starts by itself stands among the jobs as a chat, and schedules beside it go on", async ({ admin: page, server, script }, info) => {
+test("a chat that starts by itself stands among the jobs as a chat, and both it and an old schedule are among the starts", async ({ admin: page, server, script }, info) => {
   const { services } = server.core;
   const space = services.spaces.get(services.accounts.users()[0]?.id as string);
   const workspace = await services.workspaceManager.createScratch(space, "Night work");
@@ -76,8 +76,10 @@ test("a chat that starts by itself stands among the jobs as a chat, and schedule
   await expect(row.getByText("Rain in the morning.")).toBeVisible();
   await expect(row.getByText("Chat", { exact: true })).toBeVisible();
   await expect(row.getByText("Deleted workspace")).toHaveCount(0);
-  const schedules = page.getByRole("region", { name: "Schedules" });
-  await expect(schedules.getByRole("listitem")).toHaveCount(1);
+  const all = page.getByRole("region", { name: "Starts", exact: true });
+  await expect(all.getByRole("listitem")).toHaveCount(2);
+  await expect(all.getByRole("listitem").filter({ hasText: "Tidy up" })).toContainText("Night work");
+  await expect(all.getByRole("listitem").filter({ hasText: "Weather" })).toContainText("Last: finished");
   for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
@@ -85,8 +87,10 @@ test("a chat that starts by itself stands among the jobs as a chat, and schedule
     await expect(row.getByText("Rain in the morning.")).toBeVisible();
     await page.screenshot({ animations: "disabled", path: info.outputPath(`jobs-${width}-${colorScheme}.png`), fullPage: true });
   }
-  await schedules.getByRole("button", { name: "Run now: Tidy up" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Night work" }).filter({ hasText: "From a schedule" })).toBeVisible();
+  await all.getByRole("button", { name: "Run now: Tidy up" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Night work" }).filter({ hasText: "From a start" })).toBeVisible();
+  // While it runs, what is new about it is sent to the menu too.
+  await expect(all.getByRole("listitem").filter({ hasText: "Tidy up" })).toContainText("Last: finished");
   await row.getByRole("button", { name: "Delete: Weather" }).click();
   await expect(page.locator("dialog[open]").getByText("\"Weather\" and its chat are deleted. This cannot be undone.")).toBeVisible();
   await page.keyboard.press("Escape");

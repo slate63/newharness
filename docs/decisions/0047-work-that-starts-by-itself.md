@@ -79,3 +79,17 @@ A start can also watch a repository, for commits, pull requests, issues, release
 Checked by `tests/unit/agents/watch-repository-and-mail.test.ts`.
 
 Work without anybody there is checked by `tests/unit/agents/unattended.test.ts`.
+
+## The screen for starts
+
+Added 2026-12-23.
+
+Schedules are starts now, and the screen "Jobs" shows them together in one part.
+
+- **The form sets the careful answer, and the person can change it.** Choosing something from outside sets "When something needs a yes" to going on without it, and takes back permissions that change files unasked. Those are not offered there until a run can have a copy of its own.
+- **The box for the web says what will happen,** because what starts the work decides it: searching goes ahead for a feed or a public repository, and asks for mail, files and a repository that is read with a saved account.
+- **The secret is made after saving, in a step of its own,** because it needs the password. Whoever closes that question has a start that nobody can call, and is told how to make the secret later.
+- **What cannot be done is said and not hidden:** research by itself, and failed runs on Forgejo and Gitea.
+- **For files the form says whose changes count,** which differs between a workspace the server keeps and an offered folder.
+
+Checked by `tests/e2e/starts.spec.ts` and `apps/web/src/jobs/start-form.test.ts`.

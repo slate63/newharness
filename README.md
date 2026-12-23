@@ -179,7 +179,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
 - The [files of a workspace](docs/guide/workfiles.md), which you can write in, add, rename, move and delete yourself. What you delete can be brought back for 30 days, unless it was too large to keep.
 - A token for a [git host](docs/guide/pulls.md) saved once, for all repositories there. Neither the assistant nor its commands see it.
-- Jobs that go on when the browser is closed, by hand or on a schedule.
+- Jobs that go on when the browser is closed. You begin them by hand, or they [start by themselves](docs/guide/starts.md): at a time, when another program calls, or when something is new in a feed, a repository, a mail folder or a workspace.
 - [Notifications on a phone](docs/guide/notifications.md) through ntfy, or in a program of yours through a webhook, when no page is open. Off until the administrator allows a server for them.
 - An icon on the [home screen of a phone](docs/guide/phone.md). An iPhone opens it as an app of its own. Android installs it only from an address with https, and otherwise keeps a shortcut.
 - A [safe address](docs/guide/address.md) with https for a server at home, set up in the settings and checked on your phone. The server can get and renew the certificate itself. Nothing is opened to the internet.
@@ -215,6 +215,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Reading aloud](docs/guide/voice.md): what is read, choosing a voice, and what to do when nothing is heard.
 - [A safe address](docs/guide/address.md): four ways to https at home, who learns what, and what to do when a phone finds nothing.
 - [Research](docs/guide/research.md): starting it, the plan, reading the report, and what leaves the server.
+- [Work that starts by itself](docs/guide/starts.md): times, calls from other programs, feeds, repositories, mail and files, and what happens when nobody is there.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
 - [The HTTP API](docs/api.md): using the server from your own programs.

@@ -27,7 +27,7 @@ describe("the conversation list", () => {
   it("groups by pin and day, newest first, without archived ones", () => {
     const now = new Date(2026, 11, 21, 15);
     const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
-    const groups = groupConversations([make("old", at(20, 9)), make("a", at(21, 9)), make("b", at(21, 10)), make("pin", at(1, 1), { pinned: true }), make("gone", at(21, 9), { archived: true })], now);
+    const groups = groupConversations([make("old", at(20, 9)), make("a", at(21, 9)), make("b", at(21, 10)), make("pin", at(1, 1), { pinned: true }), make("gone", at(21, 9), { archived: true }), make("job", at(21, 9), { kind: "agent", isJob: true })], now);
     expect(groups.map((group) => [group.key, group.list.map((each) => each.id)])).toEqual([["pinned", ["pin"]], ["today", ["b", "a"]], ["earlier", ["old"]]]);
   });
 });

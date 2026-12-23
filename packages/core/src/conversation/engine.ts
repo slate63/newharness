@@ -224,7 +224,8 @@ export class Engine {
     // Up to 50 reasons, which a page asks for when it shows them.
     const { missedSnapshots: _missed, refusedPictures: _refused, helper: _helper, ...shown } = conversation;
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
-    return { ...shown, skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", commands: this.#hooks.commands(space, conversation) };
+    const isJob = conversation.kind === "agent" && space.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ?", conversation.id) !== undefined;
+    return { ...shown, ...(isJob ? { isJob } : {}), skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", commands: this.#hooks.commands(space, conversation) };
   }
 
   announce(space: UserSpace, id: string): void {

@@ -1,5 +1,7 @@
+import type { StartWhen } from "@newharness/protocol";
 import { strings } from "../strings.ts";
-import type { Plan } from "./plan.ts";
+import { formatFull } from "../ui/format.ts";
+import { fromCron, type Plan } from "./plan.ts";
 
 const words = strings.jobs;
 const names = new Intl.DateTimeFormat(navigator.language, { weekday: "long", timeZone: "UTC" });
@@ -16,5 +18,22 @@ export function describePlan(plan: Plan): string {
     case "weekday": return words.saidWeekday(plan.time);
     case "week": return words.saidWeek(list.format([1, 2, 3, 4, 5, 6, 0].filter((day) => plan.days.includes(day)).map(weekdayName)), plan.time);
     case "custom": return words.saidCustom(plan.cron);
+  }
+}
+
+/** What makes work start, as one would say it. `account` and `workspace` are the names of those it watches. */
+export function describeWhen(when: StartWhen, { account, workspace }: { account: string | undefined; workspace: string | undefined }): string {
+  const { said, watchedSaid, kinds, accountGone, workspaceGone } = strings.starts;
+  switch (when.kind) {
+    case "repeat": return describePlan(fromCron(when.cron));
+    case "once": return said.once(formatFull(when.at));
+    case "address": return kinds.address;
+    case "feed": return said.feed(URL.parse(when.url)?.host ?? when.url);
+    case "git": {
+      const text = said.git(list.format(when.what.map((each) => watchedSaid[each])), URL.parse(when.repository)?.pathname.replace(/^\/|\/$|\.git$/g, "") || when.repository);
+      return when.branch ? said.matching(text, when.branch) : text;
+    }
+    case "mail": return said.mail(when.folder, account ?? accountGone);
+    case "files": { const text = said.files(workspace ?? workspaceGone); return when.pattern ? said.matching(text, when.pattern) : text; }
   }
 }

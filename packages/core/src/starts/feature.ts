@@ -28,7 +28,9 @@ const handlers: Handlers = {
       const { start } = input;
       if (by.kind === "assistant" && (unasked(start) || !["repeat", "once"].includes(start.when.kind))) throw new UserError("refused", "The assistant cannot do this.");
       if (start.model) s.connections.get(user.id, start.model.connectionId);
-      if (start.does.kind === "agent" || start.does.kind === "chat") webChosen(s, start.does.web);
+      const { does } = start, had = input.id === undefined ? undefined : startsOf(s).get(space, input.id).does;
+      // One that has it already can be changed and switched off, also while the administrator has the web off. Its work does without it then.
+      if ((does.kind === "agent" || does.kind === "chat") && !(had && "web" in had && had.web)) webChosen(s, does.web);
       const before = input.id === undefined ? [] : startsOf(s).namedTools(space, input.id);
       const named = await nameTools(s, user.id, start, before), watcher = watcherOf(s);
       // Before anybody outside is asked for it.

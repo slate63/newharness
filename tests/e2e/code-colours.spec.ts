@@ -115,8 +115,8 @@ for (const { name, selector, wrap } of [
     expect(keepsColours(frames)).toBeLessThan(source.length / 2);
     // One line more is the closing fence before it is known as one.
     frames.forEach(({ height: now }, index) => expect(now).toBeGreaterThanOrEqual((frames[index - 1]?.height ?? 0) - 25));
-    // A pause of 300 ms between two jobs. Only the finished text does not wait.
-    const early = jobs.filter(({ length }) => length < source.length);
+    // A pause of 300 ms between two jobs. Only the finished text does not wait, and the first job is sent late, when the worker has loaded.
+    const early = jobs.filter(({ length }) => length < source.length).slice(1);
     const gaps = early.slice(1).map(({ at }, index) => at - (early[index]?.at ?? 0));
     expect(gaps.length).toBeGreaterThan(2);
     expect(Math.min(...gaps)).toBeGreaterThan(250);

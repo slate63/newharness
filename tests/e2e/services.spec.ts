@@ -303,7 +303,7 @@ untried("search finds a service by what it does", async ({ admin: page, web }) =
   await pick(page, "Linear");
   // Everything about it is said before anything is contacted, and the person can go back to where they were.
   await expect(dialogOf(page).getByRole("heading", { name: "Linear" })).toBeFocused();
-  await expect(dialogOf(page).getByText("mcp.linear.app")).toBeVisible();
+  await expect(dialogOf(page).getByText("mcp.linear.app", { exact: true })).toBeVisible();
   await expect(dialogOf(page).getByRole("radio", { name: "Read only" })).toBeChecked();
   await expect(dialogOf(page).getByRole("radio", { name: "Only me" })).toBeChecked();
   await pictures(page, "page");
@@ -369,7 +369,7 @@ test("from choosing to signed in with one password", async ({ page, server }) =>
     const before = provider.received.length;
     await openList(page);
     await pick(page, "Test notes");
-    await expect(dialogOf(page).getByText(new URL(provider.provider).host)).toBeVisible();
+    await expect(dialogOf(page).getByText(new URL(provider.provider).host, { exact: true })).toBeVisible();
     await expect(dialogOf(page).getByText(/^Checked on /)).toBeVisible();
     await dialogOf(page).getByRole("checkbox", { name: "Let the assistant read without asking" }).check();
     expect(provider.received.length).toBe(before);

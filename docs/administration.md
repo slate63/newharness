@@ -274,15 +274,26 @@ What to know:
 
 Without any settings the server is open to your home network over plain HTTP. It then answers to private addresses such as `192.168.1.20`, to `localhost`, to bare names such as `nas`, and to names that end in `.local`, `.lan`, `.home`, `.internal` or `.home.arpa`. Any other name gets "This server does not answer to that address.", which stops web pages elsewhere from reaching it through your browser.
 
+An administrator can add an address with https while the server runs, see [A safe address at home](#a-safe-address-at-home).
+
 With `NH_PUBLIC_URL` set it answers only to that address, which needs a certificate or a named proxy unless it is `http://localhost`.
 
 ### From your home network
 
 Nothing to do. Open `http://<address of the machine>:8080`. With `docker run`, `-p 9000:8080` opens it at port 9000 instead.
 
-The connection is not encrypted. Someone on the same network who listens in could read passwords and conversations, so use this only on a network you trust, and never forward the port from the internet. Browsers also show notifications only from an address with a certificate. Signing in to an MCP server works too: the service sends your browser to an address that cannot be opened, and you paste that address into NewHarness.
+The connection is not encrypted. Someone on the same network who listens in could read passwords and conversations, so use this only on a network you trust, and never forward the port from the internet. **Settings**, **Address** adds an address with https beside this one, without a new container. Browsers also show notifications only from an address with a certificate. Signing in to an MCP server works too: the service sends your browser to an address that cannot be opened, and you paste that address into NewHarness.
 
 To open it to this machine only, use `-p 127.0.0.1:8080:8080`, or `NH_PUBLISH=127.0.0.1` with Compose.
+
+### A safe address at home
+
+**Settings**, **Address** offers four ways to an https address: a name with a certificate that the server gets and renews itself, the proxy of a NAS, a private network such as Tailscale, or a certificate authority of your own. None opens the server to the internet. The [guide](guide/address.md) has the steps, who learns what, and what to do when a phone finds nothing. It also says what was not tried on real devices yet.
+
+- It needs no change to the container. The same port answers http and https.
+- The plain address goes on working. In the first and the last way it can be switched off, and it answers again by itself when the certificate has ended.
+- The page can be used only on a server that was started without `NH_PUBLIC_URL`, `NH_PANEL_URL`, `NH_TRUSTED_PROXY` and a certificate. With any of them, the address is set where the container is started, as described below.
+- The certificate is kept in the database, and its key encrypted in the `data` volume. A [backup](#backup-and-restore) holds both.
 
 ### With a certificate, for an office or private network
 
@@ -339,7 +350,7 @@ The server then takes plain HTTP from the proxy, so nobody else may be able to r
 
 After five wrong passwords in a row the server makes people wait: 5 seconds, then twice as long after each further failure, up to 15 minutes. There is no permanent lock, because a stranger could use it to lock someone out. The count is forgotten after 24 hours without a failure, or when the person signs in. The same applies to setup, invitation and reset codes, and to wrong API keys, whose count ends when the right key is used.
 
-Without a trusted proxy the waits count per account only, because Docker can make every caller look the same. A stranger who keeps guessing can then make the real person wait too. With a trusted proxy they also count per address.
+Without a trusted proxy the waits count per account only, because Docker can make every caller look the same. A stranger who keeps guessing can then make the real person wait too. With a trusted proxy, named in `NH_TRUSTED_PROXY`, they also count per address. A proxy that was ticked on the page **Address** does not change this.
 
 These protections cannot be turned off.
 

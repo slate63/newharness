@@ -41,7 +41,7 @@ Then:
 3. Choose a username and a password of at least 10 characters. This is the administrator account.
 4. Add a model, as below.
 
-The server is open to your home network, without encryption: someone on the same network who listens in could read passwords. Do not forward its port from the internet. [Reaching the server](docs/administration.md#reaching-the-server) shows how to add a certificate, or open it to one machine only.
+The server is open to your home network, without encryption: someone on the same network who listens in could read passwords. Do not forward its port from the internet. [Reaching the server](docs/administration.md#reaching-the-server) shows how to open it to one machine only, and [A safe address](docs/guide/address.md) how to add one with https.
 
 ## Start it with `docker run`
 
@@ -181,6 +181,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Jobs that go on when the browser is closed, by hand or on a schedule.
 - [Notifications on a phone](docs/guide/notifications.md) through ntfy, or in a program of yours through a webhook, when no page is open. Off until the administrator allows a server for them.
 - An icon on the [home screen of a phone](docs/guide/phone.md). An iPhone opens it as an app of its own. Android installs it only from an address with https, and otherwise keeps a shortcut.
+- A [safe address](docs/guide/address.md) with https for a server at home, set up in the settings and checked on your phone. The server can get and renew the certificate itself. Nothing is opened to the internet.
 - Replies [read aloud](docs/guide/voice.md) with the voices of your own phone or computer. The text does not leave the device for it.
 - Memory across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
@@ -197,6 +198,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Nothing answers without a model program that is running and that the server can reach.
 - Scripts in pages the model writes run only in Chromium-based browsers, version 161 or later. Elsewhere such pages are shown without scripts. The reason is in [decision record 0003](docs/decisions/0003-page-scripts.md).
 - There is no dictation, spoken conversation, desktop app or offline copy.
+- The ways to a safe address were tested with pretended services only, not yet with a real name service, certificate authority, router, NAS proxy or phone.
 - The four services for searching the web were tested with pretended answers only, not yet with the real ones. What a web page can still bring about is in the [guide](docs/guide/web.md#what-is-protected-and-what-remains).
 
 ## Documentation
@@ -209,6 +211,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [On the home screen of a phone](docs/guide/phone.md): iPhone, Android, and what needs an address with https.
 - [Pictures](docs/guide/pictures.md): where they are shown, and what to do when one is not.
 - [Reading aloud](docs/guide/voice.md): what is read, choosing a voice, and what to do when nothing is heard.
+- [A safe address](docs/guide/address.md): four ways to https at home, who learns what, and what to do when a phone finds nothing.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
 - [The HTTP API](docs/api.md): using the server from your own programs.

@@ -42,7 +42,7 @@ These are all the routes. Each is off until the person named turns it on. All of
 | Opening web pages | The administrator allowing it and a person switching it on. Then an address the person wrote, a search, or a yes on a card | Each site sees the server's address, the page asked for and the language set for the web |
 | A notification to a phone or a program | The administrator allowing a host, then a person adding a device there. Each device says no more than "Something is waiting for you." until its owner chooses more | That ntfy server or the receiver of the webhook sees the text, a link with the address of your NewHarness server, and when it came. With ntfy.sh, its maker keeps it for a time, and for the ntfy apps from the app stores Google or Apple carries the text. The [guide](guide/notifications.md#who-reads-what) says more |
 | The database, if it is not inside the container | The administrator, with `NH_DATABASE=external` | That PostgreSQL server stores everything but files and incognito conversations, and whoever runs it can read that |
-| A name and a certificate for the server at home | The administrator choosing that way under **Address**, with a name, a token and a tick for the terms | The name service (DuckDNS or Cloudflare) sees your server's public address, the token, the name, and the private address it leads to. Let's Encrypt sees the public address and the name, and the name then stays in public lists of certificates. Renewing asks both again |
+| A name and a certificate for the server at home | The administrator choosing that way under **Address**, with a name, a token and a tick for the terms | The name service (DuckDNS or Cloudflare) sees your server's public address, the token, the name, and the private address it leads to. Let's Encrypt sees the public address and the name, and the name then stays in public lists of certificates. Renewing asks both again. The [guide](guide/address.md#who-learns-what) compares the ways |
 | Checking for a new version | The administrator answering yes | The host of the version file sees the server's address and version. No such file is published yet, so there is nothing to check |
 
 Two rules apply to all of them:
@@ -60,6 +60,7 @@ To find a host, the server's machine looks up its name, as every program does. W
 - **A SearXNG server** that you run beside NewHarness contacts search engines itself. This does not go through the network helper or its log.
 - **Docker** contacts its registries when you build or pull an image.
 - **The sample reverse proxy** in `compose.proxy.yaml` contacts a public certificate authority to get a certificate. The domain name then appears in public certificate lists. This does not go through the network helper or its log.
+- **A proxy of your NAS or a private network** such as Tailscale, used for a safe address, follows its maker's rules. Its maker learns the name and more, as the [guide](guide/address.md#who-learns-what) says. The name of its certificate is public. This does not go through the network helper or its log.
 - **The model program** you connect to follows its own rules. Check whether it keeps logs or contacts anyone.
 
 ### In the browser
@@ -72,7 +73,7 @@ Pages come only from your server. The interface loads nothing from other hosts, 
 
 ## What comes in
 
-One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells an MCP server's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. The description of the [API](api.md) can be read as well; it is the same for every server of a version. Everything else needs a signed-in session or an API key.
+One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells an MCP server's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. The description of the [API](api.md) can be read as well; it is the same for every server of a version. While an administrator tries a [safe address](guide/address.md), a page and a connection for the check answer to whoever has its link, which holds a random token, works for ten minutes and ends with one report. With a certificate authority of your own, its certificate can be downloaded; it holds the names and addresses you entered, and no key. What is sent to `/share`, where a phone brings what you share to the app, is thrown away there unread. Everything else needs a signed-in session or an API key.
 
 ## Check it yourself
 

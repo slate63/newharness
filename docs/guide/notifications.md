@@ -22,7 +22,7 @@ Nothing is sent until an administrator has allowed a host and you have added a d
 
 - You are told when you are not using any page of NewHarness. A page counts as left when nobody has touched it for three minutes.
 - A message goes out after 15 seconds, and only if you have not looked or answered by then.
-- Tapping it opens the chat, at the address of NewHarness that you used when you added the device. Your phone has to be able to reach that address. At home over Wi-Fi it usually can. An address such as `localhost` works only on the computer itself, so add the device while you use the address that your phone uses too.
+- Tapping it opens the chat, at the address of NewHarness that you used when you added the device, or at the server's [safe address](address.md) if it has one. Your phone has to be able to reach that address. At home over Wi-Fi it usually can. An address such as `localhost` works only on the computer itself, so add the device while you use the address that your phone uses too.
 - You cannot answer or approve anything from the message. You have to open the chat and see what it is about.
 
 ## With ntfy.sh

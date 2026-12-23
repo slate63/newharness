@@ -64,6 +64,25 @@ export function placePageNumbers(content: DocumentFragment, sources: readonly We
   return places;
 }
 
+/**
+ * What each number of a page shows, given all numbers of a reply in their order: only what is missing from its own sentence.
+ * When the reply was drawn with more or fewer numbers of a page than the server counted, nobody can say which is which, and each shows all that is missing.
+ */
+export function sourcesInOrder(numbers: readonly number[], sources: readonly WebSource[]): WebSource[] {
+  const drawn = new Map<number, number>(), doubted = new Map<number, Map<number, string[]>>();
+  for (const number of numbers) drawn.set(number, (drawn.get(number) ?? 0) + 1);
+  for (const { number, places } of sources) if (places && places.count === drawn.get(number)) doubted.set(number, new Map(places.doubts.flatMap(({ at, missing }) => at.map((place) => [place, missing]))));
+  const byNumber = new Map(sources.map((source) => [source.number, source])), passed = new Map<number, number>();
+  return numbers.flatMap((number) => {
+    const source = byNumber.get(number), doubts = doubted.get(number), place = passed.get(number) ?? 0;
+    passed.set(number, place + 1);
+    if (!source) return [];
+    if (!doubts) return [source];
+    const missing = doubts.get(place) ?? [];
+    return [{ ...source, check: missing.length ? "missing" : "ok", missing }];
+  });
+}
+
 /** Words of a site on one line, without what would make them more than words in a document. The same as in an exported conversation. */
 const plain = (text: string): string => text.replace(/\s+/g, " ").replace(/[\\`*_~<>[\]]/g, "\\$&");
 

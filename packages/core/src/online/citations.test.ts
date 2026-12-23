@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citedPages, sentencesOf } from "./citations.ts";
+import { citedPages, doubtsIn, sentencesOf } from "./citations.ts";
 import { alike, closest, missingFrom } from "./compare-text.ts";
 
 const numbers = (text: string) => citedPages(text).map(({ number }) => number);
@@ -82,6 +82,23 @@ describe("the numbers of pages in a reply", () => {
   });
   it("stay with a quotation of several sentences", () => {
     expect(citedPages("He wrote “It sails. It costs 1,240.” [3] So be it.")).toEqual([{ sentence: "He wrote “It sails. It costs 1,240.” [3]", number: 3 }]);
+  });
+});
+
+describe("what a page does not hold of the sentences that name it", () => {
+  const page = "It sails every hour. A ticket costs 1,250 crowns.";
+  const doubts = (text: string) => doubtsIn(citedPages(text).map(({ sentence }) => sentence), page).map(({ at, missing }) => ({ at, missing }));
+  it("belongs to the numbers of that sentence and to no other", () => {
+    expect(doubts("It sails every hour [1]. A ticket costs 1,240 crowns [1].")).toEqual([{ at: [1], missing: ["1,240"] }]);
+    expect(doubts("It has 88 seats [1]. A ticket costs 1,250 crowns [1]. It is 77 years old [1].")).toEqual([{ at: [0], missing: ["88"] }, { at: [2], missing: ["77"] }]);
+    expect(doubts("It sails every hour [1].")).toEqual([]);
+  });
+  it("belongs to each number when a sentence names the page twice, and is said once for a sentence that is repeated", () => {
+    expect(doubts("It sails [1]. It costs 1,240 crowns [1], not 1,250 [1]. It sails [1].")).toEqual([{ at: [1, 2], missing: ["1,240"] }]);
+    expect(doubts("It has 88 seats [1]. It sails [1]. It has 88 seats [1].")).toEqual([{ at: [0, 2], missing: ["88"] }]);
+  });
+  it("is counted without the numbers in code", () => {
+    expect(doubts("```\n[1]\n```\nUse `[1]`. It sails [1]. So `x[1]` and items[1]:\n\n    [1]\n\nIt costs 1,240 crowns [1].")).toEqual([{ at: [1], missing: ["1,240"] }]);
   });
 });
 

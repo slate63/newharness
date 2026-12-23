@@ -8,8 +8,8 @@ import { Button } from "../ui/button.tsx";
 import { copyText, CopyButton } from "../ui/parts.tsx";
 import { Diagram } from "./diagram.tsx";
 import { drawLoaded, drawMath, hasMath } from "./math.ts";
-import { type PagePlace, placePageNumbers } from "./page-numbers.ts";
-import { parseBlocks } from "./parse.ts";
+import { type PagePlace, placePageNumbers, sourcesInOrder } from "./page-numbers.ts";
+import { type Block, parseBlocks } from "./parse.ts";
 import { sanitizeText } from "./sanitize.ts";
 
 /** The pages of the web that a reply names by their numbers, and the conversation they were read in. */
@@ -18,17 +18,26 @@ type Named = { sources?: readonly WebSource[] | undefined; conversationId?: stri
 /** Model or user text as sanitised Markdown. Finished blocks keep their nodes while the rest streams in. With `sources` the numbers of pages in it become buttons. */
 export function Markdown({ text, streaming = false, sources, conversationId }: { text: string; streaming?: boolean } & Named) {
   const blocks = useMemo(() => parseBlocks(text, streaming), [text, streaming]);
+  const shown = useMemo(() => (sources?.some(({ places }) => places) ? sourcesOfBlocks(blocks, sources) : undefined), [blocks, sources]);
   return (
     <div className="markdown">
-      {blocks.map((block) =>
-        block.type === "html" ? <HtmlBlock key={block.key} html={block.html} sources={sources} conversationId={conversationId} /> : <CodeBlock key={block.key} text={block.text} language={block.language} complete={block.complete} />)}
+      {blocks.map((block, index) =>
+        block.type === "html" ? <HtmlBlock key={block.key} html={block.html} sources={sources} shown={shown?.[index]} conversationId={conversationId} /> : <CodeBlock key={block.key} text={block.text} language={block.language} complete={block.complete} />)}
     </div>
   );
 }
 
+/** For each block what its numbers of pages show, in their order. Which one is meant can only be counted over the whole text. */
+function sourcesOfBlocks(blocks: readonly Block[], sources: readonly WebSource[]): WebSource[][] {
+  const numbers = blocks.map((block) => (block.type === "html" ? placePageNumbers(sanitizeText(block.html), sources).map(({ source }) => source.number) : []));
+  const inOrder = sourcesInOrder(numbers.flat(), sources);
+  let from = 0;
+  return numbers.map(({ length }) => inOrder.slice(from, (from += length)));
+}
+
 const nowhere: PagePlace[] = [];
 
-const HtmlBlock = memo(function HtmlBlock({ html, sources, conversationId = "" }: { html: string } & Named) {
+const HtmlBlock = memo(function HtmlBlock({ html, sources, shown, conversationId = "" }: { html: string; shown?: readonly WebSource[] | undefined } & Named) {
   const element = useRef<HTMLDivElement>(null);
   const links = useRef<Link[]>([]);
   const rules = useContext(LinkRules);
@@ -51,7 +60,7 @@ const HtmlBlock = memo(function HtmlBlock({ html, sources, conversationId = "" }
   }, [html, sources]);
   // Before anything is painted, and on its own: another known address must not draw the text again, which would close what is open at its numbers.
   useLayoutEffect(() => askFirst(links.current, rules), [html, sources, rules]);
-  return <><div ref={element} className="markdown-block" />{places.map(({ holder, source }, index) => createPortal(<PageNumber conversationId={conversationId} source={source} />, holder, String(index)))}</>;
+  return <><div ref={element} className="markdown-block" />{places.map(({ holder, source }, index) => createPortal(<PageNumber conversationId={conversationId} source={shown?.[index] ?? source} />, holder, String(index)))}</>;
 });
 
 /** A link of the text, and what stands in its place now: itself, or the button that asks first. */

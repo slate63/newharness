@@ -54,7 +54,8 @@ test("a number in a reply shows its page and what to look at, and the copied rep
   await send(page, "And what does it cost?");
   const second = reply(page).last();
   const doubted = second.getByRole("button", { name: "Not on this page: 1,240" });
-  await expect(doubted).toHaveCount(2);
+  await expect(doubted).toHaveCount(1);
+  await expect(second.getByRole("button", { name: "Web page 1, Timetable of the harbour ferry", exact: true })).toHaveCount(1);
   await expect(second.getByRole("button", { name: "This page was only found, not read" })).toHaveCount(1);
   await expect(second.getByRole("button", { name: "There is no page 9 in this conversation" })).toHaveCount(1);
   await expect(second.locator("code").first()).toHaveText("[1]");
@@ -105,6 +106,40 @@ test("a number in a reply shows its page and what to look at, and the copied rep
     await second.getByRole("button", { name: "Copy reply" }).click();
     await expect.poll(() => page.evaluate("navigator.clipboard.readText()")).toBe(`${text}\n\nSources:\n\n[1] Timetable of the harbour ferry, http://ferry.example/times, read on ${new Date().toISOString().slice(0, 10)}`);
   }
+});
+
+test("only the number whose own sentence says what its page does not has a mark, and its box names nothing else", async ({ admin: page, server, script, web }) => {
+  const { chat, found } = await online(page, server, web);
+  const id = await chat();
+  script(readsThen("Hello."));
+  await send(page, "Look at http://ferry.example/times");
+  await expect(reply(page).getByText("Hello.")).toBeVisible();
+  found(id, "http://other.example/", "Other times");
+  script(() => ({ text: "In code `[1]`:\n\n```\n[1]\n```\n\nIt sails every hour [1]. A ticket costs 1,240 crowns [1].\n\n- It has 88 seats [1], and so says another [2]\n- `x[1]` is run by an old company [1]\n\n| Ticket | Price |\n| --- | --- |\n| One | 1,250 [1] |\n| Two | 2,480 [1] |\n\nOthers say more [2]." }));
+  await send(page, "Tell me more");
+  const second = reply(page).last(), marks = second.locator(".page-number"), one = "Web page 1, Timetable of the harbour ferry";
+  await expect(marks).toHaveCount(8);
+  const notRead = "Web page 2, Other times, This page was only found, not read";
+  const names = [one, `${one}, Not on this page: 1,240`, `${one}, Not on this page: 88`, notRead, one, one, `${one}, Not on this page: 2,480`, notRead];
+  for (const [index, name] of names.entries()) await expect(marks.nth(index)).toHaveAccessibleName(name);
+  const box = page.getByRole("dialog", { name: /^Web page 1,/ });
+  await marks.nth(0).click();
+  await expect(box.getByRole("link", { name: "Open the page" })).toBeVisible();
+  await expect(box).not.toContainText("Not on this page");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeHidden();
+  await marks.nth(1).click();
+  await expect(box).toContainText("Not on this page: 1,240");
+  await expect(box).not.toContainText("88");
+  for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme });
+    await expect(box).toBeVisible();
+    await page.screenshot({ path: `test-results/web-sources-pictures/marks-${width}-${colorScheme}.png`, animations: "disabled" });
+  }
+  // The same after the page was loaded again.
+  await page.reload();
+  for (const [index, name] of names.entries()) await expect(marks.nth(index)).toHaveAccessibleName(name);
 });
 
 test("a link the person did not write asks first, one they wrote and a source open at once", async ({ admin: page, server, script, web }) => {

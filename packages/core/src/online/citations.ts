@@ -119,23 +119,34 @@ const mostNumbers = 50, mostMissing = 10, longestMissing = 200;
 export function webSources(web: Web, space: UserSpace, conversationId: string, text: string): WebSource[] | undefined {
   const pages = new Map(web.pages.lasting(space, conversationId).map((page) => [page.number, page]));
   if (!pages.size && !(web.ready("pages") && webOn(space, conversationId))) return undefined;
-  const said = new Map<number, string[]>();
-  for (const { number, sentence } of citedPages(text).slice(0, mostNumbers)) said.set(number, [...(said.get(number) ?? []), sentence]);
+  const said = new Map<number, string[]>(), cited = citedPages(text);
+  for (const { number, sentence } of cited.slice(0, mostNumbers)) said.set(number, [...(said.get(number) ?? []), sentence]);
   if (!said.size) return undefined;
-  return [...said].map(([number, given]) => sourceOf(web, space, conversationId, number, pages.get(number), given));
+  return [...said].map(([number, given]) => sourceOf(web, space, conversationId, number, pages.get(number), given, cited.filter((each) => each.number === number).length));
 }
 
-function sourceOf(web: Web, space: UserSpace, conversationId: string, number: number, page: WebPage | undefined, said: string[]): WebSource {
+/** The sentences with something that a page does not hold, each once, with their places among those given. */
+export function doubtsIn(said: readonly string[], page: string | Comparable): { sentence: string; at: number[]; missing: string[] }[] {
+  const places = new Map<string, number[]>();
+  for (const [place, sentence] of said.entries()) places.set(sentence, [...(places.get(sentence) ?? []), place]);
+  return [...places].map(([sentence, at]) => ({ sentence, at, missing: missingFrom(sentence, page) })).filter(({ missing }) => missing.length);
+}
+
+/** `said`: the sentences that name the page, of those that are looked at. `count`: how often the whole reply names it. */
+function sourceOf(web: Web, space: UserSpace, conversationId: string, number: number, page: WebPage | undefined, said: string[], count: number): WebSource {
   const { address, site, title, date } = page ?? { address: "", site: "", title: "", date: null };
   const source = { number, address, site, title, date, readAt: "", missing: [], quote: "" };
   if (!page) return { ...source, check: "no-page" };
   const saved = page.state === "read" ? savedText(web, space, conversationId, number) : undefined;
   if (saved === undefined) return { ...source, check: "not-read" };
-  const ready: Comparable = prepared(saved);
-  const checked = said.map((sentence) => ({ sentence, missing: missingFrom(sentence, ready) }));
-  const missing = [...new Set(checked.flatMap((each) => each.missing))].slice(0, mostMissing).map((each) => firstOf(each, longestMissing));
-  const first = said[0] ?? "", doubtful = checked.find((each) => each.missing.length)?.sentence ?? first;
-  return { ...source, readAt: page.at, check: missing.length ? "missing" : "ok", missing, quote: closest(doubtful, saved) || (doubtful === first ? "" : closest(first, saved)) };
+  const doubts = doubtsIn(said, prepared(saved)), shown = (missing: string[]) => [...new Set(missing)].slice(0, mostMissing).map((each) => firstOf(each, longestMissing));
+  const missing = shown(doubts.flatMap((each) => each.missing));
+  const first = said[0] ?? "", doubtful = doubts[0]?.sentence ?? first;
+  const atAll = doubts.length === 0 || doubts[0]?.at.length === count;
+  return {
+    ...source, readAt: page.at, check: missing.length ? "missing" : "ok", missing, quote: closest(doubtful, saved) || (doubtful === first ? "" : closest(first, saved)),
+    ...(atAll ? {} : { places: { count, doubts: doubts.map((each) => ({ at: each.at, missing: shown(each.missing) })) } }),
+  };
 }
 /** Nothing when its file is gone, so that the other pages are still looked at. */
 function savedText(web: Web, space: UserSpace, conversationId: string, number: number): string | undefined {

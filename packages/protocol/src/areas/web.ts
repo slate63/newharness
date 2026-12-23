@@ -31,6 +31,11 @@ export type WebPage = z.infer<typeof WebPage>;
 export const WebSource = z.object({
   number: z.number().int(), address: z.string(), site: z.string(), title: z.string(), date: z.string().nullable(), readAt: z.string(),
   check: z.enum(["ok", "no-page", "not-read", "missing"]), missing: z.array(z.string()).max(10), quote: z.string().max(300),
+  /**
+   * Which of the page's numbers stand in a sentence with something that is missing, when not all do. `count` says how often the reply names the page
+   * outside of code. `at` holds places among those, in the order of the text and from 0, and `missing` what is missing from the sentence they stand in.
+   */
+  places: z.object({ count: z.number().int(), doubts: z.array(z.object({ at: z.array(z.number().int()), missing: z.array(z.string()).max(10) })) }).optional(),
 });
 export type WebSource = z.infer<typeof WebSource>;
 

@@ -61,6 +61,19 @@ describe("a reply that names pages", () => {
     expect((await says(id, "It costs 1240 crowns [1].")).webSources).toMatchObject([{ number: 1, check: "ok", missing: [] }]);
   });
 
+  it("says which of a page's numbers stand in a sentence with something that is missing, unless all do", async () => {
+    const { chat, read, says } = await online();
+    const id = await chat();
+    await read(id, "http://ferry.example/", "Timetable", "A ticket costs 1,240 crowns.");
+    expect((await says(id, "See `[1]`. It sails [1]. It has 88 seats [1] and [2] 77 beds [1]. It costs 1,240 crowns [1].")).webSources?.map(({ number, places }) => [number, places])).toEqual([
+      [1, { count: 4, doubts: [{ at: [1, 2], missing: ["88", "77"] }] }], [2, undefined],
+    ]);
+    expect((await says(id, "It has 88 seats [1][1].")).webSources?.[0]).not.toHaveProperty("places");
+    expect((await says(id, "It sails [1].")).webSources?.[0]).not.toHaveProperty("places");
+    // What comes after the first fifty is counted, but not looked at.
+    expect((await says(id, `It has 88 seats [1]. ${"It sails [1]. ".repeat(50)}It has 77 beds [1].`)).webSources?.[0]).toMatchObject({ missing: ["88"], places: { count: 52, doubts: [{ at: [0], missing: ["88"] }] } });
+  });
+
   it("is checked for the first fifty numbers", async () => {
     const { chat, says } = await online();
     const { webSources: sources } = await says(await chat(), Array.from({ length: 60 }, (_, n) => `[${n + 1}]`).join(" "));

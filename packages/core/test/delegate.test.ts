@@ -45,6 +45,7 @@ async function setup(options: { tasks: object; turns?: Turns; atOnce?: number; h
   }, {
     tools: (_space, conversation) => tools.filter((tool) => mayUse(conversation, tool.name)), helpersAtOnce: () => atOnce, ...hooks,
   });
+  h.connectFiles(workspaces);
   const folderOf = (space: UserSpace) => join(h.dir, "work", space.id);
   workspaces.agentFolder = (space) => { mkdirSync(folderOf(space), { recursive: true }); return folderOf(space); };
   const closed: string[] = [];

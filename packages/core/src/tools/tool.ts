@@ -43,6 +43,8 @@ export type ToolContext = {
 export type Tool = {
   name: string;
   description: string;
+  /** Instead of `description`, when a conversation's beginning is built. */
+  describe?: (conversation: StoredConversation) => string;
   kinds: Conversation["kind"][];
   parameters: z.ZodType;
   /** What a call may hold, when that is more than `parameters`, which makes the definition: arguments of older definitions. Calls are parsed with this. */
@@ -55,7 +57,8 @@ export function defineTool<S extends z.ZodType, A extends z.ZodType = S>(tool: O
   return tool as unknown as Tool;
 }
 
-export function toolDefinition(tool: Tool): ToolDefinition {
+/** Without a conversation `description` counts. */
+export function toolDefinition(tool: Tool, conversation?: StoredConversation): ToolDefinition {
   const { $schema: _schema, additionalProperties: _extra, ...parameters } = z.toJSONSchema(tool.parameters, { io: "input" }) as Record<string, unknown>;
-  return { type: "function", function: { name: tool.name, description: tool.description, parameters } };
+  return { type: "function", function: { name: tool.name, description: (conversation && tool.describe?.(conversation)) ?? tool.description, parameters } };
 }

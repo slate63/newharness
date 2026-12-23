@@ -27,6 +27,7 @@ async function setup(script: (request: FakeRequest) => FakeReply) {
   let tools: Tool[] = [];
   const h = await createHarness(script, { tools: (_space, conversation) => tools.filter((tool) => mayUse(conversation, tool.name)) });
   workspaces.agentFolder = (space) => { const folder = join(h.dir, "work", space.id); mkdirSync(folder, { recursive: true }); return folder; };
+  h.connectFiles(workspaces);
   tools = [readTool(h.spaces, workspaces), writeTool(h.spaces, workspaces), delegateTool(h.spaces, workspaces, () => h.engine)];
   /** Every helper's conversation as it was made. */
   const made: StoredConversation[] = [];

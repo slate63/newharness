@@ -38,7 +38,7 @@ export const instructionsHash = (conversation: StoredConversation, userInstructi
 export function buildPrefix(input: PrefixInput): PrefixBody {
   const { conversation, model, tools } = input;
   const shell = input.protocol === "shell";
-  const definitions = shell ? [] : tools.map(toolDefinition);
+  const definitions = shell ? [] : tools.map((tool) => toolDefinition(tool, conversation));
   // Without tool calls a helper has only commands, so it is not told of edit and the rest.
   const helperTools = conversation.helper ? (shell ? ["run"] : (helperKinds[conversation.helper.kind]?.tools ?? [])) : undefined;
   const sections: PrefixPart[] = [

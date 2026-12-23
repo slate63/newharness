@@ -169,6 +169,9 @@ export const writeTool = (spaces: UserSpaces, workspaces: Workspaces) => defineT
     if (file && before === content) return { text: `${target.path} already holds exactly that.`, summary: "no change", detail: { path: target.path, hash: file.hash } };
     const refusal = await permit(space, context, target.path, unifiedDiff(target.path.replace(/^\/workspace\//, ""), before ?? "", content), before === undefined);
     if (refusal) return { ok: false, text: refusal, summary: "not allowed by the user", detail: { path: target.path, notAllowed: true } };
-    return save(workspace, context, target.path, before, content);
+    const output = await save(workspace, context, target.path, before, content);
+    const { created } = (output.detail ?? {}) as { created?: boolean };
+    if (!created || !target.path.startsWith("/workspace/")) return output;
+    return { ...output, detail: { ...(output.detail as object), made: [spaces.made.note(space, context.conversation.id, target.path).id] } };
   },
 });

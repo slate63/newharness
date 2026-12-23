@@ -22,6 +22,7 @@ async function setup(over: Partial<Omit<StoredConversation, "parentId">> = {}) {
   const folder = join(h.dir, "work");
   mkdirSync(folder);
   workspaces.agentFolder = () => folder;
+  h.connectFiles(workspaces);
   const begin = () => h.create({ kind: "agent", workspaceId: "w", window: "agent", mode: "accept-edits", ...over }).id;
   const id = begin();
   /** Has the model make one call and gives what it was answered. */

@@ -879,7 +879,7 @@ export class Engine {
     // The person chooses from what there is today. The model keeps to what the conversation began with.
     const shell = rendered.prefix.body.protocol === "shell";
     const tools = this.#hooks.tools(space, conversation, startedBy ? undefined : shell ? ["run"] : rendered.body.tools.map((entry) => entry.function.name));
-    const definitions = startedBy || shell ? tools.map((entry) => toolDefinition(entry)) : rendered.body.tools;
+    const definitions = startedBy || shell ? tools.map((entry) => toolDefinition(entry, conversation)) : rendered.body.tools;
     const checked = checkToolCall({ id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }, definitions);
     if (!checked.ok) return finish(call.name, { ok: false, text: checked.error, summary: "invalid call" }, true);
     if (this.#repeats(space, id, call) >= identicalCalls) {
@@ -996,7 +996,8 @@ export class Engine {
   /** Whether the web was switched on in a conversation that began without it, and beginning anew would bring it. */
   async #gainsWeb(space: UserSpace, id: string, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }): Promise<boolean> {
     if (!webOn(space, id) || prefix.body.protocol !== "tools" || !body.tools.length || offersWeb(body.tools)) return false;
-    if (!offersWeb(this.#hooks.tools(space, space.conversation(id)).map((tool) => toolDefinition(tool)))) return false;
+    const conversation = space.conversation(id);
+    if (!offersWeb(this.#hooks.tools(space, conversation).map((tool) => toolDefinition(tool, conversation)))) return false;
     // A model that was found to make no calls would get no tools at all.
     const model = await this.#modelOf(space, id).catch(() => undefined);
     return model !== undefined && model.info.tools !== false;

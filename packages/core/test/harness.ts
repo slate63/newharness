@@ -5,6 +5,7 @@ import type { PushedEvent } from "@newharness/protocol";
 import { FakeModel, type Script } from "../../../tests/fixtures/fake-model.ts";
 import { Engine, type EngineHooks } from "../src/conversation/engine.ts";
 import type { StoredConversation } from "../src/conversation/store.ts";
+import type { Services } from "../src/server/services.ts";
 import { Connections } from "../src/models/connections.ts";
 import { Store } from "../src/storage/database.ts";
 import { sha256 } from "../src/storage/ids.ts";
@@ -12,6 +13,7 @@ import { FileSecretStore } from "../src/storage/secrets.ts";
 import { askUser } from "../src/tools/ask-user.ts";
 import { Bus } from "../src/users/bus.ts";
 import { type UserSpace, UserSpaces } from "../src/users/space.ts";
+import type { Workspaces } from "../src/workspace/registry.ts";
 
 /** A core without a server around it, on a scripted model. */
 export async function createHarness(script?: Script, hooks: Partial<EngineHooks> = {}) {
@@ -43,5 +45,7 @@ export async function createHarness(script?: Script, hooks: Partial<EngineHooks>
   };
   const say = async (id: string, text: string, space: UserSpace = ada) => { const sent = await engine.send(space, id, { text, attachments: [] }); await sent.finished; return sent.event; };
   const reply = (id: string, space: UserSpace = ada) => space.storeFor(id).path(id).findLast((event) => event.kind === "assistant");
-  return { dir, model, tables, server, spaces, connections, connection, ref, bus, pushed, engine, ada, create, say, reply, log };
+  /** What the files feature does on a server: the store of made files finds the workspaces of agent work. */
+  const connectFiles = (workspaces: Workspaces) => spaces.made.connect({ bus, workspaces } as Services);
+  return { dir, model, tables, server, spaces, connections, connection, ref, bus, pushed, engine, ada, create, say, reply, log, connectFiles };
 }

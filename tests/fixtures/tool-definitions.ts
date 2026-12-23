@@ -24,6 +24,7 @@ export async function startEveryTool(): Promise<SentBeforeTheFirstWord> {
     const { toolDefinition } = await import("../../packages/core/src/tools/tool.ts");
     const client = await server.administrator();
     await everySwitchOn(client);
+    const space = server.core.services.spaces.get((await client.call("server.info", {})).user.id);
     const first = async (id: string): Promise<Sent> => {
       const before = model.requests.length;
       await client.say(id, "hello");
@@ -32,7 +33,7 @@ export async function startEveryTool(): Promise<SentBeforeTheFirstWord> {
       const tools = request.tools ?? [];
       return {
         system: String(request.messages[0]?.content ?? ""),
-        tools: tools.some((entry) => entry.function.name === "run") ? tools : [...tools.slice(0, 1), toolDefinition(runTool(server.core.services.spaces, server.core.services.workspaces)({ engine: "sandbox", reason: "", background: true, network: true, device: null })), ...tools.slice(1)],
+        tools: tools.some((entry) => entry.function.name === "run") ? tools : [...tools.slice(0, 1), toolDefinition(runTool(server.core.services.spaces, server.core.services.workspaces)({ engine: "sandbox", reason: "", background: true, network: true, device: null }), space.conversation(id)), ...tools.slice(1)],
       };
     };
     const chat = await first((await client.call("conversations.create", { kind: "chat" })).id);

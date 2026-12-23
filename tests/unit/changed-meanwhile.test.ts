@@ -17,6 +17,7 @@ async function setup() {
   const folder = join(h.dir, "work");
   mkdirSync(folder);
   workspaces.agentFolder = () => folder;
+  h.connectFiles(workspaces);
   const { id } = h.create({ kind: "agent", workspaceId: "w", window: "agent", mode: "ask" });
   let asked = 0;
   h.bus.add({ userId: "ada", sessionId: "answers", open: new Set([id]), send: (event) => {

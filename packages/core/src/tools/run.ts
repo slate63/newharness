@@ -3,6 +3,7 @@ import { z } from "zod";
 import { decide, destructiveReason, ruleAllows, ruleFor } from "../permissions/permissions.ts";
 import { ApprovalRules } from "../permissions/rules.ts";
 import type { StoredConversation } from "../conversation/store.ts";
+import { modelName } from "../files/made.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { cannotRun } from "../workspace/engines/engine.ts";
@@ -55,13 +56,33 @@ async function offerHosts(hosts: string[], context: ToolContext, spaces: UserSpa
   return notes.join("\n");
 }
 
+/** So many of a step's files are named to the model, and so many to the interface. */
+const mostNamed = 5;
+const mostShown = 20;
+/** What a command made in a chat's folder. It has run, so its result counts even when nobody can look at its files. */
+async function madeBy({ userId, conversation }: ToolContext, spaces: UserSpaces, services?: () => Services): Promise<{ text: string; ids: string[] }> {
+  try {
+    const files = await spaces.made.look(spaces.get(userId), conversation.id);
+    const names = files.slice(0, mostNamed).map((file) => modelName(file.name)).join(", ");
+    const more = files.length > mostNamed ? ` and ${files.length - mostNamed} more` : "";
+    return { text: files.length ? `[The user can now see and download: ${names}${more}]` : "", ids: files.slice(0, mostShown).map((file) => file.id) };
+  } catch (error) {
+    // Without the message, which can hold the name of a file.
+    services?.().config.log(`The files that a command made could not be looked at: ${(error as NodeJS.ErrnoException).code ?? (error as Error).name}`);
+    return { text: "", ids: [] };
+  }
+}
+
+const description = "Run a bash command in /workspace. Python 3, Node, git and common tools are there. There is no network unless the user allowed a host. Set background for servers and long jobs, then read its output file. Pass a handle to stop a background command.";
 const parameters = z.object({
   command: z.string().optional(), reason: z.string().optional().describe("Why, in a few words, for the user"), background: z.boolean().optional(), handle: z.string().optional().describe("A background command to stop"),
 });
 /** Made once for the server; `services` is asked only when a command runs. The function it gives makes the tool for one place. */
-export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: AllowHost, _services?: () => Services) => (place: CommandStatus): Tool => defineTool({
+export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: AllowHost, services?: () => Services) => (place: CommandStatus): Tool => defineTool({
   name: "run",
-  description: "Run a bash command in /workspace. Python 3, Node, git and common tools are there. There is no network unless the user allowed a host. Set background for servers and long jobs, then read its output file. Pass a handle to stop a background command.",
+  description,
+  // What commands make in agent work is seen in the changes of the workspace.
+  describe: ({ kind }) => (kind === "chat" ? `${description} Files you make in /workspace are shown to the user with a download button. Name them in your reply.` : description),
   kinds: ["chat", "agent"],
   parameters,
   // A conversation that began in one place may go on in another, whose definition holds less.
@@ -84,10 +105,11 @@ export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: 
     const result = await workspace.run(command, { timeoutMs: foregroundLimit, signal: context.signal, onOutput: context.stream });
     if (result.stopped) throw new Error("Stopped.");
     const network = await offerHosts(workspace.refusedHosts(), context, spaces, allowHost);
+    const made = await madeBy(context, spaces, services);
     const status = result.timedOut ? `[Stopped after ${foregroundLimit / 1000} seconds. Use background for long commands.]` : result.exitCode === 0 ? "" : `[Exit code ${result.exitCode}]`;
     return {
-      ok: result.exitCode === 0 && !result.timedOut, text: [result.output.trimEnd(), status, network].filter(Boolean).join("\n") || "(No output. Exit code 0.)",
-      summary: `ran ${short} (${result.timedOut ? "timed out" : `exit ${result.exitCode}`})`, detail: { command, exitCode: result.exitCode, ...(result.timedOut ? { timedOut: true } : {}) },
+      ok: result.exitCode === 0 && !result.timedOut, text: [[result.output.trimEnd(), status, network].filter(Boolean).join("\n") || "(No output. Exit code 0.)", made.text].filter(Boolean).join("\n"),
+      summary: `ran ${short} (${result.timedOut ? "timed out" : `exit ${result.exitCode}`})`, detail: { command, exitCode: result.exitCode, ...(result.timedOut ? { timedOut: true } : {}), ...(made.ids.length ? { made: made.ids } : {}) },
     };
   },
 });

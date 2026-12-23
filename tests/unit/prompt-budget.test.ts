@@ -48,6 +48,11 @@ describe("what the assistant is told before the first word", () => {
     expect(sent[kind].system.startsWith(baseInstructions(kind, undefined, "search"))).toBe(true);
     for (const web of ["none", "pages", "search"] as const) expect(tokens(baseInstructions(kind, undefined, web)), web).toBeLessThanOrEqual(base[kind]);
   });
+  it("tells only a chat that its files get a download button", () => {
+    const run = (kind: "chat" | "agent") => sent[kind].tools.find((definition) => definition.function.name === "run")?.function.description;
+    expect(run("chat")).toContain("Files you make in /workspace are shown to the user with a download button. Name them in your reply.");
+    expect(run("agent")).not.toContain("download");
+  });
   it("grows by little for the web", () => {
     const before = JSON.parse(readFileSync(join(import.meta.dirname, "../fixtures/begin-without-web.json"), "utf8")) as { tools: ToolDefinition[] };
     const growth = (name: string) => { const [now, then] = [sent.chat.tools, before.tools].map((tools) => size(tools.filter((tool) => tool.function.name === name))) as [number, number]; return now - then; };

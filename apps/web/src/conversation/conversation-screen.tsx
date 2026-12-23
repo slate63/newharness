@@ -39,6 +39,7 @@ import { routeAddress } from "../state/route.ts";
 import { SkillBar } from "./skill-bar.tsx";
 import { useFollowing } from "./use-following.ts";
 import { useSpokenReply } from "./use-spoken-reply.ts";
+import { WebSwitch } from "./web-switch.tsx";
 
 const words = strings.chat;
 const none: PanelItem[] = [];
@@ -180,6 +181,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
         {context && <ContextWarning id={id} context={context} busy={busy} onCompact={jump} />}
         <Composer
           draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
+          beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} onSwitch={(web) => updateConversation({ id, web })} />}
           controls={
             <>
               <span className="picker-fixed" title={words.modelFixed}>{modelLabel(model)}</span>

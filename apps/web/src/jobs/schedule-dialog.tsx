@@ -19,7 +19,7 @@ const week = [1, 2, 3, 4, 5, 6, 0];
 
 export function ScheduleDialog({ schedule, onClose }: { schedule: Schedule | null; onClose: () => void }) {
   const [work, setWork] = useState<Work>(() => (schedule
-    ? { title: schedule.name, prompt: schedule.prompt, workspace: schedule.workspaceId, mode: schedule.mode, model: schedule.model, turns: String(schedule.limits.turns), minutes: String(schedule.limits.minutes) }
+    ? { title: schedule.name, prompt: schedule.prompt, workspace: schedule.workspaceId, mode: schedule.mode, model: schedule.model, turns: String(schedule.limits.turns), minutes: String(schedule.limits.minutes), web: schedule.web ?? false }
     : emptyWork()));
   const [plan, setPlan] = useState<Plan>(() => (schedule ? fromCron(schedule.cron) : { every: "weekday", time: "09:00" }));
   const [timeZone, setTimeZone] = useState(schedule?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -33,7 +33,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule: Schedule | nul
     const saved = await attempt(async () => {
       const workspaceId = await resolveWorkspace(work.workspace);
       change({ workspace: workspaceId });
-      putSchedule(await call("schedules.save", { ...(schedule && { id: schedule.id }), name: work.title.trim(), prompt: work.prompt, workspaceId, mode: work.mode, model: work.model, limits: workLimits(work), enabled, cron: toCron(plan), timeZone }));
+      putSchedule(await call("schedules.save", { ...(schedule && { id: schedule.id }), name: work.title.trim(), prompt: work.prompt, workspaceId, mode: work.mode, model: work.model, limits: workLimits(work), enabled, cron: toCron(plan), timeZone, ...(work.web !== (schedule?.web ?? false) && { web: work.web }) }));
       return true;
     });
     setBusy(false);

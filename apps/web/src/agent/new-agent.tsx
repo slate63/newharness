@@ -4,6 +4,7 @@ import { AddModel, NoModelForMember } from "../conversation/add-model.tsx";
 import { Composer } from "../conversation/composer.tsx";
 import { EffortPicker, ModelPicker } from "../conversation/controls.tsx";
 import { DropArea, ModelTrouble, ScreenHead } from "../conversation/conversation-screen.tsx";
+import { useWebChoice, WebSwitch } from "../conversation/web-switch.tsx";
 import { useSandboxProblem } from "../skills/facts.tsx";
 import { attempt } from "../state/calls.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
@@ -48,6 +49,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
   const workspace = chosen?.id ?? newWorkspace;
   const project = useProject(wantedProject)?.id ?? null;
   const [incognito, setIncognito] = useState(false);
+  const web = useWebChoice(incognito);
   const chooseProject = (id: string | null): void => {
     setProject(id);
     const own = projects.get().list?.find((each) => each.id === id)?.workspaceId;
@@ -65,7 +67,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
     await attempt(async () => {
       const workspaceId = await resolveWorkspace(workspace);
       setWorkspace(workspaceId);
-      await startChat({ kind: "agent", workspaceId, mode, model, effort, ...(project && { projectId: project }), ...(incognito && { incognito }) }, newAgent);
+      await startChat({ kind: "agent", workspaceId, mode, model, effort, ...(project && { projectId: project }), ...(incognito && { incognito }), ...web.params }, newAgent);
     });
     setStarting(false);
   };
@@ -79,6 +81,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
           {noSandbox && <p className="help">{noSandbox}</p>}
           <Composer
             draftId={newAgent} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : null} onSend={() => void start()}
+            beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
             controls={<><ModelPicker selected={model} onSelect={setModel} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}
           />
           <div className="place" role="group" aria-label={strings.place.label}>

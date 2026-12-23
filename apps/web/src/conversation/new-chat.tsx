@@ -17,6 +17,7 @@ import { Composer } from "./composer.tsx";
 import { EffortPicker, ModelPicker } from "./controls.tsx";
 import { DropArea, ModelTrouble, ScreenHead } from "./conversation-screen.tsx";
 import { defaultModel } from "./model-menu.tsx";
+import { useWebChoice, WebSwitch } from "./web-switch.tsx";
 
 const words = strings.chat;
 
@@ -38,10 +39,11 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
   useLengthCheck(model?.connectionId, model?.model, !findModel(connections, model)?.model.contextSize);
   const [effort, setEffort] = useState<ReasoningEffort>("medium");
   const [incognito, setIncognito] = useState(false);
+  const web = useWebChoice(incognito);
   const [instructions, setInstructions] = useState("");
   const [starting, setStarting] = useState(false);
 
-  const options: Params<"conversations.create"> = { kind: "chat", ...(model && { model }), effort, ...(project && { projectId: project.id }), ...(incognito && { incognito }), ...(instructions.trim() && { instructions: instructions.trim() }) };
+  const options: Params<"conversations.create"> = { kind: "chat", ...(model && { model }), effort, ...(project && { projectId: project.id }), ...(incognito && { incognito }), ...web.params, ...(instructions.trim() && { instructions: instructions.trim() }) };
   const start = async (): Promise<void> => {
     if (!model) return;
     setStarting(true);
@@ -57,6 +59,7 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
           <ModelTrouble model={model} />
           <Composer
             draftId={newChat} projectId={projectId} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
+            beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
             controls={<><ModelPicker selected={model} onSelect={setChosen} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}
           />
           <div className="place" role="group" aria-label={strings.place.label}>

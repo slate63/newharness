@@ -1,5 +1,19 @@
 export const web = {
   title: "The web", offline: "The server's offline mode is on, so none of this works now.",
+  here: {
+    use: "Use the web", isOn: "The web is switched on here", title: "Use the web here", switchOn: "Switch on", inNewChats: "Also in new chats",
+    searches: (service: string) => `Search words go to ${service}, and the sites the assistant reads see this server's address.`, opens: "The sites the assistant opens see this server's address.",
+    administrator: "The administrator can see which sites were opened.", readsAgain: "The model then reads this conversation once again, which can take a while.", cannotCall: "This model cannot look things up by itself.",
+  },
+  row: {
+    doing: { search: (query: string) => `Searching the web for ${query}`, look: (query: string, place: string) => `Looking for ${query} in ${place}`, open: (place: string) => `Opening ${place}` },
+    asked: { search: (query: string) => `Search the web for ${query}`, look: (query: string, place: string) => `Look for ${query} in ${place}`, open: (place: string) => `Open ${place}` },
+    page: (number: string) => `web page ${number}`, link: (link: string, page: string) => `link ${link} on web page ${page}`, and: (before: string, last: string) => `${before} and ${last}`, more: (count: number) => `${count} more`,
+    read: (sites: string) => `Read ${sites}`, notRead: (sites: string) => `Could not read ${sites}`, lookedFor: (query: string, sites: string) => `Looked for ${query} in ${sites}`,
+    foundNothing: (query: string) => `Found nothing for ${query}`, noneRead: (query: string) => `Found pages for ${query}, but could not read any`,
+    words: (query: string) => `Searched for: ${query}`, pages: "Pages", states: { read: "Read", failed: "Could not be read", found: "Not opened" },
+  },
+  work: { use: "Let it use the web", searches: (service: string) => `Its search words go to ${service} without asking you.`, opens: "The sites it opens see this server's address.", off: "The administrator has not switched the web on." },
   levels: { off: "Off", pages: "Open pages people name", search: "Search too" },
   levelHelp: { off: "The assistant has no access to the web.", pages: "No outside service. A site sees this server's address.", search: "Search words go to one service." },
   service: "Search service", services: { brave: "Brave Search", tavily: "Tavily", searxng: "SearXNG", wikipedia: "Wikipedia" },

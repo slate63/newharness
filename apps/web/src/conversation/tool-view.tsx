@@ -12,6 +12,8 @@ import { ActionButton, Badge, CopyButton } from "../ui/parts.tsx";
 import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, panelFacts, runFacts } from "./describe-call.ts";
 import { HelpersCard, useHelperRows } from "./helpers-view.tsx";
 import type { ToolUse } from "./history.ts";
+import { isWebCall } from "./web-call.ts";
+import { WebRow } from "./web-row.tsx";
 
 const words = strings.tools;
 const shortChange = 12;
@@ -27,6 +29,7 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
   const connector = call.name === "call_tool" ? connectorCall(call, result?.body.detail).connector : "";
   const facts = runFacts(result?.body.detail);
   if (helpers.rows.length > 0) return <HelpersCard conversationId={conversationId} call={call} rows={helpers.rows} live={helpers.live} note={helpers.rows.some((row) => row.state === "interrupted") ? (result?.body.text ?? words.noResult) : ""} />;
+  if (isWebCall(call, result?.body.detail)) return <WebRow use={use} running={running} waiting={waiting} />;
   const made = call.name === "panel" && result?.body.ok ? panelFacts(result.body.detail) : null;
   if (made) return <PanelCard {...made} title={argument(call, "title")} />;
   const changed = result?.body.ok ? changeFacts(result.body.detail) : null;

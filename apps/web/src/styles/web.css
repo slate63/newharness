@@ -6,3 +6,9 @@
 .web-said { display: grid; gap: 0.5rem; width: 100%; max-width: 36rem; }
 /* Empty, it only waits to be read out. Out of the grid it takes no gap of its own. */
 .web-said:empty { position: absolute; width: 0; }
+.web-switch { flex: none; }
+.web-switch[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.web-sentence { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.web-body, .web-pages { display: grid; gap: 0.5rem; overflow-wrap: anywhere; }
+.web-pages { margin: 0; padding: 0; list-style: none; }
+.web-page { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.5rem; }

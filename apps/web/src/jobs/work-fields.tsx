@@ -3,14 +3,15 @@ import { ModeChoice } from "../agent/modes.tsx";
 import { choosable } from "../conversation/model-menu.tsx";
 import { models, nameAmong } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
+import { useWebReady, webStatus } from "../state/web.ts";
 import { strings } from "../strings.ts";
-import { SelectField, TextArea, TextField } from "../ui/field.tsx";
+import { SelectField, Switch, TextArea, TextField } from "../ui/field.tsx";
 import { WorkspaceSelect } from "../workspaces/workspace-select.tsx";
 
 const words = strings.jobs;
 
 /** What a job and a schedule have in common. Limits are text while they are typed; empty means the server's own. */
-export type Work = { title: string; prompt: string; workspace: string; mode: PermissionMode; model: ModelRef | null; turns: string; minutes: string };
+export type Work = { title: string; prompt: string; workspace: string; mode: PermissionMode; model: ModelRef | null; turns: string; minutes: string; web: boolean };
 const highest: JobLimits = { turns: 1000, minutes: 10_000 };
 
 const limitProblem = (text: string, most: number): string | null => {
@@ -27,6 +28,14 @@ function decode(value: string): ModelRef | null {
   return { connectionId, model };
 }
 
+/** Nobody is there when it searches, so agreeing here agrees to all its searches. Where the web is off for everyone it can only be switched off. */
+function WebChoice({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  const ready = useWebReady("pages");
+  const service = useStore(webStatus)?.service ?? "";
+  const { use, searches, opens, off } = strings.web.work;
+  return (ready || on) && <Switch label={use} help={!ready ? off : service ? searches(service) : opens} needsServer={false} checked={on} onChange={onChange} />;
+}
+
 export function WorkFields({ work, titleLabel, titleHelp, onChange }: { work: Work; titleLabel: string; titleHelp?: string; onChange: (change: Partial<Work>) => void }) {
   const choices = choosable(useStore(models, (state) => state.connections));
   return (
@@ -36,6 +45,7 @@ export function WorkFields({ work, titleLabel, titleHelp, onChange }: { work: Wo
       <WorkspaceSelect value={work.workspace} onChange={(workspace) => onChange({ workspace })} />
       <ModeChoice value={work.mode} onChange={(mode) => onChange({ mode })} />
       <p className="help">{words.modeNote}</p>
+      <WebChoice on={work.web} onChange={(web) => onChange({ web })} />
       <SelectField label={strings.chat.model} value={encode(work.model)} onChange={(value) => onChange({ model: decode(value) })}>
         <option value="">{words.mainModel}</option>
         {choices.map(({ connection, models: list }) => <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{nameAmong(model.id, connection.models)}</option>)}</optgroup>)}

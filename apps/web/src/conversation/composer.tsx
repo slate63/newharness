@@ -20,9 +20,9 @@ export function useAttachBlock(): string | null {
   return offered ? host : strings.attachments.unavailable;
 }
 
-/** The message box with its controls. `draftId` says whose draft it edits; `controls` are the pickers beside the send button. */
-export function Composer({ draftId, projectId = null, workspaceId = null, blocked, onSend, onFork, onCommand, onStop, controls }: {
-  draftId: string; projectId?: string | null; workspaceId?: string | null; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; controls: ReactNode;
+/** The message box with its controls. `draftId` says whose draft it edits; `controls` are the pickers below the send button. */
+export function Composer({ draftId, projectId = null, workspaceId = null, blocked, onSend, onFork, onCommand, onStop, beside, controls }: {
+  draftId: string; projectId?: string | null; workspaceId?: string | null; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; /** Stands beside the paperclip. */ beside?: ReactNode; controls: ReactNode;
 }) {
   const draft = useStore(drafts, (all) => draftOf(all, draftId));
   const box = useRef<HTMLTextAreaElement>(null);
@@ -87,6 +87,7 @@ export function Composer({ draftId, projectId = null, workspaceId = null, blocke
       </div>
       <div className="composer-row">
         <IconButton icon="clip" label={strings.attachments.add} blocked={noFiles} needsServer onClick={() => void pickFiles().then((files) => addFiles(draftId, files))} />
+        {beside}
         <div className="composer-controls">{controls}</div>
       </div>
     </form>

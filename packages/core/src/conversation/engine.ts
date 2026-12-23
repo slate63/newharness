@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Attachment, builtInEngine, type CommandStatus, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
-import { checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
+import { type Attachment, builtInEngine, type CommandStatus, type ConnectionModel, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, otherNames, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
+import { checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, sameModelName, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
 import { writesBlocks } from "../helpers/kinds.ts";
@@ -57,6 +57,12 @@ const mostQueued = 20;
 const shownQueue = (inbox: Queued[]): QueuedMessage[] => inbox.map(({ id, body: { text, attachments } }) => ({ id, text, attachments }));
 
 const cutShort = "This was cut short, so it may have been done in part. Check before doing it again.";
+
+/** How a model calls tools at the start. One that failed the tool test writes commands as plain text or, where there are none, is only told of earlier calls. */
+function callsOf({ tools: able }: ConnectionModel, tools: readonly Tool[]): { protocol: "tools" | "shell"; describeCalls: boolean } {
+  const commands = tools.some((tool) => tool.name === "run");
+  return { protocol: able === false && commands ? "shell" : "tools", describeCalls: able === false && !commands };
+}
 
 /** What a conversation did with a skill before a message started it. */
 export type SkillBefore = "none" | "retired" | "active";
@@ -839,8 +845,10 @@ export class Engine {
         if (usage && !holdsPicture(messages)) learnRatio(model.ref.model, characters(messages, body.tools), usage.promptTokens);
         const block = rendered.prefix.body.protocol === "shell" ? blockCall(message.content, writesBlocks(conversation)) : undefined;
         if (block) message.toolCalls = [{ id: `sh_${newId()}`, type: "function", function: { name: block.name, arguments: JSON.stringify(block.args) } }];
+        const name = delta.model?.trim().slice(0, 300);
+        if (name) this.#connections.noteName(space.id, model.ref, name);
         const event = this.append(space, id, "assistant", {
-          text: message.content, reasoning: message.reasoning, model: model.ref.model, ...(usage ? { usage } : {}),
+          text: message.content, reasoning: message.reasoning, model: model.ref.model, ...(name && !sameModelName(name, model.ref.model) ? { answeredBy: name } : {}), ...(usage ? { usage } : {}),
           toolCalls: message.toolCalls.map((call) => ({ id: call.id, name: call.function.name, arguments: call.function.arguments })),
           finish: message.toolCalls.length ? "tools" : finish === "length" ? "length" : "stop",
           ...(finish === "length" ? { problem: "The reply reached its length limit." } : {}),
@@ -1020,6 +1028,7 @@ export class Engine {
     await this.#checkWindow(space, id);
     // What follows is only compared when the user speaks: that is when a re-prefix is allowed to happen.
     if (!files) return;
+    if (await this.#swapped(space, id, current)) return this.#newPrefix(space, id, "model", { firstMessage, model, swapped: true });
     if (await this.#seesDifferently(space, id, current.body, files)) return this.#newPrefix(space, id, "vision", { firstMessage });
     if (await this.#gainsWeb(space, id, current)) return this.#newPrefix(space, id, "tools", { firstMessage });
     if (!firstMessage) return;
@@ -1027,6 +1036,24 @@ export class Engine {
     const parts = await this.#hooks.prefixParts(space, conversation, firstMessage);
     if (instructionsHash(conversation, space.settings().instructions, parts) !== current.body.instructionsHash) return this.#newPrefix(space, id, "instructions", { firstMessage });
     if (windowSizes[conversation.window] !== current.body.askedWindow) return this.#newPrefix(space, id, "window", { firstMessage });
+  }
+
+  /** Whether the program has begun to answer with another model since the person's last message, and that one would be sent something else. */
+  async #swapped(space: UserSpace, id: string, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }): Promise<boolean> {
+    const path = space.storeFor(id).path(id);
+    const changed = otherNames(path);
+    const since = path.slice(path.findLastIndex((event) => changed.has(event.id)) + 1);
+    if (!changed.size) return false;
+    // A later message was answered already, and with it this was decided. One that nothing has answered may have been written down without a look at it.
+    const next = since.findIndex((event) => event.kind === "user");
+    if (next >= 0 && since.slice(next).some((event) => event.kind === "assistant")) return false;
+    // It is this model that could not make the calls.
+    if (since.some((event) => event.kind === "prefix" && event.body.reason === "fallback")) return false;
+    const model = await this.#modelOf(space, id).catch(() => undefined);
+    if (!model) return false;
+    const { protocol, describeCalls } = callsOf(model.info, this.#hooks.tools(space, space.conversation(id)));
+    // Pictures were always sent before this was noted.
+    return protocol !== prefix.body.protocol || describeCalls !== (body.describeCalls ?? false) || model.info.vision !== (body.vision ?? true) || model.resendReasoning !== body.resendReasoning;
   }
 
   /** Whether the web was switched on in a conversation that began without it, and beginning anew would bring it. */
@@ -1049,7 +1076,7 @@ export class Engine {
     return [...files, ...path.flatMap((event) => (event.kind === "user" ? event.body.attachments : []))].some((file) => isShown(file) && !leftOut.has(file.id));
   }
 
-  async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string[]; protocol?: "tools" | "shell" }): Promise<void> {
+  async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string[]; protocol?: "tools" | "shell"; /** The program answers with another model by itself. */ swapped?: boolean }): Promise<void> {
     const store = space.storeFor(id);
     const conversation = store.get(id);
     const current = this.#prefixOnPath(space, id);
@@ -1062,9 +1089,9 @@ export class Engine {
     if (window < smallestWindow) throw new UserError("unavailable", tooSmall(ref.model, window));
     const topic = options.firstMessage || store.path(id).filter((event) => event.kind === "user").map((event) => event.body.text).at(-1) || "";
     const tools = this.#hooks.tools(space, conversation);
-    // A model that failed the tool test starts in the plain-text protocol. A new model is judged afresh.
-    const unable = model.info.tools === false && tools.some((tool) => tool.name === "run");
-    const protocol = options.protocol ?? (unable ? "shell" : options.model ? "tools" : (current?.prefix.body.protocol ?? "tools"));
+    // A new model is judged afresh.
+    const judged = callsOf(model.info, tools).protocol;
+    const protocol = options.protocol ?? (judged === "shell" || options.model ? judged : (current?.prefix.body.protocol ?? "tools"));
     const userInstructions = space.settings().instructions;
     const body = buildPrefix({
       conversation, model, window, userInstructions, outsideInstructions: isOutsideText(space.db, userInstructions), tools: model.info.tools === false ? [] : tools, protocol, commands: this.#hooks.commands(space, conversation),
@@ -1077,6 +1104,7 @@ export class Engine {
     const event: EventOf<"prefix">["body"] = {
       reason, model: ref, protocol, tokens: body.parts.reduce((sum, part) => sum + part.tokens, 0),
       summary: options.summary ?? (keepsHistory ? current.prefix.body.summary : ""),
+      ...(current && (options.swapped || !sameModel(current.prefix.body.model, ref)) ? { from: current.prefix.body.model } : {}),
     };
     if (reason === "compaction") event.room = { before: this.contextUse(space, id).used, after: this.#usedWith(space, id, event, body) };
     this.append(space, id, "prefix", event, body);

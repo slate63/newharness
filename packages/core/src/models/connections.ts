@@ -1,5 +1,5 @@
 import { builtInEngine, type Connection, type ConnectionCustom, type ConnectionKind, type ConnectionModel, ConnectionModel as ConnectionModelSchema, type ModelRef, type ModelRoles, usualWindow } from "@newharness/protocol";
-import { cacheIsConfirmed, contextLength, type ContextLength, contextLengths, type DiscoveredModel, type Fetch, listModels, type ModelEndpoint, ModelError, probeModel, type ProbeResult, programOffers, purposeOf } from "@newharness/runtime";
+import { cacheIsConfirmed, contextLength, type ContextLength, contextLengths, type DiscoveredModel, type Fetch, listModels, type ModelEndpoint, ModelError, probeModel, type ProbeResult, programOffers, purposeOf, sameModelName } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
 import type { Database } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -77,6 +77,10 @@ function onlyChat(listed: readonly { id: string; purpose: "chat" | "embedding" }
 /** The name counts as looked up only if there was an answer. */
 const foundWith = (said: ContextLength, name: string | undefined): string | undefined => (said.unsure && !said.size && !said.maximum ? undefined : name);
 
+const nameKey = ({ connectionId, model }: ModelRef): string => `${connectionId} ${model}`;
+/** The name asked for, where the program only writes it a little differently. */
+const heardAs = ({ model }: ModelRef, name: string): string => (sameModelName(name, model) ? model : name);
+
 /** What the person set, but never more than the program says it takes. */
 const together = ({ custom, offeredAtOnce }: Pick<Stored, "custom" | "offeredAtOnce">): number => Math.min(custom.requestsAtOnce ?? 1, offeredAtOnce ?? Number.POSITIVE_INFINITY);
 
@@ -102,6 +106,8 @@ export class Connections {
   readonly #atOnceChanged: (connectionId: string, queueKey: string, atOnce: number) => void;
   readonly #heard = new Map<string, Heard>();
   readonly #asking = new Map<string, Promise<void>>();
+  /** The name that was last heard in a reply or a test, by connection and model. */
+  readonly #names = new Map<string, string>();
   /** When a page last had a program asked. */
   readonly #looked = new Map<string, number>();
 
@@ -373,6 +379,9 @@ export class Connections {
     if (!result) throw new UserError("unavailable", "The test did not finish.");
     // The model is loaded now, so its program can say with what length.
     if (byHand(connection, ref.model) === null) await this.#askLength(userId, model, true, result.model);
+    // What was found holds for the model that was tested, whatever answers next.
+    if (result.model) this.#names.set(nameKey(ref), heardAs(ref, result.model));
+    else this.#names.delete(nameKey(ref));
     return this.updateModel(userId, ref, { tools: result.tools, reasoning: result.reasoning, detail: result.detail });
   }
   /**
@@ -444,6 +453,20 @@ export class Connections {
     const passed = this.#passed(last);
     const other = answered !== undefined && ![model.ref.model, as, last?.under].includes(answered) && (!size || as !== undefined) && !passed.has(answered) && passed.size < mostNames;
     if (other || (last && !size && !last.afterReply)) await this.#askLength(userId, model, true, answered);
+  }
+  /** Notes the name in a reply. What was found in tests is forgotten when another model answers than the last time. */
+  noteName(userId: string, ref: ModelRef, said: string): void {
+    const before = this.#names.get(nameKey(ref));
+    const name = heardAs(ref, said);
+    // The name stays as it was first written, or small differences could add up to another one.
+    if (before !== undefined && sameModelName(before, name)) return;
+    this.#names.set(nameKey(ref), name);
+    if (before === undefined) return;
+    const connection = this.list(userId).find((entry) => entry.id === ref.connectionId);
+    const listed = connection?.models.find((entry) => entry.id === ref.model);
+    if (!connection || !listed || (listed.tools === null && listed.reasoning === null)) return;
+    this.updateModel(userId, ref, { tools: null, reasoning: null, detail: "" });
+    this.#lengthChanged(userId, connection.scope === "shared");
   }
   #passed(heard: Heard | undefined): Map<string, number> { return new Map([...(heard?.passed ?? [])].filter(([, until]) => until > Date.now())); }
   /** Takes the limit from a refusal. The program knows best, except where the person has set a length. */

@@ -22,6 +22,8 @@ export class FakeModel {
   vision: boolean | undefined;
   /** Its list of models states the length too, as that of a llama.cpp server does. */
   listsLength = false;
+  /** What it calls the model in each piece of a reply. Undefined: it does not say. */
+  answersAs: string | undefined;
   /** Chat requests it is answering now. */
   working: FakeRequest[] = [];
   /** How long it takes to say which models it has. */
@@ -79,6 +81,7 @@ export class FakeModel {
     const complete = reply.dieAfter === undefined;
     if (complete) chunks.push({ choices: [{ delta: {}, finish_reason: reply.finish ?? (reply.calls ? "tool_calls" : "stop") }] }, { choices: [], usage, timings: { prompt_ms: 5, predicted_per_second: 50 } });
     else chunks.length = Math.min(chunks.length, reply.dieAfter ?? 0);
+    if (this.answersAs !== undefined) for (const chunk of chunks) Object.assign(chunk as object, { model: this.answersAs });
     const encoder = new TextEncoder();
     this.working.push(request);
     const ended = () => { this.working = this.working.filter((each) => each !== request); };

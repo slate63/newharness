@@ -1,5 +1,8 @@
+import { bareModelName as bare } from "@newharness/protocol";
 import { apiUrl, headersFor } from "./http.ts";
 import type { ModelEndpoint } from "./types.ts";
+
+export { sameModelName } from "@newharness/protocol";
 
 /**
  * How much a model takes, as its program states it, and whether it sees. `size` is in force for each request to the loaded model;
@@ -36,8 +39,6 @@ const length = (size: number | undefined, maximum: number | undefined, unsure = 
 /** Adds what the program says about pictures, if it says it in the one way it is documented to. */
 const seeing = <T extends ContextLength>(said: T, vision: unknown): T => (typeof vision === "boolean" ? { ...said, vision } : said);
 
-/** A name without what people leave out of it and programs add: the publisher, the variant after an @, the file ending, and capitals. */
-const bare = (name: string): string => (name.split("/").at(-1) as string).replace(/@[^@]*$/, "").replace(/\.gguf$/i, "").toLowerCase();
 /**
  * What a program that lists these names calls the model asked for as `model`: that name, or else the one that stood in a reply, or else the only
  * one that is alike, after the one that is the end of it. Some programs answer to names they do not list, so a short name chats well and yet is not found in the list.

@@ -26,6 +26,16 @@ describe("merging events", () => {
   });
 });
 
+describe("a reply under another name than the one asked for", () => {
+  it("is noted at the step where the name changes, on the branch being shown", () => {
+    const named = (id: string, parentId: string, calls: string[], answeredBy?: string) => { const event = assistant(id, parentId, calls); return { ...event, body: { ...event.body, ...(answeredBy ? { answeredBy } : {}) } }; };
+    const events = [user("a", null), named("b", "a", ["1"], "other"), tool("c", "b", "1"), named("d", "c", [], "other"), user("e", "d"), named("f", "e", []), named("g", "a", [])];
+    const noted = (head: string) => buildItems(events, head).flatMap((item) => (item.type === "reply" ? item.steps : [])).map((step) => (step.type === "assistant" ? step.otherName : undefined));
+    expect(noted("f")).toEqual([{ name: "other", asked: "m" }, undefined, { name: "m", asked: "m" }]);
+    expect(noted("g")).toEqual([undefined]);
+  });
+});
+
 describe("the visible branch", () => {
   it("runs from the head up, and stops at a missing parent or a loop", () => {
     const events = [user("a", null), assistant("b", "a"), assistant("c", "a")];

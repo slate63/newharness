@@ -1,4 +1,4 @@
-import type { ConversationEvent, ToolCall } from "@newharness/protocol";
+import { type ConversationEvent, type OtherName, otherNames, type ToolCall } from "@newharness/protocol";
 
 /** Pure work on a conversation's history: merging what arrives, finding the visible branch, and grouping it for display. */
 
@@ -40,7 +40,7 @@ function versionsOf(event: ConversationEvent, children: Map<string | null, Conve
 
 export type Marker = EventOf<"prefix"> | EventOf<"trim"> | EventOf<"notice">;
 export type ToolUse = { call: ToolCall; result: EventOf<"tool"> | null };
-export type Step = { type: "assistant"; event: EventOf<"assistant">; tools: ToolUse[] } | { type: "marker"; event: Marker };
+export type Step = { type: "assistant"; event: EventOf<"assistant">; tools: ToolUse[]; /** The program begins to answer with another model here. */ otherName?: OtherName | undefined } | { type: "marker"; event: Marker };
 export type Item =
   /** `refused` holds the attachments that the model program did not take on this branch. */
   | { type: "user"; key: string; event: EventOf<"user">; versions: Versions | null; refused: ReadonlySet<string> }
@@ -59,6 +59,7 @@ export function buildItems(events: ConversationEvent[], head: string | null): It
   // A branch may start with a prefix the user does not see, so its switcher moves to the next message.
   let versions: Versions | null = null;
   const path = visiblePath(events, head);
+  const names = otherNames(path);
   const refused = new Set(path.flatMap((event) => (event.kind === "notice" ? (event.body.pictures ?? []) : [])));
   for (const event of path) {
     versions = versionsOf(event, children) ?? versions;
@@ -76,7 +77,7 @@ export function buildItems(events: ConversationEvent[], head: string | null): It
         }
         reply.versions ??= versions;
         versions = null;
-        reply.steps.push({ type: "assistant", event, tools: event.body.toolCalls.map((call) => ({ call, result: null })) });
+        reply.steps.push({ type: "assistant", event, tools: event.body.toolCalls.map((call) => ({ call, result: null })), otherName: names.get(event.id) });
         reply.last = event;
         break;
       case "tool":

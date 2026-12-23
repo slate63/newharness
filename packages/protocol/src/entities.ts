@@ -166,6 +166,8 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
     tokens: z.number(), summary: z.string(),
     /** What the model was sent before and after a compaction, in tokens. */
     room: z.object({ before: z.number(), after: z.number() }).optional(),
+    /** The model before, when this beginning changed it. The same as `model` when the program had begun to answer with another one by itself. */
+    from: ModelRef.optional(),
   }) }),
   z.object({ ...base, kind: z.literal("user"), body: z.object({
     text: z.string(), attachments: z.array(Attachment), skill: z.string().optional(),
@@ -177,6 +179,8 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
     problem: z.string().optional(), usage: Usage.optional(), usedMemory: z.boolean().optional(), sources: z.array(z.string()).optional(),
     /** Pages of the web that the reply names. */
     webSources: z.array(WebSource).optional(),
+    /** What the program called the model that answered, when that is another one than `model`, which was asked for. */
+    answeredBy: z.string().max(300).optional(),
     /** The server wrote these calls for the person. The model did not choose them. */
     startedBy: z.literal("person").optional(),
   }) }),

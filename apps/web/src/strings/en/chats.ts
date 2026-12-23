@@ -5,4 +5,6 @@ export const chats = {
   away: (name: string) => `${name} (not available)`,
   awayInstead: (own: string, name: string, machine: string) => `Your model for new chats, ${own}, is not available. ${name} on ${machine} is used instead.`,
   awayAlone: (own: string) => `Your model for new chats, ${own}, is not available, and there is no other yet.`,
+  answeredInstead: (name: string, asked: string) => `The model program answered with ${name} instead of ${asked}.`,
+  answeredAgain: (asked: string) => `The model program answered with ${asked} again.`,
 } as const;

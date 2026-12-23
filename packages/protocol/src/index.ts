@@ -33,4 +33,5 @@ export * from "./entities.ts";
 // Only the types: the API description names every schema that is exported here.
 export type { AccessOf, Method, MethodAccess } from "./method.ts";
 export * from "./methods.ts";
+export * from "./model-names.ts";
 export * from "./server-names.ts";

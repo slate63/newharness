@@ -1,4 +1,4 @@
-import type { Attachment, ModelRef } from "@newharness/protocol";
+import type { Attachment, ModelRef, OtherName } from "@newharness/protocol";
 import { Fragment, memo, useMemo, useState } from "react";
 import { FileCards } from "../files/file-cards.tsx";
 import { Markdown, type OnFile } from "../markdown/markdown.tsx";
@@ -6,7 +6,7 @@ import { withSources } from "../markdown/page-numbers.ts";
 import { PictureView } from "../pictures/picture.tsx";
 import { attempt, call } from "../state/calls.ts";
 import { fileNamed, files, showFile } from "../state/files.ts";
-import { answeredLabel, modelLabel, models } from "../state/models.ts";
+import { answeredLabel, modelLabel, models, sameModel } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
 import { routeAddress } from "../state/route.ts";
 import type { Partial } from "../state/open-conversation.ts";
@@ -111,7 +111,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
   const webSources = steps.flatMap((step) => (step.type === "assistant" ? (step.event.body.webSources ?? []) : []));
   const blocked = busy ? words.busy : null;
   const usage = last?.body.usage;
-  const label = useStore(models, () => answeredLabel(last?.body.model ?? ""));
+  const label = useStore(models, () => answeredLabel(last?.body.answeredBy ?? last?.body.model ?? ""));
   return (
     <article className="message message-reply" aria-label={words.assistant}>
       <header className="message-head"><strong>{label}</strong>{last && <time dateTime={last.at}>{formatWhen(last.at)}</time>}</header>
@@ -159,6 +159,7 @@ function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps
     const current = live && index === steps.length - 1;
     return (
       <div key={id} className="step">
+        {step.otherName && <OtherNameLine {...step.otherName} />}
         {body.reasoning && <Reasoning text={body.reasoning} live={false} />}
         {body.text && <Markdown text={body.text} sources={body.webSources} conversationId={conversationId} onFile={onFile} />}
         {step.tools.map((use) => (
@@ -172,6 +173,12 @@ function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps
       </div>
     );
   });
+}
+
+/** Said where the model program begins to answer with another model than the one it is asked for, and where that one is back. */
+function OtherNameLine({ name, asked }: OtherName) {
+  const said = useStore(models, () => (name === asked ? strings.chats.answeredAgain(answeredLabel(asked)) : strings.chats.answeredInstead(answeredLabel(name), answeredLabel(asked))));
+  return <p className="marker"><span>{said}</span></p>;
 }
 
 function Ending({ last, retry, goOn, busy }: { last: EventOf<"assistant">; retry: (() => Promise<unknown>) | null; goOn: (() => Promise<unknown>) | null; busy: boolean }) {
@@ -231,9 +238,9 @@ export function MarkerView({ event }: { event: Marker }) {
   const marks = strings.markers;
   if (event.kind === "trim") return <p className="marker"><span>{marks.trim(event.body.collapsed.length)}</span></p>;
   if (event.kind === "notice") return <NoticeView label={event.body.label} text={event.body.text} />;
-  const { reason, summary, model, room } = event.body;
+  const { reason, summary, model, room, from } = event.body;
   const freed = room ? room.before - room.after : 0;
-  const said = reason === "compaction" && room && freed > 0 ? marks.compacted(formatTokens(room.before), formatTokens(room.after), formatTokens(freed)) : reason === "model" ? marks.model(modelLabel(model)) : reason === "start" ? "" : marks[reason];
+  const said = reason === "compaction" && room && freed > 0 ? marks.compacted(formatTokens(room.before), formatTokens(room.after), formatTokens(freed)) : reason === "model" ? (sameModel(from, model) ? marks.preparedAgain : marks.model(modelLabel(model))) : reason === "start" ? "" : marks[reason];
   return (
     <div className="marker">
       <span>{said}</span>

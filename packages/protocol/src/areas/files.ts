@@ -67,9 +67,11 @@ export const filesMethods = {
   "changes.overview": method(z.object({ conversationId: id }), ChangesOverview),
   /** What a download of the workspace, or of a folder in it, would hold. `busy`: an agent is working in it. */
   "workspaces.sizes": method(z.object({ id, path: z.string().max(4000).optional() }), Sizes.extend({ busy: z.boolean() })),
+  /** What an export would hold with all workspaces. Git history and packages are those of the workspaces. */
+  "account.exportSizes": method(z.object({}), Sizes.extend({ workspaces: z.array(Sizes.extend({ id, name: z.string() })) })),
 };
 export const filesAccess = {
-  "workspaces.servers": "read", "workspaces.addServer": "change", "workspaces.declineServer": "change", "changes.overview": "read", "workspaces.sizes": "read", "files.list": "read", "files.text": "read", "files.download": "read", "files.keep": "change", "files.attach": "change",
+  "workspaces.servers": "read", "workspaces.addServer": "change", "workspaces.declineServer": "change", "changes.overview": "read", "workspaces.sizes": "read", "account.exportSizes": "read", "files.list": "read", "files.text": "read", "files.download": "read", "files.keep": "change", "files.attach": "change",
 } as const satisfies AccessOf<typeof filesMethods>;
 export const filesEvents = [
   /** To connections that opened the conversation: a step made or changed files, or a tool handed one over. */

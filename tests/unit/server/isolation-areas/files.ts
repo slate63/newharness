@@ -12,5 +12,5 @@ export const area: IsolationArea = {
     "workspaces.sizes": { id: workspace }, "changes.overview": { conversationId: fileMaker }, "files.list": { conversationId: fileMaker }, "files.text": { conversationId: fileMaker, id: madeFile }, "files.download": { conversationId: fileMaker, id: madeFile },
     "files.keep": { conversationId: fileMaker, id: madeFile, to: { panel: true } }, "files.attach": { conversationId: fileMaker, id: madeFile },
   }),
-  ownOnly: [],
+  ownOnly: ["account.exportSizes"],
 };

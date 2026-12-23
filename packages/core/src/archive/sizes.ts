@@ -42,15 +42,16 @@ export async function sizesOf(root: string, options: Omit<WalkOptions, "unopened
   return sizes;
 }
 
-/** Counts for ten seconds at most, and keeps the count for a minute. Whether the person may see the folder has to be asked before. */
-export function countedOnce(services: Pick<Services, "spaces">, userId: string, root: string, { below = "", leaveOut = [] }: { below?: string; leaveOut?: LeaveOut } = {}): Promise<Sizes> {
+type Counting = { below?: string; leaveOut?: LeaveOut; /** In place of `leaveOut`. The same one for a folder each time. */ skip?: WalkOptions["skip"]; signal?: AbortSignal };
+/** Counts for ten seconds at most, or until `signal` ends it, and keeps the count for a minute. Whether the person may see the folder has to be asked before. */
+export function countedOnce(services: Pick<Services, "spaces">, userId: string, root: string, { below = "", leaveOut = [], skip = leaving(leaveOut), signal = AbortSignal.timeout(countMs) }: Counting = {}): Promise<Sizes> {
   const { sizes } = archivesOf(services);
   const now = Date.now();
   for (const [key, { until }] of sizes) if (until <= now) sizes.delete(key);
   const key = JSON.stringify([userId, root, below, [...new Set(leaveOut)].sort()]);
   const known = sizes.get(key);
   if (known) return known.sizes;
-  const counting = sizesOf(root, { below, skip: leaving(leaveOut), signal: AbortSignal.timeout(countMs) });
+  const counting = sizesOf(root, { below, skip, signal });
   sizes.set(key, { until: now + keptMs, sizes: counting });
   counting.catch(() => sizes.delete(key));
   return counting;

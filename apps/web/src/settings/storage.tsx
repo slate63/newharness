@@ -1,18 +1,18 @@
 import type { Result } from "@newharness/protocol";
 import { useEffect, useState } from "react";
-import { saveTicket, useHostBlock } from "../host.ts";
+import { useHostBlock } from "../host.ts";
 import { attempt, call } from "../state/calls.ts";
 import { myFolders } from "../state/folders.ts";
 import { serverInfo, useIsAdministrator } from "../state/server-info.ts";
 import { start } from "../state/session.ts";
 import { useStore } from "../state/store.ts";
-import { showToast } from "../state/toasts.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
 import { TextField } from "../ui/field.tsx";
 import { formatBytes } from "../ui/format.ts";
 import { ActionButton, Loading } from "../ui/parts.tsx";
+import { ExportDialog } from "./export-dialog.tsx";
 import { Part } from "./part.tsx";
 
 const words = strings.account;
@@ -57,14 +57,15 @@ function Used() {
 
 function DataPart({ username }: { username: string }) {
   const [asking, setAsking] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const noSaving = useHostBlock("save-file");
   const hasFolders = useStore(myFolders).length > 0;
   const deleteHelp = useDeleteHelp();
-  const save = (): Promise<unknown> => attempt(async () => { saveTicket((await call("account.export", {})).ticket); showToast("info", words.exportStarted); });
   return (
     <>
-      <Part title={words.export} help={hasFolders ? `${words.exportHelp} ${strings.folders.notExported}` : words.exportHelp}><ActionButton icon="down" blocked={noSaving} action={save}>{words.exportAction}</ActionButton></Part>
+      <Part title={words.export} help={hasFolders ? `${words.exportHelp} ${strings.folders.notExported}` : words.exportHelp}><Button icon="down" needsServer blocked={noSaving} onClick={() => setExporting(true)}>{words.exportAction}</Button></Part>
       <Part title={words.delete} help={deleteHelp}><Button look="danger" needsServer onClick={() => setAsking(true)}>{words.deleteAction}</Button></Part>
+      {exporting && <ExportDialog onClose={() => setExporting(false)} />}
       {asking && <DeleteEverything username={username} onClose={() => setAsking(false)} />}
     </>
   );

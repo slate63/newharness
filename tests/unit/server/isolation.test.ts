@@ -85,7 +85,7 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
       const outcome = await bob.raw(method, params, { password: bob.password }).then((result) => `ANSWERED ${JSON.stringify(result)}`, (error: Error & { code?: string }) => error.code);
       expect(["not-found", "refused", "invalid", "conflict"], `${method}: ${outcome}`).toContain(outcome);
     }
-    for (const method of ownOnly.filter((name) => /list$|^search$|proposals|rules|connections|privacy|sessions/.test(name))) {
+    for (const method of ownOnly.filter((name) => /list$|^search$|proposals|rules|connections|privacy|sessions|exportSizes/.test(name))) {
       expect(JSON.stringify(await bob.raw(method, method === "search" ? { query: "zanzibar" } : {})), method).not.toMatch(/zanzibar/i);
     }
     // The same with an API key of Bob's.

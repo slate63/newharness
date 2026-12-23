@@ -97,7 +97,7 @@ it("is only for the person whose workspace it is", async () => {
   }
   const { ticket } = await ada.call("workspaces.download", { id });
   expect((await get(ticket, bob)).status).toBe(404);
-  expect((await get(ticket)).status).toBe(200);
+  expect((await archive(ticket)).files).toContain("src/x.ts");
 });
 
 it("packs one download at a time for a person, and says so before there is a link", async () => {

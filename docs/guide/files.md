@@ -59,6 +59,22 @@ Counting ends after ten seconds. For a very large workspace you then read "At le
 
 Links that stay inside the folder are kept. What could not be packed, such as a link that leads out of it or a file that the server cannot read, is listed in `left-out.txt` at the end of the archive.
 
+## Taking everything with you
+
+**Settings**, **Storage**, **Export everything** gives all that the server stores for you as one `.zip`. You see how much it is, choose the workspaces that go in, and enter your password.
+
+| In the archive | What it holds |
+|---|---|
+| `conversations/` | Each conversation as text to read and as data |
+| `items/` | Projects, memories, settings and other entries, as data |
+| `files/` | Your files, those of projects and those of conversations, hidden ones too |
+| `workspaces/` | A folder for each workspace, with its name and the first six letters of its id |
+| `account.json` | Your username, and since when you have the account |
+| `about.txt` | What is not in the archive |
+| `left-out.txt` | What could not be packed. Without this file there was nothing |
+
+Passwords and keys, private conversations, snapshots, temporary files and the sign-ins of MCP servers are never in it. [Folders of the server's machine](folders.md) are not either. An export cannot be loaded back in.
+
 ## Files in agent work
 
 A new file that the assistant writes with its own tool is listed too. It lies in the workspace, so it stays there when the conversation is deleted. What commands make in a workspace is not listed here. Where the server can take snapshots, [**Changes**](#what-the-assistant-changed) shows it.

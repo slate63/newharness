@@ -1,10 +1,11 @@
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import type { User } from "@newharness/protocol";
-import { strToU8, zipSync, type Zippable } from "fflate";
+import { setImmediate } from "node:timers/promises";
+import type { LeaveOut, Result, Sizes, User } from "@newharness/protocol";
+import { type ArchiveEntry, entriesOf } from "../archive/archive.ts";
+import { countedOnce, leaving } from "../archive/sizes.ts";
+import { walk } from "../archive/walk.ts";
 import { conversationJson, conversationMarkdown } from "../conversation/export.ts";
 import { unfinished, type UserSpace } from "../users/space.ts";
-import { readInside } from "../workspace/local.ts";
+import type { Services } from "./services.ts";
 
 /** Tables whose rows are the person's own items; later milestones add to them. */
 const skippedTables = /^(schema_version|search_texts|events|prefixes|conversations)$/;
@@ -12,14 +13,16 @@ const skippedTables = /^(schema_version|search_texts|events|prefixes|conversatio
 const about = `This is what the server stores for you. It is for taking your data away and cannot be loaded back in.
 
 Not in here:
-- Workspaces. Download them on their own pages.
+- Passwords and keys.
 - Private conversations.
 - Snapshots of workspaces, which are kept to undo changes.
 - Temporary files.
 - Copies of conversations that were not finished yet.
 - What programs of MCP servers keep for themselves, and their sign-ins.
-- Passwords and keys.
-- Files and folders that the server cannot read.
+- Workspaces, git history and installed packages that you chose to leave out.
+- Folders of the server's machine.
+
+Files that could not be packed, such as those that the server cannot read, are listed in left-out.txt. Without that file there were none.
 `;
 
 /** Folders of the app's own at the top of a person's folder, and in the folder of each conversation. */
@@ -33,43 +36,67 @@ export function leftOutOfExport(path: string): boolean {
   return conversation.endsWith(unfinished) || ownInConversation.has(part);
 }
 
-/** Why a file or folder is passed over: it is gone or something else by now, or cannot be read. */
-const passedOver = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM", "ENAMETOOLONG"]);
-function ifReadable<T>(read: () => T): T | undefined {
-  try { return read(); } catch (error) {
-    if (passedOver.has((error as NodeJS.ErrnoException).code ?? "")) return undefined;
-    throw error;
-  }
+/** `workspaces` left out means all. `leaveOut` is about them only. */
+export type ExportChoice = { workspaces?: string[] | undefined; leaveOut?: LeaveOut | undefined };
+type Own = { id: string; name: string };
+
+/** The workspaces to pack. A folder of the server's machine is none of them. */
+function chosen({ workspaceManager: manager }: Pick<Services, "workspaceManager">, space: UserSpace, { workspaces }: ExportChoice): Own[] {
+  const own = manager.own(space);
+  // One that is not there, or not theirs, fails here.
+  return workspaces ? [...new Set(workspaces)].flatMap((id) => { manager.name(space, id); return own.filter((each) => each.id === id); }) : own;
+}
+/** The name is the person's own words, and must not become a path that leads elsewhere. */
+const folderOf = ({ id, name }: Own): string => `workspaces/${name.replace(/[^\p{L}\p{N} ._-]/gu, "").slice(0, 100).trim() || "workspace"}-${id.slice(0, 6)}`;
+
+/** What an export would hold. The texts of conversations count as they are stored, which is about what they become. */
+export async function exportSizes(s: Pick<Services, "spaces" | "workspaceManager">, space: UserSpace, choice: ExportChoice = {}): Promise<Result<"account.exportSizes">> {
+  const signal = AbortSignal.timeout(10_000);
+  const none: Sizes = { bytes: 0, files: 0, gitBytes: 0, packageBytes: 0, whole: true };
+  const [files, workspaces] = await Promise.all([
+    countedOnce(s, space.id, space.folder, { skip: leftOutOfExport, signal }),
+    Promise.all(chosen(s, space, choice).map(async (own) => ({
+      ...own, ...await s.workspaceManager.toArchive(space, own.id).then(({ root }) => countedOnce(s, space.id, root, { ...(choice.leaveOut && { leaveOut: choice.leaveOut }), signal })).catch(() => none),
+    }))),
+  ]);
+  const { number } = space.db.get("SELECT count(*) AS number FROM conversations") ?? {};
+  const { bytes } = space.db.get("SELECT coalesce(sum(length(body)), 0) AS bytes FROM events") ?? {};
+  const sum = (part: "bytes" | "files" | "gitBytes" | "packageBytes") => workspaces.reduce((all, each) => all + each[part], 0);
+  return {
+    bytes: files.bytes + Number(bytes) + sum("bytes"), files: files.files + 2 * Number(number) + sum("files"), gitBytes: sum("gitBytes"), packageBytes: sum("packageBytes"),
+    whole: files.whole && workspaces.every(({ whole }) => whole), workspaces,
+  };
 }
 
-/** Every file below the person's folder that belongs in the export, hidden ones too. Links are not followed. */
-function* filesOf(root: string): Generator<string> {
-  const folders = [""];
-  for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
-    for (const entry of ifReadable(() => readdirSync(join(root, folder), { withFileTypes: true })) ?? []) {
-      const path = folder ? `${folder}/${entry.name}` : entry.name;
-      if (leftOutOfExport(path)) continue;
-      if (entry.isDirectory()) folders.push(path);
-      else if (entry.isFile()) yield path;
-    }
-  }
-}
-
-/** One archive of everything a person made. */
-export function exportEverything(space: UserSpace, user: User): Buffer {
-  const files: Zippable = { "about.txt": strToU8(about), "account.json": strToU8(JSON.stringify({ username: user.username, createdAt: user.createdAt }, null, 2)) };
-  for (const conversation of space.conversations.all()) {
-    const folder = `conversations/${conversation.createdAt.slice(0, 10)}-${conversation.id}`;
-    files[`${folder}/conversation.json`] = strToU8(conversationJson(conversation, space.conversations.events(conversation.id), space.conversations.head(conversation.id)));
-    files[`${folder}/conversation.md`] = strToU8(conversationMarkdown(conversation, space.conversations.path(conversation.id)));
+/** Everything a person made, read as it is asked for, so that nobody else waits for a large export. */
+export async function* exportEntries(s: Pick<Services, "workspaceManager">, space: UserSpace, user: User, choice: ExportChoice): AsyncGenerator<ArchiveEntry> {
+  yield { path: "about.txt", text: about };
+  yield { path: "account.json", text: JSON.stringify({ username: user.username, createdAt: user.createdAt }, null, 2) };
+  for (const { id } of space.conversations.all()) {
+    await setImmediate();
+    if (!space.conversations.has(id)) continue;
+    const conversation = space.conversations.get(id);
+    const folder = `conversations/${conversation.createdAt.slice(0, 10)}-${id}`;
+    yield { path: `${folder}/conversation.json`, text: conversationJson(conversation, space.conversations.events(id), space.conversations.head(id)) };
+    yield { path: `${folder}/conversation.md`, text: conversationMarkdown(conversation, space.conversations.path(id)) };
   }
   for (const name of space.db.tables()) {
     if (skippedTables.test(name)) continue;
-    files[`items/${name}.json`] = strToU8(JSON.stringify(space.db.all(`SELECT * FROM "${name}"`), (key, value: unknown) => (value instanceof Uint8Array || key === "words" ? undefined : value), 2));
+    await setImmediate();
+    yield { path: `items/${name}.json`, text: JSON.stringify(space.db.all(`SELECT * FROM "${name}"`), (key, value: unknown) => (value instanceof Uint8Array || key === "words" ? undefined : value), 2) };
   }
-  for (const path of filesOf(space.folder)) {
-    const bytes = ifReadable(() => readInside(space.folder, join(space.folder, path)));
-    if (bytes) files[`files/${path}`] = bytes;
+  yield* entriesOf(walk(space.folder, { skip: leftOutOfExport }), "files");
+  for (const own of chosen(s, space, { workspaces: choice.workspaces?.filter((id) => s.workspaceManager.has(space, id)) })) {
+    const folder = folderOf(own);
+    const root = await s.workspaceManager.toArchive(space, own.id).then((found) => found.root, () => undefined);
+    let begun = false;
+    try {
+      if (root) for await (const entry of entriesOf(walk(root, { skip: leaving(choice.leaveOut) }), folder)) { begun = true; yield entry; }
+    } catch (error) {
+      // Only what cannot be opened at all is passed over. Half of a workspace must not look like all of it.
+      if (begun || !["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      yield { path: folder, leftOut: "The server cannot read this workspace." };
+    }
+    if (!root) yield { path: folder, leftOut: "The server cannot read this workspace." };
   }
-  return Buffer.from(zipSync(files, { level: 6 }));
 }

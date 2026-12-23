@@ -1,10 +1,13 @@
+import { atMost, writeArchive } from "../archive/archive.ts";
+import { archivesOf } from "../archive/places.ts";
+import { mostFiles, needFewer } from "../archive/sizes.ts";
 import { UserError } from "../errors.ts";
 import { conversationJson, conversationMarkdown } from "../conversation/export.ts";
 import { readServerSettings, writeServerSettings } from "../storage/settings.ts";
 import { enginesOf } from "../workspace/engines/engines.ts";
 import { removePerson } from "./user-handlers.ts";
 import { diagnostics } from "./upkeep.ts";
-import { exportEverything } from "./export-everything.ts";
+import { exportEntries, exportSizes } from "./export-everything.ts";
 import { type Handlers, hostFunctions } from "./services.ts";
 import { PROTOCOL_VERSION } from "@newharness/protocol";
 
@@ -38,9 +41,11 @@ export const accountHandlers: Handlers = {
   },
   "account.export": {
     sensitive: true,
-    run: (_p, { user, space }, s) => {
+    run: async (choice, { user, space }, s) => {
+      needFewer((await exportSizes(s, space, choice)).files);
+      const { free } = archivesOf(s).places.take(user.id);
       s.accounts.audit(user.username, "exported their data");
-      return s.tickets.issue(user.id, { name: `newharness-${user.username}.zip`, mediaType: "application/zip", open: () => exportEverything(space, user) });
+      return s.tickets.issue(user.id, { name: `newharness-${user.username}.zip`, mediaType: "application/zip", done: free, open: () => writeArchive(atMost(exportEntries(s, space, user, choice), mostFiles), new AbortController().signal) });
     },
   },
   "account.deleteEverything": {

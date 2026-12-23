@@ -486,7 +486,7 @@ docker compose up -d
 
 Try a restore before you need one. It works on another machine too. The settings in `.env` are not in the backup, so copy that file as well.
 
-People can also export their own things under **Storage**. That is for taking data away; it cannot be loaded back in.
+People can also export their own things under **Storage**, with their workspaces. That is for taking data away; it cannot be loaded back in.
 
 ## Upgrade
 

@@ -52,7 +52,7 @@ describe("an export of everything", () => {
     expect(all).not.toContain("timbuktu");
     expect(all).not.toContain(hidden.id);
     const about = files.get("about.txt") ?? "";
-    for (const words of [/private conversations/i, /snapshots/i, /temporary files/i, /not finished/i, /MCP servers/, /workspaces/i, /passwords and keys/i]) expect(about).toMatch(words);
+    for (const words of [/private conversations/i, /snapshots/i, /temporary files/i, /not finished/i, /MCP servers/, /passwords and keys/i]) expect(about).toMatch(words);
   });
 
   it("goes on when a folder or a file cannot be read", async () => {

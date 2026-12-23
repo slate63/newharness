@@ -62,7 +62,7 @@ export const coreMethods = {
   "account.startSecondFactor": method(none, z.object({ secret: z.string(), uri: z.string() })),
   "account.finishSecondFactor": method(z.object({ code: z.string().max(10) }), done),
   "account.removeSecondFactor": method(none, done),
-  "account.export": method(none, z.object({ ticket: z.string() })),
+  "account.export": method(z.object({ /** Left out: all. */ workspaces: z.array(id).max(10_000).optional(), /** Of the workspaces. */ leaveOut: LeaveOut.optional() }), z.object({ ticket: z.string() })),
   "account.deleteEverything": method(z.object({ username: z.string() }), done),
 
   /** Keys for programs. The answer to `create` is the only time the whole key is shown. */

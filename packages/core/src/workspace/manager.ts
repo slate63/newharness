@@ -109,6 +109,10 @@ export class WorkspaceManager {
   folder(space: UserSpace, id: string): string { return this.#place(space, id)?.host ?? join(this.#s.root, space.id, id); }
   /** Whether there is such a workspace, also while the disk with its files is away. */
   has(space: UserSpace, id: string): boolean { return space.db.get("SELECT 1 AS one FROM workspaces WHERE id = ?", id) !== undefined; }
+  /** The person's workspaces without folders of the server's machine, the last used first. */
+  own(space: UserSpace): { id: string; name: string }[] {
+    return space.db.all("SELECT id FROM workspaces ORDER BY last_used_at DESC").map((row) => String(row.id)).filter((id) => this.offeredName(space, id) === undefined).map((id) => ({ id, name: this.name(space, id) }));
+  }
   /** The name of the offered folder that this workspace stands for; undefined for one of the server's own. */
   offeredName(space: UserSpace, id: string): string | undefined { const { kind, origin } = this.#stored(space, id); return kind === "offered" ? origin : undefined; }
   /** The offered folder, when this person may use it now. */

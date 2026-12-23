@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createHarness } from "../../test/harness.ts";
+import { createHarness } from "../../../../tests/fixtures/harness.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { sha256 } from "../storage/ids.ts";
 import { editTool, writeTool } from "../tools/files.ts";

@@ -11,4 +11,4 @@ The owner asked that sending also works for tasks that are already running.
 - **What still waits for the end:** editing an earlier message, answering again, commands such as `/compact`, and a message during a compaction the person asked for.
 - **At most 20 messages** wait at once.
 
-Code: `addToRun` and `#takeIn` in `packages/core/src/conversation/engine.ts`. Checked by `tests/unit/send-while-working.test.ts` and `tests/e2e/send-while-working.spec.ts`.
+Code: `addToRun` and `#takeIn` in `packages/core/src/conversation/engine.ts`. Checked by `tests/unit/chats/send-while-working.test.ts` and `tests/e2e/send-while-working.spec.ts`.

@@ -62,4 +62,4 @@ The same answers say whether a model can be shown pictures, so since 2026-12-22 
 
 LiteLLM gives a length only from a table of its own, which says nothing about how a local model was loaded, so it is not used. Name the program's own address there, or set the length by hand. No program is asked to load a model only to learn its length: that takes the memory and time of a real load.
 
-**Checked by** `packages/runtime/src/context.test.ts`, `tests/unit/model-sees.test.ts`, `packages/core/test/context-length.test.ts`, `apps/web/src/state/context-length.test.ts`, `apps/web/src/state/models.test.ts` and `tests/e2e/context-length.spec.ts` (with `NH_SCREENSHOTS=1` it also saves pictures in `test-results/context-length`).
+**Checked by** `packages/runtime/src/context.test.ts`, `tests/unit/chats/model-sees.test.ts`, `tests/unit/chats/context-length.test.ts`, `apps/web/src/state/context-length.test.ts`, `apps/web/src/state/models.test.ts` and `tests/e2e/context-length.spec.ts` (with `NH_SCREENSHOTS=1` it also saves pictures in `test-results/context-length`).

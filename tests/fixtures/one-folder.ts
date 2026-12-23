@@ -21,6 +21,8 @@ export function setup(): () => void {
     if (pid && !isRunning(pid)) try { remove(join("/tmp", name)); } catch { /* another person's */ }
   }
   const before = process.env.TMPDIR;
+  // Each group of tests in a run asks for it. The first makes it for all of them.
+  if (before?.includes(`/nh-run-${process.pid}-`)) return () => undefined;
   const folder = realpathSync(mkdtempSync(`/tmp/nh-run-${process.pid}-`));
   process.env.TMPDIR = folder;
   return () => {

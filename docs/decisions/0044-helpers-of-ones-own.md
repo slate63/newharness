@@ -19,4 +19,4 @@ Skills written for other tools can say `context: fork`: run this apart from the 
 
 **What is given up.** The person sees that the skill is at work, but not the helper's single steps, as they do for `delegate`.
 
-Checked by `packages/core/test/skill-apart.test.ts`, `packages/core/test/run-one.test.ts` and `packages/core/src/skills/skills.test.ts`.
+Checked by `tests/unit/agents/skill-apart.test.ts`, `tests/unit/agents/run-one.test.ts` and `packages/core/src/skills/skills.test.ts`.

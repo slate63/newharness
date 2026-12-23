@@ -10,11 +10,11 @@
     "dev:server": "node apps/server/src/dev.ts",
     "dev:web": "pnpm --filter @newharness/web dev",
     "build": "pnpm --filter @newharness/web build",
-    "test": "vitest run --project unit",
+    "test": "vitest run",
     "test:security": "sh tests/security/run.sh",
     "test:e2e": "playwright test -c tests/e2e/playwright.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
-    "lint": "oxlint --deny-warnings . && node scripts/check-boundaries.ts",
+    "lint": "oxlint --deny-warnings . && node scripts/check-boundaries.ts && node scripts/check-test-groups.ts",
     "conformance": "node tests/conformance/run.ts"
   },
   "devDependencies": {

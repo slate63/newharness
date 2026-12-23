@@ -28,4 +28,4 @@ Each page used to decide alone whether to show a notification. Three open pages 
 
 Turned down: leaving the decision to each page, and letting the pages of one browser agree among themselves, which ends at that browser.
 
-Checked by `tests/unit/notices.test.ts`, `tests/unit/unread.test.ts`, `tests/e2e/unread.spec.ts`, `packages/core/src/notices/texts.test.ts` and `tests/unit/purposes.test.ts`. Code: `packages/core/src/notices/`.
+Checked by `tests/unit/server/notices.test.ts`, `tests/unit/server/unread.test.ts`, `tests/e2e/unread.spec.ts`, `packages/core/src/notices/texts.test.ts` and `tests/unit/server/purposes.test.ts`. Code: `packages/core/src/notices/`.

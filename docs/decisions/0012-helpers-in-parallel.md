@@ -16,4 +16,4 @@ The spec has `delegate` run one subtask in a fresh context, so helpers worked on
 
 **What is given up.** Two tasks whose patterns might overlap wait for each other even when they would not have touched the same file. A crash loses the reports of helpers that had finished in that call.
 
-**Checked by** `packages/core/src/helpers/*.test.ts`, `packages/core/test/delegate.test.ts`, `tests/unit/helpers-in-parallel.test.ts`, `tests/e2e/helpers-at-work.spec.ts` and, for snapshots, `tests/container/milestone-6.ts`.
+**Checked by** `packages/core/src/helpers/*.test.ts`, `tests/unit/agents/delegate.test.ts`, `tests/unit/agents/helpers-in-parallel.test.ts`, `tests/e2e/helpers-at-work.spec.ts` and, for snapshots, `tests/container/milestone-6.ts`.

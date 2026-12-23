@@ -18,4 +18,4 @@ The owner asked for an MCP server inside NewHarness, over the same requests as t
 
 **Also added:** the protocol method `setup.status`, which says what is set up and what is left. The interface can use it too. `@modelcontextprotocol/server`, until now used by tests only, is needed when the server runs. It opens no connection.
 
-**Checked by** `tests/unit/built-in-mcp.test.ts`, `tests/unit/outside-text.test.ts`, `tests/unit/built-in-changes.test.ts`, `tests/unit/isolation.test.ts` and `tests/e2e/built-in-mcp.spec.ts`.
+**Checked by** `tests/unit/connections/built-in-mcp.test.ts`, `tests/unit/connections/outside-text.test.ts`, `tests/unit/connections/built-in-changes.test.ts`, `tests/unit/server/isolation.test.ts` and `tests/e2e/built-in-mcp.spec.ts`.

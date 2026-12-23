@@ -20,4 +20,4 @@ A cloned repository often has a file `.mcp.json` that names the MCP servers its 
 
 Turned down: starting the servers of a trusted workspace without asking, one agreement for the whole file, and checking only when the workspace is opened.
 
-Checked by `tests/unit/workspace-servers-use.test.ts`, `tests/unit/workspace-servers.test.ts`, `tests/unit/workspace-scope.test.ts` and `tests/unit/agreements.test.ts`. Code: `packages/core/src/agreements/` and `packages/core/src/connectors/manager.ts`.
+Checked by `tests/unit/connections/workspace-servers-use.test.ts`, `tests/unit/connections/workspace-servers.test.ts`, `tests/unit/connections/workspace-scope.test.ts` and `tests/unit/chats/agreements.test.ts`. Code: `packages/core/src/agreements/` and `packages/core/src/connectors/manager.ts`.

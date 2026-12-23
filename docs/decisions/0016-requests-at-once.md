@@ -24,4 +24,4 @@ Checked on 2026-12-21 in `tools/server/README.md`, `tools/server/server.cpp`, `t
 
 **What is given up.** With two people busy there is little to win from several at once. If a llama.cpp server shares its room among the slots, several long conversations at once can fill it, and the server cannot see that beforehand. Emptying a slot does not empty llama.cpp's separate prompt cache in memory (`--cache-ram`), as before.
 
-**Checked by** `packages/core/src/models/queue.test.ts`, `packages/core/src/models/shared-slots.test.ts`, `packages/runtime/src/context.test.ts`, `tests/unit/requests-at-once.test.ts` and `tests/e2e/requests-at-once.spec.ts`. `node tests/conformance/parallel.ts --address <address>` times eight small tasks with 1, 2 and 4 at once on a model of your own.
+**Checked by** `packages/core/src/models/queue.test.ts`, `packages/core/src/models/shared-slots.test.ts`, `packages/runtime/src/context.test.ts`, `tests/unit/chats/requests-at-once.test.ts` and `tests/e2e/requests-at-once.spec.ts`. `node tests/conformance/parallel.ts --address <address>` times eight small tasks with 1, 2 and 4 at once on a model of your own.

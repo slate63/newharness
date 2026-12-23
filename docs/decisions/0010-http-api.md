@@ -14,4 +14,4 @@ The owner wants everything the interface does to be there for programs too. The 
 
 **Not included.** Live events over HTTP. A program asks again with `afterSeq`.
 
-**Checked by** `tests/unit/api.test.ts`, `tests/unit/isolation.test.ts` and `tests/e2e/api.spec.ts`.
+**Checked by** `tests/unit/server/api.test.ts`, `tests/unit/server/isolation.test.ts` and `tests/e2e/api.spec.ts`.

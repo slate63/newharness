@@ -40,4 +40,4 @@ Turned down: codes typed in on another device, which the large services do not o
 
 `scripts/check-services.ts` compares the list with what the services say in public now. It is run by hand and is no part of the tests, which contact none of them.
 
-Checked by `tests/unit/paste-sign-in.test.ts`, `tests/unit/changed-address.test.ts`, `tests/unit/services.test.ts` and `tests/unit/connectors.test.ts`. Code: `packages/core/src/connectors/services.ts`, `packages/core/src/connectors/add-service.ts`, `packages/core/src/connectors/sign-in.ts`, `packages/core/src/connectors/manager.ts` and `packages/core/src/address/reach.ts`.
+Checked by `tests/unit/connections/paste-sign-in.test.ts`, `tests/unit/connections/changed-address.test.ts`, `tests/unit/connections/services.test.ts` and `tests/unit/connections/connectors.test.ts`. Code: `packages/core/src/connectors/services.ts`, `packages/core/src/connectors/add-service.ts`, `packages/core/src/connectors/sign-in.ts`, `packages/core/src/connectors/manager.ts` and `packages/core/src/address/reach.ts`.

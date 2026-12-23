@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { startTestServer, type TestServer } from "../../../../../tests/fixtures/server.ts";
 import type { TestClient } from "../../../../../tests/fixtures/client.ts";
-import { createHarness } from "../../../test/harness.ts";
+import { createHarness } from "../../../../../tests/fixtures/harness.ts";
 import { defineTool, toolDefinition } from "../../tools/tool.ts";
 import type { UserSpaces } from "../../users/space.ts";
 import { LocalWorkspace } from "../local.ts";

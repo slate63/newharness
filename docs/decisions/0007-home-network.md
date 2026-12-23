@@ -8,4 +8,4 @@ So without `NH_PUBLIC_URL`, a certificate, a proxy or a second panel address, th
 
 **What is given up.** Passwords and conversations cross the home network unencrypted. The session cookie is not marked Secure at such an address, because browsers would drop it; it stays HTTP-only and same-site. The log, the README and the administration guide say this, and say not to forward the port from the internet.
 
-**Checked by** `packages/nethelper/src/nethelper.test.ts`, `tests/unit/server.test.ts`, `tests/e2e/home-network.spec.ts`, `tests/browser-proofs/frame.spec.ts` and `tests/container/readme-commands.sh`.
+**Checked by** `packages/nethelper/src/nethelper.test.ts`, `tests/unit/server/server.test.ts`, `tests/e2e/home-network.spec.ts`, `tests/browser-proofs/frame.spec.ts` and `tests/container/readme-commands.sh`.

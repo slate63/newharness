@@ -28,4 +28,4 @@ Most servers stand at home, at a private address without a certificate. Browsers
 
 **Not tried yet:** a real phone, the real ntfy.sh and a real Gotify. The tests use a pretended server that takes the same requests.
 
-Checked by `tests/e2e/notice-devices.spec.ts`, `tests/unit/notice-devices.test.ts`, `tests/unit/notice-channels.test.ts`, `tests/unit/purposes.test.ts`, and `deliver.test.ts`, `quiet.test.ts` and `words.test.ts` in `packages/core/src/notices/`. Code: `packages/core/src/notices/`, `apps/web/src/notices/`.
+Checked by `tests/e2e/notice-devices.spec.ts`, `tests/unit/server/notice-devices.test.ts`, `tests/unit/server/notice-channels.test.ts`, `tests/unit/server/purposes.test.ts`, and `deliver.test.ts`, `quiet.test.ts` and `words.test.ts` in `packages/core/src/notices/`. Code: `packages/core/src/notices/`, `apps/web/src/notices/`.

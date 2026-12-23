@@ -1,0 +1,219 @@
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { readConfig } from "../../../apps/server/src/config.ts";
+import { TestClient } from "../../fixtures/client.ts";
+import { originsOf } from "../../../packages/core/src/web/origin.ts";
+import { interfaceHeaders } from "../../../packages/core/src/web/policies.ts";
+import { startTestServer, type TestServer } from "../../fixtures/server.ts";
+
+const running: TestServer[] = [];
+const start = async (options?: Parameters<typeof startTestServer>[0]) => { const server = await startTestServer(options); running.push(server); return server; };
+afterEach(async () => { await Promise.all(running.splice(0).map((server) => server.stop())); });
+
+describe("G1: a fresh server", () => {
+  it("makes the administrator with the code, chats, and remembers after a restart", async () => {
+    const server = await start({ script: () => ({ text: "Hello from the model." }) });
+    const client = await server.administrator();
+    expect((await client.call("server.info", {})).user).toMatchObject({ username: "ada", role: "administrator" });
+    const { id } = await client.call("conversations.create", { kind: "chat" });
+    const view = await client.say(id, "Say hello");
+    expect(view.events.at(-1)).toMatchObject({ kind: "assistant", body: { text: "Hello from the model." } });
+    await expect.poll(async () => (await client.call("conversations.list", {}))[0]?.title).toBe("A short title");
+    client.close();
+    await server.stop();
+    running.length = 0;
+    const again = await start({ dir: server.dir, model: server.model, modelPort: server.modelPort });
+    expect(again.setupCode()).toBe("");
+    const back = new TestClient(again.port);
+    expect(await back.signIn("signin", { username: "ada", password: back.password })).toMatchObject({ state: "signed-in" });
+    await back.connect();
+    expect((await back.call("conversations.open", { id })).events).toEqual(view.events);
+  });
+  it("answers only the sign-in page and health check to a stranger", async () => {
+    const server = await start();
+    const stranger = new TestClient(server.port);
+    expect(await stranger.http("GET", "/api/session")).toMatchObject({ status: 200, body: expect.stringContaining('"setup"') });
+    await expect(stranger.connect()).rejects.toThrow(/401/);
+    expect((await stranger.http("GET", "/api/download/anything")).status).toBe(404);
+    expect((await stranger.http("GET", "/api/protocol")).status).toBe(404);
+  });
+});
+
+describe("signing in", () => {
+  it("refuses requests from another site, for sign-in and for the protocol", async () => {
+    const server = await start();
+    const client = await server.administrator();
+    const evil = new TestClient(server.port, "http://evil.example");
+    expect((await evil.signIn("signin", { username: "ada", password: client.password })).status).toBe(403);
+    expect((await new TestClient(server.port).signIn("signin", { username: "ada", password: client.password }, { "x-nh-request": "" })).status).toBe(403);
+    evil.cookie = client.cookie;
+    await expect(evil.connect()).rejects.toThrow(/401/);
+    const reply = await client.http("GET", "/api/session", undefined, { host: "evil.example" });
+    expect(reply.status).toBe(421);
+  });
+  it("sets a cookie script cannot read and other sites cannot send, only under /api", async () => {
+    const server = await start();
+    const client = new TestClient(server.port);
+    const reply = await client.http("POST", "/api/setup", JSON.stringify({ code: server.setupCode(), username: "ada", password: client.password }));
+    expect(reply.headers["set-cookie"]?.[0]).toMatch(/Path=\/api; HttpOnly; Secure; SameSite=Strict/);
+  });
+  it("slows wrong passwords and writes the audit log", async () => {
+    const server = await start();
+    const client = await server.administrator();
+    const guess = new TestClient(server.port);
+    for (let i = 0; i < 5; i++) expect((await guess.signIn("signin", { username: "ada", password: "wrong wrong" })).status).toBe(401);
+    expect(await guess.signIn("signin", { username: "ada", password: client.password })).toMatchObject({ status: 429, retryAfterSeconds: 5 });
+    await client.call("server.audit", {});
+    const actions = (await client.call("server.audit", {})).map((entry) => entry.action);
+    expect(actions).toEqual(expect.arrayContaining(["administrator created", "sign-in failed"]));
+  });
+  it("a revoked session is refused at once and its open page is closed", async () => {
+    const server = await start();
+    const first = await server.administrator();
+    const second = new TestClient(server.port);
+    await second.signIn("signin", { username: "ada", password: second.password });
+    await second.connect();
+    const other = (await first.call("account.sessions", {})).find((session) => !session.current);
+    await expect(first.call("account.revokeSession", { id: other?.id as string })).rejects.toMatchObject({ code: "password-required" });
+    await first.confirmed("account.revokeSession", { id: other?.id as string });
+    await expect.poll(() => second.closeCode).toBe(4401);
+    await expect(second.connect()).rejects.toThrow(/401/);
+  });
+});
+
+describe("requests", () => {
+  it("need valid parameters, a known name, and the password for sensitive ones", async () => {
+    const server = await start();
+    const client = await server.administrator();
+    await expect(client.raw("conversations.create", { kind: "nonsense" })).rejects.toMatchObject({ code: "invalid" });
+    await expect(client.raw("__proto__", {})).rejects.toMatchObject({ code: "not-found" });
+    await expect(client.raw("server.updateSettings", { offline: true }, { password: "wrong wrong" })).rejects.toMatchObject({ code: "wrong-password" });
+    await expect(client.confirmed("server.updateSettings", { hostList: ["not a host!"] })).rejects.toMatchObject({ code: "invalid" });
+  });
+  it("two browsers on one conversation see the same events", async () => {
+    const server = await start({ script: () => ({ text: "one two three" }) });
+    const a = await server.administrator();
+    const b = new TestClient(server.port);
+    await b.signIn("signin", { username: "ada", password: b.password });
+    await b.connect();
+    const { id } = await a.call("conversations.create", { kind: "chat" });
+    await a.call("conversations.open", { id });
+    await b.call("conversations.open", { id });
+    await a.say(id, "go");
+    const seen = (client: TestClient) => client.events.filter((e) => e.type === "conversation.event").map((e) => e.event.id);
+    expect(seen(b)).toEqual(seen(a));
+    expect(seen(a)).toHaveLength(3);
+  });
+  it("compact at a level within the range the interface offers, and what is open follows at once", async () => {
+    const server = await start();
+    const client = await server.administrator();
+    const { id } = await client.call("conversations.create", { kind: "chat" });
+    await client.say(id, "hi");
+    for (const at of [0.25, 0.95]) await expect(client.call("settings.update", { compaction: { automatic: true, at } })).rejects.toThrow();
+    client.events.length = 0;
+    for (const at of [0.3, 0.9]) expect((await client.call("settings.update", { compaction: { automatic: true, at } })).compaction.at).toBe(at);
+    const levels = () => client.events.flatMap((event) => (event.type === "conversation.context" && event.id === id ? [Math.round((event.context.compactAt / event.context.window) * 100)] : []));
+    await expect.poll(levels).toEqual([30, 90]);
+    client.close();
+  });
+  it("exports, and deletes everything", async () => {
+    const server = await start({ script: () => ({ text: "A **reply**" }) });
+    const client = await server.administrator();
+    const { id } = await client.call("conversations.create", { kind: "chat" });
+    await client.say(id, "zanzibar");
+    const { ticket } = await client.call("conversations.export", { id, format: "markdown" });
+    const file = await client.http("GET", `/api/download/${ticket}`);
+    expect(file.body).toContain("zanzibar");
+    expect(file.headers["content-disposition"]).toMatch(/^attachment/);
+    expect((await client.http("GET", `/api/download/${ticket}`)).status).toBe(404);
+    const archive = await client.confirmed("account.export", {});
+    expect((await client.http("GET", `/api/download/${archive.ticket}`)).body.startsWith("PK")).toBe(true);
+    await expect(client.confirmed("account.deleteEverything", { username: "ada" })).rejects.toThrow(/only administrator/);
+  });
+  it("exports the person's files, but nothing a link leads to", async () => {
+    const server = await start();
+    const client = await server.administrator();
+    const { user } = await client.call("server.info", {});
+    const folder = join(server.dir, "data", "users", user.id);
+    const outside = mkdtempSync(join(tmpdir(), "nh-out-"));
+    writeFileSync(join(outside, "secret.txt"), "not theirs");
+    writeFileSync(join(folder, "own.txt"), "theirs");
+    symlinkSync(join(outside, "secret.txt"), join(folder, "linked.txt"));
+    symlinkSync(outside, join(folder, "linked-folder"));
+    const { ticket } = await client.confirmed("account.export", {});
+    const { body } = await client.http("GET", `/api/download/${ticket}`);
+    expect(body).toContain("files/own.txt");
+    expect(body).not.toContain("files/linked");
+  });
+});
+
+describe("the network", () => {
+  it("refuses a private address the administrator has not listed, and logs what it carries", async () => {
+    let reached = 0;
+    const secret = createServer((_q, r) => { reached++; r.end("{}"); });
+    await new Promise<void>((resolve) => secret.listen(0, "127.0.0.1", resolve));
+    const port = (secret.address() as { port: number }).port;
+    const server = await start();
+    const client = await server.administrator();
+    const input = { name: "Inside", kind: "openai", address: `http://127.0.0.1:${port}`, scope: "shared", enabled: true } as const;
+    await expect(client.confirmed("models.saveConnection", input)).rejects.toThrow(/private address/);
+    // A public-looking name that resolves to a private address gets past the form, but not past the helper.
+    const sneaky = await client.confirmed("models.saveConnection", { ...input, address: `http://localtest.me:${port}` });
+    expect(sneaky.problem).toMatch(/private address|resolved/);
+    expect(reached).toBe(0);
+    expect((await client.confirmed("models.saveConnection", { ...input, allowPrivate: true })).problem).not.toMatch(/private address/);
+    expect(reached).toBeGreaterThan(0);
+    await expect.poll(async () => (await client.call("privacy.log", {})).some((entry) => !entry.allowed && entry.host === "localtest.me")).toBe(true);
+    secret.close();
+  });
+  it("the offline switch keeps the listed private model working", async () => {
+    const server = await start({ script: () => ({ text: "still here" }) });
+    const client = await server.administrator();
+    await client.confirmed("server.updateSettings", { offline: true });
+    const { id } = await client.call("conversations.create", { kind: "chat" });
+    expect((await client.say(id, "hi")).events.at(-1)).toMatchObject({ body: { text: "still here" } });
+  });
+});
+
+it("will not start on a public address without a certificate or trusted proxy", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "nh-")), "x");
+  writeFileSync(file, "");
+  expect(readConfig({ NH_PUBLIC_URL: "https://home.example" })).toMatchObject({ ok: false, reason: expect.stringContaining("certificate") });
+  expect(readConfig({ NH_PUBLIC_URL: "http://home.example" })).toMatchObject({ ok: false });
+  expect(readConfig({ NH_PUBLIC_URL: "https://home.example", NH_TRUSTED_PROXY: "172.16.0.0/12" }).ok).toBe(true);
+  expect(readConfig({ NH_PUBLIC_URL: "https://home.example", NH_CERT_FILE: file, NH_KEY_FILE: file }).ok).toBe(true);
+  expect(readConfig({}).ok).toBe(true);
+});
+
+describe("on a home network", () => {
+  const at = (client: TestClient, host: string, origin = `http://${host}`) => (action: "setup" | "signin", body: object) => client.http("POST", `/api/${action}`, JSON.stringify(body), { host, origin });
+  it("is set up from the address people use, whatever port they published", async () => {
+    const server = await startTestServer();
+    try {
+      const body = { code: server.setupCode(), username: "ada", password: "correct horse battery" };
+      const client = new TestClient(server.port);
+      expect((await at(client, "192.168.1.5:9000", "http://evil.example")("setup", body)).status).toBe(403);
+      // Another program on the same machine is another origin.
+      expect((await at(client, "192.168.1.5:9000", "http://192.168.1.5:5000")("setup", body)).status).toBe(403);
+      const made = await at(client, "192.168.1.5:9000")("setup", body);
+      expect(made.status).toBe(200);
+      const cookie = String(made.headers["set-cookie"]);
+      expect(cookie).toContain("HttpOnly; SameSite=Strict");
+      expect(cookie).not.toContain("Secure");
+      expect(String((await at(client, `localhost:${server.port}`)("signin", body)).headers["set-cookie"])).toContain("Secure");
+      const origins = originsOf({ origin: "http://localhost:8080", panelOrigin: "http://localhost:8080", homeNetwork: true }, { headers: { host: "192.168.1.5:9000" } });
+      expect(interfaceHeaders(origins)["content-security-policy"]).toContain("connect-src 'self' ws://192.168.1.5:9000; frame-src http://192.168.1.5:9000/panel/");
+      expect(server.log.join("\n")).toContain("without encryption");
+    } finally { await server.stop(); }
+  });
+  it("is off once an address, certificate or proxy is set", () => {
+    const home = (env: Record<string, string>) => { const read = readConfig(env); return read.ok && [read.config.core.homeNetwork, read.config.helper.homeNetwork]; };
+    expect(home({})).toEqual([true, true]);
+    expect(home({ NH_PUBLIC_URL: "http://localhost:8080" })).toEqual([false, false]);
+    expect(home({ NH_PUBLIC_URL: "https://home.example", NH_TRUSTED_PROXY: "172.16.0.0/12" })).toEqual([false, false]);
+    expect(home({ NH_TRUSTED_PROXY: "172.16.0.0/12" })).toEqual([false, false]);
+  });
+});

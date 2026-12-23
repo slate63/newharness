@@ -34,8 +34,9 @@ Then open <http://localhost:5173>.
 |---|---|
 | `pnpm build` | Builds the interface |
 | `pnpm typecheck` | Checks types |
-| `pnpm lint` | Lints, and checks the import rules between packages |
+| `pnpm lint` | Lints, and checks the import rules between packages and that every unit test has its group |
 | `pnpm test` | Unit tests, on a scripted model |
+| `pnpm test --project chats` | One group of them. The groups are listed [below](#where-a-test-goes) |
 | `pnpm test:security` | Builds the image and attacks the sandbox from inside it. Needs Docker, and on an AppArmor host the [AppArmor profile](docs/administration.md#apparmor-ubuntu-debian-and-others) |
 | `pnpm test:e2e` | Browser tests. Run `pnpm build` first, and `pnpm exec playwright install chromium` once. `NH_BROWSER=firefox` or `webkit` picks another browser |
 | `pnpm conformance --model <model name> --tier chat` | Tests a real model, named as its model program lists it. `--tier agent` runs the agent tests. It looks for a llama.cpp server at `http://localhost:18080`; `--address` and `--kind` change that |
@@ -58,6 +59,26 @@ GitHub Actions runs types, lint, unit tests, the build and the security suite on
 - A new dependency needs an entry in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Ask first if it uses the network or has a copyleft licence.
 - Never add telemetry, open registration or third-party sign-in, and never run model-written commands outside the sandbox.
 - Never commit secrets, model files or anyone's data.
+
+## Where a test goes
+
+1. It tests the functions of one source file: put it beside that file, as `<name>.test.ts`.
+2. It needs a running server, or several parts together: put it into `tests/unit/<group>/`.
+3. It needs a browser: `tests/e2e/`. It attacks the sandbox inside the image: `tests/security/`.
+
+| Group | What it covers |
+|---|---|
+| `chats` | Conversations, models, memory, past chats, pictures and attached files |
+| `agents` | Agent work, helpers, jobs, skills, workspaces, permissions and the sandbox's rules |
+| `connections` | MCP servers, services and signing in to them |
+| `web` | Searching the web, reading pages, and what may leave the server |
+| `hostile-pages` | Pages that try to misuse the assistant |
+| `server` | Accounts, the HTTP interface, storage, upgrades, archives, notifications and the network helper |
+| `interface` | The web interface's own logic, without a browser |
+
+A group has the same name as a folder, in `pnpm test --project <group>` and as a job on GitHub. The first place to look for a home is a file that already covers the subject: add to it before you start another. Name a new file after what it covers, not after a number or a task.
+
+`tests/groups.ts` defines the groups, and says which source folders belong to each. A test in a new source folder needs that folder named there; `pnpm lint` says so if it is missing. What tests share is in `tests/fixtures/`.
 
 ## Decision records
 

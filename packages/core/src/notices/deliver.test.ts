@@ -1,6 +1,6 @@
 import type { Params } from "@newharness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHarness } from "../../test/harness.ts";
+import { createHarness } from "../../../../tests/fixtures/harness.ts";
 import { Accounts } from "../accounts/accounts.ts";
 import type { Services } from "../server/services.ts";
 import { newId, sha256 } from "../storage/ids.ts";

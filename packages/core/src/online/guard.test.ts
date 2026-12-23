@@ -1,6 +1,6 @@
 import { type ConversationEvent, copiedUpTo } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { createHarness } from "../../test/harness.ts";
+import { createHarness } from "../../../../tests/fixtures/harness.ts";
 import { rememberOutsideText, rememberWebText } from "../storage/settings.ts";
 import { askToLeave, cardLine, type LeaveAnswer } from "../permissions/leaving.ts";
 import type { Answer } from "../tools/tool.ts";

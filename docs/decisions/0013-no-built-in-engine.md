@@ -18,4 +18,4 @@ The catalogue also knew, for some model files, how they are best sampled and whe
 - This happens only for the engine. When somebody deletes a connection themselves, its conversations do not move by themselves, because their text would go to a machine nobody chose.
 - Model files are never touched. A container that is still started with a folder at `/models`, `NH_MODELS_DIR` or `NH_LLAMA_SERVER` starts as usual, and these mean nothing to it.
 
-**Checked by** `tests/unit/upgrade.test.ts` and `tests/e2e/models.spec.ts`, `tests/unit/hardening.test.ts` (the protection between people), and `tests/container/readme-commands.sh`, which starts the server with such an old folder and settings.
+**Checked by** `tests/unit/server/upgrade.test.ts` and `tests/e2e/models.spec.ts`, `tests/unit/server/hardening.test.ts` (the protection between people), and `tests/container/readme-commands.sh`, which starts the server with such an old folder and settings.

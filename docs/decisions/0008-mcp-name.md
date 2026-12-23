@@ -6,4 +6,4 @@ So everything a person reads says "MCP" for the screen and "MCP server" for one 
 
 **What stays.** Names in code, protocol methods, database tables, HTTP paths and folders still say connector, so stored data and other clients keep working. So do the stored labels "Connector schemas" and "Connected services" in saved conversations; the interface translates them when it shows them. Audit entries written before the change keep their old words.
 
-**Checked by** `apps/web/src/strings.test.ts`, `apps/web/src/state/open-conversation.test.ts`, `tests/unit/connectors.test.ts` and `tests/e2e/connectors.spec.ts`.
+**Checked by** `apps/web/src/strings.test.ts`, `apps/web/src/state/open-conversation.test.ts`, `tests/unit/connections/connectors.test.ts` and `tests/e2e/connectors.spec.ts`.

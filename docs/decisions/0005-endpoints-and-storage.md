@@ -52,4 +52,4 @@ One person could otherwise fill the disk for everyone. The limit covers a person
 
 A workspace snapshot used to build on the one before it, so an old one could not be deleted without the newer ones. Each now stands alone, with files that are the same stored once. Snapshots older than 30 days are deleted, on start and once a day, and the newer ones still work. A conversation at work is left for the next round, and git commands on one store never overlap, because pruning during a snapshot was seen to break it.
 
-**Checked by** `tests/container/upkeep.ts` (snapshots), `tests/container/backends.ts` (llama.cpp, LM Studio and Ollama), `tests/unit/upkeep.test.ts` and `tests/unit/hardening.test.ts` (the findings of the review before the end of phase nine).
+**Checked by** `tests/container/upkeep.ts` (snapshots), `tests/container/backends.ts` (llama.cpp, LM Studio and Ollama), `tests/unit/server/upkeep.test.ts` and `tests/unit/server/hardening.test.ts` (the findings of the review before the end of phase nine).

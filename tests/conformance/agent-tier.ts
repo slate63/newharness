@@ -111,7 +111,7 @@ export async function connectorToolChoice(endpoint: ModelEndpoint): Promise<Conf
 
 /** Deterministic: a backend that stops recognising tool calls must move the conversation to the plain-text protocol. */
 async function fallbackTriggers(): Promise<ConformanceRow> {
-  const { createHarness } = await import("../../packages/core/test/harness.ts");
+  const { createHarness } = await import("../fixtures/harness.ts");
   const { defineTool } = await import("../../packages/core/src/tools/tool.ts");
   const { z } = await import("zod");
   const run = defineTool({ name: "run", description: "", kinds: ["chat"], parameters: z.object({ command: z.string() }), run: async () => ({ text: "ok", summary: "ran" }) });

@@ -14,4 +14,4 @@ A person can follow the helpers of a `delegate` call while they work: how far ea
 
 **Side by side** is said in words and drawn as bars on one scale of time. The bars are only decoration for those who see them.
 
-**Checked by** `packages/core/src/helpers/board.test.ts`, `packages/core/src/helpers/schedule.test.ts`, `packages/core/test/delegate.test.ts`, `tests/unit/helpers-in-parallel.test.ts`, `tests/unit/isolation.test.ts`, `apps/web/src/conversation/helper-rows.test.ts` and `tests/e2e/helpers-at-work.spec.ts`.
+**Checked by** `packages/core/src/helpers/board.test.ts`, `packages/core/src/helpers/schedule.test.ts`, `tests/unit/agents/delegate.test.ts`, `tests/unit/agents/helpers-in-parallel.test.ts`, `tests/unit/server/isolation.test.ts`, `apps/web/src/conversation/helper-rows.test.ts` and `tests/e2e/helpers-at-work.spec.ts`.

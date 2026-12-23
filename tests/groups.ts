@@ -9,7 +9,7 @@ export const groups: Record<string, { about: string; sources: string[] }> = {
   chats: { about: "Conversations, models, memory, past chats, pictures and attached files", sources: [...core("chats", "conversation", "knowledge", "memory", "models", "pictures", "search"), "packages/runtime"] },
   agents: { about: "Agent work, helpers, jobs, skills, workspaces, permissions and the sandbox's rules", sources: [...core("folders", "helpers", "jobs", "permissions", "skills", "snapshots", "workspace"), "packages/sandbox"] },
   connections: { about: "MCP servers, services and signing in to them", sources: core("connectors") },
-  web: { about: "Searching the web, reading pages, and what may leave the server", sources: core("online") },
+  web: { about: "Searching the web, reading pages, and what may leave the server", sources: core("online", "research") },
   "hostile-pages": { about: "Pages that try to misuse the assistant, brought in by every way there is", sources: [] },
   server: { about: "Accounts, the HTTP interface, storage, upgrades, archives, notifications and the network helper", sources: [...core("accounts", "address", "archive", "notices", "storage"), "packages/nethelper", "packages/protocol", "apps/server"] },
   interface: { about: "The web interface's own logic and the reading of documents, without a browser", sources: ["apps/web", "packages/documents"] },

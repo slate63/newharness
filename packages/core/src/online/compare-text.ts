@@ -2,8 +2,11 @@ import { splitPassages } from "../projects/projects.ts";
 import { lexicalScores, rankByScore } from "../search/rank.ts";
 import { firstOf, withoutHidden } from "./characters.ts";
 
+const marksOf = (name: string): RegExp => new RegExp(String.raw`(?<!(?:(?![\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}])\p{L}|_)\p{N}{0,20}|[\]\\])(?:\[${name}\])+(?!\()`, "gu");
 /** Numbers of pages, one or several in a row. A name before them makes them code, but not a word of a language that writes without spaces. A bracket behind them makes them a link. */
-export const pageNumbers = /(?<!(?:(?![\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}])\p{L}|_)\p{N}{0,20}|[\]\\])(?:\[[1-9]\d{0,2}\])+(?!\()/gu;
+export const pageNumbers = marksOf(String.raw`[1-9]\d{0,2}`);
+/** The same, and the letters of files between them or alone, such as [3][A]. */
+export const sourceMarks = marksOf(String.raw`(?:[1-9]\d{0,2}|[A-Z])`);
 /** Addresses, and what links lead to. */
 export const addresses = /\]\((?:[^()\s]|\([^()\s]*\))*\)|\b(?:https?:\/\/|www\.)\S*[^\s.,;:!?)\]]/gi;
 const inQuotes = {
@@ -46,6 +49,9 @@ export function prepared(page: string): Comparable {
   return { figures, words: bare(page) };
 }
 
+/** What a passage says, in the way of writing of `Comparable.words`. What was left out of it is not on the page as such, so it is in pieces there. */
+export const piecesOf = (text: string): string[] => bare(text).split(/\.{3,}|…/).map((part) => part.replace(/^[\s.,;:!?-]+/, "").replace(/(?<![\s.,;:!?-])[\s.,;:!?-]+$/, "")).filter(Boolean);
+
 const writtenFigure = /(?<!\d|\d[.,'’])[1-9]\d{0,2}(?:\s\d{3})+(?!\d)(?:[.,]\d+)?|\d+(?:[.,'’]\d+)*/g;
 const parted = (text: string, by: RegExp) => text.split(by).map((part) => withoutZeros(alike(part)));
 
@@ -61,8 +67,7 @@ export function missingFrom(sentence: string, page: string | Comparable): string
     missing.add(written.replace(/\s/g, " "));
   }
   for (const { text } of quotations(said)) {
-    // What was left out of a quotation is not on the page as such.
-    const parts = bare(text).split(/\.{3,}|…/).map((part) => part.replace(/^[\s.,;:!?-]+/, "").replace(/(?<![\s.,;:!?-])[\s.,;:!?-]+$/, "")).filter(Boolean);
+    const parts = piecesOf(text);
     if (parts.join(" ").split(" ").length >= 3 && !parts.every((part) => words.includes(part))) missing.add(text.replace(/\s+/g, " ").trim());
   }
   return [...missing];

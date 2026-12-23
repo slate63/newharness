@@ -517,6 +517,21 @@ export type HostFunction = z.infer<typeof HostFunction>;
  */
 export const compactionLevels = { lowest: 0.3, highest: 0.9, step: 0.05 } as const;
 
+/** How replies are read aloud, and how the person speaks to the assistant. Always saved as a whole. */
+export const VoiceSettings = z.object({
+  dictateWith: z.enum(["auto", "server", "browser", "off"]),
+  /** Such as `de`. Null: guessed from the text. */
+  language: z.string().max(35).nullable(),
+  readWith: z.enum(["device", "server"]),
+  /** What the browser calls the voice. Empty, or not known on a device: one is chosen there. */
+  voice: z.string().max(200),
+  speed: z.number().min(0.7).max(1.5),
+  /** Quiet that ends a turn of a spoken conversation, in ms. */
+  pause: z.number().int().min(600).max(2000),
+  interrupt: z.boolean(),
+});
+export type VoiceSettings = z.infer<typeof VoiceSettings>;
+
 export const UserSettings = z.object({
   instructions: z.string().max(20_000), theme: z.enum(["system", "light", "dark"]),
   memory: z.object({ enabled: z.boolean(), approval: z.boolean() }),
@@ -536,6 +551,7 @@ export const UserSettings = z.object({
   pastChats: z.boolean(),
   /** For new chats and new agent work that name none. Null: the server's main model, and medium effort. A model that cannot be chosen now is passed over and kept. */
   newChat: z.object({ model: ModelRef.nullable(), effort: ReasoningEffort.nullable() }),
+  voice: VoiceSettings,
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

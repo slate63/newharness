@@ -14,6 +14,7 @@ import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { ThemeChoice } from "../ui/theme-choice.tsx";
 import { AutoCompact } from "./auto-compact.tsx";
 import { NewChats } from "./new-chats.tsx";
+import { SpeakingAndListening } from "../voice/voice-settings.tsx";
 import { Part } from "./part.tsx";
 
 const words = strings.general;
@@ -52,6 +53,9 @@ function GeneralForm({ settings }: { settings: UserSettings }) {
       </Part>
       <Part plain title={words.compaction}>
         <AutoCompact />
+      </Part>
+      <Part title={strings.voice.settings} help={strings.voice.settingsHelp}>
+        <SpeakingAndListening />
       </Part>
       <Part plain title={words.notifications}>
         <Switch label={words.notifications} help={noHost ?? words.notificationsHelp} blocked={noNotifications} checked={settings.notifications} onChange={setNotifications} />

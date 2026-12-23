@@ -178,6 +178,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
 - Jobs that go on when the browser is closed, by hand or on a schedule.
 - [Notifications on a phone](docs/guide/notifications.md) through ntfy, or in a program of yours through a webhook, when no page is open. Off until the administrator allows a server for them.
+- Replies [read aloud](docs/guide/voice.md) with the voices of your own phone or computer. The text does not leave the device for it.
 - Memory across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
 
@@ -192,7 +193,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - One model serves one person at a time, so others wait their turn.
 - Nothing answers without a model program that is running and that the server can reach.
 - Scripts in pages the model writes run only in Chromium-based browsers, version 161 or later. Elsewhere such pages are shown without scripts. The reason is in [decision record 0003](docs/decisions/0003-page-scripts.md).
-- There is no voice, desktop app or offline copy.
+- There is no dictation, spoken conversation, desktop app or offline copy.
 - The four services for searching the web were tested with pretended answers only, not yet with the real ones. What a web page can still bring about is in the [guide](docs/guide/web.md#what-is-protected-and-what-remains).
 
 ## Documentation
@@ -202,6 +203,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Folders you already have](docs/guide/folders.md): letting the assistant work in a folder of your NAS, step by step.
 - [Notifications](docs/guide/notices.md): what you are told, and where. [On a phone](docs/guide/notifications.md): setting up ntfy or a webhook, and who reads the text.
 - [Pictures](docs/guide/pictures.md): where they are shown, and what to do when one is not.
+- [Reading aloud](docs/guide/voice.md): what is read, choosing a voice, and what to do when nothing is heard.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
 - [The HTTP API](docs/api.md): using the server from your own programs.

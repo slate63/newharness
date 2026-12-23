@@ -28,6 +28,8 @@ import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
 import { useAtMessage } from "./at-message.ts";
+import { following as readingAlong } from "../voice/player.ts";
+import { ReadingBar } from "../voice/reading-bar.tsx";
 import { Composer, useAttachBlock } from "./composer.tsx";
 import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
 import { EffortPicker, ModelPicker } from "./controls.tsx";
@@ -105,7 +107,11 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
   useLengthCheck(next?.connectionId, next?.model, context?.assumed === true);
   const history = useMemo(() => buildItems(events, head), [events, head]);
   const answered = useMemo(() => isAnswered(events, head), [events, head]);
-  const { scroller, content, following, jump } = useFollowing();
+  const { scroller, content, following, jump: toEnd } = useFollowing();
+  const jump = (): void => {
+    readingAlong.set({ on: false });
+    toEnd();
+  };
   const { elsewhere, dismiss } = useAtMessage(eventId, opened, scroller);
   useSpokenReply(partial, events, activity === "running");
   const open = useStore(view, (state) => state.panel);
@@ -197,6 +203,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         <NothingAnswers model={model} />
         {context && <ContextWarning id={id} context={context} busy={busy} onCompact={jump} />}
         {context && current && <NextModelLine id={id} current={current} context={context} />}
+        <ReadingBar scroller={scroller} />
         <Composer
           draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
           beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} onSwitch={(web) => updateConversation({ id, web })} />}

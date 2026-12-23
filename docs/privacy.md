@@ -63,6 +63,8 @@ To find a host, the server's machine looks up its name, as every program does. W
 
 Pages come only from your server. The interface loads nothing from other hosts, and pages the model writes are shown in a frame that may not contact any. If you follow a link, or sign in to an MCP server, your browser goes there itself.
 
+**Read aloud** uses only voices that the browser says work on your device, so the text of the reply is sent to nobody. Voices that a browser marks as its maker's online ones are never used. The [guide](guide/voice.md#voices) says more.
+
 ## What comes in
 
 One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells an MCP server's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. The description of the [API](api.md) can be read as well; it is the same for every server of a version. Everything else needs a signed-in session or an API key.

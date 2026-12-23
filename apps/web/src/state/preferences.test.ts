@@ -4,7 +4,7 @@ import { chooseTheme, chooseThemeOnDevice, chosenTheme, loadPreferences, prefere
 import { client, session, submitSignIn } from "./session.ts";
 
 const settings: UserSettings = {
-  instructions: "private words", theme: "system", memory: { enabled: true, approval: true }, notifications: false, sound: false, noticeText: false, compaction: { automatic: true, at: 0.8 }, timeZone: null, web: { inNewChats: null, askBeforeResearch: true }, pastChats: true, newChat: { model: null, effort: null },
+  instructions: "private words", theme: "system", memory: { enabled: true, approval: true }, notifications: false, sound: false, noticeText: false, compaction: { automatic: true, at: 0.8 }, timeZone: null, web: { inNewChats: null, askBeforeResearch: true }, pastChats: true, newChat: { model: null, effort: null }, voice: { dictateWith: "auto", language: null, readWith: "device", voice: "", speed: 1, pause: 900, interrupt: false },
 };
 
 describe("the theme remembered on this device", () => {

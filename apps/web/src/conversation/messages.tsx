@@ -16,6 +16,8 @@ import { formatRate, formatTokens, formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, CopyButton, Notice } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
+import { canSpeak } from "../voice/device-voice.ts";
+import { read } from "../voice/player.ts";
 import { madeFiles } from "./describe-call.ts";
 import type { EventOf, Item, Marker, Step, Versions } from "./history.ts";
 import { ModelMenu } from "./model-menu.tsx";
@@ -108,7 +110,8 @@ function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<
 /** A finished reply, or one still growing when `live` is set. `newest`: no message or reply comes after it. */
 export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest, lastModel }: { id: string; item: Of<"reply">; live: boolean; waiting: boolean; busy: boolean; newest: boolean; lastModel: ModelRef | null }) {
   const { steps, last, versions, userEventId } = item;
-  const text = steps.flatMap((step) => (step.type === "assistant" && step.event.body.text ? [step.event.body.text] : [])).join("\n\n");
+  const texts = steps.flatMap((step) => (step.type === "assistant" && step.event.body.text ? [{ eventId: step.event.id, text: step.event.body.text }] : []));
+  const text = texts.map((each) => each.text).join("\n\n");
   const webSources = steps.flatMap((step) => (step.type === "assistant" ? (step.event.body.webSources ?? []) : []));
   const blocked = busy ? words.busy : null;
   const usage = last?.body.usage;
@@ -122,6 +125,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
           <Ending last={last} retry={userEventId ? () => regenerate(id, userEventId) : null} goOn={newest ? () => attempt(() => call("conversations.goOn", { id })) : null} busy={busy} />
           <footer className="message-foot">
             {text && <CopyButton iconOnly small text={withSources(text, webSources)} label={words.copyReply} />}
+            {text && canSpeak() && <IconButton small icon="speaker" label={strings.voice.read} onClick={() => read(texts)} />}
             {userEventId && (
               <>
                 <IconButton small icon="retry" label={words.regenerate} needsServer blocked={blocked} onClick={() => void regenerate(id, userEventId)} />

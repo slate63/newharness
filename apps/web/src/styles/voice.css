@@ -1,0 +1,10 @@
+.reading-bar { display: flex; align-items: center; gap: 0.15rem; width: fit-content; margin-bottom: 0.5rem !important; padding: 0.15rem 0.3rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.reading-speed { min-height: 1.75rem; margin-inline: 0.2rem; padding: 0.1rem 0.3rem; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text); font-size: var(--small); font-variant-numeric: tabular-nums; cursor: pointer; }
+.reading-speed:hover { background: var(--hover); }
+.reading-speed:disabled { opacity: 0.55; cursor: not-allowed; }
+.reading-speed option { background: var(--page); color: var(--text); }
+.reading-problem > .notice { margin-bottom: 0.6rem; }
+/* The block that is read. Nothing in the text may move for it. */
+[data-reading] { border-radius: 4px; background-color: var(--accent-soft); box-shadow: 0 0 0 0.35rem var(--accent-soft); }
+.code[data-reading] { border-radius: var(--radius); }
+@media (forced-colors: active) { [data-reading] { outline: 2px solid Highlight; outline-offset: 0.3rem; } }

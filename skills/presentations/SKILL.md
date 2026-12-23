@@ -37,3 +37,7 @@ Use Python with `python-pptx`, which is installed. Save the result in /workspace
 ## Edit
 
 Open with `pptx.Presentation(path)`, change text inside existing runs so the look is kept, and save under a new name unless the user asked to replace the file.
+
+## To PDF
+
+If the user wants a PDF with the same layout, say: "I can take over the text and tables, not the exact layout." That needs an office program, which is not here. Then use the skill `pdf-files`.

@@ -25,3 +25,7 @@ For anything special (headers, images, forms), write your own script with `docx.
 ## Edit
 
 Open the file with `docx.Document(path)`, change `run.text` inside `paragraph.runs` so formatting is kept, and save under a new name unless the user asked to replace the file. Then run `show.py` to check.
+
+## To PDF
+
+If the user wants a PDF with the same layout, say: "I can take over the text and tables, not the exact layout." That needs an office program, which is not here. Then use the skill `pdf-files`.

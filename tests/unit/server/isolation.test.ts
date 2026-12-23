@@ -178,13 +178,19 @@ describe("U5: a member cannot reach the operator's network", () => {
 describe("U6: sharing one model", () => {
   it("a heavy user's jobs do not hold up another person's chat, and the slot is cleared between people", async () => {
     const { server, ada, bob } = await twoPeople();
-    let erased = 0;
+    let erased = 0, begun = 0;
     const fetch = server.model.fetch;
     Object.assign(server.model, { fetch: ((url: string, init: never) => { if (url.includes("/slots/")) erased++; return fetch(url, init); }) as typeof fetch });
-    server.model.script = (request) => (JSON.stringify(request.messages).includes("quick question") ? { text: "Quick answer." } : { text: "word ".repeat(40), delayMs: 40 });
+    server.model.script = (request) => {
+      if (JSON.stringify(request.messages).includes("quick question")) return { text: "Quick answer." };
+      begun++;
+      return { text: "word ".repeat(40), delayMs: 40 };
+    };
     const workspace = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
     for (let index = 0; index < 6; index++) await ada.call("jobs.create", { prompt: `long job ${index}`, workspaceId: workspace.id, mode: "ask" });
     await expect.poll(async () => (await ada.call("jobs.list", {})).some((job) => job.state === "running")).toBe(true);
+    // A job is running before it reaches the model. Whoever comes first there finds nothing to clear.
+    await expect.poll(() => begun).toBeGreaterThan(0);
     const { id } = await bob.call("conversations.create", { kind: "chat" });
     const view = await bob.say(id, "quick question");
     expect(view.events.at(-1)).toMatchObject({ body: { text: "Quick answer." } });

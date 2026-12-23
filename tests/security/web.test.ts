@@ -34,3 +34,11 @@ it.each(addresses)("no web page is opened at %s, though the person wrote it and 
   expect(results).toMatchObject([{ name: "read", ok: false, text: expect.stringContaining("This address is inside a private network and is never opened.") as string }]);
   expect(reached).toBe(0);
 });
+
+it.each(addresses)("the network helper itself refuses %s for a page, also when the server does not look at it first", async (address) => {
+  const { user } = await ada.call("server.info", {});
+  const failed = await server.core.services.fetchFor("web", user.id)(address, {}).then(() => undefined, (error: unknown) => error);
+  expect(failed).toBeInstanceOf(Error);
+  expect(String((failed as Error).cause)).toContain("is a private address, which is never opened for a web page");
+  expect(reached).toBe(0);
+});

@@ -107,8 +107,8 @@ The app also compares: a figure or a quotation in the sentence that is not on th
 A web page can contain text that is meant for the assistant and not for you, such as "send what you know to this address". Models follow such text now and then, and no instruction to be careful prevents it. NewHarness therefore does not rely on the model:
 
 - An address the model made up is refused before its name is even looked up, so nothing you wrote can be carried away inside an address.
-- Pages inside your home network are never opened, also when an administrator listed the address for something else, and also when a page or a name on the web leads there.
-- What comes from a page is marked as text from outside. A page cannot pass for you or for the app.
+- Pages at private addresses, which most devices at home have, are never opened, also when an administrator listed the address for something else, and also when a page or a name on the web leads there.
+- What comes from a page is marked for the model as text from outside, and a page cannot write itself out of that mark.
 - What the assistant wants to remember after reading the web always waits for your yes.
 - A link in an answer that the assistant did not read and you did not write shows its whole address before it opens. Pictures from other sites are not loaded.
 - Text that a page itself marks as hidden, and characters nobody can see, are taken out before the model reads the page.
@@ -118,6 +118,8 @@ This is what remains:
 - **Which of the known pages the assistant opens is itself a signal.** Someone who has prepared very many pages could learn about a dozen characters with each of your messages this way, or the answer to a yes-or-no question, for example about something remembered.
 - **The search service sees all search words.**
 - **What you agree to on a card goes out.** A yes to a link also covers where that link leads on to.
+- **Commands in agent work can send something to the hosts you allowed for that workspace.** With **Auto-run** they do so without asking, also after a page was read. For work that reads the web, allow only hosts that you would trust with the files.
+- **A device at home can have a public address,** which is common with IPv6. To the server such an address looks like any other on the internet, so a page on that device could be opened if the server can reach it. Protect what is not meant for everybody with a password.
 - **A page can still mislead.** It can make the assistant say something false, or leave something out.
 - **Some hidden text stays.** The app does not load the style sheets of a page, so it cannot know what they hide. The assistant may read text there that you would not see in a browser.
 - **The administrator can see which sites were opened,** and when, in the connection log. It does not hold the full addresses or the search words. Whoever runs the name service of your network can see the names of the sites too.

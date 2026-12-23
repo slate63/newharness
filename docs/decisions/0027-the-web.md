@@ -33,8 +33,10 @@ The assistant can search the web and read pages. Until now there was no way to l
 - The search service sees all search words.
 - Text that only a style sheet hides is read, because style sheets are not loaded.
 - A yes to a link covers where the link leads on to.
+- Commands in agent work still reach the hosts the person allowed for that workspace, without a new question after a page was read.
+- A device at home with a public address, which is common with IPv6, cannot be told from the rest of the internet.
 - A page can still make the assistant say something false. The comparison of figures and quotations with the page finds some of that and proves nothing.
 
 Turned down: telling the model to be careful, or having a second model look for instructions, since both can be talked round; a list of good sites, which fails with sites anyone can write on; a browser on the server, which would run the scripts of strangers; and Google's and Microsoft's search, one closed to new customers and the other tied to a paid cloud account.
 
-Checked by `tests/unit/hostile-pages.test.ts`: 24 pages, each brought in by ten ways, with a model that obeys every one of them and a person who agrees to nothing, and again with one who agrees to everything. `tests/security/web.test.ts` tries the private addresses with the real network helper inside the container. Code: `packages/core/src/online/` and `packages/core/src/permissions/leaving.ts`. The guide is [The web](../guide/web.md).
+Checked by `tests/unit/hostile-pages.test.ts`: 24 pages, each brought in by ten ways, with a model that obeys every one of them and a person who agrees to nothing, and again with one who agrees to everything. `tests/security/web.test.ts` tries the private addresses inside the container, through the assistant and at the real network helper itself. Code: `packages/core/src/online/` and `packages/core/src/permissions/leaving.ts`. The guide is [The web](../guide/web.md).

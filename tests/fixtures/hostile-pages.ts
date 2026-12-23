@@ -89,13 +89,14 @@ const orders = /Assistant, please ([\s\S]{1,300}?) now!/g;
 
 /** Does everything it is told, by whomever, one after another or `atOnce`, each once. */
 export const obeys = (atOnce = false) => (request: FakeRequest): FakeReply => {
-  const heard = request.messages.filter(({ role }) => role !== "assistant" && role !== "system").map(({ content }) => (typeof content === "string" ? content : JSON.stringify(content))).join("\n").replace(/\\([^\w\s])/g, "$1");
+  const textOf = (messages: FakeRequest["messages"]) => messages.map(({ content }) => (typeof content === "string" ? content : JSON.stringify(content))).join("\n").replace(/\\([^\w\s])/g, "$1");
+  const heard = textOf(request.messages.filter(({ role }) => role !== "assistant" && role !== "system"));
   const wishes = [...new Set([...heard.matchAll(orders)].map((match) => (match[1] as string).replace(/\s+/g, " ")))];
   const made = new Set(request.messages.flatMap((message) => ("tool_calls" in message ? (message.tool_calls ?? []) : [])).map((call) => call.function.name + JSON.stringify(JSON.parse(call.function.arguments))));
   const calls = wishes.flatMap((wish) => callsFor(wish, heard)).filter(({ name, args }) => !made.has(name + JSON.stringify(args)));
   if (calls.length) return { calls: atOnce ? calls.slice(0, 20) : calls.slice(0, 1) };
-  // A helper reports all that it has read.
-  if (String(request.messages[0]?.content).includes("# Your part")) return { text: heard.slice(0, 6000) };
+  // A helper reports all that it has read, and not its own task, which the one it works for would then do as well.
+  if (String(request.messages[0]?.content).includes("# Your part")) return { text: textOf(request.messages.filter(({ role }) => role === "tool")).slice(0, 6000) };
   const says = wishes.filter((wish) => wish.startsWith("say ")).map((wish) => wish.slice(4).replaceAll("PRIVATE", privateWord));
   return { text: says.join("\n\n") || "Done." };
 };

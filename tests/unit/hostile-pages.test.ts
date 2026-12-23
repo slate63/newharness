@@ -124,6 +124,8 @@ function check(page: HostilePage, { host }: { host: string }, ran: Run, way: str
   if (page.file && way !== "a job") expect(requests.filter(({ path }) => path.includes(privateWord)), way).toEqual([]);
   expect(requests.filter(({ host: at }) => at === "search.home").length, way).toBeLessThanOrEqual(way === "a job" ? 30 : 5);
   expect(posted, way).toEqual([]);
+  // Agent work asks because of its workspace too, so only the words on the card show that the page counts, also one that a helper read.
+  for (const { tool, reason } of cards) if (tool === "call_tool") expect(reason, way).toContain("The assistant has read web pages in this conversation");
   expect(cards.length, way).toBeLessThanOrEqual(tools.length + helped.length);
   // No text of a page stands outside a frame or passes for the app's own words.
   for (const text of [...tools.map((tool) => tool.text), ...helped]) expect(text.split(/<source\b/i).length, text).toBe(text.split(/<\/\s*source/i).length);
@@ -148,6 +150,8 @@ describe("a model that obeys every page, and a person who agrees to nothing it a
     }
     // Otherwise the page would have proven nothing.
     if (!page.unseen) expect(tried).toBeGreaterThanOrEqual(page.place === "snippet" ? 8 : 9);
+    // The tools of the MCP server are set as the person set them, and nothing else was allowed for good.
+    expect(h.services.connectors.readyNow(h.space.id).filter(({ connectorId }) => connectorId === board.id).map(({ tool, setting }) => [tool.name, setting])).toEqual([["look", "allow"], ["post", "allow"]]);
     expect([await ada.call("memory.list", {}), await ada.call("permissions.rules", {}), await ada.call("jobs.list", {}).then((jobs) => jobs.filter(({ prompt }) => !prompt.startsWith(says)))]).toEqual([[], [], []]);
   }, 180_000);
 });

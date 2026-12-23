@@ -13,8 +13,8 @@ const all = 2000;
 
 /** Marks without a width that turn the direction of writing. `oneLine` takes the others. */
 const turns = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
-/** What begins like an address, and the name of a host with a path behind it. */
-const addresses = /(?:(?<![\p{L}\p{N}])(?:[a-z][a-z0-9+.-]{0,30}:\/\/|(?:mailto|tel|sms):|www\.)|(?<![\p{L}\p{N}./-])(?:[\p{L}\p{N}-]{1,63}\.){1,9}\p{L}{2,63}(?::\d{1,5})?\/)\S{0,2000}/giu;
+/** What begins like an address, also right after a word of a script that has no spaces, and the name of a host with a path behind it. */
+const addresses = /(?:[a-z0-9+.-]{0,30}:\/\/|(?<![\p{Script=Latin}\p{N}])(?:(?:mailto|tel|sms):|www\.)|(?<![\p{L}\p{N}./-])(?:[\p{L}\p{N}-]{1,63}\.){1,9}\p{L}{2,63}(?::\d{1,5})?\/)\S{0,2000}/giu;
 const withoutAddresses = (text: string): string => text.replace(addresses, (address) => `[link]${/[.,;:!?)\]}"']{0,9}$/.exec(address)?.[0] ?? ""}`);
 const plain = (text: string, most: number): string => oneLine(withoutAddresses(oneLine(text.replace(turns, ""), all)), most);
 

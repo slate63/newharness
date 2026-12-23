@@ -296,6 +296,13 @@ describe("what is sent to a device", () => {
       await seconds(15);
       expect(calls).toHaveLength(8);
     });
+    it("sends nothing to a paused device, even when something still waits for it", async () => {
+      const id = await device();
+      tell(conversation());
+      s.db.run("UPDATE notice_devices SET paused = 'sessions-ended' WHERE id = ?", id);
+      await seconds(15);
+      expect([calls, rows()]).toEqual([[], []]);
+    });
     it("pauses at once where another try cannot help", async () => {
       const id = await device();
       answer = () => ({ ok: false, status: null, problem: "This mail account is gone. Choose another.", pause: true });
@@ -356,13 +363,14 @@ describe("what is sent to a device", () => {
     });
     it("is not a reply that was read, nor anything of a conversation that somebody looks at or that is gone", async () => {
       await device({ text: "title" });
-      const [read, unread, looked, incognito] = [conversation(), conversation({ title: "Not read" }), conversation(), conversation({ incognito: true })];
-      for (const id of [read, unread, looked, incognito]) tell(id, { kind: id === looked ? "question" : "reply", title: space.conversation(id).title });
+      const [read, unread, looked, incognito, deleted] = [conversation(), conversation({ title: "Not read" }), conversation(), conversation({ incognito: true }), conversation()];
+      for (const id of [read, unread, looked, incognito, deleted]) tell(id, { kind: id === looked || id === deleted ? "question" : "reply", title: space.conversation(id).title });
+      space.deleteConversation(deleted);
       space.storeFor(unread).update(unread, { unread: true });
       const open = new Set<string>();
       h.bus.add({ userId, sessionId: "s1", open, send: () => undefined });
       h.bus.looks(open, true, looked);
-      expect(rows()).toHaveLength(4);
+      expect(rows()).toHaveLength(5);
       await restart(1);
       expect(said()).toEqual([{ title: "Not read", body: "It has a question for you." }]);
       expect(rows()).toEqual([]);
@@ -379,6 +387,14 @@ describe("what is sent to a device", () => {
     });
   });
 
+  it("is no failure of a test that the server stopped during it", async () => {
+    const id = await device();
+    answer = () => new Promise<Sent>(() => undefined);
+    const test = delivery.test(id);
+    delivery.close();
+    expect(await test).toMatchObject({ ok: false });
+    expect(devices.row(id)?.failures).toBe(0);
+  });
   it("is nothing in offline mode, which is no failure", async () => {
     const id = await device();
     writeServerSettings(s.db, { offline: true });
@@ -408,6 +424,7 @@ describe("what is sent to a device", () => {
     s.db.run("UPDATE users SET disabled = 1 WHERE id = ?", userId);
     tell(conversation());
     await seconds(15);
+    expect(await delivery.test(id)).toMatchObject({ ok: false, problem: "This account is not in use any more." });
     expect([calls, rows(), devices.row(id)?.failures]).toEqual([[], [], 0]);
   });
 

@@ -38,6 +38,10 @@ describe("what a device is told", () => {
     ["bank.example:8443/login", "[link]"],
     ["intent://scan#x and tel:+49123 and mailto:a@b.example", "[link] and [link] and [link]"],
     ["https://evil\u202E.example", "[link]"],
+    ["打开https://evil.example/login", "打开[link]"],
+    ["1https://evil.example", "[link]"],
+    ["打开www.evil.example", "打开[link]"],
+    ["L'hôtel:5 est loin", "L'hôtel:5 est loin"],
     ["and/or 3/4, src/main.ts, 10:30, note: this", "and/or 3/4, src/main.ts, 10:30, note: this"],
   ])("has no address in it: %s", (text, expected) => {
     expect(messageFor(news({ text }), "text").body).toBe(`The reply is ready. ${expected}`);

@@ -174,8 +174,8 @@ export class Delivery {
     if (this.#since !== null && Date.parse(at) >= this.#since) return engine.notices.isGone(noticeId) || (conversationId !== null && !isThere());
     if (conversationId === null) return false;
     // A private conversation ends with the server.
-    if (isPrivate || bus.looksAt(userId, conversationId)) return true;
-    return kind === "reply" && !(isThere() && spaces.get(userId).conversation(conversationId).unread);
+    if (isPrivate || bus.looksAt(userId, conversationId) || !isThere()) return true;
+    return kind === "reply" && !spaces.get(userId).conversation(conversationId).unread;
   }
 
   #hour(deviceId: string): { times: number[]; saidMore: boolean } {
@@ -229,7 +229,8 @@ export class Delivery {
     if (this.#offline()) return failed("Offline mode is on.");
     const sent = await this.#send(channel, device, this.#message(device, testWords, { kind: "test", conversationId: null, noticeId: newId() }));
     if (!sent) return failed("This account is not in use any more.");
-    if (sent.ok || !this.#offline()) this.#result(deviceId, sent);
+    // That the server stopped says nothing about the device.
+    if (!this.#closing.signal.aborted && (sent.ok || !this.#offline())) this.#result(deviceId, sent);
     return sent;
   }
 }

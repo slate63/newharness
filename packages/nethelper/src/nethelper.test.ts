@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  checkPublicAddress, isHomeHost, clientAddress, type ConnectionRecord, createDialer, createEgressServer, createIngressServer, decide,
+  checkPublicAddress, isHomeHost, clientAddress, type ConnectionRecord, createDialer, createEgressServer, createHomeIngress, createIngressServer, decide,
   type EgressPolicy, isPrivateAddress,
 } from "./index.ts";
 
@@ -159,7 +159,7 @@ describe("a home network without a set address", () => {
     const core = createServer((q, r) => r.end(q.headers.host));
     const coreSocket = join(dir, "h.sock");
     await new Promise<void>((r) => core.listen(coreSocket, r));
-    const ingress = createIngressServer({ coreSocket, hosts: ["localhost"], homeNetwork: true, trustedProxies: [] });
+    const ingress = createHomeIngress({ coreSocket, hosts: ["localhost"] }).server;
     await new Promise<void>((r) => ingress.listen(0, "127.0.0.1", r));
     servers.push(core, ingress);
     const status = (host: string) => new Promise((resolve) => { request({ port: (ingress.address() as { port: number }).port, host: "127.0.0.1", headers: { host } }, (r) => { r.resume(); resolve(r.statusCode); }).end(); });

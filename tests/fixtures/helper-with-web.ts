@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { createControlServer } from "../../packages/nethelper/src/control.ts";
 import { createDatabaseServer } from "../../packages/nethelper/src/database.ts";
 import { connectFirst, createEgressServer } from "../../packages/nethelper/src/egress.ts";
+import { createHomeIngress } from "../../packages/nethelper/src/home-ingress.ts";
 import { createIngressServer } from "../../packages/nethelper/src/ingress.ts";
 import { type FakeWebPlace, lookUp } from "./fake-web.ts";
 
@@ -14,7 +15,8 @@ const web = JSON.parse(process.env.NH_FAKE_WEB ?? "") as FakeWebPlace;
 const path = (name: string) => `${config.runDir}/${name}`;
 const here = (address: string) => address.startsWith("127.") || address === "::1";
 
-const control = createControlServer();
+const home = config.homeNetwork ? createHomeIngress({ coreSocket: path("core.sock"), hosts: config.hosts }) : undefined;
+const control = createControlServer(home && { useAddress: home.use });
 const egress = createEgressServer({
   policy: control.policy, record: control.record,
   resolve: async (host) => (isIP(host) ? [host] : lookUp(web.folder, host) ?? (host === "localhost" ? ["127.0.0.1"] : [])),
@@ -26,8 +28,8 @@ for (const [name, server] of [["control.sock", control.server], ["egress.sock", 
   rmSync(path(name), { force: true });
   server.listen(path(name), () => chmodSync(path(name), 0o600));
 }
-const ingress = createIngressServer({
-  coreSocket: path("core.sock"), hosts: config.hosts, homeNetwork: config.homeNetwork, trustedProxies: config.trustedProxies,
+const ingress = home?.server ?? createIngressServer({
+  coreSocket: path("core.sock"), hosts: config.hosts, trustedProxies: config.trustedProxies,
   ...(config.certFile && config.keyFile ? { tls: { cert: readFileSync(config.certFile, "utf8"), key: readFileSync(config.keyFile, "utf8") } } : {}),
 });
 ingress.listen(config.port, config.bind);

@@ -1,15 +1,13 @@
 import { createServer, request as httpRequest, type IncomingMessage, type RequestListener, type Server, type ServerResponse } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import type { Duplex } from "node:stream";
+import type { TLSSocket } from "node:tls";
 import { addressInRanges } from "./addresses.ts";
-import { isHomeHost } from "./public-address.ts";
 
 export type IngressOptions = {
   coreSocket: string;
   /** Host names (without port) the server answers to; anything else is refused, which stops DNS rebinding. */
   hosts: string[];
-  /** Also answer to every address and name of a home network. */
-  homeNetwork?: boolean;
   trustedProxies: string[];
   tls?: { cert: string; key: string };
   /** How long the rest of an upload that was answered already is read and thrown away before the connection is cut. */
@@ -37,24 +35,38 @@ function endOnceRead(request: IncomingMessage, response: ServerResponse, discard
   request.resume();
 }
 
-/** The only listener: passes requests to the core over its private socket, marking who asked. */
-export function createIngressServer(options: IngressOptions): Server {
-  const allowed = new Set(options.hosts.map((host) => host.toLowerCase()));
+/** Whether a request came over TLS. The connection itself says so, never the client. */
+export const isEncrypted = (request: IncomingMessage): boolean => (request.socket as Partial<TLSSocket>).encrypted === true;
+
+/** The name a request was sent to, without its port. */
+export const hostOf = (request: IncomingMessage): string => String(request.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+
+/** Whether a name without its port is one of these. An IPv6 address counts with and without its brackets. */
+export function oneOf(hosts: readonly string[]): (host: string) => boolean {
+  const allowed = new Set(hosts.map((host) => host.toLowerCase()));
+  return (host) => allowed.has(host.replace(/^\[|\]$/g, ""));
+}
+
+export const notHere = "This server does not answer to that address.";
+
+export type PassingOptions = Pick<IngressOptions, "coreSocket" | "discardMs"> & {
+  /** Why a request is not passed on, or nothing. It is asked at each request. */
+  refusal: (request: IncomingMessage) => string | undefined;
+  trustedProxies: () => readonly string[];
+};
+
+/** Passes requests to the core over its private socket, marking who asked and how. */
+export function passToCore(options: PassingOptions): { handler: RequestListener; upgrade: (request: IncomingMessage, client: Duplex, head: Buffer) => void } {
   const headersFor = (request: IncomingMessage) => {
     const headers = { ...request.headers };
-    // Whatever the sender claims about its own address is replaced.
-    headers["x-nh-client"] = clientAddress(request, options.trustedProxies);
+    // Whatever the sender claims about its own address and connection is replaced.
+    headers["x-nh-client"] = clientAddress(request, options.trustedProxies());
+    headers["x-nh-scheme"] = isEncrypted(request) ? "https" : "http";
     return headers;
   };
-  const hostAllowed = (request: IncomingMessage) => {
-    const host = String(request.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
-    return allowed.has(host.replace(/^\[|\]$/g, "")) || (options.homeNetwork === true && isHomeHost(host));
-  };
   const handler: RequestListener = (request, response) => {
-    if (request.url !== "/health" && !hostAllowed(request)) {
-      response.writeHead(421, { "content-type": "text/plain" }).end("This server does not answer to that address.\n");
-      return;
-    }
+    const refused = request.url === "/health" ? undefined : options.refusal(request);
+    if (refused) return void response.writeHead(421, { "content-type": "text/plain" }).end(`${refused}\n`);
     // Whether a connection is kept is a matter of the two at its ends. The core closing its own early would lose its answer.
     const { connection: _asked, "keep-alive": _askedFor, ...headers } = headersFor(request);
     let isAnswered = false;
@@ -77,10 +89,9 @@ export function createIngressServer(options: IngressOptions): Server {
     response.on("close", () => forward.destroy());
     request.pipe(forward);
   };
-  const server = options.tls ? (createTlsServer(options.tls, handler) as unknown as Server) : createServer(handler);
-  server.on("upgrade", (request: IncomingMessage, client: Duplex, head: Buffer) => {
+  const upgrade = (request: IncomingMessage, client: Duplex, head: Buffer) => {
     client.on("error", () => client.destroy());
-    if (!hostAllowed(request)) return client.destroy();
+    if (options.refusal(request)) return void client.destroy();
     const forward = httpRequest({
       socketPath: options.coreSocket, method: request.method, path: request.url, headers: headersFor(request),
     });
@@ -97,6 +108,17 @@ export function createIngressServer(options: IngressOptions): Server {
     forward.on("response", (answer) => client.end(`HTTP/1.1 ${answer.statusCode} Refused\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`));
     forward.on("error", () => client.destroy());
     forward.end();
+  };
+  return { handler, upgrade };
+}
+
+/** The only listener of a server whose address was set where it is started. It speaks http or https, never both. */
+export function createIngressServer(options: IngressOptions): Server {
+  const isOwn = oneOf(options.hosts);
+  const { handler, upgrade } = passToCore({
+    coreSocket: options.coreSocket, ...(options.discardMs === undefined ? {} : { discardMs: options.discardMs }),
+    refusal: (request) => (isOwn(hostOf(request)) ? undefined : notHere), trustedProxies: () => options.trustedProxies,
   });
-  return server;
+  const server = options.tls ? (createTlsServer(options.tls, handler) as unknown as Server) : createServer(handler);
+  return server.on("upgrade", upgrade);
 }

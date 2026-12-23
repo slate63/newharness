@@ -1,5 +1,5 @@
 import type { ServerSettings } from "@newharness/protocol";
-import type { EgressPolicy, HelperControl, Purpose } from "@newharness/nethelper";
+import type { AddressSetting, EgressPolicy, HelperControl, Purpose } from "@newharness/nethelper";
 
 /** Builds the network helper's allow list from what is switched on. A feature adds its row by registering a source. */
 export class NetworkPolicy {
@@ -24,4 +24,8 @@ export class NetworkPolicy {
   }
   /** Resolves once the helper has the new policy. */
   apply(): Promise<void> { return this.#control.apply(this.current()); }
+  /** Lets the server answer at an address of the person's own besides those of the home network. Refused where the address is set at the start. */
+  useAddress(setting: AddressSetting): Promise<void> { return this.#control.useAddress(setting); }
+  /** What the network this server is in says about a name. Nothing after ten seconds, or while the server is offline. */
+  lookup(name: string): Promise<string[]> { return this.#control.lookup(name); }
 }

@@ -59,3 +59,22 @@ export function typedAddresses(text: string): string[] {
  */
 export const copiedUpTo = (events: readonly ConversationEvent[]): number =>
   events.reduce((last, event) => (event.kind === "notice" && event.body.label === "shared-from" ? Math.max(last, event.seq) : last), -1);
+
+/**
+ * Where a service of the list is, from what a person typed: a name, with a scheme, a port or a folder when it is not where such a service usually is.
+ * `usual` is its usual address with `{host}` in the place of the host. Undefined when what was typed is no address. The core connects to exactly what the interface showed.
+ */
+export function serviceAddress(usual: string, typed: string): URL | undefined {
+  const text = typed.trim();
+  const place = new URL(usual.replace("{host}", "usual.invalid"));
+  const [, scheme, rest = ""] = /^([a-z][a-z0-9+.-]*:\/\/)?(.*)$/is.exec(text) ?? [];
+  const full = `${scheme ?? `${place.protocol}//`}${rest}`;
+  if (!URL.canParse(full)) return undefined;
+  const url = new URL(full);
+  if (!/^https?:$/.test(url.protocol) || !/^([a-z0-9_.-]+|\[[0-9a-f:.]+\])$/i.test(url.hostname) || url.username || url.password || /[\s?#$]/.test(rest)) return undefined;
+  // With another scheme it is not at its usual port either.
+  if (!/^[^/]*:\d+(\/|$)/.test(rest) && url.protocol === place.protocol) url.port = place.port;
+  const folder = url.pathname.replace(/\/+$/, "");
+  url.pathname = folder.endsWith(place.pathname) ? folder : folder + place.pathname;
+  return url;
+}

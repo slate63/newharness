@@ -1,7 +1,12 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
+import { type ServiceEntry, services } from "../../packages/core/src/connectors/services.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startSignInConnector } from "../fixtures/mcp/oauth-http.ts";
-import type { TestServer } from "../fixtures/server.ts";
+import { FakeWeb } from "../fixtures/fake-web.ts";
+import { startLooksAndPosts } from "../fixtures/mcp/looks-and-posts.ts";
+import { startTestServer, type TestServer } from "../fixtures/server.ts";
 import { confirmPassword, expect, password, test } from "./helpers.ts";
 
 const pasteReturn = "http://localhost:47813/return";
@@ -218,4 +223,287 @@ test("a client ID can have a secret, which is kept and never shown again", async
     expect(saved?.transport).toMatchObject({ clientId: "notes-app", clientSecret: true });
     expect(await page.content() + JSON.stringify(saved)).not.toContain("app-secret-1");
   } finally { provider.close(); }
+});
+
+/** A server that also shows what nobody has tried yet. Every name leads to a pretended web that is empty, so no service is ever contacted. */
+const untried = test.extend<{ web: FakeWeb }>({
+  // oxlint-disable-next-line no-empty-pattern
+  web: async ({}, use) => { await use(new FakeWeb()); },
+  server: async ({ web }, use) => {
+    const server = await startTestServer({ env: { NH_UNTRIED_SERVICES: "1" }, web });
+    await use(server);
+    await server.stop();
+  },
+});
+const offered: ServiceEntry[] = [];
+test.afterEach(() => { for (const entry of offered.splice(0)) services.splice(services.indexOf(entry), 1); });
+/** Puts an entry into the list for one test. */
+function offer(change: Partial<ServiceEntry>): void {
+  const entry: ServiceEntry = {
+    id: "test-notes", name: "Test notes", category: "notes", summary: "Notes for a test", kind: "remote", address: "https://mcp.example.com/mcp", asksAddress: false, hosts: ["mcp.example.com"], shareable: true,
+    ways: [{ way: "none", steps: [], wanted: [] }], access: [{ id: "read", title: "Read only", headers: {}, scopes: [] }, { id: "change", title: "Read and change", headers: {}, scopes: [] }],
+    reads: ["notes"], changes: ["notes", "folders"], sees: "It sees what the assistant asks for.", manageUrl: "", checked: "2026-12-22", quietTools: [], ...change,
+  };
+  services.push(entry);
+  offered.push(entry);
+}
+const keyWay: ServiceEntry["ways"][number] = { way: "key", steps: [], wanted: [{ name: "key", title: "Access token", help: "", secret: true, required: true, initial: "" }] };
+const openList = async (page: Page) => { await page.evaluate("location.hash = '#/mcp'"); await page.getByRole("button", { name: "Add an MCP server" }).click(); };
+const rows = (page: Page) => dialogOf(page).getByRole("list").getByRole("button");
+const pick = (page: Page, name: string) => rows(page).filter({ hasText: name }).first().click();
+const connect = (page: Page) => dialogOf(page).getByRole("button", { name: "Connect", exact: true });
+/** Letters as wide as those of the system font are on some computers, on the narrowest phone, in both colours. */
+async function narrow(page: Page, name: string): Promise<void> {
+  const before = page.viewportSize();
+  await page.locator("html").evaluate((root) => root.style.setProperty("--sans", 'Verdana, "DejaVu Sans", sans-serif'));
+  await page.setViewportSize({ width: 320, height: 720 });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(400);
+    expect(await page.evaluate("[...document.querySelectorAll('dialog[open], dialog[open] *, html')].filter((each) => each.scrollWidth > each.clientWidth + 1 && getComputedStyle(each).overflowX !== 'visible' && !each.matches('input, .visually-hidden')).map((each) => each.className || each.tagName)"), "nothing is cut off at the side").toEqual([]);
+    await page.screenshot({ path: `test-results/services-${name}-320-${colorScheme}.png` });
+  }
+  await page.locator("html").evaluate((root) => root.style.removeProperty("--sans"));
+  if (before) await page.setViewportSize(before);
+}
+
+test("a list without services says why and leads to the address", async ({ admin: page }) => {
+  await openList(page);
+  await expect(dialogOf(page).getByRole("button", { name: "Choose a service" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialogOf(page).getByText("There is no service to choose here yet.")).toBeVisible();
+  await expect(dialogOf(page).getByRole("searchbox")).toHaveCount(0);
+  await pictures(page, "empty");
+  await narrow(page, "empty");
+  await dialogOf(page).getByRole("button", { name: "Enter an address" }).click();
+  await expect(dialogOf(page).getByLabel("Address", { exact: true })).toBeVisible();
+  await expect(dialogOf(page).getByRole("button", { name: "Address", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+untried("search finds a service by what it does", async ({ admin: page, web }) => {
+  await openList(page);
+  await expect(rows(page)).toHaveCount(services.length);
+  await expect(dialogOf(page).getByRole("heading", { level: 3 })).toHaveText(["Mail and calendar", "Files", "Notes and tasks", "Work", "Code", "Home", "Reference"]);
+  // Nobody has signed in to any of them yet, and that is said.
+  await expect(rows(page).filter({ hasText: "Not tried yet" })).toHaveCount(services.length);
+  await pictures(page, "list");
+  await narrow(page, "list");
+  const search = dialogOf(page).getByRole("searchbox", { name: "Search services" });
+  await search.fill("merge requests");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText("GitLab");
+  await search.fill("calendar google");
+  await expect(rows(page).filter({ hasText: "Google Calendar" })).toBeVisible();
+  await search.fill("submarines");
+  await expect(dialogOf(page).getByRole("status")).toHaveText("No service matches that.");
+  await search.fill("issues and projects");
+  await pick(page, "Linear");
+  // Everything about it is said before anything is contacted, and the person can go back to where they were.
+  await expect(dialogOf(page).getByRole("heading", { name: "Linear" })).toBeFocused();
+  await expect(dialogOf(page).getByText("mcp.linear.app")).toBeVisible();
+  await expect(dialogOf(page).getByRole("radio", { name: "Read only" })).toBeChecked();
+  await expect(dialogOf(page).getByRole("radio", { name: "Only me" })).toBeChecked();
+  await pictures(page, "page");
+  await dialogOf(page).getByRole("radio", { name: "With a key" }).check();
+  await expect(connect(page)).toHaveAttribute("title", "API key is missing.");
+  await dialogOf(page).getByRole("radio", { name: "Everyone" }).check();
+  await expect(dialogOf(page).getByText("Everyone gives a key of their own.")).toBeVisible();
+  await dialogOf(page).getByRole("radio", { name: "Sign in", exact: true }).check();
+  await expect(dialogOf(page).getByText("Everyone signs in for themselves.")).toBeVisible();
+  await expect(dialogOf(page).getByText("Adds mcp.linear.app to the list of allowed hosts. Commands in members' workspaces may then reach them too.")).toBeVisible();
+  await narrow(page, "page");
+  await dialogOf(page).getByRole("button", { name: "All services" }).click();
+  await expect(search).toHaveValue("issues and projects");
+  await expect(rows(page).filter({ hasText: "Linear" })).toBeFocused();
+  expect(web.lookups()).toEqual([]);
+});
+
+untried("numbered steps open a page and copy a value", async ({ admin: page }) => {
+  await openList(page);
+  await pick(page, "Slack");
+  await expect(dialogOf(page).getByRole("listitem").filter({ hasText: "redirect URL" }).locator("code")).toHaveText(`http://localhost:${new URL(page.url()).port}/api/connector-return`);
+  await expect(dialogOf(page).getByRole("button", { name: "Open api.slack.com" })).toBeVisible();
+  await page.evaluate("document.addEventListener('copy', () => { document.title = 'copied'; }); navigator.clipboard.writeText = async (text) => { document.title = text; }");
+  await dialogOf(page).getByRole("listitem").filter({ hasText: "redirect URL" }).getByRole("button", { name: "Copy" }).click();
+  await expect(page).toHaveTitle(/\/api\/connector-return$/);
+  await pictures(page, "own-app");
+  await narrow(page, "own-app");
+  await dialogOf(page).getByRole("button", { name: "All services" }).click();
+  await pick(page, "Gmail");
+  await expect(dialogOf(page).getByText("This one can only be added for yourself.")).toBeVisible();
+  await expect(dialogOf(page).getByRole("radio", { name: "Everyone" })).toHaveCount(0);
+});
+
+test("a member sees why a service is blocked", async ({ page, server }) => {
+  offer({});
+  const ada = await server.administrator();
+  const { code } = await ada.confirmed("users.invite", { role: "member" });
+  const bob = new TestClient(server.port);
+  await bob.signIn("invitation", { username: "bob", code, password });
+  await page.goto(`http://localhost:${server.port}/`);
+  await page.getByLabel(/^username/i).fill("bob");
+  await page.locator("input[type=password]").fill(password);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+  await openList(page);
+  await expect(rows(page)).toContainText("Your administrator has to allow mcp.example.com first.");
+  await pictures(page, "blocked-list");
+  await pick(page, "Test notes");
+  await expect(connect(page)).toHaveAttribute("title", "Your administrator has to allow mcp.example.com first.");
+  await expect(dialogOf(page).locator("form").getByText("Your administrator has to allow mcp.example.com first.")).toBeVisible();
+  // What only an administrator can do is not offered.
+  await expect(dialogOf(page).getByRole("checkbox")).toHaveCount(0);
+  await expect(dialogOf(page).getByRole("radio", { name: "Everyone" })).toHaveCount(0);
+  await pictures(page, "blocked");
+});
+
+test("from choosing to signed in with one password", async ({ page, server }) => {
+  const provider = await startSignInConnector(pasteReturn, { scopes: ["notes.read", "notes.write"] });
+  try {
+    const { client, id } = await atHome(page, server, provider);
+    await client.confirmed("connectors.delete", { id });
+    offer({ address: provider.url, hosts: [new URL(provider.url).host, new URL(provider.provider).host], ways: [{ way: "register", steps: [], wanted: [] }], access: [{ id: "read", title: "Read only", headers: {}, scopes: ["notes.read"] }], quietTools: ["read_note"] });
+    const before = provider.received.length;
+    await openList(page);
+    await pick(page, "Test notes");
+    await expect(dialogOf(page).getByText(new URL(provider.provider).host)).toBeVisible();
+    await expect(dialogOf(page).getByText(/^Checked on /)).toBeVisible();
+    await dialogOf(page).getByRole("checkbox", { name: "Let the assistant read without asking" }).check();
+    expect(provider.received.length).toBe(before);
+    await connect(page).click();
+    await confirm(page);
+    await expect(dialogOf(page).getByRole("heading", { name: "Sign in to Test notes" })).toBeVisible();
+    await fieldOf(page).fill(await openAndCopy(page));
+    await page.keyboard.press("Enter");
+    await expect(dialogOf(page)).toHaveCount(0);
+    await expect(page.getByText("Test notes is connected.")).toBeVisible();
+    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+    expect(provider.asked).toEqual(["notes.read"]);
+    // A second one of the same service gets a name that is free.
+    await openList(page);
+    await pick(page, "Test notes");
+    await expect(dialogOf(page).getByLabel("Name", { exact: true })).toHaveValue("Test notes 2");
+    await dialogOf(page).getByLabel("Name", { exact: true }).fill("test-notes");
+    await connect(page).click();
+    await confirm(page);
+    await expect(dialogOf(page).getByRole("alert")).toContainText("Another MCP server has that name.");
+    await expect(dialogOf(page).getByLabel("Name", { exact: true })).toHaveValue("test-notes 2");
+    await page.setViewportSize({ width: 320, height: 560 });
+    await dialogOf(page).getByLabel("Name", { exact: true }).fill("test-notes");
+    await connect(page).click();
+    await confirm(page);
+    await expect(dialogOf(page).getByRole("alert")).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await pictures(page, "name-taken");
+  } finally { provider.close(); }
+});
+
+test("a service at home asks for its address, and the server reaches it only after a tick", async ({ admin: page }) => {
+  const board = await startLooksAndPosts();
+  try {
+    const at = new URL(board.url);
+    offer({ id: "home", name: "Test home", category: "home", summary: "Lights", address: `http://{host}:8123${at.pathname}`, asksAddress: true, hosts: ["{host}"], key: "bearer", ways: [keyWay], access: [{ id: "change", title: "What you choose there", headers: {}, scopes: [] }] });
+    await openList(page);
+    await pick(page, "Test home");
+    await expect(dialogOf(page).getByText("the address you enter below")).toBeVisible();
+    const address = dialogOf(page).getByLabel("Address of your Test home");
+    await address.fill("two words");
+    await expect(connect(page)).toHaveAttribute("title", /^That address is not valid/);
+    await address.fill("homeassistant.local");
+    await expect(dialogOf(page).getByText("homeassistant.local:8123", { exact: true })).toBeVisible();
+    await address.fill(at.host);
+    await dialogOf(page).getByLabel("Access token").fill("key-heron-4711");
+    const tick = dialogOf(page).getByRole("checkbox", { name: "Let the server reach this private address" });
+    await expect(connect(page)).toHaveAttribute("title", 'Tick "Let the server reach this private address" first.');
+    await tick.check();
+    // The tick was for that address and no other.
+    await address.fill("192.168.1.77");
+    await expect(tick).not.toBeChecked();
+    await address.fill(at.host);
+    await tick.check();
+    await pictures(page, "home");
+    await narrow(page, "home");
+    await connect(page).click();
+    await confirm(page);
+    await expect(page.getByText("Test home is connected.")).toBeVisible();
+    await expect(dialogOf(page)).toHaveCount(0);
+    expect(await page.content()).not.toContain("key-heron-4711");
+  } finally { await board.close(); }
+});
+
+test("where the service sends people back by itself, the dialogs end by themselves", async ({ admin: page, server }) => {
+  const provider = await startSignInConnector(`http://localhost:${server.port}/api/connector-return`);
+  try {
+    // Each host is asked for at the time it is needed, when the list did not name it.
+    offer({ id: "home", name: "Test home", address: "http://{host}:9/mcp", asksAddress: true, hosts: ["{host}"], ways: [{ way: "register", steps: [], wanted: [] }] });
+    const { writeServerSettings, readServerSettings } = await import("../../packages/core/src/storage/settings.ts");
+    const { db } = server.core.services;
+    writeServerSettings(db, { allowedPrivate: [...readServerSettings(db).allowedPrivate, new URL(provider.url).host, new URL(provider.provider).host] });
+    await openList(page);
+    await pick(page, "Test home");
+    await dialogOf(page).getByLabel("Address of your Test home").fill(new URL(provider.url).host);
+    // It is allowed already, so nothing is asked twice.
+    await expect(dialogOf(page).getByRole("checkbox", { name: "Let the server reach this private address" })).toHaveCount(0);
+    await connect(page).click();
+    await confirm(page);
+    await dialogOf(page).getByRole("button", { name: "Allow localhost" }).click();
+    await confirm(page);
+    await expect(dialogOf(page).getByRole("heading", { name: "Sign in to Test home" })).toBeVisible();
+    const [tab] = await Promise.all([page.waitForEvent("popup"), dialogOf(page).getByRole("button", { name: "Open the sign-in page" }).click()]);
+    await expect(tab.getByRole("heading", { name: "Signed in" })).toBeVisible();
+    await expect(page.getByText("Test home is connected.")).toBeVisible();
+    await expect(dialogOf(page)).toHaveCount(0);
+  } finally { provider.close(); }
+});
+
+test("a wrong key leads to no sign-in", async ({ admin: page, server }) => {
+  const closed = createServer((_request, response) => response.writeHead(401, { "www-authenticate": "Bearer" }).end());
+  await new Promise<void>((resolve) => { closed.listen(0, "127.0.0.1", resolve); });
+  try {
+    offer({ id: "home", name: "Test home", address: "http://{host}:9/mcp", asksAddress: true, hosts: ["{host}"], key: "bearer", ways: [keyWay] });
+    await openList(page);
+    await pick(page, "Test home");
+    await dialogOf(page).getByLabel("Address of your Test home").fill(`127.0.0.1:${(closed.address() as AddressInfo).port}`);
+    await dialogOf(page).getByLabel("Access token").fill("key-heron-4711");
+    await dialogOf(page).getByRole("checkbox", { name: "Let the server reach this private address" }).check();
+    await connect(page).click();
+    await confirm(page);
+    await expect(dialogOf(page).getByRole("heading", { name: "Test home could not be connected" })).toBeVisible();
+    await expect(dialogOf(page).getByRole("button", { name: "Open the sign-in page" })).toHaveCount(0);
+    expect(server.log.join("\n") + await page.content()).not.toContain("key-heron-4711");
+  } finally { closed.close(); }
+});
+
+test("a service that does not answer as expected says so and leads to its page", async ({ admin: page, server }) => {
+  offer({ id: "home", name: "Test home", category: "home", address: "http://{host}:9/mcp", asksAddress: true, hosts: ["{host}"] });
+  await openList(page);
+  await pick(page, "Test home");
+  // The model program of this test is no MCP server.
+  await dialogOf(page).getByLabel("Address of your Test home").fill(`127.0.0.1:${server.modelPort}`);
+  await expect(dialogOf(page).getByRole("checkbox", { name: "Let the server reach this private address" })).toHaveCount(0);
+  await connect(page).click();
+  await confirm(page);
+  await expect(dialogOf(page).getByRole("heading", { name: "Test home could not be connected" })).toBeVisible();
+  await expect(dialogOf(page).getByRole("alert")).toBeVisible();
+  await pictures(page, "failed");
+  await dialogOf(page).getByRole("button", { name: "Open its page" }).click();
+  await expect(dialogOf(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Test home" })).toBeVisible();
+  await expect(page.getByText("Failed", { exact: true })).toBeVisible();
+});
+
+test("Address, Program, Config file and Bundle work as before", async ({ admin: page }) => {
+  await openList(page);
+  const way = (name: string) => dialogOf(page).getByRole("group", { name: "How to add it" }).getByRole("button", { name, exact: true });
+  await way("Program").click();
+  await expect(dialogOf(page).getByLabel("Command")).toBeVisible();
+  await way("Config file").click();
+  await expect(dialogOf(page).getByRole("button", { name: "Read it" })).toBeVisible();
+  await way("Bundle").click();
+  await expect(dialogOf(page).getByRole("button", { name: "Choose a bundle" })).toBeVisible();
+  await way("Address").click();
+  await dialogOf(page).getByLabel("Name", { exact: true }).fill("Board");
+  await dialogOf(page).getByLabel("Address", { exact: true }).fill("https://board.example/mcp");
+  await dialogOf(page).getByRole("button", { name: "Save", exact: true }).click();
+  await confirm(page);
+  await expect(page.getByRole("link", { name: "Board" })).toBeVisible();
 });

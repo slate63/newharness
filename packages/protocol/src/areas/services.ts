@@ -14,6 +14,8 @@ export const Service = z.object({
   reads: z.array(z.string()), changes: z.array(z.string()), sees: z.string(), /** Where access is taken back at the service. Empty when it names no address for that. */ manageUrl: z.string(),
   /** The day somebody signed in and used it. Empty when nobody has yet. */
   checked: z.string(),
+  /** Whether tools of it are known that only look, so that `readWithoutAsking` allows any. */
+  quiet: z.boolean().optional(),
   /** Why this person cannot connect it now, or empty. */
   blocked: z.string(),
 });

@@ -1,5 +1,5 @@
-import type { Connector, ConnectorDraft } from "@newharness/protocol";
-import { useState } from "react";
+import type { Connector, ConnectorDraft, Service } from "@newharness/protocol";
+import { useRef, useState } from "react";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { uploadBundle } from "../protocol-client.ts";
 import { call } from "../state/calls.ts";
@@ -14,23 +14,39 @@ import { ActionButton, Notice } from "../ui/parts.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
 import { draftParams, nameIsValid, whereItRuns } from "./form.ts";
 import { SharingFields, useSharing } from "./scope.tsx";
+import { ServicePage, ServiceStart } from "./service-page.tsx";
+import { ServicePicker } from "./service-picker.tsx";
 
 const words = strings.connectors;
-type Way = keyof typeof words.ways;
-const ways = Object.keys(words.ways) as Way[];
+const wayNames = { service: strings.services.choose, ...words.ways };
+type Way = keyof typeof wayNames;
+const ways = Object.keys(wayNames) as Way[];
 
 export function AddConnectorDialog({ onClose }: { onClose: () => void }) {
-  const [way, setWay] = useState<Way>("remote");
+  const [way, setWay] = useState<Way>("service");
   const [drafts, setDrafts] = useState<ConnectorDraft[] | null>(null);
+  const [picked, setPicked] = useState<Service | null>(null);
+  const [added, setAdded] = useState<{ id: string; service: Service } | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   const finish = (saved: Connector[]): void => {
     for (const each of saved) showToast("info", words.saved(each.name));
     onClose();
   };
+  /** Back to the row the person came from. */
+  const back = (): void => {
+    const id = picked?.id;
+    setPicked(null);
+    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-service="${id}"]`)?.focus());
+  };
+  if (added) return <ServiceStart id={added.id} service={added.service} onClose={onClose} />;
   return (
     <Dialog wide title={words.add} onClose={onClose}>
       {drafts ? <Drafts drafts={drafts} onClose={onClose} onSaved={finish} /> : (
         <>
-          <div className="segments" role="group" aria-label={words.waysLabel}>{ways.map((each) => <Button key={each} small aria-pressed={each === way} onClick={() => setWay(each)}>{words.ways[each]}</Button>)}</div>
+          {!picked && <div className="segments" role="group" aria-label={words.waysLabel}>{ways.map((each) => <Button key={each} small aria-pressed={each === way} onClick={() => setWay(each)}>{wayNames[each]}</Button>)}</div>}
+          {/* Kept while one of its services is shown, with what was searched for. */}
+          {way === "service" && <div ref={list} className="service-list" hidden={picked !== null}><ServicePicker onPick={setPicked} onAddress={() => setWay("remote")} /></div>}
+          {picked && <ServicePage service={picked} onBack={back} onClose={onClose} onSaved={({ id }) => setAdded({ id, service: picked })} />}
           {(way === "remote" || way === "program") && <DefinitionForm key={way} type={way} onClose={onClose} onSaved={(saved) => finish([saved])} />}
           {way === "config" && <ReadConfig onFound={setDrafts} onClose={onClose} />}
           {way === "bundle" && <ReadBundle onFound={(draft) => setDrafts([draft])} onClose={onClose} />}

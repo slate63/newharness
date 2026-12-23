@@ -5,3 +5,35 @@
 .sign-in-steps summary { width: fit-content; color: var(--muted); }
 .time-left { font-variant-numeric: tabular-nums; }
 .other-way { max-width: 100%; height: auto; padding-inline: 0; color: var(--muted); text-align: start; text-decoration: underline; text-underline-offset: 2px; white-space: normal; }
+.service-list { display: grid; gap: 0.6rem; }
+.service-list[hidden] { display: none; }
+.service-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.2rem 1rem; width: 100%; padding: 0.55rem 0.6rem; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); text-align: start; cursor: pointer; }
+.service-row:hover { background: var(--hover); }
+.service-row:focus-visible { outline-offset: -2px; }
+.service-name strong { font-weight: 600; }
+.service-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; }
+.service-name small { flex-basis: 100%; color: var(--muted); font-size: var(--small); }
+.service-needs { max-width: 20rem; color: var(--muted); font-size: var(--small); text-align: end; }
+.service-blocked { grid-column: 1 / -1; display: flex; gap: 0.4rem; color: var(--warn); font-size: var(--small); }
+.service-blocked .icon { flex: none; margin-top: 0.1rem; }
+.no-services { display: grid; gap: 0.6rem; padding-block: 0.5rem; }
+.service-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1rem 1rem; }
+.service-title h3 { font-size: 1.125rem; }
+.service-title h3:focus { outline: none; }
+.service-page > div > .button-quiet { padding-inline-start: 0; }
+.service-page .names { margin: 0; }
+.service-choice { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.2rem 0.75rem; }
+.service-choice > .field-label, .service-choice > div > p:first-child { padding-top: 0.2rem; }
+.service-options { display: flex; flex-wrap: wrap; gap: 0.1rem 1.25rem; }
+.service-options .radio input, .service-tick .radio input { flex: none; }
+.service-tick .help { padding-inline-start: 1.7rem; }
+.service-steps { display: grid; gap: 0.5rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 8px; }
+.service-steps .secret { margin-top: 0.4rem; }
+.service-steps .secret .button { margin-top: 0; }
+.service-steps .secret code { max-height: 6rem; overflow-y: auto; }
+@media (max-width: 800px) {
+  .service-row { grid-template-columns: minmax(0, 1fr); }
+  .service-needs { max-width: none; text-align: start; }
+  .service-choice { grid-template-columns: minmax(0, 1fr); }
+}
+.step-alone .button { margin-top: 0.5rem; }

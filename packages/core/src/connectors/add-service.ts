@@ -1,4 +1,4 @@
-import { type AddedService, type Connector, type ConnectorTransport, type Params, type Service, ServerSettings } from "@newharness/protocol";
+import { type AddedService, type Connector, type ConnectorTransport, type Params, type Service, serviceAddress, ServerSettings } from "@newharness/protocol";
 import { hostMatches } from "@newharness/nethelper";
 import { isPrivateHost } from "../address/reach.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -38,27 +38,19 @@ export function servicesFor(s: Services, caller: Caller): Service[] {
   const places = { "{return}": returnAddress(origin, wayBack(origin, undefined)), "{origin}": origin };
   const fill = (text: string) => Object.entries(places).reduce((filled, [name, value]) => filled.replaceAll(name, value), text);
   return offered(s).map((entry) => {
-    const { id, name, category, summary, kind, address, asksAddress, hosts, shareable, ways, access, reads, changes, sees, manageUrl, checked } = entry;
+    const { id, name, category, summary, kind, address, asksAddress, hosts, shareable, ways, access, reads, changes, sees, manageUrl, checked, quietTools } = entry;
     return {
-      id, name, category, summary, kind, address, asksAddress, hosts, shareable, reads, changes, sees, manageUrl, checked, blocked: blockedFor(s, caller, entry),
+      id, name, category, summary, kind, address, asksAddress, hosts, shareable, reads, changes, sees, manageUrl, checked, quiet: quietTools.length > 0, blocked: blockedFor(s, caller, entry),
       ways: ways.map(({ way, steps, wanted }) => ({ way, wanted, steps: steps.map((step) => (step.copy === undefined ? step : { ...step, copy: fill(step.copy) })) })),
       access: access.map((each) => ({ id: each.id, title: each.title })),
     };
   });
 }
 
-/** Where the service is, from what the person typed: a name, with a scheme, a port or a folder when it is not where such a service usually is. */
+/** Where the service is, from what the person typed. */
 function givenAddress(template: string, typed: string): URL {
-  const refuse = () => new UserError("invalid", "That address is not valid. Use something like homeassistant.local or https://home.example.com.");
-  const text = typed.trim();
-  const usual = new URL(template.replace(asked, "usual.invalid"));
-  const [, scheme, rest = ""] = /^([a-z][a-z0-9+.-]*:\/\/)?(.*)$/is.exec(text) ?? [];
-  const url = URL.parse(`${scheme ?? `${usual.protocol}//`}${rest}`);
-  if (!url || !/^https?:$/.test(url.protocol) || !/^([a-z0-9_.-]+|\[[0-9a-f:.]+\])$/i.test(url.hostname) || url.username || url.password || /[\s?#$]/.test(rest)) throw refuse();
-  // With another scheme it is not at its usual port either.
-  if (!/^[^/]*:\d+(\/|$)/.test(rest) && url.protocol === usual.protocol) url.port = usual.port;
-  const folder = url.pathname.replace(/\/+$/, "");
-  url.pathname = folder.endsWith(usual.pathname) ? folder : folder + usual.pathname;
+  const url = serviceAddress(template, typed);
+  if (!url) throw new UserError("invalid", "That address is not valid. Use something like homeassistant.local or https://home.example.com.");
   return url;
 }
 

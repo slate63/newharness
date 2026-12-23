@@ -2,7 +2,7 @@ import type { Service } from "@newharness/protocol";
 
 /** Where an account of a provider lives, for services that are spoken to by the usual protocols of mail, calendars and files. */
 export type AccountPreset = { imap?: string; smtp?: string; smtpSecurity?: "tls" | "starttls"; calendar?: string; contacts?: string; files?: string; hosts: string[]; /** Sent mail is filed by the provider itself. */ filesSent?: true; user?: "before-at" };
-export type ServiceEntry = Omit<Service, "access" | "blocked"> & {
+export type ServiceEntry = Omit<Service, "access" | "blocked" | "quiet"> & {
   access: { id: "read" | "change"; title: string; /** In place of the entry's own. */ address?: string; headers: Record<string, string>; /** What the sign-in asks for. None lets the service or the person decide. */ scopes: string[] }[];
   /** How a key travels: `Authorization: Bearer <key>`, or Basic made of the values `email` and `key`. */
   key?: "bearer" | "basic";

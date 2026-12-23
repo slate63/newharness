@@ -1,10 +1,36 @@
-# Signing in to a service
+# Connecting a service
+
+## Choosing a service from the list
+
+Open **MCP** in the menu, press **Add an MCP server** and stay on **Choose a service**. Search by name or by what a service does, such as "issues", and choose one.
+
+A service is listed only after somebody has signed in to it and used it with NewHarness, so the list can be short or empty. An MCP server that is not listed can still be added under **Address**.
+
+The page of a service says what it can read and change, which hosts are contacted and who sees what. Nothing is contacted before you press **Connect**.
+
+1. Do what stands under **Before you connect**, if anything does. Some services need a key, or an app of your own that you make on their page. A button opens that page, and another copies each value it asks for.
+2. Under **Access**, choose whether the assistant may only read or also change things. A few services let you choose that on their own page instead.
+3. Press **Connect** and enter your password. If the service needs a sign-in, its dialog opens next. The rest of this page explains it.
+
+Every tool asks you first. Where **Let the assistant read without asking** is offered, a tick lets the tools that are known to only look run without a question.
+
+**A service at home,** such as Home Assistant, asks for its address. The name alone is enough when it is at its usual port. NewHarness reaches a private address only when an administrator allows it, with the tick **Let the server reach this private address**.
+
+**For administrators.** **Everyone** adds the service for all people on the server. Each of them signs in or gives a key of their own, so nobody works in your account. Members can use a service only when its hosts are on the list of allowed hosts. **Let members use this service** adds them. Commands in members' workspaces may then reach these hosts too.
+
+| What you see | What to do |
+|---|---|
+| "Your administrator has to allow ... first." | Ask an administrator to add that host under **Hosts that can be offered** in the server settings. |
+| "The server's offline switch is on" | Nothing outside can be reached until an administrator switches it off. |
+| "... could not be connected" | It is saved. Press **Try again**, or open its page to change the address or the key. |
+
+## Signing in
 
 Some MCP servers belong to a service where you have an account, such as a notes or task service. Such a server shows **Needs sign-in** until you have signed in there. Your password stays with the service. NewHarness only gets the permission you agree to.
 
 Open **MCP** in the menu, choose the MCP server and press **Sign in**. If the service offers several permissions, tick what the assistant may do. What comes next depends on how you open NewHarness, and the dialog shows the right steps by itself.
 
-## When you paste an address
+### When you paste an address
 
 This is the way when the address of your NewHarness starts with `http://`, as on most home servers. Services do not send people back to such an address, so you carry the last piece over yourself.
 
@@ -17,11 +43,11 @@ Do this right away. The dialog shows how much time is left, 15 minutes at most, 
 
 The address works once, only for you and only for this MCP server. Do not send it to anyone, and paste only an address from a sign-in you started yourself.
 
-## When you come back by itself
+### When you come back by itself
 
 When you open NewHarness at an `https://` address or at `localhost`, the service sends you back. The tab says that you are signed in, and the dialog closes.
 
-## If something goes wrong
+### If something goes wrong
 
 | What you see | What to do |
 |---|---|

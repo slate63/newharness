@@ -158,6 +158,13 @@ describe("agent work", () => {
     expect((await h.files(id)).map((file) => file.name)).toEqual(["a.json"]);
   });
 
+  it("does not call a file unwritten because its name holds half a character", async () => {
+    const h = await setup();
+    const id = h.agent();
+    expect(await h.call(id, "write", { path: "a\ud800.txt", content: "x" })).toMatchObject({ ok: true, made: [expect.any(String)] });
+    expect(await h.files(id)).toMatchObject([{ name: "a\ufffd.txt", gone: false }]);
+  });
+
   it("leaves the result of a command as it is", async () => {
     const h = await setup();
     const id = h.agent({ mode: "auto-run" });

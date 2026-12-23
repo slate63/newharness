@@ -126,7 +126,8 @@ export class MadeFiles {
   note(space: UserSpace, conversationId: string, path: string): MadeFile {
     const root = rootOf(space, conversationId);
     const place = space.conversation(root).kind === "chat" ? "chat" : "workspace";
-    const relative = posix.relative(inside[place], posix.resolve(inside[place], path));
+    // Half a character pair is written to the disk as the sign for an unknown one, and the database takes only that.
+    const relative = posix.relative(inside[place], posix.resolve(inside[place], path.toWellFormed()));
     if (!relative || relative === ".." || relative.startsWith("../")) throw new UserError("invalid", `${path} is not in the workspace.`);
     const { bytes, modified } = this.#onDisk(space, root, place, relative) ?? { bytes: 0, modified: new Date() };
     return this.#shown(space, this.#save(space, root, place, [{ path: relative, bytes, modified }])[0] as Row);

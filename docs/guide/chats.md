@@ -34,3 +34,16 @@ If you switched auto-compact off, nothing is summarised by itself. A chat that i
 Some model programs answer with whatever model they have loaded, also when they are asked for another one. The chat then says "The model program answered with ... instead of ...", once, and the name above the reply is that of the model that answered. A name that is only written a little differently, for example with a tag, a date, a file ending or how far the file was made smaller (`Q4_K_M`), is taken for the same model.
 
 What **Check abilities** in **Settings, Models** found out no longer holds when the model behind a name changes, so its tools and reasoning are shown as *not checked*. Check again to know what the model can do now. If the new model has to be spoken to in another way, it reads the chat again at your next message.
+
+## Finding what was said in an earlier chat
+
+Ask as you would ask a person: "Which heater did we choose for the greenhouse?" or "What did we talk about last week?" The assistant then searches your earlier chats and reads on where it has to. The step shows which chats it found, and below the reply stands **From earlier chats**. Each name is a link that opens the chat at the right message and marks it for a moment. A result of the search in the menu opens at its message too.
+
+- **It searches by words,** not by meaning. If it finds nothing, name a word that was used then. Times such as *last week*, *3 months ago* or *2026-11* limit the search. These work in English, or as numbers.
+- **What it searches:** the titles, your messages and the answers, also of archived chats, jobs and agent work. It does not search attachments or the side panel.
+- **Projects stay apart.** In a project it finds only the chats of that project, and elsewhere only those in no project.
+- **It never finds** incognito chats and chats with an attachment marked private. From an incognito chat it searches nothing.
+- **When the model runs outside your network,** a card asks first, because what is found is sent there. You are asked once in each chat, and again if another machine answers.
+- **To switch it off,** open **Settings, Memory** and turn off **Look through earlier chats**.
+
+If a link leads to a message that is in another version of the chat, because you edited a message or asked for another answer, the page says so and offers to show it.

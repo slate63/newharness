@@ -14,5 +14,8 @@ export const chats = {
   lengthUnknown: (next: string) => `How much ${next} takes is not known yet.`,
   picturesNotShown: (count: number) => `${count === 1 ? "1 picture is" : `${count} pictures are`} not shown to it, because it cannot see.`,
   undoModel: "Undo", undoModelHint: (now: string) => `Keep ${now}`,
+  found: "Earlier chats that were found", from: "From earlier chats",
+  lookThrough: "Look through earlier chats", lookThroughHelp: "Lets the assistant search your earlier chats when you refer to one. Chats of a project are found only inside that project. Incognito chats and chats with a private file are never searched. What was found stays in the chat that looked for it, also when you delete the chat it came from.",
+  otherVersion: "This message is in another version of this chat.", showVersion: "Show it", messageGone: "That message is no longer there.",
   answeredAgain: (asked: string) => `The model program answered with ${asked} again.`,
 } as const;

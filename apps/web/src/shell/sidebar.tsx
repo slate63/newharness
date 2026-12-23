@@ -139,7 +139,7 @@ function SearchResults({ query }: { query: string }) {
       <ul>
         {state.hits.map((hit) => (
           <li key={`${hit.conversationId}-${hit.eventId}`} className="hit">
-            <a href={routeAddress({ screen: "conversation", id: hit.conversationId })} onClick={() => setMenuOpen(false)}>
+            <a href={routeAddress({ screen: "conversation", id: hit.conversationId, ...(hit.eventId !== null && { eventId: hit.eventId }) })} onClick={() => setMenuOpen(false)}>
               <span className="row-title">{hit.title || words.untitled}</span>
               <span className="hit-text">{hit.excerpt}</span>
               <small>{formatWhen(hit.at)}</small>

@@ -27,6 +27,7 @@ import { DropTarget } from "../ui/drop-target.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
+import { useAtMessage } from "./at-message.ts";
 import { Composer, useAttachBlock } from "./composer.tsx";
 import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
 import { EffortPicker, ModelPicker } from "./controls.tsx";
@@ -47,14 +48,14 @@ import { WebSwitch } from "./web-switch.tsx";
 const words = strings.chat;
 const none: PanelItem[] = [];
 
-export function ConversationScreen({ id }: { id: string }) {
+export function ConversationScreen({ id, eventId }: { id: string; /** The message to open it at. */ eventId?: string | undefined }) {
   const opened = useStore(openConversation, (state) => (state.current?.id === id ? state.current : null));
   const conversation = useStore(conversations, (state) => state.byId[id] ?? null);
   useEffect(() => void open(id), [id]);
   if (opened?.status === "gone") return <Problem text={words.gone} />;
   if (opened?.status === "failed") return <Problem text={`${words.failed} ${opened.problem ?? ""}`} retry={() => void open(id)} />;
   if (!opened || !conversation || opened.status === "loading") return <><ScreenHead title={conversation?.title ?? words.title} /><div className="screen-body"><Loading label={words.loading} /></div></>;
-  return <LinkGuard key={id} opened={opened} conversation={conversation}><OpenedConversation opened={opened} conversation={conversation} /></LinkGuard>;
+  return <LinkGuard key={id} opened={opened} conversation={conversation}><OpenedConversation opened={opened} conversation={conversation} eventId={eventId} /></LinkGuard>;
 }
 
 export function ScreenHead({ title, projectId = null, workspaceId = null, children }: { title: string; projectId?: string | null; workspaceId?: string | null; children?: ReactNode }) {
@@ -89,7 +90,7 @@ function Problem({ text, retry }: { text: string; retry?: () => void }) {
   );
 }
 
-function OpenedConversation({ opened, conversation }: { opened: OpenConversation; conversation: Conversation }) {
+function OpenedConversation({ opened, conversation, eventId }: { opened: OpenConversation; conversation: Conversation; eventId: string | undefined }) {
   const { id, events, head, partial, pending, context } = opened;
   const { activity } = conversation;
   // The window belongs to the model that answers, also in a conversation that still names the one it began with.
@@ -104,6 +105,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
   const history = useMemo(() => buildItems(events, head), [events, head]);
   const answered = useMemo(() => isAnswered(events, head), [events, head]);
   const { scroller, content, following, jump } = useFollowing();
+  const { elsewhere, dismiss } = useAtMessage(eventId, opened, scroller);
   useSpokenReply(partial, events, activity === "running");
   const open = useStore(view, (state) => state.panel);
 
@@ -183,6 +185,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
       </div>
       <div className="dock">
         {!following && <Button small icon="down" className="jump" onClick={jump}>{words.jump}</Button>}
+        {eventId !== undefined && elsewhere && <OtherVersion id={id} eventId={eventId} busy={busy} onClose={dismiss} />}
         <PendingCards pending={pending} />
         {isAgent && conversation.mode === "plan" && !busy && last?.type === "reply" && last.last?.body.finish === "stop" && <PlanCard id={id} />}
         <WorkStrip id={id} todo={opened.todo} background={opened.background} />
@@ -242,6 +245,16 @@ function NothingAnswers({ model }: { model: ModelRef }) {
   const { roles, connections } = useStore(models);
   if (!roles || !connections || roles.main || findModel(connections, model) || choosable(connections).length > 0) return null;
   return <Notice tone="warn">{words.nothingAnswers} {administrator ? <a href={routeAddress({ screen: "settings", section: "models" })}>{words.nothingAnswersHelp}</a> : words.nothingAnswersMember}</Notice>;
+}
+
+/** A link leads to a message that is not on the branch shown. */
+function OtherVersion({ id, eventId, busy, onClose }: { id: string; eventId: string; busy: boolean; onClose: () => void }) {
+  const show = (): Promise<unknown> => attempt(() => call("conversations.selectBranch", { id, eventId }));
+  return (
+    <Notice action={<><ActionButton small blocked={busy ? words.busy : null} action={show}>{strings.chats.showVersion}</ActionButton><IconButton small icon="close" label={strings.close} onClick={onClose} /></>}>
+      {strings.chats.otherVersion}
+    </Notice>
+  );
 }
 
 /** Files dropped anywhere on the conversation are attached. */

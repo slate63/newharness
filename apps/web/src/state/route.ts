@@ -1,7 +1,7 @@
 import { createStore } from "./store.ts";
 
 export type SettingsSection = "general" | "phone" | "models" | "permissions" | "account" | "privacy" | "storage" | "users" | "server" | "audit" | "api";
-export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null };
+export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null };
 const sections: readonly string[] = ["general", "phone", "models", "permissions", "account", "privacy", "storage", "users", "server", "audit", "api"];
 
 /** Holds the place of a part that is left out. */
@@ -9,7 +9,7 @@ const nothing = "-";
 
 export function parseRoute(hash: string): Route {
   const [first, second, third] = hash.replace(/^#\/?/, "").split("/");
-  if (first === "c" && second) return { screen: "conversation", id: decodeURIComponent(second) };
+  if (first === "c" && second) return { screen: "conversation", id: decodeURIComponent(second), ...(third && { eventId: decodeURIComponent(third) }) };
   if (first === "skills") return { screen: "skills", id: second ? decodeURIComponent(second) : null, ...(third && { projectId: decodeURIComponent(third) }) };
   // The second is the older address, which bookmarks and saved links may still hold.
   if (first === "mcp" || first === "connectors") return { screen: "connectors", id: second ? decodeURIComponent(second) : null };
@@ -28,7 +28,7 @@ export function routeAddress(route: Route): string {
   const parts = ((): (string | null | undefined)[] => {
     switch (route.screen) {
       case "new": return ["new", route.projectId];
-      case "conversation": return ["c", route.id];
+      case "conversation": return ["c", route.id, route.eventId];
       case "project": return ["project", route.id];
       case "skills": return ["skills", route.id, route.projectId];
       case "connectors": return ["mcp", route.id];
@@ -48,6 +48,8 @@ export function followAddress(): void {
   const read = (): void => route.set(parseRoute(location.hash));
   read();
   addEventListener("hashchange", read);
+  // A link to where the page is already changes no address, but the reader may have moved away from the message it leads to.
+  addEventListener("click", ({ target }) => { if (target instanceof Element && target.closest("a[href^='#/']")?.getAttribute("href") === location.hash) read(); });
 }
 
 export function go(next: Route): void {

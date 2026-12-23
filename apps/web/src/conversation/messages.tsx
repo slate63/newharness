@@ -19,6 +19,7 @@ import { Popover } from "../ui/popover.tsx";
 import { madeFiles } from "./describe-call.ts";
 import type { EventOf, Item, Marker, Step, Versions } from "./history.ts";
 import { ModelMenu } from "./model-menu.tsx";
+import { FromChats } from "./past-chats.tsx";
 import { ToolView } from "./tool-view.tsx";
 import { WebSources } from "./web-sources.tsx";
 
@@ -49,7 +50,7 @@ export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind 
   const [editing, setEditing] = useState(false);
   const { text, attachments } = event.body;
   return (
-    <article className="message message-user" aria-label={words.you}>
+    <article className="message message-user" aria-label={words.you} data-event={event.id}>
       <header className="message-head"><strong>{words.you}</strong><time dateTime={event.at}>{formatWhen(event.at)}</time></header>
       {event.body.skill && <p className="started"><Icon name="skill" size={14} />{strings.skills.startedWith(event.body.skill)}</p>}
       {editing ? <EditMessage id={id} event={event} busy={busy} onClose={() => setEditing(false)} /> : <p className="user-text">{text}</p>}
@@ -158,7 +159,7 @@ function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps
     const { id, body } = step.event;
     const current = live && index === steps.length - 1;
     return (
-      <div key={id} className="step">
+      <div key={id} className="step" data-event={id}>
         {step.otherName && <OtherNameLine {...step.otherName} />}
         {body.reasoning && <Reasoning text={body.reasoning} live={false} />}
         {body.text && <Markdown text={body.text} sources={body.webSources} conversationId={conversationId} onFile={onFile} />}
@@ -170,6 +171,7 @@ function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps
         ))}
         {body.sources && body.sources.length > 0 && <p className="sources"><strong>{words.sources}:</strong> {body.sources.join(", ")}</p>}
         {body.webSources && <WebSources sources={body.webSources} />}
+        {body.chats && <FromChats chats={body.chats} />}
       </div>
     );
   });

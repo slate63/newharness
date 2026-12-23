@@ -9,9 +9,10 @@ import { countDiff } from "../ui/diff.ts";
 import { DiffCount, DiffView } from "../ui/diff-view.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, CopyButton } from "../ui/parts.tsx";
-import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, panelFacts, runFacts } from "./describe-call.ts";
+import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, panelFacts, pastChats, runFacts } from "./describe-call.ts";
 import { HelpersCard, useHelperRows } from "./helpers-view.tsx";
 import type { ToolUse } from "./history.ts";
+import { FoundChats } from "./past-chats.tsx";
 import { ToolGave } from "./tool-gave.tsx";
 import { isWebCall } from "./web-call.ts";
 import { WebRow } from "./web-row.tsx";
@@ -53,6 +54,7 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
           {result?.body.spill && <p className="help">{words.spilled}</p>}
         </div>
       </details>
+      {(call.name === "find" || call.name === "read") && <FoundChats chats={pastChats(result?.body.detail)} />}
       {connector && <ToolGave connector={connector} detail={result?.body.detail} />}
       {result?.body.ok && <DraftOffer conversationId={conversationId} use={use} />}
     </>
@@ -83,7 +85,8 @@ function Block({ label, text }: { label: string; text: string }) {
 function headline({ call, result }: ToolUse): { subject: string; state: ReactNode } {
   const { subject } = describeCall(call);
   const body = result?.body;
-  const failed = body && !body.ok ? <Badge tone="danger">{words.failed}</Badge> : null;
+  const refused = runFacts(body?.detail).notAllowed;
+  const failed = body && !body.ok ? (refused && call.name !== "run" ? <Badge tone="warn">{words.notAllowed}</Badge> : <Badge tone="danger">{words.failed}</Badge>) : null;
   switch (call.name) {
     case "run": {
       const { exitCode, handle, notAllowed, timedOut } = runFacts(body?.detail);
@@ -95,7 +98,7 @@ function headline({ call, result }: ToolUse): { subject: string; state: ReactNod
     // The core's own line names the file and the lines it returned.
     case "read": return { subject: body?.ok ? body.summary.replace(/^read /, "") : subject, state: failed };
     case "find": return { subject: `${argument(call, "query")} ${words.findKinds[argument(call, "kind")] ?? ""}`.trim(), state: failed };
-    case "call_tool": return { subject: connectorCall(call, body?.detail).tool, state: runFacts(body?.detail).notAllowed ? <Badge tone="warn">{words.notAllowed}</Badge> : failed };
+    case "call_tool": return { subject: connectorCall(call, body?.detail).tool, state: failed };
     case "delegate": {
       const tasks = handedOn(call).length;
       return { subject: tasks ? words.handed(tasks) : subject, state: failed };

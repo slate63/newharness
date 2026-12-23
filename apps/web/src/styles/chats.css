@@ -16,3 +16,11 @@
   .composer-controls:has(.picker-mode) .picker > svg:not(.icon), .composer-controls:has(.picker-mode) .picker-mode > svg { display: none; }
 }
 @container (max-width: 22rem) { .composer-controls:has(.picker-mode) .meter > svg { display: none; } }
+
+/* A message that a link led to. */
+[data-event] { outline: 2px solid transparent; outline-offset: 0.35rem; transition: outline-color 0.6s; }
+[data-event].at-message { outline-color: var(--accent); transition: none; }
+
+.found-chats { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0.25rem 0 0.25rem 1.6rem; font-size: var(--small); overflow-wrap: anywhere; }
+.from-chats { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; margin-top: 0.5rem; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+.from-chats ul { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; }

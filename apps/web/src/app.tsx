@@ -129,7 +129,7 @@ function FramedScreen({ route: current }: { route: Route }) {
 function RouteScreen({ route: current }: { route: Route }) {
   switch (current.screen) {
     case "new": return <><UpdateQuestion /><NewChat projectId={current.projectId ?? null} /></>;
-    case "conversation": return <ConversationScreen id={current.id} />;
+    case "conversation": return <ConversationScreen id={current.id} eventId={current.eventId} />;
     case "project": return <ProjectScreen id={current.id} />;
     case "skills": return <SkillsScreen id={current.id} projectId={current.projectId ?? null} />;
     case "memory": return <MemoryScreen />;

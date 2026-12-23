@@ -18,6 +18,13 @@ export function panelFacts(detail: unknown): { itemId: string; version: number |
   return { itemId: detail["itemId"], version: typeof detail["version"] === "number" ? detail["version"] : null };
 }
 
+/** Earlier chats that a step found or read. `eventId` is the message that was named first. */
+export type PastChat = { id: string; title: string; eventId: string | null };
+export function pastChats(detail: unknown): PastChat[] {
+  const list = isRecord(detail) && Array.isArray(detail["chats"]) ? detail["chats"].filter(isRecord) : [];
+  return list.flatMap(({ id, title, eventId }) => (typeof id === "string" && typeof title === "string" ? [{ id, title, eventId: typeof eventId === "string" ? eventId : null }] : []));
+}
+
 /** The files that a step made or a tool handed over with it. */
 export function madeFiles(detail: unknown): string[] {
   const made = isRecord(detail) ? detail["made"] : null;

@@ -53,7 +53,7 @@ export function MemoryScreen() {
           {list?.length === 0 && <p className="empty" role="status">{query.trim() ? words.noHits : words.empty}</p>}
           <ul className="rows">{list?.map((entry) => <MemoryRow key={entry.id} entry={entry} onChanged={reload} />)}</ul>
         </section>
-        {settings && <MemorySettings value={settings.memory} />}
+        {settings && <MemorySettings value={settings.memory} pastChats={settings.pastChats} />}
         <Part title={words.forget} help={words.staysInOld}><Button look="danger" needsServer onClick={() => setForgetting(true)}>{words.forget}</Button></Part>
       </div>
       {forgetting && <ConfirmDialog danger title={words.forgetTitle} text={<>{words.forgetText} {words.staysInOld}</>} action={words.forget} onClose={() => setForgetting(false)} onConfirm={() => void forget()} />}
@@ -135,12 +135,13 @@ function MemoryRow({ entry, onChanged }: { entry: Memory; onChanged: () => void 
   );
 }
 
-function MemorySettings({ value }: { value: UserSettings["memory"] }) {
+function MemorySettings({ value, pastChats }: { value: UserSettings["memory"]; pastChats: boolean }) {
   const change = (next: Partial<UserSettings["memory"]>): Promise<unknown> => attempt(() => updatePreferences({ memory: { ...value, ...next } }));
   return (
     <Part title={words.settings}>
       <Switch label={words.enabled} help={words.enabledHelp} checked={value.enabled} onChange={(enabled) => change({ enabled })} />
       <Switch label={words.approval} help={words.approvalHelp} checked={value.approval} onChange={(approval) => change({ approval })} />
+      <Switch label={strings.chats.lookThrough} help={strings.chats.lookThroughHelp} checked={pastChats} onChange={(next) => attempt(() => updatePreferences({ pastChats: next }))} />
     </Part>
   );
 }

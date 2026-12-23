@@ -1,0 +1,38 @@
+/* The editor brings its own layout with it. Three classes in a row, because its rules have two. */
+.text-editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--page); }
+.text-editor > .notice { flex: none; margin: 0.5rem; }
+.text-editor > .loading { padding: 1rem; }
+.text-editor-place { flex: 1; min-height: 0; }
+.text-editor .text-editor-place .cm-editor { height: 100%; color: var(--text); background: var(--page); font-size: 0.8125rem; }
+.text-editor .text-editor-place .cm-editor.cm-focused { outline: 2px solid var(--accent); outline-offset: -2px; }
+.text-editor .cm-editor .cm-scroller { font-family: var(--mono); line-height: 1.6; overflow: auto; }
+.text-editor .cm-editor .cm-content { padding: 0.6rem 0; caret-color: var(--text); outline: none; }
+.text-editor .cm-editor .cm-line { padding: 0 0.75rem 0 0.5rem; }
+.text-editor .cm-editor .cm-gutters { border: 0; background: var(--page); color: var(--muted); }
+.text-editor .cm-editor .cm-lineNumbers .cm-gutterElement { min-width: 2.25rem; padding: 0 0.4rem 0 0.5rem; }
+.text-editor .cm-editor .cm-specialChar { color: var(--danger); }
+
+.text-editor .cm-editor .cm-panels { color: var(--text); background: var(--raised); }
+.text-editor .cm-editor .cm-panels-top { border-bottom: 1px solid var(--line); }
+.text-editor .cm-editor .cm-panel.cm-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.5rem 2.75rem 0.5rem 0.5rem; font-family: var(--sans); }
+.text-editor .cm-editor .cm-panel.cm-search :is(input, button, label) { margin: 0; font-size: var(--small); }
+.text-editor .cm-editor .cm-panel.cm-search label { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.75rem; }
+.text-editor .cm-editor .cm-textfield { flex: 0 1 12rem; min-width: 8rem; min-height: 1.75rem; padding: 0.15rem 0.5rem; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--page); }
+.text-editor .cm-editor .cm-button { min-height: 1.75rem; padding: 0.15rem 0.55rem; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--page); cursor: pointer; }
+.text-editor .cm-editor .cm-button:hover { background: var(--hover); }
+.text-editor .cm-editor .cm-panel.cm-search [name="close"] { top: 0.4rem; right: 0.4rem; width: 2rem; height: 2rem; border-radius: var(--radius); font-size: 1.1rem; cursor: pointer; }
+.text-editor .cm-editor .cm-searchMatch { background: var(--warn-soft); outline: 1px solid var(--warn); }
+.text-editor .cm-editor .cm-searchMatch-selected { background: var(--accent-soft); outline: 2px solid var(--accent); }
+
+.editor-strong { font-weight: 700; }
+.editor-emphasis { font-style: italic; }
+.editor-struck { text-decoration: line-through; }
+
+.text-editor-plain { flex: 1; width: 100%; min-height: 0; padding: 0.6rem 0.75rem; border: 0; background: var(--page); font: 0.8125rem/1.6 var(--mono); resize: none; }
+.text-editor-plain:focus-visible { outline-offset: -2px; border-radius: 0; }
+
+/* A smaller text makes iPhones zoom in when it is touched. */
+@media (pointer: coarse) {
+  .text-editor .text-editor-place .cm-editor { font-size: 1rem; }
+  .text-editor .cm-editor .cm-button, .text-editor .cm-editor .cm-textfield, .text-editor .cm-editor .cm-panel.cm-search label { min-height: 2.25rem; }
+}

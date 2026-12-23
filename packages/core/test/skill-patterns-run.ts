@@ -24,6 +24,7 @@ const h = await createHarness(
     try { return library.offerByPath(space, conversation, calls); } finally { took = performance.now() - started; }
   } },
 );
+h.connectFiles(workspaces);
 const library = new Skills(join(h.dir, "bundled"), h.spaces, workspaces);
 for (const [name, paths] of Object.entries(skills)) {
   mkdirSync(join(h.dir, "bundled", name), { recursive: true });

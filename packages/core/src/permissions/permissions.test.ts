@@ -10,7 +10,7 @@ describe("destructive commands", () => {
 });
 it("follows the matrix", () => {
   const rows: [Action, string][] = [
-    [{ kind: "look" }, "allow allow allow allow"], [{ kind: "change-file", path: "a" }, "ask allow allow block"], [{ kind: "command", command: "ls" }, "ask ask allow block"],
+    [{ kind: "look" }, "allow allow allow allow"], [{ kind: "change-file", path: "a" }, "ask allow allow block"], [{ kind: "remove-file", path: "a", undoable: true }, "ask allow allow block"], [{ kind: "remove-file", path: "a", undoable: false }, "ask ask ask block"], [{ kind: "command", command: "ls" }, "ask ask allow block"],
     [{ kind: "command", command: "ls", looks: true }, "allow allow allow block"], [{ kind: "command", command: "grep 'rm -rf x' a", looks: true }, "allow allow allow block"],
     [{ kind: "connector", name: "x", setting: "ask" }, "ask ask ask block"], [{ kind: "connector", name: "x", setting: "allow" }, "allow allow allow block"], [{ kind: "connector", name: "x", setting: "block" }, "block block block block"],
     [{ kind: "propose-memory" }, "allow allow allow block"], [{ kind: "command", command: "rm -rf x" }, "ask ask ask block"], [{ kind: "new-host", host: "x" }, "ask ask ask block"], [{ kind: "delegate" }, "allow allow allow block"],

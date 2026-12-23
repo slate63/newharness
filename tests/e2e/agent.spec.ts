@@ -17,6 +17,34 @@ test("agent work: a change is shown as a diff, allowed, and lands in the workspa
   await expect(page.getByText("good morning")).toBeVisible();
 });
 
+test("agent work: a file is deleted only after a yes, and another is moved", async ({ admin: page, server, script }, info) => {
+  const steps = [{ path: "old.ts", content: "export const one = 1;\n" }, { path: "old.ts", move_to: "src/new.ts" }, { path: "src/new.ts", delete: true }];
+  await page.goto(`http://localhost:${server.port}/#/agent`);
+  await expect(box(page)).toBeVisible();
+  script((request) => { const args = steps[request.messages.filter((message) => message.role === "tool").length]; return args ? { calls: [{ name: "write", args }] } : { text: "Tidied up." }; });
+  await send(page, "tidy up");
+  const card = page.getByRole("region", { name: "Waiting for you" });
+  const pictures = async (name: string, seen: () => Promise<void>) => {
+    for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await seen();
+      await page.screenshot({ animations: "disabled", path: info.outputPath(`${name}-${width}-${colorScheme}.png`) });
+    }
+  };
+  for (const title of ["Create /workspace/old.ts?", "Move /workspace/old.ts to /workspace/src/new.ts?", "Delete /workspace/src/new.ts?"]) {
+    await expect(card.getByText(title)).toBeVisible();
+    if (!title.startsWith("Create")) await pictures(title.slice(0, 4), () => expect(card.getByText(title)).toBeVisible());
+    await card.getByRole("button", { name: /^allow/i }).first().click();
+  }
+  const reply = page.getByRole("article").filter({ hasText: "Tidied up." });
+  await expect(reply.getByText("Tidied up.")).toBeVisible();
+  const row = (text: RegExp) => page.locator("details.tool summary").filter({ hasText: text });
+  await expect(row(/^Moved/)).toContainText("old.ts to src/new.ts");
+  await expect(row(/^Deleted/)).toContainText("src/new.ts");
+  await pictures("done", () => expect(row(/^Deleted/)).toBeVisible());
+});
+
 test("a job waits for an answer, says so, and finishes", async ({ admin: page, server, script }) => {
   const { core } = server;
   const user = core.services.accounts.users()[0];

@@ -17,5 +17,6 @@ export const tools = {
     read: "Read file", run: "Run command", panel: "Side panel", find: "Look up", activate_skill: "Load skill", call_tool: "Use an MCP tool", ask_user: "Question for you",
     note: "Propose a memory", search: "Search files", edit: "Edit file", write: "Write file", todo: "Task list", delegate: "Hand off work",
   } as Record<string, string>,
+  went: { deleted: "Deleted", moved: "Moved", fromTo: (from: string, to: string) => `${from} to ${to}` },
   helpers: { scout: "Scout", builder: "Builder", checker: "Checker", reviewer: "Reviewer", joiner: "Joiner" } as Record<string, string>,
 } as const;

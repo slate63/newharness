@@ -53,8 +53,8 @@ export interface Workspace {
   readonly folder: string;
   /** Where its commands run now. */
   readonly commands: CommandStatus;
-  /** `refusal` says why a file cannot be changed. */
-  resolve(path: string): { path: string; writable: boolean; refusal?: string };
+  /** `refusal` says why a file cannot be changed. `keepsAll`: it can be, but nothing is removed or moved there. */
+  resolve(path: string): { path: string; writable: boolean; refusal?: string; keepsAll?: true };
   readText(path: string): Promise<FileText>;
   /** Throws a FileTooLarge for more than `limit` bytes. */
   readBytes(path: string, limit: number): Promise<Buffer>;
@@ -64,10 +64,10 @@ export interface Workspace {
   writeText(path: string, text: string, options?: ChangeOptions): Promise<{ created: boolean }>;
   /** SHA-256 over all bytes of a file; null when there is none. */
   hash(path: string): Promise<string | null>;
-  /** Moves one file or link, never over something that exists, and only within the workspace folder or within /tmp. */
+  /** Moves one file or link, never over something that exists, and only within the workspace folder or within /tmp. Makes the folders above its new place. */
   move(from: string, to: string): Promise<void>;
-  /** Removes one file or link for good, and no folder. Whoever calls this keeps what it held before. */
-  remove(path: string): Promise<void>;
+  /** Removes one file or link for good, and no folder. Whoever calls this keeps what it held before. Throws ECHANGED when it is not the one that `base` names. */
+  remove(path: string, options?: { base?: string }): Promise<void>;
   /** Waits until this conversation may change files in the workspace folder, and tells `say` that it waits. Throws a UserError when it may not. Without it, nobody waits. */
   takeTurn?(signal: AbortSignal, say: (text: string) => void): Promise<void>;
   exists(path: string): Promise<boolean>;

@@ -110,6 +110,22 @@ Snapshots need the command sandbox, which many NAS systems do not have. Without 
 | "Since" and a day | An undo goes back to how the files were on that day, not to the beginning of the conversation |
 | "Too large to show here." | The changes to this file are too much to send to the page. The counts are right |
 
+## When the assistant deletes or moves a file
+
+In agent work the assistant can delete a file or move it to another place with its own tools, one file at a time. It cannot delete a folder this way, and it never puts a file in the place of another one when it moves it.
+
+| Mode | Deleting a file | Moving a file |
+|---|---|---|
+| **Ask** | You are asked, and see what the file holds | You are asked |
+| **Accept edits** and **Auto-run** | Done without a question. You are asked first when the file cannot be kept for an undo | Done without a question |
+| **Plan** | Not done | Not done |
+
+A file cannot be kept when it is larger than 50 MB, when there is no room left for it, or when it lies outside the workspace. The question then says why.
+
+What the assistant's file tools replace or delete in a workspace stays on the server for 30 days, also what a file like `.env` held. Deleting the workspace removes it earlier. What commands delete is not kept this way.
+
+In [a folder of the server's machine](folders.md) the assistant deletes and moves nothing.
+
 ## Instructions that a workspace brings
 
 A repository or an upload can have the files `AGENTS.md` and `CLAUDE.md`, which tell the assistant how to work there. They are read only after you trust the workspace. The question shows them, with every file they import, so that you know what you agree to.

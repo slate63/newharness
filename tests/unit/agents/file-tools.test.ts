@@ -1,0 +1,300 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { LocalWorkspace } from "../../../packages/core/src/workspace/local.ts";
+import { workFiles } from "../../../packages/core/src/workfiles/workfiles.ts";
+import type { PendingRequest } from "../../../packages/protocol/src/index.ts";
+import type { TestClient } from "../../fixtures/client.ts";
+import type { FakeReply, FakeRequest } from "../../fixtures/fake-model.ts";
+import { startTestServer, type TestServer } from "../../fixtures/server.ts";
+
+/** As on a machine where the command sandbox cannot start. */
+vi.mock(import("../../../packages/core/src/workspace/sandbox-status.ts"), async (original) => ({ ...await original(), checkSandbox: async () => ({ available: false, reason: "test" }) as never }));
+
+let server: TestServer;
+let ada: TestClient;
+const machine = mkdtempSync(join(tmpdir(), "nh-offered-"));
+beforeAll(async () => {
+  mkdirSync(join(machine, "papers"));
+  server = await startTestServer({ env: { NH_OFFERED_DIR: machine } });
+  ada = await server.administrator();
+}, 60_000);
+afterAll(() => server.stop());
+afterEach(() => { vi.restoreAllMocks(); });
+
+type Mode = "ask" | "accept-edits" | "plan";
+const stale = "The file changed since it was read. Read it again.";
+const large = 60 * 1024 * 1024;
+const space = () => server.core.services.spaces.get(server.core.services.accounts.users()[0]?.id as string);
+const kept = () => workFiles(server.core.services);
+const call = (name: string, args: object): FakeReply => ({ calls: [{ name, args: args as Record<string, unknown> }] });
+
+async function agent(mode: Mode = "accept-edits", options: { workspaceId?: string; incognito?: boolean } = {}) {
+  const workspaceId = options.workspaceId ?? (await ada.call("workspaces.create", { name: "w", kind: "scratch" })).id;
+  const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId, mode, effort: "off", ...(options.incognito ? { incognito: true } : {}) });
+  const folder = server.core.services.workspaceManager.folder(space(), workspaceId);
+  const at = (path: string) => join(folder, path);
+  const put = (path: string, text = path) => { mkdirSync(join(at(path), ".."), { recursive: true }); writeFileSync(at(path), text); };
+  const results = () => space().storeFor(id).path(id).flatMap((event) => (event.kind === "tool" ? [event.body] : []));
+  /** Has the model make these calls one after another, and gives what the last one was answered. */
+  const does = async (...replies: FakeReply[]) => {
+    let next = 0;
+    server.model.script = () => replies[next++] ?? { text: "done" };
+    await ada.say(id, "go");
+    return results().at(-1) as ReturnType<typeof results>[number];
+  };
+  /** The same for one call that puts up a question, which `answer` gets. */
+  const asks = async (args: object, allow: boolean, meanwhile: () => void = () => undefined) => {
+    server.model.script = (request: FakeRequest) => (request.messages.at(-1)?.role === "tool" ? { text: "done" } : call("write", args));
+    await ada.call("conversations.send", { id, text: "go" });
+    let card: PendingRequest | undefined;
+    await expect.poll(async () => (card = (await ada.call("conversations.open", { id })).pending[0])?.kind, { timeout: 20_000 }).toBe("permission");
+    meanwhile();
+    await ada.call("conversations.answer", { id, requestId: card?.id as string, answer: { kind: "permission", allow } });
+    await ada.settled(id);
+    return { card: card as Extract<PendingRequest, { kind: "permission" }>, body: results().at(-1) as ReturnType<typeof results>[number] };
+  };
+  const rows = () => space().db.all("SELECT * FROM kept_files WHERE workspace_id = ? ORDER BY at, path", workspaceId);
+  const undo = (path: string) => kept().undo(space(), workspaceId, kept().history(space(), workspaceId, path)[0]?.act as string);
+  return { id, workspaceId, folder, at, put, text: (path: string) => readFileSync(at(path), "utf8"), does, asks, rows, undo };
+}
+const write = (args: object) => call("write", args);
+
+describe("what a call of write holds", () => {
+  it("is exactly one of the three, and otherwise nothing is changed", async () => {
+    const h = await agent();
+    h.put("a.txt", "one");
+    for (const args of [{ path: "a.txt", content: "x", delete: true }, { path: "a.txt" }, { path: "a.txt", delete: true, move_to: "b.txt" }, { path: "a.txt", content: "", move_to: "b.txt" }]) {
+      expect(await h.does(write(args))).toMatchObject({ ok: false, text: "Give content, delete or move_to." });
+    }
+    expect([h.text("a.txt"), readdirSync(h.folder), h.rows()]).toEqual(["one", ["a.txt"], []]);
+  });
+  it("can still be what older conversations were told: a path and the content", async () => {
+    const h = await agent();
+    expect((await h.does(write({ path: "a.txt", content: "one\n" }), write({ path: "a.txt", content: "two\n" }))).ok).toBe(true);
+    expect(h.text("a.txt")).toBe("two\n");
+  });
+});
+
+describe("edit", () => {
+  it("replaces every occurrence with all, and refuses several without it", async () => {
+    const h = await agent();
+    h.put("a.txt", "x = 1\ny = x\nz = x\n");
+    expect(await h.does(call("edit", { path: "a.txt", old_text: "x", new_text: "$&w" }))).toMatchObject({ ok: false, text: expect.stringContaining("appears 3 times") });
+    expect(await h.does(call("edit", { path: "a.txt", old_text: "x", new_text: "$&w", all: true }))).toMatchObject({ ok: true });
+    expect(h.text("a.txt")).toBe("$&w = 1\ny = $&w\nz = $&w\n");
+  });
+});
+
+describe("what a change replaces", () => {
+  it("comes back after an edit, a write, a deletion and a move", async () => {
+    const h = await agent();
+    h.put("a.txt", "one\n");
+    await h.does(call("edit", { path: "a.txt", old_text: "one", new_text: "two" }));
+    await h.does(write({ path: "a.txt", content: "three\n" }));
+    expect(await h.does(write({ path: "a.txt", move_to: "sub/b.txt" }))).toMatchObject({ ok: true, text: "Moved a.txt to sub/b.txt." });
+    expect([existsSync(h.at("a.txt")), h.text("sub/b.txt")]).toEqual([false, "three\n"]);
+    expect(await h.does(write({ path: "sub/b.txt", delete: true }))).toMatchObject({ ok: true, text: "Deleted sub/b.txt. The user can undo this." });
+    expect(existsSync(h.at("sub/b.txt"))).toBe(false);
+    expect(h.rows().map((row) => [row.path, row.what, row.made_by, row.conversation_id])).toEqual([
+      ["a.txt", "changed", "assistant", h.id], ["a.txt", "changed", "assistant", h.id], ["a.txt", "moved", "assistant", h.id], ["sub/b.txt", "moved", "assistant", h.id], ["sub/b.txt", "removed", "assistant", h.id],
+    ]);
+    const acts = [...new Set(h.rows().map((row) => String(row.act)))];
+    const undo = () => kept().undo(space(), h.workspaceId, acts.pop() as string);
+    await undo();
+    expect(h.text("sub/b.txt")).toBe("three\n");
+    await undo();
+    expect([h.text("a.txt"), existsSync(h.at("sub/b.txt"))]).toEqual(["three\n", false]);
+    await undo();
+    expect(h.text("a.txt")).toBe("two\n");
+    await undo();
+    expect(h.text("a.txt")).toBe("one\n");
+  });
+  it("has no row when the change was put back, because the file would no longer parse", async () => {
+    const h = await agent();
+    h.put("a.json", '{"a": 1}');
+    expect((await h.does(call("edit", { path: "a.json", old_text: "1}", new_text: "1" }))).text).toContain("The change was undone");
+    expect([h.text("a.json"), h.rows()]).toEqual(['{"a": 1}', []]);
+  });
+  it("has one row when the file did not parse before either", async () => {
+    const h = await agent();
+    h.put("a.json", '{"a": ');
+    expect((await h.does(call("edit", { path: "a.json", old_text: "a", new_text: "b" }))).ok).toBe(true);
+    await h.undo("a.json");
+    expect(h.text("a.json")).toBe('{"a": ');
+  });
+  it("can still be brought back when somebody saved between the change and its check", async () => {
+    const h = await agent();
+    h.put("a.json", '{"a": 1}');
+    const real = LocalWorkspace.prototype.writeText;
+    let saves = 0;
+    vi.spyOn(LocalWorkspace.prototype, "writeText").mockImplementation(async function (this: LocalWorkspace, ...args) {
+      const result = await real.apply(this, args);
+      if (++saves === 1) h.put("a.json", "other");
+      return result;
+    });
+    expect(await h.does(call("edit", { path: "a.json", old_text: "1}", new_text: "1" }))).toMatchObject({ ok: false, text: stale });
+    const [row] = h.rows();
+    const old = row?.before_hash as string;
+    expect([h.text("a.json"), h.rows().length]).toEqual(["other", 1]);
+    expect(readFileSync(join(space().folder, "snapshots/objects", old.slice(0, 2), old.slice(2))).length).toBeGreaterThan(0);
+  });
+  it("must have a place first: with no room a file is neither changed nor removed unasked", async () => {
+    const h = await agent();
+    h.put("a.txt", "one");
+    const { UserError } = await import("../../../packages/core/src/errors.ts");
+    const real = server.core.services.disk.ensureRoom.bind(server.core.services.disk);
+    // The turn itself begins with a look at the disk, which asks for nothing.
+    vi.spyOn(server.core.services.disk, "ensureRoom").mockImplementation(async (id, bytes, ...rest) => { if (bytes) throw new UserError("refused", "Your data takes too much."); return real(id, bytes, ...rest); });
+    for (const reply of [write({ path: "a.txt", content: "two" }), call("edit", { path: "a.txt", old_text: "one", new_text: "two" })]) {
+      expect(await h.does(reply)).toMatchObject({ ok: false, text: "There is no room left. Nothing was changed." });
+    }
+    expect([h.text("a.txt"), h.rows()]).toEqual(["one", []]);
+    const { card, body } = await h.asks({ path: "a.txt", delete: true }, true);
+    expect(card).toMatchObject({ title: "Delete /workspace/a.txt?", reason: "There is no room to keep this for an undo.", destructive: true });
+    expect(body).toMatchObject({ ok: true, text: "Deleted a.txt. This cannot be undone." });
+    expect(existsSync(h.at("a.txt"))).toBe(false);
+  });
+});
+
+describe("the question before a file goes", () => {
+  it("is not even asked in Plan, which changes nothing", async () => {
+    const h = await agent("plan");
+    h.put("a.txt");
+    for (const args of [{ path: "a.txt", delete: true }, { path: "a.txt", move_to: "b.txt" }]) expect(await h.does(write(args))).toMatchObject({ ok: false, text: expect.stringContaining("Plan mode is on") });
+    expect([readdirSync(h.folder), h.rows()]).toEqual([["a.txt"], []]);
+  });
+  it("names the file and shows it in Ask, and a no keeps it", async () => {
+    const h = await agent("ask");
+    h.put("a.ts", "one\n");
+    const no = await h.asks({ path: "a.ts", delete: true }, false);
+    expect(no.card).toMatchObject({ title: "Delete /workspace/a.ts?", subjectKind: "diff", subject: expect.stringContaining("-one"), destructive: false });
+    expect(no.body).toMatchObject({ ok: false, text: expect.stringContaining("did not allow") });
+    expect((await h.asks({ path: "a.ts", move_to: "b.ts" }, false)).card.title).toBe("Move /workspace/a.ts to /workspace/b.ts?");
+    expect([h.text("a.ts"), h.rows()]).toEqual(["one\n", []]);
+    expect((await h.asks({ path: "a.ts", delete: true }, true)).body.ok).toBe(true);
+    await h.undo("a.ts");
+    expect(h.text("a.ts")).toBe("one\n");
+  });
+  it("comes in Accept edits only for a file that is too large to keep", async () => {
+    const h = await agent();
+    h.put("small.txt");
+    expect((await h.does(write({ path: "small.txt", delete: true }))).ok).toBe(true);
+    h.put("large.bin", "");
+    truncateSync(h.at("large.bin"), large);
+    const { card } = await h.asks({ path: "large.bin", delete: true }, false);
+    expect(card).toMatchObject({ title: "Delete /workspace/large.bin?", reason: "This is too large to undo.", destructive: true, subjectKind: "text", subject: expect.stringContaining("60.0 MB") });
+    expect(existsSync(h.at("large.bin"))).toBe(true);
+    expect((await h.asks({ path: "large.bin", delete: true }, true)).body.text).toBe("Deleted large.bin. This cannot be undone.");
+    expect(existsSync(h.at("large.bin"))).toBe(false);
+    expect(h.rows().map((row) => [row.path, row.undoable])).toEqual([["small.txt", 1], ["large.bin", 0]]);
+  });
+  it("is asked for a file outside the workspace, which is not kept", async () => {
+    const h = await agent();
+    await h.does(write({ path: "/tmp/a.txt", content: "x" }));
+    expect((await h.asks({ path: "/tmp/a.txt", delete: true }, true)).card.reason).toBe("Only files in /workspace are kept for an undo.");
+    expect(h.rows()).toEqual([]);
+  });
+  it("counts for the file as it was: one that somebody changed meanwhile stays", async () => {
+    const h = await agent("ask");
+    for (const args of [{ path: "a.txt", delete: true }, { path: "a.txt", move_to: "b.txt" }]) {
+      h.put("a.txt", "one");
+      expect((await h.asks(args, true, () => h.put("a.txt", "other"))).body).toMatchObject({ ok: false, text: stale });
+      expect(h.text("a.txt")).toBe("other");
+    }
+    expect([readdirSync(h.folder), h.rows()]).toEqual([["a.txt"], []]);
+  });
+});
+
+describe("what is not deleted or moved", () => {
+  it("a folder, a link, what is not there and a protected name", async () => {
+    const h = await agent();
+    h.put("sub/a.txt");
+    h.put(".envrc");
+    symlinkSync("sub/a.txt", h.at("link"));
+    for (const [path, words] of [["sub", "Only single files"], ["link", "is a link"], ["none.txt", "does not exist"], [".envrc", "protected"], ["../x", "outside"]] as const) {
+      for (const args of [{ path, delete: true }, { path, move_to: "new.txt" }]) expect(await h.does(write(args)), path).toMatchObject({ ok: false, text: expect.stringContaining(words) });
+    }
+    expect([readdirSync(h.folder).sort(), h.text("sub/a.txt"), h.rows()]).toEqual([[".envrc", "link", "sub"], "sub/a.txt", []]);
+  });
+  it("a file whose new name is taken or protected", async () => {
+    const h = await agent();
+    h.put("a.txt");
+    h.put("b.txt");
+    for (const [move_to, words] of [["b.txt", "exists already"], ["a.txt", "exists already"], [".git/hooks/x", "protected"]] as const) expect(await h.does(write({ path: "a.txt", move_to })), move_to).toMatchObject({ ok: false, text: expect.stringContaining(words) });
+    expect([h.text("a.txt"), h.text("b.txt"), h.rows()]).toEqual(["a.txt", "b.txt", []]);
+  });
+  it("a file that changed since the model read it, but one it moved itself it still knows", async () => {
+    const h = await agent();
+    h.put("a.txt", "one");
+    await h.does(call("read", { path: "a.txt" }));
+    h.put("a.txt", "by hand");
+    for (const args of [{ path: "a.txt", delete: true }, { path: "a.txt", move_to: "b.txt" }]) expect(await h.does(write(args))).toMatchObject({ ok: false, text: stale });
+    expect((await h.does(call("read", { path: "a.txt" }), write({ path: "a.txt", move_to: "b.txt" }), call("edit", { path: "b.txt", old_text: "hand", new_text: "me" }))).ok).toBe(true);
+    h.put("b.txt", "by hand again");
+    expect(await h.does(write({ path: "b.txt", content: "x" }))).toMatchObject({ ok: false, text: stale });
+  });
+  it("anything in a folder of the server's machine, and nobody is asked for nothing", async () => {
+    const { user } = await ada.call("server.info", {});
+    await ada.confirmed("folders.save", { name: "papers", writable: true, people: [user.id] });
+    const { id: workspaceId } = await ada.call("workspaces.create", { name: "Papers", kind: "offered", offered: "papers" });
+    for (const mode of ["accept-edits", "ask"] as const) {
+      const h = await agent(mode, { workspaceId });
+      h.put("a.txt", "one");
+      expect(await h.does(write({ path: "a.txt", delete: true }))).toMatchObject({ ok: false, text: "Nothing is deleted in this folder, because there is no undo yet." });
+      expect(await h.does(write({ path: "a.txt", move_to: "b.txt" }))).toMatchObject({ ok: false, text: "Nothing is moved in this folder, because there is no undo yet." });
+      expect(readdirSync(h.folder)).toEqual(["a.txt"]);
+      rmSync(h.at("a.txt"));
+    }
+  });
+});
+
+describe("a helper", () => {
+  const helps = (files: string[], ...turns: FakeReply[]) => (request: FakeRequest): FakeReply => {
+    const turn = request.messages.filter((message) => message.role === "assistant").length;
+    if (JSON.stringify(request.messages.find((message) => message.role === "user")?.content).includes("[part]")) return turns[turn] ?? { text: "my report" };
+    return turn === 0 ? call("delegate", { tasks: [{ id: "a", helper: "builder", task: "[part]", files }] }) : { text: "All handed on." };
+  };
+  it("moves and deletes only what is its own", async () => {
+    const h = await agent();
+    h.put("src/a.ts", "one");
+    h.put("src/c.ts", "three");
+    let last = "";
+    const script = helps(["src/a.ts"], write({ path: "src/a.ts", move_to: "src/b.ts" }), write({ path: "src/c.ts", delete: true }));
+    server.model.script = (request) => { last = JSON.stringify(request.messages.filter((message) => message.role === "tool").map((message) => message.content)) + last; return script(request); };
+    await ada.say(h.id, "go");
+    expect(last).toContain("/workspace/src/b.ts is not yours to change");
+    expect(last).toContain("/workspace/src/c.ts is not yours to change");
+    expect([readdirSync(h.at("src")).sort(), h.rows()]).toEqual([["a.ts", "c.ts"], []]);
+  });
+  it("leaves its changes to the conversation it works for, and an incognito one is not named", async () => {
+    for (const incognito of [false, true]) {
+      const h = await agent("accept-edits", { incognito });
+      h.put("src/a.ts", "one");
+      server.model.script = helps(["src"], write({ path: "src/a.ts", delete: true }), write({ path: "src/new.ts", content: "x" }));
+      await ada.say(h.id, "go");
+      expect(existsSync(h.at("src/a.ts"))).toBe(false);
+      // The helper's own conversation is gone by now.
+      expect(space().conversations.all().filter(({ parentId }) => parentId === h.id)).toEqual([]);
+      expect(h.rows().map((row) => [row.path, row.conversation_id])).toEqual([["src/a.ts", incognito ? null : h.id], ["src/new.ts", incognito ? null : h.id]]);
+      await h.undo("src/a.ts");
+      expect(h.text("src/a.ts")).toBe("one");
+    }
+  });
+});
+
+describe("the list of changes without snapshots", () => {
+  it("shows what was deleted and moved", async () => {
+    const h = await agent();
+    for (const path of ["old.txt", "from.txt", "edited.txt"]) h.put(path, "one\n");
+    await h.does(
+      write({ path: "old.txt", delete: true }), write({ path: "from.txt", move_to: "to.txt" }), call("edit", { path: "edited.txt", old_text: "one", new_text: "two" }), write({ path: "edited.txt", move_to: "later.txt" }),
+      write({ path: "short.txt", content: "x\n" }), write({ path: "short.txt", delete: true }), write({ path: "new.txt", content: "x\n" }), write({ path: "new.txt", move_to: "newer.txt" }),
+    );
+    const { changes } = await ada.call("changes.overview", { conversationId: h.id });
+    expect(changes.map(({ path, status, added, removed }) => [path, status, added, removed]).sort()).toEqual([
+      ["edited.txt", "deleted", 0, 0], ["from.txt", "deleted", 0, 0], ["later.txt", "added", 1, 1], ["newer.txt", "added", 1, 0], ["old.txt", "deleted", 0, 1], ["to.txt", "added", 0, 0],
+    ]);
+  });
+});

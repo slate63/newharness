@@ -54,6 +54,14 @@ export function changeFacts(detail: unknown): { path: string; diff: string; crea
   return { path: detail["path"], diff: detail["diff"], created: detail["created"] === true };
 }
 
+/** A file that a step deleted, or moved to another path. */
+export function goneFacts(detail: unknown): { path: string; to: string | null } | null {
+  if (!isRecord(detail) || typeof detail["path"] !== "string") return null;
+  const short = (path: string): string => path.replace(/^\/workspace\//, "");
+  if (typeof detail["movedTo"] === "string") return { path: short(detail["path"]), to: short(detail["movedTo"]) };
+  return detail["removed"] === true ? { path: short(detail["path"]), to: null } : null;
+}
+
 /** What a subtask was asked, and how many steps it took. */
 export function delegateFacts(detail: unknown): { task: string; turns: number | null } | null {
   if (!isRecord(detail) || typeof detail["task"] !== "string") return null;

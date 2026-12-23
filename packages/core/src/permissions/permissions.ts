@@ -4,6 +4,7 @@ import patterns from "./destructive.json" with { type: "json" };
 export type Action =
   | { kind: "look" }
   | { kind: "change-file"; path: string }
+  | { kind: "remove-file"; path: string; /** What it holds is kept, so that the person can have it back. */ undoable: boolean }
   | { kind: "command"; command: string; /** It only looks at files, see `looksOnly`. */ looks?: boolean }
   | { kind: "connector"; name: string; setting: "ask" | "allow" | "block" }
   | { kind: "propose-memory" }
@@ -24,6 +25,7 @@ export function decide(action: Action, mode: PermissionMode): Verdict {
   switch (action.kind) {
     case "look": return "allow";
     case "change-file": return plan ? "block" : mode === "ask" ? "ask" : "allow";
+    case "remove-file": return plan ? "block" : mode === "ask" || !action.undoable ? "ask" : "allow";
     case "command":
       if (plan) return "block";
       if (action.looks) return "allow";

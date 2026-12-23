@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, helperReports, panelFacts, runFacts, toolGave } from "./describe-call.ts";
+import { argument, changeFacts, connectorCall, delegateFacts, describeCall, goneFacts, handedOn, helperReports, panelFacts, runFacts, toolGave } from "./describe-call.ts";
 
 const call = (args: string) => describeCall({ id: "1", name: "run", arguments: args });
 describe("facts about a command", () => {
@@ -18,6 +18,11 @@ describe("agent results", () => {
     expect(changeFacts({ path: "a" })).toBeNull();
     expect(delegateFacts({ task: "look", turns: 3 })).toEqual({ task: "look", turns: 3 });
     expect(delegateFacts(undefined)).toBeNull();
+  });
+  it("say which file was deleted, or moved and where to", () => {
+    expect(goneFacts({ path: "/workspace/a.ts", removed: true, diff: "-x" })).toEqual({ path: "a.ts", to: null });
+    expect(goneFacts({ path: "/workspace/a.ts", movedTo: "/workspace/sub/b.ts" })).toEqual({ path: "a.ts", to: "sub/b.ts" });
+    for (const detail of [undefined, { removed: true }, { path: "a.ts" }, { path: "a.ts", diff: "+x", created: true }, { path: "a.ts", removed: "yes" }]) expect(goneFacts(detail)).toBeNull();
   });
   it("lists what was handed on and what came back, and survives what cannot be read", () => {
     const call = (args: string) => handedOn({ id: "1", name: "delegate", arguments: args });

@@ -50,7 +50,10 @@ describe("file tools", () => {
     expect(await workspace.hash("sub/a.txt")).toBe(hash);
     for (const work of [workspace.remove("sub"), workspace.move("sub", "other")]) await expect(work).rejects.toThrow("/workspace/sub is a folder.");
     for (const work of [workspace.move("sub/a.txt", ".envrc"), workspace.move("sub/a.txt", "/spill/a.txt"), workspace.move("sub/a.txt", "../a"), workspace.remove(".git/HEAD"), workspace.remove("/spill/x")]) await expect(work).rejects.toThrow(/protected|outside/);
-    await workspace.remove("sub/a.txt");
+    await workspace.move("sub/a.txt", "new/deep/a.txt");
+    await workspace.move("new/deep/a.txt", "sub/a.txt");
+    await expect(workspace.remove("sub/a.txt", { base: "0".repeat(64) })).rejects.toThrow("/workspace/sub/a.txt has changed since. Nothing was changed.");
+    await workspace.remove("sub/a.txt", { base: hash as string });
     expect(await workspace.hash("sub/a.txt")).toBe(null);
     await expect(workspace.remove("sub/a.txt")).rejects.toThrow("/workspace/sub/a.txt does not exist.");
   });

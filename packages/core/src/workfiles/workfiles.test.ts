@@ -23,7 +23,7 @@ async function setUp() {
   const root = join(dir, "workspaces");
   const workspaceManager = new WorkspaceManager({ root, changed: () => undefined, log: (line: string) => log.push(line), limitBytes: () => 1e12, sandbox: () => ({ available: false, reason: "test" }), commands: () => ({ engine: "none" }), secrets: { delete: () => undefined } } as unknown as WorkspaceServices);
   const disk = { full: false, asked: [] as number[], ensureRoom: async (_: string, bytes = 0) => { disk.asked.push(bytes); if (disk.full) throw new UserError("refused", "Your data takes too much."); return () => {}; } };
-  const services = { spaces, workspaceManager, disk, accounts: { users: () => [{ id: "ada" }] }, config: { log: (line: string) => log.push(line) } } as unknown as Services;
+  const services = { spaces, workspaces: {}, workspaceManager, disk, accounts: { users: () => [{ id: "ada" }] }, config: { log: (line: string) => log.push(line) } } as unknown as Services;
   const feature: Feature = workfilesFeature.create(services);
   const work = workFiles(services);
   const { id } = await workspaceManager.createScratch(ada, "w");

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import type { FileAct } from "@newharness/protocol";
 import type { StoredConversation } from "../conversation/store.ts";
 import { writableFiles } from "../helpers/kinds.ts";
 import { rootOf } from "../online/root.ts";
@@ -8,6 +9,11 @@ import { LocalWorkspace } from "./local.ts";
 import type { Engines } from "./engines/engines.ts";
 import { runsInSandbox } from "./engines/sandbox.ts";
 import type { Root, Workspace } from "./workspace.ts";
+
+/** What a file tool of the model is about to do. `base` is the hash of what stands at `path`, or null for nothing. A move names its new path in `to`. */
+export type FileAction = { path: string; what: FileAct["what"]; base: string | null; to?: string };
+/** `why` says for a card what keeps it from being undone. `done` is told once the change stands, with the hash of what the change left. */
+export type BeforeChange = { undoable: boolean; why: string; done: (after: string | null) => void };
 
 /** One workspace per conversation: the chat's own scratch folder, or the workspace an agent works in. */
 export class Workspaces {
@@ -23,6 +29,11 @@ export class Workspaces {
   /** The hosts its commands can reach now. */
   hosts: (space: UserSpace, conversation: StoredConversation) => string[] = () => [];
   refusedHosts: (conversationId: string) => string[] = () => [];
+  /**
+   * Keeps what a change by a file tool replaces, and then lets `work` make it; set by the feature for the files of a workspace. Throws the `FileError`
+   * ECHANGED when something else stands there by now, and ENOSPC when an old text finds no room. What is kept stays for as long as `work` takes.
+   */
+  beforeChange: <T>(space: UserSpace, conversation: StoredConversation, action: FileAction, work: (before: BeforeChange) => Promise<T>) => Promise<T> = (_space, _conversation, _action, work) => work({ undoable: false, why: "", done: () => {} });
   /** Told when a command that a conversation runs in the background has ended. */
   backgroundEnded: (space: UserSpace, conversationId: string) => void = () => {};
 

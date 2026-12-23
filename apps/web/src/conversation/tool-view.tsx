@@ -11,7 +11,7 @@ import { DiffCount, DiffView } from "../ui/diff-view.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { useNear } from "../ui/near.ts";
 import { ActionButton, Badge, CopyButton } from "../ui/parts.tsx";
-import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, panelFacts, pastChats, runFacts } from "./describe-call.ts";
+import { argument, changeFacts, connectorCall, delegateFacts, describeCall, goneFacts, handedOn, panelFacts, pastChats, runFacts } from "./describe-call.ts";
 import { HelpersCard, useHelperRows } from "./helpers-view.tsx";
 import type { ToolUse } from "./history.ts";
 import { FoundChats } from "./past-chats.tsx";
@@ -37,7 +37,8 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
   if (isWebCall(call, result?.body.detail)) return <WebRow use={use} running={running} waiting={waiting} />;
   const made = call.name === "panel" && result?.body.ok ? panelFacts(result.body.detail) : null;
   if (made) return <PanelCard {...made} title={argument(call, "title")} />;
-  const changed = result?.body.ok ? changeFacts(result.body.detail) : null;
+  const gone = result?.body.ok ? goneFacts(result.body.detail) : null;
+  const changed = result?.body.ok && !gone ? changeFacts(result.body.detail) : null;
   if (changed) return <><ChangeCard {...changed} /><DraftOffer conversationId={conversationId} use={use} /></>;
   const delegated = call.name === "delegate" ? delegateFacts(result?.body.detail) : null;
   return (
@@ -45,7 +46,7 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
       <details className="tool">
         <summary>
           <Icon name={call.name === "activate_skill" ? "skill" : call.name === "call_tool" ? "connector" : "tool"} size={16} />
-          <span className="tool-name">{connector || (words.names[call.name] ?? call.name)}</span>
+          <span className="tool-name">{gone ? (gone.to === null ? words.went.deleted : words.went.moved) : connector || (words.names[call.name] ?? call.name)}</span>
           <span className={isRun ? "tool-subject mono" : "tool-subject"} title={subject}>{subject}</span>
           {state ?? (running ? <Badge tone={waiting ? "warn" : "accent"}>{waiting ? words.waiting : words.running}</Badge> : result && <span className="visually-hidden">{words.ok}</span>)}
         </summary>
@@ -94,6 +95,8 @@ function headline({ call, result }: ToolUse): { subject: string; state: ReactNod
   const { subject } = describeCall(call);
   const body = result?.body;
   const refused = runFacts(body?.detail).notAllowed;
+  const gone = body?.ok ? goneFacts(body.detail) : null;
+  if (gone) return { subject: gone.to === null ? gone.path : words.went.fromTo(gone.path, gone.to), state: null };
   const failed = body && !body.ok ? (refused && call.name !== "run" ? <Badge tone="warn">{words.notAllowed}</Badge> : <Badge tone="danger">{words.failed}</Badge>) : null;
   switch (call.name) {
     case "run": {

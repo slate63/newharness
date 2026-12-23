@@ -4,9 +4,10 @@ import { openInside } from "@newharness/sandbox";
 import type { CommandStatus, FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { limitOf, mayWrite, mayWriteAll, type WritableFiles } from "../helpers/scope.ts";
+import { isSame, stateAt } from "../workfiles/kept.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type EnginePlace, type StoppedBy } from "./engines/engine.ts";
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
-import { FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob, type WorkspaceFiles } from "./files.ts";
+import { changedSince, FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob, type WorkspaceFiles } from "./files.ts";
 import { isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
 import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, keptAll, largestText, type Root, type SearchHits, textIn, type Workspace } from "./workspace.ts";
 
@@ -52,14 +53,14 @@ export class LocalWorkspace implements Workspace {
     if (!root) throw new UserError("refused", `${full} is outside the folders you can use: ${this.#place.roots().map((r) => r.inside).join(", ")}.`);
     return { root, path: full, host: join(root.host, posix.relative(root.inside, full)) };
   }
-  resolve(path: string): { path: string; writable: boolean; refusal?: string } {
+  resolve(path: string): ReturnType<Workspace["resolve"]> {
     const { root, path: full } = this.#locate(path);
     const inner = posix.relative(root.inside, full);
     if (!root.writable) return { path: full, writable: false, refusal: root.refusal ? `${full} cannot be changed: ${root.refusal}.` : `${full} is protected and cannot be changed.` };
     const refusal = root.inside === this.folder ? refusalFor(inner, "model") : undefined;
     if (refusal) return { path: full, writable: false, refusal: this.#inFull(refusal, inner, full) };
     if (root.inside === this.folder && !mayWrite(this.#files, inner)) return { path: full, writable: false, refusal: `${full} is not yours to change. ${limitOf(this.#files)} If it needs a change, say so in your report.` };
-    return { path: full, writable: true };
+    return { path: full, writable: true, ...(root.commands === "read" ? { keepsAll: true } : {}) };
   }
 
   #openFile(path: string, flags: number, mode?: number): number {
@@ -126,12 +127,22 @@ export class LocalWorkspace implements Workspace {
     const target = this.#locate(to);
     if (this.#locate(from).root.inside !== target.root.inside) throw new UserError("invalid", `A file can only be moved within ${this.folder} or within another folder you can use, not from one to the other.`);
     await this.#needNoFolder(from);
-    await this.#inFiles(to, (files, inner) => files.move(posix.relative(target.root.inside, this.#locate(from).path), inner));
+    await this.#inFiles(to, async (files, inner) => {
+      const above = posix.dirname(inner);
+      if (above !== "." && !(await files.stat(inner))) await files.makeFolder(above);
+      await files.move(posix.relative(target.root.inside, this.#locate(from).path), inner);
+    });
   }
-  async remove(path: string): Promise<void> {
+  async remove(path: string, { base }: { base?: string } = {}): Promise<void> {
     this.#needWritable(path);
     await this.#needNoFolder(path);
-    await this.#inFiles(path, (files, inner) => files.remove(inner));
+    await this.#inFiles(path, async (files, inner) => {
+      if (base === undefined) { await files.remove(inner); return; }
+      const state = await stateAt(files, inner);
+      if (state?.hash !== base) throw changedSince(inner);
+      // It can be written to while its hash is taken.
+      await files.remove(inner, { expected: (_, now) => isSame(state.stat, now) });
+    });
   }
   #needWritable(path: string): void {
     const target = this.resolve(path);

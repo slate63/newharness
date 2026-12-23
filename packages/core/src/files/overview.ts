@@ -19,15 +19,18 @@ const mostDiffBytes = 3_000_000;
 const mostNotedBytes = 20 * 1024 * 1024;
 const kept = 30 * 86_400_000;
 
-type Edit = { path: string; diff: string; created: boolean };
+type Edit = { path: string; diff: string; created: boolean; /** It was deleted. */ removed?: true; /** It got this path instead. */ movedTo?: string };
 type Noted = Edit & { /** The newest event of the conversation when the helper wrote. */ after: string };
 
 /** What a step wrote in the workspace, if it is one of the file tools and did. */
 function editIn(event: ConversationEvent): Edit | undefined {
   if (event.kind !== "tool" || !event.body.ok || !["edit", "write"].includes(event.body.name)) return undefined;
-  const { path, diff, created } = (event.body.detail ?? {}) as { path?: unknown; diff?: unknown; created?: unknown };
-  if (typeof path !== "string" || typeof diff !== "string" || !path.startsWith("/workspace/")) return undefined;
-  return { path: path.slice("/workspace/".length), diff, created: created === true };
+  const { path, diff, created, removed, movedTo } = (event.body.detail ?? {}) as Partial<Record<keyof Edit, unknown>>;
+  if (typeof path !== "string" || !path.startsWith("/workspace/")) return undefined;
+  const at = path.slice("/workspace/".length);
+  // Both paths of a move are in the workspace, or neither is.
+  if (typeof movedTo === "string") return { path: at, diff: "", created: false, movedTo: movedTo.slice("/workspace/".length) };
+  return typeof diff === "string" ? { path: at, diff, created: created === true, ...(removed === true ? { removed } : {}) } : undefined;
 }
 
 const notesIn = (folder: string): string => join(folder, "edits", "helpers.jsonl");
@@ -106,10 +109,19 @@ export function editsOf(space: UserSpace, conversationId: string): FileChange[] 
   const files = new Map<string, FileChange>();
   for (const event of space.storeFor(conversationId).path(conversationId)) {
     const own = editIn(event);
-    for (const { path, diff, created } of [...(own ? [own] : []), ...(byHelpers.get(event.id) ?? [])]) {
+    for (const { path, diff, created, removed: gone, movedTo } of [...(own ? [own] : []), ...(byHelpers.get(event.id) ?? [])]) {
       const { text, added, removed } = hunksOf(diff);
-      const file = files.get(path) ?? { path, status: created ? "added" : "modified", added: 0, removed: 0, binary: false, diff: "" };
-      files.set(path, { ...file, added: file.added + added, removed: file.removed + removed, diff: file.diff.length < longestDiff ? (file.diff + text).slice(0, longestDiff) : file.diff });
+      const before = files.get(path);
+      const file = before ?? { path, status: created ? "added" : "modified", added: 0, removed: 0, binary: false, diff: "" };
+      if (gone || movedTo !== undefined) {
+        // A file that was not there at first leaves nothing behind when it goes.
+        if (before?.status === "added") files.delete(path);
+        else files.set(path, { ...file, status: "deleted", ...(gone ? {} : { added: 0, removed: 0, diff: "" }) });
+      }
+      if (movedTo !== undefined) files.set(movedTo, { ...file, path: movedTo, status: files.has(movedTo) ? "modified" : "added" });
+      if (movedTo !== undefined || (gone && before?.status === "added")) continue;
+      const status = gone ? "deleted" : file.status === "deleted" ? "modified" : file.status;
+      files.set(path, { ...file, status, added: file.added + added, removed: file.removed + removed, diff: file.diff.length < longestDiff ? (file.diff + text).slice(0, longestDiff) : file.diff });
     }
   }
   return [...files.values()];

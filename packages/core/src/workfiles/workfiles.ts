@@ -1,12 +1,14 @@
 import { posix } from "node:path";
 import type { FileAct } from "@newharness/protocol";
+import type { StoredConversation } from "../conversation/store.ts";
 import { notFound, UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
 import { DamagedContent } from "../snapshots/snapshots.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { changedSince, FileError, type FileStat, isProtected, missing, repositoryOf, type WorkspaceFiles } from "../workspace/files.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
-import { type By, isSame, type Kept, keptRow, type KeptRow, largestKeptFile, NotKept, stateAt, type Tree, treeAt } from "./kept.ts";
+import type { BeforeChange, FileAction } from "../workspace/registry.ts";
+import { type By, isSame, type Kept, keptRow, type KeptRow, largestKeptFile, noRoom, NotKept, stateAt, type Tree, treeAt } from "./kept.ts";
 
 export type { By } from "./kept.ts";
 export type Content = Uint8Array | AsyncIterable<Uint8Array>;
@@ -208,6 +210,33 @@ export class WorkFiles {
     await this.#kept.whileKeeping(space, async (hashes) => {
       try { this.#kept.write(space, workspaceId, by, removedRows(tree, await this.#kept.keep(space, files, tree, hashes))); }
       catch (error) { throw error instanceof NotKept ? new NotRemoved(error.reason, tree.count) : error; }
+    });
+  }
+
+  /** For a change that a file tool of the model makes itself, in `work`. Its row carries the conversation that a helper works for. */
+  async beforeChange<T>(space: UserSpace, { id, parentId, workspaceId }: StoredConversation, { path, what, base, to }: FileAction, work: (before: BeforeChange) => Promise<T>): Promise<T> {
+    if (workspaceId === null || !path.startsWith("/workspace/")) return work({ undoable: false, why: "Only files in /workspace are kept for an undo.", done: () => {} });
+    const by: By = { who: "assistant", conversationId: parentId ?? id };
+    const at = inside(path);
+    const files = this.#files(space, workspaceId, by);
+    return this.#kept.whileKeeping(space, async (hashes) => {
+      const tree = await treeAt(files, at);
+      const { executable = false, kind } = tree?.files[0]?.stat ?? {};
+      let why = "";
+      // A move loses nothing, so nothing is stored for it.
+      if (what !== "moved") try {
+        if ((tree ? (await this.#kept.keep(space, files, tree, hashes)).get(at) ?? null : null) !== base) throw changedSince(at);
+      } catch (error) {
+        if (!(error instanceof NotKept)) throw error;
+        if (what !== "removed") throw error.reason === "no-room" ? noRoom() : new FileError("EFBIG", `What ${path} holds cannot be kept for an undo. Nothing was changed.`);
+        why = error.reason === "no-room" ? "There is no room to keep this for an undo." : "This is too large to undo.";
+      }
+      const row = { what, executable, undoable: !why, link: kind === "link" };
+      return work({ undoable: !why, why, done: (after) => {
+        this.#kept.write(space, workspaceId, by, to === undefined
+          ? [keptRow({ ...row, path: at, before: why ? null : base, after })]
+          : [keptRow({ ...row, path: at, before: base }), keptRow({ ...row, path: inside(to), after, from: at })]);
+      } });
     });
   }
 

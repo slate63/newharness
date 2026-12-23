@@ -64,7 +64,13 @@ With Compose it is `docker compose exec server` in place of `docker exec newharn
 
 `ls -lan /volume1/papers` shows the rights and the numbers of the owners. The line that ends in a single dot is the folder itself. Nothing has to be open to everybody, and the server never needs to be root.
 
-The simplest way is to let the server be the NAS account that owns the files. The server is whoever owns its `data` folder, unless `-e NH_USER=1026:100` in the start command names another. On a server that already has data, its own folders have to change hands as well: see [Changing the user](../administration.md#changing-the-user). Or keep the server's user, and give it the right to the folder in the settings of your NAS.
+The simplest way is to let the server be the NAS account that owns the files. The server is whoever owns its `data` folder, unless `-e NH_USER=1026:100` in the start command names another. On a server that already has data, its own folders have to change hands as well. If you started it as in [On a NAS](../../README.md#on-a-nas), stop the container, type this with the numbers of that account and the folder that holds `data`, `database` and `workspaces`, and start the container again:
+
+```bash
+sudo chown -R 1026:100 /volume1/docker/newharness
+```
+
+With Docker volumes, see [Changing the user](../administration.md#changing-the-user). Or keep the server's user, and give it the right to the folder in the settings of your NAS.
 
 Two things to know:
 
@@ -98,7 +104,7 @@ A job can work in the folder as well, once you have chosen it here: pick it unde
 | | |
 |---|---|
 | Read text files, such as `.txt`, `.md` or `.csv` | Yes |
-| Find files by name, and lines by what is in them | Yes. Folders named `@eaDir`, `#recycle` and `#snapshot` are passed over |
+| Find files by name, and lines by what is in them | Yes. Folders named `@eaDir`, `#recycle` and `#snapshot` are passed over, and lines are not looked for in files above 2 MB |
 | Change text files, and make new files and folders | Yes, with **May change** |
 | Read PDF, Word or Excel files and pictures with its file tools | No |
 | Change text in an old encoding, not UTF-8 | No. It says so and leaves the file alone |
@@ -112,6 +118,7 @@ Good to know:
 - **What the assistant reads goes to the model you use.** If that runs on another machine, the text goes there.
 - **A changed file belongs to the server's user afterwards.** Who may read and write it stays as it was, but for the new owner and the new group. Rights that your NAS keeps in a list for that one file can be lost.
 - **A new file can be read by everybody who can open the folder, and changed only by the server's user** (`rw-r--r--`). If your NAS keeps lists of its own, they may decide otherwise.
+- **A few names are closed to it,** such as `.mcp.json`, `.vscode` and everything in `.git`, because they can make programs run.
 - **If you save a file while the assistant is about to change it,** yours stays. The assistant is told to read it again.
 - **Git:** fetching, pulling, pushing and switching branches are not possible here. Use git on the machine where the folder is kept.
 - **An MCP server that is a program** cannot be given the folder.
@@ -143,7 +150,7 @@ NewHarness never deletes the files with any of this. **Remove** on the page of t
 | "The server may not read this folder." | The message names the user and group that need the right. See [step 2](#2-give-the-server-the-right-to-it) |
 | "The server may not write here. Check the folder's rights." | The same for writing. Or the line ends in `:ro`, or the disk is read-only |
 | "The server has no right to read" and a file's name | The folder is fine, and that one file is closed to the server's user |
-| "The folder is not there. Is it still mounted?" | The disk is away, or the folder was renamed or replaced by a link. When it is back, start the container again: `docker restart newharness` |
+| "The folder is not there. Is it still mounted?" | The container was started without the line for this folder, or with another name after the colon. Start it again with the right line, as in [step 1](#1-add-the-folder-to-the-container). Or the disk is away: when it is back, type `docker restart newharness` |
 | "This folder holds the server's own data, or lies in it. Mount another one." | The folder contains NewHarness's own folders, with its keys and everybody's conversations. Choose a smaller one: `/volume1/papers`, not `/volume1` |
 | "That folder no longer exists." | You are not, or no longer, among the people who may use it. Ask the administrator |
 | "The file changed since it was read. Read it again." | Somebody else saved it meanwhile, and nothing was lost. Ask the assistant to try again |

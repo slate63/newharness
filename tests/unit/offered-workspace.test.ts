@@ -60,7 +60,7 @@ describe("an offered folder as a workspace", () => {
     expect(await ada.call("workspaces.list", {})).toHaveLength(1);
     expect((await ada.call("folders.mine", {}))[0]).toMatchObject({ name: "papers", workspaceId: made.id });
     expect((await ada.call("workspaces.files", { id: made.id, path: "" })).map(({ name }) => name)).toEqual(expect.arrayContaining(["a.txt", "sub"]));
-    expect(await ada.call("workspaces.file", { id: made.id, path: "a.txt" })).toEqual({ text: "hello\n", bytes: 6 });
+    expect(await ada.call("workspaces.file", { id: made.id, path: "a.txt" })).toEqual({ text: "hello\n", bytes: 6, picture: null });
     // What the storage system made for itself is not searched.
     expect(await ada.call("workspaces.findFiles", { id: made.id, query: "*.txt" })).toEqual(["a.txt", "sub/b.txt"]);
     await expect(ada.call("workspaces.download", { id: made.id })).rejects.toMatchObject({ code: "refused" });

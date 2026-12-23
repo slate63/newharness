@@ -100,6 +100,14 @@ function sendFile<T>(path: string, file: File, schema: { safeParse: (value: unkn
 
 export const downloadAddress = (ticket: string): string => `/api/download/${encodeURIComponent(ticket)}`;
 
+/** Where a picture is: an attachment, a file made in a conversation, or a file of a workspace. */
+export type PictureOf = { conversationId: string; attachmentId: string } | { conversationId: string; fileId: string } | { workspaceId: string; path: string };
+/** For an `<img>`. `view` prefers the smaller copy, where there is one. */
+export const pictureAddress = (of: PictureOf, view = false): string => {
+  const place: Record<string, string> = "workspaceId" in of ? { workspace: of.workspaceId, path: of.path } : { conversation: of.conversationId, ...("fileId" in of ? { file: of.fileId } : { attachment: of.attachmentId }) };
+  return `/api/picture?${new URLSearchParams({ ...place, ...(view ? { view: "1" } : {}) })}`;
+};
+
 type Waiting = { method: MethodName; resolve: (value: unknown) => void; reject: (reason: RequestError) => void };
 export type ClientListener = { status: (status: ConnectionStatus, retryAt: number | null) => void; event: (event: PushedEvent) => void };
 

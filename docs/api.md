@@ -116,6 +116,15 @@ curl http://localhost:8080/api/download/$TICKET \
   -H "Authorization: Bearer $NEWHARNESS_KEY" -o conversation.md
 ```
 
+`GET /api/picture` gives a picture as often as you ask, with any key of its owner. Name it with `conversation` and `attachment`, with `conversation` and `file` (an `id` from `files.list`), or with `workspace` and `path`:
+
+```bash
+curl "http://localhost:8080/api/picture?workspace=$WORKSPACE&path=chart.png" \
+  -H "Authorization: Bearer $NEWHARNESS_KEY" -o chart.png
+```
+
+It gives PNG, JPEG, GIF, WebP, AVIF, BMP and SVG, told by the first bytes and not by the name. Anything else is refused with 415, and a picture over 25 MB or 50 million points with 413. Other files come as a download.
+
 For these addresses a refusal is `{"problem": "..."}`.
 
 ## Send a message and read the reply

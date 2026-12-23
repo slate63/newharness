@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { extname, join, posix } from "node:path";
 import { Attachment, type ConversationEvent, type ModelRef } from "@newharness/protocol";
 import { completeChat, type ContentPart, historyArguments } from "@newharness/runtime";
+import { openBelow } from "../archive/walk.ts";
 import type { Engine } from "../conversation/engine.ts";
 import { asSource } from "../conversation/source.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
@@ -13,6 +15,7 @@ import { mediaType } from "../knowledge/extract.ts";
 import { readFile } from "../knowledge/read-file.ts";
 import { type Connections, windowOf, windowSizes } from "../models/connections.ts";
 import { priority } from "../models/queue.ts";
+import { pictureOf } from "../pictures/header.ts";
 import { newId, now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
@@ -114,7 +117,7 @@ export class Attachments {
     const addedAt = now();
     writeFileSync(join(folder, file), bytes);
 
-    const base = { id: newId(), addedAt, name: file, file, mediaType: mediaType(file), bytes: bytes.length, private: isPrivate };
+    const base = { id: newId(), addedAt, name: file, file, mediaType: mediaType(file), bytes: bytes.length, private: isPrivate, picture: pictureOf(bytes) ?? null };
     const read = await readFile(bytes, file);
     const vision = this.#vision(space, conversation);
     let stored: Stored;
@@ -137,6 +140,13 @@ export class Attachments {
     } else stored = { ...base, delivery: "unreadable", note: read.kind === "failed" ? `It could not be read: ${read.reason}` : "This kind of file cannot be read as text. Commands can still use it." };
     space.storeFor(conversationId).saveAttachment(conversationId, stored);
     return Attachment.parse(stored);
+  }
+
+  /** The file as it was given, or undefined when it is not there. The caller closes it. */
+  async open(space: UserSpace, conversationId: string, id: string): Promise<{ name: string; file: FileHandle } | undefined> {
+    const attachment = space.storeFor(conversationId).attachment(conversationId, id);
+    const file = await openBelow(this.#folder(space, conversationId), (attachment as Stored).file);
+    return file && { name: attachment.name, file };
   }
 
   /** Tokens of the files that wait for the next message and will be sent in full. */

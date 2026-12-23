@@ -36,8 +36,8 @@ export class Tickets {
   }
 }
 
-/** Sends what a ticket stands for. Fails when the server is at fault, and not when the browser went away or took nothing for `quiet` milliseconds. */
-export async function sendDownload(content: TicketContent, response: ServerResponse, quiet = quietMs): Promise<void> {
+/** Sends what a ticket stands for, or something else that is opened for it; `headers` go before its own. Fails when the server is at fault, and not when the browser went away or took nothing for `quiet` milliseconds. */
+export async function sendDownload(content: TicketContent & { headers?: Record<string, string> }, response: ServerResponse, quiet = quietMs): Promise<void> {
   try {
     const opened = await content.open();
     const { body, bytes } = opened instanceof Readable ? { body: opened } : typeof opened === "string" || Buffer.isBuffer(opened) ? { body: Readable.from([opened]) } : opened;
@@ -66,7 +66,7 @@ export async function sendDownload(content: TicketContent, response: ServerRespo
       response.writeHead(200, {
         "content-type": content.mediaType, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'",
         "content-disposition": `attachment; filename="${content.name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(content.name)}`,
-        ...(bytes !== undefined && { "content-length": String(bytes) }),
+        ...(bytes !== undefined && { "content-length": String(bytes) }), ...content.headers,
       });
       await pipeline(parts, response);
     } catch (error) { if (endedBy !== "browser") throw error; } finally { clearTimeout(timer); }

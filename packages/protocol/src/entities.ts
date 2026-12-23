@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CommandStatus } from "./areas/commands.ts";
+import { Picture } from "./areas/pictures.ts";
 import { WebSource } from "./areas/web.ts";
 
 export const PROTOCOL_VERSION = 1;
@@ -148,6 +149,8 @@ export const Attachment = z.object({
   id, name: z.string(), mediaType: z.string(), bytes: z.number(), private: z.boolean(),
   /** How the model receives it. */
   delivery: z.enum(["text", "image", "stored", "unreadable"]), note: z.string(),
+  /** By its bytes, whatever its name says. Null for no picture, and absent on older ones. */
+  picture: Picture.nullable().optional(),
 });
 export type Attachment = z.infer<typeof Attachment>;
 

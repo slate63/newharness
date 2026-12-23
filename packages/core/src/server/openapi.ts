@@ -53,6 +53,12 @@ export function describeApi(handlers: Handlers, version: string, uploads: readon
     operationId: "files.download", tags: ["files"], description: "Fetches a file once, with the ticket a method answered with. A ticket works for a minute.",
     parameters: [{ name: "ticket", in: "path", required: true, schema: { type: "string" } }], responses: { 200: { description: "The file.", content: { "application/octet-stream": {} } }, ...problem },
   } };
+  const inAddress = { conversation: "With attachment or file.", attachment: "The id of an attachment.", file: "The id of a file that files.list names.", workspace: "With path.", path: "A file of the workspace.", view: "1 prefers a smaller copy, where there is one." };
+  paths["/api/picture"] = { get: {
+    operationId: "files.picture", tags: ["files"], description: "Fetches a picture: an attachment, a file made in a conversation, or a file of a workspace. What is no picture is refused. Works with every key.",
+    parameters: Object.entries(inAddress).map(([name, text]) => ({ name, in: "query", required: false, description: text, schema: { type: "string" } })),
+    responses: { 200: { description: "The picture.", content: { "image/*": {} } }, 304: { description: "The picture is still the one that If-None-Match names." }, ...problem },
+  } };
   // Only what the paths refer to, directly or through another schema.
   const all = z.toJSONSchema(registry, { io: "input", unrepresentable: "any", uri: (id) => `#/components/schemas/${id}` }).schemas as Record<string, Record<string, unknown>>;
   const schemas: Record<string, object> = {};

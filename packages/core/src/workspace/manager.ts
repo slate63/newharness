@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
-import { basename, dirname, join, resolve } from "node:path";
-import type { Branches, CommandStatus, FileEntry, Workspace as WorkspaceInfo } from "@newharness/protocol";
+import { basename, dirname, join, posix, resolve } from "node:path";
+import type { Branches, CommandStatus, FileEntry, Picture, Workspace as WorkspaceInfo } from "@newharness/protocol";
 import { Agreements } from "../agreements/agreements.ts";
+import { openBelow, passOver } from "../archive/walk.ts";
 import { notFound, UserError } from "../errors.ts";
 import type { OfferedFolders, OfferedPlace } from "../folders/offered.ts";
+import { pictureIn, pictureOf } from "../pictures/header.ts";
 import { folderBytes } from "../server/upkeep.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -634,9 +637,21 @@ export class WorkspaceManager {
   removeAll(userId: string): void { rmSync(join(this.#s.root, userId), { recursive: true, force: true }); }
 
   async browse(space: UserSpace, id: string, path: string): Promise<FileEntry[]> { return this.files(space, id).list(path || "/workspace"); }
-  async file(space: UserSpace, id: string, path: string): Promise<{ text: string | null; bytes: number }> {
+  async file(space: UserSpace, id: string, path: string): Promise<{ text: string | null; bytes: number; picture: Picture | null }> {
+    const file = await this.open(space, id, path);
+    if (file) {
+      // The size of a picture is all that is asked here, so it may be larger than a text.
+      try { const { picture } = await pictureIn(file); if (picture && picture.mediaType !== "image/svg+xml") return { bytes: (await file.stat()).size, text: null, picture }; }
+      finally { await file.close(); }
+    }
     const bytes = await this.files(space, id).readBytes(path, 5_000_000);
-    return { bytes: bytes.length, text: bytes.subarray(0, 8000).includes(0) ? null : bytes.toString("utf8") };
+    return { bytes: bytes.length, text: bytes.subarray(0, 8000).includes(0) ? null : bytes.toString("utf8"), picture: pictureOf(bytes) ?? null };
+  }
+  /** One file, opened without following a link; undefined when it is not there or is no file. For an offered folder it is checked anew that this person may use it. The caller closes it. */
+  async open(space: UserSpace, id: string, path: string): Promise<FileHandle | undefined> {
+    const { inside, host } = this.rootFor(space, id);
+    const full = posix.resolve(inside, path);
+    return full.startsWith(`${inside}/`) && !full.includes("\0") ? openBelow(host, full.slice(inside.length + 1)).catch((error) => passOver(error, new Set(["ENAMETOOLONG"]))) : undefined;
   }
   /** The whole workspace as a zip, made as it is sent. */
   archive(space: UserSpace, id: string) {

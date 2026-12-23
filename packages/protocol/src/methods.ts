@@ -15,7 +15,7 @@ import { itemsEvents, itemsMethods } from "./areas/items.ts";
 import { languagesEvents, languagesMethods } from "./areas/languages.ts";
 import { NoticeKind, noticesEvents, noticesMethods } from "./areas/notices.ts";
 import { offersEvents, offersMethods } from "./areas/offers.ts";
-import { picturesEvents, picturesMethods } from "./areas/pictures.ts";
+import { Picture, picturesEvents, picturesMethods } from "./areas/pictures.ts";
 import { pluginsEvents, pluginsMethods } from "./areas/plugins.ts";
 import { previewsEvents, previewsMethods } from "./areas/previews.ts";
 import { pullsEvents, pullsMethods } from "./areas/pulls.ts";
@@ -240,7 +240,7 @@ export const coreMethods = {
   /** With `create`, a new branch from where the workspace is now, which takes changes that are not committed along. */
   "workspaces.switchBranch": method(z.object({ id, branch: z.string().min(1).max(200), create: z.boolean().optional() }), e.Workspace),
   "workspaces.files": method(z.object({ id, path: z.string().max(4000) }), z.array(e.FileEntry)),
-  "workspaces.file": method(z.object({ id, path: z.string().max(4000) }), z.object({ text: z.string().nullable(), bytes: z.number() })),
+  "workspaces.file": method(z.object({ id, path: z.string().max(4000) }), z.object({ text: z.string().nullable(), bytes: z.number(), picture: Picture.nullable().optional() })),
   /** One file, or without a path the whole workspace as a zip. */
   "workspaces.download": method(z.object({ id, path: z.string().max(4000).optional() }), z.object({ ticket: z.string() })),
   "workspaces.delete": method(z.object({ id }), done),

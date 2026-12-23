@@ -187,12 +187,16 @@ export class LocalWorkspace implements Workspace {
 
 export function readIfPresent(path: string): string | undefined { return existsSync(path) ? readFileSync(path, "utf8") : undefined; }
 
-/** The size and time of a regular file, or undefined for anything else. Links are not followed. */
-export function sizeInside(root: string, path: string): { bytes: number; modified: Date } | undefined {
+/** The size and time of a regular file, with its first bytes if `most` asks for some, or undefined for anything else. Links are not followed. */
+export function sizeInside(root: string, path: string, most = 0): { bytes: number; modified: Date; start: Uint8Array } | undefined {
   const descriptor = openInside(root, path, constants.O_RDONLY | constants.O_NONBLOCK);
   if (descriptor === undefined) return undefined;
-  try { const stat = fstatSync(descriptor); return stat.isFile() ? { bytes: stat.size, modified: stat.mtime } : undefined; }
-  finally { closeSync(descriptor); }
+  try {
+    const stat = fstatSync(descriptor);
+    if (!stat.isFile()) return undefined;
+    const start = Buffer.alloc(Math.min(most, stat.size));
+    return { bytes: stat.size, modified: stat.mtime, start: start.length ? start.subarray(0, readSync(descriptor, start, 0, start.length, 0)) : start };
+  } finally { closeSync(descriptor); }
 }
 
 /**

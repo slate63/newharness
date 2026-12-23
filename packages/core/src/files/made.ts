@@ -6,6 +6,7 @@ import { quoteTag } from "../conversation/source.ts";
 import { notFound, UserError } from "../errors.ts";
 import { mediaType } from "../knowledge/extract.ts";
 import { rootOf } from "../online/root.ts";
+import { headBytes, pictureIn, pictureOf } from "../pictures/header.ts";
 import type { Services } from "../server/services.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now } from "../storage/ids.ts";
@@ -14,7 +15,8 @@ import { sizeInside } from "../workspace/local.ts";
 import { cleanName, fittingName, numbered } from "./names.ts";
 
 type Place = MadeFile["place"];
-type Found = { path: string; bytes: number; modified: Date };
+type Found = { path: string; bytes: number; modified: Date; picture?: Picture | undefined };
+type Known = Map<string, Row>;
 export type Kept = { name: string; bytes: Buffer; /** Null while the step's event is not written yet, which is usual for a tool. */ eventId: string | null; place: "tool" };
 
 const largestKept = 100 * 1024 * 1024;
@@ -32,6 +34,8 @@ const folders = { chat: "scratch", tool: "received" };
 const passedByName = (path: string): boolean => { const name = posix.basename(path); return name.startsWith(".") || name === "node_modules" || name === "__pycache__"; };
 /** A command can give a file a time that no date can say. */
 const timeOf = (date: Date): string => (Number.isNaN(date.getTime()) ? new Date(0) : date).toISOString();
+
+const isNew = (known: Known, { path, bytes, modified }: Found): boolean => { const row = known.get(path); return !row || Number(row.bytes) !== bytes || row.changed_at !== timeOf(modified); };
 
 /** A name for the app's own sentences to the model: on one line, short, and nothing in it passes for the app's words. */
 export function modelName(name: string): string {
@@ -71,7 +75,7 @@ export class MadeFiles {
         const { db } = space.storeFor(root);
         const known = db.get("SELECT * FROM made_files WHERE conversation_id = ? AND place = ? AND path = ?", root, place, path);
         const row = known
-          ?? this.#save(space, root, place, [{ path, bytes: bytes.length, modified: sizeInside(folder, join(folder, path))?.modified ?? new Date() }])[0] as Row;
+          ?? this.#save(space, root, place, [{ path, bytes: bytes.length, modified: sizeInside(folder, join(folder, path))?.modified ?? new Date(), picture: pictureOf(bytes) }])[0] as Row;
         if (!known) this.#tell(space, root);
         // A helper's event is in another store, or goes with the helper.
         if (eventId === null || root !== conversationId) return this.#shown(space, row);
@@ -95,9 +99,11 @@ export class MadeFiles {
     if (space.conversation(root).kind !== "chat") return [];
     const folder = join(space.conversationFolder(root), folders.chat);
     return this.#inTurn(root, async () => {
-      const found = await this.#walked(root, folder);
-      const known = new Map(space.storeFor(root).db.all("SELECT path, bytes, changed_at FROM made_files WHERE conversation_id = ? AND place = 'chat'", root).map((row) => [String(row.path), row]));
-      const changed = found.filter(({ path, bytes, modified }) => { const row = known.get(path); return !row || Number(row.bytes) !== bytes || row.changed_at !== timeOf(modified); });
+      const known = (): Known => new Map(space.storeFor(root).db.all("SELECT path, bytes, changed_at FROM made_files WHERE conversation_id = ? AND place = 'chat'", root).map((row) => [String(row.path), row]));
+      const found = await this.#walked(root, folder, known());
+      // Asked again, because a step can have noted one meanwhile.
+      const latest = known();
+      const changed = found.filter((file) => isNew(latest, file));
       const files = this.#save(space, root, "chat", changed).map((row) => this.#shown(space, row, true));
       const listed = this.#listed.get(root) ?? new Set<string>();
       if (!forStep) {
@@ -114,7 +120,7 @@ export class MadeFiles {
     });
   }
   /** The files of one look. Commands may be changing the folder. */
-  async #walked(root: string, folder: string): Promise<Found[]> {
+  async #walked(root: string, folder: string, known: Known): Promise<Found[]> {
     const seen = this.#rounds.get(root) ?? new Set<string>();
     const found: Found[] = [];
     /** The folders the walk is in. */
@@ -128,7 +134,10 @@ export class MadeFiles {
         for (let last = above.at(-1); last !== undefined && !path.startsWith(`${last}/`); last = above.at(-1)) { seen.add(last); above.pop(); }
         if (entry.kind === "folder" && !entry.problem) above.push(path); else seen.add(path);
         // A name that is no text could not be found again by the text it is kept as.
-        if (entry.file && entry.bytes > 0 && Buffer.from(path).equals(entry.path)) found.push({ path, bytes: entry.bytes, modified: entry.modified });
+        if (entry.file && entry.bytes > 0 && Buffer.from(path).equals(entry.path)) {
+          const file: Found = { path, bytes: entry.bytes, modified: entry.modified };
+          found.push(isNew(known, file) ? { ...file, picture: (await pictureIn(entry.file)).picture } : file);
+        }
         if (++entries >= lookEntries) { ended = false; break; }
       }
     } catch (error) {
@@ -150,8 +159,8 @@ export class MadeFiles {
     // Half a character pair is written to the disk as the sign for an unknown one, and the database takes only that.
     const relative = posix.relative(inside[place], posix.resolve(inside[place], path.toWellFormed()));
     if (!relative || relative === ".." || relative.startsWith("../")) throw new UserError("invalid", `${path} is not in the workspace.`);
-    const { bytes, modified } = this.#onDisk(space, root, place, relative) ?? { bytes: 0, modified: new Date() };
-    const [row] = this.#save(space, root, place, [{ path: relative, bytes, modified }]);
+    const { bytes, modified, start } = this.#onDisk(space, root, place, relative, headBytes) ?? { bytes: 0, modified: new Date(), start: new Uint8Array() };
+    const [row] = this.#save(space, root, place, [{ path: relative, bytes, modified, picture: pictureOf(start) }]);
     this.#tell(space, root);
     return this.#shown(space, row as Row);
   }
@@ -203,11 +212,11 @@ export class MadeFiles {
   /** All in one statement, because there can be thousands. What is known already keeps its id. */
   #save(space: UserSpace, root: string, place: Place, files: Found[]): Row[] {
     if (!files.length) return [];
-    const rows = files.map(({ path, bytes, modified }) => ({ id: newId(), path, media_type: mediaType(path), bytes, changed_at: timeOf(modified) }));
+    const rows = files.map(({ path, bytes, modified, picture }) => ({ id: newId(), path, media_type: mediaType(path), bytes, picture: picture ? JSON.stringify(picture) : null, changed_at: timeOf(modified) }));
     return space.storeFor(root).db.all(
       `INSERT INTO made_files (id, conversation_id, event_id, place, path, media_type, bytes, picture, made_at, changed_at)
-       SELECT f.id, ?::text, NULL, ?::text, f.path, f.media_type, f.bytes, NULL, ?::text, f.changed_at FROM json_to_recordset(?::json) AS f(id TEXT, path TEXT, media_type TEXT, bytes BIGINT, changed_at TEXT)
-       ON CONFLICT (conversation_id, place, path) DO UPDATE SET media_type = excluded.media_type, bytes = excluded.bytes, picture = NULL, changed_at = excluded.changed_at RETURNING *`,
+       SELECT f.id, ?::text, NULL, ?::text, f.path, f.media_type, f.bytes, f.picture, ?::text, f.changed_at FROM json_to_recordset(?::json) AS f(id TEXT, path TEXT, media_type TEXT, bytes BIGINT, picture TEXT, changed_at TEXT)
+       ON CONFLICT (conversation_id, place, path) DO UPDATE SET media_type = excluded.media_type, bytes = excluded.bytes, picture = excluded.picture, changed_at = excluded.changed_at RETURNING *`,
       root, place, now(), JSON.stringify(rows));
   }
   #folder(space: UserSpace, root: string, place: Place): string | undefined {
@@ -215,10 +224,10 @@ export class MadeFiles {
     // The workspace can be deleted while the conversation stays.
     try { return this.#connected.workspaces.agentFolder(space, space.conversation(root)); } catch (error) { if (error instanceof UserError) return undefined; throw error; }
   }
-  #onDisk(space: UserSpace, root: string, place: Place, path: string): { bytes: number; modified: Date } | undefined {
+  #onDisk(space: UserSpace, root: string, place: Place, path: string, most = 0): ReturnType<typeof sizeInside> {
     const folder = this.#folder(space, root, place);
     if (folder === undefined) return undefined;
-    try { return sizeInside(folder, join(folder, path)); } catch (error) { return passOver(error as NodeJS.ErrnoException); }
+    try { return sizeInside(folder, join(folder, path), most); } catch (error) { return passOver(error as NodeJS.ErrnoException); }
   }
   /** `present`: it was just looked at, so the disk is not asked again. */
   #shown(space: UserSpace, row: Row, present = false): MadeFile {

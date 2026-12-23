@@ -6,6 +6,7 @@ import { type WebSocket, WebSocketServer } from "ws";
 import type { Caller as SignInCaller, SignInOutcome } from "../accounts/accounts.ts";
 import { databaseProblem, UserError } from "../errors.ts";
 import type { Upgrade, UploadRoute } from "../feature.ts";
+import { picturePath } from "../pictures/route.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { keepsSecureCookies, keyOf, originsOf, sameOrigin } from "../web/origin.ts";
 import { interfaceHeaders } from "../web/policies.ts";
@@ -21,7 +22,7 @@ const types: Record<string, string> = {
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".webmanifest": "application/manifest+json", ".map": "application/json",
 };
 
-/** Where files come in and go out. These and the uploads of features take an API key too; no other route outside `/api/v1/` does. */
+/** Where files come in and go out. These, the uploads of features and the address of pictures take an API key too; no other route outside `/api/v1/` does. */
 const ownUploads = ["/api/upload", "/api/project-file", "/api/skill", "/api/connector-bundle", "/api/workspace"];
 const ticketPath = /^\/api\/download\/([\w-]+)$/;
 
@@ -93,8 +94,8 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
     const ticket = ticketPath.exec(path)?.[1];
     const isApi = path.startsWith("/api/v1/");
     let keyed: Caller | undefined;
-    if (keyOf(request) !== undefined && ((request.method === "POST" && uploads.has(path)) || (request.method === "GET" && ticket))) {
-      const entered = api.enter(request, response, ticket ? "read" : uploads.get(path));
+    if (keyOf(request) !== undefined && ((request.method === "POST" && uploads.has(path)) || (request.method === "GET" && (ticket || path === picturePath)))) {
+      const entered = api.enter(request, response, request.method === "GET" ? "read" : uploads.get(path));
       if ("status" in entered) return void json(response, entered.status, { problem: entered.message }, entered.headers);
       keyed = entered;
     }

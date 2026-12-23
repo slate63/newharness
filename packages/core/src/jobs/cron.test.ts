@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { nextRun, parseCron } from "./cron.ts";
+import { momentOf, nextRun, parseCron } from "./cron.ts";
 
 const at = (text: string) => Date.parse(text);
 it.each([
@@ -14,3 +14,9 @@ it("refuses an unknown time zone, and gives nothing for a day that never comes",
   expect(() => nextRun("0 0 * * *", "Mars/Base", 0)).toThrow(/time zone/);
   expect(nextRun("0 0 31 2 *", "UTC", at("2026-01-01T00:00:00Z"))).toBeUndefined();
 });
+
+it.each([
+  ["2026-12-24T09:00", "Europe/Amsterdam", "2026-12-24T08:00Z"], ["2026-07-01 09:00", "America/New_York", "2026-07-01T13:00Z"], ["2026-12-24T09:00:00Z", "Asia/Tokyo", "2026-12-24T09:00Z"], ["2026-12-24T09:00+02:00", "Asia/Tokyo", "2026-12-24T07:00Z"],
+  ["2026-03-29T03:30", "Europe/Amsterdam", "2026-03-29T01:30Z"], ["2026-10-25T04:00", "Europe/Amsterdam", "2026-10-25T03:00Z"],
+])("%s in %s is %s", (text, zone, moment) => expect(new Date(momentOf(text, zone)).toISOString()).toBe(new Date(moment).toISOString()));
+it.each(["tomorrow", "2026-02-30T09:00", "2026-12-24", "2026-12-24T25:00"])("%j is no time", (text) => expect(() => momentOf(text, "UTC")).toThrow("Write it like"));

@@ -469,13 +469,15 @@ export const JobState = z.enum([
 export type JobState = z.infer<typeof JobState>;
 export const JobLimits = z.object({ turns: z.number().int().min(1).max(1000), minutes: z.number().int().min(1).max(10_000) });
 export type JobLimits = z.infer<typeof JobLimits>;
-/** An agent conversation that runs without someone watching. Its messages are those of its conversation. */
+/** A conversation that runs without someone watching: agent work, or a chat. Its messages are those of its conversation. */
 export const Job = z.object({
   id, conversationId: id, title: z.string(), prompt: z.string(), workspaceId: id, state: JobState, mode: PermissionMode, limits: JobLimits, scheduleId: id.nullable(),
   /** Place in the queue, from 1; null when not queued. */
   position: z.number().int().nullable(), createdAt: time, startedAt: time.nullable(), endedAt: time.nullable(), summary: z.string(), problem: z.string(),
   /** It may use the web, and searches there without asking. */
   web: z.boolean().optional(),
+  /** Nothing means agent work. A chat has no workspace, and `workspaceId` holds the id of its conversation. */
+  kind: z.enum(["agent", "chat"]).optional(),
 });
 export type Job = z.infer<typeof Job>;
 export const JobEvent = z.object({

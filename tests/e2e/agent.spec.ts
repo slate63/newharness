@@ -1,4 +1,5 @@
 import { TestClient } from "../fixtures/client.ts";
+import { startsOf } from "../../packages/core/src/starts/starts.ts";
 import { box, confirmPassword, expect, password, send, test } from "./helpers.ts";
 
 test("agent work: a change is shown as a diff, allowed, and lands in the workspace", async ({ admin: page, server, script }) => {
@@ -31,6 +32,36 @@ test("a job waits for an answer, says so, and finishes", async ({ admin: page, s
   await expect(page.getByRole("article").getByText("Painted it blue.")).toBeVisible();
   await page.goto(`http://localhost:${server.port}/#/jobs`);
   await expect(page.getByText(/finished/i).first()).toBeVisible();
+});
+
+test("a chat that starts by itself stands among the jobs as a chat, and schedules beside it go on", async ({ admin: page, server, script }, info) => {
+  const { services } = server.core;
+  const space = services.spaces.get(services.accounts.users()[0]?.id as string);
+  const workspace = await services.workspaceManager.createScratch(space, "Night work");
+  script(() => ({ text: "Rain in the morning." }));
+  const starts = startsOf(services);
+  starts.saveSchedule(space, { name: "Tidy up", prompt: "Tidy", workspaceId: workspace.id, mode: "ask", enabled: true, cron: "0 7 * * *", timeZone: "UTC" });
+  const { id } = starts.save(space, { start: { name: "Weather", enabled: true, when: { kind: "repeat", cron: "0 7 * * *", timeZone: "UTC" }, does: { kind: "chat", projectId: null, web: false }, prompt: "What will it be like?", model: null, ifStillGoing: "skip", withLast: false, tellMe: "when-something", whenAsked: "wait", tools: [] } });
+  starts.runNow(space, id);
+  await page.goto(`http://localhost:${server.port}/#/jobs`);
+  const row = page.getByRole("region", { name: "Ended" }).getByRole("listitem").filter({ hasText: "Weather" });
+  await expect(row.getByText("Rain in the morning.")).toBeVisible();
+  await expect(row.getByText("Chat", { exact: true })).toBeVisible();
+  await expect(row.getByText("Deleted workspace")).toHaveCount(0);
+  const schedules = page.getByRole("region", { name: "Schedules" });
+  await expect(schedules.getByRole("listitem")).toHaveCount(1);
+  for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme });
+    await page.reload();
+    await expect(row.getByText("Rain in the morning.")).toBeVisible();
+    await page.screenshot({ animations: "disabled", path: info.outputPath(`jobs-${width}-${colorScheme}.png`), fullPage: true });
+  }
+  await schedules.getByRole("button", { name: "Run now: Tidy up" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Night work" }).filter({ hasText: "From a schedule" })).toBeVisible();
+  await row.getByRole("link", { name: "Weather" }).click();
+  await expect(page.getByRole("article").getByText("Rain in the morning.")).toBeVisible();
+  await expect(page.getByText("The assistant was told how to say that there is nothing new")).toBeVisible();
 });
 
 test("an invited person joins, sees nothing of anyone else, and no administrator screens", async ({ admin: page, server, browser }) => {

@@ -6,8 +6,8 @@ import type { Caller, Services } from "../server/services.ts";
 import { quoted } from "./words.ts";
 
 /** Every method the built-in tools may use. What is not here cannot be reached through the assistant, whatever a tool does. */
-export const readMethods = ["server.info", "setup.status", "settings.get", "account.storage", "server.settings", "models.connections", "models.roles", "connectors.list", "connectors.services", "projects.list", "workspaces.list", "jobs.list", "schedules.list", "skills.list"] as const satisfies readonly MethodName[];
-export const changeMethods = ["settings.update", "server.updateSettings", "models.saveConnection", "models.deleteConnection", "models.probe", "models.setRoles", "connectors.save", "connectors.enable", "connectors.addService", "skills.update", "projects.create", "workspaces.create", "jobs.create", "schedules.save"] as const satisfies readonly MethodName[];
+export const readMethods = ["server.info", "setup.status", "settings.get", "account.storage", "server.settings", "models.connections", "models.roles", "connectors.list", "connectors.services", "projects.list", "workspaces.list", "jobs.list", "starts.list", "skills.list"] as const satisfies readonly MethodName[];
+export const changeMethods = ["settings.update", "server.updateSettings", "models.saveConnection", "models.deleteConnection", "models.probe", "models.setRoles", "connectors.save", "connectors.enable", "connectors.addService", "skills.update", "projects.create", "workspaces.create", "jobs.create", "starts.save"] as const satisfies readonly MethodName[];
 export type ReadMethod = (typeof readMethods)[number];
 export type ChangeMethod = (typeof changeMethods)[number];
 

@@ -1,16 +1,15 @@
-import type { ConversationEvent, Job, JobEvent, JobLimits, JobState, ModelRef, PendingRequest, PermissionMode, PushedEvent, Schedule, ServerSettings } from "@newharness/protocol";
+import type { ConversationEvent, Job, JobEvent, JobLimits, JobState, ModelRef, PendingRequest, PermissionMode, PushedEvent, ServerSettings } from "@newharness/protocol";
 import type { Engine } from "../conversation/engine.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { notFound, UserError } from "../errors.ts";
 import type { Connections } from "../models/connections.ts";
 import { priority } from "../models/queue.ts";
 import { DatabaseError, type Row } from "../storage/database.ts";
-import { newId, now, sha256 } from "../storage/ids.ts";
-import { asked, jobEnded, notStarted } from "../notices/texts.ts";
+import { newId, now } from "../storage/ids.ts";
+import { asked, jobEnded } from "../notices/texts.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
-import { nextRun, parseCron } from "./cron.ts";
 
-type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode"> & { /** Written by earlier versions, and no longer read. Never sent. */ modelKey?: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number };
+type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode" | "workspaceId"> & { /** Null for a chat. */ workspaceId: string | null; /** Written by earlier versions, and no longer read. Never sent. */ modelKey?: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number };
 /** The time of a job that is at work. `since` is missing once the work has stopped and what it used is still to be written. */
 type Clock = { space: UserSpace; job: Job; spentMs: number; since: number | undefined; writtenAt: number; timer: NodeJS.Timeout | undefined };
 const active: JobState[] = ["queued", "running", "waiting_approval", "waiting_answer", "paused"];
@@ -26,18 +25,26 @@ export const placeOn = (connections: Connections): JobServices["place"] => (spac
 
 export type JobServices = {
   spaces: UserSpaces; engine: Engine; settings: () => ServerSettings; userIds: () => string[]; push: (userId: string, event: PushedEvent) => void;
-  createConversation: (space: UserSpace, input: { workspaceId: string; model: ModelRef | undefined; mode: PermissionMode; title: string }) => StoredConversation;
+  /** With a workspace it is agent work, without one a chat. */
+  createConversation: (space: UserSpace, input: { workspaceId: string | null; projectId: string | null; model: ModelRef | undefined; mode: PermissionMode; title: string }) => StoredConversation;
   /** Where a job of this conversation runs, by the model of the object that is handed in. Undefined when its connection is gone. */
   place: (space: UserSpace, conversation: StoredConversation) => Place | undefined; workspaceExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
 };
-export type NewJob = { prompt: string; title?: string | undefined; workspaceId: string; model?: ModelRef | undefined; mode: PermissionMode; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; scheduleId?: string;
+export type NewJob = { prompt: string; title?: string | undefined; /** Null for a chat. */ workspaceId: string | null; /** Only of a chat. */ projectId?: string | null; model?: ModelRef | undefined; mode: PermissionMode; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; scheduleId?: string;
   /** It may use the web. The person agreed ahead that it searches without asking. */
   web?: boolean | undefined;
   /** But not here, because what it was started with is private. */
   searchesAsk?: boolean;
 };
 
-/** Agent conversations that run by themselves: queued, side by side as far as their model programs allow, people served in turn. */
+/** What starts jobs by itself. The clock of the jobs asks it what is due, and it hears how a job ended that it started. */
+export type Starter = {
+  check: (spaces: readonly UserSpace[], at: number) => void;
+  /** Returns whether telling the person was its business. */
+  ended: (space: UserSpace, job: Job, state: "finished" | "failed" | "paused" | "cancelled") => boolean;
+};
+
+/** Conversations that run by themselves: queued, side by side as far as their model programs allow, people served in turn. */
 export class Jobs {
   readonly #s: JobServices;
   readonly #clock: () => number;
@@ -54,6 +61,8 @@ export class Jobs {
   /** Jobs that a person resumed while their history could not take the note of it. */
   readonly #toNote = new Set<string>();
   #turn = 0;
+  /** Given by the feature for starts. */
+  starter: Starter | undefined;
   #interval: NodeJS.Timeout | undefined;
   #closed = false;
   #started = false;
@@ -88,7 +97,7 @@ export class Jobs {
     const { modelKey: _key, spentMs: _spent, ...stored } = JSON.parse(String(row.body)) as Stored;
     const id = String(row.id);
     const conversationId = String(row.conversation_id);
-    return { ...stored, id, conversationId, state: row.state as JobState, createdAt: String(row.created_at), mode: space.conversations.get(conversationId).mode, position: row.state === "queued" ? ((positions ?? this.#positions(space)).get(id) ?? null) : null };
+    return { ...stored, workspaceId: stored.workspaceId ?? conversationId, id, conversationId, state: row.state as JobState, createdAt: String(row.created_at), mode: space.conversations.get(conversationId).mode, position: row.state === "queued" ? ((positions ?? this.#positions(space)).get(id) ?? null) : null };
   }
   #positions(space: UserSpace): Map<string, number> { return new Map(space.db.all("SELECT id FROM jobs WHERE state = 'queued' ORDER BY place").map((row, index) => [String(row.id), index + 1])); }
   list(space: UserSpace): Job[] { const positions = this.#positions(space); return space.db.all("SELECT * FROM jobs ORDER BY created_at DESC").map((row) => this.#job(space, row, positions)); }
@@ -96,6 +105,10 @@ export class Jobs {
     const row = space.db.get("SELECT * FROM jobs WHERE id = ?", id);
     if (!row) throw notFound("job");
     return this.#job(space, row);
+  }
+  /** The states of the jobs of one start that have not ended and are not paused. */
+  goingFor(space: UserSpace, startId: string): JobState[] {
+    return space.db.all("SELECT state, body FROM jobs WHERE state IN ('queued', 'running', 'waiting_approval', 'waiting_answer')").filter((row) => (JSON.parse(String(row.body)) as Stored).scheduleId === startId).map((row) => row.state as JobState);
   }
   forConversation(space: UserSpace, conversationId: string): Job | undefined { const row = space.db.get("SELECT * FROM jobs WHERE conversation_id = ?", conversationId); return row && this.#job(space, row); }
   events(space: UserSpace, id: string, afterSeq: number): JobEvent[] {
@@ -220,14 +233,15 @@ export class Jobs {
   // Control
 
   create(space: UserSpace, input: NewJob): Job {
-    if (!this.#s.workspaceExists(space, input.workspaceId)) throw notFound("workspace");
+    const { workspaceId } = input;
+    if (workspaceId !== null && !this.#s.workspaceExists(space, workspaceId)) throw notFound("workspace");
     const defaults = this.#s.settings().limits;
     const limits: JobLimits = { turns: Math.min(input.limits?.turns ?? defaults.turns, 1000), minutes: Math.min(input.limits?.minutes ?? defaults.minutes, defaults.minutes) };
     const title = input.title?.trim() || (input.prompt.replace(/\s+/g, " ").trim().slice(0, 80) || "Job");
-    const conversation = this.#s.createConversation(space, { workspaceId: input.workspaceId, model: input.model, mode: input.mode, title });
+    const conversation = this.#s.createConversation(space, { workspaceId, projectId: input.projectId ?? null, model: input.model, mode: input.mode, title });
     if (input.web) space.conversations.update(conversation.id, { web: "on", ...(input.searchesAsk ? {} : { consents: [...conversation.consents, "web:searches"] }) });
     const id = newId();
-    const stored: Stored = { title, prompt: input.prompt, workspaceId: input.workspaceId, limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, ...(input.web === undefined ? {} : { web: input.web }) };
+    const stored: Stored = { title, prompt: input.prompt, workspaceId, ...(workspaceId === null ? { kind: "chat" as const } : {}), limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, ...(input.web === undefined ? {} : { web: input.web }) };
     const place = Number(space.db.get("SELECT coalesce(max(place), 0) + 1 AS next FROM jobs")?.next);
     space.db.run("INSERT INTO jobs VALUES (?, ?, 'queued', ?, ?, ?)", id, conversation.id, place, now(), JSON.stringify(stored));
     this.#record(space, id, "state", { state: "queued" });
@@ -267,7 +281,9 @@ export class Jobs {
   async cancel(space: UserSpace, id: string): Promise<Job> {
     const job = this.get(space, id);
     if (!active.includes(job.state)) throw new UserError("conflict", "That job has already ended.");
-    return this.#halt(space, job, "cancelled", { endedAt: now() });
+    const cancelled = await this.#halt(space, job, "cancelled", { endedAt: now() });
+    this.starter?.ended(space, cancelled, "cancelled");
+    return cancelled;
   }
   move(space: UserSpace, id: string, position: number): Job[] {
     if (this.get(space, id).state !== "queued") throw new UserError("conflict", "Only a queued job has a place in the queue.");
@@ -338,7 +354,7 @@ export class Jobs {
     }
     void (async () => {
       const store = space.conversations;
-      if (!this.#s.workspaceExists(space, job.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
+      if (job.kind !== "chat" && !this.#s.workspaceExists(space, job.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
       if (store.path(job.conversationId).some((event) => event.kind === "user")) {
         // The person may be having it summarised, and that must not find its history moved.
         if (this.#s.engine.isRunning(job.conversationId)) throw new UserError("conflict", "This conversation is still working. Resume the job when it has finished.");
@@ -378,61 +394,11 @@ export class Jobs {
     this.#tellEnd(space, job, state);
     this.#next();
   }
-  #tellEnd(space: UserSpace, job: Job, state: "finished" | "failed" | "paused"): void { this.#s.engine.notices.tell(space, { kind: "job", conversationId: job.conversationId, title: job.title, ...jobEnded(state, job) }); }
+  #tellEnd(space: UserSpace, job: Job, state: "finished" | "failed" | "paused"): void {
+    if (this.starter?.ended(space, job, state)) return;
+    this.#s.engine.notices.tell(space, { kind: "job", conversationId: job.conversationId, title: job.title, ...jobEnded(state, job) });
+  }
   #stopWork(id: string): void { this.#stopClock(id); this.#asked.delete(id); }
-
-  // Schedules
-
-  #schedule(row: Row): Schedule { return { ...(JSON.parse(String(row.body)) as Omit<Schedule, "id" | "version">), id: String(row.id), version: Number(row.version) }; }
-  schedules(space: UserSpace): Schedule[] { return space.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.#schedule(row)); }
-  #saveSchedule(space: UserSpace, id: string, body: Omit<Schedule, "id" | "version">): Schedule {
-    const text = JSON.stringify(body);
-    space.db.run("INSERT INTO schedules VALUES (?, 1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET version = schedules.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body", id, sha256(text), now(), text);
-    this.#s.push(space.id, { type: "schedules.changed" });
-    return this.#schedule(space.db.get("SELECT * FROM schedules WHERE id = ?", id) as Row);
-  }
-  saveSchedule(space: UserSpace, input: { id?: string | undefined; name: string; prompt: string; workspaceId: string; mode: PermissionMode; model?: ModelRef | null | undefined; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined; enabled: boolean; cron: string; timeZone: string; web?: boolean | undefined }): Schedule {
-    if (!this.#s.workspaceExists(space, input.workspaceId)) throw notFound("workspace");
-    const existing = input.id ? this.schedules(space).find((entry) => entry.id === input.id) : undefined;
-    if (input.id && !existing) throw notFound("schedule");
-    parseCron(input.cron);
-    const next = nextRun(input.cron, input.timeZone, this.#clock());
-    if (next === undefined) throw new UserError("invalid", "That schedule never comes round.");
-    const { turns, minutes } = this.#s.settings().limits;
-    const web = input.web ?? existing?.web;
-    return this.#saveSchedule(space, existing?.id ?? newId(), {
-      name: input.name, prompt: input.prompt, workspaceId: input.workspaceId, mode: input.mode, model: input.model ?? null, limits: { turns: input.limits?.turns ?? turns, minutes: input.limits?.minutes ?? minutes },
-      enabled: input.enabled, cron: input.cron.trim(), timeZone: input.timeZone, nextRunAt: input.enabled ? new Date(next).toISOString() : null, lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null, ...(web === undefined ? {} : { web }),
-    });
-  }
-  deleteSchedule(space: UserSpace, id: string): void { if (!space.db.run("DELETE FROM schedules WHERE id = ?", id)) throw notFound("schedule"); this.#s.push(space.id, { type: "schedules.changed" }); }
-  /** Gives every schedule that has the one limit of steps the other. */
-  raiseSteps(space: UserSpace, from: number, to: number): void {
-    for (const { id, version: _version, ...body } of this.schedules(space)) if (body.limits.turns === from) this.#saveSchedule(space, id, { ...body, limits: { ...body.limits, turns: to } });
-  }
-  runSchedule(space: UserSpace, id: string): Job {
-    const schedule = this.schedules(space).find((entry) => entry.id === id);
-    if (!schedule) throw notFound("schedule");
-    const job = this.create(space, { prompt: schedule.prompt, title: schedule.name, workspaceId: schedule.workspaceId, model: schedule.model ?? undefined, mode: schedule.mode, limits: schedule.limits, scheduleId: id, web: schedule.web });
-    const { id: _id, version: _version, ...body } = schedule;
-    this.#saveSchedule(space, id, { ...body, lastRunAt: now(), lastJobId: job.id });
-    return job;
-  }
-  /** Starts what is due. Runs missed while the server was off are due too, once. */
-  checkSchedules(): void {
-    const at = this.#clock();
-    for (const space of this.#spaces()) {
-      for (const schedule of this.schedules(space)) {
-        if (!schedule.enabled || !schedule.nextRunAt || Date.parse(schedule.nextRunAt) > at) continue;
-        const { id, version: _version, ...body } = schedule;
-        const next = nextRun(schedule.cron, schedule.timeZone, at);
-        this.#saveSchedule(space, id, { ...body, nextRunAt: next === undefined ? null : new Date(next).toISOString() });
-        try { this.runSchedule(space, id); } catch (error) {
-          this.#s.engine.notices.tell(space, { kind: "schedule", title: schedule.name, ...notStarted(error instanceof Error ? error.message : String(error)) });
-        }
-      }
-    }
-  }
 
   /** Straight back to the front of the person's queue. */
   #requeue(space: UserSpace, id: string, what: string): void {
@@ -463,15 +429,16 @@ export class Jobs {
       for (const row of space.db.all("SELECT id FROM jobs WHERE state IN ('running', 'waiting_approval', 'waiting_answer') ORDER BY place")) this.#requeue(space, String(row.id), "The server restarted");
     }
     this.#started = true;
-    this.checkSchedules();
+    this.#checkStarts();
     this.#next();
     this.#interval = setInterval(() => this.tick(), 10_000);
   }
+  #checkStarts(): void { this.starter?.check(this.#spaces(), this.#clock()); }
   /** Every ten seconds. */
   tick(): void {
     if (this.#closed) return;
     this.#checkClocks();
-    try { this.#takeUp(); this.checkSchedules(); this.#next(); } catch (error) { this.#s.log(`Schedules: ${String(error)}`); }
+    try { this.#takeUp(); this.#checkStarts(); this.#next(); } catch (error) { this.#s.log(`Jobs: ${String(error)}`); }
   }
   /** Leaves states as they are, so a restart knows what was running. */
   close(): void { this.#closed = true; clearInterval(this.#interval); for (const id of this.#clocks.keys()) this.#stopWork(id); }

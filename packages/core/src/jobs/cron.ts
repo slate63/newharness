@@ -34,7 +34,7 @@ function localParts(at: number, timeZone: string) {
     formatters.set(timeZone, formatter);
   }
   const parts = Object.fromEntries(formatter.formatToParts(at).map((part) => [part.type, part.value]));
-  return { month: Number(parts.month), day: Number(parts.day), hour: Number(parts.hour), minute: Number(parts.minute), weekday: weekdays.indexOf(String(parts.weekday).toLowerCase()) };
+  return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day), hour: Number(parts.hour), minute: Number(parts.minute), weekday: weekdays.indexOf(String(parts.weekday).toLowerCase()) };
 }
 
 /** The next time after `after` that matches, in the given time zone. */
@@ -56,4 +56,18 @@ export function nextRun(text: string, timeZone: string, after: number): number |
     return at;
   }
   return undefined;
+}
+
+/** The moment a clock in this time zone shows a time such as 2026-12-24T09:00. One with its own zone, such as a Z at the end, is that moment. */
+export function momentOf(text: string, timeZone: string): number {
+  const written = text.trim().replace(" ", "T");
+  const parts = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?$/i.exec(written);
+  const plain = parts && Date.parse(`${written.slice(0, 16)}Z`);
+  // A day that does not exist would otherwise become another one.
+  if (!parts || plain === null || Number.isNaN(plain) || new Date(plain).toISOString().slice(0, 16) !== written.slice(0, 16).toUpperCase()) throw new UserError("invalid", `"${text}" is not a time. Write it like 2026-12-24T09:00.`);
+  if (parts[6]) return Date.parse(written);
+  const shown = (at: number) => { const local = localParts(at, timeZone); return Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute); };
+  // The second look is for a change of the clocks in between. A time that they skip becomes one just beside it.
+  const near = plain - (shown(plain) - plain);
+  return near - (shown(near) - plain);
 }

@@ -1,0 +1,378 @@
+import type { Job, JobLimits, ModelRef, PermissionMode, PushedEvent, Schedule, ServerSettings, Start, StartDraft, StartRun } from "@newharness/protocol";
+import type { Engine } from "../conversation/engine.ts";
+import { notFound, UserError } from "../errors.ts";
+import { nextRun, parseCron } from "../jobs/cron.ts";
+import type { Jobs, Starter } from "../jobs/jobs.ts";
+import { jobEnded, notStarted } from "../notices/texts.ts";
+import type { Services } from "../server/services.ts";
+import { DatabaseError, type Row } from "../storage/database.ts";
+import { newId, now, sha256 } from "../storage/ids.ts";
+import type { UserSpace, UserSpaces } from "../users/space.ts";
+import { checkDraft } from "./check.ts";
+
+export type StartServices = {
+  jobs: Pick<Jobs, "create" | "get" | "goingFor">; engine: Pick<Engine, "notices" | "announce">; settings: () => ServerSettings; push: (userId: string, event: PushedEvent) => void;
+  workspaceExists: (space: UserSpace, id: string) => boolean; projectExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
+};
+export type ScheduleInput = {
+  id?: string | undefined; name: string; prompt: string; workspaceId: string; mode: PermissionMode; model?: ModelRef | null | undefined; limits?: { turns?: number | undefined; minutes?: number | undefined } | undefined;
+  enabled: boolean; cron: string; timeZone: string; web?: boolean | undefined;
+};
+
+type Kept = Pick<Schedule, "nextRunAt" | "lastRunAt" | "lastJobId"> & { problem?: string };
+/** As schedules were always written, and as `schedules.save` still writes them. */
+type OldBody = Omit<Schedule, "id" | "version"> & Kept;
+type NewBody = StartDraft & Kept;
+type Body = OldBody | NewBody;
+const isNew = (body: Body): body is NewBody => "when" in body;
+/** An old one is repeating agent work that behaves as it always has. */
+const draftOf = (body: Body): StartDraft => (isNew(body)
+  ? { name: body.name, enabled: body.enabled, when: body.when, does: body.does, prompt: body.prompt, model: body.model, ifStillGoing: body.ifStillGoing, withLast: body.withLast, tellMe: body.tellMe, whenAsked: body.whenAsked, tools: body.tools }
+  : {
+    name: body.name, enabled: body.enabled, prompt: body.prompt, model: body.model, when: { kind: "repeat", cron: body.cron, timeZone: body.timeZone },
+    does: { kind: "agent", workspaceId: body.workspaceId, ownCopy: false, mode: body.mode, limits: body.limits, web: body.web ?? false, hosts: true },
+    ifStillGoing: "after", withLast: false, tellMe: "always", whenAsked: "wait", tools: [],
+  });
+
+const day = 86_400_000;
+const mostRuns = 100;
+const mostKeys = 10_000;
+const mostFailures = 5;
+const mostContent = 20_000_000;
+/** So much of the content is sent to a page. */
+const shownContent = 10_000;
+const isNothing = (answer: string): boolean => /^nothing\.?$/i.test(answer.trim());
+
+/** What starts by itself: when it is due, what it begins, and what became of it. Everything stands in the person's own tables. */
+export class Starts implements Starter {
+  readonly #s: StartServices;
+  readonly #clock: () => number;
+  constructor(services: StartServices) { this.#s = services; this.#clock = services.clock ?? Date.now; }
+
+  // Reading
+
+  #row(space: UserSpace, id: string): Row {
+    const row = space.db.get("SELECT * FROM schedules WHERE id = ?", id);
+    if (!row) throw notFound("start");
+    return row;
+  }
+  #body(row: Row): Body { return JSON.parse(String(row.body)) as Body; }
+  #run(space: UserSpace, row: Row): StartRun {
+    const conversationId = row.conversation_id === null ? null : String(row.conversation_id);
+    const there = conversationId !== null && space.has(conversationId);
+    return {
+      id: String(row.id), startId: String(row.start_id), at: String(row.at), state: row.state as StartRun["state"], reason: String(row.reason),
+      conversationId: there ? conversationId : null, jobId: there && row.job_id !== null ? String(row.job_id) : null, content: row.content === null ? null : String(row.content).slice(0, shownContent),
+    };
+  }
+  #start(space: UserSpace, row: Row, last: Row | undefined): Start {
+    const body = this.#body(row);
+    return { ...draftOf(body), id: String(row.id), version: Number(row.version), nextRunAt: body.nextRunAt, last: last ? this.#run(space, last) : null, address: null, problem: body.problem ?? "" };
+  }
+  list(space: UserSpace): Start[] {
+    const last = new Map(space.db.all("SELECT DISTINCT ON (start_id) * FROM start_runs ORDER BY start_id, at DESC").map((row) => [String(row.start_id), row]));
+    return space.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.#start(space, row, last.get(String(row.id))));
+  }
+  get(space: UserSpace, id: string): Start { return this.#start(space, this.#row(space, id), space.db.get("SELECT * FROM start_runs WHERE start_id = ? ORDER BY at DESC LIMIT 1", id)); }
+  history(space: UserSpace, id: string): StartRun[] {
+    this.#row(space, id);
+    return space.db.all("SELECT * FROM start_runs WHERE start_id = ? ORDER BY at DESC", id).map((row) => this.#run(space, row));
+  }
+  /** The run a conversation belongs to, while its start is there and the run is still in the history. */
+  runOf(space: UserSpace, conversationId: string): { start: Start; run: StartRun } | undefined {
+    const row = space.db.get("SELECT * FROM start_runs WHERE conversation_id = ?", conversationId);
+    return row && { start: this.get(space, String(row.start_id)), run: this.#run(space, row) };
+  }
+  /** The newest run before this conversation's own that finished with something to tell. */
+  lastFinished(space: UserSpace, startId: string, conversationId: string): { conversationId: string; answer: string } | undefined {
+    const row = space.db.get("SELECT r.conversation_id, r.job_id FROM start_runs r JOIN jobs j ON j.id = r.job_id WHERE r.start_id = ? AND r.state = 'finished' AND r.conversation_id <> ? ORDER BY r.at DESC LIMIT 1", startId, conversationId);
+    return row && { conversationId: String(row.conversation_id), answer: this.#s.jobs.get(space, String(row.job_id)).summary };
+  }
+
+  // Changing
+
+  #tellPages(space: UserSpace): void { this.#s.push(space.id, { type: "schedules.changed" }); this.#s.push(space.id, { type: "starts.changed" }); }
+  #write(space: UserSpace, id: string, body: Body): void {
+    const text = JSON.stringify(body);
+    space.db.run("INSERT INTO schedules VALUES (?, 1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET version = schedules.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body", id, sha256(text), now(), text);
+    this.#tellPages(space);
+  }
+  #change(space: UserSpace, id: string, change: Partial<Kept & { enabled: boolean }>): void { this.#write(space, id, { ...this.#body(this.#row(space, id)), ...change }); }
+  /** When it is due next. Refuses what never comes round, also while it is switched off. */
+  #next({ when, enabled }: StartDraft): string | null {
+    if (when.kind === "once") {
+      const at = Date.parse(when.at);
+      if (Number.isNaN(at)) throw new UserError("invalid", "That is not a time.");
+      if (enabled && at <= this.#clock()) throw new UserError("invalid", "That time has passed.");
+      return enabled ? new Date(at).toISOString() : null;
+    }
+    if (when.kind !== "repeat") return null;
+    parseCron(when.cron);
+    const next = nextRun(when.cron, when.timeZone, this.#clock());
+    if (next === undefined) throw new UserError("invalid", "That schedule never comes round.");
+    return enabled ? new Date(next).toISOString() : null;
+  }
+  #save(space: UserSpace, id: string, body: Body): void {
+    // Whoever saves it has looked at it, so failures from before do not count any more.
+    space.db.transaction(() => { this.#write(space, id, { ...body, problem: "" }); this.#setFailures(space, id, 0); });
+  }
+  save(space: UserSpace, { id, start }: { id?: string | undefined; start: StartDraft }): Start {
+    const existing = id === undefined ? undefined : this.#body(this.#row(space, id));
+    checkDraft(start);
+    if (start.does.kind === "agent" && !this.#s.workspaceExists(space, start.does.workspaceId)) throw notFound("workspace");
+    if (start.does.kind === "chat" && start.does.projectId !== null && !this.#s.projectExists(space, start.does.projectId)) throw notFound("project");
+    const when = start.when.kind === "repeat" ? { ...start.when, cron: start.when.cron.trim() } : start.when;
+    const startId = id ?? newId();
+    this.#save(space, startId, { ...start, when, nextRunAt: this.#next({ ...start, when }), lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null });
+    return this.get(space, startId);
+  }
+  delete(space: UserSpace, id: string): void { if (!space.db.run("DELETE FROM schedules WHERE id = ?", id)) throw notFound("start"); this.#tellPages(space); }
+
+  // Schedules: the repeating agent work among the starts, in the shape it has always had
+
+  #schedule(row: Row): Schedule | undefined {
+    const body = this.#body(row);
+    const { when, does, name, prompt, model, enabled } = draftOf(body);
+    if (when.kind !== "repeat" || does.kind !== "agent") return undefined;
+    const web = isNew(body) ? does.web : body.web;
+    return {
+      id: String(row.id), version: Number(row.version), name, prompt, workspaceId: does.workspaceId, mode: does.mode, model, limits: does.limits, enabled, cron: when.cron, timeZone: when.timeZone,
+      nextRunAt: body.nextRunAt, lastRunAt: body.lastRunAt, lastJobId: body.lastJobId, ...(web === undefined ? {} : { web }),
+    };
+  }
+  schedules(space: UserSpace): Schedule[] { return space.db.all("SELECT * FROM schedules ORDER BY id").flatMap((row) => this.#schedule(row) ?? []); }
+  schedule(space: UserSpace, id: string): Schedule {
+    const row = space.db.get("SELECT * FROM schedules WHERE id = ?", id);
+    const schedule = row && this.#schedule(row);
+    if (!schedule) throw notFound("schedule");
+    return schedule;
+  }
+  saveSchedule(space: UserSpace, input: ScheduleInput): Schedule {
+    if (!this.#s.workspaceExists(space, input.workspaceId)) throw notFound("workspace");
+    const existing = input.id === undefined ? undefined : this.schedule(space, input.id);
+    const id = existing?.id ?? newId();
+    const usual = this.#s.settings().limits;
+    const { name, prompt, workspaceId, mode, enabled, timeZone, cron } = input;
+    const limits: JobLimits = { turns: input.limits?.turns ?? usual.turns, minutes: input.limits?.minutes ?? usual.minutes };
+    const web = input.web ?? existing?.web;
+    const old: OldBody = { name, prompt, workspaceId, mode, model: input.model ?? null, limits, enabled, cron: cron.trim(), timeZone, nextRunAt: null, lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null, ...(web === undefined ? {} : { web }) };
+    const kept = existing && this.#body(this.#row(space, id));
+    const { when, does, model } = draftOf(old);
+    // What only the newer shape can say stays as it is.
+    const body: Body = kept && isNew(kept) ? { ...kept, name, prompt, enabled, model, when, does } : old;
+    this.#save(space, id, { ...body, nextRunAt: this.#next(draftOf(body)) });
+    return this.schedule(space, id);
+  }
+  /** Gives every schedule that has the one limit of steps the other. */
+  raiseSteps(space: UserSpace, from: number, to: number): void {
+    for (const { id, version: _version, ...body } of this.schedules(space)) {
+      if (body.limits.turns !== from) continue;
+      const stored = this.#body(this.#row(space, id));
+      const limits = { ...body.limits, turns: to };
+      this.#write(space, id, isNew(stored) ? { ...stored, does: { ...stored.does, limits } as StartDraft["does"] } : { ...stored, limits });
+    }
+  }
+  /** Begins one now and returns its job. What keeps it from beginning is an error, as for a job that is started by hand. */
+  runSchedule(space: UserSpace, id: string): Job {
+    this.schedule(space, id);
+    const { run, problem } = this.#launch(space, this.get(space, id), { byHand: true });
+    if (problem) throw problem;
+    return this.#s.jobs.get(space, run.jobId as string);
+  }
+
+  // Keys of what came in, so that nothing starts work twice
+
+  known(space: UserSpace, startId: string, key: string): boolean { return space.db.get("SELECT 1 AS one FROM start_keys WHERE start_id = ? AND key = ?", startId, key) !== undefined; }
+  /** Keeps the newest ten thousand. */
+  remember(space: UserSpace, startId: string, keys: readonly string[]): void {
+    space.db.transaction(() => {
+      const at = this.#after(space.db.get("SELECT max(at) AS at FROM start_keys WHERE start_id = ?", startId)?.at);
+      space.db.run("INSERT INTO start_keys SELECT DISTINCT ?, value, ? FROM jsonb_array_elements_text(?::jsonb) ON CONFLICT DO NOTHING", startId, at, JSON.stringify(keys));
+      space.db.run("DELETE FROM start_keys WHERE start_id = ? AND key IN (SELECT key FROM start_keys WHERE start_id = ? ORDER BY at DESC, key OFFSET ?)", startId, startId, mostKeys);
+    });
+  }
+  /** Now, but always later than the last one, so that the oldest can be told. */
+  #after(last: unknown): string { return new Date(Math.max(this.#clock(), typeof last === "string" ? Date.parse(last) + 1 : 0)).toISOString(); }
+
+  // Runs
+
+  #record(space: UserSpace, startId: string, state: StartRun["state"], reason: string, content: string | null = null): string {
+    const id = newId();
+    space.db.transaction(() => {
+      const at = this.#after(space.db.get("SELECT max(at) AS at FROM start_runs WHERE start_id = ?", startId)?.at);
+      space.db.run("INSERT INTO start_runs VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)", id, startId, at, state, reason, content);
+      // One that has not ended is still needed, however old it is.
+      space.db.run("DELETE FROM start_runs WHERE state NOT IN ('started', 'waiting') AND id IN (SELECT id FROM start_runs WHERE start_id = ? ORDER BY at DESC OFFSET ?)", startId, mostRuns);
+      if (content !== null) {
+        space.db.run("UPDATE start_runs SET content = NULL WHERE id IN (SELECT id FROM (SELECT id, sum(octet_length(content)) OVER (ORDER BY at DESC) AS total FROM start_runs WHERE start_id = ? AND content IS NOT NULL) kept WHERE total > ?)", startId, mostContent);
+      }
+    });
+    this.#s.push(space.id, { type: "starts.changed" });
+    return id;
+  }
+  #setRun(space: UserSpace, id: string, state: StartRun["state"], reason: string): void {
+    space.db.run("UPDATE start_runs SET state = ?, reason = ? WHERE id = ?", state, reason, id);
+    this.#s.push(space.id, { type: "starts.changed" });
+  }
+  #readRun(space: UserSpace, id: string): StartRun { return this.#run(space, space.db.get("SELECT * FROM start_runs WHERE id = ?", id) as Row); }
+  #setFailures(space: UserSpace, startId: string, failures: number): void {
+    space.db.run("INSERT INTO start_state VALUES (?, 0, ?, '{}') ON CONFLICT(start_id) DO UPDATE SET failures = excluded.failures", startId, failures);
+  }
+  /** Counts a run that failed, and after five in a row switches the start off. Returns whether it did, which the person is then told. */
+  #failed(space: UserSpace, start: Start): boolean {
+    const failures = Number(space.db.get("SELECT failures FROM start_state WHERE start_id = ?", start.id)?.failures ?? 0) + 1;
+    this.#setFailures(space, start.id, failures);
+    if (failures < mostFailures || !this.#body(this.#row(space, start.id)).enabled) return false;
+    const problem = `${start.name} failed five times and is switched off.`;
+    this.#change(space, start.id, { enabled: false, nextRunAt: null, problem });
+    this.#s.engine.notices.tell(space, { kind: "schedule", title: start.name, state: problem, text: "" });
+    return true;
+  }
+
+  /**
+   * One run. When the last one still goes, it is left out, or waits for it. `content` is what came from outside; it is kept in the history,
+   * and nothing gives it to the model yet.
+   */
+  begin(space: UserSpace, start: Start, { content, by }: { content?: string; by: "time" | "hand" | "outside" }): StartRun {
+    // Whoever begins one by hand has seen what goes on.
+    if (by === "hand") return this.#launch(space, start, { byHand: true, content }).run;
+    const going = this.#s.jobs.goingFor(space, start.id);
+    const waits = space.db.get("SELECT 1 AS one FROM start_runs WHERE start_id = ? AND state = 'waiting'", start.id) !== undefined;
+    if (!going.length && !waits) return this.#launch(space, start, { byHand: false, content }).run;
+    const [state, reason] = start.ifStillGoing === "skip"
+      ? ["skipped", going.some((each) => each.startsWith("waiting_")) ? "Skipped, because the last run still waits for you." : "Skipped, because the last run still goes."] as const
+      : waits ? ["skipped", "Skipped, because another run already waits for the last one to end."] as const : ["waiting", "It begins when the last run has ended."] as const;
+    return this.#readRun(space, this.#record(space, start.id, state, reason, content ?? null));
+  }
+  runNow(space: UserSpace, id: string): StartRun { return this.begin(space, this.get(space, id), { by: "hand" }); }
+
+  #launch(space: UserSpace, start: Start, { byHand, runId, content }: { byHand: boolean; runId?: string; content?: string | undefined }): { run: StartRun; problem?: UserError } {
+    const { does, name, prompt } = start;
+    const id = runId ?? this.#record(space, start.id, "started", "", content ?? null);
+    const lastRunAt = new Date(this.#clock()).toISOString();
+    try {
+      if (does.kind === "tell") {
+        this.#setRun(space, id, "finished", "");
+        this.#change(space, start.id, { lastRunAt });
+        this.#s.engine.notices.tell(space, { kind: "schedule", title: name, state: "It is time.", text: prompt });
+        return { run: this.#readRun(space, id) };
+      }
+      if (does.kind === "research") throw new UserError("unavailable", "Research cannot start by itself on this server yet.");
+      if (does.kind === "agent" && !this.#s.workspaceExists(space, does.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
+      if (does.kind === "chat" && does.projectId !== null && !this.#s.projectExists(space, does.projectId)) throw new UserError("not-found", "Its project was deleted.");
+      const place = does.kind === "agent" ? { workspaceId: does.workspaceId, mode: does.mode, limits: does.limits } : { workspaceId: null, projectId: does.projectId, mode: "ask" as const };
+      const job = this.#s.jobs.create(space, { ...place, prompt, title: name, model: start.model ?? undefined, scheduleId: start.id, web: does.web || undefined });
+      space.db.run("UPDATE start_runs SET state = 'started', reason = '', conversation_id = ?, job_id = ? WHERE id = ?", job.conversationId, job.id, id);
+      this.#change(space, start.id, { lastRunAt, lastJobId: job.id });
+      return { run: this.#readRun(space, id) };
+    } catch (error) {
+      if (error instanceof DatabaseError) throw error;
+      if (!(error instanceof UserError)) this.#s.log(`Start ${start.id}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      const problem = error instanceof UserError ? error : new UserError("internal", "Something went wrong inside the server.");
+      this.#setRun(space, id, "failed", problem.message);
+      // Whoever began it by hand is told by the page.
+      if (!this.#failed(space, start) && !byHand) this.#s.engine.notices.tell(space, { kind: "schedule", title: name, ...notStarted(problem.message) });
+      return { run: this.#readRun(space, id), problem };
+    }
+  }
+
+  /** From the jobs: one has ended. For a start of the newer kind the person is told here, or not at all, as they chose. */
+  ended(space: UserSpace, job: Job, state: "finished" | "failed" | "paused" | "cancelled"): boolean {
+    if (job.scheduleId === null) return false;
+    try { return this.#ended(space, job, state, true); } catch (error) {
+      // The next look at the clock puts the history right.
+      this.#s.log(`Start ${job.scheduleId}: ${String(error)}`);
+      return false;
+    }
+  }
+  #ended(space: UserSpace, job: Job, state: "finished" | "failed" | "paused" | "cancelled", telling: boolean): boolean {
+    const row = space.db.get("SELECT * FROM start_runs WHERE job_id = ?", job.id);
+    if (!row) return false;
+    const start = this.get(space, String(row.start_id));
+    const id = String(row.id);
+    const isOld = !isNew(this.#body(this.#row(space, start.id)));
+    if (state === "cancelled") { this.#setRun(space, id, "skipped", "You cancelled it."); return true; }
+    let news = true;
+    if (state === "finished") {
+      const nothing = start.tellMe === "when-something" && isNothing(job.summary);
+      this.#setRun(space, id, nothing ? "nothing" : "finished", "");
+      this.#setFailures(space, start.id, 0);
+      if (nothing && job.kind === "chat") { space.conversations.update(job.conversationId, { archived: true }); this.#s.engine.announce(space, job.conversationId); }
+      news = !nothing && start.tellMe !== "never";
+    } else if (state === "failed") {
+      this.#setRun(space, id, "failed", job.problem);
+      // Resumed and failed once more, it is still the same run.
+      if (row.state === "started" && this.#failed(space, start)) return true;
+    }
+    // Schedules of before are told of as jobs, as they always were.
+    if (isOld) return false;
+    if (news && telling) this.#s.engine.notices.tell(space, { kind: "schedule", conversationId: job.conversationId, title: job.title, ...jobEnded(state, job) });
+    return true;
+  }
+
+  /** From the clock of the jobs. Starts what is due. Runs missed while the server was off are due too, once. */
+  check(spaces: readonly UserSpace[], at: number): void {
+    for (const space of spaces) {
+      // One person's trouble does not hold up the others.
+      try { this.#look(space, at); } catch (error) {
+        if (error instanceof DatabaseError) throw error;
+        this.#s.log(`Starts of account ${space.id}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      }
+    }
+  }
+  #look(space: UserSpace, at: number): void {
+    this.#tidy(space);
+    for (const { id, enabled, nextRunAt } of space.db.all("SELECT * FROM schedules ORDER BY id").map((row) => ({ ...this.#body(row), id: String(row.id) }))) {
+      if (enabled && nextRunAt && Date.parse(nextRunAt) <= at) this.#due(space, this.get(space, id), Date.parse(nextRunAt), at);
+    }
+    for (const row of space.db.all("SELECT * FROM start_runs WHERE state = 'waiting' ORDER BY at")) {
+      const start = this.get(space, String(row.start_id));
+      if (!start.enabled && start.when.kind !== "once") this.#setRun(space, String(row.id), "skipped", "Skipped, because it was switched off.");
+      else if (!this.#s.jobs.goingFor(space, start.id).length) this.#launch(space, start, { byHand: false, runId: String(row.id) });
+    }
+  }
+  #due(space: UserSpace, start: Start, due: number, at: number): void {
+    if (start.when.kind === "once") {
+      // It is over, whatever becomes of it.
+      this.#change(space, start.id, { enabled: false, nextRunAt: null });
+      if (at - due > day) {
+        const reason = "Missed, because the server was off.";
+        this.#record(space, start.id, "missed", reason);
+        if (start.tellMe !== "never") this.#s.engine.notices.tell(space, { kind: "schedule", title: start.name, state: reason, text: "" });
+        return;
+      }
+    } else if (start.when.kind === "repeat") {
+      const next = nextRun(start.when.cron, start.when.timeZone, at);
+      this.#change(space, start.id, { nextRunAt: next === undefined ? null : new Date(next).toISOString() });
+    } else return;
+    this.begin(space, start, { by: "time" });
+  }
+  /** Runs whose end was not noted, because the server or its database went away just then. */
+  #tidy(space: UserSpace): void {
+    const rows = space.db.all("SELECT r.id, j.id AS job, j.state FROM start_runs r LEFT JOIN jobs j ON j.id = r.job_id WHERE r.state = 'started' AND (j.id IS NULL OR j.state IN ('finished', 'failed', 'cancelled'))");
+    for (const row of rows) {
+      if (row.job === null) this.#setRun(space, String(row.id), "failed", "It did not get to its end, or its conversation was deleted.");
+      else this.#ended(space, this.#s.jobs.get(space, String(row.job)), row.state as "finished" | "failed" | "cancelled", false);
+    }
+  }
+  /** What came from outside is kept for 30 days. */
+  forgetContent(space: UserSpace): void { space.db.run("UPDATE start_runs SET content = NULL WHERE content IS NOT NULL AND at < ?", new Date(this.#clock() - 30 * day).toISOString()); }
+}
+
+/** Kept for each server, because several can run in one process. */
+const known = new WeakMap<UserSpaces, Starts>();
+export function provideStarts(services: Services): Starts {
+  const { bus, config, engine, jobs, projects, settings, spaces, workspaceExists } = services;
+  const starts = new Starts({
+    jobs, engine, settings, workspaceExists, log: config.log, push: (userId, event) => bus.toUser(userId, event),
+    projectExists: (space, id) => { try { projects.get(space, id); return true; } catch (error) { if (error instanceof UserError) return false; throw error; } },
+  });
+  known.set(spaces, starts);
+  return starts;
+}
+/** The starts of this server. */
+export function startsOf({ spaces }: Pick<Services, "spaces">): Starts {
+  const starts = known.get(spaces);
+  if (!starts) throw new Error("The starts are not there yet.");
+  return starts;
+}

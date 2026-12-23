@@ -1,4 +1,5 @@
 import { webChosen } from "../online/switch.ts";
+import { startsOf } from "../starts/starts.ts";
 import { modeNotice } from "./conversation-handlers.ts";
 import type { Handlers } from "./services.ts";
 
@@ -25,8 +26,8 @@ export const jobHandlers: Handlers = {
     run: async ({ id }, { space }, s) => { const conversation = s.jobs.delete(space, id); await s.workspaces.close(conversation); s.engine.forget(space, conversation); space.deleteConversation(conversation); return {}; },
   },
   "jobs.follow": { run: ({ id, afterSeq }, { space }, s) => s.jobs.events(space, id, afterSeq) },
-  "schedules.list": { run: (_p, { space }, s) => s.jobs.schedules(space) },
-  "schedules.save": { sensitive: ({ mode, enabled }) => mode === "auto-run" && enabled, run: (input, { user, space }, s) => { if (input.model) s.connections.get(user.id, input.model.connectionId); webChosen(s, input.web); return s.jobs.saveSchedule(space, input); } },
-  "schedules.delete": { run: ({ id }, { space }, s) => { s.jobs.deleteSchedule(space, id); return {}; } },
-  "schedules.runNow": { sensitive: ({ id }, { space }, s) => s.jobs.schedules(space).find((entry) => entry.id === id)?.mode === "auto-run", run: ({ id }, { space }, s) => s.jobs.runSchedule(space, id) },
+  "schedules.list": { run: (_p, { space }, s) => startsOf(s).schedules(space) },
+  "schedules.save": { sensitive: ({ mode, enabled }) => mode === "auto-run" && enabled, run: (input, { user, space }, s) => { if (input.model) s.connections.get(user.id, input.model.connectionId); webChosen(s, input.web); return startsOf(s).saveSchedule(space, input); } },
+  "schedules.delete": { run: ({ id }, { space }, s) => { startsOf(s).delete(space, startsOf(s).schedule(space, id).id); return {}; } },
+  "schedules.runNow": { sensitive: ({ id }, { space }, s) => startsOf(s).schedule(space, id).mode === "auto-run", run: ({ id }, { space }, s) => startsOf(s).runSchedule(space, id) },
 };

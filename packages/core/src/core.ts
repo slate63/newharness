@@ -291,8 +291,9 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
     createConversation: (space, input) => {
       const model = input.model ?? connections.defaultModel(space.id);
       if (!model) throw new UserError("unavailable", "There is no model yet, so nothing can run.");
-      workspaceManager.touch(space, input.workspaceId);
-      return space.createConversation({ kind: "agent", pinned: false, incognito: false, projectId: null, workspaceId: input.workspaceId, model, window: "agent", effort: "medium", mode: input.mode, instructions: "", title: input.title });
+      if (input.workspaceId !== null) workspaceManager.touch(space, input.workspaceId);
+      const kind = input.workspaceId === null ? "chat" : "agent";
+      return space.createConversation({ kind, pinned: false, incognito: false, projectId: input.projectId, workspaceId: input.workspaceId, model, window: kind, effort: "medium", mode: input.mode, instructions: "", title: input.title });
     },
   });
   const services: Services = {

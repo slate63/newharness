@@ -2,6 +2,7 @@ import { z } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness } from "../../fixtures/harness.ts";
 import { Jobs } from "../../../packages/core/src/jobs/jobs.ts";
+import { Starts } from "../../../packages/core/src/starts/starts.ts";
 import { priority } from "../../../packages/core/src/models/queue.ts";
 import type { AwayNotice, EndedRun, Notice, Notices } from "../../../packages/core/src/notices/notices.ts";
 import { runEnded } from "../../../packages/core/src/notices/texts.ts";
@@ -365,7 +366,9 @@ describe("what jobs and schedules tell", () => {
     const own = make();
     await expect.poll(() => h.model.working.length).toBe(1);
     await jobs.cancel(h.ada, own.id);
-    jobs.saveSchedule(h.ada, { name: "Nightly", prompt: "x", workspaceId: "w", mode: "ask", enabled: true, cron: "* * * * *", timeZone: "UTC" });
+    const starts = new Starts({ jobs, engine: h.engine, push: () => {}, log: (line) => h.log.push(line), clock: () => at, settings: () => ({ limits: { turns: 40, minutes: 240 } }) as never, workspaceExists: () => workspace, projectExists: () => true });
+    jobs.starter = starts;
+    starts.saveSchedule(h.ada, { name: "Nightly", prompt: "x", workspaceId: "w", mode: "ask", enabled: true, cron: "* * * * *", timeZone: "UTC" });
     workspace = false;
     at += 61_000;
     jobs.tick();

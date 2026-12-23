@@ -67,7 +67,7 @@ function JobRow({ job, queued }: { job: Job; queued: number }) {
     <li className="row-card">
       <div className="row-main">
         <h3><a href={routeAddress({ screen: "conversation", id: job.conversationId })}>{title}</a></h3>
-        <p className="facts"><JobMark job={job} /><span>{workspace?.name ?? words.workspaceGone}</span><span>{strings.agent.modes[job.mode]}</span><span>{when}</span>{scheduleId && <span>{words.fromSchedule}</span>}</p>
+        <p className="facts"><JobMark job={job} />{job.kind === "chat" ? <span>{words.chat}</span> : <><span>{workspace?.name ?? words.workspaceGone}</span><span>{strings.agent.modes[job.mode]}</span></>}<span>{when}</span>{scheduleId && <span>{words.fromSchedule}</span>}</p>
         {problem ? <p className="problem">{problem}</p> : summary && <p className="skill-text help">{speakableText(summary, strings.code.text)}</p>}
       </div>
       {position !== null && queued > 1 && (

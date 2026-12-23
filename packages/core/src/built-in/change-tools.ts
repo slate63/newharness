@@ -1,8 +1,8 @@
-import { compactionLevels, type Connection, ConnectionKind, type ConnectionModel, type ConnectorTransport, type ModelRef, mostRequestsAtOnce, type Result, serverSlug, ServerSettings, UserSettings } from "@newharness/protocol";
+import { compactionLevels, type Connection, ConnectionKind, type ConnectionModel, type ConnectorTransport, type ModelRef, mostRequestsAtOnce, type Result, serverSlug, ServerSettings, type StartDraft, UserSettings } from "@newharness/protocol";
 import { z } from "zod";
 import { services as entries } from "../connectors/services.ts";
 import { UserError } from "../errors.ts";
-import { nextRun, parseCron } from "../jobs/cron.ts";
+import { momentOf, nextRun, parseCron } from "../jobs/cron.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
 import { looksPrivate, memberMayUse, purposeOfRole, unfit } from "../server/model-handlers.ts";
 import { type BuiltInTool, type ChangeLine, changeTool, type Desk, ForeignError, isHeld, noServices, pick, type Plan, quickWay } from "./tool.ts";
@@ -381,20 +381,38 @@ const createJob = changeTool({
 });
 
 const createSchedule = changeTool({
-  name: "create_schedule", description: "Runs agent work again and again at set times.",
+  name: "create_schedule", description: "Lets agent work or a chat start by itself: again and again at set times, or once.",
   parameters: z.object({
-    name: z.string().min(1).max(120), task: z.string().min(1).max(100_000).describe("Everything the job needs to know"), workspace: z.string().describe("Name or id"), cron: z.string().max(100).describe("Five fields: minute hour day month weekday, like 0 8 * * 1"),
+    name: z.string().min(1).max(120), task: z.string().min(1).max(100_000).describe("Everything the job needs to know"), workspace: z.string().optional().describe("Name or id"), cron: z.string().max(100).optional().describe("Five fields: minute hour day month weekday, like 0 8 * * 1"),
+    at: z.string().max(40).optional().describe("Once, at this time, such as 2026-12-24T09:00. Leave cron out."), as_chat: flag("true for a chat without a workspace."),
     time_zone: z.string().max(100).describe("Like Europe/Amsterdam. Ask the user if you do not know"), mode,
   }),
-  plan: async ({ name, task, workspace, cron, time_zone: timeZone, mode: wanted = "ask" }, { read }): Promise<Plan | string> => {
-    const place = pick(await read("workspaces.list"), workspace, "workspace");
-    parseCron(cron);
-    const first = nextRun(cron, timeZone, Date.now());
+  plan: async ({ name, task, workspace, cron, at, as_chat: asChat = false, time_zone: timeZone, mode: wanted = "ask" }, { read, services }): Promise<Plan | string> => {
+    if (Boolean(cron?.trim()) === Boolean(at?.trim())) throw new UserError("invalid", "Give cron or at.");
+    if (!asChat && !workspace?.trim()) throw new UserError("invalid", "Name a workspace, or set as_chat.");
+    if (cron?.trim()) parseCron(cron);
+    const first = cron?.trim() ? nextRun(cron, timeZone, Date.now()) : momentOf(at ?? "", timeZone);
     if (first === undefined) throw new UserError("invalid", "That schedule never comes round.");
+    if (first <= Date.now()) throw new UserError("invalid", "That time has passed.");
+    const shown = new Date(first).toLocaleString("en-GB", { timeZone, dateStyle: "full", timeStyle: "short" });
+    const place = asChat ? undefined : pick(await read("workspaces.list"), workspace ?? "", "workspace");
+    const { turns, minutes } = services.settings().limits;
+    const start: StartDraft = {
+      name, enabled: true, prompt: task, model: null, when: cron?.trim() ? { kind: "repeat", cron: cron.trim(), timeZone } : { kind: "once", at: new Date(first).toISOString() },
+      does: place ? { kind: "agent", workspaceId: place.id, ownCopy: false, mode: wanted, limits: { turns, minutes }, web: false, hosts: true } : { kind: "chat", projectId: null, web: false },
+      ifStillGoing: "skip", withLast: false, tellMe: "always", whenAsked: "wait", tools: [],
+    };
+    // The screen for schedules shows only agent work that repeats.
+    const onScreen = place !== undefined && start.when.kind === "repeat";
+    const unseen = "The screen Jobs shows its runs, but does not list it before. To change or remove it, use the server's HTTP interface.";
     return {
-      title: `Add the schedule “${name}”?`, lines: [added("Name", name), added("Task", task), added("Workspace", place.name), added("When (minute, hour, day, month, weekday)", cron.trim()), added("Time zone", timeZone), added("How it works", modeWords[wanted])],
-      note: `It runs for the first time on ${new Date(first).toLocaleString("en-GB", { timeZone, dateStyle: "full", timeStyle: "short" })}.`,
-      calls: [{ method: "schedules.save", params: { name, prompt: task, workspaceId: place.id, mode: wanted, enabled: true, cron, timeZone } }], done: () => "Added. The user can see it on the screen #/jobs.",
+      title: `Add the ${start.when.kind === "once" ? "start" : "schedule"} “${name}”?`,
+      lines: [
+        added("Name", name), added("Task", task), place ? added("Workspace", place.name) : added("What", "A chat, without a workspace"),
+        start.when.kind === "repeat" ? added("When (minute, hour, day, month, weekday)", start.when.cron) : added("Once", shown), added("Time zone", timeZone), ...(place ? [added("How it works", modeWords[wanted])] : []),
+      ],
+      note: [...(start.when.kind === "repeat" ? [`It runs for the first time on ${shown}.`] : []), ...(onScreen ? [] : [unseen])].join(" "),
+      calls: [{ method: "starts.save", params: { start } }], done: () => (onScreen ? "Added. The user can see it on the screen #/jobs." : "Added. list_work shows it. The screen #/jobs shows each run once it has begun."),
     };
   },
 });

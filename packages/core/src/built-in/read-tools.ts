@@ -1,4 +1,4 @@
-import type { Service } from "@newharness/protocol";
+import type { Service, Start } from "@newharness/protocol";
 import { z } from "zod";
 import { terms } from "../search/rank.ts";
 import { readGuide } from "./guide.ts";
@@ -11,11 +11,13 @@ const gigabytes = (bytes: number) => `${Math.round(bytes / 1e8) / 10} GB`;
 const most = 40;
 const listed = (title: string, lines: string[], empty: string) => (lines.length ? `${title}:\n${lines.slice(0, most).map((line) => `- ${line}`).join("\n")}${lines.length > most ? `\n(${lines.length - most} more are not shown.)` : ""}` : `${title}: ${empty}`);
 
+const doesWords: Record<Start["does"]["kind"], string> = { agent: "agent work", chat: "a chat", research: "research", tell: "only tells the user" };
+const whenOf = ({ when }: Start): string => (when.kind === "repeat" ? `${when.cron} in ${when.timeZone}` : when.kind === "once" ? `once at ${when.at}` : `started by ${when.kind}`);
 const work: Record<"projects" | "workspaces" | "jobs" | "schedules" | "skills", (desk: Desk) => Promise<string>> = {
   projects: async ({ read }) => listed("Projects", (await read("projects.list")).map((each) => `${quoted(each.name)}, ${each.files.length} files, id ${each.id}`), "none yet"),
   workspaces: async ({ read }) => listed("Workspaces", (await read("workspaces.list")).map((each) => `${quoted(each.name)}, ${each.kind}${each.trusted ? "" : ", not trusted yet"}, id ${each.id}`), "none yet"),
   jobs: async ({ read }) => listed("Jobs", (await read("jobs.list")).map((each) => `${quoted(each.title)}, ${each.state.replace("_", " for ")}, id ${each.id}`), "none yet"),
-  schedules: async ({ read }) => listed("Schedules", (await read("schedules.list")).map((each) => `${quoted(each.name)}, ${onOff(each.enabled)}, ${each.cron} in ${each.timeZone}, id ${each.id}`), "none yet"),
+  schedules: async ({ read }) => listed("Starts, which are work that begins by itself", (await read("starts.list")).map((each) => `${quoted(each.name)}, ${onOff(each.enabled)}, ${doesWords[each.does.kind]}, ${whenOf(each)}${each.last ? `, last run ${each.last.state}${each.last.reason ? `: ${quoted(each.last.reason, 200)}` : ""}` : ""}, id ${each.id}`), "none yet"),
   skills: async ({ read }) => listed("Skills", (await read("skills.list", {})).filter((each) => !each.shadowedBy).map((each) => `${quoted(each.name)}, ${onOff(each.enabled)}`), "none yet"),
 };
 

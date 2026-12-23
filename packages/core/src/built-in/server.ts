@@ -169,9 +169,9 @@ export class BuiltInServer {
     const clean = (text: string) => Object.values(values).filter((value) => value.length > 3).sort((a, b) => b.length - a.length).reduce((all, value) => all.replaceAll(value, "[hidden]"), text);
     const caller = this.#caller(userId, { kind: "assistant", confirmed: card.needsPassword });
     // Such a text is read later as if the person wrote it: as a job's task, or as instructions. The warning has to go with it.
-    if (tainted) for (const { params } of plan.calls) for (const text of [params.prompt, params.instructions]) if (typeof text === "string" && text.trim()) rememberOutsideText(caller.space.db, text);
+    if (tainted) for (const { params } of plan.calls) for (const text of [taskIn(params), params.instructions]) if (typeof text === "string" && text.trim()) rememberOutsideText(caller.space.db, text);
     // A task becomes the first message of work that then holds text from the web. Instructions do not count: they would reach every later conversation, and the person agreed to them here.
-    if (fromWeb) for (const { method, params } of plan.calls) if ((method === "jobs.create" || method === "schedules.save") && typeof params.prompt === "string" && params.prompt.trim()) rememberWebText(caller.space.db, params.prompt);
+    if (fromWeb) for (const { params } of plan.calls) { const task = taskIn(params); if (typeof task === "string" && task.trim()) rememberWebText(caller.space.db, task); }
     const results: unknown[] = [];
     for (const call of plan.calls) {
       try { results.push(await this.#dispatch(caller, allowedChange(call), paramsOf(call, values, results[0]))); } catch (error) {
@@ -207,6 +207,8 @@ function allowedChange(call: ChangeCall): ChangeCall["method"] {
   if (!changeMethods.includes(call.method)) throw new UserError("refused", "The assistant cannot do this.");
   return call.method;
 }
+/** What a job, or a start, is to do. */
+const taskIn = (params: Record<string, unknown>): unknown => params.prompt ?? (params.start as { prompt?: unknown } | undefined)?.prompt;
 const paramsOf = ({ params, withSecrets, aboutFirst }: ChangeCall, values: Record<string, string>, first: unknown): Record<string, unknown> => ({ ...params, ...withSecrets?.(values), ...(aboutFirst ? { id: (first as { id: string }).id } : {}) });
 /** The note is left out: it can hold a time that moves on by itself. */
 const sameChange = (plan: Plan, card: object, laterPlan: Plan, laterCard: object): boolean => {

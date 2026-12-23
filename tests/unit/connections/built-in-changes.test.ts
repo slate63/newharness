@@ -299,3 +299,44 @@ describe("a ready-made service", () => {
     expect((await card(ada, id)).note).toContain("Nobody has reported yet that this works.");
   });
 });
+
+describe("work that starts by itself", () => {
+  const plain = { name: "Daily", task: "look", time_zone: "Europe/Amsterdam" };
+  it("is made once, as a chat, or as the schedule it always was", async () => {
+    const all = await start();
+    const { ada } = all;
+    const workspace = await ada.call("workspaces.create", { name: "W", kind: "scratch" });
+    const once = await change(all, "create_schedule", { ...plain, name: "Once", at: "2036-12-24T09:00", workspace: "W" });
+    expect(once.request.lines).toContainEqual({ label: "Once", from: null, to: expect.stringMatching(/24 December 2036 at 09:00/) as string });
+    expect(once.request.needsPassword).toBe(false);
+    await change(all, "create_schedule", { ...plain, name: "Chat", cron: "0 8 * * 1", as_chat: true });
+    await change(all, "create_schedule", { ...plain, name: "Usual", cron: "0 8 * * 1", workspace: "W" });
+    const made = Object.fromEntries((await ada.call("starts.list", {})).map((each) => [each.name, each]));
+    expect(made.Once).toMatchObject({ enabled: true, when: { kind: "once", at: "2036-12-24T08:00:00.000Z" }, nextRunAt: "2036-12-24T08:00:00.000Z", does: { kind: "agent", workspaceId: workspace.id, mode: "ask" }, tools: [] });
+    expect(made.Chat).toMatchObject({ when: { kind: "repeat", cron: "0 8 * * 1" }, does: { kind: "chat", projectId: null, web: false } });
+    expect(await ada.call("schedules.list", {})).toMatchObject([{ name: "Usual", workspaceId: workspace.id, mode: "ask", enabled: true, cron: "0 8 * * 1" }]);
+    const listed = await refused(all, "list_work", { what: "schedules" });
+    for (const name of ["Once", "Chat", "Usual"]) expect(listed).toContain(name);
+  });
+  it("needs a time, and a place or a chat, and is never on auto-run", async () => {
+    const all = await start();
+    await all.ada.call("workspaces.create", { name: "W", kind: "scratch" });
+    expect(await refused(all, "create_schedule", { ...plain, workspace: "W" })).toContain("Give cron or at.");
+    expect(await refused(all, "create_schedule", { ...plain, workspace: "W", cron: "0 8 * * 1", at: "2036-12-24T09:00" })).toContain("Give cron or at.");
+    expect(await refused(all, "create_schedule", { ...plain, cron: "0 8 * * 1" })).toContain("Name a workspace, or set as_chat.");
+    expect(await refused(all, "create_schedule", { ...plain, as_chat: true, at: "2020-12-24T09:00" })).toContain("That time has passed.");
+    expect(await refused(all, "create_schedule", { ...plain, workspace: "W", cron: "0 8 * * 1", mode: "auto-run" })).toContain("Invalid arguments. mode");
+    expect(await all.ada.call("starts.list", {})).toEqual([]);
+  });
+  it("cannot be put on auto-run or given tools by the assistant in any other way", async () => {
+    const { ada, server } = await start();
+    const workspace = await ada.call("workspaces.create", { name: "W", kind: "scratch" });
+    const { services, dispatch } = server.core;
+    const user = services.accounts.users()[0] as (typeof services.accounts.users extends () => (infer U)[] ? U : never);
+    const caller = { user, sessionId: "", by: { kind: "assistant", confirmed: true }, space: services.spaces.get(user.id), open: new Set<string>(), browser: "", origin: "", panelOrigin: "" } as Parameters<typeof dispatch>[0];
+    const does = { kind: "agent", workspaceId: workspace.id, ownCopy: false, mode: "auto-run", limits: { turns: 5, minutes: 5 }, web: false, hosts: true };
+    const given = { name: "x", enabled: true, when: { kind: "repeat", cron: "0 8 * * 1", timeZone: "UTC" }, does, prompt: "x", model: null, ifStillGoing: "skip", withLast: false, tellMe: "always", whenAsked: "wait", tools: [] };
+    for (const wrong of [given, { ...given, does: { ...does, mode: "ask" }, tools: ["notes.add"] }]) await expect(dispatch(caller, { method: "starts.save", params: { start: wrong } })).rejects.toThrow("The assistant cannot do this.");
+    expect(await ada.call("starts.list", {})).toEqual([]);
+  });
+});

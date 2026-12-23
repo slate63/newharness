@@ -4,6 +4,7 @@ import type { FakeReply, Script } from "../../fixtures/fake-model.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
 import { nextStep } from "../../../packages/core/src/conversation/render.ts";
 import { Jobs } from "../../../packages/core/src/jobs/jobs.ts";
+import { startsOf } from "../../../packages/core/src/starts/starts.ts";
 import { readServerValue, writeServerSettings } from "../../../packages/core/src/storage/settings.ts";
 import { defineTool } from "../../../packages/core/src/tools/tool.ts";
 import { createHarness } from "../../fixtures/harness.ts";
@@ -221,8 +222,8 @@ describe("on the server", () => {
     writeServerSettings(db, { limits: { ...server.core.services.settings().limits, turns: 40 } });
     db.run("DELETE FROM settings WHERE name = 'limits-raised'");
     const values = () => {
-      const { settings, jobs, spaces, accounts } = server.core.services;
-      return { server: settings().limits.turns, schedules: Object.fromEntries(jobs.schedules(spaces.get(accounts.users()[0]?.id as string)).map((each) => [each.name, each.limits.turns])) };
+      const { settings, spaces, accounts } = server.core.services;
+      return { server: settings().limits.turns, schedules: Object.fromEntries(startsOf(server.core.services).schedules(spaces.get(accounts.users()[0]?.id as string)).map((each) => [each.name, each.limits.turns])) };
     };
     server = await restart(server);
     expect(values()).toEqual({ server: 200, schedules: { usual: 200, own: 60 } });

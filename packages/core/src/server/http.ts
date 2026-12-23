@@ -1,14 +1,15 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import { type KeyAccess, PROTOCOL_VERSION, type PushedEvent, RequestMessage, type ServerMessage, signInRequests, type SignInState } from "@newharness/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { Caller as SignInCaller, SignInOutcome } from "../accounts/accounts.ts";
+import { addressOf } from "../address/address.ts";
 import { databaseProblem, UserError } from "../errors.ts";
 import type { Upgrade, UploadRoute } from "../feature.ts";
 import { picturePath } from "../pictures/route.ts";
 import { DatabaseError } from "../storage/database.ts";
-import { keepsSecureCookies, keyOf, originsOf, sameOrigin } from "../web/origin.ts";
+import { keepsSecureCookies, keyOf, onlyCookie, originsOf, sameOrigin, sessionCookieName } from "../web/origin.ts";
 import { interfaceHeaders } from "../web/policies.ts";
 import { createApi } from "./api.ts";
 import { readBody } from "./body.ts";
@@ -16,7 +17,6 @@ import { type Dispatch, factorProblem, forPerson, mustAddFactor as mustAdd } fro
 import type { Caller, Handlers, Services } from "./services.ts";
 import { sendDownload } from "./tickets.ts";
 
-const cookieName = "nh_session";
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".webmanifest": "application/manifest+json", ".map": "application/json",
@@ -29,18 +29,45 @@ const ticketPath = /^\/api\/download\/([\w-]+)$/;
 /** A route another feature adds: uploads, side-panel items, connector sign-in. Returns false when the path is not its own. */
 export type Route = (request: IncomingMessage, response: ServerResponse, url: URL, signedIn: () => Caller | undefined) => Promise<boolean>;
 
+/**
+ * For what a feature answers at a host of its own below the server's name. Whatever it does, the answer can neither plant a cookie nor clear any,
+ * because those of the server's own name could be meant, and its pages stay in a sandbox. Node sends the headers of every answer through `writeHead`.
+ */
+function confine(response: ServerResponse): void {
+  const write = response.writeHead.bind(response);
+  response.writeHead = ((status: number, ...rest: unknown[]) => {
+    const reason = typeof rest[0] === "string" ? rest[0] : undefined;
+    const given = (reason === undefined && rest[0] !== undefined ? rest[0] : rest[1]) as OutgoingHttpHeaders | unknown[] | undefined;
+    if (Array.isArray(given)) {
+      const list = given.flat() as string[];
+      for (let i = 0; i < list.length; i += 2) response.removeHeader(String(list[i]));
+      for (let i = 0; i + 1 < list.length; i += 2) response.appendHeader(String(list[i]), String(list[i + 1]));
+    } else for (const [name, value] of Object.entries(given ?? {})) response.setHeader(name, value as string);
+    response.removeHeader("set-cookie");
+    response.removeHeader("clear-site-data");
+    response.setHeader("content-security-policy", [response.getHeader("content-security-policy") ?? [], "sandbox allow-scripts allow-forms"].flat().map(String));
+    return reason === undefined ? write(status) : write(status, reason);
+  }) as typeof response.writeHead;
+}
+
 /** The only door into the core. Every request is matched to a live session or API key here, and handlers see only that person's space. */
 export function createCoreServer(services: Services, handlers: Handlers, dispatch: Dispatch, routes: Route[], features: { uploads: readonly UploadRoute[]; upgrades: readonly Upgrade[] } = { uploads: [], upgrades: [] }): Server {
   const { accounts, spaces, config, bus } = services;
+  const address = addressOf(services);
   const api = createApi(services, handlers, dispatch, features.uploads);
   /** What a key needs for each upload. */
   const uploads = new Map<string, KeyAccess>([...features.uploads.map(({ path, access }) => [path, access] as const), ...ownUploads.map((path) => [path, "change"] as const)]);
   const connected = new Map<string, Set<WebSocket>>();
   accounts.onSessionsEnded((ids) => { for (const id of ids) for (const socket of connected.get(id) ?? []) socket.close(4401, "signed out"); });
 
-  const token = (request: IncomingMessage) => /(?:^|;\s*)nh_session=([\w-]+)/.exec(request.headers.cookie ?? "")?.[1];
+  const token = (request: IncomingMessage) => onlyCookie(request, sessionCookieName(config, originsOf(config, request).origin));
   const who = (request: IncomingMessage): SignInCaller => ({ address: String(request.headers["x-nh-client"] ?? ""), browser: String(request.headers["user-agent"] ?? "") });
-  const cookie = (request: IncomingMessage, value: string, maxAge: number) => `${cookieName}=${value}; Path=/api; HttpOnly; ${keepsSecureCookies(originsOf(config, request).origin) ? "Secure; " : ""}SameSite=Strict; Max-Age=${maxAge}`;
+  const cookie = (request: IncomingMessage, value: string, maxAge: number) => {
+    const { origin } = originsOf(config, request);
+    const name = sessionCookieName(config, origin);
+    // A `__Host-` cookie has to be for the whole host.
+    return `${name}=${value}; Path=${name.startsWith("__Host-") ? "/" : "/api"}; HttpOnly; ${keepsSecureCookies(origin) ? "Secure; " : ""}SameSite=Strict; Max-Age=${maxAge}`;
+  };
   const json = (response: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) =>
     response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers }).end(JSON.stringify(body));
   const callerFor = (request: IncomingMessage, open = new Set<string>()): Caller | undefined => {
@@ -89,6 +116,12 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", config.origin);
     const path = url.pathname;
+    const only = address.routeFor(request.headers.host);
+    if (only) {
+      confine(response);
+      if (!(await only(request, response, url, () => undefined))) json(response, 404, { problem: "Not found." });
+      return;
+    }
     if (path === "/health") return void json(response, 200, { status: "ok", version: config.version });
     const action = /^\/api\/(setup|signin|invitation|reset|signout)$/.exec(path)?.[1];
     const ticket = ticketPath.exec(path)?.[1];
@@ -140,7 +173,7 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
     if (request.url !== "/api/protocol" && features.upgrades.some((take) => take(request, socket, head))) return;
     const open = new Set<string>();
     let caller: Caller | undefined;
-    try { caller = request.url === "/api/protocol" && sameOrigin(config, request) ? callerFor(request, open) : undefined; } catch (error) {
+    try { caller = request.url === "/api/protocol" && !address.routeFor(request.headers.host) && sameOrigin(config, request) ? callerFor(request, open) : undefined; } catch (error) {
       // The browser tries again by itself.
       config.log(`Connection: ${String(error)}`);
       socket.end("HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 0\r\n\r\n");

@@ -1,4 +1,5 @@
 import type { SetupStatus, SetupStep } from "@newharness/protocol";
+import { addressOf } from "../address/address.ts";
 import { webOf } from "../online/web.ts";
 import { readServerSettings } from "../storage/settings.ts";
 import type { Caller, Handlers, Services } from "./services.ts";
@@ -6,7 +7,7 @@ import type { Caller, Handlers, Services } from "./services.ts";
 type State = SetupStep["state"];
 
 /** What is set up and what is left, seen by one person. A member sees that a step is the administrator's, and nothing about how it stands. */
-export function setupStatus(s: Services, { user, space, origin }: Pick<Caller, "user" | "space" | "origin">): SetupStatus {
+export function setupStatus(s: Services, { user, space }: Pick<Caller, "user" | "space">): SetupStatus {
   const administrator = user.role === "administrator";
   const forAdministrator = (state: () => State): State => (administrator ? state() : "not-yours");
   const model = s.connections.defaultModel(user.id);
@@ -19,7 +20,7 @@ export function setupStatus(s: Services, { user, space, origin }: Pick<Caller, "
   const steps: SetupStep[] = [
     step("model", "Connect a model and test it", model && (tested || !administrator) ? "done" : administrator ? "todo" : "not-yours", "#/settings/models", model ? "test_model" : "save_model_connection"),
     step("model-roles", "Choose which model does what", forAdministrator(() => (!roles.main ? "todo" : roles.utility && roles.embedding ? "done" : "optional")), "#/settings/models", "set_model_roles"),
-    step("address", "Reach the server with a certificate", forAdministrator(() => (s.config.homeNetwork && !origin.startsWith("https:") ? "optional" : "done")), "", "guide"),
+    step("address", "Reach the server with a certificate", forAdministrator(() => (s.config.homeNetwork && addressOf(s).origin() === null ? "optional" : "done")), "#/settings/address", "guide"),
     step("second-factor", "Protect your account with a second factor", user.secondFactor ? "done" : readServerSettings(s.db).requireSecondFactor ? "todo" : "optional", "#/settings/account"),
     step("people", "Invite other people", forAdministrator(() => (s.accounts.users().length > 1 ? "done" : "optional")), "#/settings/users"),
     step("mcp", "Connect other services with MCP servers", servers.some((server) => server.state === "ready") ? "done" : servers.some((server) => server.state.startsWith("needs-") || server.state === "failed") ? "todo" : "optional", "#/mcp", "list_services"),

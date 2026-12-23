@@ -1,4 +1,5 @@
 import type { NoticeKind, NoticeText } from "@newharness/protocol";
+import { addressOf } from "../address/address.ts";
 import type { Services } from "../server/services.ts";
 import { DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -201,9 +202,8 @@ export class Delivery {
   }
   #message(device: DeviceRow, words: Words, about: Pick<Waiting, "noticeId" | "conversationId"> & { kind: Message["kind"] }, leadsThere = words !== more): Message {
     const { kind, conversationId, noticeId } = about;
-    const { origin, homeNetwork } = this.#s.config;
-    // The address the administrator set, when it is one with a certificate. Otherwise the one at which the device was added.
-    const base = !homeNetwork && origin.startsWith("https:") ? new URL(origin).origin : device.origin;
+    // The address with a certificate, when the server has one. Otherwise the one at which the device was added.
+    const base = addressOf(this.#s).origin() ?? device.origin;
     const place = conversationId !== null ? `#/c/${encodeURIComponent(conversationId)}` : leadsThere && kind === "server" ? "#/settings/address" : "";
     return { ...words, link: `${base}/${place}`, kind, conversationId, mark: sha256(conversationId ?? noticeId).slice(0, 32), at: now() };
   }

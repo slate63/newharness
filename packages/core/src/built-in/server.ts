@@ -1,6 +1,7 @@
 import { type CallToolResult, InMemoryTransport, Server, type Transport } from "@modelcontextprotocol/server";
 import { methods, type Params, type PendingRequest, type Result, type ToolSetting } from "@newharness/protocol";
 import { z } from "zod";
+import { addressOf } from "../address/address.ts";
 import { holdsOutsideText } from "../conversation/outside-text.ts";
 import { holdsWebText } from "../conversation/web-text.ts";
 import type { StoredConversation } from "../conversation/store.ts";
@@ -105,10 +106,13 @@ export class BuiltInServer {
   async whenIdle(userId: string): Promise<void> { if (this.#busy(userId)) await new Promise<void>((resolve) => { this.#idle.set(userId, [...(this.#idle.get(userId) ?? []), resolve]); }); }
 
   #caller(userId: string, by: AskedBy): Caller {
-    const { accounts, spaces, config } = this.#services();
+    const services = this.#services();
+    const { accounts, spaces, config } = services;
     const user = accounts.user(userId);
     if (!user) throw new UserError("refused", "This account is not in use any more.");
-    return { user, sessionId: "", by, space: spaces.get(userId), open: new Set(), browser: "", origin: config.origin, panelOrigin: config.panelOrigin };
+    // No browser asked, so nothing says which address of a home network leads here.
+    const safe = config.homeNetwork ? addressOf(services).origin() : null;
+    return { user, sessionId: "", by, space: spaces.get(userId), open: new Set(), browser: "", origin: safe ?? config.origin, panelOrigin: safe ?? config.panelOrigin };
   }
   #dispatch(caller: Caller, method: string, params: unknown): Promise<unknown> { return (this.#run ??= createDispatch(this.#services(), this.#handlers()))(caller, { method, params }); }
   #desk(userId: string): Desk {

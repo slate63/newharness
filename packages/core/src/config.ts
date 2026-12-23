@@ -19,8 +19,10 @@ export type CoreConfig = {
   guideFile: string;
   origin: string;
   panelOrigin: string;
-  /** No address was set: people use whatever address of a home network leads here, without encryption. */
+  /** No address was set where the server is started: people use whatever address of a home network leads here, or one set while the server runs. */
   homeNetwork: boolean;
+  /** The https addresses at which a proxy in front of a server on a home network answers. Set by what looks after the address, and read at each request. */
+  fronts?: () => readonly string[];
   countAddresses: boolean;
   /** Creates the first shared connection on a new server. */
   firstModel: { kind: string; address: string } | null;

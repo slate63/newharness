@@ -2,6 +2,7 @@ import type { Params } from "@newharness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness } from "../../../../tests/fixtures/harness.ts";
 import { Accounts } from "../accounts/accounts.ts";
+import { writeAddress } from "../address/store.ts";
 import type { Services } from "../server/services.ts";
 import { newId, sha256 } from "../storage/ids.ts";
 import { FileSecretStore } from "../storage/secrets.ts";
@@ -163,6 +164,12 @@ describe("what is sent to a device", () => {
     expect(new Set(calls.map(({ message }) => message.mark)).size).toBe(2);
     for (const { message } of calls) expect(message.mark).toMatch(/^[0-9a-f]{32}$/);
     // Once the server has an address with a certificate, that one.
+    writeAddress(s.db, { current: { url: "https://ada.duckdns.org:8080", way: "name" } });
+    const here = conversation();
+    tell(here);
+    await seconds(15);
+    expect(calls.at(-1)?.message.link).toBe(`https://ada.duckdns.org:8080/#/c/${here}`);
+    // One set where the server is started counts before that.
     Object.assign(s.config, { origin: "https://chat.example.org", homeNetwork: false });
     const there = conversation();
     tell(there);

@@ -70,9 +70,10 @@ export const pictureRoute = (s: Services): Route => async (request, response, ur
   const { name, file, hidden } = found;
   // Everything from here on is about this one opened file, whatever has its name by now.
   try {
+    // Before anything is read: were it changed meanwhile, the page would otherwise keep the old bytes under the mark of the new ones.
+    const stat = await file.stat({ bigint: true });
     const { start, picture } = await pictureIn(file);
     if (!picture) return refuse(415, "This is not a picture that can be shown.");
-    const stat = await file.stat({ bigint: true });
     const bytes = Number(stat.size);
     const { width, height, mediaType } = picture;
     if (bytes > largest.bytes || width * height > largest.points) return refuse(413, `Too large to show here: ${width.toLocaleString("en-US")} × ${height.toLocaleString("en-US")}. Download it.`);

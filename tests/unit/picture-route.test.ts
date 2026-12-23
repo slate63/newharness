@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { UserSpace } from "../../packages/core/src/users/space.ts";
 import { member } from "../fixtures/assistant.ts";
 import { TestClient } from "../fixtures/client.ts";
@@ -125,6 +125,29 @@ describe("a picture's address", () => {
     expect((await get(of)).status).toBe(404);
   });
 
+  it("is sent again when it changed while it was looked at", async () => {
+    const { id, folder } = await workspace({ "a.png": png(30, 20) });
+    const { workspaceManager } = server.core.services;
+    const open = workspaceManager.open.bind(workspaceManager);
+    const spy = vi.spyOn(workspaceManager, "open").mockImplementationOnce(async (...asked) => {
+      const file = await open(...asked);
+      if (!file) return undefined;
+      const read = file.read.bind(file) as (...how: unknown[]) => Promise<unknown>;
+      let changed = false;
+      file.read = (async (...how: unknown[]) => {
+        const answer = await read(...how);
+        if (!changed) { changed = true; writeFileSync(join(folder, "a.png"), Buffer.concat([png(40, 20), Buffer.alloc(10)])); }
+        return answer;
+      }) as typeof file.read;
+      return file;
+    });
+    try {
+      const etag = (await get({ workspace: id, path: "a.png" })).headers.get("etag") as string;
+      const again = await get({ workspace: id, path: "a.png" }, { headers: { "if-none-match": etag } });
+      expect([again.status, (await bytesOf(again)).readUInt32BE(16)]).toEqual([200, 40]);
+    } finally { spy.mockRestore(); }
+  });
+
   it("is of no use to another person", async () => {
     const id = await chat();
     const attachment = await attach(id, "a.png", png(3, 2));
@@ -133,8 +156,9 @@ describe("a picture's address", () => {
     const { id: site } = await workspace({ "c.png": png(3, 2) });
     const his = (await bob.call("conversations.create", { kind: "chat" })).id;
     for (const of of places([{ conversation: id, attachment: attachment.id }, { conversation: id, file }, { workspace: site, path: "c.png" }])) {
-      const known = (await get(of)).headers.get("etag") as string;
-      expect((await get(of, { client: bob, headers: { "if-none-match": known } })).status).toBe(404);
+      const own = await get(of);
+      expect(own.status).toBe(200);
+      expect((await get(of, { client: bob, headers: { "if-none-match": own.headers.get("etag") as string } })).status).toBe(404);
     }
     for (const of of places([{ conversation: his, attachment: attachment.id }, { conversation: his, file }])) expect((await get(of, { client: bob })).status).toBe(404);
     // Not even its owner reaches it through another conversation.

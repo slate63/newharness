@@ -241,7 +241,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
         ...(compacting ? await skills.retained(space, conversation) : []),
         ...(await features.hooks.background(space, conversation, first, compacting, window)),
       ],
-      userContent: (space, event, vision) => attachments.content(space, event, vision),
+      userContent: (space, event, vision, leftOut) => attachments.content(space, event, vision, leftOut),
       describeReply: (space, conversation, reply) => ({
         ...describeReply(conversation.projectId ? projects.get(space, conversation.projectId).files.map((file) => file.name) : [], reply), ...features.hooks.describeReply(space, conversation, reply),
       }),

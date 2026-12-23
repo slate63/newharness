@@ -16,6 +16,8 @@ NewHarness shows PNG, JPEG, GIF, WebP, AVIF, BMP and SVG. The beginning of the f
 
 Whether the model can see a picture is another question. The file you attach says so: "This model cannot see pictures." means that only you see it.
 
+Some model programs refuse a kind of picture, such as WebP, although the model can see. Then your message goes to the model without it, and the chat says: "The model program did not accept photo.webp, so the model has not seen it." The picture is not sent again in this chat. Attach it as PNG or JPEG instead.
+
 ## Moving pictures
 
 A moving picture has a button **Stop** below it, and **Play** to go on. If your device is set to show less motion, it stands still from the start. In the small squares nothing moves. An SVG drawing that moves by itself has no such button.

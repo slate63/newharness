@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Attachment, builtInEngine, type CommandStatus, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
-import { checkToolCall, completeChat, type ContentPart, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
+import { checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
 import { writesBlocks } from "../helpers/kinds.ts";
@@ -20,11 +20,12 @@ import type { UserSpace } from "../users/space.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { atLimit, goOnNotice, isPaused, look, lookDue, looking, progressNotice, standsStill } from "./progress.ts";
 import { buildPrefix, instructionsHash, offersWeb, type PrefixPart } from "./prefix.ts";
-import { blockCall, type ContentOf, nextStep, render, type Rendered, sameModel } from "./render.ts";
+import { mayRefusePictures, newPictures, pictureRefused, refusedNotice } from "./refused-pictures.ts";
+import { blockCall, type ContentOf, leftOutOf, loadPictures, nextStep, render, type Rendered, sameModel } from "./render.ts";
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
 import { summaryMessages } from "./summary-messages.ts";
-import { capText, characters, estimateTokens, holdsPicture, learnRatio, tokensFor } from "./tokens.ts";
+import { capText, characters, estimateTokens, holdsPicture, learnRatio, messageTokens, tokensFor } from "./tokens.ts";
 
 /** Old tool results are shortened well before anything is summarised. */
 const trimAt = (compactAt: number): number => Math.min(0.6, Math.max(compactAt - 0.2, compactAt * 0.6));
@@ -109,8 +110,8 @@ export type EngineHooks = {
   suggestedSkills: (space: UserSpace, conversation: StoredConversation) => string[];
   /** Saves the whole of a long result where the model can read it, and returns the path it sees. */
   spill: (space: UserSpace, conversation: StoredConversation, name: string, text: string) => Promise<string>;
-  /** `vision`: whether the model can be shown pictures, as the beginning in force says. */
-  userContent: (space: UserSpace, event: EventOf<"user">, vision: boolean | undefined) => string | ContentPart[];
+  /** `vision`: whether the model can be shown pictures, as the beginning in force says. `leftOut`: pictures that a model program did not accept. */
+  userContent: (space: UserSpace, ...asked: Parameters<ContentOf>) => ReturnType<ContentOf>;
   /** Facts about a finished reply: the sources and web pages it names, and whether it drew on a memory. */
   describeReply: (space: UserSpace, conversation: StoredConversation, reply: { text: string; background: string; path: ConversationEvent[] }) => { usedMemory?: boolean; sources?: string[]; webSources?: WebSource[] };
   /** The task list and background commands of agent work, and the job it belongs to. */
@@ -193,7 +194,7 @@ export class Engine {
   isRunning(conversationId: string): boolean { return this.#runs.has(conversationId); }
   withActivity(space: UserSpace, conversation: StoredConversation): Conversation {
     // Up to 50 reasons, which a page asks for when it shows them.
-    const { missedSnapshots: _missed, ...shown } = conversation;
+    const { missedSnapshots: _missed, refusedPictures: _refused, ...shown } = conversation;
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
     return { ...shown, skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", commands: this.#hooks.commands(space, conversation) };
   }
@@ -468,7 +469,7 @@ export class Engine {
     this.sendContext(space, id);
   }
 
-  /** A summary of a whole conversation, for carrying it on elsewhere. Adds nothing to it but results for calls that a crash left open. */
+  /** A summary of a whole conversation, for carrying it on elsewhere. Adds nothing to it but results for calls that a crash left open, and that a picture was refused. */
   async summarise(space: UserSpace, id: string): Promise<string> {
     this.#refuseIfBusy(space, id, priority.interactive);
     if (!this.#prefixOnPath(space, id)) return "";
@@ -811,49 +812,80 @@ export class Engine {
     try {
       this.#setActivity(space, run, "running");
       await this.takeSlot(model, lease);
-      const rendered = this.#render(space, id) as Rendered;
-      const { body, messages } = rendered;
-      const partial = { text: "", reasoning: "", tool: "" };
-      run.partial = partial;
-      const conversation = space.conversation(id);
-      for await (const delta of streamChat(model.endpoint, {
-        messages, tools: body.tools, sampling: body.sampling, signal: run.abort.signal, ...(this.#seed === undefined ? {} : { seed: this.#seed }), maxTokens: this.#replyRoom(space, rendered),
-        ...(model.info.reasoning === false ? {} : { reasoning: conversation.effort }),
-      })) {
-        if (delta.type === "text") partial.text += delta.text;
-        else if (delta.type === "reasoning") partial.reasoning += delta.text;
-        else if (delta.type === "tool") partial.tool = delta.name;
-        else {
-          const { message, finish } = delta;
-          const { cachedTokens, ...counts } = delta.usage ?? { promptTokens: 0, completionTokens: 0 };
-          const shown = cachedTokens !== undefined && this.#hooks.sharedSlots?.showsCache(model.queueKey) !== false;
-          const usage = delta.usage && { ...counts, ...(shown ? { cachedTokens } : {}) };
-          run.partial = null;
-          if (usage && !holdsPicture(messages)) learnRatio(model.ref.model, characters(messages, body.tools), usage.promptTokens);
-          const block = rendered.prefix.body.protocol === "shell" ? blockCall(message.content, writesBlocks(conversation)) : undefined;
-          if (block) message.toolCalls = [{ id: `sh_${newId()}`, type: "function", function: { name: block.name, arguments: JSON.stringify(block.args) } }];
-          const event = this.append(space, id, "assistant", {
-            text: message.content, reasoning: message.reasoning, model: model.ref.model, ...(usage ? { usage } : {}),
-            toolCalls: message.toolCalls.map((call) => ({ id: call.id, name: call.function.name, arguments: call.function.arguments })),
-            finish: message.toolCalls.length ? "tools" : finish === "length" ? "length" : "stop",
-            ...(finish === "length" ? { problem: "The reply reached its length limit." } : {}),
-            ...(message.toolCalls.length || !message.content ? {} : this.#hooks.describeReply(space, conversation, { text: message.content, background: body.background, path: space.storeFor(id).path(id) })),
-          });
-          this.sendContext(space, id);
-          return { ...event.body, answered: delta.model };
-        }
-        const piece = delta.type === "tool" ? delta.name : delta.text;
-        this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: delta.type, text: piece });
-        run.watch?.delta(delta.type, piece);
-      }
-      throw new ModelError("unreachable", "The model backend sent no reply.");
+      return await this.#withoutRefused(space, id, (rendered, taken) => this.#stream(space, run, model, rendered, taken));
     } finally { lease.release(); }
+  }
+  /** `taken` is called once the program has begun to answer. */
+  async #stream(space: UserSpace, run: Run, model: ResolvedModel, rendered: Rendered, taken: () => void): Promise<{ text: string; toolCalls: unknown[]; answered?: string | undefined }> {
+    const id = run.conversationId;
+    const { body, messages } = rendered;
+    const partial = { text: "", reasoning: "", tool: "" };
+    run.partial = partial;
+    const conversation = space.conversation(id);
+    for await (const delta of streamChat(model.endpoint, {
+      messages: await loadPictures(messages), tools: body.tools, sampling: body.sampling, signal: run.abort.signal, ...(this.#seed === undefined ? {} : { seed: this.#seed }), maxTokens: this.#replyRoom(space, rendered),
+      ...(model.info.reasoning === false ? {} : { reasoning: conversation.effort }),
+    })) {
+      taken();
+      if (delta.type === "text") partial.text += delta.text;
+      else if (delta.type === "reasoning") partial.reasoning += delta.text;
+      else if (delta.type === "tool") partial.tool = delta.name;
+      else {
+        const { message, finish } = delta;
+        const { cachedTokens, ...counts } = delta.usage ?? { promptTokens: 0, completionTokens: 0 };
+        const shown = cachedTokens !== undefined && this.#hooks.sharedSlots?.showsCache(model.queueKey) !== false;
+        const usage = delta.usage && { ...counts, ...(shown ? { cachedTokens } : {}) };
+        run.partial = null;
+        if (usage && !holdsPicture(messages)) learnRatio(model.ref.model, characters(messages, body.tools), usage.promptTokens);
+        const block = rendered.prefix.body.protocol === "shell" ? blockCall(message.content, writesBlocks(conversation)) : undefined;
+        if (block) message.toolCalls = [{ id: `sh_${newId()}`, type: "function", function: { name: block.name, arguments: JSON.stringify(block.args) } }];
+        const event = this.append(space, id, "assistant", {
+          text: message.content, reasoning: message.reasoning, model: model.ref.model, ...(usage ? { usage } : {}),
+          toolCalls: message.toolCalls.map((call) => ({ id: call.id, name: call.function.name, arguments: call.function.arguments })),
+          finish: message.toolCalls.length ? "tools" : finish === "length" ? "length" : "stop",
+          ...(finish === "length" ? { problem: "The reply reached its length limit." } : {}),
+          ...(message.toolCalls.length || !message.content ? {} : this.#hooks.describeReply(space, conversation, { text: message.content, background: body.background, path: space.storeFor(id).path(id) })),
+        });
+        this.sendContext(space, id);
+        return { ...event.body, answered: delta.model };
+      }
+      const piece = delta.type === "tool" ? delta.name : delta.text;
+      this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: delta.type, text: piece });
+      run.watch?.delta(delta.type, piece);
+    }
+    throw new ModelError("unreachable", "The model backend sent no reply.");
+  }
+
+  /**
+   * Sends what the conversation has come to. A program that refuses it while it holds pictures which the present model has not had yet is asked once more, without them.
+   * Only when it takes that request were they the reason: then they stay out for good, and the person and the model are told. `send` calls `taken` as soon as it is so.
+   */
+  async #withoutRefused<T>(space: UserSpace, id: string, send: (rendered: Rendered, taken: () => void) => Promise<T>): Promise<T> {
+    const store = space.storeFor(id);
+    const fresh = () => newPictures(store.path(id), this.#render(space, id) as Rendered, (path) => this.#rendered(space, id, path));
+    const { refusedPictures } = store.get(id);
+    // Refused on another branch: this one is told as well, without trying again.
+    const known = refusedPictures.length ? fresh().filter((picture) => refusedPictures.includes(picture.id)) : [];
+    if (known.length) this.append(space, id, "notice", refusedNotice(known));
+    try { return await send(this.#render(space, id) as Rendered, () => {}); } catch (error) {
+      const pictures = mayRefusePictures(error) ? fresh() : [];
+      if (!pictures.length) throw error;
+      const notice = refusedNotice(pictures);
+      const next: EventOf<"notice"> = { id: "", conversationId: id, seq: 0, parentId: null, at: "", kind: "notice", body: notice };
+      let noted = false;
+      return await send(this.#rendered(space, id, [...store.path(id), next]) as Rendered, () => {
+        if (noted) return;
+        noted = true;
+        store.update(id, { refusedPictures: [...new Set([...store.get(id).refusedPictures, ...pictures.map((picture) => picture.id)])] });
+        this.append(space, id, "notice", notice);
+      });
+    }
   }
 
   /** A quarter of the window, but no more than of the usual one, because hosted models refuse a longer reply than they can give; or what is left, because some backends refuse a request that asks for more than fits. */
   #replyRoom(space: UserSpace, { body, messages, prefix }: Rendered): number {
     const window = this.#windowNow(space, { prefix, body });
-    const left = Math.floor(window * 0.98) - tokensFor(characters(messages, body.tools), prefix.body.model.model);
+    const left = Math.floor(window * 0.98) - messageTokens(messages, body.tools, prefix.body.model.model);
     return Math.max(256, Math.min(Math.max(1024, Math.floor(Math.min(window, body.askedWindow) * 0.25)), left));
   }
 
@@ -967,10 +999,12 @@ export class Engine {
   // The window
 
   #render(space: UserSpace, id: string): Rendered | undefined {
-    const store = space.storeFor(id);
-    return render(store.path(id), (eventId) => store.prefix(eventId), this.#contentOf(space));
+    return this.#rendered(space, id, space.storeFor(id).path(id));
   }
-  #contentOf(space: UserSpace): ContentOf { return (event, vision) => this.#hooks.userContent(space, event, vision); }
+  #rendered(space: UserSpace, id: string, path: readonly ConversationEvent[]): Rendered | undefined {
+    return render(path, (eventId) => space.storeFor(id).prefix(eventId), this.#contentOf(space));
+  }
+  #contentOf(space: UserSpace): ContentOf { return (...asked) => this.#hooks.userContent(space, ...asked); }
   #prefixOnPath(space: UserSpace, id: string): { prefix: EventOf<"prefix">; body: PrefixBody } | undefined {
     const store = space.storeFor(id);
     const prefix = store.path(id).findLast((event) => event.kind === "prefix");
@@ -1010,7 +1044,9 @@ export class Engine {
     // Pictures were always sent before this was noted.
     const model = await this.#modelOf(space, id).catch(() => undefined);
     if (!model || model.info.vision === (body.vision ?? true)) return false;
-    return [...files, ...space.storeFor(id).path(id).flatMap((event) => (event.kind === "user" ? event.body.attachments : []))].some(isShown);
+    const path = space.storeFor(id).path(id);
+    const leftOut = leftOutOf(path);
+    return [...files, ...path.flatMap((event) => (event.kind === "user" ? event.body.attachments : []))].some((file) => isShown(file) && !leftOut.has(file.id));
   }
 
   async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string[]; protocol?: "tools" | "shell" }): Promise<void> {
@@ -1053,7 +1089,7 @@ export class Engine {
   #usedWith(space: UserSpace, id: string, event: EventOf<"prefix">["body"], body: PrefixBody): number {
     const next: EventOf<"prefix"> = { id: "", conversationId: id, seq: 0, parentId: null, at: "", kind: "prefix", body: event };
     const { messages } = render([...space.storeFor(id).path(id), next], () => body, this.#contentOf(space)) as Rendered;
-    return tokensFor(characters(messages, body.tools), event.model.model);
+    return messageTokens(messages, body.tools, event.model.model);
   }
 
   contextUse(space: UserSpace, id: string): ContextUse {
@@ -1068,7 +1104,7 @@ export class Engine {
       return { ...rest(windowOf(windowSizes[window], known)), used: 0, parts: [], due: false, assumed: known?.size === undefined, model };
     }
     const { messages, prefix } = rendered;
-    const used = tokensFor(characters(messages, rendered.body.tools), prefix.body.model.model);
+    const used = messageTokens(messages, rendered.body.tools, prefix.body.model.model);
     // The parts were measured when the prefix was built, often before the model's own count was known, so they are brought to today's measure.
     const measured = rendered.body.parts.reduce((sum, part) => sum + part.tokens, 0);
     const fixed = Math.min(used, tokensFor(rendered.body.system.length + rendered.body.background.length + characters([], rendered.body.tools), prefix.body.model.model));
@@ -1077,8 +1113,9 @@ export class Engine {
     const common = rest(this.#windowNow(space, rendered));
     // Another compaction would leave the last summary and the message being answered about as long as they are.
     const { carried: answering } = this.#underWay(space, id, common.window, rendered);
-    const stays = prefix.body.summary.length + answering.reduce((sum, event) => sum + characters([{ role: "user", content: this.#hooks.userContent(space, event, body.vision) }]), 0);
-    const won = conversation - tokensFor(stays, prefix.body.model.model);
+    const leftOut = leftOutOf(space.storeFor(id).path(id));
+    const stays = tokensFor(prefix.body.summary.length, prefix.body.model.model) + messageTokens(answering.map((event) => ({ role: "user", content: this.#hooks.userContent(space, event, body.vision, leftOut) })), [], prefix.body.model.model);
+    const won = conversation - stays;
     const due = common.automatic && used > common.compactAt && won > common.window * (used > common.window * noRoom ? worthAtTheEnd : worthSummarising);
     const texts = skillTexts(space.storeFor(id).path(id), prefix.id, body, prefix.body.model.model);
     const missing = space.conversation(id).skills.filter((skill) => !texts.some((text) => text.name === skill.name));
@@ -1100,7 +1137,8 @@ export class Engine {
     // A failed reply that is picked up again: the message stands before its marker.
     const latest = messages.at(-1) ?? path.findLast((event) => event.kind === "user");
     if (!latest) return { carried: [], begun: false };
-    const size = (event: EventOf<"user">) => tokensFor(characters([{ role: "user", content: this.#hooks.userContent(space, event, body.vision) }]), prefix.body.model.model);
+    const leftOut = leftOutOf(path);
+    const size = (event: EventOf<"user">) => messageTokens([{ role: "user", content: this.#hooks.userContent(space, event, body.vision, leftOut) }], [], prefix.body.model.model);
     const carried = [latest];
     let left = window * mostCarried - size(latest);
     for (const event of messages.slice(0, -1).reverse()) { left -= size(event); if (left < 0) break; carried.unshift(event); }
@@ -1141,31 +1179,32 @@ export class Engine {
   /** The main model writes the summary, because the history is already in its cache. */
   async #writeSummary(space: UserSpace, run: Run, keep?: string, limit?: number): Promise<string> {
     const id = run.conversationId;
-    const rendered = this.#render(space, id) as Rendered;
     const model = (await this.#modelOf(space, id)) as ResolvedModel;
     const lease = await this.acquire(model, space.id, run.level, run.abort.signal);
     const request = summaryRequestFor(keep);
     let summary = "";
     try {
       await this.takeSlot(model, lease);
-      // The window may have become smaller than the conversation, and some programs then drop its start without a word.
-      let room = Math.floor(Math.min(this.#windowNow(space, rendered), limit ?? Number.POSITIVE_INFINITY) * noRoom);
-      for (let tried = 1; ; tried++) {
-        const { messages, tokens, cut } = summaryMessages(rendered.messages, request, rendered.body.tools, model.ref.model, room);
-        try {
-          const reply = await completeChat(model.endpoint, {
-            messages, tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: Math.min(3000, Math.max(1024, room - tokens)), signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
-          });
-          const text = reply.message.content.trim();
-          summary = cut && text ? `(The oldest messages could not be read.)\n${text}` : text;
-          break;
-        } catch (error) {
-          if (!(error instanceof ModelError) || error.code !== "overflow" || tried === summaryTries) throw error;
-          // The estimate or the known length was wrong. The stated limit is tried first, then half as much each time.
-          const stated = Math.floor((error.limit ?? Number.POSITIVE_INFINITY) * noRoom);
-          room = stated < room ? stated : Math.floor(Math.min(room, tokens) / 2);
+      summary = await this.#withoutRefused(space, id, async (rendered, taken) => {
+        // The window may have become smaller than the conversation, and some programs then drop its start without a word.
+        let room = Math.floor(Math.min(this.#windowNow(space, rendered), limit ?? Number.POSITIVE_INFINITY) * noRoom);
+        for (let tried = 1; ; tried++) {
+          const { messages, tokens, cut } = summaryMessages(rendered.messages, request, rendered.body.tools, model.ref.model, room);
+          try {
+            const reply = await completeChat(model.endpoint, {
+              messages: await loadPictures(messages), tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: Math.min(3000, Math.max(1024, room - tokens)), signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
+            });
+            taken();
+            const text = reply.message.content.trim();
+            return cut && text ? `(The oldest messages could not be read.)\n${text}` : text;
+          } catch (error) {
+            if (!(error instanceof ModelError) || error.code !== "overflow" || tried === summaryTries) throw error;
+            // The estimate or the known length was wrong. The stated limit is tried first, then half as much each time.
+            const stated = Math.floor((error.limit ?? Number.POSITIVE_INFINITY) * noRoom);
+            room = stated < room ? stated : Math.floor(Math.min(room, tokens) / 2);
+          }
         }
-      }
+      });
     } finally { lease.release(); }
     if (!summary) throw new UserError("unavailable", "The model did not produce a summary, so the conversation cannot continue. Start a new one, or retry.");
     return summary;
@@ -1188,8 +1227,9 @@ export class Engine {
     const { carried, begun } = this.#underWay(space, id, this.contextUse(space, id).window, this.#render(space, id) as Rendered);
     await this.#newPrefix(space, id, "compaction", { summary: afterSummary(summary, begun ? carried.length : 0), carries: carried.map((event) => event.id) });
     // What the model was to be told meanwhile, such as a new permission mode, is in neither the request for the summary nor the new prefix.
+    // That a picture was refused was in the request, and its message says that it was not shown.
     const path = store.path(id);
-    for (const event of path.slice(path.findIndex((entry) => entry.id === start) + 1)) if (event.kind === "notice") this.append(space, id, "notice", event.body);
+    for (const event of path.slice(path.findIndex((entry) => entry.id === start) + 1)) if (event.kind === "notice" && event.body.label !== pictureRefused) this.append(space, id, "notice", event.body);
     // A skill closed while the summary was written is not carried on, but the summary may still speak of it.
     const { skills } = space.conversation(id);
     for (const skill of before) if (!skills.some((entry) => entry.name === skill.name)) this.append(space, id, "notice", closedNotice(skill.name));

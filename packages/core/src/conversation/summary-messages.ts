@@ -1,7 +1,8 @@
-import type { ChatMessage, ToolDefinition } from "@newharness/runtime";
-import { capCharacters, characters, tokensFor } from "./tokens.ts";
+import type { ToolDefinition } from "@newharness/runtime";
+import type { RenderedMessage } from "./render.ts";
+import { capCharacters, characters, messageTokens, tokensFor } from "./tokens.ts";
 
-const lost: ChatMessage = { role: "user", content: "(The oldest messages could not be read.)" };
+const lost: RenderedMessage = { role: "user", content: "(The oldest messages could not be read.)" };
 /** What one tool result may take of the room, once there is too little. */
 const resultShare = 0.02;
 
@@ -9,9 +10,9 @@ const resultShare = 0.02;
  * The history with the request for a summary at its end, in at most `room` tokens. While it fits it goes out unchanged,
  * so the backend's cache holds. Otherwise long results are shortened first, then the oldest messages left out.
  */
-export function summaryMessages(history: readonly ChatMessage[], request: string, tools: readonly ToolDefinition[], model: string, room: number): { messages: ChatMessage[]; tokens: number; cut: boolean } {
-  const tokens = (messages: readonly ChatMessage[]) => tokensFor(characters(messages, tools), model);
-  const ask = (messages: readonly ChatMessage[]): ChatMessage[] => {
+export function summaryMessages(history: readonly RenderedMessage[], request: string, tools: readonly ToolDefinition[], model: string, room: number): { messages: RenderedMessage[]; tokens: number; cut: boolean } {
+  const tokens = (messages: readonly RenderedMessage[]) => messageTokens(messages, tools, model);
+  const ask = (messages: readonly RenderedMessage[]): RenderedMessage[] => {
     const last = messages.at(-1);
     return last?.role === "user" && typeof last.content === "string" ? [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n${request}` }] : [...messages, { role: "user", content: request }];
   };
@@ -20,7 +21,7 @@ export function summaryMessages(history: readonly ChatMessage[], request: string
 
   // Characters from here on, because that is what can be cut.
   const allowed = Math.floor(room / (tokensFor(1_000_000, model) / 1_000_000));
-  const short = (message: ChatMessage, most: number): ChatMessage => (typeof message.content === "string" ? { ...message, content: capCharacters(message.content, most, "").text } as ChatMessage : message);
+  const short = (message: RenderedMessage, most: number): RenderedMessage => (typeof message.content === "string" ? { ...message, content: capCharacters(message.content, most, "").text } as RenderedMessage : message);
   const start = history.slice(0, 1);
   const rest = history.slice(1).map((message) => (message.role === "tool" ? short(message, Math.max(400, Math.floor(allowed * resultShare))) : message));
   let dropped = false;

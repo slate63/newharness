@@ -59,9 +59,12 @@ export class ModelError extends Error {
   readonly code: "unreachable" | "overflow" | "refused" | "interrupted";
   /** With an overflow, the length the program said it has. */
   readonly limit: number | undefined;
-  constructor(code: ModelError["code"], message: string, limit?: number) {
+  /** What the program answered with. An error in the stream of an answer counts as 400 as long as nothing of the reply had come, and has none after that. */
+  readonly status?: number;
+  constructor(code: ModelError["code"], message: string, limit?: number, status?: number) {
     super(message);
     this.code = code;
     this.limit = limit;
+    if (status !== undefined) this.status = status;
   }
 }

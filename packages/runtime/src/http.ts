@@ -15,7 +15,8 @@ export function headersFor(endpoint: ModelEndpoint): Record<string, string> {
 const overflowPattern = /context (size|length|window)|exceed.{0,20}context|too many tokens|maximum context|maximum model length|prompt is too long|`inputs` (tokens \+ `max_new_tokens` must be <=|must have less than) \d/i;
 export const isOverflow = (message: string): boolean => overflowPattern.test(message);
 /** What a program said when it refused. `limit` is the length llama.cpp gives beside its words. */
-export const refusal = (message: string, limit?: unknown): ModelError => (isOverflow(message) ? new ModelError("overflow", message, statedLimit(message, limit)) : new ModelError("refused", message));
+export const refusal = (message: string, limit?: unknown, status?: number): ModelError =>
+  (isOverflow(message) ? new ModelError("overflow", message, statedLimit(message, limit), status) : new ModelError("refused", message, undefined, status));
 
 export async function readFailure(response: Response): Promise<ModelError> {
   const text = (await response.text().catch(() => "")).slice(0, 2000);
@@ -27,7 +28,7 @@ export async function readFailure(response: Response): Promise<ModelError> {
     if (typeof parsed.error === "object") limit = parsed.error?.n_ctx;
     message = said.find((entry): entry is string => typeof entry === "string" && entry !== "") ?? text;
   } catch { /* plain text */ }
-  return refusal(message || `The model backend answered ${response.status}.`, limit);
+  return refusal(message || `The model backend answered ${response.status}.`, limit, response.status);
 }
 
 export function causeOf(error: unknown): string {

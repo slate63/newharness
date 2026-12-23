@@ -89,7 +89,7 @@ async function* streamCompletions(endpoint: ModelEndpoint, request: ChatRequest)
       try { chunk = JSON.parse(data) as Chunk; } catch { continue; }
       if (chunk.error) {
         const message = typeof chunk.error === "string" ? chunk.error : (chunk.error.message ?? "The model backend failed.");
-        throw refusal(message, typeof chunk.error === "object" ? chunk.error.n_ctx : undefined);
+        throw refusal(message, typeof chunk.error === "object" ? chunk.error.n_ctx : undefined, content || reasoning || calls.size ? undefined : 400);
       }
       if (typeof chunk.model === "string") model ||= chunk.model;
       if (chunk.usage) {

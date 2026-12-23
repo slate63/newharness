@@ -21,7 +21,7 @@ export function isPaused(path: readonly ConversationEvent[]): boolean {
 /** Where the run began: after the person's last message, or after they last let the work go on. */
 const beginning = (path: readonly ConversationEvent[]): number => path.findLastIndex((event) => event.kind === "user" || (event.kind === "notice" && event.body.label === goOnNotice.label)) + 1;
 /** One answer of the model. A call that the person started is none, and neither is the note that a reply was stopped or failed. */
-const isStep = (event: ConversationEvent): boolean => event.kind === "assistant" && !event.body.startedBy && event.body.finish !== "stopped" && event.body.finish !== "failed";
+export const isStep = (event: ConversationEvent): boolean => event.kind === "assistant" && !event.body.startedBy && event.body.finish !== "stopped" && event.body.finish !== "failed";
 
 /** How many of the newest steps are to be judged now, before the next one. Undefined when no look is due. From the events alone, so a restart changes nothing. */
 export function lookDue(path: readonly ConversationEvent[]): number | undefined {

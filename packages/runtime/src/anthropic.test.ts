@@ -119,6 +119,13 @@ describe("failures", () => {
   it("throws the message of an error in mid-stream (written by hand)", async () => {
     await expect(ask([{ events: [start(), open(0, { type: "text", text: "" }), text(0, "Hel"), { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }] }]).reply).rejects.toMatchObject({ code: "refused", message: "Overloaded" });
   });
+  it("counts an error as a refusal of the request only while nothing of the reply has come (written by hand)", async () => {
+    const error = { type: "error", error: { type: "api_error", message: "cannot decode image" } };
+    await expect(ask([{ events: [start(), error] }]).reply).rejects.toMatchObject({ code: "refused", status: 400 });
+    await expect(ask([{ events: [start(), open(0, { type: "text", text: "" }), text(0, "Hel"), error] }]).reply).rejects.toMatchObject({ code: "refused", status: undefined });
+    await expect(ask([{ events: [start(), open(0, { type: "thinking", thinking: "" }), thought(0, "Hm"), error] }]).reply).rejects.toMatchObject({ code: "refused", status: undefined });
+    await expect(ask([{ status: 415, json: error }]).reply).rejects.toMatchObject({ code: "refused", status: 415 });
+  });
   it.each([["closed early", {}], ["broken off", { dies: true }]])("a stream %s is not a finished reply", async (_name, how) => {
     await expect(ask([{ events: [start(), open(0, { type: "text", text: "" }), text(0, "Hel")], ...how }]).reply).rejects.toMatchObject({ code: "unreachable", message: expect.stringContaining("mid-reply") });
   });

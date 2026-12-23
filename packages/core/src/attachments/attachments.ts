@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import type { FileHandle } from "node:fs/promises";
 import { extname, join, posix } from "node:path";
 import { Attachment, type ConversationEvent, type ModelRef } from "@newharness/protocol";
-import { completeChat, type ContentPart, historyArguments } from "@newharness/runtime";
+import { completeChat, historyArguments } from "@newharness/runtime";
 import { openBelow } from "../archive/walk.ts";
 import type { Engine } from "../conversation/engine.ts";
+import type { ContentOf, PicturePart } from "../conversation/render.ts";
 import { asSource } from "../conversation/source.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
@@ -211,24 +212,27 @@ export class Attachments {
 
   /**
    * What the model is sent for a message: its text, then each file, marked as data. `vision`: whether the model can be shown pictures.
-   * Undefined for a conversation begun before that was noted, whose messages stay as they were sent.
+   * Undefined for a conversation begun before that was noted, whose messages stay as they were sent. `leftOut`: pictures that the model program did not accept.
+   * Pictures are only named here, because this is asked for far more often than anything is sent.
    */
-  content(space: UserSpace, event: EventOf<"user">, vision: boolean | undefined): string | ContentPart[] {
+  content(space: UserSpace, event: EventOf<"user">, vision: boolean | undefined, leftOut: ReadonlySet<string> = new Set()): ReturnType<ContentOf> {
     const { text, attachments } = event.body;
     if (!attachments.length) return text;
     const store = space.storeFor(event.conversationId);
     const folder = this.#folder(space, event.conversationId);
     const parts: string[] = [];
-    const pictures: ContentPart[] = [];
+    const pictures: PicturePart[] = [];
     for (const { id } of attachments) {
       const stored = store.attachment(event.conversationId, id) as Stored;
       const source = (text: string) => asSource(stored.name, text, { path: `/attachments/${stored.textFile ?? stored.file}` });
       if (stored.delivery === "text") parts.push(source(readFileSync(join(folder, stored.textFile ?? stored.file), "utf8")));
       else if (stored.delivery === "stored") parts.push(source(`This file is too long to include. Read the sections you need with the read tool. Summary:\n${stored.summary}`));
-      else if (vision === undefined ? stored.delivery === "image" : vision && isShown(stored)) {
+      else if (!leftOut.has(id) && (vision === undefined ? stored.delivery === "image" : vision && isShown(stored))) {
         parts.push(`[Picture attached: ${stored.name}]`);
-        for (const file of stored.pages ?? [stored.file]) pictures.push({ type: "image_url", image_url: { url: `data:${stored.pages ? "image/jpeg" : stored.mediaType};base64,${readFileSync(join(folder, file)).toString("base64")}` } });
-      } else if (vision !== undefined && (stored.delivery === "image" || stored.mediaType.startsWith("image/"))) parts.push(`[The user attached ${stored.name}, a picture that you cannot be shown. It is at /attachments/${stored.file}.]`);
+        for (const file of stored.pages ?? [stored.file]) pictures.push({
+          type: "picture", id, name: stored.name, path: join(folder, file), ...(stored.pages ? { mediaType: "image/jpeg", width: null, height: null } : { mediaType: stored.mediaType, width: stored.picture?.width ?? null, height: stored.picture?.height ?? null }),
+        });
+      } else if ((vision !== undefined || leftOut.has(id)) && (stored.delivery === "image" || stored.mediaType.startsWith("image/"))) parts.push(`[The user attached ${stored.name}, a picture that you cannot be shown. It is at /attachments/${stored.file}.]`);
       else parts.push(`[The user attached ${stored.name}, which cannot be shown to you. It is at /attachments/${stored.file}.]`);
     }
     const whole = [text, ...parts].filter(Boolean).join("\n\n");

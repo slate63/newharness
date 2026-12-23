@@ -125,7 +125,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
         if (path.length) copy.db.run("INSERT INTO memory_reviews VALUES (?, ?)", forkId, path.length - 1);
         copy.setHead(forkId, parent);
         // With the title, so that it is found by it.
-        copy.update(forkId, { title, skills, retiredSkills });
+        copy.update(forkId, { title, skills, retiredSkills, refusedPictures: original.refusedPictures.flatMap((old) => ids.get(old) ?? []) });
       });
     } catch (error) { rmSync(place, { recursive: true, force: true }); throw error; }
   } finally {

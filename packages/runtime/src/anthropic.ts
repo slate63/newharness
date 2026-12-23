@@ -201,7 +201,7 @@ export async function* streamMessages(endpoint: ModelEndpoint, request: ChatRequ
     try { event = JSON.parse(data) as Event; } catch { continue; }
     if (event.type === "error" || event.error) {
       const message = typeof event.error === "string" ? event.error : (event.error?.message ?? "The model backend failed.");
-      throw refusal(message);
+      throw refusal(message, undefined, content || reasoning || calls.length ? undefined : 400);
     }
     if (typeof event.message?.model === "string") model ||= event.message.model;
     const counted = event.message?.usage ?? event.usage;

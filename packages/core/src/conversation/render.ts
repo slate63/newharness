@@ -1,14 +1,30 @@
+import { readFile } from "node:fs/promises";
 import type { ConversationEvent, ModelRef } from "@newharness/protocol";
 import { type ChatMessage, type ContentPart, historyArguments, type ToolCall } from "@newharness/runtime";
 import { sha256 } from "../storage/ids.ts";
 import type { EventOf, PrefixBody } from "./store.ts";
 
-export type Rendered = { prefix: EventOf<"prefix">; body: PrefixBody; messages: ChatMessage[] };
+/** A picture that is named and not read yet: its bytes are loaded only for sending. `id`: the file it belongs to, which a scan's pages share. */
+export type PicturePart = { type: "picture"; id: string; name: string; path: string; mediaType: string; width: number | null; height: number | null };
+type Part = ContentPart | PicturePart;
+export type RenderedMessage = Exclude<ChatMessage, { role: "user" }> | { role: "user"; content: string | Part[] };
+export type Rendered = { prefix: EventOf<"prefix">; body: PrefixBody; messages: RenderedMessage[] };
 
 const collapsedLine = (event: EventOf<"tool">) => `[Earlier ${event.body.name} result, collapsed: ${event.body.summary}]`;
 
-/** `vision`: whether the model can be shown pictures. Undefined for a beginning from before that was noted. */
-export type ContentOf = (event: EventOf<"user">, vision: boolean | undefined) => string | ContentPart[];
+/** `vision`: whether the model can be shown pictures. Undefined for a beginning from before that was noted. `leftOut`: pictures that it is not shown all the same. */
+export type ContentOf = (event: EventOf<"user">, vision: boolean | undefined, leftOut: ReadonlySet<string>) => string | Part[];
+
+/** Loads the bytes of the pictures, just before a request goes out. */
+export function loadPictures(messages: readonly RenderedMessage[]): Promise<ChatMessage[]> {
+  const load = async (part: Part): Promise<ContentPart> =>
+    (part.type === "picture" ? { type: "image_url", image_url: { url: `data:${part.mediaType};base64,${(await readFile(part.path)).toString("base64")}` } } : part);
+  return Promise.all(messages.map(async (message): Promise<ChatMessage> =>
+    (message.role === "user" ? { role: "user", content: typeof message.content === "string" ? message.content : await Promise.all(message.content.map(load)) } : message)));
+}
+
+/** Pictures that a model program did not accept on this branch. A branch where a model has seen them keeps them, or what it was sent would change. */
+export const leftOutOf = (path: readonly ConversationEvent[]): ReadonlySet<string> => new Set(path.flatMap((event) => (event.kind === "notice" ? (event.body.pictures ?? []) : [])));
 
 export const sameModel = (a: ModelRef, b: ModelRef): boolean => a.connectionId === b.connectionId && a.model === b.model;
 /** Some chat templates refuse the ids that other models give their calls. All take nine letters and digits. */
@@ -23,20 +39,21 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
   if (!prefix || prefix.kind !== "prefix") return undefined;
   const body = prefixOf(prefix.id);
   const start = path.findIndex((event) => event.id === (body.since ?? prefix.id));
-  const messages: ChatMessage[] = [{ role: "system", content: body.system }];
+  const messages: RenderedMessage[] = [{ role: "system", content: body.system }];
+  const leftOut = leftOutOf(path);
   const collapsed = new Set(path.slice(start).flatMap((event) => (event.kind === "trim" ? event.body.collapsed : [])));
 
   /** Consecutive user messages are joined, because some chat templates insist on turns. */
-  const addUser = (content: string | ContentPart[]) => {
+  const addUser = (content: string | Part[]) => {
     const last = messages.at(-1);
     if (last?.role !== "user") { messages.push({ role: "user", content }); return; }
     if (typeof last.content === "string" && typeof content === "string") { last.content = `${last.content}\n\n${content}`; return; }
-    const parts = (value: string | ContentPart[]): ContentPart[] => (typeof value === "string" ? [{ type: "text", text: value }] : value);
+    const parts = (value: string | Part[]): Part[] => (typeof value === "string" ? [{ type: "text", text: value }] : value);
     last.content = [...parts(last.content), ...parts(content)];
   };
   if (body.background) addUser(body.background);
   if (prefix.body.summary) addUser(prefix.body.summary);
-  for (const event of path) if (event.kind === "user" && [body.carries ?? []].flat().includes(event.id)) addUser(contentOf(event, body.vision));
+  for (const event of path) if (event.kind === "user" && [body.carries ?? []].flat().includes(event.id)) addUser(contentOf(event, body.vision, leftOut));
 
   /** Some backends refuse anything between a call and its result, so what the app adds meanwhile waits for the last result. */
   const open = new Set<string>();
@@ -54,7 +71,7 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
     if (event.kind === "user" || event.kind === "assistant") release();
     switch (event.kind) {
       case "prefix": writtenUnder(event); break;
-      case "user": addUser(contentOf(event, body.vision)); break;
+      case "user": addUser(contentOf(event, body.vision, leftOut)); break;
       case "notice":
         held.push(`<notice>${event.body.text}</notice>`);
         if (!open.size) release();

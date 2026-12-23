@@ -1,6 +1,6 @@
 import type { ConversationEvent } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { buildItems, mergeEvents, speakableEnd, speakableText, visiblePath, type EventOf } from "./history.ts";
+import { buildItems, isAnswered, mergeEvents, speakableEnd, speakableText, visiblePath, type EventOf } from "./history.ts";
 
 const model = { connectionId: "c1", model: "m" };
 let seq = 0;
@@ -23,6 +23,15 @@ describe("merging events", () => {
     const known = [a, b];
     expect(mergeEvents(known, [b])).toBe(known);
     expect(mergeEvents([], [a, a])).toHaveLength(1);
+  });
+});
+
+describe("a whole answer", () => {
+  it("is the newest event, without calls and with nothing after it that the model goes on from", () => {
+    const events = [user("a", null), assistant("b", "a", ["c1"]), tool("c", "b", "c1"), assistant("d", "c"), user("e", "d")];
+    expect(["a", "b", "c", "d", "e", null].map((head) => isAnswered(events, head))).toEqual([false, false, false, true, false, false]);
+    const hint: ConversationEvent = { ...base("f", "d"), kind: "notice", body: { label: "hint", text: "Go on." } };
+    expect(isAnswered([...events.slice(0, 4), hint], "f")).toBe(false);
   });
 });
 

@@ -109,6 +109,12 @@ function attachResult(steps: Step[], result: EventOf<"tool">): void {
   }
 }
 
+/** Whether the newest event of the branch is a whole answer. The word that the work is over comes a moment after it. */
+export function isAnswered(events: ConversationEvent[], head: string | null): boolean {
+  const newest = visiblePath(events, head).at(-1);
+  return newest?.kind === "assistant" && newest.body.finish !== "tools";
+}
+
 /** The end of what may be spoken now: the last finished sentence or line after `from`, or -1 when there is none. */
 export function speakableEnd(text: string, from: number): number {
   const fresh = text.slice(from);

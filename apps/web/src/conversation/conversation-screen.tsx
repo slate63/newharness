@@ -30,7 +30,7 @@ import { Popover } from "../ui/popover.tsx";
 import { Composer, useAttachBlock } from "./composer.tsx";
 import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
 import { EffortPicker } from "./controls.tsx";
-import { buildItems, type EventOf, type Item } from "./history.ts";
+import { buildItems, isAnswered, type EventOf, type Item } from "./history.ts";
 import { LinkGuard } from "./link-dialog.tsx";
 import { LiveReply, MarkerView, Reply, UserMessage } from "./messages.tsx";
 import { choosable, defaultModel } from "./model-menu.tsx";
@@ -99,6 +99,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
   const next = model.connectionId === builtInEngine ? defaultModel(connections, roles) : model;
   useLengthCheck(next?.connectionId, next?.model, context?.assumed === true);
   const history = useMemo(() => buildItems(events, head), [events, head]);
+  const answered = useMemo(() => isAnswered(events, head), [events, head]);
   const { scroller, content, following, jump } = useFollowing();
   useSpokenReply(partial, events, activity === "running");
   const open = useStore(view, (state) => state.panel);
@@ -158,7 +159,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
       <div className="transcript" ref={scroller} tabIndex={-1} id="conversation">
         <div className="transcript-inner" ref={content}>
           {history.map((item) => <ItemView key={item.key} id={id} item={item} busy={busy} live={busy && item === last} newest={item === lastSaid} conversation={conversation} onRewind={isAgent ? setRewinding : null} />)}
-          {working && (partial !== null || pending.length === 0) && !(last?.type === "reply" && activity === "running" && partial === null && hasRunningTool(last)) && (
+          {working && (partial !== null || pending.length === 0) && !(last?.type === "reply" && activity === "running" && partial === null && (hasRunningTool(last) || (answered && !context?.compacting))) && (
             <LiveReply partial={partial} model={model} showHead={last?.type !== "reply"} waiting={activity === "queued" ? words.queued : context?.compacting ? strings.context.compactingNow : words.reading} />
           )}
           {queued.length > 0 && (

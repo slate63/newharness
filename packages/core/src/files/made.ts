@@ -275,9 +275,22 @@ export class MadeFiles {
     try { return this.#connected.workspaces.agentFolder(space, space.conversation(root)); } catch (error) { if (error instanceof UserError) return undefined; throw error; }
   }
   #onDisk(space: UserSpace, root: string, place: Place, path: string, most = 0): ReturnType<typeof sizeInside> {
-    const folder = this.#folder(space, root, place);
+    return this.#inFolder(this.#folder(space, root, place), path, most);
+  }
+  #inFolder(folder: string | undefined, path: string, most = 0): ReturnType<typeof sizeInside> {
     if (folder === undefined) return undefined;
     try { return sizeInside(folder, join(folder, path), most); } catch (error) { return passOver(error as NodeJS.ErrnoException); }
+  }
+  /** Those of these rows whose files are still there, for a list over many conversations. The folder of each is looked up once. */
+  present(space: UserSpace, rows: readonly Row[]): MadeFile[] {
+    const known = new Map<string, string | undefined>();
+    return rows.flatMap((row) => {
+      const [root, place] = [String(row.conversation_id), row.place as Place];
+      const key = `${place} ${root}`;
+      if (!known.has(key)) known.set(key, this.#folder(space, root, place));
+      const there = this.#inFolder(known.get(key), String(row.path));
+      return there ? [{ ...this.#shown(space, row, true), bytes: there.bytes }] : [];
+    });
   }
   /** `present`: it was just looked at, so the disk is not asked again. */
   #shown(space: UserSpace, row: Row, present = false): MadeFile {

@@ -144,7 +144,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
             fresh(row.id), forkId, row.type as string, row.title as string, row.language as string, row.updated_at as string, row.outside as number, row.copied as number, row.web_text as number, row.data_open as number);
           const [data, text] = ["panel_data", "panel_texts"].map((table) => store.db.get(`SELECT * FROM ${table} WHERE item_id = ?`, String(row.id)));
           if (data) copy.db.run("INSERT INTO panel_data (item_id, body, revision, updated_at) VALUES (?, ?, ?, ?)", fresh(row.id), data.body as string, data.revision as number, data.updated_at as string);
-          if (text) copy.db.run("INSERT INTO panel_texts (item_id, start, folded, words) VALUES (?, ?, ?, ?::tsvector)", fresh(row.id), text.start as string, text.folded as string, text.words as string);
+          if (text) copy.db.run("INSERT INTO panel_texts (item_id, start, folded, words, at) VALUES (?, ?, ?, ?::tsvector, ?)", fresh(row.id), text.start as string, text.folded as string, text.words as string, text.at as string);
         }
         for (const row of current.versions) copy.db.run("INSERT INTO panel_versions (item_id, number, at, made_by, hash, seen) VALUES (?, ?, ?, ?, ?, ?)", fresh(row.item_id), row.number as number, row.at as string, row.made_by as string, row.hash as string, row.seen as number);
         for (const row of pages) {

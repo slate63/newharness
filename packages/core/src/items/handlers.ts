@@ -1,6 +1,7 @@
 import { UserError } from "../errors.ts";
 import { newConversation } from "../server/conversation-handlers.ts";
 import type { Caller, Handlers, Services } from "../server/services.ts";
+import { listLibrary } from "./library.ts";
 
 /** While somebody types, a save every second or two must not count all their files again. */
 const whileTyping = 60_000;
@@ -68,6 +69,19 @@ export const itemHandlers: Handlers = {
       const item = await withRoom(s, user.id, bytes, () => (to.place === "chat" ? s.panel.copy(space, from, to.id) : intoNewChat(s, caller, from)));
       s.bus.toUser(user.id, { type: "panel.changed", item });
       return item;
+    },
+  },
+  "library.list": { run: (params, { space }, s) => listLibrary(s, space, params) },
+  "library.attachment": {
+    run: async ({ conversationId, id }, { user, space }, s) => {
+      const opened = async () => {
+        const found = await s.attachments.open(space, conversationId, id);
+        if (!found) throw new UserError("not-found", "This file is no longer there.");
+        return found;
+      };
+      const { name, file } = await opened();
+      await file.close();
+      return s.tickets.issue(user.id, { name, mediaType: "application/octet-stream", open: async () => { const { file: body } = await opened(); return { body: body.createReadStream({ start: 0 }), bytes: (await body.stat()).size }; } });
     },
   },
 };

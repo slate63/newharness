@@ -3,6 +3,14 @@ import * as e from "../entities.ts";
 import { type AccessOf, done, id, method } from "../method.ts";
 
 const title = z.string().trim().min(1).max(200);
+export const LibraryKind = z.enum([...e.PanelType.options, "file"]);
+export type LibraryKind = z.infer<typeof LibraryKind>;
+/** `chat` is the title of the conversation, empty for a reference file of a project. */
+export const LibraryEntry = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("item"), item: e.PanelItem, /** How its text begins. Empty for pages, drawings and diagrams. */ start: z.string(), chat: z.string(), projectId: id.nullable(), /** It stays without a chat. */ kept: z.boolean() }),
+  z.object({ kind: z.literal("file"), source: z.enum(["attachment", "project", "made"]), id, name: z.string(), mediaType: z.string(), bytes: z.number(), at: z.string(), conversationId: id.nullable(), chat: z.string(), projectId: id.nullable() }),
+]);
+export type LibraryEntry = z.infer<typeof LibraryEntry>;
 const TextChange = z.tuple([z.number().int().min(0), z.number().int().min(0), z.string()]);
 
 export const itemsMethods = {
@@ -14,8 +22,12 @@ export const itemsMethods = {
   "panel.delete": method(z.object({ conversationId: id, id }), done),
   /** Copies the newest version. The original stays. */
   "panel.copyTo": method(z.object({ conversationId: id, id, to: z.discriminatedUnion("place", [z.object({ place: z.literal("chat"), id }), z.object({ place: z.literal("new-chat") }), z.object({ place: z.literal("library") })]) }), e.PanelItem),
+  /** Items and files of all conversations that are not incognito and of all projects, the last changed first. `query` looks in titles and texts of items and in names of files. `after`: `next` of the answer before, with everything else as it was. */
+  "library.list": method(z.object({ query: z.string().max(300).optional(), kinds: z.array(LibraryKind).max(8).optional(), /** Null: those without a project. */ projectId: id.nullable().optional(), after: z.string().max(100).optional() }), z.object({ entries: z.array(LibraryEntry), next: z.string().nullable() })),
+  /** Downloads an attached file. */
+  "library.attachment": method(z.object({ conversationId: id, id }), z.object({ ticket: z.string() })),
 };
-export const itemsAccess = { "panel.create": "change", "panel.save": "change", "panel.update": "change", "panel.delete": "change", "panel.copyTo": "change" } as const satisfies AccessOf<typeof itemsMethods>;
+export const itemsAccess = { "panel.create": "change", "panel.save": "change", "panel.update": "change", "panel.delete": "change", "panel.copyTo": "change", "library.list": "read", "library.attachment": "read" } as const satisfies AccessOf<typeof itemsMethods>;
 export const itemsEvents = [
   z.object({ type: z.literal("panel.deleted"), conversationId: id, id }),
 ] as const;

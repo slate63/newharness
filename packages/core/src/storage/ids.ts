@@ -1,14 +1,20 @@
 import { createHash, randomBytes } from "node:crypto";
 
+/** In the order in which characters are sorted. */
 const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
 
-/** Sortable by time, unguessable in the rest. */
-export function newId(): string {
-  let time = Date.now();
+const timeLetters = 9;
+/** What the ids of this moment begin with, or of the nearest one that an id can hold. */
+export function timeHead(ms: number): string {
+  let time = Math.min(Math.max(ms, 0), 32 ** timeLetters - 1);
   let head = "";
-  for (let i = 0; i < 9; i++) { head = alphabet[time % 32] + head; time = Math.floor(time / 32); }
-  return head + [...randomBytes(13)].map((byte) => alphabet[byte % 32]).join("");
+  for (let i = 0; i < timeLetters; i++) { head = alphabet[time % 32] + head; time = Math.floor(time / 32); }
+  return head;
 }
+/** Sortable by time, unguessable in the rest. */
+export const newId = (): string => timeHead(Date.now()) + [...randomBytes(13)].map((byte) => alphabet[byte % 32]).join("");
+/** When an id was made. */
+export const timeOf = (id: string): string => new Date([...id.slice(0, timeLetters)].reduce((time, letter) => time * 32 + alphabet.indexOf(letter), 0)).toISOString();
 
 /** Short enough for a model to copy. Unique only among a few, and no secret. */
 export const newKey = (): string => [...randomBytes(6)].map((byte) => alphabet[byte % 32]).join("");

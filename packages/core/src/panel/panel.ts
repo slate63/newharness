@@ -49,9 +49,9 @@ export class Panel {
     if (!row) throw notFound("side-panel item");
     return row;
   }
-  #item(space: UserSpace, row: Row): PanelItem {
+  #item(space: UserSpace, row: Row, its?: readonly Row[]): PanelItem {
     const [id, conversationId] = [String(row.id), String(row.conversation_id)];
-    const versions = this.#db(space, conversationId).all("SELECT * FROM panel_versions WHERE item_id = ? ORDER BY number", id)
+    const versions = (its ?? this.#db(space, conversationId).all("SELECT * FROM panel_versions WHERE item_id = ? ORDER BY number", id))
       .map((version) => ({ number: Number(version.number), at: String(version.at), by: version.made_by as Maker, hash: String(version.hash) }));
     return {
       id, conversationId, type: row.type as PanelType, title: String(row.title), language: String(row.language), updatedAt: String(row.updated_at), versions,
@@ -62,6 +62,12 @@ export class Panel {
     return this.#db(space, conversationId).all("SELECT * FROM panel_items WHERE conversation_id = ? ORDER BY updated_at DESC", conversationId).map((row) => this.#item(space, row));
   }
   get(space: UserSpace, conversationId: string, id: string): PanelItem { return this.#item(space, this.#row(space, conversationId, id)); }
+  /** Items of any conversations that are not incognito, by their ids. All are read at once, because one after the other takes long. */
+  several(space: UserSpace, ids: readonly string[]): Map<string, PanelItem> {
+    const read = (sql: string): Row[] => space.db.all(sql, JSON.stringify(ids));
+    const versions = Map.groupBy(read("SELECT * FROM panel_versions WHERE item_id IN (SELECT json_array_elements_text(?::json)) ORDER BY number"), (row) => String(row.item_id));
+    return new Map(read("SELECT * FROM panel_items WHERE id IN (SELECT json_array_elements_text(?::json))").map((row) => [String(row.id), this.#item(space, row, versions.get(String(row.id)) ?? [])]));
+  }
   /** Whether a model wrote it while text from the web was there. */
   hasWebText(space: UserSpace, conversationId: string, id: string): boolean { return this.#row(space, conversationId, id).web_text === 1; }
 

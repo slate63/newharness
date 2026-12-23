@@ -348,7 +348,9 @@ it.each([false, true])("keeps what is known of an item, what was entered in it a
   panel.save(space(), id, item.id, panel.content(space(), id, item.id).hash, { content: "typed" });
   const { db } = space().storeFor(id);
   db.run("INSERT INTO panel_data (item_id, body, revision, updated_at) VALUES (?, ?, 7, 'then')", item.id, '[["__proto__","kept"]]');
-  db.run("INSERT INTO panel_texts (item_id, start, folded, words) VALUES (?, 'typed', 'lisboa typed', array_to_tsvector(string_to_array('lisboa typed', ' ')))", item.id);
+  // Outside of an incognito chat there is one already.
+  db.run("DELETE FROM panel_texts WHERE item_id = ?", item.id);
+  db.run("INSERT INTO panel_texts (item_id, start, folded, words, at) VALUES (?, 'typed', 'lisboa typed', array_to_tsvector(string_to_array('lisboa typed', ' ')), 'then')", item.id);
 
   const fork = (await ada.call("conversations.fork", { id })).id;
   const copy = space().storeFor(fork).db;

@@ -344,7 +344,7 @@ it("opens, forks and exports the items of an earlier version, and does not know 
   its.db.run("DROP INDEX panel_items_updated");
   its.db.run("ALTER TABLE panel_items DROP COLUMN outside, DROP COLUMN copied, DROP COLUMN web_text, DROP COLUMN data_open");
   its.db.run("ALTER TABLE panel_versions DROP COLUMN seen");
-  its.db.run("DELETE FROM schema_version WHERE version = 10");
+  its.db.run("DELETE FROM schema_version WHERE version IN (10, 31)");
   client.close();
   await first.stop();
 

@@ -5,7 +5,7 @@ import { readFrameMessage } from "./frame-message.ts";
 import { clampPanel, resizeByKey } from "./size.ts";
 
 const item = (id: string, count: number, by: "model" | "user" = "model"): PanelItem => ({
-  id, conversationId: "c", type: "code", title: id, language: "", updatedAt: "", versions: Array.from({ length: count }, (_unused, index) => ({ number: index + 1, at: "", by })),
+  id, conversationId: "c", type: "code", title: id, language: "", updatedAt: "", outside: false, dataOpen: false, bytes: 0, versions: Array.from({ length: count }, (_unused, index) => ({ number: index + 1, at: "", by, hash: String(index + 1) })),
 });
 const state = (change: Partial<PanelState> = {}): PanelState => ({ conversationId: "c", items: [item("a", 2)], shown: null, version: null, ...change });
 
@@ -50,6 +50,11 @@ describe("when an item changes", () => {
   it("moves a visible item to its new version and leaves the others", () => {
     expect(afterChange(state({ shown: "a", version: 1 }), item("a", 3), true)).toMatchObject({ shown: "a", version: null });
     expect(afterChange(state({ shown: "a", version: 1 }), item("a", 2), true)).toMatchObject({ version: 1 });
+  });
+  it("moves on also when an old version went as the new one came", () => {
+    const full = item("a", 3);
+    const next = { ...full, versions: item("a", 4).versions.toSpliced(1, 1) };
+    expect(afterChange(state({ items: [full], shown: "a", version: 1 }), next, true)).toMatchObject({ version: null });
   });
   it("ignores other conversations", () => {
     const before = state();

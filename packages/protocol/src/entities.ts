@@ -310,11 +310,17 @@ export type Memory = z.infer<typeof Memory>;
 export const MemoryProposal = z.object({ id, scope: z.enum(["project", "everywhere"]), projectId: id.nullable(), text: z.string(), conversationId: id, createdAt: time });
 export type MemoryProposal = z.infer<typeof MemoryProposal>;
 
-export const PanelType = z.enum(["markdown", "code", "html", "svg", "diagram"]);
+export const PanelType = z.enum(["markdown", "code", "html", "svg", "diagram", "sheet", "slides"]);
 export type PanelType = z.infer<typeof PanelType>;
-/** Something the model made that is shown beside the conversation. Every change is a new version. */
+/** Something that is shown beside the conversation, with its versions. The person's own changes gather in one until the model knows of it. */
 export const PanelItem = z.object({
-  id, conversationId: id, type: PanelType, title: z.string(), language: z.string(), versions: z.array(z.object({ number: z.number().int(), at: time, by: z.enum(["model", "user"]) })), updatedAt: time,
+  id, conversationId: id, type: PanelType, title: z.string(), language: z.string(), versions: z.array(z.object({ number: z.number().int(), at: time, by: z.enum(["model", "user"]), /** SHA-256 of its text. */ hash: z.string() })), updatedAt: time,
+  /** It may hold text the person did not write. */
+  outside: z.boolean(),
+  /** The assistant may read what was entered in the page. */
+  dataOpen: z.boolean(),
+  /** Size of the newest version. */
+  bytes: z.number(),
 });
 export type PanelItem = z.infer<typeof PanelItem>;
 

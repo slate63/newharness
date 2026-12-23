@@ -1,10 +1,11 @@
-import { existsSync, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join, parse } from "node:path";
 import { copiedUpTo, type ConversationEvent } from "@newharness/protocol";
 import { filesOf, wasRead } from "../attachments/attachments.ts";
 import { UserError } from "../errors.ts";
 import { renameNotes } from "../files/overview.ts";
 import { folderBytes } from "../server/upkeep.ts";
+import type { Database, Row } from "../storage/database.ts";
 import { idInText, newId } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 import { copyInside } from "../workspace/copy-inside.ts";
@@ -46,6 +47,26 @@ function withSharedNotice(path: ConversationEvent[], events: readonly Conversati
   // Nothing may stand between a call and its result.
   while (path[at]?.kind === "tool") at++;
   return path.toSpliced(at, 0, notice);
+}
+
+/**
+ * The rows of the side-panel items, read again now that their files are copied. Meanwhile the person can have typed on in a newest version, which keeps its number:
+ * that one file is copied again, in one go with the reading. What was added since stays behind, and what was removed goes from the copy too.
+ */
+function itemsNow(db: Database, items: readonly Row[], versions: readonly Row[], from: string, to: string): { items: Row[]; versions: Row[] } {
+  const found = items.flatMap((old) => {
+    const id = String(old.id);
+    const item = db.get("SELECT * FROM panel_items WHERE id = ?", id);
+    if (!item) { rmSync(join(to, id), { recursive: true, force: true }); return []; }
+    const known = versions.filter((version) => version.item_id === id).map((version) => Number(version.number));
+    const kept = db.all("SELECT * FROM panel_versions WHERE item_id = ? ORDER BY number", id).filter((version) => known.includes(Number(version.number)));
+    const numbers = new Set(kept.map((version) => Number(version.number)));
+    for (const number of known) if (!numbers.has(number)) rmSync(join(to, id, String(number)), { force: true });
+    const last = String(Math.max(...known));
+    if (item.updated_at !== old.updated_at && existsSync(join(from, id, last))) copyFileSync(join(from, id, last), join(to, id, last));
+    return [{ item, versions: kept }];
+  });
+  return { items: found.map(({ item }) => item), versions: found.flatMap((each) => each.versions) };
 }
 
 /**
@@ -97,6 +118,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
     renameNotes(to, ids);
     // Deleted meanwhile, and its files with it: the copy would have holes.
     if (!space.has(id)) throw new UserError("not-found", "The conversation was deleted before its copy was ready.");
+    const current = itemsNow(store.db, items, versions, join(from, "panel"), join(to, "panel"));
     // What is named after something that has another id here.
     for (const folder of [join(to, "panel"), join(to, "views")]) {
       if (existsSync(folder)) for (const file of readdirSync(folder)) {
@@ -116,8 +138,14 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
         }
         for (const { id: old, body } of prefixes) copy.db.run("INSERT INTO prefixes VALUES (?, ?)", fresh(old), body);
         for (const row of stands) copy.db.run("INSERT INTO stands VALUES (?, ?, ?, ?)", fresh(row.event_id), forkId, row.place as string, row.move as string);
-        for (const row of items) copy.db.run("INSERT INTO panel_items VALUES (?, ?, ?, ?, ?, ?)", fresh(row.id), forkId, row.type as string, row.title as string, row.language as string, row.updated_at as string);
-        for (const row of versions) copy.db.run("INSERT INTO panel_versions VALUES (?, ?, ?, ?, ?)", fresh(row.item_id), row.number as number, row.at as string, row.made_by as string, row.hash as string);
+        for (const row of current.items) {
+          copy.db.run("INSERT INTO panel_items (id, conversation_id, type, title, language, updated_at, outside, copied, web_text, data_open) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            fresh(row.id), forkId, row.type as string, row.title as string, row.language as string, row.updated_at as string, row.outside as number, row.copied as number, row.web_text as number, row.data_open as number);
+          const [data, text] = ["panel_data", "panel_texts"].map((table) => store.db.get(`SELECT * FROM ${table} WHERE item_id = ?`, String(row.id)));
+          if (data) copy.db.run("INSERT INTO panel_data (item_id, body, revision, updated_at) VALUES (?, ?, ?, ?)", fresh(row.id), data.body as string, data.revision as number, data.updated_at as string);
+          if (text) copy.db.run("INSERT INTO panel_texts (item_id, start, folded, words) VALUES (?, ?, ?, ?::tsvector)", fresh(row.id), text.start as string, text.folded as string, text.words as string);
+        }
+        for (const row of current.versions) copy.db.run("INSERT INTO panel_versions (item_id, number, at, made_by, hash, seen) VALUES (?, ?, ?, ?, ?, ?)", fresh(row.item_id), row.number as number, row.at as string, row.made_by as string, row.hash as string, row.seen as number);
         for (const row of pages) {
           copy.db.run("INSERT INTO web_pages (conversation_id, number, address, final_address, origin, state, title, snippet, date, problem, characters, hash, links, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             forkId, row.number as number, row.address as string, row.final_address as string, row.origin as string, row.state as string, row.title as string, row.snippet as string, row.date as string | null, row.problem as string, row.characters as number, row.hash as string, row.links as string, row.at as string);

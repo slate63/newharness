@@ -173,7 +173,7 @@ export const coreMethods = {
   "attachments.remove": method(z.object({ conversationId: id, id }), done),
 
   "panel.list": method(z.object({ conversationId: id }), z.array(e.PanelItem)),
-  "panel.content": method(z.object({ conversationId: id, id, version: z.number().int().optional() }), z.object({ version: z.number().int(), content: z.string() })),
+  "panel.content": method(z.object({ conversationId: id, id, version: z.number().int().optional() }), z.object({ version: z.number().int(), content: z.string(), hash: z.string() })),
   /** An address for the isolated frame. It carries no session and stops working after a short while; ask again to reload. */
   "panel.frame": method(z.object({ conversationId: id, id, version: z.number().int().optional(), theme: z.enum(["light", "dark"]) }), z.object({
     url: z.string(),

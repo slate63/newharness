@@ -12,6 +12,8 @@ export function afterChange(state: PanelState, item: PanelItem, mayOpen: boolean
   const known = state.items.find((each) => each.id === item.id);
   const items = putItem(state.items, item);
   if (!known && mayOpen) return { ...state, items, shown: item.id, version: null };
-  const grew = known !== undefined && item.versions.length > known.versions.length;
+  // Their count stays the same once the oldest ones go.
+  const newest = ({ versions }: PanelItem) => versions.at(-1)?.number ?? 0;
+  const grew = known !== undefined && newest(item) > newest(known);
   return { ...state, items, version: state.shown === item.id && grew ? null : state.version };
 }

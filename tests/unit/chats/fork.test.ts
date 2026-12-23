@@ -2,9 +2,17 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { sha256 } from "../../../packages/core/src/storage/ids.ts";
 import type { TestClient } from "../../fixtures/client.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
+
+/** Told each time a folder of a conversation was copied, so a test can do something at just that moment. */
+const copying = vi.hoisted(() => ({ done: undefined as ((from: string) => void) | undefined }));
+vi.mock("../../../packages/core/src/workspace/copy-inside.ts", async (original) => {
+  const real = await original<typeof import("../../../packages/core/src/workspace/copy-inside.ts")>();
+  return { ...real, copyInside: async (...given: Parameters<typeof real.copyInside>) => { await real.copyInside(...given); copying.done?.(given[0]); } };
+});
 
 let server: TestServer;
 let ada: TestClient;
@@ -271,12 +279,14 @@ async function large(files = 1500) {
   return id;
 }
 const kept = () => readdirSync(join(space().folder, "conversations")).sort();
+/** Once the copy has begun, which takes a busy machine a while. */
+const copyBegun = () => expect.poll(() => kept().some((name) => name.endsWith(".unfinished")), { timeout: 15_000, interval: 5 }).toBe(true);
 
 it("is seen by nobody until it is whole", async () => {
   const id = await large();
   const before = (await ada.call("conversations.list", {})).length;
   const forking = ada.call("conversations.fork", { id });
-  await expect.poll(() => kept().some((name) => name.endsWith(".unfinished"))).toBe(true);
+  await copyBegun();
   expect(await ada.call("conversations.list", {})).toHaveLength(before);
   const fork = await forking;
   expect(kept().filter((name) => name.endsWith(".unfinished"))).toEqual([]);
@@ -288,7 +298,7 @@ it("is refused, and leaves nothing behind, when the original is deleted meanwhil
   const id = await large();
   const before = kept().filter((name) => name !== id);
   const forking = ada.call("conversations.fork", { id }).catch((error: unknown) => error);
-  await expect.poll(() => kept().some((name) => name.endsWith(".unfinished"))).toBe(true);
+  await copyBegun();
   await ada.call("conversations.delete", { id });
   expect(await forking).toMatchObject({ code: "not-found" });
   expect(kept()).toEqual(before);
@@ -324,4 +334,60 @@ it.runIf(process.platform === "linux")("copies files whose names are not readabl
   writeFileSync(inside(folder), "coffee");
   const fork = await ada.call("conversations.fork", { id });
   expect(readFileSync(inside(join(space().conversationFolder(fork.id), "scratch")), "utf8")).toBe("coffee");
+});
+
+it.each([false, true])("keeps what is known of an item, what was entered in it and what search knows of it (incognito: %s)", async (incognito) => {
+  const { panel } = server.core.services;
+  const { id } = await ada.call("conversations.create", { kind: "chat", incognito });
+  const { id: elsewhere } = await ada.call("conversations.create", { kind: "chat" });
+  await ada.say(id, "one");
+  const source = panel.create(space(), elsewhere, { type: "html", title: "Lisboâ", content: "first", language: "" }, "user", { outside: true, webText: true });
+  const item = panel.copy(space(), { conversationId: elsewhere, id: source.id }, id);
+  panel.change(space(), id, item.id, { dataOpen: true });
+  panel.update(space(), id, item.id, "second");
+  panel.save(space(), id, item.id, panel.content(space(), id, item.id).hash, { content: "typed" });
+  const { db } = space().storeFor(id);
+  db.run("INSERT INTO panel_data (item_id, body, revision, updated_at) VALUES (?, ?, 7, 'then')", item.id, '[["__proto__","kept"]]');
+  db.run("INSERT INTO panel_texts (item_id, start, folded, words) VALUES (?, 'typed', 'lisboa typed', array_to_tsvector(string_to_array('lisboa typed', ' ')))", item.id);
+
+  const fork = (await ada.call("conversations.fork", { id })).id;
+  const copy = space().storeFor(fork).db;
+  const [own] = await ada.call("panel.list", { conversationId: fork });
+  expect(own?.id).not.toBe(item.id);
+  const [of, its] = [item.id, own?.id as string];
+  const rows = (from: typeof db, table: string, key: string, value: string) => from.all(`SELECT * FROM ${table} WHERE ${key} = ? ORDER BY 1, 2`, value).map(({ id: _id, item_id: _item, conversation_id: _conversation, ...row }) => row);
+  expect(rows(copy, "panel_items", "id", its)).toMatchObject([{ outside: 1, copied: 1, web_text: 1, data_open: 1 }]);
+  expect(rows(copy, "panel_versions", "item_id", its).map(({ number, seen }) => [number, seen])).toEqual([[1, 0], [2, 1], [3, 0]]);
+  for (const [table, key] of [["panel_items", "id"], ["panel_versions", "item_id"], ["panel_data", "item_id"], ["panel_texts", "item_id"]] as const) {
+    expect(rows(copy, table, key, its), table).toEqual(rows(db, table, key, of));
+    expect(rows(copy, table, key, its), table).not.toEqual([]);
+  }
+  expect(copy.get("SELECT 1 AS one FROM panel_texts WHERE item_id = ? AND words @@ 'lisboa'::tsquery", its)).toBeDefined();
+  expect(panel.content(space(), fork, its).content).toBe("typed");
+});
+
+it.each([["before", "attachments"], ["after", "panel"]])("holds each item whole when it is changed or removed by hand just %s its files are copied", async (_when, folder) => {
+  const { panel } = server.core.services;
+  const { id } = await ada.call("conversations.create", { kind: "chat" });
+  const make = (content: string) => panel.create(space(), id, { type: "markdown", title: "Page", language: "", content }, "user").id;
+  const [typed, removed, long] = [make("before"), make("private"), make("1")];
+  for (let number = 2; number <= 200; number++) panel.update(space(), id, long, String(number));
+  const own = space().conversationFolder(id);
+  copying.done = (from) => {
+    if (from !== join(own, folder)) return;
+    panel.save(space(), id, typed, panel.content(space(), id, typed).hash, { content: "after" });
+    panel.remove(space(), id, removed);
+    panel.update(space(), id, long, "201");
+    make("too late");
+  };
+  const fork = await ada.call("conversations.fork", { id }).finally(() => { copying.done = undefined; });
+  expect(await ada.call("panel.list", { conversationId: id })).toHaveLength(3);
+  const items = await ada.call("panel.list", { conversationId: fork.id });
+  const versions = items.map((item) => item.versions.map(({ number, hash }) => {
+    const { content } = panel.content(space(), fork.id, item.id, number);
+    expect(hash).toBe(sha256(content));
+    return content;
+  }));
+  expect(versions.sort((a, b) => a.length - b.length)).toEqual([["after"], ["1", ...Array.from({ length: 198 }, (_, index) => String(index + 3))]]);
+  expect(filesBelow(join(space().conversationFolder(fork.id), "panel")).filter((path) => readFileSync(path, "utf8") === "private")).toEqual([]);
 });

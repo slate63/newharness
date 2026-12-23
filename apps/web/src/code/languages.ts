@@ -26,5 +26,5 @@ export function languageOf(path: string): string {
 
 /** The language the source of a side-panel item is written in. */
 export function languageOfItem({ type, language }: Pick<PanelItem, "type" | "language">): string {
-  return { code: language, markdown: "markdown", html: "xml", svg: "xml", diagram: "" }[type];
+  return { code: language, markdown: "markdown", html: "xml", svg: "xml", diagram: "", sheet: "", slides: "markdown" }[type];
 }

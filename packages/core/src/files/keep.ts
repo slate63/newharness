@@ -150,7 +150,8 @@ export const fileHandlers: Handlers = {
         const text = textIn(await contentOf(s, space, conversationId, id, largestItem, "That is too large for the side panel: at most 2 MB."));
         const type = panelTypes[extension] ?? "code";
         if (text === undefined || (type === "code" && mediaType.startsWith("image/"))) throw notText();
-        const item = await withRoom(s, space, Buffer.byteLength(text), () => s.panel.create(space, rootOf(space, conversationId), { type, title: name, content: text, language: type === "code" ? extension.slice(1) : "" }));
+        // A step made the file, perhaps on another branch, so its text is never taken for the person's own.
+        const item = await withRoom(s, space, Buffer.byteLength(text), () => s.panel.create(space, rootOf(space, conversationId), { type, title: name, content: text, language: type === "code" ? extension.slice(1) : "" }, "model", { outside: true }));
         s.bus.toUser(space.id, { type: "panel.changed", item });
         return { name: item.title };
       }

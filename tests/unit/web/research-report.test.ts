@@ -15,8 +15,8 @@ const headings = (html: string) => [...html.matchAll(/<h\d>(.*?)<\/h\d>/gs)].map
 /** Whether everything that leads somewhere, is drawn, or looks like a heading comes from the code. */
 function expectOwn(given: Partial<ReportInput>, titles = ["Ferries", "Times", "What could not be found", "Sources"]) {
   const report = writeReport(input(given)), html = drawn(report), about = JSON.stringify(given).slice(0, 300);
-  for (const [, link] of html.matchAll(/<a\b([^>]*)>/g)) expect(link, about).toBe(` href="${address.replace("&", "&amp;")}" title="${address.replace("&", "&amp;")}"`);
-  expect(html.replace(/<a [^>]*>\[3\]<\/a>/g, ""), about).not.toMatch(/<\/?a\b|<img|<script|<iframe|<svg|<diagram-or-code|nh-math|<input|onerror=[^&]*>/);
+  for (const [, link] of html.matchAll(/<a\b([^>]*)>/g)) expect(link, about).toBe(` href="${address.replaceAll("&", "&amp;")}" title="${address.replaceAll("&", "&amp;")}"`);
+  expect(html.replace(/<a [^>]*>\[3\]<\/a>/g, ""), about).not.toMatch(/<\/?a\b|<img|<script|<iframe|<svg|<diagram-or-code|nh-math|<input|onerror=[^&]*>/i);
   if (titles.length) expect(headings(html), about).toEqual(titles); else expect(headings(html), about).toHaveLength(4);
 }
 
@@ -62,7 +62,7 @@ describe("a report in the app's own reader", () => {
   });
   it("shows a title and a file's name as they are written", () => {
     for (const title of ["a](b) <c> *d* _e_ `f` ~g~ $h$ |i| \\j &amp; R&D #k [2026] \\(l\\) \\[m\\]", "1. x", "- x", "C #", "a \\"]) {
-      const html = drawn(writeReport(input({ pages: input().pages.map((page) => ({ ...page, title })) }))), decoded = html.replace(/<[^>]*>/g, "").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", "\"").replace(/&#(\d+);/g, (_whole, code: string) => String.fromCharCode(Number(code))).replaceAll("&amp;", "&");
+      const html = drawn(writeReport(input({ pages: input().pages.map((page) => ({ ...page, title })) }))), decoded = html.split(/<[^>]*>/).join("").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", "\"").replace(/&#(\d+);/g, (_whole, code: string) => String.fromCharCode(Number(code))).replaceAll("&amp;", "&");
       expect(decoded, title).toContain(`example.org: ${title}, read on`);
     }
   });

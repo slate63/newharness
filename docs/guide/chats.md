@@ -55,3 +55,11 @@ When a model of the chat runs outside your network and you have not yet agreed t
 ### Links to a message
 
 If a link leads to a message that is in another version of the chat, because you edited a message or asked for another answer, the page says so and offers to show it.
+
+## Back on a phone
+
+On a narrow screen the Back button or gesture of your phone first closes what lies over the chat: a dialog, then the side panel, then the menu. Only when nothing is open does it leave the chat. If you have written something in a dialog, it asks before it closes.
+
+A message you are writing stays in its chat when you go elsewhere, until you reload the page.
+
+When you come back to NewHarness from another app, it connects again by itself within a few seconds.

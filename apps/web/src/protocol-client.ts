@@ -130,6 +130,9 @@ export type ClientListener = { status: (status: ConnectionStatus, retryAt: numbe
 const signedOutCode = 4401;
 const firstDelay = 500;
 const longestDelay = 20_000;
+/** A page hidden for longer may have lost its connection without a word. */
+const longHidden = 20_000;
+const answersWithin = 3_000;
 
 export class ProtocolClient {
   #socket: WebSocket | null = null;
@@ -138,7 +141,8 @@ export class ProtocolClient {
   #nextId = 1;
   #delay = firstDelay;
   #timer: ReturnType<typeof setTimeout> | undefined;
-  #stopped = false;
+  /** Until it is first told to connect, and after it was told to stop. */
+  #stopped = true;
 
   constructor(listener: ClientListener) {
     this.#listener = listener;
@@ -185,6 +189,18 @@ export class ProtocolClient {
     if (this.#timer !== undefined && !this.#stopped) this.connect();
   }
 
+  /** The person is back at the page, which was hidden for this many milliseconds. */
+  returned(hiddenFor: number): void {
+    if (this.#stopped) return;
+    const socket = this.#socket;
+    if (!socket) return this.connect();
+    if (hiddenFor <= longHidden) return;
+    if (socket.readyState !== WebSocket.OPEN) return this.connect();
+    const timer = setTimeout(() => { if (socket === this.#socket) this.connect(); }, answersWithin);
+    // Any answer will do, also a refusal.
+    void this.request("server.info", {}).catch(() => undefined).finally(() => clearTimeout(timer));
+  }
+
   close(): void {
     this.#stop("closed");
   }
@@ -226,12 +242,13 @@ export class ProtocolClient {
   async #reconnect(): Promise<void> {
     try {
       const session = await getSession();
-      if (this.#stopped) return;
+      // Whoever came back to the page meanwhile has begun a connection already.
+      if (this.#stopped || this.#socket) return;
       if (session.protocolVersion !== PROTOCOL_VERSION) return this.#stop("outdated");
       if (session.state !== "signed-in") return this.#stop("signed-out");
       this.connect();
     } catch {
-      if (!this.#stopped) this.#retry();
+      if (!this.#stopped && !this.#socket) this.#retry();
     }
   }
 

@@ -67,7 +67,7 @@ export function ImportDialog({ onClose, onKept }: { onClose: () => void; onKept:
   const count = ticked(lines).length;
   const next = found && found.left > 0 ? found : null;
   return (
-    <Dialog wide title={words.open} onClose={close}>
+    <Dialog wide title={words.open} onClose={close} unsaved={!found && pasted.trim() !== ""}>
       {off && <Notice>{words.off}</Notice>}
       <TextField label={words.source} help={words.sourceHelp} value={source} onChange={setSource} maxLength={60} autoComplete="off" />
       <div className="import-ask">

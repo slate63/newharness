@@ -17,7 +17,7 @@ function PasswordForm({ problem, needsCode, busy }: { problem: string | null; ne
   const [code, setCode] = useState("");
   const missing = password === "" || (needsCode && code.trim() === "");
   return (
-    <Dialog title={strings.confirm.title} onClose={closePassword}>
+    <Dialog title={strings.confirm.title} onClose={closePassword} unsaved={false}>
       <form
         onSubmit={(event) => {
           event.preventDefault();

@@ -7,6 +7,7 @@ import { leaveConversation, reopen } from "./open-conversation.ts";
 import { loadPreferences, preferences, updatePreferences } from "./preferences.ts";
 import { watchInstall } from "./install.ts";
 import { pageUsed, reportPresence, watchPresence } from "./presence.ts";
+import { followBack } from "./layers.ts";
 import { followAddress, go, route } from "./route.ts";
 import { loadFolders } from "./folders.ts";
 import { loadWorkspaces } from "./workspaces.ts";
@@ -18,7 +19,7 @@ import { loadProjects } from "./projects.ts";
 import { loadSkills } from "./skills.ts";
 import { loadWebStatus } from "./web.ts";
 import { refreshInfo } from "./info.ts";
-import { onLeft, onOpened, onPushed, start } from "./session.ts";
+import { client, onLeft, onOpened, onPushed, start } from "./session.ts";
 import { playSound, unlockSound } from "./sound.ts";
 import { dismissTagged, showToast } from "./toasts.ts";
 import { strings } from "../strings.ts";
@@ -75,6 +76,21 @@ function untell(conversationId?: string): void {
   dismissTagged(conversationId);
 }
 
+/** A phone cuts the connection of a page that is hidden, and often does not say so. */
+function watchReturn(): void {
+  let hiddenAt: number | null = null;
+  const hidden = (): void => { hiddenAt ??= Date.now(); };
+  const shown = (): void => {
+    if (document.visibilityState !== "visible") return;
+    client.returned(hiddenAt === null ? 0 : Date.now() - hiddenAt);
+    hiddenAt = null;
+  };
+  document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? hidden() : shown()));
+  addEventListener("pagehide", hidden);
+  addEventListener("pageshow", shown);
+  addEventListener("online", shown);
+}
+
 /** Wires the state modules together. After every (re)connection everything is asked for again, so the page catches up. */
 export function startInterface(): void {
   watchInstall();
@@ -88,6 +104,8 @@ export function startInterface(): void {
   watchPresence();
   for (const kind of ["click", "keydown"]) addEventListener(kind, () => { if (preferences.get().settings?.sound) unlockSound(); }, { capture: true });
   followAddress();
+  followBack();
+  watchReturn();
   // Settings lie over the conversation, so it stays open behind them; a new chat replaces it.
   route.subscribe(() => route.get().screen === "new" && leaveConversation());
   void start();

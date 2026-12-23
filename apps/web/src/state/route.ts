@@ -1,3 +1,4 @@
+import { whenSettled } from "./layers.ts";
 import { createStore } from "./store.ts";
 
 export type SettingsSection = "general" | "phone" | "models" | "permissions" | "account" | "privacy" | "storage" | "users" | "server" | "audit" | "api";
@@ -54,8 +55,8 @@ export function followAddress(): void {
 
 export function go(next: Route): void {
   if (routeAddress(next) === location.hash) route.set(next);
-  else location.hash = routeAddress(next);
+  else whenSettled(() => { location.hash = routeAddress(next); });
 }
 
 /** Like `go`, but the address left behind is not one to step back to. */
-export const goInstead = (next: Route): void => location.replace(routeAddress(next));
+export const goInstead = (next: Route): void => whenSettled(() => location.replace(routeAddress(next)));

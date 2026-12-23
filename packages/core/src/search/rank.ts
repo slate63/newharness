@@ -1,7 +1,9 @@
 const stop = new Set("a an and are as at be by can do does for from has have how i if in into is it its me my of on or our please that the their them then there this to use using was we what when which will with you your".split(" "));
 
+/** Two letters that are written out as a whole sentence each. A page full of them would grow to many times its size and keep the server busy. */
+const sentenceLetters = /[\ufdfa\ufdfb]/g;
 export function terms(text: string): string[] {
-  return (text.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [])
+  return (text.replace(sentenceLetters, " ").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [])
     .filter((word) => word.length > 1 && !stop.has(word)).map(stem);
 }
 /** Takes off common endings. A word that is nothing but an ending, such as one half of a word broken at a line end, stays. */

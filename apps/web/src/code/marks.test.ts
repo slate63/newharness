@@ -1,5 +1,5 @@
 import hljs from "highlight.js/lib/common";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { languageOf } from "./languages.ts";
 import { type Mark, marksOf } from "./marks.ts";
 import { coloured } from "./pieces.ts";
@@ -103,6 +103,21 @@ it("does not end the colours in the middle of a character", () => {
   const text = `//${"x".repeat(99_997)}\u{1f600}`;
   expect(marksOf(text, "javascript")).toEqual([{ from: 0, to: 99_999, kind: "comment" }]);
   expect(marksOf("//\ud83d", "javascript")).toEqual([{ from: 0, to: 2, kind: "comment" }]);
+});
+it.each([["perl", "my $\u{1f600} = 1;"], ["ruby", "$\u{1f600} = 1"], ["css", "a > b#\\\u{1f600} { color: red; }"]])("keeps a character whole that the library cuts in two, in %s", (language, text) => {
+  const pieces = coloured(text, marksOf(text, language)).map((piece) => (typeof piece === "string" ? piece : piece.text));
+  expect(pieces.length).toBeGreaterThan(1);
+  expect(pieces.filter((piece) => !piece.isWellFormed())).toEqual([]);
+  expect(pieces.join("")).toBe(text);
+});
+it.each([["other words", "CONST"], ["less", "cons"], ["more", "constant"], ["markup that is not the library's", "<b>const</b>"]])("gives no colours when the library answers with %s", (_what, inside) => {
+  const highlight = vi.spyOn(hljs, "highlight").mockReturnValue({ ...hljs.highlight("const", { language: "typescript" }), value: `<span class="hljs-keyword">${inside}</span>` });
+  try {
+    expect(marksOf("const", "typescript")).toEqual([]);
+    expect(highlight).toHaveBeenCalled();
+  } finally {
+    highlight.mockRestore();
+  }
 });
 it("leaves everything after 20,000 coloured pieces plain", () => {
   const text = "1,".repeat(30_000);

@@ -1,6 +1,6 @@
 /** What MCP servers are called in the names of their tools and prompts. Used by the core and by the interface, so that both say the same. */
 
-export const serverSlug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+export const serverSlug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 export type NamedServer = { id: string; name: string; /** The workspace whose file named it, if one did. */ workspaceId?: string | null | undefined };
 /** Whether a conversation of this workspace, or of none, has this server. */

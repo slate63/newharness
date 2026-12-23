@@ -122,11 +122,11 @@ test("agent work that goes on from a chat takes its files along, unless the pers
     await page.goto(`http://localhost:${server.port}/#/c/${id}`);
     await page.getByRole("listitem").filter({ hasText: "Rain" }).last().getByRole("button").click();
     await page.getByRole("menuitem", { name: "Continue as agent work" }).click();
-    await page.getByRole("dialog").getByLabel("Workspace").selectOption({ label: "Website" });
+    await page.getByRole("dialog").getByLabel("Workspace", { exact: true }).selectOption({ label: "Website" });
   };
   const start = async () => { await page.getByRole("dialog").getByRole("button", { name: "Continue", exact: true }).click(); await expect(page.getByRole("dialog")).toHaveCount(0); };
   await making({}, "Nothing yet.");
-  await expect(page.getByText("Nothing yet.")).toBeVisible();
+  await expect(page.getByRole("article").getByText("Nothing yet.")).toBeVisible();
   await goOn();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Continue", exact: true })).not.toHaveAttribute("aria-disabled");
   await expect(page.getByRole("checkbox", { name: /Copy the/ })).toHaveCount(0);
@@ -134,7 +134,7 @@ test("agent work that goes on from a chat takes its files along, unless the pers
 
   await making({ "a.csv": table, "b.csv": table, "c.csv": table }, "Three.");
   await expect(page.getByRole("button", { name: "Files (3)" })).toBeVisible();
-  await expect(page.getByText("Three.")).toBeVisible();
+  await expect(page.getByRole("article").getByText("Three.")).toBeVisible();
   // The agent work begins with a summary of the chat.
   server.model.script = () => ({ text: "It rained in May." });
   const files = async () => (await ada.call("workspaces.files", { id: workspaceId, path: "" })).map((entry) => entry.name);

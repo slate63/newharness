@@ -29,7 +29,7 @@ test("the step and the reply name the earlier chat, and the link opens it at its
   const { chat } = written(server);
   script(looks);
   await send(page, "Which heater did we choose?");
-  await expect(page.getByText("You chose the 2 kW fan heater.")).toBeVisible();
+  await expect(page.getByRole("article").getByText("You chose the 2 kW fan heater.")).toBeVisible();
   const step = page.getByRole("list", { name: "Earlier chats that were found" }).getByRole("link", { name: "Greenhouse heating" });
   const below = page.getByRole("list", { name: "From earlier chats" }).getByRole("link", { name: "Greenhouse heating" });
   await expect(step).toBeVisible();

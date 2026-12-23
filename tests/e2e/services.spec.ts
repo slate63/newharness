@@ -560,7 +560,7 @@ test("what a tool gave stands under its call: files, links with their whole addr
     server.model.script = (request) => (stepsOf(request) ? { text: "Here is the plan." } : { calls: [{ name: "call_tool", args: { name: "files.chart", arguments: {} } }] });
     await page.goto(`http://localhost:${server.port}/#/c/${id}`);
     await send(page, "Draw the garden");
-    await expect(page.getByText("Here is the plan.")).toBeVisible();
+    await expect(page.getByRole("article").getByText("Here is the plan.")).toBeVisible();
     const cards = page.getByRole("list", { name: "Files", exact: true });
     await expect(cards.getByRole("listitem")).toHaveCount(2);
     await expect(cards.getByRole("img", { name: "chart.png" })).toBeVisible();
@@ -642,7 +642,7 @@ test("pictures of an MCP server can be kept from the model, and the person still
 
     await page.goto(`http://localhost:${server.port}/#/c/${id}`);
     await send(page, "Draw the garden");
-    await expect(page.getByText("Here is the plan.")).toHaveCount(1);
+    await expect(page.getByRole("article").getByText("Here is the plan.")).toHaveCount(1);
     await expect(page.getByRole("img", { name: "chart.png" })).toHaveCount(1);
     expect(pictures()).toBe(1);
 
@@ -654,7 +654,7 @@ test("pictures of an MCP server can be kept from the model, and the person still
     await page.goto(`http://localhost:${server.port}/#/c/${id}`);
     files.answers.tool = { content: [imagePart(drawnPng(300, 200))] };
     await send(page, "Draw it smaller");
-    await expect(page.getByText("Here is the plan.")).toHaveCount(2);
+    await expect(page.getByRole("article").getByText("Here is the plan.")).toHaveCount(2);
     await expect(page.getByRole("img", { name: "chart (2).png" })).toBeVisible();
     // Only the one from before, which the model has seen.
     expect(pictures()).toBe(1);

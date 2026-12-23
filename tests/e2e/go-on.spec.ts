@@ -18,7 +18,7 @@ test("work that stands still is paused with its reason, and one button lets it g
   }
   found = true;
   await pause.getByRole("button", { name: "Go on" }).click();
-  await expect(page.getByText("Found it at last.")).toBeVisible();
+  await expect(page.getByRole("article").getByText("Found it at last.")).toBeVisible();
   await expect(pause).toHaveCount(0);
   await expect(page.getByText("You let the work go on")).toHaveCount(1);
   await page.screenshot({ path: "test-results/go-on-after.png" });

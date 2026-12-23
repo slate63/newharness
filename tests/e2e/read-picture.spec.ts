@@ -30,7 +30,7 @@ test("the assistant looks at a large picture through a copy that the open page m
   const posted: string[] = [];
   page.on("request", (request) => { if (request.url().includes("/api/picture-view")) posted.push(request.url()); });
   await send(page, "look at them");
-  await expect(page.getByText("I see a plan and a chart.")).toBeVisible();
+  await expect(page.getByRole("article").getByText("I see a plan and a chart.")).toBeVisible();
 
   const pictures = sent(server.model.requests.at(-1));
   expect(pictures.map((bytes) => pictureOf(bytes))).toEqual([expect.objectContaining({ mediaType: "image/png", width: 1024, height: 512 }), expect.objectContaining({ width: 1000, height: 600 })]);

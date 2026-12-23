@@ -15,7 +15,7 @@ async function show(page: Page, server: TestServer, changes: Change[]): Promise<
   for (const [index, detail] of changes.entries()) space.conversations.append(id, "tool", { callId: `c${index}`, name: "edit", ok: true, text: "Changed.", summary: "changed", detail: { ...detail, created: false } });
   space.conversations.append(id, "assistant", { text: "All changed.", reasoning: "", toolCalls: [], model: "m", finish: "stop" });
   await page.goto(`http://localhost:${server.port}/#/c/${id}`);
-  await expect(page.getByText("All changed.")).toBeVisible();
+  await expect(page.getByRole("article").getByText("All changed.")).toBeVisible();
 }
 const diffOf = (page: Page, path: string) => page.locator(`.diff[aria-label$="/${path}"]`);
 const colourOf = (page: Page, selector: string) => page.locator(selector).first().evaluate((element) => getComputedStyle(element).color);

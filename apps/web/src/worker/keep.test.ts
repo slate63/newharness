@@ -22,6 +22,11 @@ describe("what the worker answers", () => {
   });
 });
 
+it("takes what a phone shares, and nothing else that is sent", () => {
+  expect(whatToDo(at("/share"), "POST")).toBe("share");
+  for (const [method, path] of [["GET", "/share"], ["PUT", "/share"], ["POST", "/share/"], ["POST", "/shared"], ["POST", "/api/share"]] as const) expect(whatToDo(at(path), method), `${method} ${path}`).toBe("leave");
+});
+
 describe("what the worker keeps", () => {
   const answer = (type: string, init: ResponseInit = {}) => new Response(init.status === 204 ? null : "x", { ...init, headers: { "content-type": type } });
   it("only a whole answer that is a file of the app", () => {
@@ -48,6 +53,8 @@ describe("what the worker keeps", () => {
     expect(leftOver([a, b, c], c)).toEqual([a]);
     // Back to an older version.
     expect(leftOver([a, b], a)).toEqual([]);
+    // What was shared outlasts a new version, for the page that is about to take it.
+    expect(leftOver(["shared", a, b, c], c)).toEqual([a]);
     // The page's copy is no version. What this worker does not know came from another one.
     expect(leftOver(["page", a, b, "another", c], c)).toEqual([a, "another"]);
   });

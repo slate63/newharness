@@ -21,6 +21,7 @@ import { loadSkills } from "./skills.ts";
 import { loadWebStatus } from "./web.ts";
 import { refreshInfo } from "./info.ts";
 import { client, onLeft, onOpened, onPushed, start } from "./session.ts";
+import { takeShared, watchShared } from "./shared.ts";
 import { playSound, unlockSound } from "./sound.ts";
 import { dismissTagged, showToast } from "./toasts.ts";
 import { strings } from "../strings.ts";
@@ -40,6 +41,7 @@ export async function keepTimeZone(): Promise<void> {
 export async function catchUp(): Promise<void> {
   const info = await refreshInfo();
   if (info.mustAddSecondFactor) return;
+  void takeShared(info.user.id);
   reportPresence();
   reopen();
   const has = (feature: string, load: () => Promise<void>): void => {
@@ -105,6 +107,7 @@ export function startInterface(): void {
   watchPresence();
   for (const kind of ["click", "keydown"]) addEventListener(kind, () => { if (preferences.get().settings?.sound) unlockSound(); }, { capture: true });
   followAddress();
+  watchShared();
   followBack();
   watchReturn();
   watchHiding();

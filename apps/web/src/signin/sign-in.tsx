@@ -4,6 +4,7 @@ import type { SignInKind } from "../protocol-client.ts";
 import { explain } from "../state/calls.ts";
 import { chooseThemeOnDevice } from "../state/preferences.ts";
 import { session, submitSignIn } from "../state/session.ts";
+import { sharedNotice } from "../state/shared.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -19,10 +20,12 @@ const words = { setup: strings.setup, signin: strings.signIn, invitation: string
 export function SignInPage({ setup }: { setup: boolean }) {
   const [kind, setKind] = useState<SignInKind>(setup ? "setup" : "signin");
   const notice = useStore(session, (state) => state.notice);
+  const shared = useStore(sharedNotice);
   const shown = setup ? "setup" : kind === "setup" ? "signin" : kind;
   return (
     <GatePage title={words[shown].title} honest>
       {notice && <Notice>{notice}</Notice>}
+      {shared && <Notice>{shared}</Notice>}
       <CredentialsForm key={shown} kind={shown} onReset={() => setKind("signin")} />
       {shown === "signin" && (
         <div className="gate-links">

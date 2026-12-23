@@ -1,4 +1,5 @@
 import { assetsIn, isAsset, leftOver, ownCache, pageAddress, pageCache, soonOr, whatToDo } from "./keep.ts";
+import { dropOld, dropShared, fromElsewhere, keepShared, sharedMark } from "./share.ts";
 
 declare const self: ServiceWorkerGlobalScope;
 /** Set by the build and different for each version of the app, so that a browser sees a new worker whenever the app has changed. */
@@ -26,7 +27,11 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   switch (whatToDo(new URL(request.url), request.method)) {
     case "asset": return event.respondWith(asset(request, (work) => event.waitUntil(work)));
-    case "page": if (request.mode === "navigate") event.respondWith(page(request, (work) => event.waitUntil(work)));
+    case "share": if (request.mode === "navigate" && request.destination === "document") event.respondWith(share(request)); return;
+    case "page": if (request.mode === "navigate") {
+      event.waitUntil(dropOld(Date.now()).catch(nothing));
+      event.respondWith(page(request, (work) => event.waitUntil(work)));
+    }
   }
 });
 
@@ -43,6 +48,15 @@ async function asset(request: Request, later: Later): Promise<Response> {
   return response;
 }
 const put = async (address: string, response: Response): Promise<void> => (await caches.open(own)).put(address, response);
+
+/** Keeps what was shared and opens the page that takes it. The server hears nothing of it. */
+async function share(request: Request): Promise<Response> {
+  const open = (mark: string) => Response.redirect(`/${mark}#/new`, 303);
+  if (fromElsewhere(request, self.location.origin)) return open("");
+  const id = await request.formData().then((form) => keepShared(form, Date.now())).catch(() => dropShared().catch(nothing));
+  // Without room for it the page finds nothing under this mark, and says so.
+  return open(`?${sharedMark}=${id ?? "none"}`);
+}
 
 /** The server comes first, so that a new version is seen at once. */
 async function page(request: Request, later: Later): Promise<Response> {

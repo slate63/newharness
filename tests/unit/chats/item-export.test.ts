@@ -43,6 +43,17 @@ describe("an item as a file", () => {
     await expect(ada.call("panel.export", { conversationId: of.conversationId, id: code.id, format: "md" })).rejects.toMatchObject(invalid("cannot be made"));
   });
 
+  it("makes an Excel file and CSV of a sheet", async () => {
+    const { conversationId } = of, { id } = await ada.call("panel.create", { conversationId, type: "sheet", title: "Trip", content: "Item,Paid [number]\nHotel,3\nAll,=SUM(B2:B2)" });
+    const load = async (format: "xlsx" | "csv") => {
+      const { ticket, lost } = await ada.call("panel.export", { conversationId, id, format });
+      return { lost, ...(await ada.http("GET", `/api/download/${ticket}`)) };
+    };
+    const csv = await load("csv"), excel = await load("xlsx");
+    expect([csv.lost, csv.headers["content-disposition"], csv.body]).toEqual([["The file holds the results of the formulas, not the formulas."], expect.stringContaining('filename="Trip.csv"'), expect.stringMatching(/Item,Paid\r\nHotel,3\r\nAll,3\r\n$/)]);
+    expect([excel.lost, excel.headers["content-disposition"], excel.body.slice(0, 2)]).toEqual([[], expect.stringContaining('filename="Trip.xlsx"'), "PK"]);
+  });
+
   it("takes pictures only when they are PNG, not too large and not too many", async () => {
     const send = (pictures: string[]) => ada.call("panel.export", { ...of, format: "md", pictures });
     await send(Array.from({ length: 40 }, () => picture(4000, 4000)));

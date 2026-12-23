@@ -48,6 +48,11 @@ Unsaved text is kept for a reload in the same tab only. It is gone when you clos
 
 The server makes the file itself, without a model and without asking another service. If something could not be put into the file as you see it, a message says what.
 
+### A sheet as Excel or CSV
+
+- **Excel** keeps the formulas, with numbers, dates and yes or no as such, and offers the choices of a column as a list. Each sheet is a worksheet. What only looks like a formula, or uses a function that sheets here do not have, goes in as text, so the file cannot fetch anything or start a program.
+- **CSV** holds the results of the formulas. One sheet gives a `.csv`, several give a `.zip` with one file each. A text that a program could take for a formula, such as `=x` or `+1 234`, gets an apostrophe before it, also in the middle of a cell behind a semicolon, a tab or a line break. For the text exactly as it is, take **Source**.
+
 ## Slides
 
 Slides stand below each other, each with its notes. A slide that holds too much gets smaller type, and scrolls when even that is not enough.

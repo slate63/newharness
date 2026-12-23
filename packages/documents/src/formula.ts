@@ -81,7 +81,7 @@ function columnOf(letters: string): number {
   for (const letter of letters.toUpperCase()) column = column * 26 + letter.charCodeAt(0) - 64;
   return column - 1;
 }
-function lettersOf(column: number): string {
+export function lettersOf(column: number): string {
   let letters = "";
   for (let left = column + 1; left > 0; left = Math.floor((left - 1) / 26)) letters = String.fromCharCode(65 + ((left - 1) % 26)) + letters;
   return letters;
@@ -166,9 +166,10 @@ export function moveReferences(source: string, { axis, at, by }: Move): string {
 }
 
 export type Area = { top: number; bottom: number; left: number; right: number };
-type Node =
+export type Node =
   | { kind: "value"; value: Value }
-  | { kind: "cells"; area: Area }
+  /** `written` keeps the `$` signs, which mean nothing here. */
+  | { kind: "cells"; area: Area; written: string }
   /** Operators of one rank, from left to right. A flat list, because a formula may have thousands. */
   | { kind: "chain"; first: Node; rest: [sign: string, node: Node][] }
   | { kind: "signed"; node: Node; minus: boolean; percents: number }
@@ -176,7 +177,9 @@ type Node =
 /** `areas` are all cells it names. */
 export type Formula = { root: Node; areas: Area[] };
 
-const ranks = [["=", "<>", "<", ">", "<=", ">="], ["&"], ["+", "-"], ["*", "/"], ["^"]];
+const writtenCell = ({ line, column, lineFixed, columnFixed }: Reference): string => `${columnFixed}${lettersOf(column)}${lineFixed}${line + 1}`;
+/** The operators, those that bind least first. */
+export const ranks = [["=", "<>", "<", ">", "<=", ">="], ["&"], ["+", "-"], ["*", "/"], ["^"]];
 class Unreadable extends Error {}
 
 class Reader {
@@ -233,7 +236,7 @@ class Reader {
       const { first, last } = token, end = last ?? first;
       const area = { top: Math.min(first.line, end.line), bottom: Math.max(first.line, end.line), left: Math.min(first.column, end.column), right: Math.max(first.column, end.column) };
       this.areas.push(area);
-      return { kind: "cells", area };
+      return { kind: "cells", area, written: writtenCell(first) + (last ? `:${writtenCell(last)}` : "") };
     }
     if (token?.kind === "name") {
       if (this.#sign() === "(") return { kind: "call", name: token.name, parts: this.#inBrackets(() => this.#parts()) };
@@ -479,7 +482,7 @@ const numberAt = (parts: Node[], index: number, calculator: Calculator): number 
 const many = Number.POSITIVE_INFINITY;
 
 /** With the least and the most parts that each takes. */
-const functions = new Map<string, [least: number, most: number, work: Work]>([
+export const functions = new Map<string, [least: number, most: number, work: Work]>([
   ["SUM", [1, many, (parts, c) => c.finite(sum(c.numeric(parts)))]],
   ["AVERAGE", [1, many, (parts, c) => { const numbers = c.numeric(parts); return numbers.length > 0 ? c.finite(sum(numbers) / numbers.length) : fail("#DIV/0!"); }]],
   ["MIN", [1, many, furthest(-1)]],

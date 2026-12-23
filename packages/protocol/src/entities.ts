@@ -211,6 +211,8 @@ export const PendingRequest = z.discriminatedUnion("kind", [
     rule: z.string().nullable(), destructive: z.boolean(),
     /** The words of a tick that settles the same question for the rest of the conversation. Without them there is no tick. */
     remember: z.string().nullable().optional(),
+    /** Only a person who is signed in with a browser can agree to it. A program with a key can still decline. */
+    personOnly: z.boolean().optional(),
   }),
   /** A connector asks for a few values. */
   z.object({

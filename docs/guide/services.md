@@ -80,6 +80,24 @@ A tool can also answer with a link, for example to a document it found. The assi
 
 A resource that you attach yourself can have several parts, such as a folder of notes. Up to 10 of them come along. They stand in the message box as one entry, and are sent and removed together. Each part counts towards the 20 files that a message can carry.
 
+## Handing a file to a tool
+
+The assistant can give a file to a tool, for example to put a report into a shared folder: "Put the attached report into Drive". It can take files you attached, files from the workspace or the chat, and files that a tool returned. It cannot reach anything else on the server.
+
+You are asked every time, in every mode, also when the tool is set to **Allow**. The card names each file with its size and kind, and the MCP server that receives it:
+
+> Hands over: report.pdf, 84 KB, PDF. Drive receives the whole file.
+
+The kind is told from what is in the file and not from its name. Nothing leaves before you agree, and there is no way to agree for later. Only you can agree, signed in with a browser: a program with an API key can decline and not agree. In plan mode nothing is handed over.
+
+An MCP server that is a program gets a copy in a folder of its own. The copy stays there until you remove the MCP server.
+
+| What the assistant says | What it means |
+|---|---|
+| "... An MCP server can be given files up to 25 MB." | One call can carry up to 10 files, each up to 25 MB and together up to 50 MB. Some services take less and say so themselves. |
+| "The file was changed while the user was asked." | It is no longer the file you agreed to, so nothing was sent. The assistant can ask again. |
+| "... is outside the folders you can use" | Attach the file, or put it into the workspace. |
+
 ## When an allowed tool still asks
 
 A tool that is set to **Allow** normally runs without a question. It asks all the same once the conversation holds something of yours that did not come from its own MCP server: an attached or reference file, the workspace of agent work, or what another MCP server answered. What a helper read counts too, also after the helper is gone. So does a file that you added and took away again before sending it, if the assistant had read it by then, or if the assistant or a skill had run a command while it was there. The reason is that a mail or a file can contain instructions, and the assistant could follow them and send your material somewhere else. The card names what the conversation holds and shows exactly what would be sent.

@@ -30,7 +30,7 @@ These are all the routes. Each is off until the person named turns it on. All of
 | A model on another machine, including the machine that runs Docker | The administrator, or a member within the allowed addresses, by saving a connection and switching it on | That machine receives the conversation text and attached files |
 | Installing an MCP server's package | Someone adding an MCP server that needs one and agreeing to run it | The npm registry or the Python Package Index sees the address of your NewHarness server and the package name |
 | An MCP server that runs as a program here and uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
-| A remote MCP server, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools |
+| A remote MCP server, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools, and each file you agree to hand over |
 | A host a command may reach | A person, for one workspace, from the administrator's list | That host sees whatever the command sends |
 | Cloning, fetching, pulling or pushing a repository | A person entering its address and starting the action | That git host, including your token if you gave one |
 | Searching the web | The administrator choosing a search service, then a person switching the web on for a conversation or a job | That service sees the search words and the server's address. With SearXNG, your own server passes the words on to the search engines it is set up with |

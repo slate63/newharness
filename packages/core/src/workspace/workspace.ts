@@ -1,4 +1,5 @@
 import type { CommandStatus, FileEntry } from "@newharness/protocol";
+import { UserError } from "../errors.ts";
 import type { BackgroundState, CommandOptions } from "./engines/engine.ts";
 import type { FilesOptions } from "./files.ts";
 
@@ -21,6 +22,12 @@ export type ChangeOptions = { base?: string | null };
 /** `note` says that not everything was searched, and why. */
 export type SearchHits = { hits: string[]; more: boolean; note?: string };
 
+/** The file holds more than the caller wants to read. Nothing of it was read. */
+export class FileTooLarge extends UserError {
+  readonly bytes: number;
+  constructor(path: string, bytes: number) { super("invalid", `${path} is ${(bytes / 1048576).toFixed(1)} MB, too large to read whole. Use run with head, tail or grep.`); this.bytes = bytes; }
+}
+
 /**
  * Everything a conversation may do to files and commands goes through here: the roots and the permission to
  * use them are checked by the implementation, on the machine that holds the files. A workspace held on another
@@ -34,6 +41,7 @@ export interface Workspace {
   /** `refusal` says why a file cannot be changed. */
   resolve(path: string): { path: string; writable: boolean; refusal?: string };
   readText(path: string): Promise<FileText>;
+  /** Throws a FileTooLarge for more than `limit` bytes. */
   readBytes(path: string, limit: number): Promise<Buffer>;
   /** Throws a FileError with the code ECHANGED when the file is not the one that `base` names. */
   writeText(path: string, text: string, options?: ChangeOptions): Promise<{ created: boolean }>;

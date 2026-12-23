@@ -119,7 +119,7 @@ function endingOf(base64: string, mimeType = ""): string {
   return pictureEndings[pictureOf(bytes)?.mediaType ?? ""] ?? otherEndings[mimeType.split(";")[0]?.trim().toLowerCase() ?? ""] ?? (isUtf8(bytes) ? ".txt" : ".bin");
 }
 
-function sizeInWords(bytes: number): string {
+export function sizeInWords(bytes: number): string {
   if (bytes < 1000) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
   return bytes < 999_500 ? `${Math.round(bytes / 1000)} KB` : `${Number((bytes / 1_000_000).toFixed(1))} MB`;
 }

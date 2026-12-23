@@ -4,15 +4,17 @@ import { type Mount, runSandboxed, type SandboxPolicy, spawnSandboxed } from "@n
 
 export type ProgramFolders = { home: string; install: string; bundle: string | null; extra: Mount[] };
 
+/** What a program calls its own folder. */
+export const programHome = "/home/user";
 /** A connector program sees its own home, its install, and what the user granted; nothing else. */
 function policyFor(folders: ProgramFolders, environment: Record<string, string>, egressSocket: string | undefined, installing: boolean): SandboxPolicy {
   for (const folder of [folders.home, folders.install]) mkdirSync(folder, { recursive: true, mode: 0o700 });
   return {
     mounts: [
-      { host: folders.home, inside: "/home/user", writable: true }, { host: folders.install, inside: "/install", writable: installing },
+      { host: folders.home, inside: programHome, writable: true }, { host: folders.install, inside: "/install", writable: installing },
       ...(folders.bundle ? [{ host: folders.bundle, inside: "/bundle", writable: false }] : []), ...folders.extra,
     ],
-    protectedPaths: [], workingDirectory: "/home/user", home: "/home/user", ...(egressSocket ? { egressSocket } : {}),
+    protectedPaths: [], workingDirectory: programHome, home: programHome, ...(egressSocket ? { egressSocket } : {}),
     environment: { PATH: "/install/node_modules/.bin:/install/bin:/usr/local/bin:/usr/bin:/bin", PYTHONPATH: "/install", ...environment },
   };
 }

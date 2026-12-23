@@ -153,7 +153,9 @@ export const conversationHandlers: Handlers = {
     },
     run: ({ id, requestId, answer }, { space, by }, s) => {
       // These cards are there so that a person looks. A program that holds a key can make the same change itself, within what its key may do.
-      if (answer.kind === "change" && by.kind !== "session") throw new UserError("refused", "Only a person can answer this, in a browser.");
+      const forPerson = () => { const request = s.engine.pendingRequest(id, requestId); return request?.kind === "permission" && request.personOnly === true; };
+      space.conversation(id);
+      if (by.kind !== "session" && (answer.kind === "change" || (answer.kind === "permission" && answer.allow && forPerson()))) throw new UserError("refused", "Only a person can answer this, in a browser.");
       s.engine.answer(space, id, requestId, answer);
       return {};
     },

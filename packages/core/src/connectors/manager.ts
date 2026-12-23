@@ -13,11 +13,12 @@ import type { Answer, Ask } from "../tools/tool.ts";
 import { quoteOutside } from "../conversation/source.ts";
 import { type BuiltInServer, builtInId, builtInName, isBuiltInName } from "../built-in/server.ts";
 import type { SandboxEgress } from "../workspace/egress.ts";
-import { installPackage, type ProgramFolders, startProgram } from "../workspace/programs.ts";
+import { installPackage, type ProgramFolders, programHome, startProgram } from "../workspace/programs.ts";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import { expand, hostAndPort, namesWorkspace, packageRunner, portOf } from "./config.ts";
 import { ConnectorSignIn, documentAddress, returnAddress, scopeNames, sendsCodeInTheClear, type SignInStart, type WayBack, wayBack } from "./sign-in.ts";
 import { limited } from "./answer-size.ts";
+import type { GivingPlace } from "./give-files.ts";
 import { resourceName } from "./results.ts";
 import { services } from "./services.ts";
 import { ProgramTransport } from "./transport.ts";
@@ -372,7 +373,7 @@ export class Connectors {
     this.#s.userDb(userId).run("DELETE FROM connector_choices WHERE connector_id = ?", id);
     for (const owner of connector.scope === "shared" ? [userId, SERVER_OWNER] : [userId]) for (const name of ["values", "sign-in"]) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
     rmSync(join(this.#s.dataDir, "bundles", id), { recursive: true, force: true });
-    rmSync(join(this.#s.userFolder(userId), "connectors", id), { recursive: true, force: true });
+    rmSync(this.#programFolder(userId, id), { recursive: true, force: true });
     await this.#s.applyNetwork();
     this.#s.changed(connector.scope === "shared" ? null : userId);
   }
@@ -563,7 +564,7 @@ export class Connectors {
     const texts = [transport.command, ...transport.args, ...Object.values(transport.environment)].join("\n");
     const paths = own === null ? [] : [...transport.secretEnvironment, ...[...texts.matchAll(placeholder)].map((match) => match[1] as string)].filter(namesWorkspace);
     const values = { ...this.#values(userId, connector), ...Object.fromEntries(paths.map((name) => [name, mounts[0]?.inside ?? ""])) };
-    const base = join(this.#s.userFolder(userId), "connectors", connector.id);
+    const base = this.#programFolder(userId, connector.id);
     const bundle = join(this.#s.dataDir, "bundles", connector.id);
     const extra = mounts.map((mount) => ({ ...mount, writable: true }));
     const folders: ProgramFolders = { home: join(base, "home"), install: join(base, "install"), bundle: existsSync(bundle) ? bundle : null, extra };
@@ -908,6 +909,12 @@ export class Connectors {
     return connector && problem !== undefined ? { connector: connector.stored.name, connectorId: connector.id, problem } : undefined;
   }
   alwaysLoaded(userId: string): string[] { return this.#defined(userId).filter((connector) => { const choices = this.#choices(userId, connector.id); return choices.enabled && choices.alwaysLoad; }).map((connector) => connector.id).concat(this.#s.builtIn && this.#describeBuiltIn(userId, this.#s.builtIn).enabled && this.#choices(userId, builtInId).alwaysLoad ? [builtInId] : []); }
+
+  /** How a tool of this server is given a file. A program cannot reach the person's folders, so it gets a copy in its own. */
+  givingPlace(userId: string, id: string): GivingPlace {
+    return this.#get(userId, id).stored.transport.type === "program" ? { folder: join(this.#programFolder(userId, id), "home"), inside: programHome } : "base64";
+  }
+  #programFolder(userId: string, id: string): string { return join(this.#s.userFolder(userId), "connectors", id); }
 
   /** One call at a time per connection, so a question the connector asks reaches the conversation that called it. */
   async call(userId: string, found: FoundTool, args: Record<string, unknown>, ask: (request: Ask) => Promise<Answer>, signal: AbortSignal, conversation: StoredConversation): Promise<CallToolResult> {

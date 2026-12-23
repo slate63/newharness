@@ -10,7 +10,7 @@ import { type BackgroundState, cannotRun, type CommandEngine, type CommandOption
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
 import { FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob } from "./files.ts";
 import { isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
-import type { ChangeOptions, CommandResult, FileText, Root, SearchHits, Workspace } from "./workspace.ts";
+import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, type Root, type SearchHits, type Workspace } from "./workspace.ts";
 
 const largestText = 20 * 1024 * 1024;
 
@@ -78,7 +78,7 @@ export class LocalWorkspace implements Workspace {
       const stat = fstatSync(descriptor);
       if (stat.isDirectory()) throw new UserError("invalid", `${path} is a folder. Entries: ${this.#list(path).slice(0, 60).join(", ") || "none"}`);
       if (!stat.isFile()) throw new UserError("invalid", `${path} is not a regular file.`);
-      if (stat.size > limit) throw new UserError("invalid", `${path} is ${(stat.size / 1048576).toFixed(1)} MB, too large to read whole. Use run with head, tail or grep.`);
+      if (stat.size > limit) throw new FileTooLarge(path, stat.size);
       const bytes = Buffer.alloc(stat.size);
       let done = 0;
       while (done < bytes.length) { const count = readSync(descriptor, bytes, done, bytes.length - done, done); if (!count) break; done += count; }

@@ -15,7 +15,7 @@ Everything the interface can do, a program of yours can do too, with an API key.
 
 In **Settings**, **API**, choose **Make a key**. It needs your password.
 
-- **Reading only** can look at everything you can see and changes nothing. **Reading and changing** can do what you can do, including deleting things, starting work and answering permission requests.
+- **Reading only** can look at everything you can see and changes nothing. **Reading and changing** can do what you can do, including deleting things, starting work and answering permission requests. Some requests only a person can agree to, in a browser: a change to this app that the assistant proposes, and handing a file to an MCP server. A key can still decline to hand over a file.
 - An end date is optional.
 - The key is shown once. The server keeps only a hash of it, so a lost key is replaced, not found.
 

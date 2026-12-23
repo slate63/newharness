@@ -3,14 +3,16 @@ import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
 import { outcomeOf } from "../built-in/server.ts";
 import { type Connectors, type FoundTool, PermissionMissing, ServerHeld } from "../connectors/manager.ts";
+import { fileInWords, findMarkers, type GivenFile, giveFiles, lookAt, readAgain, standIns, takesFile } from "../connectors/give-files.ts";
 import { readResult } from "../connectors/results.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import { asSource, quoteOutside } from "../conversation/source.ts";
 import type { EventOf } from "../conversation/store.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { UserError } from "../errors.ts";
+import { visible } from "../built-in/words.ts";
 import { lexicalScores, lowestScore } from "../search/rank.ts";
-import { askToLeave, cardLine, mayLeave } from "../permissions/leaving.ts";
+import { askToLeave, cardLine, type LeaveAnswer, mayLeave, type PermissionAsk } from "../permissions/leaving.ts";
 import { decide } from "../permissions/permissions.ts";
 import type { Ranker } from "../skills/service.ts";
 import type { Services } from "../server/services.ts";
@@ -26,7 +28,7 @@ function compact(schema: unknown): unknown {
   if (!schema || typeof schema !== "object") return schema;
   return Object.fromEntries(Object.entries(schema).filter(([key]) => !["$schema", "title", "examples", "$comment", "$id"].includes(key) || typeof (schema as Record<string, unknown>)[key] === "object").map(([key, value]) => [key, key === "description" && typeof value === "string" ? value.slice(0, 200) : compact(value)]));
 }
-export const describeTool = (found: FoundTool) => `${found.full}\n${(found.tool.description ?? "").replace(/\s+/g, " ").slice(0, 300)}\nArguments: ${JSON.stringify(compact(found.tool.inputSchema))}`;
+export const describeTool = (found: FoundTool) => `${found.full}\n${(found.tool.description ?? "").replace(/\s+/g, " ").slice(0, 300)}\nArguments: ${JSON.stringify(compact(found.tool.inputSchema))}${!found.builtIn && takesFile(found.tool.inputSchema) ? `\nTo pass a file give {"file": "<path>"}.` : ""}`;
 const searchText = (found: FoundTool) => `${found.full.replace(/[._-]/g, " ")} ${found.tool.description ?? ""} ${Object.entries((found.tool.inputSchema.properties ?? {}) as Record<string, { description?: string }>).map(([name, field]) => `${name} ${field?.description ?? ""}`).join(" ")}`;
 
 export const toolSource = (connectors: Connectors, ranker: () => Ranker): FindSource => ({
@@ -83,11 +85,33 @@ const summaryOf = (found: FoundTool, text: string) => `${found.full}: ${quoteOut
 /** The app's own tools answer with text alone. */
 const ownText = ({ content = [] }: CallToolResult): string => content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 
+/** The card for a call that hands over files. It comes each time, whatever was allowed before, so nothing on it settles anything for later. */
+function filesCard(found: FoundTool, args: Record<string, unknown>, files: ReadonlyMap<string, GivenFile>, leaving: LeaveAnswer): PermissionAsk {
+  const tool = cardLine(found.tool.name), server = cardLine(found.connector);
+  const each = [...new Map([...files.values()].map((file) => [file.path, file])).values()];
+  const reasons = [
+    `Hands over: ${each.map((file) => fileInWords(cardLine(file.name), file)).join("; ")}. ${server} receives ${each.length === 1 ? "the whole file" : "all of each file"}.`,
+    !leaving.ok && "ask" in leaving ? leaving.ask.reason : "", cardLine(found.tool.description ?? "", 300),
+  ];
+  return {
+    kind: "permission", tool: "call_tool", title: `Let the assistant use ${tool} from ${server}?`, subject: visible(JSON.stringify(args, null, 2)), subjectKind: "text",
+    reason: reasons.filter(Boolean).join(" "), rule: null, destructive: found.tool.annotations?.destructiveHint === true, remember: null, personOnly: true,
+  };
+}
+/** The check of arguments that hold whole files. */
+function fits(schema: unknown, args: Record<string, unknown>): string | undefined {
+  try { return validate(schema, args); } catch (error) {
+    // A pattern cannot be tried on some millions of characters. The form was checked with a stand-in, and the MCP server looks for itself.
+    if (error instanceof RangeError) return undefined;
+    throw error;
+  }
+}
+
 export const callTool = (spaces: UserSpaces, connectors: Connectors, services: Services) => defineTool({
   name: "call_tool",
   description: "Call an MCP server's tool by its full name, as returned by find (kind tools).",
   kinds: ["chat", "agent"],
-  parameters: z.object({ name: z.string().min(1).describe("Full name, like github.create_issue"), arguments: z.record(z.string(), z.unknown()).optional().describe("Arguments that match the tool's schema") }),
+  parameters: z.object({ name: z.string().min(1).describe("Full name, like github.create_issue"), arguments: z.record(z.string(), z.unknown()).optional().describe('Arguments that match the tool\'s schema. For a file give {"file": "<path>"}') }),
   run: async ({ name, arguments: args = {} }, context) => {
     const { userId, conversation } = context;
     const tools = await connectors.tools(userId, conversation.workspaceId);
@@ -104,18 +128,30 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       return { ok: result.isError !== true, text: asSource(found.full, text), summary: summaryOf(found, text), detail: { connector: found.connector, tool: found.tool.name, builtIn: true, ...outcomeOf(result) } };
     }
     const detail = { connector: found.connector, connectorId: found.connectorId, tool: found.tool.name };
-    const problem = validate(found.tool.inputSchema, args);
+    const { inputSchema } = found.tool;
+    const paths = findMarkers(inputSchema, args);
+    const problem = validate(inputSchema, paths.length ? standIns(inputSchema, args, connectors.givingPlace(userId, found.connectorId)) : args);
     if (problem) return { ok: false, text: `Invalid arguments for ${found.full}. ${problem}\nIts schema: ${JSON.stringify(compact(found.tool.inputSchema))}`, summary: "invalid arguments", detail: { ...detail, invalid: true } };
-    const mode = conversation.kind === "agent" ? spaces.get(userId).conversation(conversation.id).mode : "ask";
+    const modeNow = () => (conversation.kind === "agent" ? spaces.get(userId).conversation(conversation.id).mode : "ask");
+    const mode = modeNow();
     const verdict = decide({ kind: "connector", name: found.full, setting: found.setting }, mode);
     if (verdict === "block") return { ok: false, text: mode === "plan" ? "Plan mode is on: MCP servers are not used." : "The user has blocked this tool.", summary: "blocked", detail: { ...detail, notAllowed: true } };
     const space = spaces.get(userId), destructive = found.tool.annotations?.destructiveHint === true;
+    const workspace = () => services.workspaces.for(space, conversation);
+    /** Where it is, or what it runs, as the person agreed to it. */
+    const reaches = () => connectors.describe(userId, found.connectorId).consent;
+    let files: Map<string, GivenFile> | undefined, receiver = "";
+    if (paths.length) {
+      try { files = await lookAt(workspace(), paths); receiver = reaches(); } catch (error) { if (error instanceof UserError) return refused(error.message, detail); throw error; }
+    }
     // A tick is only for a tool that is allowed. One from before the tool was set to ask does not take the warning off its card.
     const readOnly = verdict === "allow" && found.tool.annotations?.readOnlyHint === true;
-    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args, asksAnyway: verdict === "ask", ofWorkspace: found.ofWorkspace });
-    if (!leaving.ok) {
+    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args, asksAnyway: verdict === "ask" || files !== undefined, ofWorkspace: found.ofWorkspace });
+    if (files || !leaving.ok) {
       // Where the tool asks anyway, this one card stands for both, and a tick would settle nothing.
-      const shown = "refuse" in leaving ? leaving
+      const shown: LeaveAnswer = !leaving.ok && "refuse" in leaving ? leaving
+        : files ? { ok: false, ask: filesCard(found, args, files, leaving), consent: null }
+        : leaving.ok ? leaving
         : verdict === "ask" ? { ...leaving, ask: { ...leaving.ask, destructive, reason: `${leaving.ask.reason} ${cardLine(found.tool.description ?? "", 300)}`.trim(), remember: null }, consent: null }
         : { ...leaving, ask: { ...leaving.ask, destructive } };
       const asked = await askToLeave(space, conversation.id, shown, context);
@@ -125,8 +161,22 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
       if (answer.always) connectors.setTool(userId, found.connectorId, found.tool.name, "allow");
     }
+    let sent = args, target = found;
+    if (files) {
+      try {
+        // The card can have waited for days, and what has gone out cannot be taken back.
+        const now = (await connectors.tools(userId, conversation.workspaceId)).find((each) => each.connectorId === found.connectorId && each.tool.name === found.tool.name);
+        if (!now || reaches() !== receiver || decide({ kind: "connector", name: now.full, setting: now.setting }, modeNow()) === "block") return refused(`${found.full} cannot be used any more. Nothing was sent.`, detail);
+        target = now;
+        const place = connectors.givingPlace(userId, now.connectorId);
+        const release = place === "base64" ? () => {} : await services.disk.ensureRoom(userId, [...files.values()].reduce((sum, file) => sum + file.bytes, 0));
+        try { sent = (await giveFiles(now.tool.inputSchema, args, readAgain(workspace(), files), place)).args; } finally { release(); }
+        const misfit = fits(now.tool.inputSchema, sent);
+        if (misfit) return refused(`${found.full} does not take this file. ${misfit} The tool was not called.`, detail);
+      } catch (error) { if (error instanceof UserError) return refused(error.message, detail); throw error; }
+    }
     try {
-      const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
+      const result = await connectors.call(userId, target, sent, context.ask, context.signal, conversation);
       const { text, links, ...files } = await readResult(result, found.tool.name, { show: null, failed: (error) => services.config.log(`Tool ${found.full}, a file it returned: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`), keep: (name, bytes) => spaces.made.keep(space, conversation.id, { name, bytes, eventId: null, place: "tool" }) });
       const from = links && { links: links.map((link) => ({ ...link, connectorId: found.connectorId })) };
       return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail: { ...detail, ...files, ...from } };

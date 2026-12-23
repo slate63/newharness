@@ -7,6 +7,7 @@ import { confirmPassword, expect, send, test } from "./helpers.ts";
 async function program(keeps = true) {
   const lengths: Record<string, number> = { "garden:12b": 131_072, "meadow:4b": 262_144, "sprout:1b": 8192 };
   const loaded = new Map([["garden:12b", 16_384]]);
+  const sees = new Set(["meadow:4b"]);
   const server = createServer((request, response) => {
     void (async () => {
       let body = "";
@@ -16,7 +17,7 @@ async function program(keeps = true) {
       switch (request.url) {
         case "/v1/models": return json({ data: Object.keys(lengths).map((id) => ({ id })) });
         case "/api/ps": return json({ models: [...loaded].map(([name, size]) => ({ name, model: name, context_length: size })) });
-        case "/api/show": return json({ model_info: { "general.architecture": "plant", "plant.context_length": lengths[model] }, capabilities: ["completion", ...(model === "meadow:4b" ? ["vision"] : [])] });
+        case "/api/show": return json({ model_info: { "general.architecture": "plant", "plant.context_length": lengths[model] }, capabilities: ["completion", ...(sees.has(model) ? ["vision"] : [])] });
         case "/v1/chat/completions": {
           if (keeps) loaded.set(model, loaded.get(model) ?? 8192);
           response.writeHead(200, { "content-type": "text/event-stream" });
@@ -27,7 +28,7 @@ async function program(keeps = true) {
     })();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { load: (model: string, size: number) => loaded.set(model, size), address: `http://127.0.0.1:${(server.address() as { port: number }).port}`, stop: () => { server.closeAllConnections(); server.close(); } };
+  return { sees, load: (model: string, size: number) => loaded.set(model, size), address: `http://127.0.0.1:${(server.address() as { port: number }).port}`, stop: () => { server.closeAllConnections(); server.close(); } };
 }
 
 const looks = async (page: Page, name: string, show: () => Promise<void>) => {
@@ -226,6 +227,19 @@ test("the settings say whether a model sees as its program does, until a person 
     // Saving something else is no word about pictures.
     await adjust((dialog) => dialog.getByLabel("Context length, in tokens").fill("50000"));
     expect(stored()).toMatchObject({ contextByHand: 50_000, vision: true, visionSet: false });
+    // Neither is it when the program changes its mind while the form is open.
+    await adjust(async (dialog) => {
+      garden.sees.delete("meadow:4b");
+      await services.connections.refresh(user, id);
+      services.bus.toEveryone({ type: "models.changed" });
+      await expect(meadow.getByText("Images: no")).toBeAttached();
+      await dialog.getByLabel("Context length, in tokens").fill("60000");
+    });
+    expect(stored()).toMatchObject({ contextByHand: 60_000, vision: false, visionSet: false });
+    garden.sees.add("meadow:4b");
+    await services.connections.refresh(user, id);
+    await page.reload();
+    await expect(meadow).toContainText("Images: yes");
     await adjust((dialog) => dialog.getByRole("switch", { name: "This model can see images" }).click());
     await expect(meadow).toContainText("Images: no");
     await services.connections.refresh(user, id);

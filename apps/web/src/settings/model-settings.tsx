@@ -131,7 +131,8 @@ const bounds: Record<SamplingName, { min: number; max: number; step: number }> =
 const samplingNames = Object.keys(bounds) as SamplingName[];
 
 function AdjustDialog({ modelRef, model, onClose }: { modelRef: ModelRef; model: ConnectionModel; onClose: () => void }) {
-  const [vision, setVision] = useState(model.vision);
+  // Only what the person changes, because that counts from then on, whatever the program says. It may say something else while this is open.
+  const [vision, setVision] = useState<boolean>();
   const [length, setLength] = useState(model.contextByHand?.toString() ?? "");
   const contextByHand = length.trim() === "" ? null : Number(length);
   const badLength = contextByHand !== null && !(Number.isInteger(contextByHand) && contextByHand >= 1024 && contextByHand <= 10_000_000) ? strings.server.number("1024", "10000000") : null;
@@ -148,13 +149,12 @@ function AdjustDialog({ modelRef, model, onClose }: { modelRef: ModelRef; model:
   const save = (): Promise<unknown> =>
     attempt(async () => {
       const sampling = Object.fromEntries(samplingNames.flatMap((name) => (values[name].trim() === "" ? [] : [[name, Number(values[name])]])));
-      // Only a change, because what a person says about pictures counts from then on, whatever the program says.
-      putModel(modelRef.connectionId, await call("models.updateModel", { ref: modelRef, ...(vision === model.vision ? {} : { vision }), sampling, contextByHand }));
+      putModel(modelRef.connectionId, await call("models.updateModel", { ref: modelRef, ...(vision === undefined ? {} : { vision }), sampling, contextByHand }));
       onClose();
     });
   return (
     <Dialog title={model.id} onClose={onClose}>
-      <Switch label={words.visionFlag} checked={vision} onChange={setVision} />
+      <Switch label={words.visionFlag} checked={vision ?? model.vision} onChange={(sees) => setVision(sees === model.vision ? undefined : sees)} />
       <TextField label={words.length.box} inputMode="numeric" value={length} onChange={setLength} help={`${words.length.boxHelp}${stated ? ` ${stated}` : ""}`} problem={badLength} />
       <h3>{words.sampling}</h3>
       <p className="help">{words.samplingHelp}</p>

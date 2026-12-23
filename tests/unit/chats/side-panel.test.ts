@@ -91,6 +91,172 @@ describe("going back to an earlier version", () => {
   });
 });
 
+describe("a person's own changes", () => {
+  const mine = (conversationId: string, content = "one\ntwo\n", more = {}) => ada.call("panel.create", { conversationId, type: "markdown", title: "Mine", content, ...more });
+  const textOf = async (conversationId: string, id: string) => (await ada.call("panel.content", { conversationId, id })).content;
+  const hashOf = async (conversationId: string, id: string) => (await ada.call("panel.content", { conversationId, id })).hash;
+  /** With so much room left, in bytes, and then with as much as before. */
+  const withRoomFor = async (bytes: number, work: () => Promise<void>) => {
+    const { limits } = await ada.call("server.settings", {});
+    await ada.confirmed("server.updateSettings", { limits: { ...limits, personBytes: await server.core.services.disk.bytes(space.id, 0) + bytes } });
+    try { await work(); } finally { await ada.confirmed("server.updateSettings", { limits }); }
+  };
+
+  it("make an item, whose text counts as their own", async () => {
+    const id = await chat();
+    const item = await mine(id, "a\r\nb\rc", { title: "  Plan ", language: "python" });
+    expect(item).toMatchObject({ conversationId: id, type: "markdown", title: "Plan", language: "", outside: false, versions: [{ number: 1, by: "user" }] });
+    expect(await textOf(id, item.id)).toBe("a\nb\nc");
+    expect(await mine(id, "x", { type: "code", language: " python " })).toMatchObject({ language: "python" });
+    expect(marks(item.id)).toEqual({ outside: 0, copied: 0, web_text: 0 });
+    await expect(mine(id, "x", { title: "  " })).rejects.toMatchObject({ code: "invalid" });
+    await expect(mine("nothing")).rejects.toMatchObject({ code: "not-found" });
+    await expect(ada.call("panel.create", { type: "markdown", title: "x", content: "" })).rejects.toMatchObject({ code: "unavailable" });
+  });
+  it("save the whole text or only what changed in it, and never both or neither", async () => {
+    const id = await chat();
+    const item = await mine(id);
+    const of = { conversationId: id, id: item.id };
+    const baseHash = item.versions[0]?.hash as string;
+    for (const wrong of [{}, { content: "x", changes: [] }]) await expect(ada.call("panel.save", { ...of, baseHash, ...wrong })).rejects.toMatchObject({ code: "invalid" });
+    for (const changes of [[[4, 7, "x"], [0, 1, "y"]], [[0, 3, "x"], [2, 4, "y"]], [[0, 99, "x"]], [[3, 1, "x"]]] as [number, number, string][][]) {
+      await expect(ada.call("panel.save", { ...of, baseHash, changes })).rejects.toMatchObject({ code: "invalid", message: "That change does not fit the text." });
+    }
+    expect(await textOf(id, item.id)).toBe("one\ntwo\n");
+    const saved = await ada.call("panel.save", { ...of, baseHash, changes: [[0, 3, "1"], [4, 7, "2\r\n3"]] });
+    expect(saved.versions).toHaveLength(1);
+    expect(await textOf(id, item.id)).toBe("1\n2\n3\n");
+    await expect(ada.call("panel.save", { ...of, baseHash, content: "late" })).rejects.toMatchObject({ code: "conflict" });
+    await ada.call("panel.save", { ...of, baseHash: saved.versions[0]?.hash as string, content: "" });
+    expect(await textOf(id, item.id)).toBe("");
+  });
+  it("pass once when two pages save at the same moment from the same text", async () => {
+    const id = await chat();
+    const item = await mine(id);
+    const second = new TestClient(server.port);
+    await second.signIn("signin", { username: "ada", password: second.password });
+    await second.connect();
+    const save = (client: TestClient, content: string) => client.call("panel.save", { conversationId: id, id: item.id, baseHash: item.versions[0]?.hash as string, content });
+    const { disk } = server.core.services;
+    const ensure = disk.ensureRoom.bind(disk);
+    // Both have compared once and wait for room before either of them writes.
+    let waiting = 0;
+    let both = () => {};
+    const met = new Promise<void>((resolve) => { both = resolve; });
+    disk.ensureRoom = async (...args) => { if (++waiting === 2) both(); await met; return ensure(...args); };
+    try {
+      const outcomes = await Promise.allSettled([save(ada, "first"), save(second, "second")]);
+      expect(outcomes.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(outcomes.find((each) => each.status === "rejected")).toMatchObject({ reason: { code: "conflict" } });
+      expect(await textOf(id, item.id)).toBe(outcomes[0]?.status === "fulfilled" ? "first" : "second");
+    } finally { disk.ensureRoom = ensure; second.close(); }
+  });
+  it("need room, and leave the old text when there is none", async () => {
+    const [id, other] = [await chat(), await chat()];
+    const item = await mine(id, "x".repeat(60_000));
+    const of = { conversationId: id, id: item.id };
+    const baseHash = item.versions[0]?.hash as string;
+    await withRoomFor(50_000, async () => {
+      const chats = (await ada.call("conversations.list", {})).length;
+      const tries = [
+        () => ada.call("panel.save", { ...of, baseHash, content: "y".repeat(60_000) }), () => ada.call("panel.save", { ...of, baseHash, changes: [[0, 1, "y"]] }),
+        () => mine(id, "y".repeat(60_000)), () => ada.call("panel.copyTo", { ...of, to: { place: "chat", id: other } }), () => ada.call("panel.copyTo", { ...of, to: { place: "new-chat" } }),
+      ];
+      for (const each of tries) await expect(each()).rejects.toThrow(/may use/);
+      expect(await textOf(id, item.id)).toBe("x".repeat(60_000));
+      expect(await ada.call("panel.list", { conversationId: id })).toHaveLength(1);
+      expect(await ada.call("panel.list", { conversationId: other })).toEqual([]);
+      expect(await ada.call("conversations.list", {})).toHaveLength(chats);
+      // Nothing is written for these, so they need none.
+      expect((await ada.call("panel.save", { ...of, baseHash, content: "x".repeat(60_000) })).versions).toEqual(item.versions);
+      await ada.call("panel.update", { ...of, title: "New" });
+      await ada.call("panel.delete", of);
+    });
+  });
+  it("give an item another name, and a language only to code", async () => {
+    const id = await chat();
+    const [text, code] = [await mine(id), await mine(id, "x", { type: "code", language: "python" })];
+    expect(await ada.call("panel.update", { conversationId: id, id: text.id, title: " Other ", language: "rust", dataOpen: true })).toMatchObject({ title: "Other", language: "", dataOpen: true, versions: text.versions });
+    expect(await ada.call("panel.update", { conversationId: id, id: code.id, language: " rust " })).toMatchObject({ title: "Mine", language: "rust", dataOpen: false });
+  });
+  it("copy the newest text to another chat or a new one, with where it came from", async () => {
+    const [from, to] = [await chat(), await chat()];
+    const { panel } = server.core.services;
+    const item = panel.create(space, from, page("old"), "user", { outside: true, webText: true });
+    panel.update(space, from, item.id, "new");
+    const of = { conversationId: from, id: item.id };
+    const there = await ada.call("panel.copyTo", { ...of, to: { place: "chat", id: to } });
+    const began = ada.events.length;
+    const fresh = await ada.call("panel.copyTo", { ...of, to: { place: "new-chat" } });
+    expect(there.conversationId).toBe(to);
+    for (const copy of [there, fresh]) {
+      expect(copy).toMatchObject({ title: "Page", outside: true, versions: [{ number: 1 }] });
+      expect(await textOf(copy.conversationId, copy.id)).toBe("new");
+      expect(marks(copy.id)).toEqual({ outside: 1, copied: 1, web_text: 1 });
+    }
+    expect((await ada.call("panel.list", { conversationId: from }))[0]?.versions).toHaveLength(2);
+    const { conversation } = await ada.call("conversations.open", { id: fresh.conversationId });
+    const { conversation: usual } = await ada.call("conversations.open", { id: to });
+    expect(conversation).toMatchObject({ kind: "chat", model: usual.model, window: usual.window, effort: usual.effort, mode: usual.mode });
+    // A page hears of the chat before it hears of what is in it.
+    await expect.poll(() => ada.events.slice(began).map((event) => event.type).filter((type) => /^(conversation|panel)\.changed$/.test(type))).toEqual(["conversation.changed", "panel.changed"]);
+    await expect(ada.call("panel.copyTo", { ...of, to: { place: "library" } })).rejects.toMatchObject({ code: "unavailable" });
+    await expect(ada.call("panel.copyTo", { ...of, to: { place: "chat", id: "nothing" } })).rejects.toMatchObject({ code: "not-found" });
+  });
+  it("leave no empty chat behind when the copy cannot be written, and need a model for a new one", async () => {
+    const id = await chat();
+    const item = await mine(id);
+    const { panel, connections } = server.core.services;
+    const chats = async () => (await ada.call("conversations.list", {})).length;
+    const before = await chats();
+    const copyTo = () => ada.call("panel.copyTo", { conversationId: id, id: item.id, to: { place: "new-chat" } });
+    const copying = vi.spyOn(panel, "copy").mockImplementation(() => { throw new Error("The disk is broken."); });
+    try { await expect(copyTo()).rejects.toMatchObject({ code: "internal" }); } finally { copying.mockRestore(); }
+    const models = vi.spyOn(connections, "defaultModel").mockReturnValue(undefined);
+    try { await expect(copyTo()).rejects.toThrow("There is no model yet. Add one in Settings, under Models."); } finally { models.mockRestore(); }
+    expect(await chats()).toBe(before);
+  });
+  it("reach the person's other pages and nobody else", async () => {
+    const second = new TestClient(server.port);
+    await second.signIn("signin", { username: "ada", password: second.password });
+    await second.connect();
+    await server.core.services.accounts.create("eve", "correct horse battery", "member");
+    const eve = new TestClient(server.port);
+    await eve.signIn("signin", { username: "eve", password: eve.password });
+    await eve.connect();
+    const id = await chat();
+    const item = await mine(id);
+    const of = { conversationId: id, id: item.id };
+    await ada.call("panel.save", { ...of, baseHash: await hashOf(id, item.id), content: "typed" });
+    await ada.call("panel.update", { ...of, title: "Renamed" });
+    await ada.call("panel.delete", of);
+    await expect.poll(() => second.events.at(-1)).toEqual({ type: "panel.deleted", ...of });
+    expect(second.events.flatMap((event) => (event.type === "panel.changed" ? [event.item.title] : []))).toEqual(["Mine", "Mine", "Renamed"]);
+    expect(await ada.call("panel.list", { conversationId: id })).toEqual([]);
+    for (const again of [() => ada.call("panel.delete", of), () => ada.call("panel.update", { ...of, title: "x" })]) await expect(again()).rejects.toMatchObject({ code: "not-found" });
+
+    // Eve cannot put her own item into Ada's chat either.
+    const { id: hers } = await eve.call("conversations.create", { kind: "chat" });
+    const own = await eve.call("panel.create", { conversationId: hers, type: "markdown", title: "Hers", content: "x" });
+    await expect(eve.call("panel.copyTo", { conversationId: hers, id: own.id, to: { place: "chat", id } })).rejects.toMatchObject({ code: "not-found" });
+    expect(eve.events.filter((event) => event.type === "panel.deleted" || (event.type === "panel.changed" && event.item.id !== own.id))).toEqual([]);
+    second.close();
+    eve.close();
+  });
+  it("are refused to a key for reading", async () => {
+    const id = await chat();
+    const item = await mine(id);
+    const { key } = await ada.confirmed("apiKeys.create", { name: "r", access: "read" });
+    const of = { conversationId: id, id: item.id };
+    const tries = { "panel.create": { conversationId: id, type: "markdown", title: "x", content: "x" }, "panel.save": { ...of, baseHash: item.versions[0]?.hash, content: "x" }, "panel.update": { ...of, title: "x" }, "panel.delete": of, "panel.copyTo": { ...of, to: { place: "new-chat" } } };
+    for (const [method, params] of Object.entries(tries)) {
+      const answer = await fetch(`http://localhost:${server.port}/api/v1/${method}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ params }) });
+      expect([method, answer.status, await answer.json()]).toMatchObject([method, 403, { error: { code: "refused" } }]);
+    }
+    expect(await ada.call("panel.list", { conversationId: id })).toEqual([item]);
+  });
+});
+
 describe("the address of a frame", () => {
   const frame = (conversationId: string, id: string, version?: number) => ada.call("panel.frame", { conversationId, id, theme: "light", ...(version === undefined ? {} : { version }) });
 

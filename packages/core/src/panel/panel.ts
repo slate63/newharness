@@ -18,6 +18,7 @@ const newestKept = 199;
 export type Marks = { outside?: boolean; copied?: boolean; webText?: boolean };
 type NewItem = { type: PanelType; title: string; content: string; language: string };
 type Maker = "model" | "user";
+type Change = { content: string } | { changes: TextChange[] };
 
 const oneLineEnd = (text: string): string => text.replace(/\r\n?/g, "\n");
 function sized(content: string): string {
@@ -90,20 +91,28 @@ export class Panel {
     return this.#add(space, conversationId, id, this.content(space, conversationId, id, version).content, "user");
   }
   /** The person's own change of the text with this hash. It is refused when that is no longer the newest. */
-  save(space: UserSpace, conversationId: string, id: string, baseHash: string, change: { content: string } | { changes: TextChange[] }): PanelItem {
-    const item = this.get(space, conversationId, id);
+  save(space: UserSpace, conversationId: string, id: string, baseHash: string, change: Change): PanelItem {
+    const { newest, text, same } = this.#edited(space, conversationId, id, baseHash, change);
+    if (same) return this.get(space, conversationId, id);
     const db = this.#db(space, conversationId);
-    const newest = db.get("SELECT * FROM panel_versions WHERE item_id = ? ORDER BY number DESC LIMIT 1", id);
-    if (newest?.hash !== baseHash) throw new UserError("conflict", "This was changed meanwhile. Load the newest version and try again.");
-    const before = this.content(space, conversationId, id).content;
-    const text = sized("content" in change ? change.content : changed(before, change.changes));
-    if (text === before) return item;
     if (newest.made_by !== "user" || newest.seen === 1 || Date.now() - Date.parse(String(newest.at)) >= sameVersion) return this.#add(space, conversationId, id, text, "user");
     this.#write(space, conversationId, id, Number(newest.number), text, () => {
       db.run("UPDATE panel_versions SET hash = ? WHERE item_id = ? AND number = ?", sha256(text), id, newest.number as number);
       db.run("UPDATE panel_items SET updated_at = ? WHERE id = ?", now(), id);
     });
     return this.#told(space, conversationId, id);
+  }
+  /** What `save` would write, or null when the text stays as it is. It refuses what `save` refuses. */
+  bytesToSave(space: UserSpace, conversationId: string, id: string, baseHash: string, change: Change): number | null {
+    const { text, same } = this.#edited(space, conversationId, id, baseHash, change);
+    return same ? null : Buffer.byteLength(text);
+  }
+  #edited(space: UserSpace, conversationId: string, id: string, baseHash: string, change: Change): { newest: Row; text: string; same: boolean } {
+    const before = this.content(space, conversationId, id).content;
+    const newest = this.#db(space, conversationId).get("SELECT * FROM panel_versions WHERE item_id = ? ORDER BY number DESC LIMIT 1", id);
+    if (newest?.hash !== baseHash) throw new UserError("conflict", "This was changed meanwhile. Load the newest version and try again.");
+    const text = sized("content" in change ? change.content : changed(before, change.changes));
+    return { newest, text, same: text === before };
   }
   change(space: UserSpace, conversationId: string, id: string, { title, language, dataOpen }: { title?: string | undefined; language?: string | undefined; dataOpen?: boolean | undefined }): PanelItem {
     const item = this.get(space, conversationId, id);

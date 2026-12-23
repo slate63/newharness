@@ -1,10 +1,11 @@
-import { Attachment, type ModelRef, type PermissionMode } from "@newharness/protocol";
+import { Attachment, type ModelRef, type ParsedParams, type PermissionMode, type User } from "@newharness/protocol";
 import { lineComments } from "../comments/line-comments.ts";
 import { withComments } from "../comments/send.ts";
 import { contextLists } from "../conversation/context-lists.ts";
 import type { SkillBefore } from "../conversation/engine.ts";
 import { forkConversation } from "../conversation/fork.ts";
 import { asSource } from "../conversation/source.ts";
+import type { StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
 import { webAtFirst, webChosen, webNotice } from "../online/switch.ts";
 import { todoOn } from "../tools/todo.ts";
@@ -23,6 +24,25 @@ export function newChatModel(s: Pick<Services, "connections">, space: UserSpace)
   return listed && listed.purpose === "chat" && !listed.hidden ? own : s.connections.defaultModel(space.id);
 }
 
+/** A conversation as a person begins one. What is left out is as they or the server have it. Nobody is told yet. */
+export function newConversation(s: Services, user: User, space: UserSpace, input: ParsedParams<"conversations.create">): StoredConversation {
+  const model = input.model ?? newChatModel(s, space);
+  if (!model) throw new UserError("unavailable", user.role === "administrator" ? "There is no model yet. Add one in Settings, under Models." : "There is no model yet. Ask your administrator to add one.");
+  s.connections.get(user.id, model.connectionId);
+  const kind = input.kind;
+  if (kind === "agent" && !s.features.has("agent")) throw new UserError("unavailable", "Agent conversations are not available yet.");
+  if (input.projectId && !s.features.has("projects")) throw new UserError("unavailable", "Projects are not available yet.");
+  if (input.projectId) s.projects.get(space, input.projectId);
+  if (kind === "agent") {
+    if (!input.workspaceId) throw new UserError("invalid", "Choose a workspace for the agent to work in.");
+    s.workspaceManager.touch(space, (s.workspaceManager.folder(space, input.workspaceId), input.workspaceId));
+  }
+  return space.createConversation({
+    kind, pinned: false, incognito: input.incognito ?? false, projectId: input.projectId ?? null, workspaceId: kind === "agent" ? (input.workspaceId ?? null) : null, model,
+    window: input.window ?? kind, effort: input.effort ?? space.settings().newChat.effort ?? "medium", mode: input.mode ?? "ask", instructions: input.instructions ?? "", ...webAtFirst(s, space, input.incognito ?? false, input.web),
+  });
+}
+
 export const conversationHandlers: Handlers = {
   "conversations.list": {
     run: ({ archived, projectId }, { space }, s) => {
@@ -36,21 +56,7 @@ export const conversationHandlers: Handlers = {
   "conversations.create": {
     sensitive: ({ mode, kind }) => kind === "agent" && mode === "auto-run",
     run: (input, { user, space }, s) => {
-      const model = input.model ?? newChatModel(s, space);
-      if (!model) throw new UserError("unavailable", user.role === "administrator" ? "There is no model yet. Add one in Settings, under Models." : "There is no model yet. Ask your administrator to add one.");
-      s.connections.get(user.id, model.connectionId);
-      const kind = input.kind;
-      if (kind === "agent" && !s.features.has("agent")) throw new UserError("unavailable", "Agent conversations are not available yet.");
-      if (input.projectId && !s.features.has("projects")) throw new UserError("unavailable", "Projects are not available yet.");
-      if (input.projectId) s.projects.get(space, input.projectId);
-      if (kind === "agent") {
-        if (!input.workspaceId) throw new UserError("invalid", "Choose a workspace for the agent to work in.");
-        s.workspaceManager.touch(space, (s.workspaceManager.folder(space, input.workspaceId), input.workspaceId));
-      }
-      const conversation = space.createConversation({
-        kind, pinned: false, incognito: input.incognito ?? false, projectId: input.projectId ?? null, workspaceId: kind === "agent" ? (input.workspaceId ?? null) : null, model,
-        window: input.window ?? kind, effort: input.effort ?? space.settings().newChat.effort ?? "medium", mode: input.mode ?? "ask", instructions: input.instructions ?? "", ...webAtFirst(s, space, input.incognito ?? false, input.web),
-      });
+      const conversation = newConversation(s, user, space, input);
       s.engine.announce(space, conversation.id);
       return s.engine.withActivity(space, conversation);
     },

@@ -1,6 +1,7 @@
 import { holdsOutsideText } from "../conversation/outside-text.ts";
 import { holdsWebText } from "../conversation/web-text.ts";
 import type { FeatureModule } from "../feature.ts";
+import { itemHandlers } from "./handlers.ts";
 
 export const itemsFeature: FeatureModule = {
   name: "items",
@@ -9,6 +10,6 @@ export const itemsFeature: FeatureModule = {
     panel.holdsOutside = (space, id) => holdsOutsideText(services, space, id);
     panel.holdsWeb = holdsWebText;
     panel.ensureRoom = (userId, bytes, freshMs) => disk.ensureRoom(userId, bytes, freshMs);
-    return {};
+    return { handlers: itemHandlers };
   },
 };

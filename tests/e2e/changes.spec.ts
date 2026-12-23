@@ -32,6 +32,8 @@ async function look(page: Page, name: string): Promise<void> {
     }
   }
   await page.setViewportSize({ width: 1280, height: 720 });
+  // The panel gives back the step it took in the history of a narrow window. On its way there the browser breaks off a reload.
+  await expect.poll(() => page.evaluate("history.state?.layers ?? 0")).toBe(0);
 }
 
 /** A conversation of agent work that may write files without a question, open in the page. */

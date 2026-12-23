@@ -1,0 +1,73 @@
+import { UserError } from "../errors.ts";
+import { newConversation } from "../server/conversation-handlers.ts";
+import type { Caller, Handlers, Services } from "../server/services.ts";
+
+/** While somebody types, a save every second or two must not count all their files again. */
+const whileTyping = 60_000;
+const noLibrary = () => new UserError("unavailable", "The library is not available yet.");
+const languageOf = (type: string, language = ""): string => (type === "code" ? language.trim() : "");
+
+/** `write` does not wait for anything, so what it compares cannot change before it has written. */
+async function withRoom<T>(s: Services, userId: string, bytes: number, write: () => T, freshMs?: number): Promise<T> {
+  const release = await s.panel.ensureRoom(userId, bytes, freshMs);
+  try { return write(); } finally { release(); }
+}
+/** A new chat with the copy in it, or none at all. */
+function intoNewChat(s: Services, { user, space }: Caller, from: { conversationId: string; id: string }) {
+  const { id } = newConversation(s, user, space, { kind: "chat" });
+  try {
+    const item = s.panel.copy(space, from, id);
+    s.engine.announce(space, id);
+    return item;
+  } catch (error) { space.deleteConversation(id); throw error; }
+}
+
+export const itemHandlers: Handlers = {
+  "panel.create": {
+    run: async ({ conversationId, type, title, language, content }, { user, space }, s) => {
+      if (conversationId === undefined) throw noLibrary();
+      space.conversation(conversationId);
+      const item = await withRoom(s, user.id, Buffer.byteLength(content), () => s.panel.create(space, conversationId, { type, title, content, language: languageOf(type, language) }, "user"));
+      s.bus.toUser(user.id, { type: "panel.changed", item });
+      return item;
+    },
+  },
+  "panel.save": {
+    run: async ({ conversationId, id, baseHash, content, changes }, { user, space }, s) => {
+      if ((content === undefined) === (changes === undefined)) throw new UserError("invalid", "Give either the whole text or the changes in it.");
+      const change = content === undefined ? { changes: changes ?? [] } : { content };
+      const bytes = s.panel.bytesToSave(space, conversationId, id, baseHash, change);
+      if (bytes === null) return s.panel.get(space, conversationId, id);
+      const item = await withRoom(s, user.id, bytes, () => s.panel.save(space, conversationId, id, baseHash, change), whileTyping);
+      s.bus.toUser(user.id, { type: "panel.changed", item });
+      return item;
+    },
+  },
+  "panel.update": {
+    run: ({ conversationId, id, title, language, dataOpen }, { user, space }, s) => {
+      const { type } = s.panel.get(space, conversationId, id);
+      const item = s.panel.change(space, conversationId, id, { title, language: language === undefined ? undefined : languageOf(type, language), dataOpen });
+      s.bus.toUser(user.id, { type: "panel.changed", item });
+      return item;
+    },
+  },
+  "panel.delete": {
+    run: ({ conversationId, id }, { user, space }, s) => {
+      s.panel.remove(space, conversationId, id);
+      s.bus.toUser(user.id, { type: "panel.deleted", conversationId, id });
+      return {};
+    },
+  },
+  "panel.copyTo": {
+    run: async ({ conversationId, id, to }, caller, s) => {
+      const { user, space } = caller;
+      const from = { conversationId, id };
+      const { bytes } = s.panel.get(space, conversationId, id);
+      if (to.place === "library") throw noLibrary();
+      if (to.place === "chat") space.conversation(to.id);
+      const item = await withRoom(s, user.id, bytes, () => (to.place === "chat" ? s.panel.copy(space, from, to.id) : intoNewChat(s, caller, from)));
+      s.bus.toUser(user.id, { type: "panel.changed", item });
+      return item;
+    },
+  },
+};

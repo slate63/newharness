@@ -74,7 +74,7 @@ describe("the branch a workspace is on", () => {
       rewind: (eventId: string, what: "files" | "both" | "conversation" = "files") => ada.call("changes.rewind", { conversationId: id, eventId, what }),
     };
   };
-  const noSnapshot = { code: "not-found", message: expect.stringContaining("no snapshot") };
+  const noSnapshot = { code: "not-found", message: expect.stringContaining("cannot take snapshots") };
 
   it("is told to a conversation that comes back to another one, once, and its old files are not put back over it", async () => {
     const { id, notices, moveTo, user, rewind } = await started();

@@ -2,6 +2,7 @@ import { forgetServers } from "../agreements/workspace-servers.ts";
 import { holdsWebText } from "../conversation/web-text.ts";
 import { UserError } from "../errors.ts";
 import { filesToTake, takeFiles } from "../files/keep.ts";
+import { cannotGoBack } from "../files/overview.ts";
 import { webAtFirst } from "../online/switch.ts";
 import { newId, now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -82,19 +83,19 @@ export const workspaceHandlers: Handlers = {
 
   "changes.list": {
     run: async ({ conversationId }, { space }, s) => {
-      const from = baseline(s, space, conversationId);
+      const from = baseline(s, space, conversationId)?.snapshot;
       return from ? ((await checkpointsOf(s, space, conversationId)?.changes(from)) ?? []) : [];
     },
   },
   "changes.revert": {
     run: async ({ conversationId, path }, { space }, s) => {
       if (s.engine.isRunning(conversationId)) throw new UserError("conflict", "Stop the agent before reverting its changes.");
-      const from = baseline(s, space, conversationId);
+      const from = baseline(s, space, conversationId)?.snapshot;
       const checkpoints = checkpointsOf(s, space, conversationId);
       if (!from || !checkpoints) throw new UserError("not-found", "There is no snapshot to go back to.");
       // Only what is listed as changed can be named, so the path cannot point elsewhere.
       if (!(await checkpoints.changes(from)).some((change) => change.path === path)) throw new UserError("not-found", "That file has not changed.");
-      await alone(s, space, conversationId, () => (baseline(s, space, conversationId) === from ? undefined : "The workspace changed branch just now. Look at the changes again."), () => checkpoints.restoreFile(from, path));
+      await alone(s, space, conversationId, () => (baseline(s, space, conversationId)?.snapshot === from ? undefined : "The workspace changed branch just now. Look at the changes again."), () => checkpoints.restoreFile(from, path));
       s.engine.append(space, conversationId, "notice", { label: "reverted", text: `The user put ${path} back as it was before this conversation. Read it again before you rely on it.` });
       s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
       return checkpoints.changes(from);
@@ -112,12 +113,13 @@ export const workspaceHandlers: Handlers = {
         if (reason) throw new UserError("conflict", reason);
         const row = store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", eventId);
         const checkpoints = checkpointsOf(s, space, conversationId);
-        if (!row || !checkpoints) throw new UserError("not-found", "There is no snapshot from then: the workspace was over the 2 GB cap, or the snapshot was older than 30 days.");
+        if (!row || !checkpoints) throw cannotGoBack(s, space, conversationId, eventId);
         await s.workspaces.opened(conversationId)?.close();
         // How it was just before is kept too, and listed so that it goes after 30 days like the others.
         await alone(s, space, conversationId, () => misplaced(s, space, conversationId, eventId), async () => {
           const before = await checkpoints.take();
-          if (before) store.db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", `rewind-${newId()}`, conversationId, before, now());
+          if ("snapshot" in before) store.db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?)", `rewind-${newId()}`, conversationId, before.snapshot, now());
+          else if (before.missed === "failed") throw new UserError("unavailable", `The workspace could not be snapshotted: ${before.reason}`);
           await checkpoints.restore(String(row.snapshot));
         });
         notes.push(...notCovered);

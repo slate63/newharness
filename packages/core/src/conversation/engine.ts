@@ -192,8 +192,10 @@ export class Engine {
   atOnceChanged(connectionId: string, queueKey: string, atOnce: number): void { this.#queues.get(queueKey)?.setCapacity(atOnce, connectionId); }
   isRunning(conversationId: string): boolean { return this.#runs.has(conversationId); }
   withActivity(space: UserSpace, conversation: StoredConversation): Conversation {
+    // Up to 50 reasons, which a page asks for when it shows them.
+    const { missedSnapshots: _missed, ...shown } = conversation;
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
-    return { ...conversation, skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", commands: this.#hooks.commands(space, conversation) };
+    return { ...shown, skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", commands: this.#hooks.commands(space, conversation) };
   }
 
   announce(space: UserSpace, id: string): void {

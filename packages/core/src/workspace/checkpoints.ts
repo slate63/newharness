@@ -10,6 +10,13 @@ const largestTotal = 2 * 1024 ** 3;
 const git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.attributesFile=/dev/null", "-c", "gc.auto=0", "-c", "core.quotepath=false"];
 const quote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
 
+/** A snapshot's id, or why there is none. */
+export type Taken = { snapshot: string } | { missed: "too-large" | "failed"; reason: string };
+class SnapshotError extends UserError {
+  readonly reason: string;
+  constructor(reason: string) { super("unavailable", `The workspace could not be snapshotted: ${reason}`); this.reason = reason; }
+}
+
 /** Snapshots of a workspace in a git store of their own, outside the workspace, honouring its ignore rules. */
 export class Checkpoints {
   /** One git command at a time for each store: pruning must not see a snapshot half written. */
@@ -32,14 +39,17 @@ export class Checkpoints {
       [{ host: this.#workspace, inside: "/workspace", writable }, { host: this.#store, inside: "/shadow", writable: true }],
       ["/bin/bash", "-c", `set -eo pipefail; g() { ${git.map(quote).join(" ")} --git-dir=/shadow/store --work-tree=/workspace "$@"; }; [ -d /shadow/store ] || g init -q; mkdir -p /shadow/store/info; echo ${quote(temporaryGlob)} > /shadow/store/info/exclude; ${script}`],
       { timeoutMs: 300_000, maxBytes });
-    if (result.exitCode !== 0) throw new UserError("unavailable", `The workspace could not be snapshotted: ${result.output.trim().slice(-400)}`);
+    if (result.exitCode !== 0) throw new SnapshotError(result.output.trim().slice(-400) || (result.timedOut ? "it took too long" : "git gave no reason"));
     return result.output;
   }
-  /** Returns the snapshot's id, or undefined when the workspace is over the cap. */
-  async take(): Promise<string | undefined> {
+  async take(): Promise<Taken> {
     const script = `total=$( (g ls-files -z --others --exclude-standard; g ls-files -z) | xargs -0 -r stat -c %s -- 2>/dev/null | awk '{s+=$1} END {print s+0}'); [ "$total" -lt ${largestTotal} ] || { echo OVER; exit 0; }; g add -A . >/dev/null 2>&1 || true; tree=$(g write-tree 2>/dev/null) || { rm -f /shadow/store/index; g add -A . >/dev/null 2>&1 || true; tree=$(g write-tree); }; id=$(g commit-tree "$tree" -m checkpoint); g update-ref refs/checkpoints/$id $id; echo $id`;
-    const last = (await this.#run(script, false)).trim().split("\n").at(-1) ?? "";
-    return /^[0-9a-f]{40}$/.test(last) ? last : undefined;
+    let last: string;
+    try { last = (await this.#run(script, false)).trim().split("\n").at(-1) ?? ""; } catch (error) {
+      return { missed: "failed", reason: error instanceof SnapshotError ? error.reason : error instanceof Error ? error.message : String(error) };
+    }
+    if (last === "OVER") return { missed: "too-large", reason: "The workspace is larger than 2 GB." };
+    return /^[0-9a-f]{40}$/.test(last) ? { snapshot: last } : { missed: "failed", reason: "git named no snapshot" };
   }
   /** Everything that differs between a snapshot and the files now. */
   async changes(snapshot: string): Promise<FileChange[]> {

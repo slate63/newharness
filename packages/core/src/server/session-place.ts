@@ -35,12 +35,17 @@ function lastStand(space: UserSpace, conversationId: string, until?: string): St
 
 const news = (now: Stand) => ({ label: "branch", text: `The workspace is on ${said(now.place)} now, and was not earlier in this conversation. Its files are different: read them again before you rely on them.` });
 
-/** Writes down where git stands at an event, with a snapshot of the files. */
+/** So many failed snapshots are remembered for each conversation. */
+const missesKept = 50;
+/** Writes down where git stands at an event, with a snapshot of the files or why there is none. */
 async function mark(s: Services, space: UserSpace, conversationId: string, eventId: string, at: string, now: Stand | undefined): Promise<void> {
   if (now) write(space, conversationId, eventId, now);
-  const checkpoints = checkpointsOf(s, space, conversationId);
-  const snapshot = await checkpoints?.take().catch((error: unknown) => { s.config.log(`Checkpoint: ${error instanceof Error ? error.message : String(error)}`); return undefined; });
-  if (snapshot) space.storeFor(conversationId).db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING", eventId, conversationId, snapshot, at);
+  const taken = await checkpointsOf(s, space, conversationId)?.take();
+  if (!taken) return;
+  const store = space.storeFor(conversationId);
+  if ("snapshot" in taken) return void store.db.run("INSERT INTO checkpoints VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING", eventId, conversationId, taken.snapshot, at);
+  if (taken.missed === "failed") s.config.log(`Checkpoint: ${taken.reason}`);
+  store.update(conversationId, { missedSnapshots: [...store.get(conversationId).missedSnapshots, { eventId, ...taken }].slice(-missesKept) });
 }
 
 type Event = { id: string; at: string };
@@ -81,8 +86,8 @@ export async function atTurn(s: Services, space: UserSpace, conversation: Stored
   await mark(s, space, conversation.id, event.id, event.at, now);
 }
 
-/** The first snapshot on the current path that everything since belongs to: what "changed in this session" is measured from. */
-export function baseline(s: Services, space: UserSpace, conversationId: string): string | undefined {
+/** The first snapshot on the current path that everything since belongs to: what "changed in this session" is measured from. `since`: its time, when messages came before it. */
+export function baseline(s: Services, space: UserSpace, conversationId: string): { snapshot: string; since: string | null } | undefined {
   const store = space.storeFor(conversationId);
   const now = standNow(s, space, store.get(conversationId));
   const stands = standsOf(space, conversationId);
@@ -90,7 +95,7 @@ export function baseline(s: Services, space: UserSpace, conversationId: string):
   const belongs = (id: string) => { const then = stands.get(id); return !then || !now || sameWork(then, now); };
   for (const event of path.slice(path.findLastIndex((each) => !belongs(each.id)) + 1)) {
     const row = store.db.get("SELECT snapshot FROM checkpoints WHERE event_id = ?", event.id);
-    if (row) return String(row.snapshot);
+    if (row) return { snapshot: String(row.snapshot), since: path.slice(0, path.indexOf(event)).some((each) => each.kind === "user") ? event.at : null };
   }
   return undefined;
 }

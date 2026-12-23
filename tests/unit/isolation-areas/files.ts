@@ -9,7 +9,7 @@ export const area: IsolationArea = {
   },
   attacks: ({ workspace, fileMaker, madeFile }) => ({
     "workspaces.servers": { id: workspace }, "workspaces.addServer": { id: workspace, key: "db", hash: "0".repeat(64), values: {} }, "workspaces.declineServer": { id: workspace, key: "db", hash: "0".repeat(64) },
-    "files.list": { conversationId: fileMaker }, "files.text": { conversationId: fileMaker, id: madeFile }, "files.download": { conversationId: fileMaker, id: madeFile },
+    "changes.overview": { conversationId: fileMaker }, "files.list": { conversationId: fileMaker }, "files.text": { conversationId: fileMaker, id: madeFile }, "files.download": { conversationId: fileMaker, id: madeFile },
     "files.keep": { conversationId: fileMaker, id: madeFile, to: { panel: true } }, "files.attach": { conversationId: fileMaker, id: madeFile },
   }),
   ownOnly: [],

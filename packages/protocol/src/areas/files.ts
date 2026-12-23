@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Attachment, Connector, ConnectorDraft } from "../entities.ts";
+import { Attachment, Connector, ConnectorDraft, FileChange } from "../entities.ts";
 import { type AccessOf, done, id, method } from "../method.ts";
 import { Picture } from "./pictures.ts";
 
@@ -21,6 +21,19 @@ export const WorkspaceServer = z.object({
   consent: z.string(), agreed: z.string(), connectorId: id.nullable(),
 });
 export type WorkspaceServer = z.infer<typeof WorkspaceServer>;
+
+/**
+ * What a conversation changed in its workspace. `snapshots` holds everything, `edits` only what the assistant's own tools wrote. `why` says why there
+ * are no snapshots, or that nothing has changed; `reason` adds to it what the server knows, for people to read.
+ */
+export const ChangesOverview = z.object({
+  source: z.enum(["snapshots", "edits"]), why: z.enum(["", "not-here", "too-large", "failed", "expired", "nothing-yet"]), reason: z.string(),
+  /** Since when, if that is not the beginning of the conversation. */
+  since: z.string().nullable(), /** Whether the files as a whole can go back to an earlier message. */ rewind: z.boolean(),
+  /** A diff is empty when all of them together would be too much to send. The counts are there all the same. */
+  changes: z.array(FileChange.extend({ undo: z.boolean() })),
+});
+export type ChangesOverview = z.infer<typeof ChangesOverview>;
 
 /** One entry of the file, exactly as it was shown. */
 const entry = { id, key: z.string().max(200), hash: z.string().length(64) };
@@ -44,9 +57,10 @@ export const filesMethods = {
   "workspaces.addServer": method(z.object({ ...entry, values: z.record(z.string(), z.string().max(20_000)) }), Connector),
   /** Not now: holds until the entry changes. */
   "workspaces.declineServer": method(z.object(entry), done),
+  "changes.overview": method(z.object({ conversationId: id }), ChangesOverview),
 };
 export const filesAccess = {
-  "workspaces.servers": "read", "workspaces.addServer": "change", "workspaces.declineServer": "change", "files.list": "read", "files.text": "read", "files.download": "read", "files.keep": "change", "files.attach": "change",
+  "workspaces.servers": "read", "workspaces.addServer": "change", "workspaces.declineServer": "change", "changes.overview": "read", "files.list": "read", "files.text": "read", "files.download": "read", "files.keep": "change", "files.attach": "change",
 } as const satisfies AccessOf<typeof filesMethods>;
 export const filesEvents = [
   /** To connections that opened the conversation: a step made or changed files, or a tool handed one over. */

@@ -21,6 +21,8 @@ export type StoredConversation = Omit<Conversation, "activity" | "commands"> & {
   seed: string;
   /** Names of files that count as read whatever becomes of them: read before they were taken away or left behind by a fork, or there while a skill ran its commands. Absent when there are none. */
   filesRead?: string[];
+  /** Messages at which no snapshot of the workspace could be taken, and why. Only the newest. */
+  missedSnapshots: { eventId: string; missed: "too-large" | "failed"; reason: string }[];
 };
 
 /** Exactly what the model is sent ahead of the history. Written once and never changed. */
@@ -51,8 +53,8 @@ export type PrefixBody = {
   instructionsHash: string;
 };
 
-type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText" | "fromJob" | "unread"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead">;
-type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed"> & { parentId?: string; helper?: Helper | null; seed?: string };
+type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText" | "fromJob" | "unread"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead" | "missedSnapshots">;
+type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "missedSnapshots"> & { parentId?: string; helper?: Helper | null; seed?: string };
 
 /** How many conversations a store remembers the loaded branch of. Work with its helpers fits. */
 const branchesKept = 8;
@@ -78,7 +80,7 @@ export class ConversationStore {
 
   #conversation(row: Row): StoredConversation {
     return {
-      skills: [], consents: [], retiredSkills: [], parentId: null, helper: null, seed: "", ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
+      skills: [], consents: [], retiredSkills: [], parentId: null, helper: null, seed: "", missedSnapshots: [], ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
       projectId: row.project_id === null ? null : String(row.project_id), createdAt: String(row.created_at), updatedAt: String(row.updated_at),
     };
   }

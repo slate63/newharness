@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { copiedUpTo, type ConversationEvent } from "@newharness/protocol";
 import { filesOf, wasRead } from "../attachments/attachments.ts";
 import { UserError } from "../errors.ts";
+import { renameNotes } from "../files/overview.ts";
 import { folderBytes } from "../server/upkeep.ts";
 import { idInText, newId } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -13,7 +14,7 @@ import type { StoredConversation } from "./store.ts";
 import { holdsWebText } from "./web-text.ts";
 
 /** What a conversation keeps in its folder that its history speaks of, beside its attachments. Snapshots stay behind, and what is temporary. */
-const folders = ["panel", "received", "scratch", "skills", "spill", "web"];
+const folders = ["edits", "panel", "received", "scratch", "skills", "spill", "web"];
 
 const everywhere = <T>(value: T, change: (text: string) => string): T => {
   if (typeof value === "string") return change(value) as T;
@@ -93,6 +94,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
     await copyInside(join(from, "attachments"), join(to, "attachments"), attached);
     // Commands write in scratch while it is copied. The others are only the server's to write, but are treated the same.
     for (const name of folders) await copyInside(join(from, name), join(to, name));
+    renameNotes(to, ids);
     // Deleted meanwhile, and its files with it: the copy would have holes.
     if (!space.has(id)) throw new UserError("not-found", "The conversation was deleted before its copy was ready.");
     const panel = join(to, "panel");

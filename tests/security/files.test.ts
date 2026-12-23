@@ -83,12 +83,13 @@ it("a file that is still being written is in no snapshot, and does not keep the 
   const file = (name: string, text: string) => writeFileSync(join(base, "ws", name), text);
   const checkpoints = new Checkpoints(join(base, "ws"), join(base, "store"));
   file("a.txt", "one\n");
-  const first = await checkpoints.take();
+  const taken = async () => { const answer = await checkpoints.take(); if (!("snapshot" in answer)) throw new Error(answer.reason); return answer.snapshot; };
+  const first = await taken();
   file("a.txt", "two\n");
   file(".nh-0123456789ab.tmp", "half");
-  expect((await checkpoints.changes(first as string)).map((change) => change.path)).toEqual(["a.txt"]);
-  const second = await checkpoints.take();
+  expect((await checkpoints.changes(first)).map((change) => change.path)).toEqual(["a.txt"]);
+  const second = await taken();
   file("a.txt", "three\n");
-  await checkpoints.restore(second as string);
+  await checkpoints.restore(second);
   expect([readFileSync(join(base, "ws/a.txt"), "utf8"), readFileSync(join(base, "ws/.nh-0123456789ab.tmp"), "utf8")]).toEqual(["two\n", "half"]);
 });

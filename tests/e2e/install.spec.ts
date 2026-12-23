@@ -119,10 +119,12 @@ test.describe("on Android", () => {
       expect(await page.evaluate("window.isSecureContext")).toBe(false);
       const shortcut = "Android installs only from a safe address, one that begins with https://. You can still put a shortcut on the home screen";
       await expect(onThisPhone(page)).toContainText(shortcut);
-      await expect(onThisPhone(page)).toContainText("The administration guide says how to give this server a safe address");
+      await expect(onThisPhone(page)).toContainText("Give this server a safe address");
       await expect(onThisPhone(page)).not.toContainText("Ask your administrator");
       await expect(onThisPhone(page).getByRole("button")).toHaveCount(0);
       await pictures(page, "android-http", onThisPhone(page));
+      await onThisPhone(page).getByRole("link", { name: "Give this server a safe address" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Address" })).toBeVisible();
 
       await ada.confirmed("users.create", { username: "bob", password, role: "member" });
       const context = await browser.newContext({ userAgent: android });
@@ -130,7 +132,7 @@ test.describe("on Android", () => {
       await signIn(bob, "bob");
       await expect(onThisPhone(bob)).toContainText(shortcut);
       await expect(onThisPhone(bob)).toContainText("Ask your administrator for a safe address.");
-      await expect(onThisPhone(bob)).not.toContainText("administration guide");
+      await expect(onThisPhone(bob)).not.toContainText("Give this server");
       await context.close();
     } finally { await server.stop(); }
   });

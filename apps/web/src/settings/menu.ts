@@ -27,7 +27,7 @@ const groups: MenuGroup[] = [
     key: "yours",
     entries: [section("general", "settings"), section("phone", "bell"), section("models", "chip", "models"), section("permissions", "shield", "tools"), section("git-hosts", "branch", "agent"), section("account", "person", "account"), section("privacy", "lock", "privacy"), section("storage", "disk", "account"), section("api", "link", "api")],
   },
-  { key: "administration", entries: [section("users", "people", "users"), section("server", "server"), section("audit", "list")] },
+  { key: "administration", entries: [section("users", "people", "users"), section("server", "server"), section("address", "globe"), section("audit", "list")] },
 ];
 
 /** The groups with something to show this person. */

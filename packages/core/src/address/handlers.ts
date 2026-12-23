@@ -139,6 +139,8 @@ export function addressHandlers(address: Address, checks: Checks, ways: Ways): H
       const { proposed } = address.saved();
       if (proposed?.step !== "check") throw new UserError("conflict", "There is no address to check yet.");
       const { token, expiresAt } = checks.make();
+      // What a browser found with the link before says nothing about this one.
+      address.note(proposed.at, () => ({ checks: [] }));
       audit(s, caller, "made a link to check an address", proposed.url);
       inBackground(s, lookUp(s, proposed));
       // Behind the # it stands in no proxy's log.

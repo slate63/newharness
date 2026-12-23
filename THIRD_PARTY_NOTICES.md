@@ -103,6 +103,7 @@ Parts inside pdfjs-dist:
 | KaTeX fonts | OFL-1.1 |
 | highlight.js | BSD-3-Clause |
 | CodeMirror 6 (its `@codemirror/` packages), with its `@lezer/` parsers, @marijn/find-cluster-break, crelt, style-mod, w3c-keyname | MIT |
+| uqr | MIT |
 | mermaid and its `@mermaid-js` packages | MIT |
 | Chart.js, @kurkle/color | MIT |
 | D3 and its `d3-` packages, delaunator, internmap | ISC |

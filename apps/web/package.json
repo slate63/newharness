@@ -26,7 +26,8 @@
     "katex": "^0.19.1",
     "mermaid": "^13.0.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

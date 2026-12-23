@@ -1,9 +1,9 @@
 import { whenSettled } from "./layers.ts";
 import { createStore } from "./store.ts";
 
-export type SettingsSection = "helpers" | "general" | "phone" | "models" | "permissions" | "git-hosts" | "account" | "privacy" | "storage" | "users" | "server" | "audit" | "api";
-export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null };
-const sections: readonly string[] = ["helpers", "general", "phone", "models", "permissions", "git-hosts", "account", "privacy", "storage", "users", "server", "audit", "api"];
+export type SettingsSection = "helpers" | "general" | "phone" | "models" | "permissions" | "git-hosts" | "account" | "privacy" | "storage" | "users" | "server" | "address" | "audit" | "api";
+export type Route = { screen: "new"; projectId?: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null } | { screen: "address-check"; token: string };
+const sections: readonly string[] = ["helpers", "general", "phone", "models", "permissions", "git-hosts", "account", "privacy", "storage", "users", "server", "address", "audit", "api"];
 
 /** Holds the place of a part that is left out. */
 const nothing = "-";
@@ -19,6 +19,7 @@ export function parseRoute(hash: string): Route {
   if (first === "jobs") return { screen: "jobs" };
   if (first === "workspaces") return { screen: "workspaces", id: second ? decodeURIComponent(second) : null };
   if (first === "memory") return { screen: "memory" };
+  if (first === "address-check" && second) return { screen: "address-check", token: decodeURIComponent(second) };
   if (first === "new" && second) return { screen: "new", projectId: decodeURIComponent(second) };
   // Without a section it is the menu itself, which a wide screen shows beside the first section.
   if (first === "settings") return { screen: "settings", section: second ? ((sections.includes(second) ? second : "general") as SettingsSection) : null };
@@ -38,6 +39,7 @@ export function routeAddress(route: Route): string {
       case "agent": return ["agent", route.workspaceId ?? (route.projectId === undefined ? undefined : nothing), route.projectId];
       case "jobs": return ["jobs"];
       case "workspaces": return ["workspaces", route.id];
+      case "address-check": return ["address-check", route.token];
     }
   })();
   return `#/${parts.filter((part) => typeof part === "string").map(encodeURIComponent).join("/")}`;

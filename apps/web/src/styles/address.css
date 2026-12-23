@@ -1,0 +1,13 @@
+.address-area:focus { outline: none; }
+.address-area > .notice { margin-top: 0.5rem; }
+.address-ways { display: grid; gap: 0.5rem; width: 100%; max-width: 36rem; }
+.address-not-yet { cursor: not-allowed; }
+.address-not-yet strong { color: var(--muted); }
+.address-who { max-width: 36rem; }
+.address-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; width: 100%; max-width: 40rem; }
+.address-found { display: grid; gap: 0.6rem; width: 100%; }
+/* Empty, they only wait to be read out. Out of the grid they take no gap of their own. */
+.address-who:empty, .address-found:empty, .address-form > :empty { position: absolute; }
+.address-link { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem 1.5rem; width: 100%; }
+.address-link > div { flex: 1 1 16rem; min-width: 0; display: grid; gap: 0.6rem; }
+.qr { flex: none; width: 14rem; height: 14rem; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); }

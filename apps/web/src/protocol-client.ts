@@ -1,7 +1,8 @@
 import {
-  Attachment, ConnectorDraft, MadeFile, MemoryDrafts, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
-  type ErrorCode, type MethodName, type Params, type PushedEvent, type RequestMessage, type Result,
+  AddressCheckAnswer, Attachment, ConnectorDraft, MadeFile, MemoryDrafts, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
+  type AddressCheck, type AddressCheckRequest, type ErrorCode, type MethodName, type Params, type PushedEvent, type RequestMessage, type Result,
 } from "@newharness/protocol";
+import { soonOr } from "./worker/keep.ts";
 
 /** The only module that opens connections. Everything received is checked against the protocol's schemas. */
 
@@ -51,6 +52,34 @@ export const workerOffered = async (): Promise<boolean | null> => {
   if (response?.status === 404) return false;
   return response?.ok && /^text\/javascript\b/.test(response.headers.get("content-type") ?? "") ? true : null;
 };
+
+/** Tries what an address needs before people use it, and tells the server what this browser found. Nobody is signed in for that. The link ends with it. */
+export async function checkAddress(token: string): Promise<AddressCheck[]> {
+  const tell = async (body: AddressCheckRequest): Promise<AddressCheck[]> => {
+    const response = await send(checkPath, { method: "POST", headers: { ...requestHeader, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(longestWait) });
+    const answer: unknown = await response.json().catch(() => null);
+    const parsed = AddressCheckAnswer.safeParse(answer);
+    if (response.ok && parsed.success) return parsed.data.checks;
+    throw new RequestError(response.ok ? "unreadable" : "refused", problemIn(answer) || `HTTP ${response.status}`);
+  };
+  await tell({ token, step: "start" });
+  const [socket, worker] = await Promise.all([soonOr(hearsSocket(token), longestWait), soonOr(startsWorker(), longestWait)]);
+  return tell({ token, step: "report", secure: window.isSecureContext, socket: socket === true, worker: worker === true });
+}
+const checkPath = "/api/address-check";
+function hearsSocket(token: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(socketAddress(`${checkPath}?${new URLSearchParams({ token })}`));
+    socket.addEventListener("message", () => resolve(true));
+    socket.addEventListener("close", () => resolve(false));
+  });
+}
+/** Only a real worker shows whether the browser trusts the certificate: a person can wave a warning away for a page, but not for a worker. It is removed at once. */
+async function startsWorker(): Promise<boolean> {
+  const worker = await navigator.serviceWorker.register("/check-worker.js", { scope: "/address-check/", updateViaCache: "none" });
+  await worker.unregister();
+  return true;
+}
 
 /** The description of the HTTP API. It is the same for everyone and needs nobody's name, so the cookie stays behind. */
 export const getApiDescription = async (): Promise<unknown> => {
@@ -109,8 +138,7 @@ function sendFile<T>(path: string, file: Blob, schema: { safeParse: (value: unkn
       const body = readJson(request.responseText);
       const parsed = schema.safeParse(body);
       if (ok && parsed.success) return resolve(parsed.data);
-      const problem = typeof body === "object" && body !== null && "problem" in body && typeof body.problem === "string" ? body.problem : "";
-      reject(new RequestError(ok ? "unreadable" : "refused", problem || `HTTP ${request.status}`));
+      reject(new RequestError(ok ? "unreadable" : "refused", problemIn(body) || `HTTP ${request.status}`));
     });
     request.send(file);
   });
@@ -162,9 +190,7 @@ export class ProtocolClient {
     this.#stopped = false;
     this.#dropSocket();
     this.#listener.status("connecting", null);
-    const address = new URL("/api/protocol", location.href);
-    address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(address);
+    const socket = new WebSocket(socketAddress("/api/protocol"));
     this.#socket = socket;
     socket.addEventListener("message", (message) => {
       if (socket !== this.#socket) return;
@@ -289,6 +315,15 @@ export class ProtocolClient {
     this.#waiting.delete(data.id);
   }
 }
+
+function socketAddress(path: string): URL {
+  const address = new URL(path, location.href);
+  address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
+  return address;
+}
+
+/** What the server says is wrong, in an answer that is not what was asked for. */
+const problemIn = (body: unknown): string => (typeof body === "object" && body !== null && "problem" in body && typeof body.problem === "string" ? body.problem : "");
 
 function readJson(raw: unknown): unknown {
   if (typeof raw !== "string") return null;

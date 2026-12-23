@@ -29,7 +29,7 @@ Holding the icon of the installed app offers **New chat**.
 
 If **Install** does not appear, NewHarness may be installed already, the browser may not trust the certificate, or it may keep installing in its own menu and not tell the page, as Firefox does. Look in the browser's menu then.
 
-How to give the server an address with https is in the [administration guide](../administration.md#reaching-the-server).
+An administrator can give the server an address with https in **Settings**, **Address**. More about certificates is in the [administration guide](../administration.md#reaching-the-server).
 
 ## Sharing to the app
 

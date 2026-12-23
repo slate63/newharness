@@ -1,4 +1,5 @@
 import { Component, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { CheckPage } from "./address/check-page.tsx";
 import { NewAgent } from "./agent/new-agent.tsx";
 import { JobsScreen } from "./jobs/jobs-screen.tsx";
 import { WorkspacesScreen } from "./workspaces/workspaces-screen.tsx";
@@ -55,6 +56,9 @@ export class Guard extends Component<{ children: ReactNode }, { failed: boolean 
 
 export function App() {
   const phase = useStore(session, (state) => state.phase);
+  const token = useStore(route, (current) => (current.screen === "address-check" ? current.token : null));
+  // Whoever opens the link of a check has no session at that address yet, and needs none.
+  if (token !== null) return <CheckPage key={token} token={token} />;
   return (
     <>
       <Screen phase={phase} />
@@ -140,6 +144,8 @@ function RouteScreen({ route: current }: { route: Route }) {
     case "jobs": return <JobsScreen />;
     case "workspaces": return <WorkspacesScreen id={current.id} />;
     case "connectors": return <ConnectorsScreen id={current.id} />;
+    // It is shown in place of all this.
+    case "address-check": return null;
     case "settings": return <SettingsScreen section={current.section ?? "general"} />;
   }
 }
@@ -148,7 +154,7 @@ function usePageTitle(): void {
   const current = useStore(route);
   const conversationTitle = useStore(conversations, ({ byId }) => (current.screen === "conversation" ? (byId[current.id]?.title ?? "") : ""));
   const project = useProject(current.screen === "project" ? current.id : null);
-  const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, connectors: strings.connectors.title, settings: strings.settings.title }[current.screen];
+  const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, connectors: strings.connectors.title, settings: strings.settings.title, "address-check": "" }[current.screen];
   const waiting = useStore(conversations, ({ byId }) => Object.values(byId).some((conversation) => conversation.activity === "waiting"));
   const unread = useStore(conversations, ({ byId }) => countUnread(byId));
   const info = useStore(serverInfo, (state) => state.info);

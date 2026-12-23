@@ -228,6 +228,14 @@ describe("the link of a check", () => {
     expect(checksOf(await check(await link()))[0]).toMatchObject({ id: "lookup", ok: false, problem: expect.stringContaining("Your router may hide names") as string });
     expect((await ada.confirmed("address.use", { trustProxy: false })).current?.url).toBe(front);
   });
+  it("forgets what the link before found, so that nobody takes it for an answer of the new one", async () => {
+    await propose();
+    await check(await link());
+    expect((await status()).proposed?.checks).toHaveLength(5);
+    await link();
+    await expect.poll(async () => (await status()).proposed?.checks.map(({ id }) => id)).toEqual(["lookup"]);
+    await expect(ada.confirmed("address.use", { trustProxy: false })).rejects.toThrow(/has not passed/);
+  });
   it("counts only at the address that is being tried", async () => {
     await propose();
     const token = tokenOf(await link());

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { TestServer } from "../fixtures/server.ts";
 import { box, expect, send, test } from "./helpers.ts";
 
-const entries = ["Skills", "Helpers", "MCP", "Memory", "Workspaces", "Jobs", "General", "Phone and notifications", "Models", "Permissions", "Git hosts", "Account and sessions", "Privacy", "Storage", "API", "Users", "Server settings", "Audit log"];
+const entries = ["Skills", "Helpers", "MCP", "Memory", "Workspaces", "Jobs", "General", "Phone and notifications", "Models", "Permissions", "Git hosts", "Account and sessions", "Privacy", "Storage", "API", "Users", "Server settings", "Address", "Audit log"];
 const menu = (page: Page) => page.getByRole("navigation", { name: "Settings" });
 const current = (page: Page) => menu(page).locator("[aria-current=page]");
 const title = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });

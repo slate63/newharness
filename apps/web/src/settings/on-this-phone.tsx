@@ -1,5 +1,6 @@
 import { lacksCertificate } from "../host.ts";
 import { deviceOf, install, installing, isInstalled } from "../state/install.ts";
+import { routeAddress } from "../state/route.ts";
 import { useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
@@ -18,7 +19,7 @@ export function OnThisPhone() {
 /** Android installs nothing from an address without https. */
 function Shortcut() {
   const administrator = useIsAdministrator();
-  return <p>{words.onlySafe} {administrator ? words.guide : words.ask}</p>;
+  return <p>{words.onlySafe} {administrator ? <a href={routeAddress({ screen: "settings", section: "address" })}>{words.set}</a> : words.ask}</p>;
 }
 
 /** The button is there only while the browser really offers it. */

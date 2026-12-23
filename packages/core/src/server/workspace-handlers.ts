@@ -126,9 +126,10 @@ export const workspaceHandlers: Handlers = {
         notes.push(...notCovered);
       }
       if (what !== "files") {
+        const shown = s.engine.shownModel(space, conversationId);
         store.setHead(conversationId, event.parentId);
         s.bus.toOpen(space.id, conversationId, { type: "conversation.head", id: conversationId, head: event.parentId });
-        s.engine.followBranch(space, conversationId);
+        s.engine.followBranch(space, conversationId, shown);
       } else s.engine.append(space, conversationId, "notice", { label: "rewound", text: "The user put the workspace's files back as they were at an earlier message. Read files again before you rely on them." });
       s.engine.announce(space, conversationId);
       s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
@@ -162,7 +163,7 @@ export const workspaceHandlers: Handlers = {
       const taken = files ? await filesToTake(s, space, id) : [];
       const summary = await s.engine.summarise(space, id);
       await takeFiles(s, space, workspaceId, taken);
-      const agent = space.createConversation({ kind: "agent", pinned: false, incognito: chat.incognito, projectId: chat.projectId, workspaceId, model: chat.model, window: "agent", effort: chat.effort, mode: "ask", instructions: chat.instructions, title: chat.title, seed: summary, ...webAtFirst(s, space, chat.incognito), ...(holdsWebText(space, id) ? { webText: true } : {}) });
+      const agent = space.createConversation({ kind: "agent", pinned: false, incognito: chat.incognito, projectId: chat.projectId, workspaceId, model: chat.nextModel ?? chat.model, window: "agent", effort: chat.effort, mode: "ask", instructions: chat.instructions, title: chat.title, seed: summary, ...webAtFirst(s, space, chat.incognito), ...(holdsWebText(space, id) ? { webText: true } : {}) });
       s.engine.announce(space, agent.id);
       return s.engine.withActivity(space, agent);
     },

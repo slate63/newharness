@@ -70,11 +70,12 @@ export const conversationHandlers: Handlers = {
   },
   "conversations.update": {
     sensitive: ({ id, mode }, { space }) => mode === "auto-run" && space.conversation(id).mode !== "auto-run",
-    run: ({ id, web, ...change }, { space }, s) => {
+    run: ({ id, web, model, ...change }, { space }, s) => {
       const store = space.storeFor(id);
       if (change.projectId) s.projects.get(space, change.projectId);
       const before = store.get(id);
       const wanted = { ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)), ...webChosen(s, web) };
+      if (model) s.engine.chooseModel(space, id, model);
       store.update(id, wanted);
       if (change.mode) s.engine.passOnMode(space, id);
       if (change.mode && change.mode !== before.mode && before.kind === "agent" && store.head(id)) {
@@ -131,8 +132,7 @@ export const conversationHandlers: Handlers = {
     },
   },
   "conversations.regenerate": {
-    run: async ({ id, eventId, model }, { user, space, by }, s) => {
-      if (model) s.connections.get(user.id, model.connectionId);
+    run: async ({ id, eventId, model }, { space, by }, s) => {
       await s.engine.regenerate(space, id, eventId, model, { quiet: by.kind === "key" });
       return {};
     },

@@ -183,6 +183,21 @@ export class Jobs {
       for (const call of event.body.toolCalls) this.#record(space, id, "tool_call", { eventId: event.id, ...call });
     } else if (event.kind === "user") this.#record(space, id, "message", { eventId: event.id, from: "user", text: event.body.text });
     else if (event.kind === "tool") this.#record(space, id, "tool_result", { eventId: event.id, callId: event.body.callId, name: event.body.name, ok: event.body.ok, summary: event.body.summary });
+    // It works on another machine from here on. Later, because this can happen while the queue is being gone through.
+    else if (event.kind === "prefix" && event.body.from) queueMicrotask(() => { try { this.#next(); } catch (error) { this.#s.log(`Jobs: ${String(error)}`); } });
+  }
+  /**
+   * Where a job counts: by the model that would answer if it started now, and at work by the one that answers. While a choice is open, that one's machine
+   * has to have room as well.
+   */
+  #places(space: UserSpace, conversationId: string, running: boolean): (Place | undefined)[] {
+    const conversation = space.conversations.get(conversationId);
+    const { nextModel: next } = conversation;
+    const chosen = next && this.#s.place(space, { ...conversation, model: next });
+    if (!running) return [next ? (chosen ?? undefined) : this.#s.place(space, conversation)];
+    const now = this.#s.place(space, conversation);
+    if (!now || !chosen) return [now ?? chosen ?? undefined];
+    return now.host === chosen.host ? [{ host: now.host, most: Math.min(now.most, chosen.most) }] : [now, chosen];
   }
   waiting(space: UserSpace, conversationId: string, pending: PendingRequest[]): boolean {
     const job = this.forConversation(space, conversationId);
@@ -284,10 +299,10 @@ export class Jobs {
     };
     const everyone = this.#spaces().map((space) => {
       const jobs = space.db.all("SELECT id, conversation_id, state FROM jobs WHERE state IN ('queued', 'running') ORDER BY place")
-        .map((row) => ({ id: String(row.id), running: row.state === "running", place: this.#s.place(space, space.conversations.get(String(row.conversation_id))) }));
+        .map((row) => ({ id: String(row.id), running: row.state === "running", places: this.#places(space, String(row.conversation_id), row.state === "running") }));
       const running = jobs.filter((job) => job.running);
-      for (const job of running) take(space.id, job.place);
-      return { space, running: running.length, queued: jobs.filter((job) => !job.running) };
+      for (const place of running.flatMap((job) => job.places)) take(space.id, place);
+      return { space, running: running.length, queued: jobs.filter((job) => !job.running).map(({ id, places: [place] }) => ({ id, place })) };
     });
     type Person = (typeof everyone)[number];
     const fits = (person: Person, place: Place): boolean => {

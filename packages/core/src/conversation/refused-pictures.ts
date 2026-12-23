@@ -14,7 +14,7 @@ const statuses: ReadonlySet<number | undefined> = new Set([400, 413, 415, 422, 5
 export const mayRefusePictures = (error: unknown): boolean => error instanceof ModelError && error.code === "refused" && statuses.has(error.status);
 
 /** Each file once, although a scan has several pictures. */
-function filesIn({ messages }: Rendered): PicturePart[] {
+export function filesIn({ messages }: Rendered): PicturePart[] {
   const parts = messages.flatMap(({ content }) => (typeof content === "string" ? [] : content.filter((part) => part.type === "picture")));
   return [...new Map(parts.map((part) => [part.id, part])).values()];
 }

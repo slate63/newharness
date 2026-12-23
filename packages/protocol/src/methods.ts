@@ -117,9 +117,10 @@ export const coreMethods = {
   /** Also subscribes this connection to the conversation's live events until `conversations.close`. */
   "conversations.open": method(z.object({ id, afterSeq: z.number().int().optional() }), e.ConversationView),
   "conversations.close": method(z.object({ id }), done),
+  /** With `model`, that one answers from the next message on; the model in force takes such a choice back. Before the first message it replaces the model at once. */
   "conversations.update": method(z.object({
     id, title: z.string().min(1).max(200).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), projectId: id.nullable().optional(),
-    effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), window: e.WindowName.optional(), web: z.boolean().optional(),
+    effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), window: e.WindowName.optional(), web: z.boolean().optional(), model: e.ModelRef.optional(),
   }), e.Conversation),
   "conversations.delete": method(z.object({ id }), done),
   /**

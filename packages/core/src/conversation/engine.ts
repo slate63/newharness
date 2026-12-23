@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Attachment, builtInEngine, type CommandStatus, type ConnectionModel, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, otherNames, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
+import { isDeepStrictEqual } from "node:util";
+import { type Attachment, type CommandStatus, type ConnectionModel, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, otherNames, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
 import { checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, sameModelName, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -8,6 +9,7 @@ import { writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowOf, windowSizes } from "../models/connections.ts";
 import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { partsOf, toModelOf } from "../pictures/pictures.ts";
+import { unfit } from "../server/model-handlers.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { webOn } from "../online/switch.ts";
 import { newId, sha256 } from "../storage/ids.ts";
@@ -21,7 +23,7 @@ import type { UserSpace } from "../users/space.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { atLimit, goOnNotice, isPaused, look, lookDue, looking, progressNotice, standsStill } from "./progress.ts";
 import { buildPrefix, instructionsHash, offersWeb, type PrefixPart } from "./prefix.ts";
-import { mayRefusePictures, newPictures, pictureRefused, refusedNotice } from "./refused-pictures.ts";
+import { filesIn, mayRefusePictures, newPictures, pictureRefused, refusedNotice } from "./refused-pictures.ts";
 import { blockCall, type ContentOf, leftOutOf, loadPictures, nextStep, render, type Rendered, sameModel } from "./render.ts";
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
@@ -57,6 +59,8 @@ const mostCarried = 0.4;
 const mostQueued = 20;
 const shownQueue = (inbox: Queued[]): QueuedMessage[] => inbox.map(({ id, body: { text, attachments } }) => ({ id, text, attachments }));
 
+const tooLongFor = (model: string): string => `This chat is longer than ${model} can take, and auto-compact is off. Compact it, or choose another model.`;
+
 const cutShort = "This was cut short, so it may have been done in part. Check before doing it again.";
 
 /** How a model calls tools at the start. One that failed the tool test writes commands as plain text or, where there are none, is only told of earlier calls. */
@@ -64,6 +68,12 @@ function callsOf({ tools: able }: ConnectionModel, tools: readonly Tool[]): { pr
   const commands = tools.some((tool) => tool.name === "run");
   return { protocol: able === false && commands ? "shell" : "tools", describeCalls: able === false && !commands };
 }
+
+/** A beginning that is ready and not written down yet. */
+type Beginning = { event: EventOf<"prefix">["body"]; body: PrefixBody };
+type BeginningOptions = { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string[]; protocol?: "tools" | "shell"; /** The program answers with another model by itself. */ swapped?: boolean };
+/** Which model a conversation names, and the one that answers from the next message on. */
+type Models = Pick<StoredConversation, "model" | "nextModel">;
 
 /** What a conversation did with a skill before a message started it. */
 export type SkillBefore = "none" | "retired" | "active";
@@ -173,6 +183,8 @@ export class Engine {
   /** Messages that no run is there to read and that could not be written down, by conversation. They go when the account does. */
   readonly #unread = new WeakMap<UserSpace, Map<string, Queued[]>>();
   readonly #queues = new Map<string, ModelQueue>();
+  /** Whether the model that would have to write a summary first could be reached when another one was chosen, by conversation. */
+  readonly #reached = new Map<string, { from: ModelRef; to: ModelRef; answers: boolean }>();
 
   constructor(options: { bus: Bus; connections: Connections; hooks: Partial<EngineHooks>; log: (line: string) => void; seed?: number | undefined }) {
     this.#bus = options.bus;
@@ -212,10 +224,13 @@ export class Engine {
   }
   append<K extends EventKind>(space: UserSpace, id: string, kind: K, body: EventOf<K>["body"], prefix?: PrefixBody, eventId?: string): EventOf<K> {
     const event = space.storeFor(id).append(id, kind, body, prefix, eventId);
+    this.#tell(space, id, event);
+    return event;
+  }
+  #tell(space: UserSpace, id: string, event: { id: string }): void {
     this.#bus.toOpen(space.id, id, { type: "conversation.event", event: event as ConversationEvent, head: event.id });
     this.#hooks.recorded(space, id, event as ConversationEvent);
     this.#runs.get(id)?.watch?.event(event as ConversationEvent);
-    return event;
   }
   #setActivity(space: UserSpace, run: Run, activity: Run["activity"]): void {
     if (run.activity === activity) return;
@@ -313,7 +328,7 @@ export class Engine {
   /** The files of messages that wait. They belong to a message as much as those in the history. */
   queuedFiles(space: UserSpace, id: string): string[] { return this.#waiting(space, id).flatMap((message) => message.body.attachments.map((file) => file.id)); }
   /** The conversation is deleted, and with it what waits. */
-  forget(space: UserSpace, id: string): void { this.#unreadOf(space).delete(id); }
+  forget(space: UserSpace, id: string): void { this.#unreadOf(space).delete(id); this.#reached.delete(id); }
   #sendQueue(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.queued", id, queued: shownQueue(this.#waiting(space, id)) }); }
   /** Writes the first waiting message into the history. Only then does it wait no more, so a database that fails on the way loses nothing. */
   #recordFirst(space: UserSpace, id: string, waiting: Queued[]): EventOf<"user"> {
@@ -363,7 +378,7 @@ export class Engine {
     }
   }
   #refuseIfTooLong(space: UserSpace, id: string, text: string): void {
-    const { window } = this.contextUse(space, id);
+    const { window } = this.answering(space, id);
     const size = estimateTokens(text);
     if (size > window * 0.6) throw new UserError("invalid", `That message is about ${size} tokens, too long for this model's window of ${window}. Attach it as a file or split it.`);
   }
@@ -372,7 +387,7 @@ export class Engine {
     const level = options.level ?? priority.interactive;
     this.#refuseIfBusy(space, id, options.ask ? priority.job : level);
     const store = space.storeFor(id);
-    const before = { head: store.head(id), model: store.get(id).model };
+    const before = this.#standing(space, id);
     // Claim the conversation before the first await, so two quick messages cannot both start.
     const run = this.#claim(space, id, level);
     run.ask = options.ask;
@@ -383,13 +398,17 @@ export class Engine {
     const earlier = [...(run.inbox ?? [])];
     let recorded = false;
     try {
-      if (options.parentId !== undefined) store.setHead(id, options.parentId);
+      if (options.parentId !== undefined) {
+        const shown = this.shownModel(space, id);
+        store.setHead(id, options.parentId);
+        this.#moveModels(space, id, shown);
+      }
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
       await this.#hooks.still(store.get(id), run.abort.signal);
       if (run.abort.signal.aborted) throw new UserError("conflict", "Stopped before the message was sent.");
       await this.#ensurePrefix(space, id, body.text, [...earlier.flatMap((message) => message.body.attachments), ...body.attachments]);
       this.#refuseIfTooLong(space, id, body.text);
-      if (options.parentId !== undefined) this.followBranch(space, id);
+      if (options.parentId !== undefined) this.sendContext(space, id);
       // A job's own task comes before what was added to it.
       if (options.parentId === undefined && level !== priority.job && run.inbox) while (run.inbox[0] && earlier.includes(run.inbox[0])) this.#recordFirst(space, id, run.inbox);
       if (earlier.length) this.#sendQueue(space, id);
@@ -416,31 +435,36 @@ export class Engine {
     }
   }
 
-  /** Undoes a move of the head to `movedTo`, and a change of the model that came with it. What the model was to be told meanwhile, such as a new permission mode, still counts. */
-  #putBack(space: UserSpace, id: string, before: { head: string | null; model: ModelRef }, movedTo: string | null): void {
+  #standing(space: UserSpace, id: string): Models & { head: string | null } {
+    const { model, nextModel } = space.conversation(id);
+    return { head: space.storeFor(id).head(id), model, nextModel };
+  }
+  /** Undoes a move of the head to `movedTo`, and a change of the models that came with it. What the model was to be told meanwhile, such as a new permission mode, still counts. */
+  #putBack(space: UserSpace, id: string, before: Models & { head: string | null }, movedTo: string | null): void {
     const store = space.storeFor(id);
     const path = store.head(id) === before.head ? [] : store.path(id);
     const meanwhile = path.slice(path.findIndex((event) => event.id === movedTo) + 1);
     store.setHead(id, before.head);
-    this.#nameModel(space, id, before.model);
+    this.#nameModels(space, id, { model: before.model, nextModel: before.nextModel });
     this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: before.head });
     for (const event of meanwhile) if (event.kind === "notice") this.append(space, id, "notice", event.body);
     this.sendContext(space, id);
   }
 
-  /** Continues from any event, as a new branch; with a model, under a new prefix. */
+  /** Continues from any event, as a new branch. The model shown until now answers, or the one that is named. */
   async regenerate(space: UserSpace, id: string, eventId: string, model?: ModelRef, { quiet = false }: { quiet?: boolean } = {}): Promise<void> {
     this.#refuseIfBusy(space, id, priority.interactive);
+    if (model) this.#checkChoice(space, model);
     const store = space.storeFor(id);
-    const before = { head: store.head(id), model: store.get(id).model };
+    const before = this.#standing(space, id);
     const run = this.#claim(space, id, priority.interactive);
     run.quiet = quiet;
     try {
       await this.#hooks.still(store.get(id), run.abort.signal);
+      const shown = model ?? this.shownModel(space, id);
       store.setHead(id, eventId);
-      if (model) await this.#newPrefix(space, id, "model", { model });
       this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: store.head(id) });
-      this.followBranch(space, id);
+      this.followBranch(space, id, shown);
       run.again = true;
       this.#start(space, run);
     } catch (error) {
@@ -463,17 +487,61 @@ export class Engine {
     for (const { userId, conversationId } of this.#runs.values()) if (userId === space.id && space.conversation(conversationId).parentId === id) space.storeFor(conversationId).update(conversationId, { mode });
   }
   modelInUse(space: UserSpace, id: string): ModelRef | undefined { return this.#prefixOnPath(space, id)?.prefix.body.model; }
-  /** Notes which model answers, so that every page and whatever goes on from the conversation names that one. */
-  #nameModel(space: UserSpace, id: string, model: ModelRef): void {
-    if (sameModel(space.conversation(id).model, model)) return;
-    space.storeFor(id).update(id, { model });
+  /** The model shown beside the message box: the one that answers the next message. */
+  shownModel(space: UserSpace, id: string): ModelRef { const { model, nextModel } = space.conversation(id); return nextModel ?? this.modelInUse(space, id) ?? model; }
+  /** Notes which models a conversation has, so that every page and whatever goes on from it names those. */
+  #nameModels(space: UserSpace, id: string, wanted: Models): void {
+    if (isDeepStrictEqual(this.#modelsOf(space, id), wanted)) return;
+    space.storeFor(id).update(id, wanted);
     this.announce(space, id);
   }
-  /** After a move to another branch: the model named is the one that answers there. A branch without a beginning leaves it as it is. */
-  followBranch(space: UserSpace, id: string): void {
-    const model = this.modelInUse(space, id);
-    if (model) this.#nameModel(space, id, model);
+  #modelsOf(space: UserSpace, id: string): Models { const { model, nextModel } = space.conversation(id); return { model, nextModel }; }
+  /** The model of the branch in force is the one named, and `shown` answers from the next message on. Where nothing was begun there is nothing to change over. */
+  #moveModels(space: UserSpace, id: string, shown: ModelRef): void {
+    const model = this.modelInUse(space, id) ?? shown;
+    this.#nameModels(space, id, { model, nextModel: sameModel(model, shown) ? null : shown });
+  }
+  /** After a move to another branch. `shown`: the model that is to answer there. Without one it is that of the branch, or the one chosen for the next message. */
+  followBranch(space: UserSpace, id: string, shown: ModelRef = space.conversation(id).nextModel ?? this.modelInUse(space, id) ?? space.conversation(id).model): void {
+    this.#moveModels(space, id, shown);
     this.sendContext(space, id);
+  }
+
+  /** Refuses a model that is not this person's to use, or that cannot answer here. */
+  #checkChoice(space: UserSpace, ref: ModelRef): void {
+    const problem = unfit(this.#connections.get(space.id, ref.connectionId), ref.model, "chat");
+    if (problem) throw new UserError("invalid", `"${ref.model}" ${problem}.`);
+  }
+  /** Chooses who answers from the next message on. The model in force takes an earlier choice back. */
+  chooseModel(space: UserSpace, id: string, ref: ModelRef): void {
+    if (space.conversation(id).parentId) throw new UserError("invalid", "A helper keeps the model it was given.");
+    this.#checkChoice(space, ref);
+    const { model } = space.conversation(id);
+    // While its first message is being sent, a beginning for the model named now is on its way.
+    if (this.isRunning(id) && !this.modelInUse(space, id)) this.#nameModels(space, id, { model, nextModel: sameModel(model, ref) ? null : ref });
+    else this.#moveModels(space, id, ref);
+    this.#reached.delete(id);
+    this.sendContext(space, id);
+    const current = this.modelInUse(space, id);
+    if (!current || this.contextUse(space, id).next?.summary !== "old") return;
+    void this.#connections.answers(space.id, current).then((answers) => {
+      const { nextModel } = space.conversation(id);
+      if (!nextModel || !sameModel(nextModel, ref)) return;
+      this.#reached.set(id, { from: current, to: ref, answers });
+      if (!answers) this.sendContext(space, id);
+    }).catch(() => undefined /* the conversation is gone, or the server is closing */);
+  }
+  /** Who gets the next request. While a choice is open these are both models, with the smaller window. `callsTools` is about the one that will answer. */
+  answering(space: UserSpace, id: string): { models: ModelRef[]; window: number; callsTools: boolean } {
+    const { window, next } = this.contextUse(space, id);
+    const current = this.#prefixOnPath(space, id);
+    const model = current?.prefix.body.model ?? space.conversation(id).model;
+    const able = this.#infoOf(space, next?.model ?? model)?.tools !== false;
+    if (next) return { models: [model, next.model], window: Math.min(window, next.window), callsTools: able };
+    return { models: [model], window, callsTools: able && current?.prefix.body.protocol !== "shell" && current?.body.describeCalls !== true };
+  }
+  #infoOf(space: UserSpace, ref: ModelRef): ConnectionModel | undefined {
+    return this.#connections.list(space.id).find((each) => each.id === ref.connectionId)?.models.find((each) => each.id === ref.model);
   }
 
   /** A summary of a whole conversation, for carrying it on elsewhere. Adds nothing to it but results for calls that a crash left open, and that a picture was refused. */
@@ -657,6 +725,8 @@ export class Engine {
     run.limit = null;
     let overflowed = false;
     let own = false;
+    /** Another model takes over only before the first request of a run and after a message was read, never between other steps. */
+    let mayChange = true;
     await this.#hooks.still(store.get(id), signal);
     if (run.again && !signal.aborted) {
       run.again = false;
@@ -672,6 +742,7 @@ export class Engine {
         if (own) await this.#hooks.atTurn(space, store.get(id), own, (notice) => this.append(space, id, "notice", notice));
         own = false;
         await this.#takeIn(space, run);
+        mayChange = true;
         continue;
       }
       if (next.step === "done") return;
@@ -703,6 +774,8 @@ export class Engine {
       if (held) return this.#fail(space, run, held, "stopped");
       await this.#hooks.atTurn(space, store.get(id), own, (notice) => this.append(space, id, "notice", notice));
       own = false;
+      if (mayChange) await this.#changeOver(space, run);
+      mayChange = false;
       if (next.step === "start") {
         await this.#ensurePrefix(space, id, "");
         this.#writeStart(space, id, next.calls);
@@ -1013,6 +1086,11 @@ export class Engine {
   #rendered(space: UserSpace, id: string, path: readonly ConversationEvent[]): Rendered | undefined {
     return render(path, (eventId) => space.storeFor(id).prefix(eventId), this.#contentOf(space), (event) => partsOf(space, event));
   }
+  /** What the model would be sent if this beginning came next. */
+  #renderedWith(space: UserSpace, id: string, { event, body }: Beginning): Rendered {
+    const next: EventOf<"prefix"> = { id: "", conversationId: id, seq: 0, parentId: null, at: "", kind: "prefix", body: event };
+    return render([...space.storeFor(id).path(id), next], () => body, this.#contentOf(space), (each) => partsOf(space, each)) as Rendered;
+  }
   #contentOf(space: UserSpace): ContentOf { return (...asked) => this.#hooks.userContent(space, ...asked); }
   #prefixOnPath(space: UserSpace, id: string): { prefix: EventOf<"prefix">; body: PrefixBody } | undefined {
     const store = space.storeFor(id);
@@ -1024,6 +1102,8 @@ export class Engine {
   async #ensurePrefix(space: UserSpace, id: string, firstMessage: string, files?: Attachment[]): Promise<void> {
     const current = this.#prefixOnPath(space, id);
     if (!current) return this.#newPrefix(space, id, "start", { firstMessage });
+    // The beginning that the chosen model is about to get takes in everything that is compared here.
+    if (files && space.conversation(id).nextModel) return;
     const model = this.#connections.inUse(space.id, current.prefix.body.model);
     if (model !== current.prefix.body.model) return this.#newPrefix(space, id, "model", { firstMessage, model });
     await this.#checkWindow(space, id);
@@ -1079,14 +1159,80 @@ export class Engine {
     return [...files, ...path.flatMap((event) => (event.kind === "user" ? event.body.attachments : []))].some((file) => isShown(file) && !leftOut.has(file.id));
   }
 
-  async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string[]; protocol?: "tools" | "shell"; /** The program answers with another model by itself. */ swapped?: boolean }): Promise<void> {
+  /**
+   * Before a request: the model that the person chose takes over, if there is one. It gets one beginning, with the history or, when that is too long for it, with
+   * a summary by the model that has answered so far. Nothing is sent to it before that one has ended.
+   */
+  async #changeOver(space: UserSpace, run: Run): Promise<void> {
+    const id = run.conversationId;
+    const { signal } = run.abort;
+    // Once more when the person chooses another one or takes it back meanwhile.
+    for (;;) {
+      const { model, nextModel: next } = space.conversation(id);
+      const current = this.modelInUse(space, id);
+      if (!next || !current) return;
+      if (sameModel(current, next)) return this.#nameModels(space, id, { model, nextModel: null });
+      const beginning = await this.#beginning(space, id, "model", { model: next });
+      signal.throwIfAborted();
+      const { used, due } = this.#measured(space, id, this.#renderedWith(space, id, beginning), beginning.body.window);
+      const { automatic } = this.contextUse(space, id);
+      if (!automatic && used > beginning.body.window * noRoom) throw new UserError("unavailable", tooLongFor(next.model));
+      if (automatic && due && await this.#answers(space, current, signal)) {
+        try {
+          if (await this.#compact(space, run, undefined, undefined, beginning)) return;
+          continue;
+        } catch (error) {
+          // The new one makes room by itself, as far as it can read the chat.
+          if (signal.aborted || error instanceof DatabaseError) throw error;
+        }
+      }
+      signal.throwIfAborted();
+      if (this.#begin(space, id, beginning, next)) return;
+    }
+  }
+  /** Whether the model that answers now can be reached. A stop does not wait for the answer. */
+  async #answers(space: UserSpace, model: ModelRef, signal: AbortSignal): Promise<boolean> {
+    const stopped = Promise.withResolvers<boolean>();
+    const stop = () => stopped.resolve(false);
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      const answers = await Promise.race([this.#connections.answers(space.id, model), stopped.promise]);
+      signal.throwIfAborted();
+      return answers;
+    } finally { signal.removeEventListener("abort", stop); }
+  }
+
+  async #newPrefix(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: BeginningOptions): Promise<void> {
+    this.#begin(space, id, await this.#beginning(space, id, reason, options));
+  }
+  /**
+   * Writes a beginning down, together with the model it is for, all or nothing. Only then is anybody told. `chosen`: the choice it was made for. When that was
+   * changed meanwhile nothing is written, and the answer is false.
+   */
+  #begin(space: UserSpace, id: string, { event: made, body }: Beginning, chosen?: ModelRef): boolean {
+    const store = space.storeFor(id);
+    const before = this.#modelsOf(space, id);
+    if (chosen && !(before.nextModel && sameModel(before.nextModel, chosen))) return false;
+    const current = this.modelInUse(space, id);
+    const after: Models = { model: made.model, nextModel: before.nextModel && !sameModel(before.nextModel, made.model) ? before.nextModel : null };
+    const changed = !isDeepStrictEqual(before, after);
+    const event = store.db.transaction(() => {
+      const written = store.append(id, "prefix", made, body);
+      if (changed) store.update(id, after);
+      return written;
+    });
+    this.#tell(space, id, event);
+    if (changed) { this.#reached.delete(id); this.announce(space, id); }
+    // What a page shows beside the message box is the model that the window belongs to.
+    if (current && (changed || !sameModel(current, made.model))) this.sendContext(space, id);
+    return true;
+  }
+  async #beginning(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: BeginningOptions): Promise<Beginning> {
     const store = space.storeFor(id);
     const conversation = store.get(id);
     const current = this.#prefixOnPath(space, id);
-    const model = await this.#connections.resolve(space.id, options.model ?? current?.prefix.body.model ?? conversation.model);
+    const model = await this.#connections.resolve(space.id, options.model ?? current?.prefix.body.model ?? conversation.nextModel ?? conversation.model);
     const { ref } = model;
-    // The old choice led nowhere, so what reads it later finds the model that took over.
-    if (conversation.model.connectionId === builtInEngine) store.update(id, { model: ref });
     const available = await this.#connections.learnContextSize(space.id, model);
     const window = windowOf(windowSizes[conversation.window], { size: available, maximum: this.#connections.lengthOf(space.id, ref)?.maximum });
     if (window < smallestWindow) throw new UserError("unavailable", tooSmall(ref.model, window));
@@ -1109,18 +1255,43 @@ export class Engine {
       summary: options.summary ?? (keepsHistory ? current.prefix.body.summary : ""),
       ...(current && (options.swapped || !sameModel(current.prefix.body.model, ref)) ? { from: current.prefix.body.model } : {}),
     };
-    if (reason === "compaction") event.room = { before: this.contextUse(space, id).used, after: this.#usedWith(space, id, event, body) };
-    this.append(space, id, "prefix", event, body);
-    this.#nameModel(space, id, ref);
-    // What a page shows beside the message box is the model that the window belongs to.
-    if (current && !sameModel(current.prefix.body.model, ref)) this.sendContext(space, id);
+    if (reason === "compaction") event.room = { before: this.contextUse(space, id).used, after: messageTokens(this.#renderedWith(space, id, { event, body }).messages, body.tools, ref.model) };
+    return { event, body };
   }
 
-  /** What the model would be sent if this prefix came next. */
-  #usedWith(space: UserSpace, id: string, event: EventOf<"prefix">["body"], body: PrefixBody): number {
-    const next: EventOf<"prefix"> = { id: "", conversationId: id, seq: 0, parentId: null, at: "", kind: "prefix", body: event };
-    const { messages } = render([...space.storeFor(id).path(id), next], () => body, this.#contentOf(space), (each) => partsOf(space, each)) as Rendered;
-    return messageTokens(messages, body.tools, event.model.model);
+  /** How much of a window a request takes: `fixed` for its beginning, and the rest for the conversation. `due`: it is over the person's level, and a summary would win enough. */
+  #measured(space: UserSpace, id: string, rendered: Rendered, window: number): { used: number; fixed: number; due: boolean } {
+    const { body, messages, prefix } = rendered;
+    const { model } = prefix.body.model;
+    const used = messageTokens(messages, body.tools, model);
+    const fixed = Math.min(used, tokensFor(body.system.length + body.background.length + characters([], body.tools), model));
+    // Another compaction would leave the last summary and the message being answered about as long as they are.
+    const { carried } = this.#underWay(space, id, window, rendered);
+    const leftOut = leftOutOf(space.storeFor(id).path(id), prefix.body.model);
+    const stays = tokensFor(prefix.body.summary.length, model) + messageTokens(carried.map((event) => ({ role: "user", content: this.#hooks.userContent(space, event, body.vision, leftOut) })), [], model);
+    const won = used - fixed - stays;
+    return { used, fixed, due: used > window * space.settings().compaction.at && won > window * (used > window * noRoom ? worthAtTheEnd : worthSummarising) };
+  }
+  /** What is known beforehand of a change to the chosen model: what it would read, by the beginning and the history there are now. */
+  #nextUse(space: UserSpace, id: string, { prefix, body }: Rendered, automatic: boolean): ContextUse["next"] {
+    const conversation = space.conversation(id);
+    const { nextModel: next } = conversation;
+    if (!next || sameModel(next, prefix.body.model)) return undefined;
+    const info = this.#infoOf(space, next);
+    const known = this.#connections.lengthOf(space.id, next);
+    const window = windowOf(windowSizes[conversation.window], known);
+    const { protocol, describeCalls } = info ? callsOf(info, this.#hooks.tools(space, conversation)) : { protocol: "tools" as const, describeCalls: false };
+    const { describeCalls: _described, ...others } = body;
+    const as = (vision: boolean) => this.#renderedWith(space, id, {
+      event: { ...prefix.body, model: next, protocol },
+      body: { ...others, since: body.since ?? prefix.id, vision, resendReasoning: info?.reasoning ?? false, tools: protocol === "shell" || info?.tools === false ? [] : body.tools, ...(describeCalls ? { describeCalls } : {}) },
+    });
+    const sees = info?.vision ?? false;
+    const { used, due } = this.#measured(space, id, as(sees), window);
+    const reached = this.#reached.get(id);
+    const away = reached?.answers === false && sameModel(reached.to, next) && sameModel(reached.from, prefix.body.model);
+    const summary = !automatic ? (used > window * noRoom ? "blocked" : "none") : !due ? "none" : away ? "new" : "old";
+    return { model: next, used, window, assumed: known?.size === undefined, summary, pictures: sees ? 0 : filesIn(as(true)).length };
   }
 
   contextUse(space: UserSpace, id: string): ContextUse {
@@ -1134,27 +1305,21 @@ export class Engine {
       const known = this.#connections.lengthOf(space.id, model);
       return { ...rest(windowOf(windowSizes[window], known)), used: 0, parts: [], due: false, assumed: known?.size === undefined, model };
     }
-    const { messages, prefix } = rendered;
-    const used = messageTokens(messages, rendered.body.tools, prefix.body.model.model);
+    const { prefix } = rendered;
+    const common = rest(this.#windowNow(space, rendered));
+    const { used, fixed, due } = this.#measured(space, id, rendered, common.window);
     // The parts were measured when the prefix was built, often before the model's own count was known, so they are brought to today's measure.
     const measured = rendered.body.parts.reduce((sum, part) => sum + part.tokens, 0);
-    const fixed = Math.min(used, tokensFor(rendered.body.system.length + rendered.body.background.length + characters([], rendered.body.tools), prefix.body.model.model));
     const body = { ...rendered.body, parts: rendered.body.parts.map((part) => ({ name: part.name, tokens: Math.round((part.tokens * fixed) / Math.max(1, measured)) })) };
     const conversation = Math.max(0, used - fixed);
-    const common = rest(this.#windowNow(space, rendered));
-    // Another compaction would leave the last summary and the message being answered about as long as they are.
-    const { carried: answering } = this.#underWay(space, id, common.window, rendered);
-    const leftOut = leftOutOf(space.storeFor(id).path(id));
-    const stays = tokensFor(prefix.body.summary.length, prefix.body.model.model) + messageTokens(answering.map((event) => ({ role: "user", content: this.#hooks.userContent(space, event, body.vision, leftOut) })), [], prefix.body.model.model);
-    const won = conversation - stays;
-    const due = common.automatic && used > common.compactAt && won > common.window * (used > common.window * noRoom ? worthAtTheEnd : worthSummarising);
+    const next = this.#nextUse(space, id, rendered, common.automatic);
     const texts = skillTexts(space.storeFor(id).path(id), prefix.id, body, prefix.body.model.model);
     const missing = space.conversation(id).skills.filter((skill) => !texts.some((text) => text.name === skill.name));
     const skills = [...texts, ...missing.map((skill) => ({ name: skill.name, tokens: 0 }))].map(({ name, tokens }) => ({ name, tokens }));
     // Carried skills share one line, because one that was closed since must not look as if it were in use.
     const carried = body.parts.filter((part) => part.name.startsWith(skillPart)).reduce((sum, part) => sum + part.tokens, 0);
     const parts = [...body.parts.filter((part) => !part.name.startsWith(skillPart)), ...(carried ? [{ name: "Skills", tokens: carried }] : [])];
-    return { ...common, used, skills, parts: [...parts, { name: "Conversation", tokens: conversation }], due, assumed: this.#connections.lengthOf(space.id, prefix.body.model)?.size === undefined, model: prefix.body.model };
+    return { ...common, used, skills, parts: [...parts, { name: "Conversation", tokens: conversation }], due: common.automatic && due, assumed: this.#connections.lengthOf(space.id, prefix.body.model)?.size === undefined, model: prefix.body.model, ...(next ? { next } : {}) };
   }
   /**
    * The user messages that are being answered, until the answer is complete: more than one when some were sent meanwhile.
@@ -1168,7 +1333,7 @@ export class Engine {
     // A failed reply that is picked up again: the message stands before its marker.
     const latest = messages.at(-1) ?? path.findLast((event) => event.kind === "user");
     if (!latest) return { carried: [], begun: false };
-    const leftOut = leftOutOf(path);
+    const leftOut = leftOutOf(path, prefix.body.model);
     const size = (event: EventOf<"user">) => messageTokens([{ role: "user", content: this.#hooks.userContent(space, event, body.vision, leftOut) }], [], prefix.body.model.model);
     const carried = [latest];
     let left = window * mostCarried - size(latest);
@@ -1243,23 +1408,31 @@ export class Engine {
     if (!summary) throw new UserError("unavailable", "The model did not produce a summary, so the conversation cannot continue. Start a new one, or retry.");
     return summary;
   }
-  async #compact(space: UserSpace, run: Run, keep?: string, limit?: number): Promise<void> {
+  /** `chosen`: the beginning of the model that takes over with the summary. False when the person chose otherwise meanwhile, and then nothing has changed. */
+  async #compact(space: UserSpace, run: Run, keep?: string, limit?: number, chosen?: Beginning): Promise<boolean> {
     const id = run.conversationId;
-    if (!this.#prefixOnPath(space, id)) return;
+    if (!this.#prefixOnPath(space, id)) return false;
     run.compacting = true;
     this.sendContext(space, id);
-    try { await this.#replaceWithSummary(space, run, keep, limit); } finally { run.compacting = false; }
-    this.sendContext(space, id);
+    try { return await this.#replaceWithSummary(space, run, keep, limit, chosen); } finally {
+      run.compacting = false;
+      // Said before the reply begins. After a failure the end of the run says it.
+      if (!run.abort.signal.aborted) this.sendContext(space, id);
+    }
   }
-  async #replaceWithSummary(space: UserSpace, run: Run, keep: string | undefined, limit: number | undefined): Promise<void> {
+  async #replaceWithSummary(space: UserSpace, run: Run, keep: string | undefined, limit: number | undefined, chosen: Beginning | undefined): Promise<boolean> {
     const id = run.conversationId;
     const store = space.storeFor(id);
     const before = space.conversation(id).skills;
     const start = store.head(id);
     const summary = await this.#writeSummary(space, run, keep, limit);
     // Straight after the user's message there is no work to go on with yet: the message alone says what comes next.
-    const { carried, begun } = this.#underWay(space, id, this.contextUse(space, id).window, this.#render(space, id) as Rendered);
-    await this.#newPrefix(space, id, "compaction", { summary: afterSummary(summary, begun ? carried.length : 0), carries: carried.map((event) => event.id) });
+    // What stays word for word has to fit the window of the model that goes on.
+    const { carried, begun } = chosen ? this.#underWay(space, id, chosen.body.window, this.#renderedWith(space, id, chosen)) : this.#underWay(space, id, this.contextUse(space, id).window, this.#render(space, id) as Rendered);
+    const next = chosen?.event.model;
+    const beginning = await this.#beginning(space, id, "compaction", { summary: afterSummary(summary, begun ? carried.length : 0), carries: carried.map((event) => event.id), ...(next ? { model: next } : {}) });
+    if (next) run.abort.signal.throwIfAborted();
+    if (!this.#begin(space, id, beginning, next)) return false;
     // What the model was to be told meanwhile, such as a new permission mode, is in neither the request for the summary nor the new prefix.
     // That a picture was refused was in the request, and its message says that it was not shown.
     const path = store.path(id);
@@ -1267,5 +1440,6 @@ export class Engine {
     // A skill closed while the summary was written is not carried on, but the summary may still speak of it.
     const { skills } = space.conversation(id);
     for (const skill of before) if (!skills.some((entry) => entry.name === skill.name)) this.append(space, id, "notice", closedNotice(skill.name));
+    return true;
   }
 }

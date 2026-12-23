@@ -218,6 +218,7 @@ describe("a picture that the model program refuses", () => {
 
     // The branch of the first model goes on as it was sent.
     h.engine.selectBranch(h.ada, id, seen);
+    h.engine.chooseModel(h.ada, id, h.ref);
     await h.engine.send(h.ada, id, { text: "and now?", attachments: [] }, { parentId: seen }).then(({ finished }) => finished);
     expect(JSON.stringify(h.model.requests.at(-1)?.messages)).toBe(JSON.stringify(before?.messages));
 

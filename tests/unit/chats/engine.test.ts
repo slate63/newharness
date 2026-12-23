@@ -503,21 +503,34 @@ describe("branches", () => {
     expect(heads.at(-1)).toBe(before.at(-1));
     expect(h.engine.isRunning(id)).toBe(false);
   });
-  it.each([
-    ["an edit", (h: Awaited<ReturnType<typeof createHarness>>, id: string, first: string | null) => h.engine.send(h.ada, id, { text: "long ".repeat(60_000), attachments: [] }, { parentId: first })],
-    ["another answer", (h: Awaited<ReturnType<typeof createHarness>>, id: string, first: string | null) => h.engine.regenerate(h.ada, id, first as string, h.ref)],
-  ])("keeps what the model was to be told meanwhile when %s is refused", async (what, work) => {
+  it("keeps what the model was to be told meanwhile when an edit is refused", async () => {
     let meanwhile: (() => void) | undefined;
-    const h = await createHarness(undefined, { prefixParts: async () => { const now = meanwhile; meanwhile = undefined; now?.(); if (now && what !== "an edit") throw new Error("No."); return []; } });
+    const h = await createHarness(undefined, { prefixParts: async () => { const now = meanwhile; meanwhile = undefined; now?.(); return []; } });
     const { id } = h.create();
     const first = await h.say(id, "one");
     await h.say(id, "two");
     const before = h.ada.conversations.path(id).map((event) => event.id);
     meanwhile = () => { h.engine.append(h.ada, id, "notice", { label: "mode", text: "The mode changed." }); };
-    await expect(work(h, id, first.parentId)).rejects.toThrow();
+    await expect(h.engine.send(h.ada, id, { text: "long ".repeat(60_000), attachments: [] }, { parentId: first.parentId })).rejects.toThrow();
     const after = h.ada.conversations.path(id);
     expect(after.slice(0, -1).map((event) => event.id)).toEqual(before);
     expect(after.at(-1)?.body).toEqual({ label: "mode", text: "The mode changed." });
+  });
+  it("says why another answer could not begin, and keeps the choice, the earlier answer and what the model was to be told meanwhile", async () => {
+    let meanwhile: (() => void) | undefined;
+    const h = await createHarness(undefined, { prefixParts: async () => { const now = meanwhile; meanwhile = undefined; if (now) { now(); throw new Error("No."); } return []; } });
+    const { id } = h.create();
+    const first = await h.say(id, "one");
+    const answer = h.reply(id)?.id as string;
+    meanwhile = () => { h.engine.append(h.ada, id, "notice", { label: "mode", text: "The mode changed." }); };
+    const other = { ...h.ref, model: "other" };
+    await h.engine.regenerate(h.ada, id, first.id, other);
+    await expect.poll(() => h.engine.isRunning(id)).toBe(false);
+    expect(h.reply(id)).toMatchObject({ body: { finish: "failed", problem: expect.any(String) } });
+    expect(h.ada.conversations.path(id).at(-2)?.body).toEqual({ label: "mode", text: "The mode changed." });
+    expect(h.ada.conversation(id)).toMatchObject({ model: h.ref, nextModel: other });
+    h.engine.selectBranch(h.ada, id, answer);
+    expect(h.reply(id)?.id).toBe(answer);
   });
   it("is not busy for good when the database fails just as a message is sent", async () => {
     const h = await createHarness();

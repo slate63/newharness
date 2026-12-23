@@ -1,4 +1,4 @@
-import type { Attachment, ContextItem, Conversation, ConversationEvent, SearchHit } from "@newharness/protocol";
+import type { Attachment, ContextItem, Conversation, ConversationEvent, ModelRef, SearchHit } from "@newharness/protocol";
 import type { ReasoningEffort, Sampling, ToolDefinition } from "@newharness/runtime";
 import { notFound } from "../errors.ts";
 import type { Helper } from "../helpers/kinds.ts";
@@ -55,8 +55,8 @@ export type PrefixBody = {
   instructionsHash: string;
 };
 
-type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText" | "fromJob" | "unread"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead" | "refusedPictures" | "missedSnapshots">;
-type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "refusedPictures" | "missedSnapshots"> & { parentId?: string; helper?: Helper | null; seed?: string };
+type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "nextModel" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText" | "fromJob" | "unread"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead" | "refusedPictures" | "missedSnapshots">;
+type NewBody = Omit<Body, "nextModel" | "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "refusedPictures" | "missedSnapshots"> & { nextModel?: ModelRef | null; parentId?: string; helper?: Helper | null; seed?: string };
 
 /** How many conversations a store remembers the loaded branch of. Work with its helpers fits. */
 const branchesKept = 8;
@@ -82,7 +82,7 @@ export class ConversationStore {
 
   #conversation(row: Row): StoredConversation {
     return {
-      skills: [], consents: [], retiredSkills: [], parentId: null, helper: null, seed: "", refusedPictures: [], missedSnapshots: [], ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
+      nextModel: null, skills: [], consents: [], retiredSkills: [], parentId: null, helper: null, seed: "", refusedPictures: [], missedSnapshots: [], ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
       projectId: row.project_id === null ? null : String(row.project_id), createdAt: String(row.created_at), updatedAt: String(row.updated_at),
     };
   }

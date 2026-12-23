@@ -27,10 +27,21 @@ export function loadPictures(messages: readonly RenderedMessage[]): Promise<Chat
     (message.role === "user" ? { role: "user", content: typeof message.content === "string" ? message.content : await Promise.all(message.content.map(load)) } : message)));
 }
 
-/** Pictures that a model program did not accept on this branch. A branch where a model has seen them keeps them, or what it was sent would change. */
-export const leftOutOf = (path: readonly ConversationEvent[]): ReadonlySet<string> => new Set(path.flatMap((event) => (event.kind === "notice" ? (event.body.pictures ?? []) : [])));
-
 export const sameModel = (a: ModelRef, b: ModelRef): boolean => a.connectionId === b.connectionId && a.model === b.model;
+/**
+ * Pictures on this branch that the program of this model did not accept, by default the model of the beginning in force. A branch where a model has seen
+ * them keeps them, or what it was sent would change. That goes also for a model that comes back after another one was refused them.
+ */
+export function leftOutOf(path: readonly ConversationEvent[], model?: ModelRef): ReadonlySet<string> {
+  const asked = model ?? path.findLast((event) => event.kind === "prefix")?.body.model;
+  const found = new Set<string>();
+  let by: ModelRef | undefined;
+  for (const event of path) {
+    if (event.kind === "prefix") by = event.body.model;
+    else if (event.kind === "notice" && event.body.pictures && by && asked && sameModel(by, asked)) for (const id of event.body.pictures) found.add(id);
+  }
+  return found;
+}
 /** Some chat templates refuse the ids that other models give their calls. All take nine letters and digits. */
 const plainId = (id: string): string => sha256(id).slice(0, 9);
 
@@ -87,6 +98,8 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
       case "prefix": writtenUnder(event); break;
       case "user": addUser(contentOf(event, body.vision, leftOut)); break;
       case "notice":
+        // What another model was not shown says nothing about this one.
+        if (event.body.pictures && !own) break;
         held.push(`<notice>${event.body.text}</notice>`);
         if (!open.size) release();
         break;

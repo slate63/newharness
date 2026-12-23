@@ -126,6 +126,8 @@ export const Conversation = z.object({
   id, version: z.number(), kind: ConversationKind, title: z.string(), pinned: z.boolean(), archived: z.boolean(), incognito: z.boolean(),
   projectId: id.nullable(), workspaceId: id.nullable(), model: ModelRef, window: WindowName, effort: ReasoningEffort, mode: PermissionMode,
   instructions: z.string(), createdAt: time, updatedAt: time, skills: z.array(ActiveSkill),
+  /** The model the person chose to answer from the next message on. Null while `model` goes on. */
+  nextModel: ModelRef.nullable().default(null),
   /** What it is doing now. */
   activity: z.enum(["idle", "queued", "running", "waiting"]),
   /** Where its commands run. A server from before this was told does not send it. */
@@ -250,6 +252,12 @@ export const ContextUse = z.object({
   model: ModelRef.optional(),
   /** Estimated room of each skill's instructions in the window, those of closed skills included until the next compaction. */
   skills: z.array(z.object({ name: z.string(), tokens: z.number() })).optional(),
+  /**
+   * While another model is chosen for the next message. `used`: about what it would read without a summary. `summary`: who would write one first, the model
+   * that answers now (`old`) or, because that one cannot be reached, the chosen one (`new`); `blocked` when the chat is too long for it and auto-compact is off.
+   * `pictures`: how many it is not shown, because it cannot see.
+   */
+  next: z.object({ model: ModelRef, used: z.number(), window: z.number(), assumed: z.boolean(), summary: z.enum(["none", "old", "new", "blocked"]), pictures: z.number().int() }).optional(),
 });
 export type ContextUse = z.infer<typeof ContextUse>;
 export const ContextItem = z.object({ name: z.string(), tokens: z.number() });

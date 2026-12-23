@@ -210,7 +210,7 @@ describe("a model that is not loaded", () => {
     await h.say(id, "one");
     const other = { ...h.ref, model: "other" };
     await h.engine.regenerate(h.ada, id, h.ada.conversations.path(id).findLast((event) => event.kind === "user")?.id as string, other);
-    expect(h.engine.contextUse(h.ada, id).model).toEqual(other);
+    await expect.poll(() => h.engine.contextUse(h.ada, id).model).toEqual(other);
     expect(h.ada.conversation(id).model).toEqual(other);
     await expect.poll(() => h.reply(id)?.body.model).toBe("other");
   });

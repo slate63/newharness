@@ -15,20 +15,28 @@ import { Bus } from "../../packages/core/src/users/bus.ts";
 import { type UserSpace, UserSpaces } from "../../packages/core/src/users/space.ts";
 import type { Workspaces } from "../../packages/core/src/workspace/registry.ts";
 
-/** A core without a server around it, on a scripted model. */
-export async function createHarness(script?: Script, hooks: Partial<EngineHooks> = {}) {
+/** A core without a server around it, on a scripted model. `second` is another program at `http://other:1`, on a connection of its own. */
+export async function createHarness(script?: Script, hooks: Partial<EngineHooks> = {}, second?: FakeModel) {
   const dir = mkdtempSync(join(tmpdir(), "nh-core-"));
   const model = new FakeModel(script);
   const tables = new Store({ kind: "embedded", folder: null, prefix: `t${sha256(dir).slice(0, 12)}_` });
   const server = tables.server;
   const spaces = new UserSpaces(dir, tables);
   const connections = new Connections({
-    server, userDb: (id) => spaces.get(id).db, secrets: new FileSecretStore(dir), networkFetch: () => model.fetch,
+    server, userDb: (id) => spaces.get(id).db, secrets: new FileSecretStore(dir), networkFetch: () => (second ? (url, init) => (new URL(url).hostname === "other" ? second : model).fetch(url, init) : model.fetch),
   });
   const connection = connections.save("ada", "shared", { name: "Fake", kind: "llamacpp", address: "http://fake:1", enabled: true });
   await connections.refresh("ada", connection.id);
   const ref = { connectionId: connection.id, model: "fake-model" };
   connections.updateModel("ada", ref, { tools: true, reasoning: true });
+  const connectSecond = async (to: FakeModel) => {
+    const { id: connectionId } = connections.save("ada", "shared", { name: "Other", kind: "llamacpp", address: "http://other:1", enabled: true });
+    const refreshed = await connections.refresh("ada", connectionId);
+    const its = { connectionId, model: to.modelName };
+    connections.updateModel("ada", its, { tools: true, reasoning: true });
+    return { model: to, connection: refreshed, ref: its };
+  };
+  const other = second && (await connectSecond(second));
   const bus = new Bus();
   const pushed: PushedEvent[] = [];
   const log: string[] = [];
@@ -51,5 +59,5 @@ export async function createHarness(script?: Script, hooks: Partial<EngineHooks>
     spaces.made.connect(services);
     spaces.pictures.connect(services);
   };
-  return { dir, model, tables, server, spaces, connections, connection, ref, bus, pushed, engine, ada, create, say, reply, log, connectFiles };
+  return { dir, model, tables, server, spaces, connections, connection, ref, other, bus, pushed, engine, ada, create, say, reply, log, connectFiles };
 }

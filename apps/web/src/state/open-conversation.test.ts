@@ -21,7 +21,7 @@ describe("live events", () => {
 
 describe("the conversation list", () => {
   const make = (id: string, updatedAt: string, change: Partial<Conversation> = {}): Conversation => ({
-    id, version: 1, kind: "chat", title: id, pinned: false, archived: false, incognito: false, projectId: null, workspaceId: null, model: { connectionId: "c", model: "m" },
+    id, version: 1, kind: "chat", title: id, pinned: false, archived: false, incognito: false, projectId: null, workspaceId: null, model: { connectionId: "c", model: "m" }, nextModel: null,
     window: "chat", effort: "off", mode: "ask", instructions: "", skills: [], createdAt: updatedAt, updatedAt, activity: "idle", ...change,
   });
   it("groups by pin and day, newest first, without archived ones", () => {

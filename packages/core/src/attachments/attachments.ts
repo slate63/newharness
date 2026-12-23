@@ -103,8 +103,8 @@ export class Attachments {
   constructor(connections: Connections, workspaces: Workspaces, engine: () => Engine) { this.#connections = connections; this.#workspaces = workspaces; this.#engine = engine; }
 
   #folder(space: UserSpace, conversationId: string): string { return join(space.conversationFolder(conversationId), "attachments"); }
-  /** A reply can have been asked of another model than the conversation began with. */
-  #model(space: UserSpace, { id, model }: StoredConversation): ModelRef { return this.#engine().modelInUse(space, id) ?? model; }
+  /** The model that will read what is added now. */
+  #model(space: UserSpace, { id }: StoredConversation): ModelRef { return this.#engine().shownModel(space, id); }
   #vision(space: UserSpace, conversation: StoredConversation): boolean {
     try { const ref = this.#connections.inUse(space.id, this.#model(space, conversation)); return this.#connections.get(space.id, ref.connectionId).models.find((model) => model.id === ref.model)?.vision ?? false; } catch { return false; }
   }

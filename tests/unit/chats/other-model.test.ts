@@ -146,8 +146,9 @@ describe("the model a conversation names", () => {
     h.engine.selectBranch(h.ada, id, second);
     expect(named(id)).toEqual(other);
     await (await h.engine.send(h.ada, id, { text: "edited", attachments: [] }, { parentId })).finished;
-    expect(h.model.requests.at(-1)?.model).toBe("fake-model");
-    expect(named(id)).toEqual(h.ref);
+    // The one that was shown when the person edited, also on a branch that another one began.
+    expect(h.model.requests.at(-1)?.model).toBe("other");
+    expect(named(id)).toEqual(other);
   });
   it("is that of the branch after going back to before the change, and stays where nothing was begun", async () => {
     const { h, other, send, again, named } = await make();
@@ -166,14 +167,16 @@ describe("the model a conversation names", () => {
     expect(named(id)).toEqual(other);
   });
   it("is what it was when another answer or an edit was refused", async () => {
-    let refuse = false;
-    const { h, other, send, again, named } = await make(undefined, { prefixParts: async () => { if (refuse) throw new Error("No."); return []; } });
+    const { h, other, send, again, named } = await make();
     const { id } = h.create();
     const { id: eventId, parentId } = await send(id, "one");
-    refuse = true;
-    await expect(again(id, eventId, other)).rejects.toThrow("No.");
+    const head = h.ada.conversations.head(id);
+    const switched = (enabled: boolean) => h.connections.save("ada", "shared", { id: other.connectionId, name: "Other", kind: "llamacpp", address: "http://other:1", enabled });
+    switched(false);
+    await expect(again(id, eventId, other)).rejects.toThrow(/switched off/);
     expect(named(id)).toEqual(h.ref);
-    refuse = false;
+    expect(h.ada.conversations.head(id)).toBe(head);
+    switched(true);
     await again(id, eventId, other);
     await expect(h.engine.send(h.ada, id, { text: "long ".repeat(60_000), attachments: [] }, { parentId })).rejects.toThrow(/too long/);
     expect(named(id)).toEqual(other);

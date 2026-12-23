@@ -22,6 +22,8 @@ const nameAgainAfter = { known: 3_600_000, silent: 60_000 };
 const mostNames = 8;
 /** How long a turn waits for an answer: briefly when there is an earlier one to go by. */
 const waitFor = { first: 3000, again: 700 };
+/** A program that says nothing for this long counts as away. */
+const answersWithin = 5000;
 /** What was last heard about a model's length. */
 type Heard = {
   at: number;
@@ -252,6 +254,14 @@ export class Connections {
   /** What the program offers, or undefined where it cannot list its models and they were named by hand. Such an endpoint still works. */
   async #listed(endpoint: ModelEndpoint, connection: Connection): Promise<DiscoveredModel[] | undefined> {
     return listModels(endpoint).catch((error: unknown) => { if (connection.custom.modelNames.length && error instanceof ModelError && error.code !== "unreachable") return undefined; throw error; });
+  }
+  /** Whether the program of this model can be reached: it lists its models in time, or it does not list them but their names were entered by hand. */
+  async answers(userId: string, ref: ModelRef): Promise<boolean> {
+    const connection = this.list(userId).find((entry) => entry.id === ref.connectionId);
+    if (!connection?.enabled) return false;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<boolean>((resolve) => { timer = setTimeout(resolve, answersWithin, false); });
+    try { return await Promise.race([this.#listed(this.#endpoint(userId, connection, ""), connection).then(() => true, () => false), late]); } finally { clearTimeout(timer); }
   }
   /** `answered` are the names in the last replies, by model. */
   async #lengths(userId: string, connection: Connection, models: string[], list: DiscoveredModel[] | undefined, answered: ReadonlyMap<string, string>, again = false): Promise<Map<string, ContextLength>> {

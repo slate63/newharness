@@ -2,7 +2,7 @@ import hljs from "highlight.js/lib/common";
 import { describe, expect, it, vi } from "vitest";
 import { languageOf, languageOfItem } from "./languages.ts";
 import { type Mark, marksOf } from "./marks.ts";
-import { coloured } from "./pieces.ts";
+import { coloured, marksInLines } from "./pieces.ts";
 
 const together = (text: string, marks: readonly Mark[]) => coloured(text, marks).map((piece) => (typeof piece === "string" ? piece : piece.text)).join("");
 /** Each coloured text with its kind. */
@@ -60,6 +60,7 @@ describe.each(Object.entries(samples))("%s", (language, text) => {
     expect(together(other, marks)).toBe(other);
     for (const piece of coloured(other, marks)) expect((typeof piece === "string" ? piece : piece.text).isWellFormed()).toBe(true);
   });
+  it("has the same colours where nothing can end a job from outside", () => expect(marksOf(text, language, { milliseconds: 5000 })).toEqual(marksOf(text, language)));
   it.skipIf(language === "plaintext")("has colours", () => expect(marksOf(text, language)).not.toEqual([]));
   it("has marks in their order, none empty and none over another", () => {
     let end = 0;
@@ -147,3 +148,36 @@ describe("the language of a file", () => {
   it.each(["notes.txt", "LICENSE", "", "/", "py", "src.py/readme", "a.constructor", "archive.zip", "x."])("%j has none", (path) => expect(languageOf(path)).toBe(""));
 });
 it.each([["html", "", "xml"], ["svg", "", "xml"], ["markdown", "", "markdown"], ["code", "ts", "ts"], ["code", "", ""], ["diagram", "", ""]] as const)("the source of an item of the type %s in the language %j is coloured as %j", (type, language, expected) => expect(languageOfItem({ type, language })).toBe(expected));
+
+describe("where nothing can end a job from outside", () => {
+  it("keeps a comment and a string open over the parts that a long text is read in", () => {
+    const text = `/*\n${"const a = 1;\n".repeat(1000)}*/\nconst b = \`\n${"const c = 2;\n".repeat(1000)}\`;\n`;
+    const marks = marksOf(text, "ts", { milliseconds: 5000 });
+    expect(together(text, marks)).toBe(text);
+    const kinds = new Set(marks.filter(({ from }) => from < text.indexOf("const b")).map(({ kind }) => kind));
+    expect([...kinds]).toEqual(["comment"]);
+    expect(marks.filter(({ kind }) => kind === "keyword")).toHaveLength(1);
+    expect(marks.at(-1)).toMatchObject({ kind: "string", to: text.lastIndexOf("`") + 1 });
+  });
+  it.each([["one letter", "java", "a"], ["words with stops", "ini", "a."], ["openings that nothing closes", "shell", "${"], ["many short lines", "ini", "a.\n"]])("ends in time and leaves the rest plain when the text is %s", (_what, language, unit) => {
+    const text = `x = 1\n${unit.repeat(50_000 / unit.length)}`;
+    const began = performance.now();
+    const marks = marksOf(text, language, { milliseconds: 100 });
+    // Far more than it takes, because the computer that tests may be slow and busy. Without an end it is many times that.
+    expect(performance.now() - began).toBeLessThan(1000);
+    expect(together(text, marks)).toBe(text);
+  });
+  it("colours nothing once the time is over, and as much as it is told", () => {
+    expect(marksOf("const a = 1;", "ts", { milliseconds: -1 })).toEqual([]);
+    expect(marksOf(`//${"x".repeat(100)}`, "ts", { characters: 50, milliseconds: 5000 })).toEqual([{ from: 0, to: 50, kind: "comment" }]);
+  });
+});
+
+describe("the marks of a text that is shown line by line", () => {
+  it("are cut at the ends of the lines", () => {
+    const lines = ["let a = 1; /* one", "", "two */ let b", "end"];
+    const cut = marksInLines(lines, marksOf(lines.join("\n"), "ts"));
+    expect(cut.map((marks, index) => marks.map(({ from, to, kind }) => `${kind} ${lines[index]?.slice(from, to)}`))).toEqual([["keyword let", "number 1", "comment /* one"], [], ["comment two */", "keyword let"], []]);
+  });
+  it("are none for no marks", () => expect(marksInLines(["a", "b"], [])).toEqual([[], []]));
+});

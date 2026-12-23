@@ -1,5 +1,5 @@
 import { Colouring } from "../code/colouring.ts";
-import { coloured } from "../code/pieces.ts";
+import { colouredNodes } from "../code/nodes.ts";
 
 /** One piece of code inside a list or a quote, which React does not make. It keeps its colours when the text around it is drawn anew. */
 export class NestedCode {
@@ -30,12 +30,6 @@ export class NestedCode {
   #draw(): void {
     const marks = this.#colouring.marks(this.#written(), this.#language);
     if (!marks.length) return;
-    this.#element?.replaceChildren(...coloured(this.#text, marks).map((piece) => {
-      if (typeof piece === "string") return piece;
-      const span = document.createElement("span");
-      span.className = `code-${piece.kind}`;
-      span.textContent = piece.text;
-      return span;
-    }));
+    this.#element?.replaceChildren(...colouredNodes(this.#text, marks));
   }
 }

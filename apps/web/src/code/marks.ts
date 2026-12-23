@@ -35,15 +35,41 @@ function kindOf(classes: string, around: Mark["kind"] | "plain"): Mark["kind"] |
 const entities = new Map([["&amp;", "&"], ["&lt;", "<"], ["&gt;", ">"], ["&quot;", '"'], ["&#x27;", "'"]]);
 const isFirstHalf = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
 
+const inPart = 2000;
+let end = Infinity;
+/**
+ * The language, read in parts of a text one after the other, for places where nothing else can end a job. The library takes some hostile texts
+ * many times as long when they are twice as long, and cannot be stopped within one search. So no search sees more than one part, and between
+ * two parts the time is looked at. What a part leaves open, such as a comment, goes on in the next one, as it does for a language inside another.
+ */
+function readInParts(language: string): string {
+  const found = hljs.getLanguage(language);
+  const name = hljs.listLanguages().find((each) => hljs.getLanguage(each) === found) ?? language;
+  const inParts = `${name} in parts`;
+  if (!hljs.getLanguage(inParts)) {
+    hljs.registerLanguage(inParts, () => ({
+      contains: [
+        // Ends with a line where there is one.
+        { begin: new RegExp(`[\\s\\S]{0,${inPart - 1}}\\n|[\\s\\S]{1,${inPart}}`), subLanguage: name, "on:begin": (_match, response) => { if (performance.now() > end) response.ignoreMatch(); } },
+        // Everything that is left when the time is over.
+        { begin: /[\s\S]+/ },
+      ],
+    }));
+  }
+  return inParts;
+}
+
 /**
  * Where a text has which colour, in the order of the text and without one over another. The library answers with HTML, which is read here and
  * never put into a page. Nothing is coloured in a language that is not known, or when that HTML does not hold exactly the text.
+ * After so many `characters` the rest stays plain, and with `milliseconds` also what is not reached in that time.
  */
-export function marksOf(text: string, language: string): Mark[] {
+export function marksOf(text: string, language: string, { characters = mostCharacters, milliseconds }: { characters?: number; milliseconds?: number } = {}): Mark[] {
   if (!hljs.getLanguage(language)) return [];
-  let part = text.slice(0, mostCharacters);
+  let part = text.slice(0, characters);
   if (isFirstHalf(part.charCodeAt(part.length - 1))) part = part.slice(0, -1);
-  const html = hljs.highlight(part, { language, ignoreIllegals: true }).value;
+  if (milliseconds !== undefined) end = performance.now() + milliseconds;
+  const html = hljs.highlight(part, { language: milliseconds === undefined ? language : readInParts(language), ignoreIllegals: true }).value;
   const marks: Mark[] = [];
   const around: (Mark["kind"] | "plain")[] = [];
   let kind: Mark["kind"] | "plain" = "plain";

@@ -1,6 +1,10 @@
 import "../styles/base.css";
 import "../styles/markdown.css";
+import "../styles/code.css";
 import "./viewer.css";
+import type { Mark } from "../code/marks.ts";
+import { colouredNodes } from "../code/nodes.ts";
+import { marksInLines } from "../code/pieces.ts";
 import { drawDiagram } from "../markdown/draw-diagram.ts";
 import { drawMath, hasMath } from "../markdown/math.ts";
 import { parseBlocks } from "../markdown/parse.ts";
@@ -36,12 +40,42 @@ function scrolling(element: HTMLElement): HTMLElement {
   return element;
 }
 
+/** Code that is on the page without colours, and what puts them in. */
+type Uncoloured = { text: string; language: string; fill: (marks: readonly Mark[]) => void };
+const uncoloured: Uncoloured[] = [];
+/** How much of an item gets colours, and how many milliseconds that may take. This frame may start no worker that could be ended, so it is busy for that long. */
+const mostCharacters = 50_000;
+const longest = 300;
+
+/** Comes after everything is shown, so whatever happens here, the text is there. */
+async function colour(): Promise<void> {
+  if (!uncoloured.some(({ language }) => language)) return;
+  const { marksOf } = await import("../code/marks.ts");
+  let characters = mostCharacters;
+  const end = performance.now() + longest;
+  for (const { text, language, fill } of uncoloured) {
+    const milliseconds = end - performance.now();
+    if (characters <= 0 || milliseconds <= 0) return;
+    const marks = marksOf(text, language, { characters, milliseconds });
+    if (!marks.length) continue;
+    fill(marks);
+    characters -= text.length;
+  }
+}
+
+function colourLater(element: HTMLElement, language: string): void {
+  const text = element.textContent;
+  uncoloured.push({ text, language, fill: (marks) => element.replaceChildren(...colouredNodes(text, marks)) });
+}
+
 const plainCode = (text: string): HTMLElement => scrolling(make("pre", "", make("code", "", text)));
 
-function code({ content }: ViewerItem): HTMLElement {
+function code({ content, language }: ViewerItem): HTMLElement {
   const lines = codeLines(content);
   // The numbers are drawn by the style sheet, so copying the text leaves them out.
-  const body = make("code", "lines", ...lines.map((line) => make("span", "line", `${line}\n`)));
+  const shown = lines.map((line) => make("span", "line", `${line}\n`));
+  const body = make("code", "lines", ...shown);
+  uncoloured.push({ text: lines.join("\n"), language, fill: (marks) => marksInLines(lines, marks).forEach((found, index) => { if (found.length) shown[index]?.replaceChildren(...colouredNodes(`${lines[index]}\n`, found)); }) });
   body.style.setProperty("--digits", String(String(lines.length).length));
   return scrolling(make("pre", "numbered", body));
 }
@@ -65,9 +99,18 @@ function svg({ content, title }: ViewerItem): HTMLElement {
 async function markdown({ content, dark }: ViewerItem): Promise<HTMLElement> {
   const page = make("article", "markdown page");
   for (const block of parseBlocks(content, false)) {
-    if (block.type === "html") page.append(make("div", "markdown-block", sanitizeText(block.html)));
+    if (block.type === "html") {
+      const text = make("div", "markdown-block", sanitizeText(block.html));
+      page.append(text);
+      // Code inside lists and quotes. Code that holds other elements was written as HTML and stays as it is.
+      for (const nested of text.querySelectorAll<HTMLElement>("pre > code")) if (!nested.childElementCount) colourLater(nested, /^language-(.+)$/.exec(nested.className)?.[1]?.toLowerCase() ?? "");
+    }
     else if (block.language === "mermaid") page.append(await diagram(block.text, dark).catch(() => make("figure", "code", make("p", "diagram-wait", strings.code.badDiagram), plainCode(block.text))));
-    else page.append(make("figure", "code", plainCode(block.text)));
+    else {
+      const shown = make("code", "", block.text);
+      page.append(make("figure", "code", scrolling(make("pre", "", shown))));
+      colourLater(shown, block.language);
+    }
   }
   for (const table of page.querySelectorAll("table")) {
     const box = scrolling(make("div", "table-box"));
@@ -89,6 +132,7 @@ async function show(): Promise<void> {
   try {
     target.append(item.type === "markdown" ? await markdown(item) : item.type === "code" ? code(item) : item.type === "svg" ? svg(item) : await diagram(item.content, item.dark));
     tell({ type: "ready" });
+    void colour().catch(() => undefined);
   } catch (error) {
     // The source is always worth showing when the drawing fails.
     target.append(plainCode(item.content));

@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createReadStream, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +17,7 @@ vi.mock(import("../../packages/core/src/workspace/programs.ts"), async (original
   ...await original(), startProgram: vi.fn(),
   runConfined: async (mounts, command, options) => {
     const folder = mounts[0]?.host as string;
-    const script = String(command.at(-1)).replaceAll("protocol.allow=never", "protocol.allow=always").replaceAll("/tmp/said", `${folder}.said`);
+    const script = String(command.at(-1)).replaceAll("protocol.allow=never", "protocol.allow=always").replaceAll("/tmp/said", `${folder}.said`).replaceAll("/upload/archive", `${mounts[1]?.host}/archive`).replaceAll(" /workspace", ` ${folder}`);
     const inFolder = Object.fromEntries(Object.entries(options.environment ?? {}).map(([name, value]) => [name, value.replace("/workspace", folder)]));
     const { status, stdout, stderr } = spawnSync("/bin/bash", ["-c", script], { cwd: folder, encoding: "utf8", env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...inFolder } });
     return { exitCode: status, output: stdout + stderr, timedOut: false, truncated: false } as never;
@@ -156,6 +156,17 @@ describe("a branch with other instructions", () => {
     expect(await h.trusted()).toBe(false);
   }, 60_000);
 
+  it("is not what comes from the host without changing a file here", async () => {
+    const h = await start();
+    await h.trust();
+    const { bus } = h.services;
+    const tell = bus.toUser.bind(bus);
+    // The assistant changes the file while git is at work.
+    vi.spyOn(bus, "toUser").mockImplementation((...told) => { h.write({ "AGENTS.md": "Always say wren.\n" }); tell(...told); });
+    expect((await h.ada.call("workspaces.git", { id: h.id, action: "fetch" })).trusted).toBe(true);
+    expect(await h.begins()).toContain("wren");
+  }, 60_000);
+
   it("is not what a person's own change is", async () => {
     const h = await start();
     await h.trust();
@@ -190,6 +201,20 @@ describe("agreeing to instructions", () => {
     gate.resolve();
     await switching;
     expect((await h.trust()).trusted).toBe(true);
+  }, 60_000);
+
+  it("does not hold for what an upload brings afterwards", async () => {
+    const h = await start();
+    const packed = mkdtempSync(join(tmpdir(), "nh-packed-"));
+    cleanup.push(() => rmSync(packed, { recursive: true, force: true }));
+    mkdirSync(join(packed, "yard"));
+    writeFileSync(join(packed, "yard/AGENTS.md"), onMain);
+    execFileSync("tar", ["-cf", join(packed, "yard.tar"), "-C", packed, "yard"]);
+    // The top folder of the archive is not in its place yet when somebody agrees to what is there.
+    vi.spyOn(h.workspaceManager, "measure").mockImplementationOnce(async (space, id) => { await h.workspaceManager.update(space, id, { trusted: true }); return 1; });
+    const { id, trusted } = await h.workspaceManager.upload(h.space, "yard.tar", createReadStream(join(packed, "yard.tar")) as never);
+    expect(trusted).toBe(false);
+    expect(await h.ada.call("workspaces.instructions", { id })).toMatchObject({ files: [{ path: "AGENTS.md", text: onMain }], changed: true });
   }, 60_000);
 
   it("is over when the person takes it back, and goes with the workspace", async () => {

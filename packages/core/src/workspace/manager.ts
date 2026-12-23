@@ -279,6 +279,9 @@ export class WorkspaceManager {
     this.#needOwn(space, id);
     this.#needSandbox();
     if (stored.kind !== "clone") throw new UserError("invalid", "Only a cloned workspace has a git host to talk to.");
+    this.#needQuiet(id);
+    // First, because reading takes a moment and nothing may come between the look at the config and git.
+    await this.#noteInUse(space, id);
     // The repository's own config decides where credentials go, so it must be the one the server wrote.
     if (!stored.configHash || stored.configHash !== this.#configHash(space, id)) throw new UserError("refused", "This repository's git config has changed since it was cloned, so your credentials are not sent. Clone it again.");
     if (credential) this.#s.secrets.set(space.id, `workspace:${id}:git`, JSON.stringify(credential));
@@ -287,8 +290,9 @@ export class WorkspaceManager {
     // Each names both sides, so that nothing has to be noted in the config.
     const command = { fetch: "fetch --prune --no-recurse-submodules origin", pull: `pull --ff-only --no-recurse-submodules origin ${quote(`refs/heads/${branch}`)}`, push: `push --no-recurse-submodules origin ${quote(`HEAD:refs/heads/${branch}`)}` }[action];
     const address = this.#gitAddress(space, stored.origin);
-    this.#needQuiet(id);
-    await this.#minding(space, id, () => this.#git(space, id, `${action}ing`, address, command));
+    const work = () => this.#git(space, id, `${action}ing`, address, command);
+    // Only a pull changes files here.
+    await (action === "pull" ? this.#minding(space, id, work) : work());
     if (action !== "push") await this.measure(space, id);
     return this.describe(space, id);
   }
@@ -358,14 +362,17 @@ export class WorkspaceManager {
     const agreements = new Agreements(space.db);
     return { files, hash, changed: agreements.anyBelow(agreedInstructions, this.#agreementOf(id)) && !agreements.agreed(agreedInstructions, this.#agreementOf(id, hash), hash) };
   }
-  /** The server's own git at work on the files: what the person has in use counts as agreed to before, and what it brings is looked at after. */
-  async #minding<T>(space: UserSpace, id: string, work: () => Promise<T>): Promise<T> {
-    if (!this.trusted(space, id) || !this.#asksTrust(this.#stored(space, id))) return work();
+  /** Before the server's own git does anything: what the person has in use counts as agreed to, unless git moved since it was looked at. */
+  async #noteInUse(space: UserSpace, id: string): Promise<void> {
+    if (!this.trusted(space, id) || !this.#asksTrust(this.#stored(space, id))) return;
     const found = this.#mayDiffer(space, id) ? undefined : (await this.#readable(space, id))?.sources;
     if (found) { const hash = instructionsHash(found); new Agreements(space.db).agree(agreedInstructions, this.#agreementOf(id, hash), hash); }
     else await this.checkInstructions(space, id);
+  }
+  /** The server's own git at work on the files: what it brings is looked at after. */
+  async #minding<T>(space: UserSpace, id: string, work: () => Promise<T>): Promise<T> {
     // Should the server stop in between, the files have to be looked at before anything reads them.
-    if (this.trusted(space, id)) this.#write(space, id, { checkedStand: null });
+    if (this.trusted(space, id) && this.#asksTrust(this.#stored(space, id))) this.#write(space, id, { checkedStand: null });
     try { return await work(); } finally {
       await this.checkInstructions(space, id).catch((error: unknown) => this.#s.log(`Instruction files of workspace ${id}: ${String(error)}`));
     }
@@ -469,7 +476,7 @@ export class WorkspaceManager {
     this.#needGit(space, id);
     if (!(create ? isPlainName(branch) : isBranchName(branch))) throw new UserError("invalid", "That is not a name a branch can have.");
     try {
-      await this.alone(id, "switching branch", inUse, () => this.#minding(space, id, async () => {
+      await this.alone(id, "switching branch", inUse, () => this.#noteInUse(space, id).then(() => this.#minding(space, id, async () => {
         const has = async (ref: string) => (await this.#gitHere(space, id, `g show-ref --verify --quiet ${quote(ref)}`)).exitCode === 0;
         const local = await has(`refs/heads/${branch}`);
         const onHost = await has(`refs/remotes/origin/${branch}`);
@@ -496,7 +503,7 @@ export class WorkspaceManager {
           if (!create && !local && this.branch(space, id) !== branch) await this.#gitHere(space, id, `g update-ref -d ${quote(`refs/heads/${branch}`)}`, true);
           throw error;
         }
-      }));
+      })));
     } finally { this.#s.changed(space.id); }
     await this.measure(space, id);
     return this.describe(space, id);
@@ -547,6 +554,8 @@ export class WorkspaceManager {
         rmSync(host, { recursive: true, force: true });
         renameSync(inner, host);
       }
+      // Somebody can have agreed to a folder that was still half empty.
+      await this.checkInstructions(space, id);
       this.#s.changed(space.id);
       return await this.describe(space, id);
     } finally { rmSync(holding, { recursive: true, force: true }); }

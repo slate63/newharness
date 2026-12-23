@@ -16,6 +16,9 @@ export function safeLink(address: string): string | null {
   return ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : null;
 }
 
+/** What could be the path or the name of a file of the conversation. It never becomes an address. */
+const namesFile = (href: string): boolean => href !== "" && !/^(#|\/\/)/.test(href) && !URL.canParse(href);
+
 /** A remote picture is never loaded: that would tell its host who is reading. The link is shown in its place. */
 export function imageAsLink(address: string, description: string): string {
   const link = safeLink(address);
@@ -58,7 +61,8 @@ const markdown = new Marked({ gfm: true, breaks: false, async: false }, {
     link({ href, title, tokens }) {
       const text = this.parser.parseInline(tokens);
       const link = safeLink(href);
-      return link ? `<a href="${escapeHtml(link)}" title="${escapeHtml(title || link)}">${text}</a>` : text;
+      if (link) return `<a href="${escapeHtml(link)}" title="${escapeHtml(title || link)}">${text}</a>`;
+      return namesFile(href) ? `<a title="${escapeHtml(href)}">${text}</a>` : text;
     },
     image: ({ href, text }) => imageAsLink(href, text),
     checkbox: ({ checked }) => (checked ? "\u2611 " : "\u2610 "),

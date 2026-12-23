@@ -9,6 +9,11 @@ describe("links and pictures", () => {
     for (const address of ["javascript:alert(1)", "data:text/html,x", "/api/session", "//example.org", "file:///etc/passwd", "vbscript:x"]) expect(safeLink(address)).toBeNull();
     expect(html("[x](javascript:alert(1))")).toBe("<p>x</p>\n");
   });
+  it("keeps the path of a file a link names, but as no address", () => {
+    expect(html("[the table](/workspace/a.csv)")).toBe('<p><a title="/workspace/a.csv">the table</a></p>\n');
+    expect(html('[x](<a "b.csv>)')).toBe('<p><a title="a &quot;b.csv">x</a></p>\n');
+    for (const address of ["//example.org/a", "#part", "data:text/html,x"]) expect(html(`[x](${address})`)).toBe("<p>x</p>\n");
+  });
   it("never writes a picture, only a link to it", () => {
     expect(html("![a chart](https://tracker.example/p.png)")).toBe('<p><a href="https://tracker.example/p.png">Image: a chart</a></p>\n');
     expect(imageAsLink("data:image/png;base64,AA", '"><script>')).toBe("Image: &quot;&gt;&lt;script&gt;");

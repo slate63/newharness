@@ -1,8 +1,10 @@
 import type { ModelRef } from "@newharness/protocol";
-import { memo, useState } from "react";
-import { Markdown } from "../markdown/markdown.tsx";
+import { Fragment, memo, useMemo, useState } from "react";
+import { FileCards } from "../files/file-cards.tsx";
+import { Markdown, type OnFile } from "../markdown/markdown.tsx";
 import { withSources } from "../markdown/page-numbers.ts";
 import { attempt, call } from "../state/calls.ts";
+import { fileNamed, files, showFile } from "../state/files.ts";
 import { answeredLabel, modelLabel, models } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
 import { routeAddress } from "../state/route.ts";
@@ -13,6 +15,7 @@ import { formatRate, formatTokens, formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, CopyButton, Notice } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
+import { madeFiles } from "./describe-call.ts";
 import type { EventOf, Item, Marker, Step, Versions } from "./history.ts";
 import { ModelMenu } from "./model-menu.tsx";
 import { ToolView } from "./tool-view.tsx";
@@ -124,7 +127,17 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
   );
 });
 
+/** Lets a text open the files of its conversation that it names. */
+function useOnFile(conversationId: string): OnFile | undefined {
+  const list = useStore(files, (state) => (state.conversationId === conversationId ? state.list : null));
+  return useMemo(() => {
+    if (!list?.length) return undefined;
+    return (name) => { const file = fileNamed(list, name); return file && (() => showFile(file.id)); };
+  }, [list]);
+}
+
 function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps: Step[]; live: boolean; waiting: boolean }) {
+  const onFile = useOnFile(conversationId);
   return steps.map((step, index) => {
     if (step.type === "marker") return <MarkerView key={step.event.id} event={step.event} />;
     const { id, body } = step.event;
@@ -132,8 +145,13 @@ function Steps({ id: conversationId, steps, live, waiting }: { id: string; steps
     return (
       <div key={id} className="step">
         {body.reasoning && <Reasoning text={body.reasoning} live={false} />}
-        {body.text && <Markdown text={body.text} sources={body.webSources} conversationId={conversationId} />}
-        {step.tools.map((use) => <ToolView key={use.call.id} conversationId={conversationId} use={use} running={current && !use.result} waiting={waiting} />)}
+        {body.text && <Markdown text={body.text} sources={body.webSources} conversationId={conversationId} onFile={onFile} />}
+        {step.tools.map((use) => (
+          <Fragment key={use.call.id}>
+            <ToolView conversationId={conversationId} use={use} running={current && !use.result} waiting={waiting} />
+            <FileCards conversationId={conversationId} ids={madeFiles(use.result?.body.detail)} />
+          </Fragment>
+        ))}
         {body.sources && body.sources.length > 0 && <p className="sources"><strong>{words.sources}:</strong> {body.sources.join(", ")}</p>}
         {body.webSources && <WebSources sources={body.webSources} />}
       </div>

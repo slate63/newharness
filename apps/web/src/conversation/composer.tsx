@@ -105,7 +105,7 @@ function FileChip({ draftId, entry }: { draftId: string; entry: DraftFile }) {
   return (
     <li className={uploaded?.delivery === "unreadable" ? "file-chip file-chip-warn" : "file-chip"}>
       <div className="file-chip-head">
-        <Icon name={source.type === "file" ? "clip" : "connector"} size={14} />
+        <Icon name={source.type === "resource" ? "connector" : "clip"} size={14} />
         <span className="chip-name" title={name}>{name}</span>
         <IconButton small icon="close" label={strings.attachments.remove(name)} onClick={() => removeFile(draftId, entry.key)} />
       </div>

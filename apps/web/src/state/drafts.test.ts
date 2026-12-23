@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { changeDraft, draftOf, drafts, newChat, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
+import { attachMade, changeDraft, draftOf, drafts, newChat, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
 import { RequestError } from "../protocol-client.ts";
 import { client, session } from "./session.ts";
 import { toasts } from "./toasts.ts";
@@ -91,4 +91,16 @@ it("takes a message back however often the connection is cut on the way, unless 
       expect(textOf("a")).toBe(text);
     }
   } finally { vi.useRealTimers(); }
+});
+
+it("attaches a file the conversation made, and in a fork the copy that belongs to it", async () => {
+  const made = { name: "a.csv", path: "/workspace/a.csv" };
+  const answers: Record<string, unknown> = { "files.list": { files: [{ id: "other", path: "/workspace/b.csv" }, { id: "copy", path: made.path }] }, "files.attach": { id: "attached" }, "conversations.fork": { id: "b", updatedAt: "" } };
+  vi.mocked(client.request).mockImplementation(((method: string, params: unknown) => { asked.push([method, params]); return Promise.resolve(answers[method] ?? {}); }) as never);
+  attachMade("a", { ...made, id: "original", conversationId: "a" });
+  await vi.waitFor(() => expect(draftOf(drafts.get(), "a").files).toMatchObject([{ name: "a.csv", uploaded: { id: "attached" } }]));
+  expect(asked).toEqual([["files.attach", { conversationId: "a", id: "original" }]]);
+  await sendToFork("a");
+  expect(asked).toContainEqual(["files.attach", { conversationId: "b", id: "copy" }]);
+  expect(asked.at(-1)).toEqual(["conversations.send", { id: "b", text: "", attachments: ["attached"] }]);
 });

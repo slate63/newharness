@@ -1,4 +1,4 @@
-import type { Attachment, Conversation, Params, QueuedMessage } from "@newharness/protocol";
+import type { Attachment, Conversation, MadeFile, Params, QueuedMessage } from "@newharness/protocol";
 import { RequestError, uploadFile } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { attempt, call, explain } from "./calls.ts";
@@ -9,8 +9,9 @@ import { createStore } from "./store.ts";
 import { showToast } from "./toasts.ts";
 
 /** What is being written, per conversation, so switching away loses nothing. A new chat keeps its files here until it exists. */
-/** `source` is a file from this device, or something a connector offers, which the server fetches itself. */
-export type DraftSource = { type: "file"; file: File } | { type: "resource"; connectorId: string; uri: string };
+/** `source` is a file from this device, something a connector offers, which the server fetches itself, or a file that a conversation made. */
+export type DraftSource = { type: "file"; file: File } | { type: "resource"; connectorId: string; uri: string } | { type: "made"; file: Made };
+type Made = Pick<MadeFile, "id" | "conversationId" | "path">;
 export type DraftFile = { key: number; name: string; source: DraftSource; uploaded: Attachment | null; private: boolean; /** Share of the upload that is done, from 0 to 1. */ progress: number };
 export type Draft = { text: string; files: DraftFile[] };
 export const newChat = "new";
@@ -45,6 +46,16 @@ export function addSources(id: string, sources: Pick<DraftFile, "name" | "source
   if (!isUnsent(id)) for (const entry of added) void upload(id, entry);
 }
 
+/** Copies a file that the conversation made into the message being written. */
+export const attachMade = (id: string, { id: fileId, conversationId, path, name }: Made & Pick<MadeFile, "name">): void => addSources(id, [{ name, source: { type: "made", file: { id: fileId, conversationId, path } } }]);
+/** A fork has copies of its own, which have other ids. */
+async function madeIn(conversationId: string, file: Made): Promise<string> {
+  if (file.conversationId === conversationId) return file.id;
+  const found = (await call("files.list", { conversationId })).files.find((each) => each.path === file.path);
+  if (!found) throw new RequestError("not-found", strings.files.gone);
+  return found.id;
+}
+
 const changeFile = (id: string, key: number, change: Partial<DraftFile>): void => changeDraft(id, (draft) => ({ ...draft, files: draft.files.map((each) => (each.key === key ? { ...each, ...change } : each)) }));
 
 /** The server learns about privacy when a file arrives, so a file that is already there is replaced. */
@@ -60,7 +71,8 @@ async function upload(id: string, entry: DraftFile): Promise<Attachment | null> 
     const { source } = entry;
     const uploaded = source.type === "file"
       ? await uploadFile(id, source.file, entry.private, (progress) => changeFile(id, entry.key, { progress }))
-      : await call("connectors.attachResource", { id: source.connectorId, uri: source.uri, conversationId: id });
+      : source.type === "made" ? await call("files.attach", { conversationId: id, id: await madeIn(id, source.file) })
+        : await call("connectors.attachResource", { id: source.connectorId, uri: source.uri, conversationId: id });
     // Meanwhile the file may have been removed, or be on its way again with another privacy.
     if (fileIn(id, entry.key)?.private === entry.private) changeFile(id, entry.key, { uploaded });
     else forget(id, uploaded);

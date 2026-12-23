@@ -13,6 +13,7 @@ import { conversations, updateConversation } from "../state/conversations.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
 import { addFiles, canTakeBack, sendDraft, sentDrafts, sendToFork, takeBack } from "../state/drafts.ts";
 import { findModel, modelLabel, models } from "../state/models.ts";
+import { files, loadFiles, showFile } from "../state/files.ts";
 import { open, openConversation, type OpenConversation } from "../state/open-conversation.ts";
 import { loadPanel, openItem, panel } from "../state/panel.ts";
 import { link } from "../state/session.ts";
@@ -114,12 +115,18 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
   useEffect(() => {
     if (isAgent && online) void loadChanges(id);
   }, [isAgent, online, id]);
+  useEffect(() => {
+    if (online) void loadFiles(id);
+  }, [online, id]);
+  const made = useStore(files, (state) => (state.conversationId === id ? state.list : null));
+  const present = made?.filter((file) => !file.gone).length ?? 0;
   const changed = useStore(changes, (state) => (state.conversationId === id ? (state.list?.length ?? 0) : 0));
   useEffect(() => closePanel, []);
   const toggle = (kind: PanelKind) => (): void => {
     if (open === kind) return closePanel();
     const newest = items.toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt)).at(-1);
     if (kind === "items" && newest) openItem(newest.id, null);
+    else if (kind === "files") showFile(null);
     else showPanel(kind);
   };
 
@@ -142,6 +149,7 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
           </Popover>
         )}
         {items.length > 0 && <Button look="quiet" small icon="panel" aria-expanded={open === "items"} hint={strings.panel.openHint} aria-label={`${strings.panel.label}: ${strings.panel.open(items.length)}`} onClick={toggle("items")}><span className="only-wide">{strings.panel.open(items.length)}</span></Button>}
+        {made && made.length > 0 && <Button look="quiet" small icon="folder" aria-expanded={open === "files"} hint={strings.files.openHint} aria-label={strings.files.button(present)} onClick={toggle("files")}><span className="only-wide">{strings.files.button(present)}</span></Button>}
         {isAgent && <Button look="quiet" small icon="changes" aria-expanded={open === "changes"} aria-label={`${strings.agent.changes}: ${strings.agent.files(changed)}`} onClick={toggle("changes")}><span className="only-wide">{strings.agent.changes}</span>{changed > 0 && <span className="button-count">{changed}</span>}</Button>}
         <Button look="quiet" small icon="gauge" aria-expanded={open === "performance"} hint={words.detailsHint} aria-label={words.details} onClick={toggle("performance")}><span className="only-wide">{words.details}</span></Button>
       </ScreenHead>

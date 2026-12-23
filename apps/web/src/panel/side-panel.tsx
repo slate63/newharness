@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { FilesPanel } from "../files/files-panel.tsx";
 import { Performance } from "../conversation/performance.tsx";
 import { Toasts } from "../shell/status.tsx";
 import { openConversation } from "../state/open-conversation.ts";
@@ -25,7 +26,7 @@ export function SidePanel({ kind, conversationId, sheet, inert }: { kind: PanelK
     >
       {!sheet && <Divider panel={element} />}
       {sheet && <Toasts />}
-      {kind === "items" ? <ItemPanel conversationId={conversationId} /> : kind === "changes" ? <ChangesPanel conversationId={conversationId} /> : <PerformancePanel id={conversationId} />}
+      {kind === "items" ? <ItemPanel conversationId={conversationId} /> : kind === "changes" ? <ChangesPanel conversationId={conversationId} /> : kind === "files" ? <FilesPanel conversationId={conversationId} /> : <PerformancePanel id={conversationId} />}
     </aside>
   );
 }

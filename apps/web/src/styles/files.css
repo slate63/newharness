@@ -1,0 +1,17 @@
+.made-cards { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0.3rem; }
+.made-cards ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr)); gap: 0.5rem; width: 100%; }
+.made-card { display: grid; align-content: space-between; gap: 0.15rem; min-width: 0; padding: 0.45rem 0.35rem 0.25rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); font-size: var(--small); }
+.made-card-head { display: flex; align-items: center; gap: 0.45rem; min-width: 0; padding-inline-end: 0.4rem; }
+.made-card-head .icon, .made-card-head small { flex: none; color: var(--muted); }
+.made-card-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.made-card-head small { margin-inline-start: auto; padding-inline-start: 0.4rem; }
+.made-card-actions { display: flex; align-items: center; flex-wrap: wrap; margin-inline-start: -0.55rem; }
+.made-card-actions .button-icon { margin-inline-start: auto; }
+.made ul { margin-top: 0.75rem; }
+/* The buttons go below the name when the panel is narrow. */
+.made-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.75rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.made-row-text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.made-row-text strong, .made-row-text .link-button { font-weight: 600; }
+.made-row-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.made-places { display: grid; gap: 0.5rem; }
+.link-button > code { color: inherit; }

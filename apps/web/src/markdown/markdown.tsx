@@ -15,14 +15,17 @@ import { sanitizeText } from "./sanitize.ts";
 /** The pages of the web that a reply names by their numbers, and the conversation they were read in. */
 type Named = { sources?: readonly WebSource[] | undefined; conversationId?: string | undefined };
 
-/** Model or user text as sanitised Markdown. Finished blocks keep their nodes while the rest streams in. With `sources` the numbers of pages in it become buttons. */
-export function Markdown({ text, streaming = false, sources, conversationId }: { text: string; streaming?: boolean } & Named) {
+/** What opens the file of the conversation that a text names exactly, if there is one. */
+export type OnFile = (name: string) => (() => void) | null;
+
+/** Model or user text as sanitised Markdown. Finished blocks keep their nodes while the rest streams in. With `sources` the numbers of pages in it become buttons, and with `onFile` the files it names. */
+export function Markdown({ text, streaming = false, sources, conversationId, onFile }: { text: string; streaming?: boolean; onFile?: OnFile | undefined } & Named) {
   const blocks = useMemo(() => parseBlocks(text, streaming), [text, streaming]);
   const shown = useMemo(() => (sources?.some(({ places }) => places) ? sourcesOfBlocks(blocks, sources) : undefined), [blocks, sources]);
   return (
     <div className="markdown">
       {blocks.map((block, index) =>
-        block.type === "html" ? <HtmlBlock key={block.key} html={block.html} sources={sources} shown={shown?.[index]} conversationId={conversationId} /> : <CodeBlock key={block.key} text={block.text} language={block.language} complete={block.complete} />)}
+        block.type === "html" ? <HtmlBlock key={block.key} html={block.html} sources={sources} shown={shown?.[index]} conversationId={conversationId} onFile={onFile} /> : <CodeBlock key={block.key} text={block.text} language={block.language} complete={block.complete} />)}
     </div>
   );
 }
@@ -37,9 +40,10 @@ function sourcesOfBlocks(blocks: readonly Block[], sources: readonly WebSource[]
 
 const nowhere: PagePlace[] = [];
 
-const HtmlBlock = memo(function HtmlBlock({ html, sources, shown, conversationId = "" }: { html: string; shown?: readonly WebSource[] | undefined } & Named) {
+const HtmlBlock = memo(function HtmlBlock({ html, sources, shown, conversationId = "", onFile }: { html: string; shown?: readonly WebSource[] | undefined; onFile?: OnFile | undefined } & Named) {
   const element = useRef<HTMLDivElement>(null);
   const links = useRef<Link[]>([]);
+  const names = useRef<FileName[]>([]);
   const rules = useContext(LinkRules);
   const [places, setPlaces] = useState(nowhere);
   useLayoutEffect(() => {
@@ -51,6 +55,7 @@ const HtmlBlock = memo(function HtmlBlock({ html, sources, shown, conversationId
     setPlaces(found.length ? found : nowhere);
     prepare(content);
     links.current = [...content.querySelectorAll("a")].flatMap((link) => (link.hasAttribute("href") ? [{ link, now: link }] : []));
+    names.current = fileNames(content);
     const math = hasMath(content) && !drawLoaded(content);
     target.replaceChildren(content);
     if (math) void drawMath(target, () => current);
@@ -60,6 +65,8 @@ const HtmlBlock = memo(function HtmlBlock({ html, sources, shown, conversationId
   }, [html, sources]);
   // Before anything is painted, and on its own: another known address must not draw the text again, which would close what is open at its numbers.
   useLayoutEffect(() => askFirst(links.current, rules), [html, sources, rules]);
+  // The same for files, whose list arrives after the text and grows with every step.
+  useLayoutEffect(() => openFiles(names.current, onFile), [html, sources, onFile]);
   return <><div ref={element} className="markdown-block" />{places.map(({ holder, source }, index) => createPortal(<PageNumber conversationId={conversationId} source={shown?.[index] ?? source} />, holder, String(index)))}</>;
 });
 
@@ -83,6 +90,43 @@ function askFirst(links: Link[], rules: LinkRules): void {
     next.append(...each.now.childNodes);
     each.now.replaceWith(next);
     each.now = next;
+  }
+}
+
+/** A place in the text that may name a file, and the button around it while it does. */
+type FileName = { element: HTMLElement; names: string[]; button: HTMLButtonElement | null };
+
+/** Code in a line, and links that lead to no address. */
+function fileNames(content: DocumentFragment): FileName[] {
+  return [...content.querySelectorAll<HTMLElement>("code, a[title]:not([href])")].flatMap((element) => {
+    if (element.closest("pre, summary") || element.parentElement?.closest("a")) return [];
+    if (element.localName === "code") return [{ element, names: [element.textContent], button: null }];
+    return [{ element, names: [element.title, decoded(element.title)], button: null }];
+  });
+}
+/** In a link a space is often written as %20. */
+function decoded(address: string): string {
+  try { return decodeURIComponent(address); } catch { return address; }
+}
+
+function openFiles(places: FileName[], onFile: OnFile | undefined): void {
+  for (const place of places) {
+    const { element, names } = place;
+    const open = onFile ? (names.map(onFile).find((found) => found !== null) ?? null) : null;
+    if (open && !place.button) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "link-button";
+      button.title = strings.files.openNamed;
+      element.replaceWith(button);
+      button.append(element);
+      place.button = button;
+    }
+    if (open && place.button) place.button.onclick = open;
+    if (!open && place.button) {
+      place.button.replaceWith(element);
+      place.button = null;
+    }
   }
 }
 

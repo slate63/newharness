@@ -18,6 +18,12 @@ export function panelFacts(detail: unknown): { itemId: string; version: number |
   return { itemId: detail["itemId"], version: typeof detail["version"] === "number" ? detail["version"] : null };
 }
 
+/** The files that a step made or a tool handed over with it. */
+export function madeFiles(detail: unknown): string[] {
+  const made = isRecord(detail) ? detail["made"] : null;
+  return Array.isArray(made) ? made.filter((id) => typeof id === "string") : [];
+}
+
 /** What an edit or a new file did, for the interface to draw. */
 export function changeFacts(detail: unknown): { path: string; diff: string; created: boolean } | null {
   if (!isRecord(detail) || typeof detail["diff"] !== "string" || typeof detail["path"] !== "string") return null;

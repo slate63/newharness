@@ -239,7 +239,13 @@ export class Connectors {
   }
   list(userId: string): Connector[] { return [...this.#defined(userId).map((connector) => this.#describe(userId, connector)), ...(this.#s.builtIn ? [this.#describeBuiltIn(userId, this.#s.builtIn)] : [])]; }
   /** What a server reported, without this person's saved values should they be quoted in it. */
-  withoutSecrets(userId: string, id: string, text: string): string { return Object.values(this.#values(userId, this.#get(userId, id))).reduce((clean, value) => (value.length > 3 ? clean.replaceAll(value, "[hidden]") : clean), text); }
+  withoutSecrets(userId: string, id: string, text: string): string {
+    const connector = this.#get(userId, id);
+    const { transport } = connector.stored;
+    const values = this.#values(userId, connector);
+    const pairs = transport.type === "remote" ? Object.values(transport.headers).flatMap((header) => basic(header, values)?.slice("Basic ".length) ?? []) : [];
+    return [...pairs, ...Object.values(values)].reduce((clean, value) => (value.length > 3 ? clean.replaceAll(value, "[hidden]") : clean), text);
+  }
 
   async save(userId: string, input: { id?: string | undefined; name: string; scope: "shared" | "personal"; transport: ConnectorTransport; sharedCredential?: boolean | undefined; bundleId?: string | null | undefined; values?: Record<string, string> | undefined; wanted?: Stored["wanted"]; /** Never from outside: only the server itself says that something else named this one. */ source?: Stored["source"]; /** Never from outside either. */ serviceId?: string }): Promise<Connector> {
     const existing = input.id ? this.#get(userId, input.id) : undefined;
@@ -626,7 +632,7 @@ export class Connectors {
   /** Every request of a remote connector goes through the helper, and only to hosts this person agreed to. */
   #remoteFetch(userId: string, connector: Defined) {
     const { transport } = connector.stored;
-    const home = transport.type === "remote" ? new URL(transport.url).hostname : "";
+    const { hostname: home, host: own } = transport.type === "remote" ? new URL(transport.url) : { hostname: "", host: "" };
     const fetch = this.#s.fetchFor(userId);
     return async (input: string | URL, init?: RequestInit): Promise<Response> => {
       let url = new URL(String(input));
@@ -634,6 +640,8 @@ export class Connectors {
         const held = this.#held(userId, connector);
         if (held !== undefined) throw new ServerHeld(held);
         if (url.hostname !== home && !this.#choices(userId, connector.id).hosts.some((host) => host === url.hostname || host === `${url.hostname}:${portOf(url)}`)) throw new HostNeeded(url.hostname);
+        // The service names the port, and the administrator may have listed only another one.
+        if (url.host !== own && !this.#s.mayReach(userId, url.hostname, portOf(url))) throw new UserError("refused", `${url.host} is not on the administrator's list of hosts. Ask them to add it.`);
         const headers = Object.fromEntries(new Headers(init?.headers));
         const response = await fetch(url.href, { method: init?.method ?? "GET", headers, ...(init?.body ? { body: String(init.body) } : {}), ...(init?.signal ? { signal: init.signal } : {}) });
         const next = [301, 302, 307, 308].includes(response.status) && (init?.method ?? "GET") === "GET" ? response.headers.get("location") : null;

@@ -1,4 +1,5 @@
 import { type AddedService, type Connector, type ConnectorTransport, type Params, type Service, ServerSettings } from "@newharness/protocol";
+import { hostMatches } from "@newharness/nethelper";
 import { isPrivateHost } from "../address/reach.ts";
 import { notFound, UserError } from "../errors.ts";
 import { hostPort } from "../models/connections.ts";
@@ -100,7 +101,7 @@ function planFor(entry: ServiceEntry, input: AddServiceInput): Plan {
 /** What the administrator's lists get besides, checked before anything is saved. */
 function openings(s: Services, input: AddServiceInput, { url, hosts }: Plan, isAdministrator: boolean): { allowedPrivate: string[]; hostList: string[] } {
   const { allowedPrivate, hostList } = readServerSettings(s.db);
-  const isClosed = isPrivateHost(url.hostname) && ![url.hostname, hostPort(url)].some((entry) => allowedPrivate.includes(entry));
+  const isClosed = isPrivateHost(url.hostname) && !allowedPrivate.some((entry) => hostMatches(entry, url.hostname, portOf(url)));
   if (isClosed && !isAdministrator) throw new UserError("refused", `${url.hostname} is on this server's private network. Ask the administrator to list it as allowed.`);
   if (isClosed && !input.allowPrivate) throw new UserError("refused", `${url.hostname} is a private address. Tick "Let the server reach this private address" to go on.`);
   const added = { allowedPrivate: isClosed ? [hostPort(url)] : [], hostList: input.offerToMembers ? [...new Set(hosts)].filter((host) => !hostList.includes(host)) : [] };

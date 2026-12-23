@@ -8,7 +8,7 @@ import { exportEverything } from "./export-everything.ts";
 import { type Handlers, hostFunctions } from "./services.ts";
 import { PROTOCOL_VERSION } from "@newharness/protocol";
 
-const host = /^(\*\.)?[a-z0-9.-]+(:\d{1,5})?$|^\[?[0-9a-f:]+\]?(:\d{1,5})?$/i;
+const host = /^(\*\.)?[a-z0-9._-]+(:\d{1,5})?$|^\[?[0-9a-f:]+\]?(:\d{1,5})?$/i;
 
 export const accountHandlers: Handlers = {
   "server.info": {

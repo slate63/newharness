@@ -36,7 +36,7 @@ Turned down: codes typed in on another device, which the large services do not o
 
 **Services that answer strangers.** Google's servers list their tools to anyone and want a sign-in only when a tool is called. An MCP server with a client ID therefore shows "Needs sign-in" until somebody has signed in, also when the service lets the connection through.
 
-**A port in a list of hosts counts.** An MCP server at `nas.example:8123` needs `nas.example` or `nas.example:8123` on the administrator's list. Hosts agreed to for a sign-in can name a port as well.
+**A port in a list of hosts counts.** An MCP server at `nas.example:8123` needs `nas.example` or `nas.example:8123` on the administrator's list. Hosts agreed to for a sign-in can name a port as well. When a service leads a member's connection to another port, also at its own host, that port has to be listed too.
 
 `scripts/check-services.ts` compares the list with what the services say in public now. It is run by hand and is no part of the tests, which contact none of them.
 

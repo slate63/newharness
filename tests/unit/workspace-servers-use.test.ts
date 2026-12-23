@@ -119,6 +119,16 @@ describe("adding an MCP server that a workspace's file names", () => {
     await expect(bob.confirmed("workspaces.addServer", { id, key: "db", hash: found?.hash as string, values: {} })).rejects.toThrow("db.example is not on the administrator's list of hosts. Ask them to add it.");
     expect(theirs.space.db.all("SELECT * FROM connectors")).toEqual([]);
     expect(theirs.space.db.all("SELECT * FROM agreements")).toEqual([]);
+    // A port on the list counts, and only that one.
+    await h.ada.confirmed("server.updateSettings", { hostList: ["db.example:8123"] });
+    const addAt = async (port: number) => {
+      writeFileSync(join(h.services.workspaceManager.folder(theirs.space, id), ".mcp.json"), JSON.stringify({ mcpServers: { db: { url: `http://db.example:${port}/mcp` } } }));
+      const [entry] = (await bob.call("workspaces.servers", { id })).servers;
+      return bob.confirmed("workspaces.addServer", { id, key: "db", hash: entry?.hash as string, values: {} });
+    };
+    await expect(addAt(8124)).rejects.toThrow("db.example is not on the administrator's list of hosts. Ask them to add it.");
+    await addAt(8123);
+    expect(theirs.space.db.all("SELECT * FROM connectors")).toHaveLength(1);
   }, 60_000);
 
   it("is refused for what is blocked or invalid", async () => {

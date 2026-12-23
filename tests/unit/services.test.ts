@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { readConfig } from "../../apps/server/src/config.ts";
 import { type ServiceEntry, services } from "../../packages/core/src/connectors/services.ts";
@@ -219,6 +221,27 @@ describe("adding a service", () => {
     await ada.confirmed("server.updateSettings", { hostList: ["nas.example"] });
     for (const port of [8123, 8124]) expect(await agree(`Any ${port}`, `http://nas.example:${port}/mcp`)).toMatchObject({ consent: `nas.example:${port}` });
   });
+  it("does not follow a member's service to a port that is not listed", async () => {
+    const asked: string[] = [];
+    const listen = async (leadsTo: () => string) => {
+      const http = createServer((request, response) => { asked.push(`${request.headers.host} ${request.url}`); response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${leadsTo()}/about"` }).end(); });
+      await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+      cleanup.push(() => { http.closeAllConnections(); http.close(); });
+      return `127.0.0.1:${(http.address() as AddressInfo).port}`;
+    };
+    const other = await listen(() => "http://127.0.0.1");
+    const listed = await listen(() => `http://${other}`);
+    const { ada, bob } = await home();
+    await allowPrivate(ada, `http://${listed}`, `http://${other}`);
+    offer({ address: `http://${listed}/mcp`, hosts: [listed] });
+    const connects = async (name: string) => { const { connector } = await bob.confirmed("connectors.addService", input({ name })); await settle(bob, connector?.id as string); return asked.splice(0).join(); };
+    await ada.confirmed("server.updateSettings", { hostList: [listed] });
+    const first = await connects("One");
+    expect(first).toContain(listed);
+    expect(first).not.toContain(other);
+    await ada.confirmed("server.updateSettings", { hostList: ["127.0.0.1"] });
+    expect(await connects("Two")).toContain(`${other} /about`);
+  });
   it("takes no address where the list has one", async () => {
     offer();
     const { ada, web } = await home();
@@ -252,6 +275,17 @@ describe("adding a service", () => {
     expect(await settle(ada, connector?.id as string)).toMatchObject({ state: "ready" });
     expect((await lists(ada)).allowedPrivate).toEqual([...(before[1] as { allowedPrivate: string[] }).allowedPrivate, host]);
     expect(await ada.call("server.audit", {})).toContainEqual(expect.objectContaining({ user: "ada", action: "allowed a private address", detail: host }));
+  });
+  it("knows a private address that is on the list in another form, and adds only what the settings page can save again", async () => {
+    offer({ address: "http://{host}:8123/mcp", asksAddress: true, hosts: ["{host}"] });
+    const { ada } = await home();
+    await ada.confirmed("server.updateSettings", { allowedPrivate: ["*.lan"] });
+    await ada.confirmed("connectors.addService", input({ address: "nas.lan" }));
+    expect((await lists(ada)).allowedPrivate).toEqual(["*.lan"]);
+    await ada.confirmed("connectors.addService", input({ name: "Other", address: "home_assistant", allowPrivate: true, offerToMembers: true }));
+    const after = await lists(ada);
+    expect(after).toEqual({ allowedPrivate: ["*.lan", "home_assistant:8123"], hostList: ["home_assistant:8123"] });
+    expect(await ada.confirmed("server.updateSettings", after)).toMatchObject(after);
   });
   it("leaves nothing behind when a later step fails", async () => {
     offer({ address: "http://{host}:8123/mcp", asksAddress: true, hosts: ["{host}"] });
@@ -296,7 +330,7 @@ describe("adding a service", () => {
     const both = [{ name: "email", title: "Email address", help: "", secret: false, required: true, initial: "" }, ...(keyWay[0]?.wanted ?? [])];
     offer({ address: provider.url, hosts: [new URL(provider.url).host], key: "basic", ways: [{ way: "key", steps: [], wanted: both }], access: [{ id: "read", title: "Read only", headers: { "X-Look-Only": "true" }, scopes: ["notes.read"] }] });
     offer({ id: "bearer", address: provider.url, hosts: [new URL(provider.url).host], key: "bearer", ways: keyWay });
-    const { ada, bob } = await home();
+    const { server, ada, bob } = await home();
     await allowPrivate(ada, provider.url);
     await expect(ada.confirmed("connectors.addService", input({ serviceId: "bearer", way: "key", values: { key: "two words" } }))).rejects.toMatchObject({ code: "invalid" });
     const basic = await ada.confirmed("connectors.addService", input({ way: "key", scope: "shared", offerToMembers: true, values: { email: "ada@example.com", key: ` ${key}\n` } }));
@@ -306,6 +340,10 @@ describe("adding a service", () => {
     const bearer = await ada.confirmed("connectors.addService", input({ serviceId: "bearer", name: "Bearer", way: "key", values: { key } }));
     await settle(ada, bearer.connector?.id as string);
     expect(provider.received.join()).toContain(`"authorization":"Bearer ${key}"`);
+    // Also not when the service quotes it back.
+    const { connectors, accounts } = server.core.services;
+    const adaId = accounts.users().find(({ username }) => username === "ada")?.id as string;
+    expect(connectors.withoutSecrets(adaId, basic.connector?.id as string, `Not accepted: ${Buffer.from(`ada@example.com:${key}`).toString("base64")}`)).toBe("Not accepted: [hidden]");
     // Of a shared one everybody gives a key of their own.
     const id = basic.connector?.id as string;
     await bob.confirmed("connectors.enable", { id, enabled: true });

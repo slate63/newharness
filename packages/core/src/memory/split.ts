@@ -17,6 +17,8 @@ const least = 0.6;
 
 const withoutUser = (fact: string): string => fact.replace(/\bthe user(?:['’]s)?\b/gi, " ");
 const numbersIn = (text: string): string[] => text.match(/\p{Nd}+/gu) ?? [];
+/** Another form of the same word, as "lives" is of "live". The search's own word stems miss short ones. */
+const sameWord = (a: string, b: string): boolean => { const [short, long] = a.length < b.length ? [a, b] : [b, a]; return short.length >= 3 && long.length - short.length <= 2 && long.startsWith(short) && !/\p{Nd}/u.test(long); };
 /**
  * Whether a text says what a model took from it, as far as code can tell: every number stands in it, every word with a capital inside the sentence,
  * and most of the other words, in whatever form.
@@ -30,7 +32,7 @@ export function supported(fact: string, text: string): boolean {
   const names = withoutUser(inside).match(/(?<![\p{L}\p{M}\p{N}])\p{Lu}[\p{L}\p{M}\p{N}]*/gu) ?? [];
   if (!names.every((name) => written.has(name.toLowerCase()) || (terms(name).length > 0 && terms(name).every((term) => words.has(term))))) return false;
   const own = [...new Set(terms(said))];
-  return own.length > 0 && own.filter((term) => words.has(term)).length >= own.length * least;
+  return own.length > 0 && own.filter((term) => words.has(term) || [...words].some((word) => sameWord(term, word))).length >= own.length * least;
 }
 
 /** Who would read the text: the utility model, or else the one a new chat of this person would use. */

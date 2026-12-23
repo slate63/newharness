@@ -1,5 +1,5 @@
 import {
-  Attachment, ConnectorDraft, MadeFile, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
+  Attachment, ConnectorDraft, MadeFile, MemoryDrafts, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
   type ErrorCode, type MethodName, type Params, type PushedEvent, type RequestMessage, type Result,
 } from "@newharness/protocol";
 
@@ -79,6 +79,9 @@ export const uploadProjectFile = (projectId: string, file: File, progress: Progr
 /** Sends a skill to be checked. Nothing is installed until the check is confirmed. */
 export const uploadSkill = (file: File): Promise<SkillScan> => sendFile(`/api/skill?name=${encodeURIComponent(file.name)}`, file, SkillScan, () => undefined);
 
+/** Reads a file with a list of memories. Nothing is kept until the person chooses to. */
+export const uploadMemories = (file: File, skip: number): Promise<MemoryDrafts> =>
+  sendFile(`/api/memory-import?${new URLSearchParams({ name: file.name, skip: String(skip) })}`, file, MemoryDrafts, () => undefined);
 export const uploadWorkspace = (file: File, progress: Progress): Promise<UploadedWorkspace> => sendFile(`/api/workspace?name=${encodeURIComponent(file.name)}`, file, UploadedWorkspace, progress);
 
 /** Reads a connector bundle. Nothing is saved until the user chooses to. */

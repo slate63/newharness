@@ -1,2 +1,18 @@
+const lines = (count: number): string => (count === 1 ? "1 line" : `${count} lines`);
 /** `import` cannot be the name of a constant. In `strings` it is `strings.import`. */
-export const importing = {} as const;
+export const importing = {
+  open: "Bring memories over", download: "Download as Markdown", source: "Where are they from?", sourceStart: "Another assistant", sourceHelp: "This name stands beside each memory that comes with the list.",
+  ask: "Ask the other assistant for a list with this text:", copy: "Copy the text", list: "Paste the list here", or: "or", choose: "Choose a file", chooseHelp: "A .txt, .md, .json or .zip file of at most 5 MB.", read: "Read it", reading: "Reading", nothing: "Paste a list first.", noSource: "Say where the list is from.",
+  question: `Please write down what you know about me, so that I can keep it myself. Use what you have saved and what you learned in our earlier chats: who I am, my work, the people and things I mentioned, what I like, and how I want answers to be. Write one fact per line, starting with a dash, as a full sentence that begins with "The user" and makes sense alone, at most 300 characters. If you know the date, put it at the end, like (2025-03-14). Leave out passwords, account numbers and anything you are unsure of. Put the list in one code block. If it does not fit, stop at the end of a line and write MORE.`,
+  found: "What was read", count: (all: number, ticked: number) => `${all} read, ${ticked} ticked`, all: "All", none: "None", edit: (text: string) => `Change: ${text}`, text: "Memory", done: "Done",
+  states: { known: "You have this", instruction: "Reads like an instruction. It may belong in your instructions.", secret: "Looks like a password, so it is not kept", long: "Too long. Shorten it to 500 characters." }, like: (memory: string) => `Much like: ${memory}`,
+  keep: (count: number) => (count === 1 ? "Keep 1 memory" : `Keep ${count} memories`), keeping: "Keeping", tickFirst: "Tick what you want to keep.",
+  kept: (count: number) => (count === 1 ? "1 memory was kept." : `${count} memories were kept.`), had: (count: number) => (count === 1 ? "You had 1 of them already." : `You had ${count} of them already.`), refused: (count: number) => `${lines(count)} could not be kept:`,
+  part: (read: number, total: number) => `${read} of ${total} were read. Keep these first, then read the next ones.`, next: (count: number) => `Read the next ${count}`, off: "Memory is off, so these are not used until you turn it on.",
+  split: "Split into facts", splitHelp: "Some of this is running text. A model can take the single facts from it.", goes: (machine: string) => `Your text goes to ${machine}.`, goesOutside: (machine: string) => `Your text goes to ${machine}, outside your network.`,
+  splitting: (at: number, all: number) => `${at} of ${all}`, stop: "Stop", splitDone: (count: number) => (count === 1 ? "1 fact was added below. The running text it came from is no longer ticked." : `${count} facts were added below. The running text they came from is no longer ticked.`), noFacts: "No facts were found.",
+  dropped: (count: number) => (count === 1 ? "1 was left out, because it said something your text does not." : `${count} were left out, because they said something your text does not.`),
+  leave: "Close without keeping?", leaveText: "This list is not kept. Close it anyway?", leaveAction: "Close it",
+  from: (source: string) => `Brought over from ${source}`, takeBack: "Take back", takeBackTitle: "Take back this list?", takeBackText: (source: string) => `Every memory that came with this list from ${source} is deleted, not only this one. Those you changed since stay.`,
+  removed: (count: number, left: number) => `${count === 1 ? "1 was removed." : `${count} were removed.`}${left === 0 ? "" : left === 1 ? " 1 stayed, because you changed it." : ` ${left} stayed, because you changed them.`}`,
+} as const;

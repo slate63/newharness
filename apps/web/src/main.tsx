@@ -9,6 +9,7 @@ import "./styles/panel.css";
 import "./styles/connectors.css";
 import "./styles/agent.css";
 import "./styles/settings.css";
+import "./styles/import.css";
 import "./styles/appearance.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

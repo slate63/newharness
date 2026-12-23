@@ -21,6 +21,11 @@ describe("what a model took from a text", () => {
     ["other words", "The user enjoys expensive sports cars and gambling."],
     ["nothing", "The user."],
   ])("is dropped with %s", (_why, fact) => { expect(supported(fact, text)).toBe(false); });
+  it("is kept when a short word only has another ending", () => {
+    expect(supported("The user lives in Graz.", "I live in Graz.")).toBe(true);
+    expect(supported("The user has cats.", "I have a cat.")).toBe(true);
+    expect(supported("The user lives in Linz.", "I live in Graz.")).toBe(false);
+  });
   it("is read in other languages too", () => {
     const german = "Ich wohne seit 2019 in Köln und spiele Geige im Orchester.";
     expect(supported("Wohnt seit 2019 in Köln.", german)).toBe(true);

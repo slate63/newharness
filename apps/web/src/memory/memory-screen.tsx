@@ -1,5 +1,6 @@
 import type { Memory, UserSettings } from "@newharness/protocol";
 import { useEffect, useState } from "react";
+import { saveTicket } from "../host.ts";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { Part } from "../settings/part.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
@@ -7,6 +8,7 @@ import { loadProposals, memory } from "../state/memory.ts";
 import { preferences, updatePreferences } from "../state/preferences.ts";
 import { routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
+import { showToast } from "../state/toasts.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/dialog.tsx";
@@ -14,6 +16,7 @@ import { Switch, TextField } from "../ui/field.tsx";
 import { formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { Loading, Notice } from "../ui/parts.tsx";
+import { ImportDialog } from "./import-dialog.tsx";
 import { ProposalCard } from "./proposals.tsx";
 
 const words = strings.memory;
@@ -24,6 +27,7 @@ export function MemoryScreen() {
   const [query, setQuery] = useState("");
   const [own, setOwn] = useState(0);
   const [forgetting, setForgetting] = useState(false);
+  const [importing, setImporting] = useState(false);
   const { list, problem } = useMemories(query.trim(), changes + own);
   const reload = (): void => setOwn((count) => count + 1);
   const forget = async (): Promise<void> => {
@@ -47,6 +51,10 @@ export function MemoryScreen() {
         <section aria-label={words.list}>
           <h2 className="group-title">{words.list}</h2>
           <AddMemory onAdded={reload} />
+          <div className="import-buttons">
+            <Button needsServer onClick={() => setImporting(true)}>{strings.import.open}</Button>
+            <Button needsServer icon="down" onClick={() => void attempt(async () => saveTicket((await call("memory.export", {})).ticket))}>{strings.import.download}</Button>
+          </div>
           <div className="search"><Icon name="search" size={16} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label={words.search} placeholder={words.search} maxLength={300} /></div>
           {problem && <Notice tone="error" action={<Button small onClick={reload}>{strings.retry}</Button>}>{problem}</Notice>}
           {!list && !problem && <Loading />}
@@ -56,6 +64,7 @@ export function MemoryScreen() {
         {settings && <MemorySettings value={settings.memory} pastChats={settings.pastChats} />}
         <Part title={words.forget} help={words.staysInOld}><Button look="danger" needsServer onClick={() => setForgetting(true)}>{words.forget}</Button></Part>
       </div>
+      {importing && <ImportDialog onClose={() => setImporting(false)} onKept={reload} />}
       {forgetting && <ConfirmDialog danger title={words.forgetTitle} text={<>{words.forgetText} {words.staysInOld}</>} action={words.forget} onClose={() => setForgetting(false)} onConfirm={() => void forget()} />}
     </>
   );
@@ -100,10 +109,17 @@ function AddMemory({ onAdded }: { onAdded: () => void }) {
 function MemoryRow({ entry, onChanged }: { entry: Memory; onChanged: () => void }) {
   const [text, setText] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const { id, conversationId, conversationTitle } = entry;
+  const [takingBack, setTakingBack] = useState(false);
+  const { id, conversationId, conversationTitle, source, importId } = entry;
   const save = async (): Promise<void> => {
     if (!text?.trim() || !(await attempt(() => call("memory.edit", { id, text: text.trim() })))) return;
     setText(null);
+    onChanged();
+  };
+  const takeBack = async (): Promise<void> => {
+    const outcome = importId && (await attempt(() => call("memory.undoImport", { importId })));
+    if (outcome) showToast("info", strings.import.removed(outcome.removed, outcome.left));
+    setTakingBack(false);
     onChanged();
   };
   const remove = async (): Promise<void> => {
@@ -117,9 +133,10 @@ function MemoryRow({ entry, onChanged }: { entry: Memory; onChanged: () => void 
         <>
           <div className="row-main">
             <p className="memory-text">{entry.text}</p>
-            <p className="facts"><span>{conversationId && conversationTitle ? <a href={routeAddress({ screen: "conversation", id: conversationId })}>{words.from(conversationTitle)}</a> : words.fromYou}</span><span>{words.kept(formatWhen(entry.createdAt))}</span></p>
+            <p className="facts"><span>{conversationId && conversationTitle ? <a href={routeAddress({ screen: "conversation", id: conversationId })}>{words.from(conversationTitle)}</a> : source ? strings.import.from(source) : words.fromYou}</span><span>{words.kept(formatWhen(entry.createdAt))}</span></p>
           </div>
           <div className="row-actions">
+            {source && importId && <Button small look="quiet" needsServer onClick={() => setTakingBack(true)}>{strings.import.takeBack}</Button>}
             <IconButton small icon="edit" label={words.edit(entry.text)} hint={strings.edit} needsServer onClick={() => setText(entry.text)} />
             <IconButton small icon="close" label={words.delete(entry.text)} hint={strings.menu.delete} needsServer onClick={() => setDeleting(true)} />
           </div>
@@ -130,6 +147,7 @@ function MemoryRow({ entry, onChanged }: { entry: Memory; onChanged: () => void 
           <div className="row-actions"><Button type="submit" look="primary" needsServer blocked={text.trim() ? null : strings.passwords.required}>{strings.save}</Button><Button onClick={() => setText(null)}>{strings.cancel}</Button></div>
         </form>
       )}
+      {takingBack && source && <ConfirmDialog danger title={strings.import.takeBackTitle} text={<>{strings.import.takeBackText(source)} {words.staysInOld}</>} action={strings.import.takeBack} onClose={() => setTakingBack(false)} onConfirm={() => void takeBack()} />}
       {deleting && <ConfirmDialog danger title={words.deleteTitle} text={<>{entry.text}<br />{words.staysInOld}</>} action={strings.menu.delete} onClose={() => setDeleting(false)} onConfirm={() => void remove()} />}
     </li>
   );

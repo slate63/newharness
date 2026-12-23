@@ -19,3 +19,15 @@ People refer to what they talked about before: "which heater did we choose?" Mem
 **What is given up.** Something said in other words than the question is not found. The assistant is told to try others.
 
 Checked by `tests/unit/chats/past-chats.test.ts`, `tests/unit/chats/past-chats-quality.test.ts` and `tests/unit/chats/past-chats-tool.test.ts`, with scripted models. How often a real model of about 12 billion parameters looks when it should has not been measured yet.
+
+## Memories from elsewhere
+
+People who come from another assistant have told it much already. They can bring it over as a list.
+
+- **The other assistant writes the list.** The page gives a text to send to it. Reading the export files of each product was turned down: their form changes without notice, and most hold chats and no memories.
+- **Reading keeps nothing, and needs no model.** Each line is shown in full with what speaks against it. The click on "Keep" is the consent, so there is no second question for each memory.
+- **A list from elsewhere is not trusted.** A planted memory would steer every later chat. Lines that read like instructions are not ticked, those that look like passwords cannot be, and invisible characters are removed. The server checks each line again when it is kept, and a whole list can be taken back.
+- **A model splits running text only when asked to.** The page names the machine first. If another model would read the text by the time of the click, it goes nowhere.
+- **What the model finds is compared with the text by code.** Every number and name of a fact has to stand in the text, and most of its other words. This leaves out some facts that are right and only said in other words. It cannot notice a "not" that got lost, which is why the facts go into the same list, to be read before they are kept.
+
+Checked by `tests/unit/chats/memory-import.test.ts`, `tests/unit/chats/memory-split.test.ts` and `tests/e2e/memory-import.spec.ts`, with scripted answers. How many facts a real model finds, and how many it makes up, has not been measured yet.

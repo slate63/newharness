@@ -75,6 +75,7 @@ export function lookDue(path: readonly ConversationEvent[]): number | undefined 
   return steps === next ? span : undefined;
 }
 
+/** Steps that change something when they succeed. The side panel is also read, which is a step like any other. */
 const changing = ["edit", "write", "panel", "delegate"];
 
 /** Judges the newest `last` steps. */
@@ -104,7 +105,7 @@ export function look(path: readonly ConversationEvent[], last: number): Look {
     if (call?.judged) {
       results++;
       if (!ok) failed++;
-      else if (changing.includes(name) || now !== list || !seen.has(text)) moved = true;
+      else if ((changing.includes(name) && (event.body.detail as { read?: unknown } | undefined)?.read !== true) || now !== list || !seen.has(text)) moved = true;
       const key = JSON.stringify([call.key, text]);
       same.set(key, (same.get(key) ?? 0) + 1);
     }

@@ -1,34 +1,18 @@
 /**
- * Measures how well a model uses a side-panel tool with four actions: create, edit, update and read.
+ * Measures how well a model uses the side-panel tool and its four actions: create, edit, update and read.
  * Usage: node tests/conformance/panel.ts --model <name there> --address <address> [--kind <kind>]
  * It sends sixty short conversations with made-up items to that address and to no other. Nothing runs on the answers but
  * the stand-in in `panel-replies.ts`. It ends with 1 when a share is below its floor, with 2 when it could not measure.
  */
 import { parseArgs } from "node:util";
-import { z } from "zod";
 import { baseInstructions } from "../../packages/core/src/conversation/instructions.ts";
 import { asSource } from "../../packages/core/src/conversation/source.ts";
+import { panelWords } from "../../packages/core/src/tools/panel.ts";
 import { toolDefinition } from "../../packages/core/src/tools/tool.ts";
 import { type ChatMessage, checkToolCall, completeChat, type ConformanceRow, type ConnectionKind, historyArguments, type ModelEndpoint, ModelError, parseArguments } from "../../packages/runtime/src/index.ts";
 import { type PanelCall, type PanelStandIn, panelReply } from "./panel-replies.ts";
 
-const definition = toolDefinition({
-  name: "panel",
-  description: "Show something beside the chat that the user will keep, edit or hand on; not for short answers. Types: markdown (a document), sheet (a table, list, tracker or budget the user fills in), slides (a presentation), code, svg, diagram (Mermaid), html (one complete page with its own style and script; no network; may load /panel-lib/chart.js or /panel-lib/d3.js; localStorage keeps what the user enters). The user can change an item too; you are told. To change a part, use edit: old_text is an exact copy of a passage that appears once. Use update only to rewrite everything. sheet is CSV whose first row names the columns, with an optional kind: Paid [number], Due [date], Done [yes/no], State [open|done]; cells may be formulas such as =SUM(B2:B9). slides is Markdown with a line --- between slides, each starting with a # title.",
-  kinds: ["chat", "agent"],
-  parameters: z.object({
-    action: z.enum(["create", "edit", "update", "read"]),
-    id: z.string().optional().describe("The item, for edit, update and read"),
-    type: z.enum(["markdown", "sheet", "slides", "code", "html", "svg", "diagram"]).optional().describe("For create"),
-    title: z.string().max(200).optional(),
-    language: z.string().max(40).optional().describe("For code"),
-    content: z.string().min(1).optional().describe("For create and update: all of it"),
-    old_text: z.string().min(1).optional().describe("For edit. Leave out to replace the passage the user pointed at"),
-    new_text: z.string().optional().describe("For edit"),
-    start: z.number().int().min(1).max(1_000_000).optional().describe("For read: first line"),
-  }),
-  run: () => Promise.reject(new Error("Only its definition is used.")),
-});
+const definition = toolDefinition({ ...panelWords, kinds: ["chat", "agent"], run: () => Promise.reject(new Error("Only its definition is used.")) });
 
 type Action = "create" | "edit" | "update" | "read";
 export type PanelRequest = {
@@ -219,7 +203,7 @@ async function measureOne(endpoint: ModelEndpoint, request: PanelRequest, seed: 
         if (!outcome.right) failed(checked.ok ? `${String(action)} instead of ${request.action}` : "invalid call");
         if (request.action === "create" && outcome.right) {
           if (checked.ok && checked.args.type !== request.type) outcome.notes.push(`${String(checked.args.type)} instead of ${request.type}`);
-          const wrong = answer.split("\n").filter((line) => /^(?:Row|Slide) \d|^Give /.test(line));
+          const wrong = answer.split("\n").filter((line) => !/^(?:Shown to|The user can) /.test(line));
           if (wrong.length) outcome.notes.push(wrong.join(" "));
         }
         if (request.action !== "edit") return outcome;

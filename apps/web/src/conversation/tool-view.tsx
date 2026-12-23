@@ -36,7 +36,7 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
   if (helpers.rows.length > 0) return <HelpersCard conversationId={conversationId} call={call} rows={helpers.rows} live={helpers.live} note={helpers.rows.some((row) => row.state === "interrupted") ? (result?.body.text ?? words.noResult) : ""} />;
   if (isWebCall(call, result?.body.detail)) return <WebRow use={use} running={running} waiting={waiting} />;
   const made = call.name === "panel" && result?.body.ok ? panelFacts(result.body.detail) : null;
-  if (made) return <PanelCard {...made} title={argument(call, "title")} />;
+  if (made) return <PanelCard {...made} title={made.title || argument(call, "title")} />;
   const gone = result?.body.ok ? goneFacts(result.body.detail) : null;
   const changed = result?.body.ok && !gone ? changeFacts(result.body.detail) : null;
   if (changed) return <><ChangeCard {...changed} /><DraftOffer conversationId={conversationId} use={use} /></>;

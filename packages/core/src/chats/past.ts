@@ -128,8 +128,8 @@ const nameOf = (title: string): string => oneLine(title) || "Conversation";
 /** The name of a side-panel item that a call made or changed. */
 function shownBeside(event: ConversationEvent): string | undefined {
   if (event.kind !== "tool" || event.body.name !== "panel" || !event.body.ok) return undefined;
-  const title = (event.body.detail as { title?: unknown } | null | undefined)?.title;
-  return typeof title === "string" ? oneLine(title) : undefined;
+  const { title, read } = (event.body.detail ?? {}) as { title?: unknown; read?: unknown };
+  return typeof title === "string" && read !== true ? oneLine(title) : undefined;
 }
 
 /**

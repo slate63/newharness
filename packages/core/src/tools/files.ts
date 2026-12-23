@@ -8,6 +8,7 @@ import type { UserSpaces } from "../users/space.ts";
 import { FileError } from "../workspace/files.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { FileTooLarge, textIn, type Workspace } from "../workspace/workspace.ts";
+import { replaceOnce } from "./replace.ts";
 import { type Ask, defineTool, notAllowed, notAllowedLine, type ToolContext, type ToolOutput } from "./tool.ts";
 
 export function unifiedDiff(path: string, before: string, after: string): string {
@@ -92,22 +93,6 @@ async function apply(workspace: Workspace, context: ToolContext, path: string, b
     }
   } finally { if (stands) done(saved); }
   return { diff, ...(problem ? { output: { ok: true, text: `Saved ${path}, but it does not parse:\n${problem}\nFix it if this was not intended.`, summary: `saved ${path}, does not parse`, detail: { path, diff, created: before === undefined, hash: saved } } } : {}) };
-}
-
-/** The passage of a file that looks most like the one that was not found. */
-export function nearestPassage(text: string, wanted: string): string {
-  const lines = text.split("\n");
-  const target = wanted.split("\n").map((line) => line.trim()).filter(Boolean);
-  const size = Math.max(1, wanted.split("\n").length);
-  let best = { score: 0, at: 0 };
-  const words = new Set(target.flatMap((line) => line.match(/\w+/g) ?? []));
-  for (let at = 0; at < lines.length; at++) {
-    const window = lines.slice(at, at + size);
-    const score = window.reduce((sum, line) => sum + (target.includes(line.trim()) && line.trim() ? 3 : 0) + (line.match(/\w+/g) ?? []).filter((word) => words.has(word)).length / 10, 0);
-    if (score > best.score) best = { score, at };
-  }
-  const start = Math.max(0, best.at - 2);
-  return lines.slice(start, best.at + size + 2).map((line, index) => `${start + index + 1}\t${line}`).join("\n").slice(0, 3000);
 }
 
 const changed = (path: string, diff: string, created: boolean, text: string): ToolOutput => {
@@ -223,22 +208,10 @@ export const editTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTo
     // A byte order mark stays in front, whether or not the model copied it.
     const mark = whole.startsWith("\uFEFF") ? "\uFEFF" : "";
     const text = whole.slice(mark.length);
-    // Files with Windows line ends are matched and saved as they are.
-    const windows = text.includes("\r\n");
-    const adapt = (value: string) => { const bare = mark && value.startsWith(mark) ? value.slice(mark.length) : value; return windows ? bare.replace(/\r?\n/g, "\r\n") : bare; };
-    let wanted = adapt(old_text);
-    let next = adapt(new_text);
-    const times = (passage: string) => (passage ? text.split(passage).length - 1 : 0);
-    let count = times(wanted);
-    if (count === 0) {
-      // The commonest slip is copying the line numbers that `read` adds.
-      const bare = (value: string) => value.split("\n").map((line) => line.replace(/^\s*\d+\t/, "")).join("\n");
-      if (old_text.split("\n").every((line) => /^\s*\d+\t/.test(line) || line === "")) { wanted = adapt(bare(old_text)); next = adapt(bare(new_text)); count = times(wanted); }
-    }
-    if (count === 0) return { ok: false, text: `old_text was not found in ${target.path}. The nearest passage is:\n${nearestPassage(text, old_text)}\nCopy the text exactly, without the line numbers.`, summary: `no match in ${target.path}`, detail: { path: target.path, noMatch: true } };
-    if (count > 1 && !all) return { ok: false, text: `old_text appears ${count} times in ${target.path}. Include more of the lines around it.`, summary: `${count} matches in ${target.path}`, detail: { path: target.path, noMatch: true } };
-    if (wanted === next) return { ok: false, text: "old_text and new_text are the same, so there is nothing to change.", summary: "no change" };
-    const after = mark + text.replaceAll(wanted, () => next);
+    const bare = (value: string) => (mark && value.startsWith(mark) ? value.slice(mark.length) : value);
+    const replaced = replaceOnce(text, bare(old_text), bare(new_text), { name: target.path, all });
+    if ("problem" in replaced) return { ok: false, text: replaced.problem, summary: replaced.summary, ...(replaced.matches === undefined ? {} : { detail: { path: target.path, noMatch: true } }) };
+    const after = mark + replaced.after;
     const refusal = await permit(space, context, [{ kind: "change-file", path: target.path }], { tool: "edit", title: `Change ${target.path}?`, subject: unifiedDiff(short(target.path), whole, after), subjectKind: "diff" });
     if (refusal) return refusal;
     return save(workspaces, space, workspace, context, target.path, whole, after);

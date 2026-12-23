@@ -1,5 +1,5 @@
 import { holdsOutsideText } from "../conversation/outside-text.ts";
-import { holdsWebText } from "../conversation/web-text.ts";
+import { holdsWebText, markWebText } from "../conversation/web-text.ts";
 import type { FeatureModule } from "../feature.ts";
 import { itemHandlers } from "./handlers.ts";
 import { ItemTexts } from "./index-texts.ts";
@@ -11,6 +11,7 @@ export const itemsFeature: FeatureModule = {
     const { panel, disk, bus } = services;
     panel.holdsOutside = (space, id) => holdsOutsideText(services, space, id);
     panel.holdsWeb = holdsWebText;
+    panel.markWeb = (space, id) => markWebText(services, space, id);
     panel.ensureRoom = (userId, bytes, freshMs) => disk.ensureRoom(userId, bytes, freshMs);
     const texts = new ItemTexts(services);
     panel.onChange.push((space, conversationId, id) => texts.changed(space, conversationId, id));

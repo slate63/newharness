@@ -7,14 +7,14 @@ import { useAttemptHere } from "../ui/attempt-here.tsx";
 import { Button } from "../ui/button.tsx";
 import { TextArea, TextField } from "../ui/field.tsx";
 import { type Instead, InsteadNotice } from "./instead.tsx";
-import { appSecret, commandAsConfig, emptyForm, withFormValues, formOf, type AddedConnector, isWebAddress, nameIsValid, readForm, type ConnectorForm } from "./form.ts";
+import { appSecret, commandAsConfig, emptyForm, withFormValues, formOf, type EditableConnector, isWebAddress, nameIsValid, readForm, type ConnectorForm } from "./form.ts";
 import { NamedValues, SecretField } from "./named-values.tsx";
 import { SharingFields, useSharing } from "./scope.tsx";
 
 const words = strings.connectors;
 
 type Props = {
-  type: ConnectorForm["type"]; connector?: AddedConnector | null; onClose: () => void; onSaved: (connector: Connector) => void;
+  type: ConnectorForm["type"]; connector?: EditableConnector | null; onClose: () => void; onSaved: (connector: Connector) => void;
   /** For a new one: the command needs no program here, and what a program does that cannot run here. */
   onDraft?: (draft: ConnectorDraft) => void; onService?: (service: Service) => void;
 };

@@ -1,4 +1,4 @@
-import type { Service, Start } from "@newharness/protocol";
+import { accountHosts, type Service, type Start } from "@newharness/protocol";
 import { z } from "zod";
 import { terms } from "../search/rank.ts";
 import { readGuide } from "./guide.ts";
@@ -95,7 +95,7 @@ export const readTools: BuiltInTool[] = [
         const { transport } = each;
         const problem = services.connectors.withoutSecrets(caller.user.id, each.id, each.problem);
         const advice = isHeld(each) ? "It cannot be switched on before that is settled." : next[each.state];
-        const place = transport.type === "remote" ? quoted(plainAddress(transport.url)) : transport.type === "program" ? `program ${quoted(transport.command)}` : "";
+        const place = transport.type === "remote" ? quoted(plainAddress(transport.url)) : transport.type === "program" ? `program ${quoted(transport.command)}` : transport.type === "account" ? `account at ${quoted(accountHosts(transport).join(", "))}` : "";
         return `- ${quoted(each.name)}, ${place}, ${each.scope}, ${each.state.replaceAll("-", " ")}, ${each.tools.length} tools, screen #/mcp/${each.id}${problem ? `. Problem it reported: ${quoted(problem, 300)}` : ""}${advice ? `. ${advice}` : ""}`;
       });
       return { text: lines.length ? `${lines.join("\n")}\n${problemNote}` : "There are no MCP servers yet. Look for a ready-made service with list_services, or add any other with add_mcp_server.", foreign: servers.some((each) => each.problem !== "") };

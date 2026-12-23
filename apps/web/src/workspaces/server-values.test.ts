@@ -1,16 +1,16 @@
-import type { ConnectorDraft, ConnectorTransport } from "@newharness/protocol";
+import type { ConnectorDraft, ServerTransport } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
 import { answersOf, fieldsOf, isNeeded } from "./server-values.ts";
 
-const remote = (url: string, headers: Record<string, string> = {}, secretHeaders: string[] = []): ConnectorTransport => ({ type: "remote", url, headers, secretHeaders, clientId: "" });
+const remote = (url: string, headers: Record<string, string> = {}, secretHeaders: string[] = []): ServerTransport => ({ type: "remote", url, headers, secretHeaders, clientId: "" });
 const value = (name: string, over: Partial<ConnectorDraft["wanted"][number]> = {}) => ({ name, title: name, help: "", secret: false, required: true, initial: "", ...over });
-const draft = (transport: ConnectorTransport, wanted: ConnectorDraft["wanted"]): ConnectorDraft => ({ name: "db", transport, wanted, bundleId: null, description: "", warnings: [] });
+const draft = (transport: ServerTransport, wanted: ConnectorDraft["wanted"]): ConnectorDraft => ({ name: "db", transport, wanted, bundleId: null, description: "", warnings: [] });
 const token = { Authorization: "Bearer ${TOKEN}" };
 const wanted = [value("TOKEN", { secret: true })];
 const address = "https://a.example/mcp";
 
 describe("the values of a server that is added again", () => {
-  const kept = (before: ConnectorTransport, now: ConnectorTransport, missingValues: string[] = []) => fieldsOf(draft(now, wanted), { transport: before, missingValues })[0]?.kept;
+  const kept = (before: ServerTransport, now: ServerTransport, missingValues: string[] = []) => fieldsOf(draft(now, wanted), { transport: before, missingValues })[0]?.kept;
   it("are kept at the same address, and asked for at another", () => {
     expect(kept(remote(address, token), remote("https://a.example/other", token))).toBe(true);
     expect(kept(remote(address, token), remote("https://b.example/mcp", token))).toBe(false);

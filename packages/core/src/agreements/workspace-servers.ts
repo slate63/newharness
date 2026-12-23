@@ -1,6 +1,6 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import type { Connector, ConnectorDraft, ConnectorTransport, WorkspaceServer } from "@newharness/protocol";
+import type { Connector, ConnectorDraft, ServerTransport, WorkspaceServer } from "@newharness/protocol";
 import { cleanName, expand, type FileEntry, fileLimits, looksSecret, namesWorkspace, packageRunner, portOf, readEntries, tooLarge, unusable, variables } from "../connectors/config.ts";
 import type { ConnectorSource } from "../connectors/manager.ts";
 import { UserError } from "../errors.ts";
@@ -18,11 +18,11 @@ export const subjectOf = (workspaceId: string, key: string): string => `${worksp
 const fromFile = "a value from the file";
 const youGive = "you give this";
 
-const pairsOf = (transport: ConnectorTransport) => Object.entries(transport.type === "remote" ? transport.headers : transport.environment);
+const pairsOf = (transport: ServerTransport) => Object.entries(transport.type === "remote" ? transport.headers : transport.environment);
 /** The variables that fill a header or variable with a secret-looking name. Each is as secret as what it fills, whatever its own name is. */
-const fillSecrets = (transport: ConnectorTransport) => new Set(pairsOf(transport).filter(([name]) => looksSecret(name)).flatMap(([, value]) => variables(value).map((variable) => variable.name)));
+const fillSecrets = (transport: ServerTransport) => new Set(pairsOf(transport).filter(([name]) => looksSecret(name)).flatMap(([, value]) => variables(value).map((variable) => variable.name)));
 /** What a workspace's file says of a server, as it may leave the server: without the values that look secret. The command itself and the package it fetches stay as they are, because a person has to see what would run. */
-export function safeTransport(transport: ConnectorTransport): ConnectorTransport {
+export function safeTransport(transport: ServerTransport): ServerTransport {
   const pairs = pairsOf(transport);
   const inSecrets = fillSecrets(transport);
   const isSecret = (name: string) => looksSecret(name) || inSecrets.has(name);

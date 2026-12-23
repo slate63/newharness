@@ -20,6 +20,20 @@ export const test = base.extend<{ server: TestServer; script: (script: Script) =
   hostile: [false, { option: true }],
   /** Off for a model program that does not say how large its window is. */
   saysWindow: [true, { option: true }],
+  /**
+   * On a narrow window, what lay over the screen gives back its step in the history once it is closed. A reload in the very moment of that step is
+   * broken off by the browser, and then nothing was loaded anew. No person is that fast, so it is asked for once more.
+   */
+  page: async ({ page }, use) => {
+    const reload = page.reload.bind(page);
+    page.reload = async (options) => {
+      try { return await reload(options); } catch (error) {
+        if (!/ERR_ABORTED|NS_BINDING_ABORTED/.test(String(error))) throw error;
+        return reload(options);
+      }
+    };
+    await use(page);
+  },
   server: ({ saysWindow }, use) => serve(saysWindow, undefined, use),
   script: async ({ server }, use) => { await use((script) => { server.model.script = script; }); },
   admin: async ({ page, server, hostile }, use) => {

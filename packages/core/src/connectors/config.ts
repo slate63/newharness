@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
-import { ConnectorDraft, type ConnectorTransport } from "@newharness/protocol";
+import { ConnectorDraft, type ServerTransport } from "@newharness/protocol";
 import { strFromU8, unzipSync } from "fflate";
 import { UserError } from "../errors.ts";
 import { sha256 } from "../storage/ids.ts";
@@ -54,13 +54,13 @@ function readServer(name: string, entry: Entry): ConnectorDraft | undefined {
   const address = entry.url ?? entry.serverUrl;
   if (typeof address === "string") {
     const headers = lift(record(entry.headers));
-    const transport: ConnectorTransport = { type: "remote", url: address, headers: headers.plain, secretHeaders: headers.secret, clientId: "" };
+    const transport: ServerTransport = { type: "remote", url: address, headers: headers.plain, secretHeaders: headers.secret, clientId: "" };
     return { name: cleanName(name), transport, wanted: [...variables(address), ...headers.wanted], bundleId: null, description: "", warnings: [] };
   }
   if (typeof entry.command !== "string") return undefined;
   const args = Array.isArray(entry.args) ? entry.args.map(String) : [];
   const environment = lift(record(entry.env));
-  const transport: ConnectorTransport = { type: "program", command: entry.command, args, environment: environment.plain, secretEnvironment: environment.secret };
+  const transport: ServerTransport = { type: "program", command: entry.command, args, environment: environment.plain, secretEnvironment: environment.secret };
   const wanted = [...variables([entry.command, ...args].join("\n")), ...environment.wanted];
   return { name: cleanName(name), transport, wanted: onceEach(wanted), bundleId: null, description: "", warnings: [] };
 }

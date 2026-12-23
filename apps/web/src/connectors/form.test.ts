@@ -1,9 +1,9 @@
-import type { ConnectorTransport } from "@newharness/protocol";
+import type { Connector, ServerTransport } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { argumentHint, commandAsConfig, draftParams, emptyForm, formOf, isWebAddress, newPair, nextStep, promptCommand, readForm, signInEnd, valueNames, whereItRuns, withFormValues } from "./form.ts";
+import { argumentHint, commandAsConfig, draftParams, emptyForm, formOf, isEditable, isWebAddress, newPair, nextStep, promptCommand, readForm, signInEnd, valueNames, whereItRuns, withFormValues } from "./form.ts";
 import { readEntered, startValues, type FormField } from "./request-form.ts";
 
-const program: ConnectorTransport = { type: "program", command: "npx", args: ["-y", "files", "${ROOT}"], environment: { MODE: "${MODE:-read}" }, secretEnvironment: ["TOKEN"] };
+const program: ServerTransport = { type: "program", command: "npx", args: ["-y", "files", "${ROOT}"], environment: { MODE: "${MODE:-read}" }, secretEnvironment: ["TOKEN"] };
 
 describe("a connector's definition", () => {
   it("keeps secret values out of it", () => {
@@ -14,7 +14,7 @@ describe("a connector's definition", () => {
   });
   it("survives being opened and saved again, leaving saved secrets alone", () => {
     expect(readForm(formOf("x", program))).toEqual({ transport: program, values: {} });
-    const remote: ConnectorTransport = { type: "remote", url: "https://a.example/mcp", headers: { "X-Team": "1" }, secretHeaders: ["Authorization"], clientId: "abc" };
+    const remote: ServerTransport = { type: "remote", url: "https://a.example/mcp", headers: { "X-Team": "1" }, secretHeaders: ["Authorization"], clientId: "abc" };
     expect(readForm(formOf("x", remote)).transport).toEqual(remote);
     // The form does not show the permissions, so it must not lose them.
     expect(readForm(formOf("x", { ...remote, scopes: ["read"] })).transport).toEqual({ ...remote, scopes: ["read"] });
@@ -78,4 +78,12 @@ it("hands a command over to be read without its secret values, and puts those ba
   const want = (name: string) => ({ name, title: name, help: "", secret: false, required: true, initial: "" });
   const draft = { name: "Notes", transport: { type: "remote" as const, url: "https://x.example/mcp", headers: { "X-Note": "${HDR}" }, secretHeaders: [], clientId: "" }, wanted: [want("HDR"), want("constructor")], bundleId: null, description: "", warnings: [] };
   expect(withFormValues(draft, form).wanted).toEqual([{ ...want("HDR"), secret: true, initial: "Bearer abc" }, want("constructor")]);
+});
+
+it("asks for one thing only of an account, names its servers, and never offers to edit it", () => {
+  const place = { url: "https://dav.example.com/cal/" };
+  const transport = { type: "account" as const, provider: "own", user: "${NAME}", mail: { imap: "imap.example.com:993", smtp: null, smtpSecurity: "tls" as const, from: "" }, calendar: place, contacts: place, files: null, certificate: null };
+  expect(valueNames({ transport, missingValues: [] })).toEqual(["password"]);
+  expect(whereItRuns(transport)).toBe("imap.example.com:993, dav.example.com:443");
+  expect(isEditable({ transport } as Connector)).toBe(false);
 });

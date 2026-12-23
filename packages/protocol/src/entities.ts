@@ -326,8 +326,8 @@ export type PanelItem = z.infer<typeof PanelItem>;
 
 export const ToolSetting = z.enum(["ask", "allow", "block"]);
 export type ToolSetting = z.infer<typeof ToolSetting>;
-/** How a connector is reached. Values that are secret are only named here; the values themselves are never sent back. */
-export const ConnectorTransport = z.discriminatedUnion("type", [
+/** How an MCP server is reached. Values that are secret are only named here; the values themselves are never sent back. */
+export const ServerTransport = z.discriminatedUnion("type", [
   z.object({ type: z.literal("program"), command: z.string().min(1).max(500), args: z.array(z.string().max(4000)).max(100), environment: z.record(z.string(), z.string().max(4000)), secretEnvironment: z.array(z.string().max(200)) }),
   z.object({ type: z.literal("remote"), url: z.string().max(2000), headers: z.record(z.string(), z.string().max(4000)), secretHeaders: z.array(z.string().max(200)), /** Empty to have the app register itself. `{origin}` in it stands for the address the browser uses. */ clientId: z.string().max(500),
     /** The client ID has a secret, which is a value named `client_secret`. For a shared MCP server only an administrator can give it. */
@@ -335,6 +335,25 @@ export const ConnectorTransport = z.discriminatedUnion("type", [
     /** The permissions to ask for at the sign-in. Without any, the person chooses, or the service decides. */
     scopes: z.array(z.string().max(300)).max(50).optional() }),
 ]);
+export type ServerTransport = z.infer<typeof ServerTransport>;
+const hostPort = z.string().max(300).regex(/^[^\s/:]+:\d{1,5}$/);
+const place = z.object({ url: z.string().max(2000) }).nullable();
+/** Mail, calendars, contacts and files at a provider, which the server's own code speaks to. The password is a secret and stands nowhere in here. */
+export const AccountTransport = z.object({
+  type: z.literal("account"), provider: z.string().max(60), user: z.string().max(300),
+  mail: z.object({ imap: hostPort, smtp: hostPort.nullable(), smtpSecurity: z.enum(["tls", "starttls"]), from: z.string().max(300) }).nullable(),
+  calendar: place, contacts: place, files: place,
+  /** SHA-256 of a home server's own certificate that the person agreed to. */
+  certificate: z.string().max(100).nullable(),
+});
+export type AccountTransport = z.infer<typeof AccountTransport>;
+/** Every server that an account names, as `host:port`, each once. */
+export function accountHosts({ mail, calendar, contacts, files }: AccountTransport): string[] {
+  const places = [calendar, contacts, files].flatMap((each) => (each ? [new URL(each.url)] : []));
+  return [...new Set([mail?.imap ?? [], mail?.smtp ?? [], places.map((url) => `${url.hostname}:${url.port || (url.protocol === "https:" ? 443 : 80)}`)].flat())];
+}
+/** The kinds of connection: an MCP server, or an account. */
+export const ConnectorTransport = z.discriminatedUnion("type", [...ServerTransport.options, AccountTransport]);
 export type ConnectorTransport = z.infer<typeof ConnectorTransport>;
 export const ConnectorName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/, "Use up to 60 letters, digits, spaces, dots, dashes or underscores.");
 export const Connector = z.object({
@@ -383,7 +402,7 @@ export const Connector = z.object({
 export type Connector = z.infer<typeof Connector>;
 /** A connector found in an imported config or bundle, not saved yet. */
 export const ConnectorDraft = z.object({
-  name: z.string(), transport: ConnectorTransport,
+  name: z.string(), transport: ServerTransport,
   /** Values the user must give, with what the bundle or config says about them. */
   wanted: z.array(z.object({ name: z.string(), title: z.string(), help: z.string(), secret: z.boolean(), required: z.boolean(), initial: z.string() })),
   bundleId: z.string().nullable(), description: z.string(), warnings: z.array(z.string()),

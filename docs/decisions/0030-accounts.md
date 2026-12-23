@@ -4,7 +4,7 @@ Date: 2026-12-23
 
 People want the assistant to read their mail and calendar. MCP servers for that are mostly programs, and those need the command sandbox, which many home servers do not have. Signing in the way Google and Microsoft prefer needs an app registered with them. An app password needs neither. So the server speaks to these servers itself: IMAP and SMTP for mail, CalDAV, CardDAV and WebDAV for the rest.
 
-This record covers the lowest layer, the connections. There is no account to set up yet, no screen and nothing the assistant can use.
+This record covers the connections and what an account is on this server. No service in the list offers one yet, and accounts have no tools yet.
 
 **Four libraries, none of which may connect.** The network helper is the only way out, so a library is used only if it works on a connection it is given. Before anything was built, `net.connect`, `tls.connect`, every name lookup, `fetch` and the function below them all were replaced by ones that throw. imapflow, nodemailer and tsdav logged in, searched, stored, moved, sent and listed calendars all the same. The tests keep running that way, and also show that the same libraries do trip the wire when they are left to connect by themselves. node-ical, which will read calendars, comes with the code that needs it and has to pass too. Its function that fetches an address is already forbidden by `pnpm lint`, which also keeps the other three inside `packages/runtime/src/mail.ts` and `dav.ts`.
 
@@ -14,7 +14,7 @@ This record covers the lowest layer, the connections. There is no account to set
 
 **No redirect to another server,** not even to one that was agreed to. A calendar server may name an agreed second host in its list, as iCloud does. Being sent on in the middle of a request is a different matter: there the server alone would decide where the password goes. If a provider turns out to need it, this has to be looked at again. A redirect within the same server is followed for reading only.
 
-**A home server's own certificate** is taken when its SHA-256 is the agreed one. Then it is the only one: a certificate from a public authority is refused in its place, because a change is what the person should hear about. Name, date and signer no longer count for it. Without an agreement the usual rules hold. Whether such an agreement is offered at all, only for private addresses, is decided where accounts are set up.
+**A home server's own certificate** is taken when its SHA-256 is the agreed one. Then it is the only one: a certificate from a public authority is refused in its place, because a change is what the person should hear about. Name, date and signer no longer count for it. Without an agreement the usual rules hold. Such an agreement is possible only for a server at a private address. It is refused when an account is saved without one, and looked at again for each connection: if an account has one server at home and one outside, the one outside needs a certificate that everybody trusts. A name is judged by itself, not by the address behind it, so a home server that is called `nas.example.com` needs a proper certificate or another name.
 
 **A server may be hostile.** The libraries limit a single answer, at one gigabyte or more, and not how many come. So limits are set lower, and the bytes and the time of each thing asked for are counted below the encryption. Past them the connection is cut. Compression is off, because packed bytes would be counted before they grow. Mail: 50 MB, 200 parts, 100 KB of header lines, looked at before the mail is fetched. A mail beyond that still shows up in a search.
 
@@ -24,10 +24,22 @@ This record covers the lowest layer, the connections. There is no account to set
 
 **Nothing removed by accident.** On an older mail server, removing one mail removes every mail marked for removal, also by other programs. There the mail is only marked.
 
+**An account is a kind of connection.** It stands beside the MCP servers, is switched on, agreed to and removed as they are, and to the rest of the app it is one more of them, inside the server and without a process. So permissions, cards, history and rules about what may leave a conversation hold without a second version of each.
+
+**An account is always one person's own.** It cannot be shared, by an administrator either, and only the list of services adds one. It cannot be edited: what it names was agreed to together with the password, so another server means another account. The password can be entered again. If the servers or the user name of a saved account change, its password is deleted first.
+
+**Each connection is compared with what this person agreed to.** The network helper keeps one list for everybody. If that were enough, an account of one person could reach a host that only another one opened. So the host and the port are looked at before anything is dialled. The account is looked up again for each use, so switching it off counts at once, also for a call that waited on a card.
+
+**One mailbox connection for each account,** closed after a minute without use and never used for anybody else. Calls do not wait for each other, because a card can stay open for days.
+
+**One card, not two.** A tool that always shows its own card, such as one that sends a mail, gets no other card before it. It cannot be set to "Allow", and only a person in a browser can answer.
+
+**The password in what a server says.** A mail server can repeat what it was sent, and its words are shown to the person and to the model. So the password is taken out of every error first, also in the forms it travels in. The words of an unexpected error are not logged at all, only its kind and where it happened. This does not cover a server that changes the password before repeating it.
+
 **What the servers learn about us.** The name NewHarness for mailboxes. Not the name, system or version of the machine.
 
 Turned down: `ical.js`, for its licence, and `webdav`, which brings its own connections.
 
 Not shown yet: no real provider was contacted. The tests use small servers of their own.
 
-Checked by `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.
+Checked by `tests/unit/connections/accounts.test.ts`, `packages/runtime/src/mail.test.ts`, `packages/runtime/src/dav.test.ts`, `packages/runtime/src/fetch.test.ts` and `packages/nethelper/src/nethelper.test.ts`.

@@ -1,4 +1,4 @@
-import { compactionLevels, type Connection, ConnectionKind, type ConnectionModel, type ConnectorTransport, type ModelRef, mostRequestsAtOnce, type Result, serverSlug, ServerSettings, type StartDraft, UserSettings } from "@newharness/protocol";
+import { accountHosts, compactionLevels, type Connection, ConnectionKind, type ConnectionModel, type ServerTransport, type ModelRef, mostRequestsAtOnce, type Result, serverSlug, ServerSettings, type StartDraft, UserSettings } from "@newharness/protocol";
 import { z } from "zod";
 import { services as entries } from "../connectors/services.ts";
 import { UserError } from "../errors.ts";
@@ -250,7 +250,7 @@ const addServer = changeTool({
     const program = { command, args: JSON.stringify(rest) === JSON.stringify(given.slice(0, rest.length)) ? given : [...rest, ...given] };
     if (holdsSecret(program)) throw new UserError("invalid", secretProblem);
     const environment = args.environment ?? {};
-    const transport: ConnectorTransport = args.address
+    const transport: ServerTransport = args.address
       ? { type: "remote", url: args.address.trim(), headers: {}, secretHeaders: names, clientId: "" }
       : { type: "program", ...program, environment, secretEnvironment: names };
     if (transport.type === "remote" && (!URL.canParse(transport.url) || !/^https?:$/.test(new URL(transport.url).protocol))) throw new UserError("invalid", "That address is not valid. It looks like https://example.com/mcp.");
@@ -331,7 +331,7 @@ const switchServer = changeTool({
     const { transport } = found;
     return {
       title: `Switch ${on ? "on" : "off"} the MCP server “${found.name}”?`,
-      lines: [...(transport.type === "remote" ? [added("Address", plainAddress(transport.url))] : transport.type === "program" ? [added("Runs on the server", [transport.command, ...transport.args].map(part).join(" "))] : []), { label: "In use", from: onOff(found.enabled), to: onOff(on) }],
+      lines: [...(transport.type === "remote" ? [added("Address", plainAddress(transport.url))] : transport.type === "program" ? [added("Runs on the server", [transport.command, ...transport.args].map(part).join(" "))] : transport.type === "account" ? [added("Contacts", accountHosts(transport).join(", "))] : []), { label: "In use", from: onOff(found.enabled), to: onOff(on) }],
       calls: [{ method: "connectors.enable", params: { id: found.id, enabled: on } }],
       done: ([result]) => { const { state, id } = result as { state: string; id: string }; return `Switched ${on ? "on" : "off"}.${state.startsWith("needs-") ? ` It still needs the user on the screen #/mcp/${id}.` : ""}`; },
     };

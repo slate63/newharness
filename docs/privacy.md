@@ -34,6 +34,7 @@ These are all the routes. Each is off until the person named turns it on. All of
 | Installing an MCP server's package | Someone adding an MCP server that needs one and agreeing to run it | The npm registry or the Python Package Index sees the address of your NewHarness server and the package name |
 | An MCP server that runs as a program here and uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
 | A remote MCP server, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools, and each file you agree to hand over |
+| The mail, calendar, contact and file servers of an account | The person whose account it is, by adding it, switching it on and agreeing to its servers and ports | Those servers see your user name and password, the address of your NewHarness server, and what is read, changed or sent there |
 | A host a command may reach | A person, for one workspace, from the administrator's list | That host sees whatever the command sends |
 | Cloning, fetching, pulling or pushing a repository | A person entering its address and starting the action | That git host, including your token if you gave one or saved one for this host |
 | Asking a git host whose token it is and what it may do | A person saving or testing a git host in the settings, with their password when it is saved | That git host, including the token |

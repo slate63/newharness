@@ -1,14 +1,17 @@
-import type { Connector, ConnectorDraft, ConnectorTransport, Params } from "@newharness/protocol";
+import { accountHosts, type Connector, type ConnectorDraft, type ConnectorTransport, type Params, type ServerTransport } from "@newharness/protocol";
 
 /** A connector somebody added, so not the one that is part of this app. */
 export type AddedConnector = Connector & { transport: ConnectorTransport };
+/** One that was described by hand, so that it can be changed by hand. An account is added from the list and then only gets another password. */
+export type EditableConnector = Connector & { transport: ServerTransport };
+export const isEditable = (connector: Connector): connector is EditableConnector => connector.transport.type === "program" || connector.transport.type === "remote";
 export const isAdded = (connector: Connector): connector is AddedConnector => connector.transport.type !== "built-in";
 
 /** Pure work on connectors: turning what a person fills in into a definition, and back. */
 
 /** One environment variable or header. A saved secret is never sent back, so only the fact that it exists is known. */
 export type NamedValue = { key: number; name: string; value: string; secret: boolean; saved: boolean };
-export type ConnectorForm = { type: ConnectorTransport["type"]; name: string; command: string; args: string; url: string; clientId: string; /** Whether the client ID has a secret, and a new one if it was typed. */ hasSecret: boolean; secret: string; secretSaved: boolean; pairs: NamedValue[]; /** Not shown in the form, only carried through it. */ scopes?: string[] };
+export type ConnectorForm = { type: ServerTransport["type"]; name: string; command: string; args: string; url: string; clientId: string; /** Whether the client ID has a secret, and a new one if it was typed. */ hasSecret: boolean; secret: string; secretSaved: boolean; pairs: NamedValue[]; /** Not shown in the form, only carried through it. */ scopes?: string[] };
 export const emptyForm = (type: ConnectorForm["type"]): ConnectorForm => ({ type, name: "", command: "", args: "", url: type === "remote" ? "https://" : "", clientId: "", hasSecret: false, secret: "", secretSaved: false, pairs: [] });
 /** The name under which the server keeps the secret of a client ID. */
 export const appSecret = "client_secret";
@@ -16,7 +19,7 @@ export const appSecret = "client_secret";
 let nextKey = 1;
 export const newPair = (change: Partial<NamedValue> = {}): NamedValue => ({ key: nextKey++, name: "", value: "", secret: false, saved: false, ...change });
 
-export function formOf(name: string, transport: ConnectorTransport): ConnectorForm {
+export function formOf(name: string, transport: ServerTransport): ConnectorForm {
   const [plain, secret] = transport.type === "program" ? [transport.environment, transport.secretEnvironment] : [transport.headers, transport.secretHeaders];
   const pairs = [...Object.entries(plain).map(([each, value]) => newPair({ name: each, value })), ...secret.map((each) => newPair({ name: each, secret: true, saved: true }))];
   const blank = emptyForm(transport.type);
@@ -24,7 +27,7 @@ export function formOf(name: string, transport: ConnectorTransport): ConnectorFo
 }
 
 /** Secret values travel beside the definition, so the definition itself can always be shown. */
-export function readForm(form: ConnectorForm): { transport: ConnectorTransport; values: Record<string, string> } {
+export function readForm(form: ConnectorForm): { transport: ServerTransport; values: Record<string, string> } {
   const pairs = form.pairs.map((pair) => ({ ...pair, name: pair.name.trim() })).filter((pair) => pair.name !== "");
   const plain = Object.fromEntries(pairs.filter((pair) => !pair.secret).map((pair) => [pair.name, pair.value]));
   const secret = pairs.filter((pair) => pair.secret);
@@ -61,9 +64,12 @@ export function signInEnd(expiresAt: string, now: number): number {
 export const isWebAddress = (address: string): boolean => URL.canParse(address) && /^https?:$/.test(new URL(address).protocol);
 export const nameIsValid = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/.test(name);
 
+/** The name under which the server keeps the password of an account. */
+export const accountPassword = "password";
 /** Every value a person may give for a saved connector: its secrets, and what `${NAME}` stands for in its definition. */
 export function valueNames({ transport, missingValues, workspaceId }: Pick<Connector, "transport" | "missingValues" | "workspaceId">): string[] {
   if (transport.type === "built-in") return [];
+  if (transport.type === "account") return [accountPassword];
   const texts = transport.type === "program" ? [transport.command, ...transport.args, ...Object.values(transport.environment)] : [transport.url, ...Object.values(transport.headers)];
   const secrets = transport.type === "program" ? transport.secretEnvironment : transport.secretHeaders;
   const inside = texts.flatMap((text) => [...text.matchAll(/\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g)].map((match) => match[1] ?? ""));
@@ -79,6 +85,7 @@ export const draftParams = (draft: ConnectorDraft, name: string, given: Record<s
 /** Where a connector lives, in a few words: the machine it talks to, or the program it runs. */
 export function whereItRuns(transport: ConnectorTransport): string {
   if (transport.type === "program") return [transport.command, ...transport.args].join(" ");
+  if (transport.type === "account") return accountHosts(transport).join(", ");
   return URL.canParse(transport.url) ? new URL(transport.url).host : transport.url;
 }
 

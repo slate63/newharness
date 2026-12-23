@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,10 +12,28 @@ import type { FakeWeb } from "./fake-web.ts";
 
 /** Below 32768, where Linux starts handing out ports by itself, and a hundred apart for test files that run side by side. */
 let nextPort = 20_000 + (process.pid % 120) * 100;
-/** The next port nothing else listens on. A program that took ours and said nothing would leave a test waiting without a reason. */
+const claims: string[] = [];
+process.once("exit", () => { for (const claim of claims) rmSync(claim, { recursive: true, force: true }); });
+/**
+ * Takes a port for this file alone, until its process ends. Two files whose processes have fitting numbers begin at the same port, and
+ * both can find it free before the server of either listens there.
+ */
+function isOurs(port: number): boolean {
+  const claim = join(tmpdir(), `nh-port-${port}`);
+  try {
+    mkdirSync(claim);
+    claims.push(claim);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  }
+}
+/** The next port nothing else listens on. */
 async function freePort(): Promise<number> {
   for (;;) {
     const port = nextPort++;
+    if (!isOurs(port)) continue;
     const probe = createServer();
     const free = await new Promise<boolean>((resolve) => { probe.once("error", () => resolve(false)); probe.listen(port, "127.0.0.1", () => resolve(true)); });
     if (!free) continue;
@@ -39,13 +57,18 @@ export async function startTestServer(options: { script?: Script; env?: Record<s
   if (!read.ok) throw new Error(read.reason);
   const web = options.web && await options.web.listen();
   const helper: ChildProcess = spawn(process.execPath, ["--import", join(import.meta.dirname, "ends-with-its-test.ts"), join(import.meta.dirname, web ? "helper-with-web.ts" : "../../packages/nethelper/src/main.ts")], {
-    stdio: ["pipe", "ignore", "ignore"], env: { PATH: process.env.PATH ?? "", NH_HELPER_CONFIG: JSON.stringify(read.config.helper), ...(web ? { NH_FAKE_WEB: JSON.stringify(web) } : {}) },
+    stdio: ["pipe", "ignore", "pipe"], env: { PATH: process.env.PATH ?? "", NH_HELPER_CONFIG: JSON.stringify(read.config.helper), ...(web ? { NH_FAKE_WEB: JSON.stringify(web) } : {}) },
   });
+  let said = "";
+  helper.stderr?.on("data", (chunk: Buffer) => { said = (said + chunk.toString("utf8")).slice(-4000); });
+  // The core waits for its helper for ever, so a test would run out of time without a reason.
+  const ended = new Promise<never>((_, reject) => { helper.once("close", (code) => reject(new Error(`The network helper of the test server on port ${port} ended with ${code}.\n${said}`))); });
+  ended.catch(() => undefined);
   // The core would look for it at once, and then only every quarter of a second.
   for (const until = Date.now() + 5000; !existsSync(join(run, "control.sock")) && helper.exitCode === null && Date.now() < until;) await new Promise((r) => setTimeout(r, 5));
   const log: string[] = [];
   let core: RunningCore;
-  try { core = await startCore({ ...read.config.core, ...(options.webDir !== undefined && { webDir: options.webDir }), log: (line) => log.push(line) }, options.features); } catch (error) {
+  try { core = await Promise.race([startCore({ ...read.config.core, ...(options.webDir !== undefined && { webDir: options.webDir }), log: (line) => log.push(line) }, options.features), ended]); } catch (error) {
     helper.kill();
     options.web?.close();
     backend.closeAllConnections();

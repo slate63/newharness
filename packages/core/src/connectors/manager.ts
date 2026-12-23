@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { auth, type CallToolResult, Client, discoverOAuthServerInfo, extractWWWAuthenticateParams, InsufficientScopeError, LATEST_PROTOCOL_VERSION, OAuthError, OAuthErrorCode, type OAuthDiscoveryState, type ReadResourceResult, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
-import { type Connector, type ConnectorCall, type ConnectorTransport, isServerOf, serverNames, serverSlug as slug, type ToolSetting } from "@newharness/protocol";
+import { type AccountTransport, accountHosts, type Connector, type ConnectorCall, type ConnectorTransport, isServerOf, serverNames, serverSlug as slug, type ToolSetting } from "@newharness/protocol";
 import type { Fetch } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
 import type { Database, Row } from "../storage/database.ts";
@@ -10,7 +10,9 @@ import { type SecretStore, SERVER_OWNER } from "../storage/secrets.ts";
 import { Agreements } from "../agreements/agreements.ts";
 import { safeTransport } from "../agreements/workspace-servers.ts";
 import type { StoredConversation } from "../conversation/store.ts";
-import type { Answer, Ask } from "../tools/tool.ts";
+import type { AccountDefinition, AccountServers } from "../personal/account-server.ts";
+import { checkAccount, checkFurtherHosts, isFingerprint } from "../personal/account-rules.ts";
+import type { Answer, Ask, ToolContext } from "../tools/tool.ts";
 import { quoteOutside } from "../conversation/source.ts";
 import { type BuiltInServer, builtInId, builtInName, isBuiltInName } from "../built-in/server.ts";
 import type { SandboxEgress } from "../workspace/egress.ts";
@@ -72,7 +74,7 @@ type Live = {
 };
 /** How a call came about, for the list of what a server was used for. Without a conversation it is not written down. */
 export type CallNote = { conversationId: string | null; asked: boolean };
-export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; /** It was allowed, and is another tool since. */ changed: boolean; /** It cannot be allowed. */ alwaysAsks: boolean; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** How its service gets a file for it. */ upload?: Upload; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
+export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; /** It was allowed, and is another tool since. */ changed: boolean; /** It cannot be allowed. */ alwaysAsks: boolean; /** It puts up a card of its own each time, so no other comes before it. */ asksItself?: boolean; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** How its service gets a file for it. */ upload?: Upload; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
 
 /** A server can say that a tool is only for pages it brings along, which this app does not show. Such a tool is not for the model. */
 export function forModel({ _meta: meta }: McpTool): boolean {
@@ -119,21 +121,25 @@ export { slug };
 const noChoices: Choices = { enabled: false, alwaysLoad: false, pictures: true, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [], waiting: [] };
 
 /** How a server is reached or started, as a person may read it. Of one they did not write themselves, without the secrets its file holds. */
-const shownTransport = ({ source, transport }: Stored): ConnectorTransport => (source ? safeTransport(transport) : transport);
+const shownTransport = ({ source, transport }: Stored): ConnectorTransport => (source && transport.type !== "account" ? safeTransport(transport) : transport);
 /** The workspace a server belongs to, if it does. */
 const workspaceOf = ({ source }: Stored): string | null => (source?.kind === "workspace" ? source.id : null);
+
+const passwordName = "password";
+const accountsOnlyFromList = () => new UserError("refused", "Add accounts from the list of services.");
 
 /** What stands for values in an address. */
 const placeholder = /\$\{([A-Za-z_][\w.]*)(?::-([^}]*))?\}/g;
 /** The service a definition belongs to, whatever the values in its address are: scheme, host and port. */
-function serviceOf({ transport }: Stored): string {
+function serviceOf({ transport }: Pick<Stored, "transport">): string {
+  if (transport.type === "account") return ["an account", transport.user, ...accountHosts(transport)].join("\n");
   if (transport.type !== "remote") return "a program";
   const text = transport.url.replace(placeholder, (whole) => `v${Buffer.from(whole).toString("hex")}`);
   return URL.canParse(text) ? new URL(text).origin : text;
 }
 /** Where one person's connection goes. Nothing while a value is missing, because it goes nowhere then. */
 function addressOf({ transport }: Stored, values: Record<string, string>): { service: string; full: string } | undefined {
-  if (transport.type !== "remote") return { service: "a program", full: "" };
+  if (transport.type !== "remote") return { service: serviceOf({ transport }), full: "" };
   const text = expand(transport.url, values);
   if ([...transport.url.matchAll(placeholder)].some(([, name, fallback]) => !values[name as string] && fallback === undefined) || !URL.canParse(text)) return undefined;
   const url = new URL(text);
@@ -159,6 +165,8 @@ export type ConnectorParts = {
   isAdministrator: (userId: string) => boolean;
   /** Whether a tool of this entry of the list of services asks each time, whatever the person wants. */
   alwaysAsks: (serviceId: string | undefined, tool: string) => boolean;
+  /** What speaks to the accounts of people. */
+  accounts?: Pick<AccountServers, "connect" | "open" | "asksItself" | "close">;
   /** Everyone with an account, also a disabled one. */
   people: () => string[];
 };
@@ -207,13 +215,14 @@ export class Connectors {
   #choose(userId: string, id: string, change: Partial<Choices>): void {
     this.#s.userDb(userId).run("INSERT INTO connector_choices VALUES (?, ?) ON CONFLICT(connector_id) DO UPDATE SET body = excluded.body", id, JSON.stringify({ ...this.#choices(userId, id), ...change }));
   }
+  #alwaysAsks({ serviceId, transport }: Stored, tool: string): boolean { return this.#parts.alwaysAsks(serviceId, tool) || (transport.type === "account" && this.#parts.accounts?.asksItself(tool) === true); }
   #agreements(userId: string): Agreements { return new Agreements(this.#s.userDb(userId)); }
   /** What holds for a tool now. "Allow" is for exactly the tool that was allowed. */
   #settingOf(userId: string, { id, stored }: Definition, { tools }: Choices, tool: McpTool): Pick<FoundTool, "setting" | "changed" | "alwaysAsks"> {
     const { name } = tool;
     // The server chooses the name, and it can be one that every object has, such as `constructor`.
     const chosen = Object.hasOwn(tools, name) ? (tools[name] as ToolSetting) : "ask";
-    const alwaysAsks = this.#parts.alwaysAsks(stored.serviceId, name);
+    const alwaysAsks = this.#alwaysAsks(stored, name);
     if (chosen !== "allow") return { setting: chosen, changed: false, alwaysAsks };
     const changed = !alwaysAsks && !this.#agreements(userId).agreed(allowedTool, `${id}/${name}`, toolHash(tool));
     return { setting: changed || alwaysAsks ? "ask" : "allow", changed, alwaysAsks };
@@ -264,6 +273,7 @@ export class Connectors {
   }
   #hasAppSecret({ transport }: Stored): boolean { return transport.type === "remote" && transport.clientSecret === true; }
   #needed(stored: Stored): { name: string; required: boolean }[] {
+    if (stored.transport.type === "account") return [{ name: passwordName, required: true }];
     const named = stored.transport.type === "program" ? stored.transport.secretEnvironment : stored.transport.secretHeaders;
     const own = [...new Set([...named, ...(this.#hasAppSecret(stored) ? [appSecret] : [])])];
     // The path of its workspace is filled in at each start, so nobody is asked for it.
@@ -280,6 +290,7 @@ export class Connectors {
     const transport = shownTransport(stored);
     // The person did not write this address, so all of it counts.
     if (transport.type === "remote") return stored.source ? transport.url : new URL(transport.url).host;
+    if (transport.type === "account") return accountHosts(transport).join("\n");
     const { command, args, environment } = transport;
     return [...Object.entries(environment).map(([name, value]) => `${name}=${value}`), command, ...args].map((part) => (/^[\w@%+=:,./${}-]+$/.test(part) ? part : JSON.stringify(part))).join(" ");
   }
@@ -321,7 +332,9 @@ export class Connectors {
       ...(choices.signedIn && { ...(choices.signedInAt !== undefined && { signedInAt: choices.signedInAt }), grantedScopes: this.#scopesInUse(userId, connector) }),
       tools: held === undefined ? live.tools.map((tool) => {
         const { setting, changed, alwaysAsks } = this.#settingOf(userId, connector, choices, tool);
-        return { name: tool.name, description: tool.description ?? "", setting, looks: quiet.includes(tool.name), asks: alwaysAsks ? "always" as const : "setting" as const, changed, hash: toolHash(tool), ...(!forModel(tool) && { forModel: false }) };
+        // What an MCP server says of itself does not count. The tools of an account are this app's own.
+        const looks = connector.stored.transport.type === "account" ? tool.annotations?.readOnlyHint === true : quiet.includes(tool.name);
+        return { name: tool.name, description: tool.description ?? "", setting, looks, asks: alwaysAsks ? "always" as const : "setting" as const, changed, hash: toolHash(tool), ...(!forModel(tool) && { forModel: false }) };
       }) : [], prompts: held === undefined ? live.prompts : [], protocol: live.protocol, log: live.log.slice(-200),
     };
   }
@@ -337,6 +350,13 @@ export class Connectors {
 
   async save(userId: string, input: { id?: string | undefined; name: string; scope: "shared" | "personal"; transport: ConnectorTransport; sharedCredential?: boolean | undefined; bundleId?: string | null | undefined; values?: Record<string, string> | undefined; wanted?: Stored["wanted"]; /** Never from outside: only the server itself says that something else named this one. */ source?: Stored["source"]; /** Never from outside either. */ serviceId?: string }): Promise<Connector> {
     const existing = input.id ? this.#get(userId, input.id) : undefined;
+    // Only what the server itself adds from its list has the name of a service.
+    if ([input.transport, existing?.stored.transport].some((each) => each?.type === "account") && (input.serviceId === undefined || (existing && existing.stored.transport.type !== input.transport.type))) throw accountsOnlyFromList();
+    if (input.transport.type === "account") {
+      if (input.scope === "shared") throw new UserError("invalid", "An account is always yours alone.");
+      checkAccount(input.transport);
+      if (input.transport.certificate !== null && !isFingerprint(input.transport.certificate)) throw new UserError("invalid", "That is not the SHA-256 of a certificate.");
+    }
     if (existing && existing.scope !== input.scope) throw new UserError("invalid", "An MCP server cannot change between shared and personal. Add a new one.");
     if (this.#s.builtIn && isBuiltInName(input.name)) throw new UserError("conflict", "That name belongs to the MCP server built into NewHarness. Choose another.");
     // `/helper:` starts a helper. One that has the name already keeps it.
@@ -347,7 +367,8 @@ export class Connectors {
     const isSibling = ({ stored }: Defined) => stored.source?.kind === source?.kind && stored.source?.id === source?.id;
     if (this.#defined(userId).some((entry) => entry.id !== input.id && isSibling(entry) && slug(entry.stored.name) === slug(input.name))) throw new UserError("conflict", "Another MCP server has that name.");
     if (input.transport.type === "remote" && (!URL.canParse(input.transport.url) || !/^https?:$/.test(new URL(input.transport.url).protocol))) throw new UserError("invalid", "That address is not valid. Use something like https://example.com/mcp.");
-    const text = JSON.stringify(input.transport);
+    // Nothing in an account stands for a value, whatever its user name looks like.
+    const text = input.transport.type === "account" ? "" : JSON.stringify(input.transport);
     const named = [...text.matchAll(/\$\{([A-Za-z_]\w*)(:-[^}]*)?\}/g)].map((match) => ({ name: match[1] as string, required: match[2] === undefined })).filter(({ name }) => source?.kind !== "workspace" || !namesWorkspace(name));
     const wanted = [...(existing?.stored.wanted ?? []).filter((entry) => named.some((other) => other.name === entry.name)), ...named].filter((entry, index, all) => all.findIndex((other) => other.name === entry.name) === index);
     const stored: Stored = { name: input.name, transport: input.transport, sharedCredential: input.scope === "shared" && input.sharedCredential === true, bundleId: input.bundleId ?? existing?.stored.bundleId ?? null, wanted, ...(source && { source }) };
@@ -443,6 +464,7 @@ export class Connectors {
     const connector = this.#get(userId, id);
     const onlyAppSecret = this.#hasAppSecret(connector.stored) && Object.keys(values).join() === appSecret;
     if (connector.scope === "shared" && connector.stored.sharedCredential && !onlyAppSecret) throw new UserError("refused", "The administrator supplies the credential for this MCP server.");
+    if (connector.stored.transport.type === "account" && Object.keys(values).some((name) => name !== passwordName)) throw new UserError("invalid", "Only the password of an account can be changed. Remove the account and add it again for anything else.");
     // A value can stand in the address too.
     this.#leaveOldAddress(userId, connector, connector, values);
     this.#saveValues(userId, connector, values);
@@ -496,7 +518,8 @@ export class Connectors {
     if (consent !== this.#consentText(connector)) throw new UserError("conflict", "The MCP server changed since you looked. Read it again before you agree.");
     const { transport } = connector.stored;
     const own = transport.type === "remote" ? new URL(transport.url) : undefined;
-    for (const [host, port] of [...hosts.map(hostAndPort), ...(own ? [[own.hostname, portOf(own)] as const] : [])]) if (!this.#s.mayReach(userId, host, port)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
+    if (transport.type === "account") checkFurtherHosts(hosts);
+    for (const [host, port] of [...[...(transport.type === "account" ? accountHosts(transport) : []), ...hosts].map(hostAndPort), ...(own ? [[own.hostname, portOf(own)] as const] : [])]) if (!this.#s.mayReach(userId, host, port)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
     // Another address is another service, where the permissions of the old one mean nothing.
     this.#choose(userId, id, { consent, hosts, workspaces, ...(consent !== this.#choices(userId, id).consent && { scopes: [], added: [] }) });
     return this.restart(userId, id);
@@ -514,7 +537,7 @@ export class Connectors {
   /** `shown` is the tool as the person read it. Left out, it is the one there is now. */
   setTool(userId: string, id: string, tool: string, setting: ToolSetting, shown = this.toolNow(userId, id, tool)): Connector {
     const { stored } = this.#get(userId, id);
-    if (setting === "allow" && this.#parts.alwaysAsks(stored.serviceId, tool)) throw new UserError("refused", "This always asks.");
+    if (setting === "allow" && this.#alwaysAsks(stored, tool)) throw new UserError("refused", "This always asks.");
     const { tools, waiting } = this.#choices(userId, id);
     const [agreements, subject] = [this.#agreements(userId), `${id}/${tool}`];
     if (setting !== "allow") agreements.forget(allowedTool, subject);
@@ -565,12 +588,26 @@ export class Connectors {
         if (this.#held(userId, connector) !== undefined) { this.#closed.add(`${userId}:${connector.id}`); continue; }
         const { transport } = connector.stored;
         const choices = this.#choices(userId, connector.id);
-        if (transport.type !== "remote" || !choices.enabled || choices.consent !== this.#consentText(connector)) continue;
+        if (transport.type === "program" || !choices.enabled || choices.consent !== this.#consentText(connector)) continue;
+        if (transport.type === "account") { for (const entry of this.#accountHosts(transport, choices)) hosts.add(entry); continue; }
         hosts.add(new URL(transport.url).hostname);
         choices.hosts.forEach((host) => hosts.add(host));
       }
     }
     return [...hosts];
+  }
+
+  #accountHosts(transport: AccountTransport, { hosts }: Choices): string[] { return [...accountHosts(transport), ...hosts]; }
+  /** An account as this person can use it now, with its password. Never for anybody else, and never while it is switched off or not agreed to. */
+  account(userId: string, id: string): AccountDefinition {
+    const connector = this.#defined(userId).find((each) => each.id === id && each.scope === "personal");
+    const transport = connector?.stored.transport;
+    if (!connector || transport?.type !== "account") throw new UserError("not-found", "That account is no longer connected.");
+    const choices = this.#choices(userId, id);
+    if (!choices.enabled || choices.consent !== this.#consentText(connector) || this.#ending.has(`${userId}:${id}`)) throw new UserError("unavailable", "This account is switched off.");
+    const { [passwordName]: password } = this.#values(userId, connector);
+    if (!password) throw new UserError("unavailable", "The password of this account is missing. Enter it on the page of the account.");
+    return { transport, password, hosts: this.#accountHosts(transport, choices) };
   }
 
   // Running
@@ -583,6 +620,8 @@ export class Connectors {
     return this.describe(userId, id);
   }
   async #stop(key: string): Promise<void> {
+    // Also without a connection here, because other parts of the app use accounts too.
+    this.#parts.accounts?.close(...(key.split(":") as [string, string]));
     const live = this.#live.get(key);
     if (!live) return;
     live.generation++;
@@ -621,7 +660,8 @@ export class Connectors {
     try {
       // While it was held, its hosts were left out.
       if (connector.stored.source) { await this.#s.applyNetwork(); refuse(); }
-      const client = connector.stored.transport.type === "program" ? await this.#startProgram(userId, connector, live, log, set, refuse) : await this.#connectRemote(userId, connector, live);
+      const { type } = connector.stored.transport;
+      const client = type === "program" ? await this.#startProgram(userId, connector, live, log, set, refuse) : type === "account" ? await this.#startAccount(userId, id, live) : await this.#connectRemote(userId, connector, live);
       if (live.generation !== generation) { await client.close(); return; }
       if (this.#asksLate(userId, connector)) { await client.close(); throw new UnauthorizedError("Nobody has signed in yet."); }
       client.onclose = () => { if (live.generation === generation && live.client === client) { Object.assign(live, { state: "failed", problem: "The MCP server stopped. Restart it to try again.", client: undefined }); this.#s.changed(userId); } };
@@ -633,7 +673,7 @@ export class Connectors {
       this.#settleWaiting(userId, id, tools);
       this.#hearsNoMore(live, client);
       set({
-        client, tools, state: "ready", problem: "", protocol: client.getProtocolEra() === "modern" ? "2026-07-28" : "earlier handshake", hasResources: Boolean(capabilities?.resources),
+        client, tools, state: "ready", problem: "", protocol: type === "account" ? "" : client.getProtocolEra() === "modern" ? "2026-07-28" : "earlier handshake", hasResources: Boolean(capabilities?.resources),
         prompts: prompts.map((prompt) => ({ name: prompt.name, description: prompt.description ?? "", arguments: (prompt.arguments ?? []).map((argument) => ({ name: argument.name, required: argument.required === true })) })),
       });
       // It said so while it was asked for them.
@@ -654,6 +694,13 @@ export class Connectors {
     }
   }
 
+  async #startAccount(userId: string, id: string, live: Live): Promise<Client> {
+    const { accounts } = this.#parts;
+    if (!accounts) throw new UserError("unavailable", "This server has no accounts.");
+    const client = this.#newClient(live);
+    await client.connect(await accounts.connect(userId, id), { timeout: startLimit });
+    return client;
+  }
   async #startBuiltIn(userId: string, live: Live, builtIn: BuiltInServer): Promise<void> {
     const { generation } = live;
     try {
@@ -1183,7 +1230,7 @@ export class Connectors {
       };
       const uploads = connector.stored.transport.type === "remote" ? services.find(({ id }) => id === connector.stored.serviceId)?.uploads : undefined;
       const uploadOf = (tool: McpTool) => { const upload = uploads?.find((each) => each.tool === tool.name); return upload && { upload }; };
-      return live.tools.filter(forModel).map((tool) => ({ connector: shown, connectorId: connector.id, tool, ...uploadOf(tool), ...settingOf(tool), full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
+      return live.tools.filter(forModel).map((tool) => ({ connector: shown, connectorId: connector.id, tool, ...uploadOf(tool), ...settingOf(tool), ...(connector.stored.transport.type === "account" && { asksItself: this.#parts.accounts?.asksItself(tool.name) === true }), full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
     });
     const { builtIn } = this.#s;
     const live = this.#state(userId, builtInId);
@@ -1209,8 +1256,8 @@ export class Connectors {
   }
   #programFolder(userId: string, id: string): string { return join(this.#s.userFolder(userId), "connectors", id); }
 
-  /** One call at a time per connection, so a question the connector asks reaches the conversation that called it. Only the tool that was found is called, as it was then. */
-  async call(userId: string, found: FoundTool, args: Record<string, unknown>, ask: (request: Ask) => Promise<Answer>, signal: AbortSignal, conversation: StoredConversation, how: CallNote = { conversationId: null, asked: false }): Promise<CallToolResult> {
+  /** One call at a time per connection, so a question the connector asks reaches the conversation that called it. Those of an account do not wait for each other, because a card can stay open for days. Only the tool that was found is called, as it was then. */
+  async call(userId: string, found: FoundTool, args: Record<string, unknown>, ask: ToolContext["ask"], signal: AbortSignal, conversation: StoredConversation, how: CallNote = { conversationId: null, asked: false }): Promise<CallToolResult> {
     const live = this.#state(userId, found.connectorId);
     if (found.builtIn && this.#s.builtIn) {
       // Calls do not wait for each other here: one can be waiting for an answer in a job for days.
@@ -1221,7 +1268,8 @@ export class Connectors {
       } finally { talk.close(); }
     }
     const connector = this.#get(userId, found.connectorId);
-    const work = live.turn.catch(() => undefined).then(async () => {
+    const accounts = connector.stored.transport.type === "account" ? this.#parts.accounts : undefined;
+    const run = async () => {
       await this.#mayUse(userId, connector);
       const { client } = live;
       const stopped = () => this.#lapsed(userId, connector, live, found.connector) ?? new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
@@ -1232,17 +1280,22 @@ export class Connectors {
       // The card, or the call before this one, can have taken days.
       if ((isUnsure(live) && !how.asked) || !live.tools.some((tool) => forModel(tool) && tool.name === found.tool.name && toolHash(tool) === toolHash(found.tool))) throw new ToolChanged(found.full);
       const at = now();
-      let ok = false;
-      live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);
+      let ok = false, { asked } = how;
+      const talk = accounts?.open({ userId, conversation, signal, ask: (request, taken) => { asked = true; return ask(request, taken); } });
+      if (!talk) live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);
       try {
-        const result = (await this.#asked(live, (either) => client.callTool({ name: found.tool.name, arguments: args }, { timeout: callLimit, signal: either, resetTimeoutOnProgress: true, onprogress: () => {} }), signal)) as CallToolResult;
+        const result = (await this.#asked(live, (either) => client.callTool({ name: found.tool.name, arguments: args, ...(talk && { _meta: talk.meta }) }, { timeout: talk ? longestWait : callLimit, signal: either, resetTimeoutOnProgress: true, onprogress: () => {} }), signal)) as CallToolResult;
         ok = result.isError !== true;
         return result;
       } catch (error) {
+        // It was switched off or restarted, and the call ended with it.
+        if (talk && live.client !== client && !signal.aborted) throw stopped();
         const cause = findCause(error);
         throw cause instanceof InsufficientScopeError ? this.#permissionMissing(userId, connector, live, cause) : this.#lapse(userId, connector, live, client, error, found.connector) ?? error;
-      } finally { live.ask = undefined; this.#note(userId, found, how, at, ok); }
-    });
+      } finally { if (talk) talk.close(); else live.ask = undefined; this.#note(userId, found, { ...how, asked }, at, ok); }
+    };
+    if (accounts) return run();
+    const work = live.turn.catch(() => undefined).then(run);
     live.turn = work;
     if (connector.scope === "shared" && connector.stored.sharedCredential) this.#s.audit(userId, "used a shared MCP server", `${found.connector}: ${found.tool.name}`);
     return work;

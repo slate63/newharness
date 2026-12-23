@@ -26,7 +26,9 @@ export function StepDialog({ step, connector, onClose }: StepProps & { step: Ste
 export function ValuesDialog({ connector, onClose }: StepProps) {
   const names = valueNames(connector);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [replacing, setReplacing] = useState<string[]>([]);
+  // Whoever opens this for an account wants to type its password, so the field is there at once.
+  const isAccount = connector.transport.type === "account";
+  const [replacing, setReplacing] = useState<string[]>(isAccount ? names : []);
   const given = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
   const isAppSecret = (name: string): boolean => name === appSecret && connector.transport.type === "remote" && connector.transport.clientSecret === true;
   // The secret of a client ID belongs to the shared app at the service, so it is nobody's own.
@@ -35,15 +37,15 @@ export function ValuesDialog({ connector, onClose }: StepProps) {
     if (await change(call("connectors.setValues", { id: connector.id, values: given }))) onClose();
   };
   return (
-    <Dialog title={words.valuesTitle(connector.name)} onClose={onClose}>
-      <p className="help">{isOwn && `${words.valuesOwn} `}{words.secretHelp}</p>
+    <Dialog title={isAccount ? words.passwordTitle(connector.name) : words.valuesTitle(connector.name)} onClose={onClose}>
+      <p className="help">{isOwn && `${words.valuesOwn} `}{isAccount ? words.passwordHelp : words.secretHelp}</p>
       {names.map((name) => {
         const isMissing = connector.missingValues.includes(name);
-        return <SecretField key={name} label={isAppSecret(name) ? strings.services.clientSecret : name} help={isMissing ? words.missing : undefined} saved={!isMissing && !replacing.includes(name)} value={values[name] ?? ""} onChange={(value) => setValues((all) => ({ ...all, [name]: value }))} onReplace={() => setReplacing([...replacing, name])} />;
+        return <SecretField key={name} label={isAppSecret(name) ? strings.services.clientSecret : isAccount ? words.accountPassword : name} help={isMissing ? words.missing : undefined} saved={!isMissing && !replacing.includes(name)} value={values[name] ?? ""} onChange={(value) => setValues((all) => ({ ...all, [name]: value }))} onReplace={() => setReplacing([...replacing, name])} />;
       })}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
-        <ActionButton look="primary" blocked={Object.keys(given).length > 0 ? null : words.nothingTyped} action={save}>{words.saveValues}</ActionButton>
+        <ActionButton look="primary" blocked={Object.keys(given).length > 0 ? null : isAccount ? words.noPassword : words.nothingTyped} action={save}>{isAccount ? words.savePassword : words.saveValues}</ActionButton>
       </div>
     </Dialog>
   );
@@ -54,15 +56,16 @@ function ConsentDialog({ connector, onClose }: StepProps) {
   const [shown] = useState(connector.consent);
   const [hosts, setHosts] = useState(connector.hosts.join("\n"));
   const isProgram = connector.transport.type === "program";
+  const isAccount = connector.transport.type === "account";
   const agree = async (): Promise<void> => {
     const list = [...new Set(hosts.split("\n").map((line) => line.trim()).filter(Boolean))].slice(0, 20);
     if (await change(call("connectors.consent", { id: connector.id, consent: shown, ...(isProgram && { hosts: list }) }))) onClose();
   };
   return (
-    <Dialog title={words.consentTitle(connector.name)} onClose={onClose}>
-      <p>{isProgram ? words.consentProgram : words.consentRemote}</p>
+    <Dialog title={(isAccount ? words.consentAccountTitle : words.consentTitle)(connector.name)} onClose={onClose}>
+      <p>{isProgram ? words.consentProgram : isAccount ? words.consentAccount : words.consentRemote}</p>
       <pre className="subject" tabIndex={0}><code>{shown}</code></pre>
-      <p>{isProgram ? words.consentSees : words.consentRemoteSees}</p>
+      <p>{isProgram ? words.consentSees : isAccount ? words.consentAccountSees : words.consentRemoteSees}</p>
       {connector.sharedCredential && <Notice>{words.credentialNote}</Notice>}
       {isProgram && <TextArea label={words.hosts} help={words.hostsHelp} className="mono" rows={3} spellCheck={false} value={hosts} onChange={setHosts} />}
       <div className="dialog-actions">

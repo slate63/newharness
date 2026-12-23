@@ -174,7 +174,10 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     }
     // A tick is only for a tool that is allowed. One from before the tool was set to ask does not take the warning off its card.
     const readOnly = verdict === "allow" && found.tool.annotations?.readOnlyHint === true;
-    const leaving = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args, asksAnyway: verdict === "ask" || files !== undefined, ofWorkspace: found.ofWorkspace });
+    // Its own card shows all that it will do, so one here would only be a second. What is refused stays refused. Files are the exception: that card names them.
+    const asksItself = found.asksItself === true && files === undefined;
+    const mayGo = mayLeave(services, space, conversation.id, { kind: "tool", connectorId: found.connectorId, connector: found.connector, tool: found.tool.name, full: found.full, readOnly, arguments: args, asksAnyway: verdict === "ask" || files !== undefined, ofWorkspace: found.ofWorkspace });
+    const leaving: LeaveAnswer = asksItself && !mayGo.ok && "ask" in mayGo ? { ok: true } : mayGo;
     if (files || !leaving.ok) {
       // Where the tool asks anyway, this one card stands for both, and a tick would settle nothing.
       const shown: LeaveAnswer = !leaving.ok && "refuse" in leaving ? leaving
@@ -184,7 +187,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
         : { ...leaving, ask: { ...leaving.ask, destructive } };
       const asked = await askToLeave(space, conversation.id, shown, context);
       if (!asked.ok) return { ok: false, text: asked.text, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
-    } else if (verdict === "ask") {
+    } else if (verdict === "ask" && !asksItself) {
       const answer = await context.ask({ kind: "permission", tool: "call_tool", title: `Let the assistant use ${found.tool.name} from ${found.connector}?`, subject: JSON.stringify(args, null, 2), subjectKind: "text", reason: [found.changed ? hasChanged : "", found.tool.description?.slice(0, 300) ?? ""].filter(Boolean).join(" "), rule: found.alwaysAsks ? null : found.full, destructive });
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
       if (answer.always && !found.alwaysAsks) connectors.setTool(userId, found.connectorId, found.tool.name, "allow", found.tool);
@@ -211,7 +214,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       } catch (error) { if (error instanceof UserError) return refused(error.message, detail); throw error; }
     }
     const root = space.conversation(rootOf(space, conversation.id));
-    const how = { conversationId: root.incognito ? null : root.id, asked: files !== undefined || !leaving.ok || verdict === "ask" };
+    const how = { conversationId: root.incognito ? null : root.id, asked: files !== undefined || !leaving.ok || (verdict === "ask" && !asksItself) };
     try {
       const file = uploaded === undefined ? undefined : files?.get(uploaded), contents = bytes;
       if (upload && file && contents) {

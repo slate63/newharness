@@ -16,7 +16,7 @@ import { ConnectionAccess } from "./connection-access.tsx";
 import { ConnectionHistory } from "./connection-history.tsx";
 import { EnableSwitch, NextStep, ConnectorMark, WorkspaceLink } from "./connectors-screen.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
-import { type AddedConnector, argumentHint, promptCommand, valueNames } from "./form.ts";
+import { type AddedConnector, argumentHint, isEditable, promptCommand, valueNames } from "./form.ts";
 import { SignInDialog } from "./sign-in-dialog.tsx";
 import { ValuesDialog } from "./step-dialogs.tsx";
 
@@ -49,7 +49,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
   return (
     <>
       <div className="connector-top">
-        <EnableSwitch connector={connector} />
+        <EnableSwitch connector={connector} {...(transport.type === "account" && { label: words.accountEnabled })} />
         <span className="connector-state"><ConnectorMark state={connector.state} />{lastUsedAt && <span className="help" title={formatFull(lastUsedAt)}>{page.lastUsed(formatAgo(lastUsedAt))}</span>}</span>
         <NextStep connector={connector} />
         <WorkspaceLink connector={connector} />
@@ -59,8 +59,8 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
       {sharedCredential && <Notice>{words.credentialNote}</Notice>}
       <div className="row-actions">
         {enabled && <ActionButton small action={() => change(call("connectors.restart", { id }))}>{words.restart}</ActionButton>}
-        {mayGiveValues && <Button small needsServer onClick={() => setDialog("values")}>{words.steps.values}</Button>}
-        {mayEdit && !workspaceId && <Button small needsServer onClick={() => setDialog("edit")}>{words.edit}</Button>}
+        {mayGiveValues && <Button small needsServer onClick={() => setDialog("values")}>{transport.type === "account" ? strings.connectors.passwordAgain : words.steps.values}</Button>}
+        {mayEdit && !workspaceId && isEditable(connector) && <Button small needsServer onClick={() => setDialog("edit")}>{words.edit}</Button>}
       </div>
       <Tools connector={connector} />
       {!workspaceId && <Switch label={words.alwaysLoad} help={words.alwaysLoadHelp} checked={alwaysLoad} onChange={(on) => change(call("connectors.setAlwaysLoad", { id, alwaysLoad: on }))} />}
@@ -77,7 +77,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
       <details className="file"><summary>{words.log}</summary>{log.length > 0 ? <pre className="subject" tabIndex={0}><code>{log.join("\n")}</code></pre> : <p className="empty">{words.noLog}</p>}</details>
       {dialog === "values" && <ValuesDialog connector={connector} onClose={close} />}
       {dialog === "sign-in" && <SignInDialog connector={connector} onClose={close} />}
-      {dialog === "edit" && <Dialog wide title={words.editTitle(name)} onClose={close}><DefinitionForm type={transport.type} connector={connector} onClose={close} onSaved={close} /></Dialog>}
+      {dialog === "edit" && isEditable(connector) && <Dialog wide title={words.editTitle(name)} onClose={close}><DefinitionForm type={connector.transport.type} connector={connector} onClose={close} onSaved={close} /></Dialog>}
       {dialog === "delete" && <ConfirmDialog danger title={words.deleteTitle(name)} text={scope === "shared" ? words.deleteShared : words.deleteOwn} action={words.delete} onClose={close} onConfirm={() => void remove()} />}
     </>
   );

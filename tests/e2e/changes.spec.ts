@@ -6,6 +6,7 @@ import { TestClient } from "../fixtures/client.ts";
 import type { FakeReply } from "../fixtures/fake-model.ts";
 import type { TestServer } from "../fixtures/server.ts";
 import { box, expect, password, send, test } from "./helpers.ts";
+import { wideLetters } from "./making.ts";
 
 const notHere = "This server cannot take snapshots. This is what the assistant wrote with its own tools. It cannot be undone here.";
 const nothingYet = "Nothing yet. What the assistant changes appears here.";
@@ -20,7 +21,7 @@ const tooWide = `[document.documentElement, ...document.querySelectorAll(".panel
 
 /** Pictures in light and dark, wide and on a narrow phone with the widest letters. */
 async function look(page: Page, name: string): Promise<void> {
-  await page.addStyleTag({ content: ":root { --sans: Verdana, 'DejaVu Sans', sans-serif !important; }" });
+  await wideLetters(page);
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     for (const colorScheme of ["light", "dark"] as const) {

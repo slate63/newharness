@@ -9,8 +9,16 @@ import type { TestServer } from "../fixtures/server.ts";
 import { box, expect, password, send } from "./helpers.ts";
 
 export const last = (request: FakeRequest) => request.messages.at(-1);
-/** The letters of the narrowest test are as wide as they get on any system. */
-export const wideLetters = (page: Page) => page.addStyleTag({ content: ":root { --sans: Verdana, 'DejaVu Sans', sans-serif !important; --mono: Verdana, 'DejaVu Sans Mono', monospace !important; }" });
+/** The letters of the narrowest test are as wide as they get on any system. `addStyleTag` fails when the browser happens to say something about the policy of a frame meanwhile. */
+export async function wideLetters(page: Page): Promise<void> {
+  const font = await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(":root { --sans: Verdana, 'DejaVu Sans', sans-serif !important; --mono: Verdana, 'DejaVu Sans Mono', monospace !important; }");
+    document.adoptedStyleSheets.push(sheet);
+    return getComputedStyle(document.body).fontFamily;
+  });
+  expect(font).toContain("Verdana");
+}
 /** What is wider than its place. */
 const tooWide = `(() => {
   const inner = [...document.querySelectorAll(".transcript, .panel-body, dialog[open], .panel-head, .item-bar, .made-card, .file-view, .file-chip, .conversation > .screen-head")].filter((each) => each.scrollWidth > each.clientWidth);

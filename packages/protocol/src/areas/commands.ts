@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type AccessOf, id } from "../method.ts";
+import { type AccessOf, id, method } from "../method.ts";
 
 /** Where the commands of a conversation run. */
 export const CommandStatus = z.object({
@@ -15,6 +15,9 @@ export const CommandStatus = z.object({
 });
 export type CommandStatus = z.infer<typeof CommandStatus>;
 
-export const commandsMethods = {};
-export const commandsAccess = {} as const satisfies AccessOf<typeof commandsMethods>;
+export const commandsMethods = {
+  /** What a command in the background has printed: the last 200,000 characters. `more`: it printed more before them. */
+  "background.output": method(z.object({ conversationId: id, handle: z.string().max(20) }), z.object({ text: z.string().max(200_000), more: z.boolean() })),
+};
+export const commandsAccess = { "background.output": "read" } as const satisfies AccessOf<typeof commandsMethods>;
 export const commandsEvents = [] as const;

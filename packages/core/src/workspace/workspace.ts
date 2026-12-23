@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import type { CommandStatus, FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
-import type { BackgroundState, CommandOptions } from "./engines/engine.ts";
+import type { BackgroundState, CommandOptions, StoppedBy } from "./engines/engine.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { FilesOptions } from "./files.ts";
 
@@ -56,6 +56,8 @@ export interface Workspace {
   readText(path: string): Promise<FileText>;
   /** Throws a FileTooLarge for more than `limit` bytes. */
   readBytes(path: string, limit: number): Promise<Buffer>;
+  /** The last bytes of a file of any size, at most `most`. `more`: there are others before them. */
+  readEnd(path: string, most: number): Promise<{ bytes: Buffer; more: boolean }>;
   /** Throws a FileError with the code ECHANGED when the file is not the one that `base` names. */
   writeText(path: string, text: string, options?: ChangeOptions): Promise<{ created: boolean }>;
   /** Waits until this conversation may change files in the workspace folder, and tells `say` that it waits. Throws a UserError when it may not. Without it, nobody waits. */
@@ -66,7 +68,7 @@ export interface Workspace {
   run(command: string, options: CommandOptions): Promise<CommandResult>;
   /** Starts a command that outlives the call. Its output goes to a file the model can read. */
   runInBackground(command: string): Promise<{ handle: string; outputPath: string }>;
-  stopBackground(handle: string): Promise<boolean>;
+  stopBackground(handle: string, by?: StoppedBy): Promise<boolean>;
   background(): BackgroundState[];
   /** Hosts a command tried to reach and was refused since the last time this was asked. */
   refusedHosts(): string[];

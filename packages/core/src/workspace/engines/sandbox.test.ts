@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,7 @@ import { isMounted, runsInSandbox, sandboxSource } from "./sandbox.ts";
 /** What a command does, in place of the real sandbox, which this computer may have or not. */
 let command: (policy: SandboxPolicy) => Promise<void>;
 let said = "";
-let child: EventEmitter & { kill: () => void };
+let child: EventEmitter & { kill: () => void; stdout?: PassThrough };
 vi.mock("@newharness/sandbox", async (original) => ({
   ...await original<typeof import("@newharness/sandbox")>(),
   runSandboxed: async (policy: SandboxPolicy) => { await command(policy); return { exitCode: 0, output: said, timedOut: false, truncated: false }; },
@@ -22,6 +23,8 @@ vi.mock("@newharness/sandbox", async (original) => ({
 let ws: string;
 let person: WorkspaceFiles;
 let egress: () => Promise<undefined>;
+/** How often it was told that a command in the background ended. */
+let ends: number;
 let open: (files?: string[], root?: Partial<Root>) => CommandEngine;
 const signal = new AbortController().signal;
 const refused = { fileCode: "EBUSY" };
@@ -31,12 +34,13 @@ beforeEach(() => {
   mkdirSync(ws);
   command = async () => {};
   said = "";
+  ends = 0;
   child = Object.assign(new EventEmitter(), { kill: () => { child.emit("close", null); } });
   egress = async () => undefined;
   person = openFiles(ws, { caller: "person", commandRuns: () => runsInSandbox(base) });
   open = (files, root) => sandboxSource(() => ({ available: true })).open({
     userId: "u", conversationId: "c", workspaceId: base, folder: "/workspace", roots: () => [{ inside: "/workspace", host: ws, writable: true, ...root }],
-    files: files ?? null, spillFolder: base, egressSocket: () => egress(), refusedHosts: () => [], hosts: () => [],
+    files: files ?? null, spillFolder: base, egressSocket: () => egress(), refusedHosts: () => [], hosts: () => [], ended: () => { ends++; },
   } satisfies EnginePlace);
 });
 
@@ -102,4 +106,30 @@ it("where commands only read, nothing is mounted for writing, and what is new af
     said = "fine";
     expect((await open(files, { commands: "read" }).run("x", { signal })).output).toBe("fine");
   }
+});
+
+it("a background command has ended once all it printed can be read, and it is known who stopped it", async () => {
+  const engine = open();
+  const stdout = new PassThrough();
+  child = Object.assign(new EventEmitter(), { stdout, kill: () => { child.emit("close", null); } });
+  const { outputPath } = await engine.runInBackground?.("x") ?? { outputPath: "" };
+  const text = "x".repeat(3_000_000);
+  stdout.end(text);
+  await new Promise((done) => { stdout.once("end", done); });
+  child.emit("close", 1);
+  // It is over, but its output is still being saved: too late to stop it.
+  expect(engine.background()).toMatchObject([{ running: true }]);
+  expect(await engine.stopBackground?.("bg1", "person")).toBe(false);
+  expect(engine.background()).toMatchObject([{ running: false, exitCode: 1 }]);
+  expect(engine.background()[0]?.stoppedBy).toBeUndefined();
+  expect(readFileSync(join(ws, "..", outputPath.slice("/spill/".length)), "utf8")).toBe(text);
+  expect(ends).toBe(1);
+
+  child = Object.assign(new EventEmitter(), { kill: () => { child.emit("close", null); } });
+  for (const by of ["person", undefined] as const) {
+    const { handle } = await engine.runInBackground?.("y") ?? { handle: "" };
+    expect(await engine.stopBackground?.(handle, by)).toBe(true);
+  }
+  expect(engine.background().map(({ stoppedBy }) => stoppedBy)).toEqual([undefined, "person", "assistant"]);
+  expect(ends).toBe(3);
 });

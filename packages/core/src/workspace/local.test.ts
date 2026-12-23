@@ -44,6 +44,14 @@ describe("file tools", () => {
     await expect(workspace.readText("pipe")).rejects.toThrow(/regular/);
     await expect(workspace.readText(".")).rejects.toThrow(/folder.*pipe/);
   });
+  it("read the end of a file that is too large to read whole", async () => {
+    writeFileSync(join(base, "spill/out.txt"), "0123456789");
+    await expect(workspace.readBytes("/spill/out.txt", 4)).rejects.toThrow(/too large/);
+    expect(await workspace.readEnd("/spill/out.txt", 4)).toEqual({ bytes: Buffer.from("6789"), more: true });
+    expect(await workspace.readEnd("/spill/out.txt", 10)).toEqual({ bytes: Buffer.from("0123456789"), more: false });
+    symlinkSync(join(base, "secret"), join(base, "spill/link"));
+    for (const path of ["/spill/link", "/spill/../secret"]) await expect(workspace.readEnd(path, 4)).rejects.toThrow();
+  });
   it("refuse read-only roots and binary files", async () => {
     await expect(workspace.writeText("/spill/x", "x")).rejects.toThrow(/protected/);
     writeFileSync(join(base, "ws/bin"), Buffer.from([1, 0, 2]));

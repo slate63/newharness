@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { createWriteStream, lstatSync, mkdirSync, rmSync } from "node:fs";
 import { join, posix } from "node:path";
+import { finished } from "node:stream/promises";
 import type { CommandStatus } from "@newharness/protocol";
 import { type Mount, runSandboxed, type SandboxPolicy, type SandboxStatus, spawnSandboxed } from "@newharness/sandbox";
 import { UserError } from "../../errors.ts";
@@ -8,7 +9,7 @@ import { limitOf, mayWrite, mayWriteAll, mayWriteBelow } from "../../helpers/sco
 import { now } from "../../storage/ids.ts";
 import { isProtected, namesInside, protectedNames, quiet } from "../files.ts";
 import type { CommandResult, Root } from "../workspace.ts";
-import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type CommandsOf, type EnginePlace } from "./engine.ts";
+import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type CommandsOf, type EnginePlace, type StoppedBy } from "./engine.ts";
 
 const largestBackgroundOutput = 200 * 1024 * 1024;
 
@@ -68,7 +69,8 @@ export async function lookInSandbox(place: EnginePlace, command: string[], optio
   return (await runSandboxed(await policyFor(place, undefined, false), command, options)).output;
 }
 
-type Background = { command: string; child: ChildProcess; outputPath: string; exitCode: number | null; running: boolean; startedAt: string; endedAt: string | null };
+/** `over`: it has ended, and what it printed is saved. */
+type Background = Omit<BackgroundState, "handle"> & { child: ChildProcess; over: Promise<void> };
 
 class SandboxEngine implements CommandEngine {
   readonly longestMs = 120_000;
@@ -134,25 +136,39 @@ class SandboxEngine implements CommandEngine {
     mkdirSync(this.#place.spillFolder, { recursive: true });
     const outputPath = `/spill/${handle}.txt`;
     const file = createWriteStream(join(this.#place.spillFolder, `${handle}.txt`));
+    // Listened to from the start: a full disk costs the output, not the server.
+    const saved = finished(file).catch(() => undefined);
     const { policy, release } = await this.#prepare();
     let child: ChildProcess;
     try { child = spawnSandboxed(policy, ["/bin/bash", "-c", command]); } catch (error) { release(); throw error; }
-    const entry: Background = { command, child, outputPath, exitCode: null, running: true, startedAt: now(), endedAt: null };
+    const over = new Promise<void>((resolve) => {
+      child.once("close", (code) => {
+        release();
+        entry.exitCode = code;
+        entry.endedAt = now();
+        file.end();
+        // Whoever learns that it has ended reads its output next.
+        void saved.then(() => { entry.running = false; resolve(); this.#place.ended?.(); });
+      });
+    });
+    const entry: Background = { command, child, over, outputPath, exitCode: null, running: true, startedAt: now(), endedAt: null };
     let written = 0;
     const collect = (chunk: Buffer) => { written += chunk.length; if (written < largestBackgroundOutput) file.write(chunk); };
     child.stdout?.on("data", collect);
     child.stderr?.on("data", collect);
-    child.once("close", (code) => { release(); entry.running = false; entry.exitCode = code; entry.endedAt = now(); file.end(); });
     this.#background.set(handle, entry);
     return { handle, outputPath };
   }
-  async stopBackground(handle: string): Promise<boolean> {
+  async stopBackground(handle: string, by: StoppedBy = "assistant"): Promise<boolean> {
     const entry = this.#background.get(handle);
     if (!entry?.running) return false;
-    await new Promise<void>((resolve) => { entry.child.once("close", () => resolve()); entry.child.kill("SIGKILL"); });
-    return true;
+    // Between its end and the last of its output nobody stops it any more.
+    const stops = entry.endedAt === null;
+    if (stops) { entry.stoppedBy = by; entry.child.kill("SIGKILL"); }
+    await entry.over;
+    return stops;
   }
-  background(): BackgroundState[] { return [...this.#background].map(([handle, { child: _child, ...entry }]) => ({ handle, ...entry })); }
+  background(): BackgroundState[] { return [...this.#background].map(([handle, { child: _child, over: _over, ...entry }]) => ({ handle, ...entry })); }
   async close(): Promise<void> { await Promise.all([...this.#background.keys()].map((handle) => this.stopBackground(handle))); }
 }
 

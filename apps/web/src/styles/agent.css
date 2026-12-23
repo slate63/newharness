@@ -27,7 +27,7 @@
 .radio-card:has(input:checked) small { color: var(--text); }
 .card .radio-card { padding: 0.35rem 0.7rem; }
 
-.work-strip { display: grid; margin-bottom: 0.5rem !important; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); font-size: var(--small); }
+.work-strip { display: grid; grid-template-columns: minmax(0, 1fr); margin-bottom: 0.5rem !important; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); font-size: var(--small); }
 .work-strip details + details { border-top: 1px solid var(--line); }
 .work-strip summary { display: flex; align-items: center; gap: 0.75rem; min-height: 2rem; padding: 0.2rem 0.8rem; }
 .work-strip summary::before { content: ""; flex: none; width: 0.35rem; height: 0.35rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
@@ -41,7 +41,10 @@
 .task-doing { font-weight: 600; }
 .task-done { color: var(--muted); }
 .task-done .task-mark { border-color: var(--ok); color: var(--ok); }
-.commands li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.2rem 0; }
+.commands li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; padding: 0.2rem 0; }
+.commands li > code { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.command-actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+.command-output { max-height: 60dvh; margin: 0.6rem 0; }
 
 .changes { display: grid; align-content: start; gap: 0.6rem; }
 .change { border: 1px solid var(--line); border-radius: var(--radius); background: var(--page); }

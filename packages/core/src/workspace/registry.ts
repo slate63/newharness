@@ -23,6 +23,8 @@ export class Workspaces {
   /** The hosts its commands can reach now. */
   hosts: (space: UserSpace, conversation: StoredConversation) => string[] = () => [];
   refusedHosts: (conversationId: string) => string[] = () => [];
+  /** Told when a command that a conversation runs in the background has ended. */
+  backgroundEnded: (space: UserSpace, conversationId: string) => void = () => {};
 
   /** Told when a conversation is done with its workspace. */
   closed: (conversationId: string) => void = () => {};
@@ -50,6 +52,7 @@ export class Workspaces {
     const workspace = new LocalWorkspace({
       files: writableFiles(conversation), spillFolder: parts.spill, refusedHosts: () => this.refusedHosts(conversation.id),
       egressSocket: () => this.egressSocket(space, conversation), hosts: () => this.hosts(space, conversation),
+      ended: () => this.backgroundEnded(space, conversation.id),
       takeTurn: (signal, say) => this.takeTurn(space, conversation, signal, say),
       of: { userId: space.id, conversationId: conversation.id, workspaceId: conversation.kind === "agent" ? conversation.workspaceId : null },
       commands: { status: () => this.#engines.status(space, conversation), open: (place) => this.#engines.open(space, conversation, place) },

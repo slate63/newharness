@@ -22,10 +22,15 @@ export type EnginePlace = {
   refusedHosts: () => string[];
   /** The hosts that `egressSocket` opens now. */
   hosts: () => string[];
+  /** Told when a command in the background has ended, by itself or not. */
+  ended?: () => void;
 };
 
 export type CommandOptions = { timeoutMs?: number; signal: AbortSignal; onOutput?: (text: string) => void; environment?: Record<string, string> };
-export type BackgroundState = { handle: string; command: string; running: boolean; exitCode: number | null; outputPath: string; startedAt: string; endedAt: string | null };
+/** Who stopped a command before it ended by itself. */
+export type StoppedBy = "person" | "assistant";
+/** Once `running` is false, all that the command printed is at `outputPath`. */
+export type BackgroundState = { handle: string; command: string; running: boolean; exitCode: number | null; outputPath: string; startedAt: string; endedAt: string | null; stoppedBy?: StoppedBy };
 
 /** Carries out the commands of one conversation. */
 export interface CommandEngine {
@@ -36,7 +41,8 @@ export interface CommandEngine {
   run(command: string, options: CommandOptions): Promise<CommandResult & { folder?: string; environment?: Record<string, string> }>;
   /** Starts a command that outlives the call. Absent where nothing runs in the background. */
   runInBackground?(command: string): Promise<{ handle: string; outputPath: string }>;
-  stopBackground?(handle: string): Promise<boolean>;
+  /** Without `by` it was the assistant. */
+  stopBackground?(handle: string, by?: StoppedBy): Promise<boolean>;
   background(): BackgroundState[];
   /** Whether a file parses, where that is quick; undefined when it is not checked. */
   parses?(path: string, text: string, signal: AbortSignal): Promise<string | undefined>;

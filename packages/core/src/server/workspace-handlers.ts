@@ -156,7 +156,7 @@ export const workspaceHandlers: Handlers = {
       return { head: store.head(conversationId), notes };
     },
   },
-  "conversations.stopBackground": { run: async ({ id, handle }, { space }, s) => { await s.workspaces.for(space, space.conversation(id)).stopBackground(handle); s.sendWork(space, id); return {}; } },
+  "conversations.stopBackground": { run: async ({ id, handle }, { space }, s) => { await s.workspaces.for(space, space.conversation(id)).stopBackground(handle, "person"); s.sendWork(space, id); return {}; } },
   "conversations.approvePlan": {
     sensitive: ({ mode }) => mode === "auto-run",
     run: async ({ id, mode }, { space, by }, s) => {

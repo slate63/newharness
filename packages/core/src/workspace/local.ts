@@ -4,7 +4,7 @@ import { openInside } from "@newharness/sandbox";
 import type { CommandStatus, FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { limitOf, mayWrite, mayWriteAll, type WritableFiles } from "../helpers/scope.ts";
-import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type EnginePlace } from "./engines/engine.ts";
+import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type EnginePlace, type StoppedBy } from "./engines/engine.ts";
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
 import { FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob } from "./files.ts";
 import { isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
@@ -32,7 +32,7 @@ export class LocalWorkspace implements Workspace {
   /** Resolves once the places before that one have ended. */
   #ended: Promise<void> = Promise.resolve();
 
-  constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts">> & { commands: Commands; takeTurn?: Workspace["takeTurn"]; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
+  constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts" | "ended">> & { commands: Commands; takeTurn?: Workspace["takeTurn"]; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
     this.#commands = options.commands;
     this.#takeTurn = options.takeTurn ?? (async () => {});
     this.#place = {
@@ -40,6 +40,7 @@ export class LocalWorkspace implements Workspace {
       // A list that covers everything is no limit.
       files: options.files && !mayWriteAll(options.files, "") ? options.files : null,
       egressSocket: options.egressSocket ?? (async () => undefined), refusedHosts: options.refusedHosts ?? (() => []), hosts: options.hosts ?? (() => []),
+      ...(options.ended ? { ended: options.ended } : {}),
     };
   }
   get commands(): CommandStatus { return this.#commands.status(); }
@@ -68,18 +69,27 @@ export class LocalWorkspace implements Workspace {
     if (descriptor === undefined) throw new UserError("not-found", `${full} does not exist, or is a link, which is not followed.`);
     return descriptor;
   }
-  async readBytes(path: string, limit: number): Promise<Buffer> {
+  /** The bytes of a regular file from where `from` says, given its size, to its end. */
+  #readFrom(path: string, from: (size: number) => number): Buffer {
     const descriptor = this.#openFile(path, constants.O_RDONLY);
     try {
       const stat = fstatSync(descriptor);
       if (stat.isDirectory()) throw new UserError("invalid", `${path} is a folder. Entries: ${this.#list(path).slice(0, 60).join(", ") || "none"}`);
       if (!stat.isFile()) throw new UserError("invalid", `${path} is not a regular file.`);
-      if (stat.size > limit) throw new FileTooLarge(path, stat.size);
-      const bytes = Buffer.alloc(stat.size);
+      const start = from(stat.size);
+      const bytes = Buffer.alloc(stat.size - start);
       let done = 0;
-      while (done < bytes.length) { const count = readSync(descriptor, bytes, done, bytes.length - done, done); if (!count) break; done += count; }
+      while (done < bytes.length) { const count = readSync(descriptor, bytes, done, bytes.length - done, start + done); if (!count) break; done += count; }
       return bytes.subarray(0, done);
     } finally { closeSync(descriptor); }
+  }
+  async readBytes(path: string, limit: number): Promise<Buffer> {
+    return this.#readFrom(path, (size) => { if (size > limit) throw new FileTooLarge(path, size); return 0; });
+  }
+  async readEnd(path: string, most: number): Promise<{ bytes: Buffer; more: boolean }> {
+    let start = 0;
+    const bytes = this.#readFrom(path, (size) => (start = Math.max(0, size - most)));
+    return { bytes, more: start > 0 };
   }
   #list(path: string): string[] { const { root, host } = this.#locate(path); return namesInside(root.host, host); }
   async list(path: string): Promise<FileEntry[]> {
@@ -166,7 +176,7 @@ export class LocalWorkspace implements Workspace {
     if (!engine.runInBackground) throw new UserError("unavailable", `Background commands do not run here. Run it without background; it may take ${engine.longestMs / 1000} seconds.`);
     return engine.runInBackground(command);
   }
-  async stopBackground(handle: string): Promise<boolean> { return (await this.#open?.engine.stopBackground?.(handle)) ?? false; }
+  async stopBackground(handle: string, by?: StoppedBy): Promise<boolean> { return (await this.#open?.engine.stopBackground?.(handle, by)) ?? false; }
   background(): BackgroundState[] { return this.#open?.engine.background() ?? []; }
 
   async spill(name: string, text: string): Promise<string> {

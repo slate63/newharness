@@ -81,6 +81,17 @@ A new file that the assistant writes with its own tool is listed too. It lies in
 
 Agent work can also happen in a folder that is already on the server's machine or your NAS. That has [a guide of its own](folders.md).
 
+## Commands in the background
+
+The assistant can leave a command running while the conversation goes on, such as a test run or a development server. While there is one, a line above the message box counts them. Open it to see each command:
+
+- **Output** shows what it has printed so far, at most the last 200,000 characters. **Refresh** reads it again.
+- **Stop** ends it.
+
+A command that ended by itself stays in the list with its exit code, so that you can still read its output. The list is empty again after a restart of the server, which also ends the commands.
+
+The assistant is told when a command has ended, with its exit code and the last 20 lines at most, or that you stopped it. It hears of it at its next step. If it has already answered, that is after your next message. In the conversation this stands as "News of background command".
+
 ## What the assistant changed
 
 In agent work the button **Changes** at the top counts the files that were changed, and opens a list of them with the lines that were added and removed.

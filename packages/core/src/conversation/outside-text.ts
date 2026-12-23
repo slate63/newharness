@@ -1,6 +1,7 @@
 import type { Services } from "../server/services.ts";
 import { isOutsideText } from "../storage/settings.ts";
 import type { UserSpace } from "../users/space.ts";
+import { isBackgroundNews } from "../workspace/engines/background.ts";
 
 /** Tools whose results are the person's own answers or the assistant's own words. */
 const ownTools = ["ask_user", "note", "todo", "panel"];
@@ -18,6 +19,7 @@ const ownTools = ["ask_user", "note", "todo", "panel"];
  * - skills that did not come with the app, whether the person or the assistant started them or the app offered them, and prompts from MCP servers;
  * - the report of a helper that did a skill, whoever made the skill, because the helper read things of its own;
  * - results of every tool, except the four above, bundled skills, and what the built-in MCP server or a search in its tools says in its own words;
+ * - what a command in the background printed last, which a notice tells when it has ended;
  * - what a feature says it brought in, by its `outsideText`.
  * What the conversation was given at any time counts, also when it has since left the project or the text was changed: it stays in the history.
  * It does not cover what is there in every conversation: the names of MCP servers' tools, the short descriptions in the list of skills,
@@ -38,6 +40,7 @@ export function holdsOutsideText(s: Services, space: UserSpace, conversationId: 
     if (event.kind === "prefix") { const { outside, parts } = store.prefix(event.id); return outside === true || parts.some((part) => ["Instruction files", "Reference files"].includes(part.name)); }
     if (event.kind === "user") return event.body.attachments.length > 0 || isOutsideText(space.db, event.body.text);
     if (event.kind === "notice") {
+      if (isBackgroundNews(event.body.label)) return true;
       const [, from, name = ""] = /^(prompt|skill|offer):(.*)$/s.exec(event.body.label) ?? [];
       return from === "prompt" || (from !== undefined && !bundled(name));
     }

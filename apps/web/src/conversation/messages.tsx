@@ -233,6 +233,7 @@ function NoticeView({ label, text }: { label: string; text: string }) {
   const words = strings.skills;
   const [kind = "", name = ""] = label.split(/:(.*)/s);
   if (kind === "skill") return <details className="quiet-note"><summary>{words.loaded(name)}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
+  if (kind === "background") return <details className="quiet-note"><summary>{strings.commands.news(name.split(":")[0] ?? "")}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
   if (label === "picture-refused") return <p className="quiet-note">{text}</p>;
   const known = strings.agent.notices[label] ?? strings.starts.notices[label] ?? linkedChatSaid[kind];
   if (known) return <p className="quiet-note" title={text}>{known}</p>;

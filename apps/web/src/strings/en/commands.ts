@@ -1,1 +1,4 @@
-export const commands = {} as const;
+export const commands = {
+  output: "Output", outputOf: (command: string) => `Output of ${command}`, outputTitle: "Output of a background command", cut: "Only the last 200,000 characters are shown.", nothing: "It has printed nothing yet.", nothingPrinted: "It printed nothing.", again: "Refresh",
+  ended: (count: number) => (count === 1 ? "1 command ended" : `${count} commands ended`), exit: (code: number) => `Ended, exit code ${code}`, news: (handle: string) => `News of background command ${handle}`,
+} as const;

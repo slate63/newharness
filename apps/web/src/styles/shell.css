@@ -78,6 +78,9 @@
 .banner span { flex: 1; }
 .screen-head { flex: none; display: flex; align-items: center; gap: 0.5rem; min-height: 3.25rem; padding: 0 0.75rem 0 1.25rem; border-bottom: 1px solid var(--line); }
 .screen-head h1, .screen-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9375rem; }
+/* Beside an open panel there is not enough room for the words of all buttons and a title. */
+.conversation > .screen-head { container-type: inline-size; }
+@container (max-width: 32rem) { .screen-head > .button > .only-wide { display: none; } }
 .screen-body { flex: 1; min-height: 0; overflow-y: auto; padding: 1.5rem 1.25rem 3rem; }
 .screen-body > * { max-width: 58rem; margin-inline: auto; }
 .screen-body > * + * { margin-top: 1rem; }

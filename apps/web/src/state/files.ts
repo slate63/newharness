@@ -55,6 +55,8 @@ export function filesChanged(conversationId: string): void {
 }
 onPushed((event) => {
   if (event.type === "files.changed") filesChanged(event.conversationId);
+  // A command that only takes files away names none, and the server tells nobody.
+  else if (event.type === "conversation.event" && event.event.kind === "tool" && event.event.body.name === "run" && files.get().list?.length) filesChanged(event.event.conversationId);
 });
 
 /** The listed file that a text names exactly: by its path, or by its name when only one has it. */

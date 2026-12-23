@@ -29,12 +29,16 @@ async function setup(page: Page, server: TestServer) {
   await ada.connect();
   const { services } = server.core, space = services.spaces.get((await ada.call("server.info", {})).user.id);
   const status: CommandStatus = { engine: "sandbox", reason: "", background: true, network: false, device: null };
-  const makes: { files: Record<string, string | Buffer> } = { files: {} };
+  /** Null takes the file away. */
+  const makes: { files: Record<string, string | Buffer | null> } = { files: {} };
   enginesOf(services).set("sandbox", { status: () => status, open: (place) => ({
     status: () => status, longestMs: 1000, background: () => [], close: async () => {}, runInBackground: async () => ({ handle: "bg1", outputPath: "/spill/bg1.txt" }),
     run: async () => {
       const folder = place.roots().find((root) => root.inside === "/workspace")?.host as string;
-      for (const [name, content] of Object.entries(makes.files)) { mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), content); }
+      for (const [name, content] of Object.entries(makes.files)) {
+        if (content === null) { rmSync(join(folder, name)); continue; }
+        mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), content);
+      }
       return { exitCode: 0, output: "done\n", timedOut: false, stopped: false };
     },
   }) });
@@ -104,12 +108,17 @@ test("files a chat made are shown under their step, opened, kept, attached, and 
   await expect(reply(page).last()).toContainText("I read it.");
   expect(JSON.stringify(server.model.requests.at(-1)?.messages)).toContain("month,rain");
 
+  // A command that only takes a file away names none, and the open page says it all the same.
+  await making({ "chart.png": null }, "I tidied up.");
+  await expect(cards).toContainText("This file is no longer there.");
+  await expect(cards.getByRole("button", { name: /chart\.png/ })).toHaveCount(0);
+
   rmSync(join(folderOf(id), "report.csv"));
   await page.reload();
-  await expect(page.getByRole("button", { name: "Files (2)" })).toBeVisible();
-  await expect(cards).toContainText("This file is no longer there.");
+  await expect(page.getByRole("button", { name: "Files (1)" })).toBeVisible();
+  await expect(cards.getByText("This file is no longer there.")).toHaveCount(2);
   await expect(cards.getByRole("button", { name: /report\.csv/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "Files (2)" }).click();
+  await page.getByRole("button", { name: "Files (1)" }).click();
   await expect(panel(page).getByRole("listitem").filter({ hasText: "report.csv" })).toContainText("This file is no longer there.");
 });
 
@@ -196,8 +205,14 @@ test("agent work that goes on from a chat takes its files along, unless the pers
   await panel(page).getByRole("button", { name: "All files" }).click();
   await expect(panel(page)).toContainText("Files in the workspace stay there when this conversation is deleted.");
   // Agent work has the most buttons at the top.
+  await ada.call("files.keep", { conversationId: work.id, id: (await ada.call("files.list", { conversationId: work.id })).files[0]?.id as string, to: { panel: true } });
+  await expect(page.getByRole("button", { name: /^Side panel: / })).toBeVisible();
+  await wideLetters(page);
+  for (const width of [1280, 900]) {
+    await page.setViewportSize({ width, height: 720 });
+    await fits(page);
+  }
   await panel(page).getByRole("button", { name: "Close the side panel" }).click();
   await page.setViewportSize({ width: 320, height: 720 });
-  await wideLetters(page);
   await fits(page);
 });

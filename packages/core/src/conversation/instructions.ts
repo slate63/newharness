@@ -34,9 +34,9 @@ export const baseInstructions = (kind: "chat" | "agent", helperTools?: readonly 
       "- To change a file, use write with its whole new content when it is under 300 lines, and edit for longer files. Do not change files with shell commands unless a tool cannot do it.",
     ]),
     ...(helperTools ? [] : [
-      "- For work of three steps or more, keep a list with todo and update it as you go.",
+      "- For work of three steps or more, first write all of it as a list with todo. Then do one task after the other and mark each when it is done.",
       "- Check your work by running the project's tests or the program itself. Report failures plainly.",
-      "- Keep going until the task is done. Finish with a short summary of what changed and anything left.",
+      "- Keep going until the whole list is done. Do not stop to ask whether to go on. Finish with a short summary of what changed and anything left.",
     ]),
   ] : []),
 ].join("\n");

@@ -453,6 +453,8 @@ Under **Limits for each person** in Server settings:
 
 One step is one answer of the model. After every 40 steps the server also looks at whether the work moves: whether most calls fail, whether the same call keeps giving the same result, or whether nothing new comes at all. If so, the model is told once, and if the next 10 steps are no better, the work is paused. **Go on** in the conversation, or **Resume** for a job, lets it continue and starts the count again. A server that still had the earlier limit of 40 steps gets 200 once, when it first starts with this version, and so do schedules with 40. A 40 that you choose afterwards stays, and so does one from `NH_JOB_TURNS`.
 
+The assistant also works through its own task list. When a reply would end the work while tasks on the list are open, the server sends the model back to it. After two times without a finished task the work pauses, says how many tasks are left, and offers **Go on**.
+
 At the storage limit, new files and workspaces are refused until the person deletes something. Only snapshots of a workspace are cleared without being asked, 30 days after they were made.
 
 The audit log and connection log are never shortened.

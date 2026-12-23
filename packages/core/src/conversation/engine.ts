@@ -21,7 +21,7 @@ import { asked } from "../notices/texts.ts";
 import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
-import { atLimit, goOnNotice, isPaused, look, lookDue, looking, progressNotice, standsStill } from "./progress.ts";
+import { atLimit, goOnNotice, isPaused, isStep, listLeft, listNotice, look, lookDue, looking, mostSentBack, type OpenList, openList, progressNotice, standsStill } from "./progress.ts";
 import { buildPrefix, instructionsHash, offersWeb, type PrefixPart } from "./prefix.ts";
 import { filesIn, mayRefusePictures, newPictures, pictureRefused, refusedNotice } from "./refused-pictures.ts";
 import { blockCall, type ContentOf, leftOutOf, loadPictures, nextStep, render, type Rendered, sameModel } from "./render.ts";
@@ -748,7 +748,13 @@ export class Engine {
         mayChange = true;
         continue;
       }
-      if (next.step === "done") return;
+      if (next.step === "done") {
+        const list = this.#leftOpen(space, run, path);
+        if (!list) return;
+        if (list.sentBack >= mostSentBack) { run.limit = run.turns.count; return this.#fail(space, run, listLeft(run.turns.count, list), "stopped"); }
+        this.append(space, id, "notice", listNotice(list));
+        continue;
+      }
       if (next.step === "tools") {
         for (const call of next.calls) {
           if (signal.aborted) return;
@@ -810,6 +816,13 @@ export class Engine {
         throw error;
       }
     }
+  }
+  /** The list that the model left unfinished with a reply that would end this run. A plan is only a list, and with commands as plain text there is no way to change one. */
+  #leftOpen(space: UserSpace, run: Run, path: readonly ConversationEvent[]): OpenList | undefined {
+    const last = path.findLast((event) => event.kind === "assistant");
+    if (!run.turns.count || last?.kind !== "assistant" || !isStep(last)) return undefined;
+    if (space.conversation(run.conversationId).mode === "plan" || this.#prefixOnPath(space, run.conversationId)?.prefix.body.protocol === "shell") return undefined;
+    return openList(path);
   }
   /** Writes the calls that the person asked for as a step of the assistant. From there on they run like any others. */
   #writeStart(space: UserSpace, id: string, calls: { name: string; arguments: string }[]): void {

@@ -1,6 +1,11 @@
 import type { PanelType, Result } from "@newharness/protocol";
 import { useEffect, useRef, useState } from "react";
+import { isKnownLink } from "../conversation/known-links.ts";
+import { LinkDialog } from "../conversation/link-dialog.tsx";
+import { opensInBrowser } from "../host.ts";
 import { call, explain } from "../state/calls.ts";
+import { openConversation } from "../state/open-conversation.ts";
+import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Loading, Notice } from "../ui/parts.tsx";
 import { useDark } from "../ui/theme.ts";
@@ -22,6 +27,8 @@ export function ItemFrame({ params, type, title }: { params: { conversationId: s
   const theme = useDark() ? "dark" : "light";
   // A model's own page is drawn by itself; it has nothing to report and is not listened to.
   const reports = type !== "html";
+  const [asked, setAsked] = useState<string | null>(null);
+  const wasRead = useWasRead(conversationId, reports);
 
   useEffect(() => {
     let wanted = true;
@@ -53,6 +60,13 @@ export function ItemFrame({ params, type, title }: { params: { conversationId: s
       if (event.source === null || event.source !== frame.current?.contentWindow) return;
       const message = readFrameMessage(event.data);
       if (!message) return;
+      if (message.type === "link") {
+        // Behind an open dialog nobody can click, so what the frame says then is not a click, and must not change what the dialog asks.
+        if (document.querySelector("dialog[open]")) return;
+        // In this same turn, because the browser takes the click in the frame for one here only for a moment.
+        if (!wasRead.current(message.address) || !opensInBrowser(message.address)) setAsked((now) => now ?? message.address);
+        return;
+      }
       clearTimeout(timer);
       setStatus(message.type);
       setProblem(message.type === "problem" ? message.message : null);
@@ -62,7 +76,7 @@ export function ItemFrame({ params, type, title }: { params: { conversationId: s
       clearTimeout(timer);
       removeEventListener("message", listen);
     };
-  }, [reports, address]);
+  }, [reports, address, wasRead]);
 
   return (
     <div className="item-view">
@@ -75,6 +89,21 @@ export function ItemFrame({ params, type, title }: { params: { conversationId: s
           onLoad={() => { if (!reports) setStatus("ready"); }}
         />
       )}
+      {asked !== null && <LinkDialog address={asked} why={strings.web.link.whyItem} onClose={() => setAsked(null)} />}
     </div>
   );
+}
+
+/** Whether an address is that of a page that was read in the conversation. It has to answer at once, so the pages are asked for ahead, and again after each step of the assistant. */
+function useWasRead(conversationId: string, wanted: boolean) {
+  const wasRead = useRef(isKnownLink([]));
+  const steps = useStore(openConversation, ({ current }) => (current?.id === conversationId ? current.events.filter(({ kind }) => kind === "tool").length : 0));
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    // While they are not known, every link asks.
+    call("web.pages", { conversationId }).then((pages) => { if (current) wasRead.current = isKnownLink(pages.flatMap((page) => (page.state === "read" ? page.address : []))); }, () => undefined);
+    return () => { current = false; };
+  }, [conversationId, wanted, steps]);
+  return wasRead;
 }

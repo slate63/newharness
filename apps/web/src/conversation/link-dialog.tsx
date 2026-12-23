@@ -13,15 +13,15 @@ const words = strings.web.link;
 export type LinkRules = { known: (address: string) => boolean; ask: (address: string) => void } | null;
 export const LinkRules = createContext<LinkRules>(null);
 
-/** Shows the whole address before anything is sent to its site. */
-export function LinkDialog({ address, onClose }: { address: string; onClose: () => void }) {
+/** Shows the whole address before anything is sent to its site. `why` says where the link stands when that is not the text of a conversation. */
+export function LinkDialog({ address, why = words.why, onClose }: { address: string; why?: string; onClose: () => void }) {
   const open = (): void => {
     window.open(address, "_blank", "noopener,noreferrer");
     onClose();
   };
   return (
     <Dialog title={words.title} onClose={onClose}>
-      <p>{words.why}</p>
+      <p>{why}</p>
       <pre className="subject" tabIndex={0} role="region" aria-label={words.address}><code>{address}</code></pre>
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>

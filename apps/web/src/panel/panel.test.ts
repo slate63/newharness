@@ -10,10 +10,20 @@ const item = (id: string, count: number, by: "model" | "user" = "model"): PanelI
 const state = (change: Partial<PanelState> = {}): PanelState => ({ conversationId: "c", items: [item("a", 2)], shown: null, version: null, ...change });
 
 describe("messages from the frame", () => {
-  it("accepts only the two known shapes", () => {
+  it("accepts only the known shapes", () => {
     expect(readFrameMessage({ type: "ready", extra: 1 })).toEqual({ type: "ready" });
     expect(readFrameMessage({ type: "problem", message: "x".repeat(900) })).toMatchObject({ message: "x".repeat(500) });
     for (const data of [null, "ready", { type: "problem" }, { type: "problem", message: 3 }, { type: "navigate" }]) expect(readFrameMessage(data)).toBeNull();
+  });
+  it("takes a link only when it leads to a web page and is not endless", () => {
+    expect(readFrameMessage({ type: "link", address: "https://example.org/a?b=1#c", extra: 1 })).toEqual({ type: "link", address: "https://example.org/a?b=1#c" });
+    expect(readFrameMessage({ type: "link", address: "http://example.org" })).toEqual({ type: "link", address: "http://example.org/" });
+    const start = "https://example.org/", longest = start.padEnd(2000, "x");
+    expect(readFrameMessage({ type: "link", address: longest })).toEqual({ type: "link", address: longest });
+    for (const address of [
+      `${longest}x`, "javascript:alert(1)", " javascript:alert(1)", "data:text/html,x", "blob:https://example.org/1", "file:///etc/passwd", "mailto:x@example.org", "/api/session", "//example.org", "", 3, null, undefined, [start], { href: start },
+    ]) expect(readFrameMessage({ type: "link", address }), String(address).slice(0, 40)).toBeNull();
+    expect(readFrameMessage({ type: "link" })).toBeNull();
   });
 });
 

@@ -40,5 +40,5 @@ export const web = {
     missingHelp: "It may stand on another page that the sentence names, or be written in another way there.",
   },
   copiedSource: (number: number, title: string, address: string, day: string) => `[${number}] ${title}, ${address}, read on ${day}`,
-  link: { title: "Open this link?", why: "The assistant has read web pages here, and one of them could have led it to this link. The site it leads to gets the whole address, with everything that was written into it.", address: "Address" },
+  link: { title: "Open this link?", why: "The assistant has read web pages here, and one of them could have led it to this link. The site it leads to gets the whole address, with everything that was written into it.", whyItem: "This link is in an item of the side panel. The site it leads to gets the whole address, with everything that was written into it.", address: "Address" },
 } as const;

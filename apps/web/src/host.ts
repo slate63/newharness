@@ -51,6 +51,16 @@ export function openInBrowser(address: string): void {
   if (hostAbility("open-browser").available) window.open(address, "_blank", "noopener,noreferrer");
 }
 
+/** The same, and says whether a tab opened. A browser tells that only of a tab that begins empty. */
+export function opensInBrowser(address: string): boolean {
+  const tab = hostAbility("open-browser").available ? window.open("about:blank", "_blank") : null;
+  if (!tab) return false;
+  // The page that opens there must not reach this one.
+  tab.opener = null;
+  tab.location.replace(address);
+  return true;
+}
+
 /**
  * The same for an address that has to be asked for first. The tab opens empty at the click, since a later one would be blocked, and gets its address when it is known.
  * With null it closes again.

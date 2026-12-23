@@ -5,14 +5,23 @@ import { drawDiagram } from "../markdown/draw-diagram.ts";
 import { drawMath, hasMath } from "../markdown/math.ts";
 import { parseBlocks } from "../markdown/parse.ts";
 import { sanitizeDrawing, sanitizeText } from "../markdown/sanitize.ts";
+import type { FrameMessage } from "../panel/frame-message.ts";
 import { strings } from "../strings.ts";
 import { codeLines, readItem, type ViewerItem } from "./item.ts";
 
 /**
  * Draws one side-panel item inside its isolated frame. The frame has no origin, no session and no connections;
- * all it ever says to the page around it is that it is ready or what went wrong.
+ * all it ever says to the page around it is that it is ready, what went wrong, or which link was clicked.
  */
-const tell = (message: { type: "ready" } | { type: "problem"; message: string }): void => parent.postMessage(message, "*");
+const tell = (message: FrameMessage): void => parent.postMessage(message, "*");
+
+/** The frame may open nothing itself, so the page around it is told and decides. */
+function tellLink(event: MouseEvent): void {
+  const address = event.target instanceof Element ? event.target.closest("a[href]")?.getAttribute("href") : null;
+  if (!address) return;
+  event.preventDefault();
+  tell({ type: "link", address });
+}
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -75,6 +84,7 @@ async function show(): Promise<void> {
   document.documentElement.dataset["theme"] = item.dark ? "dark" : "light";
   document.title = item.title;
   const target = make("main", "viewer");
+  target.addEventListener("click", tellLink);
   document.body.append(target);
   try {
     target.append(item.type === "markdown" ? await markdown(item) : item.type === "code" ? code(item) : item.type === "svg" ? svg(item) : await diagram(item.content, item.dark));

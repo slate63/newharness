@@ -110,7 +110,7 @@ A web page can contain text that is meant for the assistant and not for you, suc
 - Pages at private addresses, which most devices at home have, are never opened, also when an administrator listed the address for something else, and also when a page or a name on the web leads there.
 - What comes from a page is marked for the model as text from outside, and a page cannot write itself out of that mark.
 - What the assistant wants to remember after reading the web always waits for your yes.
-- A link in an answer that the assistant did not read and you did not write shows its whole address before it opens. Pictures from other sites are not loaded.
+- A link in an answer that the assistant did not read and you did not write shows its whole address before it opens. In a document in the side panel only the link of a page that was read here opens at once. Pictures from other sites are not loaded.
 - Text that a page itself marks as hidden, and characters nobody can see, are taken out before the model reads the page.
 
 This is what remains:

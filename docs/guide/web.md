@@ -83,6 +83,8 @@ Then just ask. You can also write an address in your message, with or without `h
 
 For agent work the same switch applies. For a job you decide when you make it, with **Let it use the web**. **Its search words then go to the search service without asking you,** also words from the files of its workspace, because nobody is there to answer. Leave it off for a job on files whose words must not leave the server.
 
+For a larger question that needs many pages there is [Research](research.md), which ends with a report.
+
 ## When it asks you
 
 Some things happen without a question: opening an address you wrote, searching and opening what a search found, and following a link on a site whose address you wrote. The assistant asks first when:

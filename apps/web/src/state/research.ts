@@ -1,7 +1,9 @@
-import type { Research } from "@newharness/protocol";
+import type { Params, Research } from "@newharness/protocol";
+import { RequestError } from "../protocol-client.ts";
 import type { PlanDraft } from "../research/plan-draft.ts";
 import { announce } from "./announcer.ts";
 import { attempt, call } from "./calls.ts";
+import { moveFiles, newChat } from "./drafts.ts";
 import { useFeature } from "./server-info.ts";
 import { onLeft, onPushed } from "./session.ts";
 import { createStore } from "./store.ts";
@@ -31,6 +33,20 @@ export function putResearch(one: Research): void {
 export const changeResearch = (request: Promise<Research>): Promise<true | undefined> => attempt(async () => { putResearch(await request); return true as const; });
 export const dismissResearch = (id: string): void => research.set((state) => ({ ...state, dismissed: [...state.dismissed, id] }));
 export const writePlan = (id: string, plan: PlanDraft): void => research.set((state) => ({ ...state, plans: { ...state.plans, [id]: plan } }));
+
+/** Starts research in a chat that is made for it as the person set it up. Research does not read files that were chosen, so they wait in its message box. */
+export async function researchInNewChat(chat: Params<"conversations.create">, ask: Omit<Params<"research.start">, "conversationId" | "projectId" | "model">): Promise<Research> {
+  const { id } = await call("conversations.create", chat);
+  try {
+    const started = await call("research.start", { ...ask, conversationId: id });
+    moveFiles(newChat, id);
+    return started;
+  } catch (error) {
+    // Nobody wants an empty chat. When only the answer was lost, research may be at work there.
+    if (!(error instanceof RequestError && error.code === "disconnected")) await call("conversations.delete", { id }).catch(() => undefined);
+    throw error;
+  }
+}
 
 const byAge = (a: Research, b: Research): number => a.createdAt.localeCompare(b.createdAt);
 /** What stands above the message box of a chat: all that is under way, and how the last one ended until the person asks something else. `asked`: when they last did. */

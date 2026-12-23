@@ -1,6 +1,6 @@
 # Notifications
 
-NewHarness tells you when a reply is ready, when something needs your decision, and when a job has ended. It does so once, where you are:
+NewHarness tells you when a reply is ready, when something needs your decision, when a job has ended, and when [research](research.md) has a plan, a report or a problem. It does so once, where you are:
 
 - **You are looking at that chat:** nothing, because you see it yourself.
 - **You are on another screen of NewHarness:** a message at the top of the page, with **Open**.

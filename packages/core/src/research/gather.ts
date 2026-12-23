@@ -65,10 +65,10 @@ class SearchFailed extends Error {
  * Searches for each part of the question, reads the pages that the model picks, and once more where too little was found. Can be called again at any
  * time: what is done is taken from its pieces, and what came of it all is a piece too, so the report always rests on the same facts.
  */
-export async function gather(services: Services, run: Run): Promise<Gathered> {
+export async function gather(services: Services, run: Run, dropped?: (facts: number) => void): Promise<Gathered> {
   const before = kept<Gathered>(run, "gaps", "facts");
   // It found nothing and the files of the project gave nothing either. One that the person had finished too early can still search.
-  return before && (before.facts.length || readPiece(run.space, run.id, "outline", "files")) ? before : new Gathering(services, run).all();
+  return before && (before.facts.length || readPiece(run.space, run.id, "outline", "files")) ? before : new Gathering(services, run, dropped).all();
 }
 
 class Gathering {
@@ -77,6 +77,7 @@ class Gathering {
   readonly #web: Web;
   readonly #plan: ResearchPlan;
   readonly #question: string;
+  readonly #dropped: ((facts: number) => void) | undefined;
   readonly #facts: Unnumbered[] = [];
   /** Numbers of the pages whose turn has come, and how many of them could be read. */
   readonly #tried = new Set<number>();
@@ -93,9 +94,10 @@ class Gathering {
   /** Why the last search failed. */
   #problem = "";
 
-  constructor(services: Services, run: Run) {
+  constructor(services: Services, run: Run, dropped?: (facts: number) => void) {
     if (!run.plan) throw new Error("Research has no plan.");
     this.#services = services;
+    this.#dropped = dropped;
     this.#run = run;
     this.#web = webOf(services);
     this.#plan = run.plan;
@@ -218,7 +220,9 @@ class Gathering {
       try {
         const answer = await askIn(piece, factsAsk(this.#question, parts, asSource(`web page ${number}`, passages.map((passage) => passage.text).join(between), factsOf(page, page.title))));
         const facts = (answer?.facts ?? []).slice(0, mostFacts).map(({ part, fact, copied }): Fact => ({ number: 0, part, fact: line(fact, longestFact), copied: line(copied, 2000), page: number, site: page.site }));
-        return keepProven(facts.filter(({ part, fact }) => fact && part >= 1 && part <= parts.length), () => text).map(({ number: _number, ...fact }) => fact);
+        const proven = keepProven(facts.filter(({ part, fact }) => fact && part >= 1 && part <= parts.length), () => text);
+        this.#dropped?.(facts.length - proven.length);
+        return proven.map(({ number: _number, ...fact }) => fact);
       } catch (error) { if (!isTooLong(error)) throw error; }
     }
     return [];

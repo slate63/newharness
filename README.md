@@ -173,6 +173,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame. You can [write in them yourself](docs/guide/items.md), and it saves as you type.
 - Skills in the open Agent Skills format (`SKILL.md`), and MCP servers, which give the assistant tools through the open Model Context Protocol.
 - [Web search and web pages](docs/guide/web.md), off until the administrator chooses a service and you press the globe. Answers name the pages they come from. Pages that try to give the assistant orders were the main concern in building it.
+- [Research](docs/guide/research.md): a report on a larger question, made from up to 50 web pages while you do something else. You see the plan first, and statements that the pages do not support are taken out.
 - Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time. The assistant has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set. When it splits work up between helpers, you can watch each of them and stop one without the others.
 - Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
@@ -200,6 +201,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - There is no dictation, spoken conversation, desktop app or offline copy.
 - The ways to a safe address were tested with pretended services only, not yet with a real name service, certificate authority, router, NAS proxy or phone.
 - The four services for searching the web were tested with pretended answers only, not yet with the real ones. What a web page can still bring about is in the [guide](docs/guide/web.md#what-is-protected-and-what-remains).
+- Research was tested with a scripted model and pretended sites only. How good its reports are with a real model, and how long they take, is not measured yet.
 
 ## Documentation
 
@@ -212,6 +214,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Pictures](docs/guide/pictures.md): where they are shown, and what to do when one is not.
 - [Reading aloud](docs/guide/voice.md): what is read, choosing a voice, and what to do when nothing is heard.
 - [A safe address](docs/guide/address.md): four ways to https at home, who learns what, and what to do when a phone finds nothing.
+- [Research](docs/guide/research.md): starting it, the plan, reading the report, and what leaves the server.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
 - [The HTTP API](docs/api.md): using the server from your own programs.

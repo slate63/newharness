@@ -70,7 +70,7 @@ A webhook is a web address that a program listens at. NewHarness sends it a POST
 }
 ```
 
-`priority` is 8 when something waits for your answer or decision, and 5 otherwise. `kind` is `reply`, `question`, `approval`, `job`, `schedule` or `test`.
+`priority` is 8 when something waits for your answer or decision, and 5 otherwise. `kind` is `reply`, `question`, `approval`, `job`, `schedule`, `research` or `test`.
 
 **Gotify** takes this as it is:
 

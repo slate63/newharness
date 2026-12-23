@@ -39,7 +39,7 @@ Then open <http://localhost:5173>.
 | `pnpm test --project chats` | One group of them. The groups are listed [below](#where-a-test-goes) |
 | `pnpm test:security` | Builds the image and attacks the sandbox from inside it. Needs Docker, and on an AppArmor host the [AppArmor profile](docs/administration.md#apparmor-ubuntu-debian-and-others) |
 | `pnpm test:e2e` | Browser tests. Run `pnpm build` first, and `pnpm exec playwright install chromium` once. `NH_BROWSER=firefox` or `webkit` picks another browser |
-| `pnpm conformance --model <model name> --tier chat` | Tests a real model, named as its model program lists it. `--tier agent` runs the agent tests. It looks for a llama.cpp server at `http://localhost:18080`; `--address` and `--kind` change that |
+| `pnpm conformance --model <model name> --tier chat` | Tests a real model, named as its model program lists it. `--tier agent` runs the agent tests, `--tier research` three researches on saved pages. It looks for a llama.cpp server at `http://localhost:18080`; `--address` and `--kind` change that |
 | `docker build -f apps/server/Dockerfile -t newharness-server .` | Builds the Docker image |
 | `docker compose -f apps/server/compose.yaml up -d` | Starts it |
 

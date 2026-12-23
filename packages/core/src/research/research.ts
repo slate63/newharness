@@ -111,7 +111,10 @@ export class Researches {
     const conversation = there ?? space.createConversation({
       kind: "chat", pinned: false, incognito: false, projectId: project, workspaceId: null, model, window: "chat", effort: space.settings().newChat.effort ?? "medium", mode: "ask", instructions: "", title: titleOf(question), ...webAtFirst(s, space, false),
     });
-    if (!there) s.engine.announce(space, conversation.id);
+    // One that was made for this, too: nobody has written in it, so nothing else would give it a title.
+    const untitled = !conversation.title && space.conversations.head(conversation.id) === null;
+    if (untitled) space.conversations.update(conversation.id, { title: titleOf(question) });
+    if (!there || untitled) s.engine.announce(space, conversation.id);
     // First of all, so that what is said about the research stands behind it.
     await s.engine.begin(space, conversation.id, question);
     const at = now();

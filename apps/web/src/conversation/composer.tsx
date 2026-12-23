@@ -1,4 +1,4 @@
-import type { ModelRef } from "@newharness/protocol";
+import type { Params } from "@newharness/protocol";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CommentBar } from "../comments/comment-bar.tsx";
@@ -32,8 +32,8 @@ export function useAttachBlock(): string | null {
 }
 
 /** The message box with its controls. `draftId` says whose draft it edits; `controls` are the pickers below the send button. */
-export function Composer({ draftId, incognito, projectId = null, workspaceId = null, agent = false, model = null, blocked, onSend, onFork, onCommand, onStop, beside, controls }: {
-  draftId: string; incognito: boolean; projectId?: string | null; workspaceId?: string | null; agent?: boolean; /** What answers in a chat that does not exist yet. */ model?: ModelRef | null; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; /** Stands beside the paperclip. */ beside?: ReactNode; controls: ReactNode;
+export function Composer({ draftId, incognito, projectId = null, workspaceId = null, agent = false, newChat = null, blocked, onSend, onFork, onCommand, onStop, beside, controls }: {
+  draftId: string; incognito: boolean; projectId?: string | null; workspaceId?: string | null; agent?: boolean; /** How a chat that does not exist yet begins. */ newChat?: Params<"conversations.create"> | null; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: () => void; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; /** Stands beside the paperclip. */ beside?: ReactNode; controls: ReactNode;
 }) {
   const draft = useStore(drafts, (all) => draftOf(all, draftId));
   const box = useRef<HTMLTextAreaElement>(null);
@@ -48,7 +48,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
   const researchReady = useResearchReady();
   const webProblem = useStore(webStatus, (status) => status?.problem || null);
   const [researching, setResearching] = useState(false);
-  const research = researchReady && !agent && !incognito ? { blocked: blocked ?? webProblem, open: () => setResearching(true) } : null;
+  const research = researchReady && !agent && !incognito ? { blocked: blocked ?? webProblem ?? (photoComing ? strings.attachments.photoComing : null), open: () => setResearching(true) } : null;
   // A command is about the conversation itself, which is at work.
   const reason = blocked ?? (onStop && menu.command ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty && waiting.length === 0 ? words.empty : null);
 
@@ -110,7 +110,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
         <div className="composer-controls">{controls}</div>
       </div>
       {/* Outside this form, which Return in the dialog would send. */}
-      {research && researching && createPortal(<ResearchDialog draftId={draftId} projectId={projectId} model={model} onClose={() => setResearching(false)} />, document.body)}
+      {research && researching && createPortal(<ResearchDialog draftId={draftId} projectId={projectId} newChat={newChat} onClose={() => setResearching(false)} />, document.body)}
     </form>
   );
 }

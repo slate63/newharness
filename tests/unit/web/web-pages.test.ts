@@ -232,6 +232,12 @@ describe("many pages at once", () => {
 });
 
 describe("results of a search", () => {
+  it("that research chose count as its pages from then on, also when a chat had found them before", async () => {
+    const { space, pages, id } = await online();
+    pages.found(space, id, [result("https://one.example/")], true, "search");
+    expect(pages.found(space, id, [result("https://one.example/")], true, "research")[0]).toMatchObject({ number: 1, from: "research" });
+    expect(pages.found(space, id, [result("https://one.example/")], true, "search")[0]).toMatchObject({ number: 1, from: "research" });
+  });
   it("get a number each, and one that is known keeps its own", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T10:00:00Z") });
     const { web, space, pages, id } = await online();

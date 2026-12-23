@@ -190,6 +190,51 @@ test("loading the page again in the middle shows the same card, and so does anot
   await expect(dialog(page).getByRole("checkbox", { name: "Start without showing me the plan" })).toBeChecked();
 });
 
+test("a new chat begins as it was set up, and an attached file waits there for the next message", async ({ admin: page, server, work }) => {
+  const ada = await searching(server), { connections } = server.core.services;
+  connections.updateModel("ada", { connectionId: connections.list(SERVER_OWNER)[0]?.id as string, model: "fake-model" }, { reasoning: true });
+  await page.reload();
+  await page.locator("summary", { hasText: "Instructions for this chat" }).click();
+  await page.getByRole("textbox", { name: "Instructions for this chat" }).fill("Write in Norwegian.");
+  await page.locator(".composer .picker-effort").click();
+  await page.getByRole("menuitemradio", { name: "High", exact: true }).click();
+  await page.getByRole("button", { name: "Use the web", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Switch on" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files", exact: true }).click();
+  await (await chooser).setFiles({ name: "house.txt", mimeType: "text/plain", buffer: Buffer.from("The house was built in 1911.") });
+  const files = page.getByRole("list", { name: "Attached files" });
+  await expect(files).toContainText("house.txt");
+  await box(page).fill(question);
+  await button(page).click();
+  await expect(dialog(page)).toContainText("Research does not read the attached files.");
+  await pictures(page, "dialog-files", dialog(page));
+  work.let("plan");
+  await dialog(page).getByRole("button", { name: "Start" }).click();
+  await expect(card(page)).toContainText("The plan is ready.");
+  await expect(page.getByRole("heading", { name: question })).toBeVisible();
+  await expect(files).toContainText("house.txt");
+  await pictures(page, "files-wait", files);
+  const [{ conversationId } = { conversationId: "" }] = await ada.call("research.list", {});
+  expect((await ada.call("conversations.open", { id: conversationId })).conversation).toMatchObject({ effort: "high", instructions: "Write in Norwegian.", web: "on" });
+  await send(page, "What does the file say?");
+  await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
+  expect(JSON.stringify(server.model.requests.at(-1)?.messages)).toContain("The house was built in 1911.");
+  expect(await ada.call("conversations.list", {})).toHaveLength(1);
+});
+
+test("research that is refused leaves no empty chat behind", async ({ admin: page, server }) => {
+  const ada = await searching(server);
+  await box(page).fill(question);
+  await button(page).click();
+  // One of several reasons to refuse it.
+  researchOf(server.core.services).steps = undefined;
+  await dialog(page).getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("This version cannot do research yet.")).toBeVisible();
+  await expect(dialog(page).getByRole("textbox", { name: "Question" })).toHaveValue(question);
+  await expect.poll(async () => (await ada.call("conversations.list", {})).length).toBe(0);
+});
+
 test("Finish now leads to a report", async ({ admin: page, server, work }) => {
   await searching(server);
   work.let("plan");

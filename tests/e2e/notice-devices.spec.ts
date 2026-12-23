@@ -153,7 +153,8 @@ test("a device is changed and removed, and only saying more needs the password",
   await change.click();
   const kinds = dialog(page).getByRole("group", { name: "What it tells you" });
   // Only what this version tells.
-  await expect(kinds.getByRole("checkbox")).toHaveCount(5);
+  await expect(kinds.getByRole("checkbox")).toHaveCount(6);
+  await expect(kinds.getByRole("checkbox", { name: "News of your research" })).toBeChecked();
   await kinds.getByRole("checkbox", { name: "A reply is ready" }).uncheck();
   await dialog(page).getByRole("radio", { name: /^Nothing/ }).check();
   await dialog(page).getByRole("checkbox", { name: "Quiet hours" }).check();

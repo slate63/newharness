@@ -12,7 +12,7 @@ export const notices = {
     test: "Test", testing: "Testing", testLabel: (name: string) => `Test ${name}`, change: "Change", changeLabel: (name: string) => `Change ${name}`, removeLabel: (name: string) => `Remove ${name}`,
     sent: "Sent. If nothing appears within a minute, look at the settings for notifications on the device. On an iPhone: Settings, Notifications. On Android: Settings, Apps, Notifications.",
     removeTitle: (name: string) => `Remove ${name}?`, removeText: "Nothing is sent there any more. If you add it again, it starts from the beginning.",
-    tells: "What it tells you", news: { reply: "A reply is ready", question: "The assistant has a question", approval: "Something needs your decision", job: "A job has ended", schedule: "News of work that starts by itself" },
+    tells: "What it tells you", news: { reply: "A reply is ready", question: "The assistant has a question", approval: "Something needs your decision", job: "A job has ended", schedule: "News of work that starts by itself", research: "News of your research" },
     quietHours: "Quiet hours", quietHelp: "What comes then waits. At the end one message says how much it was.", from: "From", to: "To", zone: "Time zone", needsTimes: "Enter both times.", sameTimes: "Choose two different times.",
   },
   add: {

@@ -216,6 +216,17 @@ describe("research that lasts", () => {
     expect((await t.ada.call("research.list", {})).map((each) => [each.id, each.reportItemId])).toEqual([[id, ended.reportItemId]]);
   });
 
+  it("in an empty chat gives it the question as its title and keeps how it was set up, and leaves the title of another alone", async () => {
+    const t = await setUp();
+    const { id } = await t.ada.call("conversations.create", { kind: "chat", effort: "high", instructions: "Write in Norwegian.", web: true });
+    await t.reaches((await t.start({ conversationId: id })).id, "finished");
+    const { conversation } = await t.ada.call("conversations.open", { id });
+    expect(conversation).toMatchObject({ title: "Where do herons live?", effort: "high", instructions: "Write in Norwegian.", web: "on" });
+    expect(t.ada.events.some((event) => event.type === "conversation.changed" && event.conversation.id === id && event.conversation.title === "Where do herons live?")).toBe(true);
+    await t.start({ conversationId: id, question: "And storks?" });
+    expect((await t.ada.call("conversations.open", { id })).conversation.title).toBe("Where do herons live?");
+  });
+
   it("ends with its chat", async () => {
     const t = await setUp();
     let aborted = false;

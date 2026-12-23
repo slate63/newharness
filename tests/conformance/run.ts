@@ -1,7 +1,8 @@
-/** The conformance suite, on the model program that will serve the model. Usage: pnpm conformance [--model <name there>] [--address <address>] [--kind <kind>] [--tier chat|agent] */
+/** The conformance suite, on the model program that will serve the model. Usage: pnpm conformance [--model <name there>] [--address <address>] [--kind <kind>] [--tier chat|agent|research] */
 import { parseArgs } from "node:util";
 import { agentTierSkillsAndCalls, connectorToolChoice, editFormats, toolCountEffect } from "./agent-tier.ts";
 import { ownHelpers } from "./helpers.ts";
+import { researchTier } from "./research.ts";
 import { writeActions } from "./write-tool.ts";
 import { type ConformanceRow, type ConnectionKind, listModels, type ModelEndpoint, runChatTier } from "../../packages/runtime/src/index.ts";
 
@@ -29,5 +30,5 @@ async function agentRows(): Promise<ConformanceRow[]> {
   if (!only || only === "tools") console.log(`      ${await toolCountEffect(endpoint)}`);
   return results;
 }
-const rows = values.tier === "agent" ? await agentRows() : await runChatTier(endpoint, { report });
+const rows = values.tier === "agent" ? await agentRows() : values.tier === "research" ? await researchTier(endpoint, { report, print: console.log }) : await runChatTier(endpoint, { report });
 process.exit(rows.every((row) => row.ok) ? 0 : 1);

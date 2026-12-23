@@ -109,8 +109,8 @@ export class WebPages {
           if (!keeps) this.#remember(store, root, number, { address, title: shown, date, at: Date.now() });
           page = this.#known(space, root, number);
           known.set(comparable(address), page);
-        } else if (page.from === "link" || page.from === "person") {
-          // From now on it is a result too, which may be opened where the link or the message is not enough.
+        } else if (page.from === "link" || page.from === "person" || (page.from === "search" && from === "research")) {
+          // From now on it is a result too, which may be opened where the link or the message is not enough. One that research chose is shown with its pages.
           store.db.run("UPDATE web_pages SET origin = ? WHERE conversation_id = ? AND number = ?", from, root, page.number);
           page = this.#known(space, root, page.number);
           known.set(comparable(address), page);

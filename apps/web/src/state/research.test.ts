@@ -1,7 +1,9 @@
 import type { Research } from "@newharness/protocol";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RequestError } from "../protocol-client.ts";
 import { announcements } from "./announcer.ts";
-import { dismissResearch, loadResearch, putResearch, research, sayOnce, shownOf } from "./research.ts";
+import { addSources, draftOf, drafts, newChat } from "./drafts.ts";
+import { dismissResearch, loadResearch, putResearch, research, researchInNewChat, sayOnce, shownOf } from "./research.ts";
 import { client } from "./session.ts";
 
 const one = (id: string, change: Partial<Research> = {}): Research => ({
@@ -47,4 +49,41 @@ it("says each step once, however often the numbers change", () => {
   sayOnce("a", "read", "Reading pages");
   sayOnce("a", "write", "Writing");
   expect(announcements.get().list.map(({ text }) => text)).toEqual(["Reading pages", "Writing"]);
+});
+
+describe("research in a chat that is made for it", () => {
+  const chat = { kind: "chat", effort: "high", instructions: "Write in Norwegian.", web: true, projectId: "p" } as const;
+  const ask = { question: "Where do herons live?", size: "short", askFirst: true } as const;
+  const answers = (start: () => Promise<unknown>) => {
+    const asked: [string, unknown][] = [];
+    vi.spyOn(client, "request").mockImplementation(((method: string, params: unknown) => {
+      asked.push([method, params]);
+      return method === "conversations.create" ? Promise.resolve({ id: "c" }) : method === "research.start" ? start() : Promise.resolve({ id: "uploaded" });
+    }) as never);
+    return asked;
+  };
+  const file = { name: "a.txt", source: { type: "resource", connectorId: "x", uri: "u" } } as const;
+  afterEach(() => { drafts.set({}); });
+
+  it("begins the chat as the person set it up, and the files wait in its message box", async () => {
+    const asked = answers(() => Promise.resolve(one("r")));
+    addSources(newChat, [file]);
+    expect(await researchInNewChat(chat, ask)).toMatchObject({ id: "r", conversationId: "c" });
+    expect(asked.slice(0, 2)).toEqual([["conversations.create", chat], ["research.start", { ...ask, conversationId: "c" }]]);
+    expect(draftOf(drafts.get(), newChat).files).toEqual([]);
+    await vi.waitFor(() => expect(draftOf(drafts.get(), "c").files).toMatchObject([{ name: "a.txt", uploaded: { id: "uploaded" } }]));
+    expect(asked).toContainEqual(["connectors.attachResource", { id: "x", uri: "u", conversationId: "c" }]);
+  });
+  it("leaves no empty chat behind when it is refused, and the files where they were", async () => {
+    const asked = answers(() => Promise.reject(new RequestError("unavailable", "Research needs a larger model.")));
+    addSources(newChat, [file]);
+    await expect(researchInNewChat(chat, ask)).rejects.toThrow("Research needs a larger model.");
+    expect(asked.at(-1)).toEqual(["conversations.delete", { id: "c" }]);
+    expect(draftOf(drafts.get(), newChat).files).toHaveLength(1);
+  });
+  it("keeps the chat when only the answer was lost, because research may be at work there", async () => {
+    const asked = answers(() => Promise.reject(new RequestError("disconnected", "")));
+    await expect(researchInNewChat(chat, ask)).rejects.toThrow();
+    expect(asked.map(([method]) => method)).not.toContain("conversations.delete");
+  });
 });

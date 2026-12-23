@@ -151,6 +151,14 @@ export const startChat = (options: Params<"conversations.create">, from: string 
 /** Sends the draft to a copy of the conversation and goes there. The original stays as it is, also when it is at work. */
 export const sendToFork = (id: string): Promise<void> => sendIn(id, () => call("conversations.fork", { id }));
 
+/** Moves the files of a chat that did not exist yet to the one that does now, where they wait for the next message. */
+export function moveFiles(from: string, to: string): void {
+  const { files } = draftOf(drafts.get(), from);
+  changeDraft(from, (draft) => ({ ...draft, files: [] }));
+  changeDraft(to, (draft) => ({ ...draft, files: [...draft.files, ...files] }));
+  for (const entry of files) void upload(to, entry);
+}
+
 /** Sends a draft to a conversation that does not exist yet. It leaves its box at once, so it cannot be sent twice, and comes back if there will be none. */
 async function sendIn(from: string, make: () => Promise<Conversation>): Promise<void> {
   const draft = draftOf(drafts.get(), from);

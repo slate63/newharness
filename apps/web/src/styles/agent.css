@@ -82,6 +82,7 @@
 /* On the narrowest phones the globe leaves less room for the controls beside it. */
 @container (max-width: 22rem) {
   .web-switch + .composer-controls .button { padding-inline: 0.3rem; }
+  .web-switch + .composer-controls .picker svg { display: none; }
 }
 
 .job-bar { flex: none; display: grid; gap: 0.5rem; padding: 0.5rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--raised); }

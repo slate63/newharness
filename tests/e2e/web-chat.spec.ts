@@ -266,6 +266,8 @@ test("on a phone the globe lies under none of the controls of agent work, where 
   await send(page, "hello");
   await replied(page, "Hello from the model.");
   await expect(page.locator(".composer .meter")).toBeVisible();
+  // Letters are wider on some systems than on others.
+  await page.locator("html").evaluate((root) => root.style.setProperty("--sans", 'Verdana, "DejaVu Sans", sans-serif'));
   const [work] = await ada.call("conversations.list", {});
   for (const mode of ["ask", "accept-edits"] as const) {
     await ada.call("conversations.update", { id: work?.id as string, mode });

@@ -92,7 +92,7 @@ Each device has its own choice, which you can change under **Change**. A new one
 | **The title** | "Kitchen plan: It has a question for you." |
 | **The title and the beginning** | "Kitchen plan: The reply is ready. I compared three…" |
 
-- Private chats always say only that something is waiting.
+- Incognito chats always say only that something is waiting.
 - Choosing to say more needs your password. Choosing less does not, and it also counts for what has not been sent yet.
 - Addresses in a text are replaced by "[link]". The only link is the one to NewHarness.
 - **What it tells you** switches single kinds off, for example finished replies.

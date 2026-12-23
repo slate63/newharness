@@ -37,7 +37,7 @@ export const notices = {
   allowed: {
     title: "What notifications may use", lead: "Notifications go only to the hosts in this list. A host here is open for notifications and for nothing else.",
     push: "Push services of browser makers", pushHelp: "Carry messages to a browser whose page is closed.", none: "No host is allowed yet.",
-    host: "Host or address, with its port", hostHelp: "Such as 192.168.1.20:8090 or ntfy.sh.", allow: "Allow", needsHost: "Enter a host or address.", homeOf: (host: string) => `${host}: This is in my home network`,
+    host: "Host or address, with its port", hostHelp: "Such as 192.168.1.20:8090 or ntfy.sh.", allow: "Allow", needsHost: "Enter a host or address.", full: (most: number) => `${most} hosts is the most. Remove one first.`, homeOf: (host: string) => `${host}: This is in my home network`,
     removeLabel: (host: string) => `Remove ${host}`, removeTitle: (host: string) => `Remove ${host}?`, removeText: "Devices of everyone that use this host get nothing until it is allowed again.",
   },
 } as const;

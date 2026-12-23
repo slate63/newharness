@@ -11,6 +11,8 @@ import { Switch, TextField } from "../ui/field.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 
 const words = strings.notices.allowed;
+/** As many as the server takes. */
+const mostHosts = 20;
 
 /** For administrators: where notifications may go. Every change asks for the password. */
 export function AllowedHosts() {
@@ -24,6 +26,7 @@ export function AllowedHosts() {
   useEffect(load, [load]);
   if (!server) return <Part title={words.title}>{problem ? <Notice tone="error" action={<Button small onClick={load}>{strings.retry}</Button>}>{problem}</Notice> : <Loading />}</Part>;
 
+  const full = server.hosts.length >= mostHosts ? words.full(mostHosts) : null;
   const change = (next: Parameters<typeof changeNoticeServer>[0]): Promise<true | undefined> => { setProblem(null); return attempt(() => changeNoticeServer(next), setProblem); };
   const replace = (entry: NoticeHost): Promise<unknown> => change((now) => ({ ...now, hosts: now.hosts.map((each) => (each.host === entry.host ? entry : each)) }));
   const add = async (): Promise<void> => {
@@ -43,8 +46,8 @@ export function AllowedHosts() {
       <div ref={field} className="notice-host">
         <TextField label={words.host} help={words.hostHelp} maxLength={300} spellCheck={false} autoCapitalize="none" autoComplete="off" value={host} onChange={(next) => { setHost(next); setProblem(null); }} />
         <label className="radio"><input type="checkbox" checked={home} onChange={(event) => { setHome(event.target.checked); setProblem(null); }} /><span>{strings.notices.add.home}</span></label>
-        <div role="status">{problem && <Notice tone="error">{problem}</Notice>}</div>
-        <div><ActionButton look="primary" blocked={host.trim() ? null : words.needsHost} action={add}>{words.allow}</ActionButton></div>
+        <div role="status">{problem ? <Notice tone="error">{problem}</Notice> : full && <p className="help">{full}</p>}</div>
+        <div><ActionButton look="primary" blocked={full ?? (host.trim() ? null : words.needsHost)} action={add}>{words.allow}</ActionButton></div>
       </div>
     </Part>
   );

@@ -234,6 +234,14 @@ test("the administrator lists hosts, each for notifications alone", async ({ adm
   await confirmPassword(page);
   await expect(allowed(page).getByRole("listitem")).toHaveCount(1);
   expect(await hosts()).toEqual([{ host: "ntfy.sh:443", home: true }]);
+
+  // A full list says so before anybody enters a password.
+  await ada.confirmed("notices.setServer", { push: false, hosts: Array.from({ length: 20 }, (_, index) => ({ host: `h${index}.example.org`, home: false })) });
+  await page.reload();
+  await expect(allowed(page).getByRole("listitem")).toHaveCount(20);
+  await field.fill("one-more.example.org");
+  await expect(add).toHaveAttribute("aria-disabled", "true");
+  await expect(allowed(page)).toContainText("20 hosts is the most. Remove one first.");
 });
 
 test("a member sees only their own devices, and is told whom to ask", async ({ admin: page, server, browser, ntfy }) => {

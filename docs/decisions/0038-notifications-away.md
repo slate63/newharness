@@ -12,7 +12,7 @@ Most servers stand at home, at a private address without a certificate. Browsers
 
 **The administrator can allow the host in the dialog** in which they add their own device, with a tick that names it. Otherwise the first thing they would see is a refusal. A private address needs a second tick. A tick belongs to the host it was given for and is gone when the address in the field changes. A member sees no ticks and no list. They learn yes or no for a host that they name.
 
-**The text begins at "nothing".** A new device only says that something is waiting. The message is read by whoever runs the server that carries it, and it shows on a locked screen, which others see too. A person who wants the title or the beginning of the text chooses it, beside an example of each and a sentence that names who reads it. Saying more asks for the password, saying less does not. Private conversations stay at "nothing" whatever is chosen.
+**The text begins at "nothing".** A new device only says that something is waiting. The message is read by whoever runs the server that carries it, and it shows on a locked screen, which others see too. A person who wants the title or the beginning of the text chooses it, beside an example of each and a sentence that names who reads it. Saying more asks for the password, saying less does not. Incognito conversations stay at "nothing" whatever is chosen.
 
 **Nothing is answered from a notification.** There are no buttons for yes and no. A locked screen proves nobody's identity, and a card has to be read before it is agreed to: it names the command, the host or the change. The message only leads to the conversation, where the usual rules hold.
 

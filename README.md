@@ -176,7 +176,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time. The assistant has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set. When it splits work up between helpers, you can watch each of them and stop one without the others.
 - Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
-- The [files of a workspace](docs/guide/workfiles.md), which you can add, rename, move and delete yourself. What you delete can be brought back for 30 days, unless it was too large to keep.
+- The [files of a workspace](docs/guide/workfiles.md), which you can write in, add, rename, move and delete yourself. What you delete can be brought back for 30 days, unless it was too large to keep.
 - A token for a [git host](docs/guide/pulls.md) saved once, for all repositories there. Neither the assistant nor its commands see it.
 - Jobs that go on when the browser is closed, by hand or on a schedule.
 - [Notifications on a phone](docs/guide/notifications.md) through ntfy, or in a program of yours through a webhook, when no page is open. Off until the administrator allows a server for them.

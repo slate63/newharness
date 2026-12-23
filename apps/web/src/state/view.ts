@@ -1,4 +1,5 @@
 import { openLayer } from "./layers.ts";
+import { askToLeave, whenLeft } from "./leaving.ts";
 import { createStore } from "./store.ts";
 
 /** What is open around the conversation: the drawer on narrow screens, and the panel beside the conversation. `files` are those the conversation made, `workspace` those of its workspace. */
@@ -20,12 +21,16 @@ export function setMenuOpen(menuOpen: boolean): void {
 
 let opener: Element | null = null;
 export function showPanel(panel: PanelKind): void {
-  if (view.get().panel === null) opener = document.activeElement;
-  panelLayer ??= openLayer(closePanel);
-  view.set((state) => ({ ...state, panel }));
+  const before = view.get().panel;
+  if (before === null) opener = document.activeElement;
+  whenLeft(before === null || before === panel ? null : askToLeave("panel"), () => {
+    panelLayer ??= openLayer(closePanel);
+    view.set((state) => ({ ...state, panel }));
+  });
 }
-/** The focus goes back to what opened the panel, unless it has moved on to something outside the panel. */
-export function closePanel(): void {
+export const closePanel = (): void => whenLeft(askToLeave("panel"), endPanel);
+/** Closes the panel without a question, for when its conversation is gone from the screen. The focus goes back to what opened the panel, unless it has moved on to something outside the panel. */
+export function endPanel(): void {
   const inside = document.activeElement?.closest(".panel") !== null || document.activeElement === document.body;
   panelLayer?.();
   panelLayer = null;

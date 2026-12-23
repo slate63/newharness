@@ -21,7 +21,7 @@ const words = strings.workfiles;
 /** Whatever has to be answered before a change to a file, wherever it was begun. */
 export function FileQuestion() {
   const open = useStore(question);
-  return open && <ConfirmDialog key={open.title + open.text} title={open.title} text={open.text} action={open.action} danger={open.danger} onClose={() => open.answer(false)} onConfirm={() => open.answer(true)} />;
+  return open && <ConfirmDialog key={open.title + open.text} title={open.title} text={open.text} action={open.action} cancel={open.cancel} danger={open.danger} needsServer={open.needsServer ?? true} onClose={() => open.answer(false)} onConfirm={() => open.answer(true)} />;
 }
 
 /** What was chosen for a file or folder and needs more than a click. `folder` is the one that is open. */

@@ -13,7 +13,7 @@ export const workfiles = {
   holdsFiles: (count: number) => (count === 1 ? "Delete the folder and the file in it?" : `Delete the folder and the ${count.toLocaleString("en")} files in it?`), canUndo: (path: string) => `${path} goes with everything in it. You can undo this afterwards.`,
   tooLarge: "Too large to undo. Delete for good?", noRoom: "There is no room to keep this for an undo. Delete for good?", forGood: "Delete for good",
   actsLater: "This file can make programs run or change what the assistant is told.", helper: "A helper is working on this file.",
-  verbs: { create: "Create", rename: "Rename", move: "Move", remove: "Delete", add: "Add" }, ask: (verb: string, name: string) => `${verb} ${name}?`, anyway: (why: string, verb: string) => `${why} ${verb} anyway?`,
+  verbs: { save: "Save", create: "Create", rename: "Rename", move: "Move", remove: "Delete", add: "Add" }, ask: (verb: string, name: string) => `${verb} ${name}?`, anyway: (why: string, verb: string) => `${why} ${verb} anyway?`,
   replaceTitle: "Replace what is there?", replace: "Replace", replaceOne: (name: string) => `There is already a file with that name. Replace ${name}?`, replaceMany: (names: readonly string[]) => `There are already files with these names: ${some(names)}. Replace them?`,
   addTitle: "Add these files?", addActsLater: (names: readonly string[]) => `${names.length === 1 ? "This file" : "These files"} can make programs run or change what the assistant is told: ${some(names)}. Add anyway?`, addHelper: (names: readonly string[]) => `A helper is working on ${names.length === 1 ? "this file" : "these files"}: ${some(names)}. Add anyway?`,
   added: (count: number, folder: string) => `Added ${count === 1 ? "1 file" : `${count} files`} to ${folder}.`, tooMany: "You can add at most 500 files at once. None were added.", tooLargeToAdd: (name: string) => `${name} is larger than 200 MB, so it was not added.`,
@@ -21,5 +21,13 @@ export const workfiles = {
   cutOff: (left: number) => `The connection to the server was lost. ${left === 1 ? "1 file was" : `${left} files were`} not added.`,
   historyTitle: (name: string) => `History of ${name}`, keptFor: "Kept for 30 days.", noHistory: "Nothing is kept of this name. Changes that commands make are not listed.", notKept: "Not kept",
   acts: { made: "Made", changed: "Changed", moved: "Moved", removed: "Deleted" }, by: { person: "by you", assistant: "by the assistant" },
+  edit: {
+    label: (path: string) => `Text of ${path}`, edited: "Edited", nothing: "There is nothing to save.", undoAll: "Undo my changes", undoneAll: (path: string) => `Your changes to ${path} were taken back.`, bringBack: "Bring them back",
+    mixed: "This file mixes two kinds of line ends. Saving makes them all alike.", tooLong: "This text is too long to save. A file that is edited here may have 1,000,000 characters.",
+    leaveTitle: "Leave without saving?", leaveText: (path: string) => `Your changes to ${path} are not saved.`, leave: "Leave", stay: "Stay",
+    deleted: "This file was deleted while you were editing.", saveAgain: "Save it again",
+    changed: (byAssistant: boolean) => (byAssistant ? "The assistant changed this file while you were editing." : "This file was changed while you were editing."), noText: "It can no longer be edited here.",
+    keepMine: "Keep mine", takeTheirs: "Take theirs", choose: "You can join both in your text. Then choose which one to keep.", theirs: "In the file now", mine: "Your text", next: "Next difference", takeLines: "Use these lines",
+  },
   deletedFiles: "Deleted files", deletedLead: (folder: string) => `Give the name of a file that was deleted from ${folder}, or that was in a folder there, for example src/app.ts.`, showHistory: "Show its history",
 } as const;

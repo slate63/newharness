@@ -15,6 +15,18 @@ The button with three dots beside a file or folder has the rest: **Open**, **Ren
 
 A link is shown with an arrow. It is not followed, and cannot be changed here.
 
+## Write in a file
+
+Open a text file and write in it. **Edited** at the top says that something is not saved. Press **Save**, or Ctrl+S (on a Mac Cmd+S). Nothing is saved by itself, because programs may read the file while you write. **Undo my changes** goes back to what was saved last.
+
+If you leave the file, the panel or the page before that, you are asked first: **Leave** gives up what you wrote, **Stay** keeps it. If your session ends, your text waits on the page until you sign in again.
+
+Line ends and other marks of a file stay as they were. A file that mixes two kinds of line ends gets one kind when you save it, and the page says so before.
+
+**If the file has changed meanwhile,** nothing is written. You see what the file holds now and your own text, side by side or, where there is little room, one below the other. The lines that differ are marked. You can go on writing in your own text, and side by side an arrow takes over single places. **Keep mine** then saves your text, and **Take theirs** drops it. If the file was deleted, **Save it again** puts it back with your text.
+
+A file that is not UTF-8 text, or is longer than 1,000,000 characters, can be looked at and downloaded but not changed here.
+
 ## Undo
 
 After you delete, rename or move something, a message with **Undo** stays for ten seconds.
@@ -27,7 +39,7 @@ What a change replaced is kept for 30 days, also the contents of deleted files t
 
 - **A folder that holds files:** the question says how many.
 - **Too large to undo:** a file above 50 MB, or a folder with more than 10,000 files or 2 GB. It is deleted for good if you agree. The same is asked when the server has no room to keep it.
-- **A file that can make programs run or change what the assistant is told,** such as `.mcp.json` or `AGENTS.md`.
+- **A file that can make programs run or change what the assistant is told,** such as `.mcp.json` or `AGENTS.md`. When you write in one, you are asked at the first save after opening it.
 - **A file that a helper is working on.**
 - **Adding a file whose name is taken:** you can replace what is there.
 

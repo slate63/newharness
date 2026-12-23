@@ -20,3 +20,30 @@ span.file-entry { cursor: default; }
 .file-acts li + li { border-top: 1px solid var(--line); }
 .file-acts small { color: var(--muted); }
 .file-list li:has(> .file-entry[aria-current]) { background: var(--accent-soft); }
+.file-view header { flex-wrap: wrap; }
+.file-view header .item-actions { flex-wrap: wrap; align-items: center; margin-inline-start: auto; }
+.file-view header .badge { margin-inline-end: 0.35rem; }
+
+/* The editor is as high as its text, up to a height that leaves the page around it in sight. */
+.file-editor { --most: min(32rem, 70dvh); }
+.file-editor > .notice, .file-conflict > .notice { margin: 0.6rem 0.8rem; }
+.file-editor .text-editor { height: auto; border-radius: 0 0 var(--radius) var(--radius); overflow: clip; }
+.file-editor .text-editor .text-editor-place .cm-editor { height: auto; min-height: 7rem; max-height: var(--most); }
+.file-editor .text-editor-plain { flex: none; height: var(--most); }
+.file-conflict:focus { outline: none; }
+.file-conflict .text-editor-plain { height: calc(var(--most) / 2); }
+.conflict-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.notice-text > .conflict-actions { margin-top: 0.5rem; }
+.conflict-names { display: grid; grid-template-columns: 1fr 1fr; gap: 1.8rem; border-top: 1px solid var(--line); }
+.conflict-name { margin: 0; padding: 0.35rem 0.8rem; color: var(--muted); font-size: var(--small); font-weight: 600; }
+.file-conflict .cm-mergeView { max-height: var(--most); border-top: 1px solid var(--line); }
+.file-conflict .text-editor .text-editor-place .cm-mergeView .cm-editor { max-height: none; }
+.file-conflict .conflict-side { border-block: 1px solid var(--line); }
+.file-conflict .text-editor .text-editor-place .conflict-side .cm-editor { max-height: calc(var(--most) / 2); }
+.file-conflict .text-editor .cm-editor.cm-merge-a .cm-changedLine { background: var(--warn-soft); }
+.file-conflict .text-editor .cm-editor.cm-merge-b .cm-changedLine { background: var(--ok-soft); }
+.file-conflict .text-editor .cm-editor .cm-changedText { background: none; font-weight: 700; }
+.file-conflict .text-editor .cm-editor .cm-changedLineGutter { background: var(--accent); }
+.file-conflict .cm-merge-revert { width: 1.8rem; background: var(--sunken); }
+.file-conflict .cm-merge-revert button { min-height: 1.5rem; padding: 0; border-radius: var(--radius); color: var(--accent); font-weight: 700; }
+.file-conflict .cm-merge-revert button:hover { background: var(--hover); }

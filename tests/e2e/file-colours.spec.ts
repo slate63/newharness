@@ -34,15 +34,15 @@ test("a file of a workspace has the colours of its language, and one without a l
   writeFileSync(join(folder, "notes.txt"), "import this and return 42\n");
   await page.goto(`http://localhost:${server.port}/#/workspaces/${id}`);
   await page.getByRole("button", { name: /^notes\.txt/ }).click();
-  const plain = page.getByRole("region", { name: "notes.txt" }).locator("pre");
-  await expect(plain).toHaveText("import this and return 42\n");
+  const plain = page.getByRole("textbox", { name: "Text of notes.txt" });
+  await expect(plain).toContainText("import this and return 42");
 
   await page.getByRole("button", { name: /^src/ }).click();
   await page.getByRole("button", { name: /^sales\.py/ }).click();
-  const code = page.getByRole("region", { name: "src/sales.py" }).locator("pre");
+  const code = page.getByRole("textbox", { name: "Text of src/sales.py" });
   await expect(code.locator(".code-keyword").first()).toHaveText("import");
   await expect(code.locator(".code-comment")).toHaveText("# Adds up what was sold");
-  expect(await code.textContent()).toBe(python);
+  expect((await code.locator(".cm-line").allTextContents()).join("\n")).toBe(python);
   await expect(code.locator("b")).toHaveCount(0);
   await look(page, "workspace", code);
 

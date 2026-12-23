@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { attempt } from "../state/calls.ts";
 import { unsavedTitles } from "../state/item-edits.ts";
+import { unsavedPaths } from "../state/workfiles.ts";
 import { goInstead, type Route, routeAddress } from "../state/route.ts";
 import { serverInfo, useIsAdministrator } from "../state/server-info.ts";
 import { signOut } from "../state/session.ts";
@@ -71,9 +72,9 @@ function SettingsMenu({ current }: { current: EntryKey | null }) {
   const features = useStore(serverInfo, ({ info }) => info?.features ?? noFeatures);
   const administrator = useIsAdministrator();
   const [unsaved, setUnsaved] = useState<string[]>([]);
-  /** What was written in an item and cannot be saved goes with the session, so it asks first. */
+  /** What was written in a file, or in an item and cannot be saved, goes with the session, so it asks first. */
   const leave = async (): Promise<void> => {
-    const titles = await unsavedTitles();
+    const titles = [...(await unsavedTitles()), ...unsavedPaths()];
     if (titles.length > 0) setUnsaved(titles);
     else await signOut();
   };

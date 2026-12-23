@@ -48,7 +48,8 @@ async function support(language: LanguageDescription | null): Promise<Extension>
   return markdown({ base: markdownLanguage, codeLanguages: languages });
 }
 
-export function createEditor(parent: HTMLElement, text: string, first: EditorLook, events: EditorEvents): Editor {
+/** What a view needs to be an editor, and what can be done with it once it is there. A comparison makes its two views itself. */
+export function prepare(first: EditorLook, events: EditorEvents): { extensions: Extension; open: (view: EditorView) => Editor } {
   const [appearance, grammar] = [new Compartment(), new Compartment()];
   /** Whether Tab moves the text. Until the person has typed it goes on to the next control, as everywhere. */
   let isTyping = false;
@@ -69,63 +70,65 @@ export function createEditor(parent: HTMLElement, text: string, first: EditorLoo
     ];
   };
 
-  const view = new EditorView({
-    parent,
-    state: EditorState.create({
-      doc: text,
-      extensions: [
-        Prec.high(keymap.of([
-          { key: "Escape", run: () => { isTyping = false; return false; } },
-          { key: "Tab", run: (target) => isTyping && indentMore(target), shift: (target) => isTyping && indentLess(target) },
-          { key: "Mod-s", run: () => events.onSave() },
-        ])),
-        appearance.of(lookOf(first)), grammar.of([]),
-        EditorState.phrases.of(strings.items.editor.phrases),
-        lineNumbers(), highlightSpecialChars(), history(), search({ top: true }), syntaxHighlighting(colours),
-        keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap]),
-        EditorView.updateListener.of((update) => {
-          if (update.transactions.some((each) => each.isUserEvent("input"))) isTyping = true;
-          if (update.docChanged && !update.transactions.some((each) => each.annotation(fromElsewhere))) {
-            const changes: TextChange[] = [];
-            update.changes.iterChanges((from, to, _from, _to, insert) => changes.push([from, to, insert.toString()]));
-            events.onChange({ text: update.state.doc.toString(), changes });
-          }
-          if (update.selectionSet || update.docChanged) {
-            const { from, to, empty } = update.state.selection.main;
-            events.onSelect(empty ? null : { from, to });
-          }
-        }),
-      ],
+  const extensions = [
+    Prec.high(keymap.of([
+      { key: "Escape", run: () => { isTyping = false; return false; } },
+      { key: "Tab", run: (target) => isTyping && indentMore(target), shift: (target) => isTyping && indentLess(target) },
+      { key: "Mod-s", run: () => events.onSave() },
+    ])),
+    appearance.of(lookOf(first)), grammar.of([]),
+    EditorState.phrases.of(strings.items.editor.phrases),
+    lineNumbers(), highlightSpecialChars(), history(), search({ top: true }), syntaxHighlighting(colours),
+    keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap]),
+    EditorView.updateListener.of((update) => {
+      if (update.transactions.some((each) => each.isUserEvent("input"))) isTyping = true;
+      if (update.docChanged && !update.transactions.some((each) => each.annotation(fromElsewhere))) {
+        const changes: TextChange[] = [];
+        update.changes.iterChanges((from, to, _from, _to, insert) => changes.push([from, to, insert.toString()]));
+        events.onChange({ text: update.state.doc.toString(), changes });
+      }
+      if (update.selectionSet || update.docChanged) {
+        const { from, to, empty } = update.state.selection.main;
+        events.onSelect(empty ? null : { from, to });
+      }
     }),
-  });
+  ];
 
-  const colourIn = (name: string): void => {
+  const colourIn = (view: EditorView, name: string): void => {
     const language = languageFor(name);
     if (language === shown) return;
     shown = language;
     // Without its language a text is only less colourful.
     void support(language).catch(() => []).then((extension) => { if (!isClosed && shown === language) view.dispatch({ effects: grammar.reconfigure(extension) }); });
   };
-  colourIn(first.language);
 
-  return {
-    text: () => view.state.doc.toString(),
-    apply(changes) {
-      const { anchor, head } = view.state.selection.main;
-      view.dispatch({ changes: changes.map(([from, to, insert]) => ({ from, to, insert })), selection: { anchor: moved(anchor, changes), head: moved(head, changes) }, annotations: [fromElsewhere.of(true), Transaction.addToHistory.of(false)] });
-    },
-    reveal(line) {
-      const at = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines)).from;
-      view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
-    },
-    focus: () => view.focus(),
-    look(look) {
-      view.dispatch({ effects: appearance.reconfigure(lookOf(look)) });
-      colourIn(look.language);
-    },
-    close() {
-      isClosed = true;
-      view.destroy();
-    },
+  const open = (view: EditorView): Editor => {
+    colourIn(view, first.language);
+    return {
+      text: () => view.state.doc.toString(),
+      apply(changes) {
+        const { anchor, head } = view.state.selection.main;
+        view.dispatch({ changes: changes.map(([from, to, insert]) => ({ from, to, insert })), selection: { anchor: moved(anchor, changes), head: moved(head, changes) }, annotations: [fromElsewhere.of(true), Transaction.addToHistory.of(false)] });
+      },
+      reveal(line) {
+        const at = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines)).from;
+        view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
+      },
+      focus: () => view.focus(),
+      look(look) {
+        view.dispatch({ effects: appearance.reconfigure(lookOf(look)) });
+        colourIn(view, look.language);
+      },
+      close() {
+        isClosed = true;
+        view.destroy();
+      },
+    };
   };
+  return { extensions, open };
+}
+
+export function createEditor(parent: HTMLElement, text: string, look: EditorLook, events: EditorEvents): Editor {
+  const { extensions, open } = prepare(look, events);
+  return open(new EditorView({ parent, state: EditorState.create({ doc: text, extensions }) }));
 }

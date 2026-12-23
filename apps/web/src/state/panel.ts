@@ -7,6 +7,7 @@ import { go, route } from "./route.ts";
 import { onLeft, onPushed } from "./session.ts";
 import { createStore } from "./store.ts";
 import { closePanel, showPanel, view } from "./view.ts";
+import { hasUnsavedFile } from "./workfiles.ts";
 
 const empty: PanelState = { conversationId: null, items: [], shown: null, version: null };
 export const panel = createStore<PanelState>(empty);
@@ -15,7 +16,7 @@ onLeft(() => panel.set(empty));
 /** An item that was made in the open conversation before its panel was there. */
 let early: PanelItem | null = null;
 /** Whether a new item may open by itself. */
-const mayOpen = (): boolean => matchMedia("(min-width: 801px)").matches && !isWriting();
+const mayOpen = (): boolean => matchMedia("(min-width: 801px)").matches && !isWriting() && !hasUnsavedFile();
 
 onPushed((event) => {
   // The items that were kept have left the chat by now.

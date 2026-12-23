@@ -252,7 +252,7 @@ test("what another page or the assistant changes shows in the open folder and in
   const { ada, id } = await shop(page, server, { "src/a.txt": "one", "b.txt": "b" });
   await row(page, "src").getByRole("button", { name: /^src/ }).click();
   await row(page, "a.txt").getByRole("button", { name: /^a\.txt/ }).click();
-  const shown = page.getByRole("region", { name: "src/a.txt" }).locator("pre");
+  const shown = page.getByRole("textbox", { name: "Text of src/a.txt" });
   await expect(shown).toHaveText("one");
   await ada.call("workspaces.saveFile", { id, path: "src/new.txt", text: "", base: null });
   await expect(row(page, "new.txt")).toBeVisible();
@@ -324,7 +324,7 @@ test("agent work shows the files of its workspace beside the conversation", asyn
 test("the tree looks right on its own page", async ({ admin: page, server }) => {
   await shop(page, server, { "src/app.ts": "start();\n", "docs/a.md": "", "README.md": "# Shop\n", "package.json": "{}" });
   await row(page, "README.md").getByRole("button", { name: /^README/ }).click();
-  await expect(page.getByRole("region", { name: "README.md" }).locator("pre")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Text of README.md" })).toBeVisible();
   await page.locator(".files-head").scrollIntoViewIfNeeded();
   await look(page, "page");
   await page.getByRole("button", { name: "Actions for src", exact: true }).click();

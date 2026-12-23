@@ -7,6 +7,7 @@ import { attempt, call, explain } from "../state/calls.ts";
 import { aboutFolder } from "../state/folders.ts";
 import { go, routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
+import { forgetWorkspace } from "../state/workfiles.ts";
 import { changeWorkspace, loadWorkspaces, workspaces } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -84,6 +85,7 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
     const gone = await attempt(async () => { await call("workspaces.delete", { id }); return true; });
     setDialog(null);
     if (!gone) return;
+    forgetWorkspace(id);
     go({ screen: "workspaces", id: null });
     await attempt(loadWorkspaces);
   };

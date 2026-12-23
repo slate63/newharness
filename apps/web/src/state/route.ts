@@ -1,4 +1,5 @@
 import { whenSettled } from "./layers.ts";
+import { askToLeave, whenLeft } from "./leaving.ts";
 import { createStore } from "./store.ts";
 
 export type SettingsSection = "helpers" | "general" | "phone" | "models" | "permissions" | "git-hosts" | "account" | "privacy" | "storage" | "users" | "server" | "address" | "audit" | "api";
@@ -50,7 +51,14 @@ export function routeAddress(route: Route): string {
 export const route = createStore<Route>({ screen: "new" });
 
 export function followAddress(): void {
-  const read = (): void => route.set(parseRoute(location.hash));
+  const read = (): void => {
+    const next = parseRoute(location.hash);
+    const asked = askToLeave(next);
+    if (!asked) return route.set(next);
+    // The browser is there already. Until the person has answered, this entry of its history shows the address they are still at.
+    history.replaceState(history.state, "", routeAddress(route.get()));
+    void asked.then((yes) => { if (yes) goInstead(next); });
+  };
   read();
   addEventListener("hashchange", read);
   // A link to where the page is already changes no address, but the reader may have moved away from the message it leads to.
@@ -59,8 +67,8 @@ export function followAddress(): void {
 
 export function go(next: Route): void {
   if (routeAddress(next) === location.hash) route.set(next);
-  else whenSettled(() => { location.hash = routeAddress(next); });
+  else whenLeft(askToLeave(next), () => whenSettled(() => { location.hash = routeAddress(next); }));
 }
 
 /** Like `go`, but the address left behind is not one to step back to. */
-export const goInstead = (next: Route): void => whenSettled(() => location.replace(routeAddress(next)));
+export const goInstead = (next: Route): void => whenLeft(askToLeave(next), () => whenSettled(() => location.replace(routeAddress(next))));

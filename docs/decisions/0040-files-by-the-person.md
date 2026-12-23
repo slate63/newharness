@@ -13,4 +13,12 @@ A person can make, add, rename, move and delete the files of a workspace, on the
 - **Links are shown and left alone.** They are neither opened nor changed from here.
 - **A deleted file is found by its name.** It stands in no list, and the server can only be asked for the history of a path. "Deleted files" asks for the name. A list of what was deleted would need a method of its own.
 
-Checked by `tests/e2e/workfiles.spec.ts` and `tests/unit/agents/workfiles.test.ts`.
+**Writing in a file**, added on the same day:
+
+- **Saved by a button, not by itself.** Programs read these files while they are being written. What is not saved is asked about before the person leaves the file, the panel or the page.
+- **The question comes before the address changes, where that is possible.** A browser has gone to a link or back already when the page hears of it. The page then puts the old address into that entry of the history and asks. The price is that Back does nothing once after "Stay".
+- **A file that changed meanwhile is never joined by the page itself.** Items in the side panel are, but a line that stands there twice breaks a program. Both texts are shown and the person chooses. Where the comparison does not fit side by side, two editors stand below each other, because the library's own view only works beside each other.
+- **What is in a file is known by its hash.** "The assistant changed this file" is said only when the server told of a change by the assistant or by a command. Otherwise the page says that the file was changed, and not by whom.
+- **One file at a time.** Its text is kept outside the editor, so it outlives a rename, a deletion and a session that ends. After a reload it is gone; the browser asks before.
+
+Checked by `tests/e2e/file-editor.spec.ts`, `tests/e2e/workfiles.spec.ts` and `tests/unit/agents/workfiles.test.ts`.

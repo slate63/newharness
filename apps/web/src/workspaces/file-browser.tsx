@@ -5,13 +5,14 @@ import { languageOf } from "../code/languages.ts";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { PictureView } from "../pictures/picture.tsx";
 import { useStore } from "../state/store.ts";
-import { adding, addFiles, showEntry, showFolder, useFile, useFolder, usePlace } from "../state/workfiles.ts";
+import { adding, addFiles, fileClosed, fileLooked, type Place, showEntry, showFolder, useFile, useFileEdit, useFolder, usePlace } from "../state/workfiles.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { formatBytes } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { CopyButton, Loading, Notice } from "../ui/parts.tsx";
 import { type Acting, ActingDialog, Crumbs, downloadEntry, DropPlace, EntryMenu } from "./file-actions.tsx";
+import { FileEditor, SaveActions } from "./file-editor.tsx";
 import { inside, nameOf } from "./names.ts";
 import "../styles/workfiles.css";
 
@@ -59,7 +60,7 @@ export function FileBrowser({ workspace: { id, version, offered } }: { workspace
         {problem ? <Notice tone="error">{problem}</Notice> : !entries ? <Loading /> : entries.length === 0 ? <p className="empty">{words.emptyHere}</p>
           : <Rows key={folder} id={id} entries={entries} chosen={file} names={names} singly={singly} changeable={changeable} onAct={setActing} />}
       </DropPlace>
-      {file !== null && <FileView key={file} id={id} path={file} line={place?.line ?? null} version={version} blocked={noSaving} onClose={() => showFolder(id, folder)} onHistory={() => setActing({ what: "history", entry: { name: nameOf(file), path: file, kind: "file", bytes: 0 }, names })} />}
+      {file !== null && <FileView key={file} id={id} path={file} place={place} version={version} blocked={noSaving} onClose={() => showFolder(id, folder)} onHistory={() => setActing({ what: "history", entry: { name: nameOf(file), path: file, kind: "file", bytes: 0 }, names })} />}
     </div>
   );
 }
@@ -102,11 +103,17 @@ function Row({ id, entry, isChosen, names, singly, changeable, onAct, onGone }: 
   );
 }
 
-/** One file. `line` is where to look first. */
-function FileView({ id, path, line, version, blocked, onClose, onHistory }: { id: string; path: string; line: number | null; version: number; blocked: string | null; onClose: () => void; onHistory: () => void }) {
+/** One file. Text that may be changed is in an editor at once. The place says which line to look at first. */
+function FileView({ id, path, place, version, blocked, onClose, onHistory }: { id: string; path: string; place: Place | null; version: number; blocked: string | null; onClose: () => void; onHistory: () => void }) {
   const view = useRef<HTMLElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
-  const { value: file, problem, looked } = useFile(id, path, version);
+  const line = place?.line ?? null;
+  const [asks, setAsks] = useState(0);
+  const loaded = useFile(id, path, version + asks);
+  const { value: file, problem, looked } = loaded;
+  const edit = useFileEdit(id, path);
+  useEffect(() => { if (loaded.asked > 0) fileLooked(id, path, loaded); }, [id, path, loaded]);
+  useEffect(() => () => fileClosed(id, path), [id, path]);
   const isThere = file !== null || problem !== null;
   // Below a long list nobody would see that it opened.
   useEffect(() => { if (isThere) (mark.current ?? view.current)?.scrollIntoView({ block: line === null ? "nearest" : "center" }); }, [isThere, line]);
@@ -116,14 +123,15 @@ function FileView({ id, path, line, version, blocked, onClose, onHistory }: { id
         <code className="full-address">{path}</code>
         {file && <small>{formatBytes(file.bytes)}</small>}
         <span className="item-actions">
-          {file?.text != null && <CopyButton iconOnly small text={file.text} />}
+          {edit && <SaveActions edit={edit} />}
+          {(edit || file?.text != null) && <CopyButton iconOnly small text={edit?.text ?? file?.text ?? ""} />}
           {file && <IconButton small icon="down" label={words.download} needsServer blocked={blocked} onClick={() => downloadEntry(id, path)} />}
           <IconButton small icon="close" label={words.closeFile} onClick={onClose} />
         </span>
       </header>
-      {problem ? <Notice tone="error" action={<Button small needsServer onClick={onHistory}>{own.history}</Button>}>{problem}</Notice> : !file ? <Loading /> : (
+      {file?.picture && <div className="picture-place"><PictureView of={{ workspaceId: id, path }} name={nameOf(inside(path))} picture={file.picture} bytes={file.bytes} version={String(looked)} height={file.text === null ? 480 : 240} /></div>}
+      {edit ? <FileEditor edit={edit} place={place} onStale={() => setAsks((count) => count + 1)} /> : problem ? <Notice tone="error" action={<Button small needsServer onClick={onHistory}>{own.history}</Button>}>{problem}</Notice> : !file || file.editable ? <Loading /> : (
         <>
-          {file.picture && <div className="picture-place"><PictureView of={{ workspaceId: id, path }} name={nameOf(inside(path))} picture={file.picture} bytes={file.bytes} version={String(looked)} height={file.text === null ? 480 : 240} /></div>}
           {file.text === null ? !file.picture && <p className="empty">{file.why ?? words.binary}</p> : (
             <>
               {file.why && <p className="help file-why">{file.why}</p>}

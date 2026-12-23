@@ -21,7 +21,7 @@ import { link } from "../state/session.ts";
 import { useFeature, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { useWorkspace } from "../state/workspaces.ts";
-import { closePanel, setMenuOpen, showPanel, view, type PanelKind } from "../state/view.ts";
+import { closePanel, endPanel, setMenuOpen, showPanel, view, type PanelKind } from "../state/view.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { DropTarget } from "../ui/drop-target.tsx";
@@ -138,7 +138,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
   const made = useStore(files, (state) => (state.conversationId === id ? state.list : null));
   const present = made?.filter((file) => !file.gone).length ?? 0;
   const changed = useStore(changes, (state) => (state.conversationId === id ? (state.overview?.changes.length ?? 0) : 0));
-  useEffect(() => closePanel, []);
+  useEffect(() => endPanel, []);
   const toggle = (kind: PanelKind) => (): void => {
     if (open === kind) return closePanel();
     const newest = items.toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt)).at(-1);

@@ -315,6 +315,29 @@ describe("the address of a frame", () => {
     for (const each of [await policy(), await policy(false)]) expect(each).toMatch(/sandbox[^;]*;.*default-src 'none';.*webrtc 'block'/);
     expect((await open(`http://x/panel/${frames.issue({ theme: "light", mode: "show", load: () => undefined })}`)).status).toBe(404);
   });
+  it("lets only the app's own file run where a person points at a part of a page whose script may not", async () => {
+    const id = await chat();
+    const { panel, frames } = server.core.services;
+    const source = "<!-- a page --><!DOCTYPE html>\n<html><h1>Tea</h1>";
+    const item = panel.create(space, id, { ...page(source), type: "html" }, "user");
+    const { url } = await ada.call("panel.frame", { conversationId: id, id: item.id, theme: "light", mode: "point" });
+    const { origin } = new URL(url), file = `${origin}/panel-lib/point.js`;
+    const rules = async (headers: Record<string, string>, address = url) => { const { body, headers: sent } = await open(address, headers); return { body, policy: String(sent["content-security-policy"]) }; };
+    const held = await rules({ "user-agent": "Firefox/170" });
+    expect(held.policy).toMatch(/^sandbox allow-scripts; script-src [^ ;']+\/panel-lib\/point\.js; default-src 'none'/);
+    expect(held.policy).toContain(`script-src ${file};`);
+    expect(held.policy).toMatch(/webrtc 'block'; frame-ancestors/);
+    expect(held.body).toBe(`<!-- a page --><!DOCTYPE html><script src="${file}"></script>\n<html><h1>Tea</h1>`);
+    // Where the page's own script runs anyway, it still does.
+    expect((await rules(chromium)).policy).toContain("sandbox allow-scripts; script-src 'unsafe-inline' 'unsafe-eval'");
+    const refused = (content: string) => `http://x/panel/${frames.issue({ theme: "light", mode: "point", scripts: false, load: () => ({ ...page(content), type: "html" as const }) })}`;
+    expect((await rules(chromium, refused("<h1>a</h1>"))).policy).toContain("/panel-lib/point.js; default-src");
+    // Without a first line that names HTML the page stays as it is drawn otherwise.
+    for (const content of ["<h1>a</h1><!doctype html>", "", "<!-- never closed <!doctype html>"]) expect((await rules(chromium, refused(content))).body).toMatch(/^<script src="[^"]+point\.js"><\/script>/);
+    expect((await open(refused(`${"<!--a-->".repeat(50_000)}x`))).status).toBe(200);
+    // Shown and not pointed at, nothing of ours is in it.
+    expect((await open((await ada.call("panel.frame", { conversationId: id, id: item.id, theme: "light" })).url)).body).toBe(source);
+  });
   it("presents slides and nothing else", async () => {
     const id = await chat();
     const { panel, frames } = server.core.services;

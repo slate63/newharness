@@ -33,7 +33,7 @@ export const browserGroups: Record<string, { about: string; files: string[] }> =
     about: "Items and files, settings, accounts, connections, notifications and installing the app",
     files: [
       "accounts", "address", "api", "api-reference", "appearance", "back-and-return", "built-in-mcp", "connectors", "diff-colours", "endpoints",
-      "export", "file-colours", "file-editor", "files", "git-hosts", "guided-setup", "home-network", "install", "item-editing", "item-pictures",
+      "export", "file-colours", "file-editor", "files", "git-hosts", "guided-setup", "home-network", "install", "item-editing", "item-marking", "item-pictures",
       "keep-items", "library", "memory-import", "models", "notice-devices", "notifications", "printing", "safe-address", "services", "session-place",
       "settings-menu", "share", "sheet", "sheet-export", "slides", "viewer-colours", "web-settings", "worker", "workspace-servers",
       "workspace-servers-menu",

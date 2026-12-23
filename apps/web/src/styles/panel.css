@@ -50,3 +50,15 @@
 .panel-card strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .panel-card small { color: var(--muted); }
 .panel-card-open-word { color: var(--accent); font-size: var(--small); font-weight: 600; }
+.item-pointing { display: flex; align-items: center; gap: 0.75rem; color: var(--text); }
+.item-pointing > span { flex: 1; }
+.mark-bar { flex: none; display: flex; justify-content: flex-end; padding: 0.4rem 0.75rem; border-top: 1px solid var(--line); background: var(--raised); }
+.mark-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; }
+.piece-editor { flex: none; display: flex; flex-direction: column; height: min(16rem, 45%); border-top: 1px solid var(--edge); }
+.piece-editor > .notice { flex: none; border-radius: 0; }
+.piece-editor > .item-editor-text { flex: 1; min-height: 0; }
+.about-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; color: var(--muted); font-size: var(--small); }
+.about-line > .icon { flex: none; }
+.about-passage { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.composer > .about-line { padding: 0.4rem 0.5rem 0.4rem 0.9rem; border-bottom: 1px solid var(--line); color: var(--text); }
+.message > .about-line { margin-bottom: 0.3rem; }

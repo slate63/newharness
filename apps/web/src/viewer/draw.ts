@@ -1,4 +1,4 @@
-import type { Work } from "@newharness/documents";
+import { blocksOf, type Work } from "@newharness/documents";
 import type { Mark } from "../code/marks.ts";
 import { colouredNodes } from "../code/nodes.ts";
 import { marksInLines } from "../code/pieces.ts";
@@ -7,6 +7,7 @@ import { drawMath, hasMath } from "../markdown/math.ts";
 import { type Block, parseBlocks } from "../markdown/parse.ts";
 import { sanitizeDrawing, sanitizeText } from "../markdown/sanitize.ts";
 import { strings } from "../strings.ts";
+import { keepPlaces } from "./marking.ts";
 import { codeLines, type ViewerItem } from "./item.ts";
 
 /** What the kinds of items share for being drawn. An item's text gets into the page as text, or through the sanitiser. */
@@ -111,4 +112,8 @@ export async function finish(page: HTMLElement): Promise<HTMLElement> {
   return page;
 }
 
-export const markdown = async ({ content, dark }: ViewerItem): Promise<HTMLElement> => finish(make("article", "markdown page", ...await drawBlocks(content, dark)));
+export async function markdown({ content, dark }: ViewerItem): Promise<HTMLElement> {
+  const drawn = await drawBlocks(content, dark);
+  keepPlaces(drawn, blocksOf(content));
+  return finish(make("article", "markdown page", ...drawn));
+}

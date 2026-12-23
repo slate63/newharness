@@ -13,9 +13,11 @@ import { Icon } from "../ui/icons.tsx";
 import { ActionButton, CopyButton, CopyLaterButton, Loading, Notice } from "../ui/parts.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
 import { DownloadMenu } from "./download-menu.tsx";
-import { DraftOffer, ItemEditor } from "./item-editor.tsx";
-import { ItemFrame } from "./item-frame.tsx";
+import { DraftOffer, ItemEditor, PieceEditor } from "./item-editor.tsx";
+import { ItemFrame, type Marking } from "./item-frame.tsx";
 import { ItemMenu } from "./item-menu.tsx";
+import { askAboutPart, MarkActions, useCanAsk } from "./mark-actions.tsx";
+import type { Piece } from "./piece.ts";
 import { PanelHead } from "./side-panel.tsx";
 
 const words = strings.panel;
@@ -66,7 +68,27 @@ function Item({ conversationId, item, items, version }: { conversationId: string
   const editBlock = !isNewest ? editing.earlier : hasDraft ? editing.chooseFirst : tooLong ? editing.tooLong : null;
   /** A sheet is written in as it stands, without pressing anything first. */
   const isGrid = type === "sheet" && !isOpen && !source && editBlock === null;
+  const [piece, setPiece] = useState<(Piece & { key: number }) | null>(null);
+  const [wantsPoint, setWantsPoint] = useState(false);
+  /** The frame that was there when a passage was opened below it. It stays, or each saved version would lead back to the top. */
+  const [kept, setKept] = useState<string | null>(null);
+  const isDrawn = isNewest && !isOpen && !isGrid && !source;
+  // Its place is known only as long as it is open.
+  if (piece && !isDrawn) setPiece(null);
+  if (wantsPoint && !isDrawn) setWantsPoint(false);
+  if (kept !== null && !isDrawn) setKept(null);
   const edit = (): void => { setSource(false); setIsEditing(true); };
+  const hasBlocks = type === "markdown" || type === "slides";
+  const canAsk = useCanAsk(item);
+  const canPoint = isDrawn && (hasBlocks || (type === "html" && canAsk));
+  const isPointing = canPoint && wantsPoint;
+  const endPointing = (): void => setWantsPoint(false);
+  useEscape(isPointing, endPointing);
+  const frameKey = (isNewest ? kept : null) ?? `${number}-${reloads}`;
+  const marking = (canEdit: boolean): Marking => ({
+    isPointing, onEnd: endPointing, onPointed: (part, hash) => askAboutPart(item, part, hash),
+    ...(hasBlocks && { actions: (marked) => <MarkActions item={item} marked={marked} onAsked={endPointing} edit={canEdit ? { blocked: editBlock, open: (next) => { setKept(frameKey); setPiece({ ...next, key: (piece?.key ?? 0) + 1 }); endPointing(); } } : undefined} /> }),
+  });
   const drawn = useAtMostEvery(current?.hash ?? "", drawnEvery);
   const params = { conversationId, id, ...(number !== undefined && { version: number }) };
   return (
@@ -93,12 +115,13 @@ function Item({ conversationId, item, items, version }: { conversationId: string
           {isOpen ? <Button small look="quiet" icon="check" hint={editing.doneHint} onClick={() => setIsEditing(false)}>{editing.done}</Button> : (
             <>
               {type !== "sheet" && <Button small look="quiet" icon="edit" needsServer blocked={editBlock} onClick={edit}>{strings.edit}</Button>}
+              {canPoint && <IconButton small icon="point" label={strings.items.marking.point} aria-pressed={isPointing} needsServer onClick={() => setWantsPoint(!isPointing)} />}
               <Button small look="quiet" aria-pressed={source} onClick={() => setSource(!source)}>{source ? words.showItem : words.showSource}</Button>
             </>
           )}
-          <CopyLaterButton label={words.copy} load={async () => (isOpen || isGrid ? textOf(id) : (await call("panel.content", params)).content)} />
+          <CopyLaterButton label={words.copy} load={async () => (isOpen || isGrid || piece ? textOf(id) : (await call("panel.content", params)).content)} />
           <DownloadMenu item={item} params={{ conversationId, id, ...(!isNewest && number !== undefined && { version: number }) }} />
-          <IconButton small icon="retry" label={words.reload} needsServer onClick={() => setReloads(reloads + 1)} />
+          <IconButton small icon="retry" label={words.reload} needsServer onClick={() => { setKept(null); setReloads(reloads + 1); }} />
           <ItemMenu item={item} version={isNewest ? undefined : number} onEditAsText={type === "sheet" && !isOpen ? edit : undefined} editBlock={editBlock} />
         </span>
       </div>
@@ -107,11 +130,33 @@ function Item({ conversationId, item, items, version }: { conversationId: string
       )}
       {hasDraft && isNewest && <DraftOffer item={item} onUse={() => { setHasDraft(false); if (type !== "sheet") edit(); }} onDone={() => setHasDraft(false)} />}
       {/* A new key gives every version a frame of its own, so nothing is left over from the one before. Beside the editor the one before stays until the next is drawn. */}
-      {isOpen ? <ItemEditor item={item} result={<ItemFrame key={reloads} params={{ conversationId, id }} type={type} title={title} hash={drawn} />} />
+      {isOpen ? <ItemEditor item={item} result={<ItemFrame key={reloads} params={{ conversationId, id }} type={type} title={title} hash={drawn} marking={marking(false)} />} />
         : isGrid ? <ItemEditor key={reloads} item={item} grid={{ onEditAsText: edit }} />
-        : source ? <Source key={`${number}-${reloads}`} params={params} hash={current?.hash} language={languageOfItem(item)} /> : <ItemFrame key={`${number}-${reloads}`} params={params} type={type} title={title} hash={current?.hash} />}
+        : source ? <Source key={`${number}-${reloads}`} params={params} hash={current?.hash} language={languageOfItem(item)} /> : (
+          <>
+            <ItemFrame key={frameKey} params={isNewest ? { conversationId, id } : params} type={type} title={title} hash={piece ? drawn : current?.hash} marking={isNewest ? marking(true) : undefined} />
+            {piece && <PieceEditor key={piece.key} item={item} piece={piece} onDone={() => setPiece(null)} />}
+          </>
+        )}
     </>
   );
+}
+
+/** Escape ends something wherever the focus is, before it closes the panel. A frame has to say so itself. */
+function useEscape(isOn: boolean, end: () => void): void {
+  const ended = useRef(end);
+  useEffect(() => { ended.current = end; });
+  useEffect(() => {
+    if (!isOn) return;
+    const listen = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      ended.current();
+    };
+    document.addEventListener("keydown", listen, { capture: true });
+    return () => document.removeEventListener("keydown", listen, { capture: true });
+  }, [isOn]);
 }
 
 /** The item's text, put into the page as text with colours and nothing else. */

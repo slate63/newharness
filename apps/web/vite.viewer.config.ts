@@ -22,7 +22,7 @@ const configuration = defineConfig({
   build: {
     outDir: "dist/panel-lib", emptyOutDir: true, target: "es2022", cssTarget: ["chrome123", "firefox120", "safari17.5"], assetsInlineLimit: 0, chunkSizeWarningLimit: 900, cssCodeSplit: false, modulePreload: { polyfill: false },
     rollupOptions: {
-      input: { viewer: "src/viewer/main.ts" },
+      input: { viewer: "src/viewer/main.ts", point: "src/viewer/point.ts" },
       output: { entryFileNames: "[name].js", chunkFileNames: "chunks/[name]-[hash].js", assetFileNames: (asset) => (asset.names[0]?.endsWith(".css") ? "viewer.css" : "assets/[name]-[hash][extname]") },
     },
   },

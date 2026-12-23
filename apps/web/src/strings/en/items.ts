@@ -55,6 +55,11 @@ export const items = {
     title: (title: string) => `Keep ${title}`, help: "This makes a file of the newest version. It replaces nothing: where the name is taken, the file gets a number.", kind: "Kind of file",
     fromIncognito: "This chat is incognito. The file stays when you close the chat.", kept: (name: string, place: string) => `Kept as ${name} in ${place}.`,
   },
+  marking: {
+    about: (passage: string) => `About: ${passage}`, remove: "Remove", ask: "Ask for a change", editHere: "Edit here", editPiece: (title: string) => `A part of ${title}`,
+    point: "Point at a part", pointPage: "Tap the part you mean. Escape ends it.", pointBlocks: "Tap the part you mean. With Shift you can take several. Escape ends it.", choose: (passage: string) => `Choose: ${passage}`, marked: "What is marked",
+    tooLong: "Mark a shorter passage: at most 8,000 characters.", changed: (title: string) => `“${title}” has changed. Mark the passage again.`,
+  },
   print: { action: "Print", help: "If nothing happens, press Print, or use Share and then Print." },
   menu: {
     more: (title: string) => `More for ${title}`, rename: "Rename", renameTitle: "Rename this item", name: "Name", asText: "Edit as text", plain: "Plain text field", keepIn: "Keep in…", copyTo: "Copy to a chat", delete: "Delete",

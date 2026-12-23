@@ -29,6 +29,20 @@ describe("messages from the frame", () => {
     ]) expect(readFrameMessage({ type: "link", address }), String(address).slice(0, 40)).toBeNull();
     expect(readFrameMessage({ type: "link" })).toBeNull();
   });
+  it("takes a marked passage only as two whole numbers in their order", () => {
+    expect(readFrameMessage({ type: "marked", from: 8, to: 33, extra: 1 })).toEqual({ type: "marked", from: 8, to: 33 });
+    // Nothing is marked any more.
+    expect(readFrameMessage({ type: "marked", from: 0, to: 0 })).toEqual({ type: "marked", from: 0, to: 0 });
+    for (const [from, to] of [["x", 3], [undefined, 3], [0, undefined], [-1, 3], [5, 3], [0.5, 3], [0, Infinity], [NaN, NaN], ["0", "3"], [null, 3], [[0], [3]]]) expect(readFrameMessage({ type: "marked", from, to })).toBeNull();
+    expect(readFrameMessage({ type: "marked", from: "x" })).toBeNull();
+  });
+  it("takes a part that was pointed at only as a text of at most 4,000 characters", () => {
+    expect(readFrameMessage({ type: "pointed", part: "<h1>Tea</h1>", extra: 1 })).toEqual({ type: "pointed", part: "<h1>Tea</h1>" });
+    // Escape: nothing was chosen.
+    expect(readFrameMessage({ type: "pointed", part: "" })).toEqual({ type: "pointed", part: "" });
+    expect(readFrameMessage({ type: "pointed", part: "x".repeat(4000) })).toMatchObject({ type: "pointed" });
+    for (const part of ["x".repeat(4001), 3, null, undefined, ["a"], { length: 1 }, "\ud800"]) expect(readFrameMessage({ type: "pointed", part })).toBeNull();
+  });
 });
 
 describe("the divider", () => {

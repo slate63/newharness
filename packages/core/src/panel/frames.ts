@@ -35,6 +35,13 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c").
 function viewerPage({ type, title, language, content }: Shown, { theme, mode }: Pick<Frame, "theme" | "mode">, origin: string): string {
   return `<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Item</title><link rel="stylesheet" href="${origin}/panel-lib/viewer.css" crossorigin></head><body><script type="application/json" id="item">${json({ type, title, language, content, theme, mode })}</script><script type="module" src="${origin}/panel-lib/viewer.js" crossorigin></script></body></html>`;
 }
+/** What may stand before the first line of a page. Written so that a text of many such pieces is read only once. */
+const beginning = /^(?:\s|<!--(?:(?!-->)[\s\S])*-->)*<!doctype[^>]*>/i;
+/** A model's page with the app's own file that says which part of it was tapped. It stands first, so it hears of a tap before the page does. */
+function pointPage(content: string, origin: string): string {
+  const at = beginning.exec(content)?.[0].length ?? 0;
+  return `${content.slice(0, at)}<script src="${origin}/panel-lib/point.js"></script>${content.slice(at)}`;
+}
 const libraryTypes: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
 
 /** `/panel/<token>` and `/panel-lib/`: the only paths a frame may load. */
@@ -64,8 +71,9 @@ export const panelRoutes = (s: Services, frames: PanelFrames): Route => async (r
   if (!frame || !shown || (frame.mode === "present" && shown.type !== "slides")) { response.writeHead(404, { "content-type": "text/plain", "content-security-policy": "sandbox; default-src 'none'" }).end(expired); return true; }
   // Nothing around a tab stops a page from leading itself to another host. So a page that is printed is data for the viewer too.
   const isPage = shown.type === "html" && frame.mode !== "print";
-  const scripts = frame.mode === "print" ? "print" : !isPage ? "viewer" : frame.scripts !== false && pageScriptsAllowed(String(request.headers["user-agent"] ?? "")) ? "page" : "none";
+  const isPointed = isPage && frame.mode === "point";
+  const scripts = frame.mode === "print" ? "print" : !isPage ? "viewer" : frame.scripts !== false && pageScriptsAllowed(String(request.headers["user-agent"] ?? "")) ? "page" : isPointed ? "point" : "none";
   response.writeHead(200, { ...panelHeaders({ origin, panelOrigin, scripts }), "content-type": "text/html; charset=utf-8" });
-  response.end(isPage ? shown.content : viewerPage(shown, frame, panelOrigin));
+  response.end(isPointed ? pointPage(shown.content, panelOrigin) : isPage ? shown.content : viewerPage(shown, frame, panelOrigin));
   return true;
 };

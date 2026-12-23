@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
-import { Attachment, type ModelRef } from "@newharness/protocol";
+import { extname, join, posix } from "node:path";
+import { Attachment, type ConversationEvent, type ModelRef } from "@newharness/protocol";
 import { completeChat, type ContentPart } from "@newharness/runtime";
 import type { Engine } from "../conversation/engine.ts";
 import { asSource } from "../conversation/source.ts";
@@ -13,7 +13,7 @@ import { mediaType } from "../knowledge/extract.ts";
 import { readFile } from "../knowledge/read-file.ts";
 import { type Connections, windowOf, windowSizes } from "../models/connections.ts";
 import { priority } from "../models/queue.ts";
-import { newId } from "../storage/ids.ts";
+import { newId, now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 
@@ -26,11 +26,54 @@ const largestPicture = 15_000_000;
 export const largestAttachment = 100 * 1024 * 1024;
 
 /** What the server knows beyond what the interface is told. */
-type Stored = Attachment & { file: string; textFile?: string; /** Of one that is sent in full. */ tokens?: number; summary?: string; pages?: string[] };
+type Stored = Attachment & { file: string; /** When it came. Absent on older ones. */ addedAt?: string; textFile?: string; /** Of one that is sent in full. */ tokens?: number; summary?: string; pages?: string[] };
 /** Whether a model that sees is shown this file: a picture, also one added while the model could not see, or a scan with pictures of its pages. */
 export const isShown = ({ delivery, mediaType, bytes }: Attachment): boolean => delivery === "image" || (delivery === "unreadable" && mediaType.startsWith("image/") && bytes < largestPicture);
 /** The names it has in the attachments folder. */
 export const filesOf = (attachment: Attachment): string[] => { const { file, textFile, pages = [] } = attachment as Stored; return [file, ...(textFile ? [textFile] : []), ...pages]; };
+
+/** One spelling for paths that a file system may take for the same. */
+const alike = (path: string) => path.normalize("NFC").toLowerCase();
+/**
+ * Whether the model has read something of a file by a call, on any branch, as it can before the file is sent:
+ * - `read` gave a part of it, or a `search` showed lines of it;
+ * - a command ran while the file was there. Nobody can say what a command opened or copied, so it counts, and so does every one in the background, which may go on;
+ * - such a call is still under way.
+ */
+export function wasRead(events: readonly ConversationEvent[], attachment: Attachment): boolean {
+  const { addedAt = "" } = attachment as Stored;
+  const paths = filesOf(attachment).map((file) => alike(`/attachments/${file}`));
+  const read = (name: string, given: string, result?: EventOf<"tool">): boolean => {
+    const detail = (result?.body.detail ?? {}) as { invalid?: boolean; notAllowed?: boolean; path?: unknown; count?: number; handle?: string };
+    if (detail.invalid || detail.notAllowed) return false;
+    let args: { path?: unknown; mode?: unknown; command?: unknown; handle?: unknown; background?: unknown };
+    // What cannot be understood may have asked for the file.
+    try { args = (JSON.parse(given || "{}") ?? {}) as typeof args; } catch { args = { path: "/attachments", mode: "content", command: given }; }
+    const path = alike(posix.resolve("/workspace", String(args.path ?? "")));
+    if (name === "read") return result ? result.body.ok && paths.includes(alike(String(detail.path ?? ""))) : path === "/attachments" || paths.includes(path);
+    if (name === "search") {
+      if (args.mode !== "content" || !(path === "/attachments" || paths.includes(path))) return false;
+      return !result || Boolean(detail.count && (result.body.spill || paths.some((each) => alike(result.body.text).includes(each))));
+    }
+    if (name !== "run" || args.handle || !String(args.command ?? "").trim()) return false;
+    return !result || Boolean(detail.handle) || result.at >= addedAt;
+  };
+  const byId = new Map(events.map((event) => [event.id, event]));
+  const answered = new Set<string>();
+  for (const event of events) {
+    if (event.kind !== "tool") continue;
+    // Some programs give the calls of every step the same ids, so the call is looked for in its own step.
+    let step = event.parentId === null ? undefined : byId.get(event.parentId);
+    while (step && step.kind !== "assistant") step = step.parentId === null ? undefined : byId.get(step.parentId);
+    const call = step?.kind === "assistant" ? step.body.toolCalls.find((each) => each.id === event.body.callId) : undefined;
+    if (step) answered.add(`${step.id} ${event.body.callId}`);
+    if (read(event.body.name, call?.arguments ?? "", event)) return true;
+  }
+  return events.some((event) => event.kind === "assistant" && event.body.toolCalls.some((call) => !answered.has(`${event.id} ${call.id}`) && read(call.name, call.arguments)));
+}
+/** Whether it waits to be sent and the model has not looked at it, so the conversation holds nothing of it yet. */
+export const isUnread = (events: readonly ConversationEvent[], attachment: Attachment): boolean =>
+  !events.some((event) => event.kind === "user" && event.body.attachments.some(({ id }) => id === attachment.id)) && !wasRead(events, attachment);
 
 /** Pulls the page pictures out of a scanned PDF, inside the sandbox. */
 const pagePictures = (file: string, folder: string) => `python3 - <<'PY'
@@ -67,9 +110,10 @@ export class Attachments {
     const extension = extname(clean);
     let file = clean;
     for (let copy = 2; existsSync(join(folder, file)); copy++) file = numbered(clean, copy);
+    const addedAt = now();
     writeFileSync(join(folder, file), bytes);
 
-    const base = { id: newId(), name: file, file, mediaType: mediaType(file), bytes: bytes.length, private: isPrivate };
+    const base = { id: newId(), addedAt, name: file, file, mediaType: mediaType(file), bytes: bytes.length, private: isPrivate };
     const read = await readFile(bytes, file);
     const vision = this.#vision(space, conversation);
     let stored: Stored;
@@ -146,7 +190,10 @@ export class Attachments {
   remove(space: UserSpace, conversationId: string, id: string): void {
     const store = space.storeFor(conversationId);
     const stored = store.attachment(conversationId, id) as Stored;
-    if (this.#engine().queuedFiles(space, conversationId).includes(id) || store.events(conversationId).some((event) => event.kind === "user" && event.body.attachments.some((entry) => entry.id === id))) throw new UserError("conflict", "That file is part of a message. Delete the conversation to remove it.");
+    const events = store.events(conversationId);
+    if (this.#engine().queuedFiles(space, conversationId).includes(id) || events.some((event) => event.kind === "user" && event.body.attachments.some((entry) => entry.id === id))) throw new UserError("conflict", "That file is part of a message. Delete the conversation to remove it.");
+    // What the model has read stays in the conversation without the file.
+    if (wasRead(events, stored)) store.update(conversationId, { filesRead: [...new Set([...(store.get(conversationId).filesRead ?? []), stored.name])] });
     for (const file of filesOf(stored)) rmSync(join(this.#folder(space, conversationId), file), { force: true });
     store.deleteAttachment(id);
   }

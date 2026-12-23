@@ -19,6 +19,8 @@ export type StoredConversation = Omit<Conversation, "activity" | "commands"> & {
   helper: Helper | null;
   /** The summary of the chat this agent conversation continues. */
   seed: string;
+  /** Names of files that the model read while they waited to be sent, and that are not here any more. Absent when there are none. */
+  filesRead?: string[];
 };
 
 /** Exactly what the model is sent ahead of the history. Written once and never changed. */
@@ -49,7 +51,7 @@ export type PrefixBody = {
   instructionsHash: string;
 };
 
-type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed">;
+type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead">;
 type NewBody = Omit<Body, "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed"> & { parentId?: string; helper?: Helper | null; seed?: string };
 
 /** How many conversations a store remembers the loaded branch of. Work with its helpers fits. */

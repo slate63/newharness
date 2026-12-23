@@ -305,6 +305,57 @@ describe("the best passages", () => {
   });
 });
 
+describe("a ranking by meaning that nobody waits for any more", () => {
+  /** Never answers a question to the embedding model that has the word, and notes when such a question came and when its connection was closed. */
+  async function silent(word: string) {
+    const all = await online();
+    const { server, ada } = all;
+    const [connection] = await ada.call("models.connections", {});
+    await ada.call("models.setRoles", { embedding: { connectionId: connection?.id as string, model: "fake-embed" } });
+    const asked: number[] = [], closed: number[] = [];
+    server.model.beforeEmbedding = async (input, signal) => {
+      if (!input.some((text) => text.includes(word))) return;
+      asked.push(performance.now());
+      await new Promise<void>((resolve) => { signal?.addEventListener("abort", () => { closed.push(performance.now()); resolve(); }, { once: true }); });
+    };
+    return { ...all, asked, closed };
+  }
+  const pages = [{ number: 1, text: Array.from({ length: 30 }, (_, i) => `# Part ${i}\n\nThe lighthouse ${i} ${"word ".repeat(100)}`).join("\n\n") }];
+
+  it("ends its request when its time is over, and the next one is answered", async () => {
+    const { server, services, space, asked, closed } = await silent("lighthouse");
+    const began = performance.now();
+    expect((await bestPassages(services, space, "tower", pages, 600))[0]?.text).toContain("# Part 0");
+    await expect.poll(() => closed.length, { timeout: 2000 }).toBe(1);
+    expect((closed[0] as number) - began).toBeGreaterThan(4500);
+    expect((closed[0] as number) - began).toBeLessThan(8000);
+    // No other part of the same ranking is asked for afterwards.
+    expect(asked).toHaveLength(1);
+    const answered: string[] = [];
+    server.model.beforeEmbedding = async (input) => { answered.push(...input); };
+    const next = performance.now();
+    expect((await services.skills.ranker(space.id, "harbour", ["a car", "a harbour"]))[0]).toBe(1);
+    expect(performance.now() - next).toBeLessThan(2000);
+    expect(answered.toSorted()).toEqual(["a car", "a harbour", "harbour"]);
+  });
+
+  it("ends its request at once when the reply is stopped", async () => {
+    const { ada, play, site, finds, chat, asked, closed } = await silent("lighthouse");
+    site("example.org", { "/": html("Coast", "<p>The lighthouse stands by the harbour.</p>".repeat(20)) });
+    finds({ url: "http://example.org/", title: "Coast" });
+    const id = await chat();
+    play({ calls: [{ name: "find", args: { kind: "web", query: "harbour" } }] });
+    await ada.call("conversations.send", { id, text: "go" });
+    await expect.poll(() => asked.length, { timeout: 10_000 }).toBe(1);
+    await ada.call("conversations.stop", { id });
+    await expect.poll(() => closed.length, { timeout: 2000 }).toBe(1);
+    expect((closed[0] as number) - (asked[0] as number)).toBeLessThan(4000);
+    const view = await ada.settled(id);
+    expect(last(results(view))).toMatchObject({ ok: false, summary: "did not run" });
+    expect(asked).toHaveLength(1);
+  });
+});
+
 describe("a page that is read", () => {
   it("comes in parts, each in one frame, and the event keeps where it came from", async () => {
     const { site, chat, read, asked } = await online();

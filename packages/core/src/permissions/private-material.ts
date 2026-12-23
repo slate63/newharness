@@ -1,4 +1,5 @@
 import type { ConversationEvent } from "@newharness/protocol";
+import { isUnread } from "../attachments/attachments.ts";
 import { builtInId } from "../built-in/server.ts";
 import { slug } from "../connectors/manager.ts";
 import type { Services } from "../server/services.ts";
@@ -26,17 +27,19 @@ const notWorkspace = (name: string) => (/^workspace\b/i.test(name) ? `material o
 /**
  * What the conversation holds of the person's own, each once: whatever carries words out of it asks first when there is any.
  * - `workspace <name>`: the workspace of agent work. No other entry begins with `workspace `, so a caller can leave it out.
- * - `file <name>`: an attached file, also one that waits to be sent, because the model can read it already; and a reference file of the project,
- *   also when the conversation has left the project since.
+ * - `file <name>`: an attached file, also one that waits to be sent, because the model can read it already; one that the model read while it waited,
+ *   also when it was taken away since or stayed behind in the conversation this is a fork of; and a reference file of the project, also when the
+ *   conversation has left the project since.
  * - `MCP server <name>`: what a server that somebody added answered, also with an error, and a prompt of it. A call that was refused brought nothing.
  * - `the chat it continues`: a summary took the place of that chat, and it does not say what the chat had read.
  * - what features add by their `privateText`; one that cannot answer is named too, so that nothing leaves unasked.
  * - what a helper read whose report is in the conversation, or in a helper's brief, by the names it had there. The helper itself is gone by then.
  * A helper holds everything that the conversation it works for holds.
- * `without` leaves out this workspace and the reference files of this project, wherever they would be named, and nothing else.
+ * `without` leaves out this workspace and the reference files of this project, wherever they would be named, and with `unread` the
+ * files that wait to be sent and that the model has not read. It leaves out nothing else.
  */
-export function privateSources(services: Services, space: UserSpace, conversationId: string, without: { workspaceId?: string; projectId?: string } = {}): PrivateSource[] {
-  const { kind, workspaceId, projectId, parentId, seed, helper } = space.conversation(conversationId);
+export function privateSources(services: Services, space: UserSpace, conversationId: string, without: { workspaceId?: string; projectId?: string; unread?: boolean } = {}): PrivateSource[] {
+  const { kind, workspaceId, projectId, parentId, seed, helper, filesRead = [] } = space.conversation(conversationId);
   const store = space.storeFor(conversationId);
   const path = store.path(conversationId);
   const sources: PrivateSource[] = [];
@@ -45,7 +48,9 @@ export function privateSources(services: Services, space: UserSpace, conversatio
   if (kind === "agent" && workspaceId && workspaceId !== without.workspaceId) add(`workspace ${plain(services.workspaceName(space, workspaceId))}`);
   if (seed) add("the chat it continues");
   passedOn(helper?.private ?? []);
-  for (const file of store.attachments(conversationId)) add(`file ${plain(file.name)}`);
+  const events = without.unread ? store.events(conversationId) : [];
+  for (const file of store.attachments(conversationId)) if (!without.unread || !isUnread(events, file)) add(`file ${plain(file.name)}`);
+  for (const name of filesRead) add(`file ${plain(name)}`);
 
   // Only the id tells whether something came from the project that is left out. What was written down without one counts as from another.
   const leftOut = (from: string | undefined) => from !== undefined && from === without.projectId;

@@ -51,13 +51,14 @@ export function runOneWith(spaces: UserSpaces, workspaces: Workspaces, engine: (
       helper: { kind, files: helperKinds[kind]?.writes ? task.files : null, taskId: task.id, reports: task.reports, ...(task.private?.length ? { private: task.private } : {}) },
     });
     const stop = () => void engine().stop(child.id);
-    /** What it read of the person's own. The workspace and the project are left out as long as those who get the report have them themselves. */
+    /** What it read of the person's own. The workspace and the project are left out as long as those who get the report have them themselves, and files that only wait to be sent. */
     const whatItRead = (): PrivateSource[] | undefined => {
       const read = sources.get(spaces);
       if (!read) return undefined;
       try {
         const [own, asked] = [space.conversation(child.id), space.conversation(parent.id)];
         return read(space, child.id, {
+          unread: true,
           ...(own.workspaceId && own.workspaceId === asked.workspaceId ? { workspaceId: own.workspaceId } : {}),
           ...(own.projectId && own.projectId === asked.projectId ? { projectId: own.projectId } : {}),
         });

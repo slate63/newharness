@@ -26,17 +26,20 @@ function cut(text: string, most: number): string {
 
 /**
  * The passages of these pages that say most about the words, for a room in characters. Something of every page is among them, cut short where it
- * has to be. They come in the order of the pages, and in each page as they stand there.
+ * has to be. They come in the order of the pages, and in each page as they stand there. `signal` is that of the reply.
  */
-export async function bestPassages(services: Pick<Services, "skills">, space: UserSpace, query: string, pages: readonly Passage[], room: number): Promise<Passage[]> {
+export async function bestPassages(services: Pick<Services, "skills">, space: UserSpace, query: string, pages: readonly Passage[], room: number, signal?: AbortSignal): Promise<Passage[]> {
   const all = pages.flatMap(({ number, text }) => splitPassages(text).map((passage, place) => ({ number, place, ...passage })));
   const words = ({ heading, text }: (typeof all)[number]) => (text.includes(heading) ? text : `${heading}\n${text}`);
   const scores = lexicalScores(query, all.map(words));
   // Where no word is found, what stands first in each page goes first.
   const byWords = all.map((passage, index) => ({ passage, score: scores[index] as number })).sort((a, b) => b.score - a.score || a.passage.place - b.passage.place).map(({ passage }) => passage);
   const best = byWords.slice(0, mostByMeaning);
-  // The one ranking of the app by words, and by meaning where there is a model for that. A slow or broken one is not waited for.
-  const ranked = await within(() => services.skills.ranker(space.id, query, best.map(words)), AbortSignal.timeout(msForMeaning)).catch((): number[] => []);
+  // The one ranking of the app by words, and by meaning where there is a model for that. A slow or broken one is not waited for,
+  // and its request is ended, because the next one may need the same computer.
+  const until = AbortSignal.any([AbortSignal.timeout(msForMeaning), ...(signal ? [signal] : [])]);
+  const ranked = await within(() => services.skills.ranker(space.id, query, best.map(words), until), until).catch((): number[] => []);
+  signal?.throwIfAborted();
   const order = [...new Set([...ranked.flatMap((index) => best[index] ?? []), ...best])];
 
   const firsts = pages.flatMap(({ number }) => order.find((passage) => passage.number === number) ?? byWords.find((passage) => passage.number === number) ?? []);

@@ -22,6 +22,8 @@ export class FakeModel {
   working: FakeRequest[] = [];
   /** How long it takes to say which models it has. */
   listingMs = 0;
+  /** Waited for before an embedding request is answered. The signal says that whoever asked has gone. */
+  beforeEmbedding: (input: string[], signal: AbortSignal | undefined) => Promise<void> = async () => {};
   #cached = "";
   #calls = 0;
   constructor(script: Script = () => ({ text: "Hello." })) { this.script = script; }
@@ -39,6 +41,7 @@ export class FakeModel {
     }
     if (pathname === "/v1/embeddings") {
       const { input } = JSON.parse(init?.body ?? "{}") as { input: string[] };
+      await this.beforeEmbedding(input, init?.signal);
       return Response.json({ data: input.map((text, index) => ({ index, embedding: embedWords(text) })) });
     }
     if (pathname !== "/v1/chat/completions") return new Response("not found", { status: 404 });

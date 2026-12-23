@@ -25,8 +25,8 @@ const descriptionLimit = 200;
 /** How long the file patterns of all skills may be tried after a step, because a skill from elsewhere can name any number. */
 const longestTryMs = 250;
 const catalogueBudget = { chat: 1000, agent: 1500 } as const;
-/** Ranks texts against a query; the embedding model joins in when one is assigned. */
-export type Ranker = (userId: string, query: string, texts: string[]) => Promise<number[]>;
+/** Ranks texts against a query; the embedding model joins in when one is assigned. `signal` ends what it asks that model. */
+export type Ranker = (userId: string, query: string, texts: string[], signal?: AbortSignal) => Promise<number[]>;
 export const lexicalRanker: Ranker = async (_user, query, texts) => rankByScore(lexicalScores(query, texts));
 
 const describe = (skill: LoadedSkill) => `${skill.name.replace(/[-_]/g, " ")} ${skill.description} ${skill.parsed.header.whenToUse}`;

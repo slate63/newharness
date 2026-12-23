@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { copiedUpTo, type ConversationEvent } from "@newharness/protocol";
-import { filesOf } from "../attachments/attachments.ts";
+import { filesOf, wasRead } from "../attachments/attachments.ts";
 import { UserError } from "../errors.ts";
 import { folderBytes } from "../server/upkeep.ts";
 import { idInText, newId } from "../storage/ids.ts";
@@ -56,9 +56,12 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
   const store = space.storeFor(id);
   const original = store.get(id);
   if (original.parentId) throw new UserError("invalid", "A helper's work cannot be continued on its own.");
-  const path = withSharedNotice(settledPath(store.path(id)), store.events(id));
+  const events = store.events(id);
+  const path = withSharedNotice(settledPath(store.path(id)), events);
   const inPath = new Set(path.map((event) => event.id));
   const files = store.attachments(id).filter((file) => path.some((event) => event.kind === "user" && event.body.attachments.some((sent) => sent.id === file.id)));
+  // Those that do not come along can have been read all the same, and what was read of them does.
+  const filesRead = [...new Set([...(original.filesRead ?? []), ...store.attachments(id).filter((file) => !files.some(({ id: sent }) => sent === file.id) && wasRead(events, file)).map((file) => file.name)])];
   const items = store.db.all("SELECT * FROM panel_items WHERE conversation_id = ?", id);
   const versions = store.db.all("SELECT v.* FROM panel_versions v JOIN panel_items i ON i.id = v.item_id WHERE i.conversation_id = ?", id);
   const pages = store.db.all("SELECT * FROM web_pages WHERE conversation_id = ?", id);
@@ -95,7 +98,7 @@ export async function forkConversation(space: UserSpace, id: string, ensureRoom:
     const place = space.conversationFolder(forkId, incognito);
     if (existsSync(to)) renameSync(to, place);
     try {
-      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title, web, ...(holdsWebText(space, id) ? { webText: true } : {}) }, forkId, (copy) => {
+      return space.createConversation({ kind, pinned: false, incognito, projectId, workspaceId, model, window, effort, mode, instructions, seed, title, web, ...(holdsWebText(space, id) ? { webText: true } : {}), ...(filesRead.length ? { filesRead } : {}) }, forkId, (copy) => {
         for (const file of files) copy.saveAttachment(forkId, { ...file, id: fresh(file.id) });
         let parent: string | null = null;
         for (const [seq, event] of path.entries()) {

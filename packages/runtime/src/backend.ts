@@ -3,11 +3,11 @@ import { type ContextLength, listedLength } from "./context.ts";
 import { apiUrl, causeOf, headersFor, readFailure } from "./http.ts";
 import { ModelError, type ModelEndpoint, type ToolDefinition } from "./types.ts";
 
-async function getJson<T>(endpoint: ModelEndpoint, path: string, body?: unknown): Promise<T> {
+async function getJson<T>(endpoint: ModelEndpoint, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await endpoint.fetch(path.startsWith("/v1/") ? apiUrl(endpoint, path.slice(3)) : `${endpoint.baseUrl}${path}`, {
-      headers: headersFor(endpoint), signal: AbortSignal.timeout(20_000),
+      headers: headersFor(endpoint), signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(signal ? [signal] : [])]),
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
     });
   } catch (error) {
@@ -66,8 +66,9 @@ export async function clearSlots(endpoint: ModelEndpoint): Promise<"cleared" | "
   return failed ? "failed" : "cleared";
 }
 
-export async function embed(endpoint: ModelEndpoint, input: string[]): Promise<number[][]> {
-  const answer = await getJson<{ data: { embedding: number[]; index: number }[] }>(endpoint, "/v1/embeddings", { model: endpoint.model, input });
+/** `signal` ends the request, so that the program can go on with the next one. */
+export async function embed(endpoint: ModelEndpoint, input: string[], signal?: AbortSignal): Promise<number[][]> {
+  const answer = await getJson<{ data: { embedding: number[]; index: number }[] }>(endpoint, "/v1/embeddings", { model: endpoint.model, input }, signal);
   return answer.data.sort((a, b) => a.index - b.index).map((entry) => entry.embedding);
 }
 

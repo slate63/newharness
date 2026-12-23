@@ -147,9 +147,10 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   const memories = new Memories(embedder);
   const attachments = new Attachments(connections, workspaces, () => engine);
   // Words and, when an embedding model is there, meaning.
-  skills.ranker = async (userId, query, texts) => {
+  skills.ranker = async (userId, query, texts, signal) => {
     const byWords = rankByScore(lexicalScores(query, texts));
-    const [asked, known] = await Promise.all([embedder.embed(userId, [query], "query", AbortSignal.timeout(15_000)), embedder.embed(userId, texts, "passage", AbortSignal.timeout(60_000))]);
+    const atMost = (ms: number) => AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]);
+    const [asked, known] = await Promise.all([embedder.embed(userId, [query], "query", atMost(15_000)), embedder.embed(userId, texts, "passage", atMost(60_000))]);
     if (!asked || !known) return byWords;
     const byMeaning = rankByScore(known.vectors.map((vector) => cosine(asked.vectors[0] as Float32Array, vector)));
     return mergeRankings([byWords, byMeaning], texts.length);

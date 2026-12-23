@@ -38,7 +38,7 @@ export class Embedder {
         const part = missing.slice(start, start + batch);
         const lease = await this.#queue(`embedding:${model.queueKey}`).acquire(userId, 0, signal);
         try {
-          const vectors = await embed(model.endpoint, part.map((index) => prepared[index] as string));
+          const vectors = await embed(model.endpoint, part.map((index) => prepared[index] as string), signal);
           part.forEach((index, place) => this.#cache.set(keys[index] as string, Float32Array.from(vectors[place] ?? [])));
         } catch { return undefined; } finally { lease.release(); }
       }

@@ -62,7 +62,7 @@ export function webFind(services: Services, web: Web): OfferedFind {
    * The best of the pages that were read, each as a source, below a line that says what they are, and then what became of the others. All of it
    * stays within the room, because a result that is cut in the middle could lose the end of a source.
    */
-  async function show({ space, id, words, outputCap }: { space: UserSpace; id: string; words: string; outputCap: number }, where: string, read: readonly Seen[], failed: readonly Seen[] = [], rest: readonly Seen[] = []): Promise<string> {
+  async function show({ space, id, words, outputCap, signal }: { space: UserSpace; id: string; words: string; outputCap: number; signal: AbortSignal }, where: string, read: readonly Seen[], failed: readonly Seen[] = [], rest: readonly Seen[] = []): Promise<string> {
     const { date, weekday } = today(space), most = Math.floor(Math.min(outputCap, mostTokens) / 0.29);
     const head = `Web results for "${quoteOutside(firstOf(words, Math.floor(most / 4)))}"${where}. Today is ${weekday}, ${date}.`;
     const frame = ({ page, title }: Seen, text: string) => asSource(`web page ${page.number}`, text, factsOf(page, title));
@@ -89,7 +89,7 @@ export function webFind(services: Services, web: Web): OfferedFind {
     const roomFor = () => room - shown.reduce((sum, each) => sum + frame(each, "").length + 1, 0) - (left.length ? forLeft : 0);
     while (shown.length > 1 && roomFor() < shown.length * leastForPage) left.unshift(shown.pop() as Seen);
     if (left.length) ends.unshift(line("Read, but there is no room for:", left.map(named), forLeft));
-    const passages = await bestPassages(services, space, words, shown.map(({ page: { number } }) => ({ number, text: web.pages.text(space, id, number).text })), roomFor());
+    const passages = await bestPassages(services, space, words, shown.map(({ page: { number } }) => ({ number, text: web.pages.text(space, id, number).text })), roomFor(), signal);
     const sources = shown.map((each) => frame(each, passages.filter(({ number }) => number === each.page.number).map(({ text }) => text).join(between)));
     return [head, ...sources, ...ends].join("\n");
   }
@@ -122,7 +122,7 @@ export function webFind(services: Services, web: Web): OfferedFind {
   }
 
   /** Searches in one saved page. It reaches nobody and counts for nothing. */
-  async function inPage(space: UserSpace, words: string, place: string, { conversation: { id }, outputCap }: ToolContext): Promise<ToolOutput> {
+  async function inPage(space: UserSpace, words: string, place: string, { conversation: { id }, outputCap, signal }: ToolContext): Promise<ToolOutput> {
     const number = /^\/web\/(\d+)$/.exec(place)?.[1];
     if (number === undefined) return ownWords("in takes one page, like /web/3.", "no such web page");
     const page = web.pages.list(space, id).find((each) => each.number === Number(number));
@@ -130,7 +130,7 @@ export function webFind(services: Services, web: Web): OfferedFind {
     if (page.state !== "read") return ownWords(`Web page ${page.number} was not read. Only a page that was read can be searched.`, `web page ${page.number} was not read`);
     markWebText(services, space, id);
     return {
-      text: await show({ space, id, words, outputCap }, ` in /web/${page.number}`, [{ page, title: page.title, snippet: "" }]),
+      text: await show({ space, id, words, outputCap, signal }, ` in /web/${page.number}`, [{ page, title: page.title, snippet: "" }]),
       summary: `searched web page ${page.number} for "${firstOf(words, wordsInSummary)}"`, detail: { web: "page", words, pages: [aboutPage(page, page.title)] },
     };
   }
@@ -156,7 +156,7 @@ export function webFind(services: Services, web: Web): OfferedFind {
       markWebText(services, space, id);
       const shortly = `searched the web for "${firstOf(words, wordsInSummary)}"`;
       const wanted = chosen(words, results);
-      if (!wanted.length) return { text: `${await show({ space, id, words, outputCap }, "", [])}\nNothing was found. Try other words.`, summary: `${shortly}: nothing found`, detail: { web: "search", words, pages: [] } };
+      if (!wanted.length) return { text: `${await show({ space, id, words, outputCap, signal }, "", [])}\nNothing was found. Try other words.`, summary: `${shortly}: nothing found`, detail: { web: "search", words, pages: [] } };
       const found = web.pages.found(space, id, wanted, keeps, "search");
       const tried = await open(space, id, found, signal);
       const seen = found.map((before, index): Seen => {
@@ -168,7 +168,7 @@ export function webFind(services: Services, web: Web): OfferedFind {
       const read = opened.filter(({ page }) => page.state === "read"), failed = opened.filter(({ page }) => page.state !== "read");
       const numbers = read.map(({ page }) => page.number).join(", ");
       return {
-        text: await show({ space, id, words, outputCap }, "", read, failed, rest),
+        text: await show({ space, id, words, outputCap, signal }, "", read, failed, rest),
         summary: `${shortly}: ${numbers ? `${read.length === 1 ? "page" : "pages"} ${numbers}` : "no page could be read"}`,
         detail: { web: "search", words, pages: seen.map(({ page, title }) => aboutPage(page, title)) },
       };

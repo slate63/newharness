@@ -11,6 +11,10 @@ import { startChangesTools } from "../fixtures/mcp/changes-tools.ts";
 import { filePart, imagePart, startFiles } from "../fixtures/mcp/files-http.ts";
 import { drawnPng } from "../fixtures/pictures.ts";
 import { startLooksAndPosts } from "../fixtures/mcp/looks-and-posts.ts";
+import { type DavServer, startDavServer } from "../fixtures/dav-server.ts";
+import { startMailServer } from "../fixtures/mail-server.ts";
+import { startNextcloud } from "../fixtures/nextcloud.ts";
+import { type Certificate, makeCertificate } from "../fixtures/sealed.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 import { confirmPassword, expect, password, send, test } from "./helpers.ts";
 import { fits } from "./making.ts";
@@ -913,4 +917,262 @@ test("the list tells one's own from the administrator's, and removing says what 
       await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
     }
   } finally { await h.end(); }
+});
+
+/** Mail and files on this computer, in place of a provider. */
+async function atProvider(run: (own: { mail: Awaited<ReturnType<typeof startMailServer>>; dav: DavServer; certificate: Certificate; at: (port: number) => string }) => Promise<void>, user = "ada"): Promise<void> {
+  const certificate = makeCertificate("DNS:mail.test,IP:127.0.0.1");
+  const [mail, dav] = await Promise.all([startMailServer({ certificate, security: "tls", user, password: "app-heron-4711" }), startDavServer({ password: "app-heron-4711" })]);
+  try { await run({ mail, dav, certificate, at: (port) => `127.0.0.1:${port}` }); } finally { await Promise.all([mail.close(), dav.close()]); }
+}
+const allowTick = (page: Page) => dialogOf(page).getByRole("checkbox", { name: "Let the server reach this private address" });
+const field = (page: Page, name: string) => dialogOf(page).getByLabel(name, { exact: true });
+const heading = (page: Page, name: string) => dialogOf(page).getByRole("heading", { name, exact: true });
+/** The certificate of a server at home, compared and agreed to. */
+async function agreeToCertificate(page: Page, { fingerprint }: Certificate): Promise<void> {
+  await expect(heading(page, "Is this your server?")).toBeFocused();
+  await expect(dialogOf(page).locator(".certificate code")).toHaveText(fingerprint.replace(/(.{11}):/g, "$1"));
+  await dialogOf(page).getByRole("button", { name: "It is the same, connect" }).click();
+  await confirm(page);
+}
+
+test("an app password connects mail and shows what did not work", async ({ admin: page, server }) => {
+  await atProvider(async ({ mail, dav, certificate, at }) => {
+    const wanted = (name: string, title: string, secret: boolean) => ({ name, title, help: "", secret, required: true, initial: "" });
+    dav.answer = (_request, response) => { response.writeHead(401).end(); return true; };
+    offer({
+      id: "test-mail", name: "Test mail", category: "mail", summary: "Mail and contacts", kind: "account", address: "", shareable: false, hosts: [at(mail.imap), at(mail.smtp), at(dav.port)], changes: ["drafts"], access: [{ id: "change", title: "Read and change", headers: {}, scopes: [] }],
+      ways: [{ way: "app-password", steps: [{ text: "Make an app password with this name.", copy: "NewHarness" }, { text: "Paste it below." }], wanted: [wanted("user", "Mail address", false), wanted("password", "App password", true)] }],
+      account: { imap: at(mail.imap), smtp: at(mail.smtp), smtpSecurity: "tls", contacts: `http://${at(dav.port)}/`, hosts: [] },
+    });
+    await openList(page);
+    await expect(rows(page)).toContainText("App password");
+    await pick(page, "Test mail");
+    await expect(dialogOf(page).getByText(at(mail.imap), { exact: true })).toBeVisible();
+    await expect(dialogOf(page).getByText("Only you. An account is always yours alone.")).toBeVisible();
+    await expect(dialogOf(page).getByRole("radio")).toHaveCount(0);
+    await expect(connect(page)).toHaveAttribute("title", "Mail address is missing.");
+    await field(page, "Mail address").fill("ada@example.com");
+    await field(page, "App password").fill("wrong");
+    await expect(connect(page)).toHaveAttribute("title", 'Tick "Let the server reach this private address" first.');
+    await allowTick(page).check();
+    await shots(page, "account-connect");
+    expect([mail.seen, dav.asked]).toEqual([[], []]);
+    await connect(page).click();
+    await confirm(page);
+    await expect(heading(page, "Is this your server?")).toBeVisible();
+    await shots(page, "account-certificate");
+    // Nobody signed in before the person had compared it.
+    expect(mail.logins).toEqual([]);
+    await agreeToCertificate(page, certificate);
+    const alert = dialogOf(page).getByRole("alert");
+    await expect(alert).toContainText("Nothing could be connected, so nothing was saved.");
+    await expect(alert.getByRole("listitem")).toHaveText([/^Mail: the password was refused\./, /^Contacts: the password was refused\./]);
+    await shots(page, "account-nothing");
+    // What was typed is still there, and the certificate is not asked about twice.
+    await expect(field(page, "Mail address")).toHaveValue("ada@example.com");
+    await field(page, "App password").fill("app-heron-4711");
+    await connect(page).click();
+    await confirm(page);
+    await expect(heading(page, "Test mail is connected")).toBeFocused();
+    await expect(dialogOf(page).getByRole("listitem")).toHaveText(["Mail works.", "Contacts: the password was refused. Use an app password, not your usual one."]);
+    await expect(dialogOf(page).getByText(/^What does not work was left out\./)).toBeVisible();
+    await shots(page, "account-result");
+    // It stays until the person has read it.
+    const userId = server.core.services.accounts.users()[0]?.id as string;
+    await expect.poll(() => server.core.services.connectors.list(userId).find((each) => each.name === "Test mail")?.state).toBe("ready");
+    await expect(heading(page, "Test mail is connected")).toBeVisible();
+    await dialogOf(page).getByRole("button", { name: "Done", exact: true }).click();
+    await expect(dialogOf(page)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Test mail", exact: true })).toBeVisible();
+    expect(server.log.join("\n") + await page.content()).not.toContain("app-heron-4711");
+  }, "ada@example.com");
+});
+
+untried("another provider asks for servers and ports, and sending from a chat shows the whole mail and sends after the yes", async ({ admin: page, server }) => {
+  await atProvider(async ({ mail, certificate, at }) => {
+    await openList(page);
+    await pick(page, "Another provider");
+    await expect(dialogOf(page).getByText("the servers you enter below")).toBeVisible();
+    await expect(connect(page)).toHaveAttribute("title", "Enter at least one server.");
+    // What belongs to a mail server is asked once there is one.
+    await expect(field(page, "Encryption for sending")).toHaveCount(0);
+    await field(page, "Outgoing mail (SMTP)").fill("mail.example.com");
+    await expect(dialogOf(page).getByText("mail.example.com:465", { exact: true })).toBeVisible();
+    await field(page, "Encryption for sending").selectOption("starttls");
+    await expect(dialogOf(page).getByText("mail.example.com:587", { exact: true })).toBeVisible();
+    await expect(connect(page)).toHaveAttribute("title", "To send mail, enter the server for incoming mail too.");
+    await field(page, "Encryption for sending").selectOption("tls");
+    await field(page, "Outgoing mail (SMTP)").fill(at(mail.smtp));
+    await field(page, "Incoming mail (IMAP)").fill(at(mail.imap));
+    await field(page, "User name").fill("ada");
+    await field(page, "Password").fill("app-heron-4711");
+    await expect(connect(page)).toHaveAttribute("title", "Enter your mail address, because the user name is none.");
+    await field(page, "Your mail address").fill("ada@example.com");
+    await field(page, "Calendars (CalDAV)").fill("cal.example.com");
+    await field(page, "Secret address of a calendar").fill("https://cal.example.com/a.ics");
+    await expect(connect(page)).toHaveAttribute("title", "Enter the address of the calendars or a calendar link, not both.");
+    await field(page, "Calendars (CalDAV)").fill("");
+    await field(page, "Secret address of a calendar").fill("");
+    await allowTick(page).check();
+    // The tick was for these servers and no others.
+    await field(page, "Files (WebDAV)").fill("https://192.168.1.77:5006");
+    await expect(allowTick(page)).not.toBeChecked();
+    await field(page, "Files (WebDAV)").fill("");
+    await allowTick(page).check();
+    const reads = dialogOf(page).getByRole("checkbox", { name: "Let the assistant read without asking" });
+    await expect(dialogOf(page).getByText(/writing drafts then run without a question/)).toBeVisible();
+    await reads.check();
+    await field(page, "Name").fill("Post");
+    await shots(page, "account-other");
+    await narrow(page, "account-other");
+    await connect(page).click();
+    await confirm(page);
+    await agreeToCertificate(page, certificate);
+    await expect(dialogOf(page).getByRole("listitem")).toHaveText(["Mail works."]);
+    await dialogOf(page).getByRole("button", { name: "Done", exact: true }).click();
+    await expect(dialogOf(page)).toHaveCount(0);
+
+    server.model.script = (request) => {
+      const call = (name: string, args: object) => ({ calls: [{ name: "call_tool", args: { name: `post.${name}`, arguments: args } }] });
+      if (stepsOf(request) === 0) return call("draft_mail", { to: ["Grace Hopper <grace@example.com>"], subject: "Friday", text: "Hello Grace,\n\nFriday works.\n\nAda" });
+      if (stepsOf(request) === 1) return call("send_mail", { draft: /^id: (\S+)$/m.exec(String(request.messages.at(-1)?.content))?.[1] });
+      return { text: "I sent it." };
+    };
+    await page.evaluate("location.hash = '#/'");
+    await send(page, "Tell Grace that Friday works");
+    // The draft needed no question, and the mail does.
+    const card = page.getByRole("group").filter({ hasText: "Send this mail from ada@example.com?" });
+    await expect(card).toContainText("To: grace@example.com (Grace Hopper)");
+    await expect(card).toContainText("Friday works.");
+    await expect(card.getByRole("checkbox")).toHaveCount(0);
+    expect(mail.sent).toEqual([]);
+    await card.getByRole("button", { name: /^Allow/ }).click();
+    await expect(page.getByRole("article").getByText("I sent it.")).toBeVisible();
+    expect(mail.sent.map(({ to }) => to)).toEqual([["grace@example.com"]]);
+  });
+});
+
+untried("plain HTTP warns before it goes on", async ({ admin: page }) => {
+  await atProvider(async ({ dav, at }) => {
+    await openList(page);
+    await pick(page, "Another provider");
+    const warning = dialogOf(page).getByText("The password crosses your home network unprotected.");
+    await field(page, "Files (WebDAV)").fill(`https://${at(dav.port)}`);
+    await expect(allowTick(page)).toBeVisible();
+    await expect(warning).toHaveCount(0);
+    await field(page, "Files (WebDAV)").fill(`http://${at(dav.port)}`);
+    await expect(warning).toBeVisible();
+    await field(page, "User name").fill("ada");
+    await field(page, "Password").fill("app-heron-4711");
+    await allowTick(page).check();
+    // It is seen wherever the person has scrolled to, on a phone too.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await field(page, "User name").scrollIntoViewIfNeeded();
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    await shots(page, "account-http");
+    expect(dav.asked).toEqual([]);
+    await connect(page).click();
+    await confirm(page);
+    await expect(dialogOf(page).getByRole("listitem")).toHaveText(["Files work."]);
+  });
+});
+
+untried("a private name that only the server knows as one is asked about after its refusal", async ({ admin: page, web }) => {
+  await openList(page);
+  await pick(page, "Another provider");
+  await field(page, "Files (WebDAV)").fill("https://cloud.home.arpa");
+  await field(page, "User name").fill("ada");
+  await field(page, "Password").fill("app-heron-4711");
+  await expect(allowTick(page)).toHaveCount(0);
+  await connect(page).click();
+  await confirm(page);
+  await expect(dialogOf(page).getByRole("alert")).toContainText("cloud.home.arpa is a private address.");
+  await expect(allowTick(page)).not.toBeChecked();
+  await expect(connect(page)).toHaveAttribute("title", 'Tick "Let the server reach this private address" first.');
+  expect(web.lookups()).toEqual([]);
+});
+
+untried("a Nextcloud is connected by agreeing there", async ({ admin: page }) => {
+  const cloud = await startNextcloud("app-heron-4711");
+  try {
+    await openList(page);
+    await expect(rows(page).filter({ hasText: "Nextcloud" })).toContainText("Sign in");
+    await pick(page, "Nextcloud");
+    const begin = dialogOf(page).getByRole("button", { name: "Sign in at your Nextcloud", exact: true });
+    await expect(begin).toHaveAttribute("title", "Enter its address first.");
+    await field(page, "Address of your Nextcloud").fill(`http://127.0.0.1:${cloud.port}`);
+    await expect(dialogOf(page).getByText("The password crosses your home network unprotected.")).toBeVisible();
+    await allowTick(page).check();
+    expect(cloud.asked).toEqual([]);
+    await begin.click();
+    await confirm(page);
+    const done = dialogOf(page).getByRole("button", { name: "Done", exact: true });
+    await expect(done).toBeVisible();
+    await expect(field(page, "Address of your Nextcloud")).toHaveAttribute("readonly", "");
+    await shots(page, "account-nextcloud");
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), dialogOf(page).getByRole("button", { name: `Open 127.0.0.1:${cloud.port}` }).click()]);
+    await expect.poll(() => cloud.asked.some(({ path }) => path === "/index.php/login/v2/flow/abc")).toBe(true);
+    await tab.close();
+    await done.click();
+    await confirm(page);
+    await expect(dialogOf(page).getByRole("alert")).toHaveText("Your Nextcloud has not said yes yet. Agree there first, then press Done.");
+    // The same sign-in still counts.
+    cloud.agrees = true;
+    await done.click();
+    await confirm(page);
+    await expect(heading(page, "Nextcloud is connected")).toBeVisible();
+    await expect(dialogOf(page).getByRole("listitem")).toHaveText(["Calendar: 1 calendar.", "Contacts: 1 address book.", "Files work."]);
+    await dialogOf(page).getByRole("button", { name: "Done", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Nextcloud", exact: true })).toBeVisible();
+  } finally { await cloud.close(); }
+});
+
+test("a sign-in at a Nextcloud that is over is started again", async ({ page, server }) => {
+  const { nextcloudId } = await import("../../packages/core/src/connectors/services.ts");
+  const { forgetNextcloudOf } = await import("../../packages/core/src/personal/nextcloud.ts");
+  const entry = services.find(({ id }) => id === nextcloudId) as ServiceEntry, before = entry.checked;
+  const cloud = await startNextcloud("app-heron-4711");
+  entry.checked = "2026-12-22";
+  try {
+    const ada = await server.administrator();
+    await page.goto(`http://localhost:${server.port}/`);
+    await page.getByLabel(/^username/i).fill("ada");
+    await page.locator("input[type=password]").fill(password);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+    await openList(page);
+    await pick(page, "Nextcloud");
+    await field(page, "Address of your Nextcloud").fill(`http://127.0.0.1:${cloud.port}`);
+    await allowTick(page).check();
+    const begin = dialogOf(page).getByRole("button", { name: "Sign in at your Nextcloud", exact: true });
+    await begin.click();
+    await confirm(page);
+    const done = dialogOf(page).getByRole("button", { name: "Done", exact: true });
+    await expect(done).toBeVisible();
+    forgetNextcloudOf(server.core.services, (await ada.call("server.info", {})).user.id);
+    await done.click();
+    await confirm(page);
+    await expect(dialogOf(page).getByRole("alert")).toContainText("The time for this sign-in is over");
+    await expect(begin).toBeVisible();
+    await expect(field(page, "Address of your Nextcloud")).toHaveValue(`http://127.0.0.1:${cloud.port}`);
+  } finally { entry.checked = before; await cloud.close(); }
+});
+
+test("the secret address of a calendar can be entered again, and no password is asked for", async ({ admin: page, server }) => {
+  const { connectors, accounts } = server.core.services, userId = accounts.users()[0]?.id as string;
+  const link = "https://calendar.example.com/secret-1/basic.ics";
+  const { id } = await connectors.save(userId, { name: "Team calendar", scope: "personal", serviceId: "test", values: { calendar_link: link }, transport: { type: "account", provider: "test", user: "", mail: null, calendar: { url: "https://calendar.example.com/", link: true }, contacts: null, files: null, certificate: null } });
+  await connectors.enable(userId, id, true);
+  await connectors.consent(userId, id, connectors.describe(userId, id).consent as string);
+  await page.goto(`http://localhost:${server.port}/#/mcp/${id}`);
+  await page.getByRole("button", { name: "Enter the calendar address again" }).click();
+  await expect(heading(page, "Calendar address for Team calendar")).toBeVisible();
+  await expect(field(page, "Password")).toHaveCount(0);
+  await shots(page, "account-link");
+  await field(page, "Secret address of the calendar").fill(link.replace("secret-1", "secret-2"));
+  await dialogOf(page).getByRole("button", { name: "Save values" }).click();
+  await confirm(page);
+  await expect(dialogOf(page)).toHaveCount(0);
+  expect(connectors.account(userId, id).calendarLink).toContain("secret-2");
 });

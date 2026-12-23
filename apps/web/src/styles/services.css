@@ -18,8 +18,9 @@
 .service-blocked .icon { flex: none; margin-top: 0.1rem; }
 .no-services { display: grid; gap: 0.6rem; padding-block: 0.5rem; }
 .service-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1rem 1rem; }
-.service-title h3 { font-size: 1.125rem; }
-.service-title h3:focus { outline: none; }
+section.service-page { display: grid; gap: 0.9rem; }
+.service-page h3 { font-size: 1.125rem; }
+.service-page h3:focus { outline: none; }
 .service-page > div > .button-quiet { padding-inline-start: 0; }
 .service-page .names { margin: 0; }
 .service-choice { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.2rem 0.75rem; }
@@ -59,3 +60,11 @@ bdi.tool-address { color: var(--muted); }
 .access > .group-title { margin-bottom: 0; }
 .access > .facts-list, .access > [role="alert"] { width: 100%; }
 @media (max-width: 800px) { .call-row { grid-template-columns: minmax(0, 1fr) auto; } .call-chat { grid-column: 1; } }
+.account-parts { display: grid; gap: 0.4rem; }
+.account-parts li { display: flex; gap: 0.5rem; overflow-wrap: anywhere; }
+.account-parts .icon { flex: none; margin-top: 0.2rem; color: var(--danger); }
+.account-parts [data-works="true"] .icon { color: var(--ok); }
+.notice .account-parts { margin-top: 0.4rem; }
+.certificate { display: grid; justify-items: start; gap: 0.4rem; }
+.certificate code { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, max-content)); gap: 0.3rem 1.25rem; width: 100%; padding: 0.7rem 0.8rem; border-radius: var(--radius); background: var(--sunken); }
+.account-warning { flex: 1 0 100%; }

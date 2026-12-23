@@ -16,6 +16,8 @@ Every tool asks you first. Where **Let the assistant read without asking** is of
 
 **A service at home,** such as Home Assistant, asks for its address. The name alone is enough when it is at its usual port. NewHarness reaches a private address only when an administrator allows it, with the tick **Let the server reach this private address**.
 
+**Mail, calendars, contacts and files** of an account you have are connected from the same list, with a password that the provider makes for it. [Connecting mail, calendar, contacts and files](accounts.md) explains it.
+
 **For administrators.** **Everyone** adds the service for all people on the server. Each of them signs in or gives a key of their own, so nobody works in your account. Members can use a service only when its hosts are on the list of allowed hosts. **Let members use this service** adds them. Commands in members' workspaces may then reach these hosts too.
 
 **Asking the assistant.** You can also write "connect" and the name of a service in a chat. The assistant looks it up in the same list and puts up a card with its name, its address, every host it contacts, the access it gets and who can use it. Nothing is contacted or saved before you agree and enter your password. The access is **Read only** where the service offers that, unless you ask for more. A key is typed into the card, never into a message, and the assistant does not see it. You sign in yourself, on the screen of the MCP server. Services that need an app of your own or an address are added on the screen, and the assistant tells you where.

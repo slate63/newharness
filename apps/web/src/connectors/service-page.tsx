@@ -1,6 +1,5 @@
-import { type Connector, type Service, type ServerSettings, serviceAddress } from "@newharness/protocol";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { openInBrowser, useHostBlock } from "../host.ts";
+import { type Connector, type Service, serviceAddress } from "@newharness/protocol";
+import { useEffect, useRef, useState } from "react";
 import { RequestError } from "../protocol-client.ts";
 import { hostToAllow } from "../settings/web-form.ts";
 import { Fact, Names } from "../skills/facts.tsx";
@@ -16,18 +15,23 @@ import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
 import { TextField } from "../ui/field.tsx";
 import { formatPlainDay } from "../ui/format.ts";
-import { ActionButton, CopyButton, Loading, Notice } from "../ui/parts.tsx";
+import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
+import { AccountPage } from "./account-page.tsx";
 import { nameIsValid, nextStep, type Step } from "./form.ts";
 import { contacted, freeName } from "./service.ts";
+import { Choice, Steps, takenNames, Tick, useAdministratorLists } from "./service-parts.tsx";
 import { StepDialog } from "./step-dialogs.tsx";
 
 const words = strings.services;
-type ServiceWay = Service["ways"][number];
 /** `address` is the one a refusal was about. */
 type Problem = { text: string; refused: string | null };
 
+type PageProps = { service: Service; onBack?: () => void; backLabel?: string | undefined; onClose: () => void; onSaved: (connector: Connector) => void };
+
 /** One service of the list: what it can do and whom it contacts, before anybody is contacted. `onBack` leads to the list. */
-export function ServicePage({ service, onBack, backLabel = words.all, onClose, onSaved }: { service: Service; onBack?: () => void; backLabel?: string | undefined; onClose: () => void; onSaved: (connector: Connector) => void }) {
+export const ServicePage = (props: PageProps) => (props.service.kind === "account" ? <AccountPage {...props} /> : <RemotePage {...props} />);
+
+function RemotePage({ service, onBack, backLabel = words.all, onClose, onSaved }: PageProps) {
   const { name: title, summary, asksAddress, shareable, ways, access, reads, changes, sees, checked, quiet, blocked } = service;
   const administrator = useIsAdministrator();
   const lists = useAdministratorLists(administrator);
@@ -136,66 +140,6 @@ export function ServicePage({ service, onBack, backLabel = words.all, onClose, o
         <Button type="submit" look="primary" needsServer blocked={reason} aria-busy={busy || undefined}>{busy ? words.connecting : words.connect}</Button>
       </div>
     </form>
-  );
-}
-
-/** A server that a workspace's file named gives way to a name of the person's own, so it takes none. */
-const takenNames = (): string[] => (connectors.get().list ?? []).filter((each) => !each.workspaceId).map((each) => each.name);
-
-/** What the administrator allowed already, so that nothing is asked twice. Null for others, and until it is known. */
-function useAdministratorLists(administrator: boolean): Pick<ServerSettings, "allowedPrivate" | "hostList"> | null {
-  const [lists, setLists] = useState<Pick<ServerSettings, "allowedPrivate" | "hostList"> | null>(null);
-  useEffect(() => {
-    // Without them more is asked than needed, and the server still decides.
-    if (administrator) call("server.settings", {}).then(setLists, () => setLists({ allowedPrivate: [], hostList: [] }));
-  }, [administrator]);
-  return lists;
-}
-
-/** Radio buttons, or only the words when there is nothing to choose. */
-function Choice<T extends string>({ label, value, options, onChange, help }: { label: string; value: T | undefined; options: { id: T; title: string }[]; onChange: (id: T) => void; help?: string }) {
-  const id = useId();
-  return (
-    <div className="service-choice">
-      <span className="field-label" id={id}>{label}</span>
-      <div>
-        {options.length === 1 ? <p>{options[0]?.title}</p> : (
-          <div className="service-options" role="radiogroup" aria-labelledby={id}>
-            {options.map((each) => <label key={each.id} className="radio"><input type="radio" name={id} checked={each.id === value} onChange={() => onChange(each.id)} /><span>{each.title}</span></label>)}
-          </div>
-        )}
-        {help && <p className="help" aria-live="polite">{help}</p>}
-      </div>
-    </div>
-  );
-}
-
-function Tick({ label, help, checked, onChange }: { label: string; help: string; checked: boolean; onChange: (checked: boolean) => void }) {
-  const id = useId();
-  return (
-    <div className="service-tick">
-      <label className="radio"><input type="checkbox" aria-describedby={id} checked={checked} onChange={(event) => onChange(event.target.checked)} /><span>{label}</span></label>
-      <p className="help" id={id}>{help}</p>
-    </div>
-  );
-}
-
-/** What has to be done at the service first. A single thing needs no number. */
-function Steps({ steps }: { steps: ServiceWay["steps"] }) {
-  const noBrowser = useHostBlock("open-browser");
-  const step = ({ text, url, copy }: ServiceWay["steps"][number]): ReactNode => (
-    <>
-      <p>{text}</p>
-      {url !== undefined && <Button small icon="link" blocked={noBrowser} onClick={() => openInBrowser(url)}>{words.openHost(new URL(url).host)}</Button>}
-      {copy !== undefined && <div className="secret"><code tabIndex={0}>{copy}</code><CopyButton iconOnly small text={copy} /></div>}
-    </>
-  );
-  const [only] = steps;
-  return (
-    <section className="service-steps" aria-label={words.before}>
-      <h4 className="field-label">{words.before}</h4>
-      {steps.length === 1 && only ? <div className="step-alone">{step(only)}</div> : <ol className="sign-in-steps">{steps.map((each) => <li key={each.text}>{step(each)}</li>)}</ol>}
-    </section>
   );
 }
 

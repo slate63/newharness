@@ -66,10 +66,15 @@ export const nameIsValid = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9 _.
 
 /** The name under which the server keeps the password of an account. */
 export const accountPassword = "password";
+/** The same for the secret address of a calendar that is only a link. */
+export const calendarLink = "calendar_link";
 /** Every value a person may give for a saved connector: its secrets, and what `${NAME}` stands for in its definition. */
 export function valueNames({ transport, missingValues, workspaceId }: Pick<Connector, "transport" | "missingValues" | "workspaceId">): string[] {
   if (transport.type === "built-in") return [];
-  if (transport.type === "account") return [accountPassword];
+  if (transport.type === "account") {
+    const { mail, calendar, contacts, files } = transport;
+    return [...(mail || contacts || files || (calendar && !calendar.link) ? [accountPassword] : []), ...(calendar?.link ? [calendarLink] : [])];
+  }
   const texts = transport.type === "program" ? [transport.command, ...transport.args, ...Object.values(transport.environment)] : [transport.url, ...Object.values(transport.headers)];
   const secrets = transport.type === "program" ? transport.secretEnvironment : transport.secretHeaders;
   const inside = texts.flatMap((text) => [...text.matchAll(/\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g)].map((match) => match[1] ?? ""));

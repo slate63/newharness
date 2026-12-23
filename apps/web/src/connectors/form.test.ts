@@ -80,10 +80,17 @@ it("hands a command over to be read without its secret values, and puts those ba
   expect(withFormValues(draft, form).wanted).toEqual([{ ...want("HDR"), secret: true, initial: "Bearer abc" }, want("constructor")]);
 });
 
-it("asks for one thing only of an account, names its servers, and never offers to edit it", () => {
+it("asks an account for its password alone, names its servers, and never offers to edit it", () => {
   const place = { url: "https://dav.example.com/cal/" };
   const transport = { type: "account" as const, provider: "own", user: "${NAME}", mail: { imap: "imap.example.com:993", smtp: null, smtpSecurity: "tls" as const, from: "" }, calendar: place, contacts: place, files: null, certificate: null };
   expect(valueNames({ transport, missingValues: [] })).toEqual(["password"]);
   expect(whereItRuns(transport)).toBe("imap.example.com:993, dav.example.com:443");
   expect(isEditable({ transport } as Connector)).toBe(false);
+});
+
+it("asks for the address of a calendar that is only a link, and for a password only where one is used", () => {
+  const link = { url: "https://calendar.example.com/", link: true as const };
+  const transport = { type: "account" as const, provider: "own", user: "", mail: null, calendar: link, contacts: null, files: null, certificate: null };
+  expect(valueNames({ transport, missingValues: [] })).toEqual(["calendar_link"]);
+  expect(valueNames({ transport: { ...transport, files: { url: "https://files.example.com/" } }, missingValues: [] })).toEqual(["password", "calendar_link"]);
 });

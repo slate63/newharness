@@ -28,6 +28,18 @@ export const services = {
   failed: (name: string) => `${name} could not be connected`, mayHaveChanged: "This service may have changed since this list was made. You can enter its address yourself.", failedAtHome: "It is saved. Check that it is running and that its address and key are right. You can change them on its page.", openItsPage: "Open its page",
   noPrograms: "Programs cannot run on this server.", useService: "Use the ready-made service", saveAnyway: "Save it anyway",
   pictures: "Show pictures to the model", picturesHelp: "Pictures take room in the conversation. Off means the model reads only that a picture came.",
+  account: {
+    needsLink: "Needs a calendar link", yourServers: "the servers you enter below", who: "Who can use it", onlyYou: "Only you. An account is always yours alone.",
+    noServer: "Enter at least one server.", needsIncoming: "To send mail, enter the server for incoming mail too.", notBoth: "Enter the address of the calendars or a calendar link, not both.", needsAddress: "Enter your mail address, because the user name is none.",
+    security: "Encryption for sending", byPort: "Choose by the port", tls: "TLS from the start, usual at port 465", starttls: "STARTTLS, usual at port 587",
+    readHelp: "Searching and reading then run without a question, but not in a conversation that holds other private material or web pages.", readHelpMail: "Searching, reading and writing drafts then run without a question, but not in a conversation that holds other private material or web pages. A draft stays in your mailbox. Sending a mail always asks you.",
+    unprotected: "The password crosses your home network unprotected.", unprotectedHelp: (hosts: string) => `Nothing encrypts the connection to ${hosts}, so somebody in that network could read the password and everything that is sent. Use an address that starts with https:// if there is one.`,
+    notYetThere: "Nothing is contacted before you sign in there.",
+    signInThere: (name: string) => `Sign in at your ${name}`, thereSteps: (name: string) => `Agree at your ${name}`, openThere: (host: string) => `Open ${host}, sign in there and agree that NewHarness may use your account. That page is not part of NewHarness.`, comeBack: "Come back here and press Done. There are 20 minutes for this.", done: "Done", otherAddress: "Use another address", over: "The time for this sign-in is over, or it was used already. Start it again.",
+    trying: "Trying each part. This can take 20 seconds.", nothingWorked: "Nothing could be connected, so nothing was saved.", connected: (name: string) => `${name} is connected`, results: "What works", leftOut: "What does not work was left out. To try it again, remove this account on its page and connect it once more.",
+    certificateTitle: "Is this your server?", certificate: (host: string) => `${host} shows a certificate that no public authority vouches for, as many servers at home do. Your password was not sent over this connection, and nothing is saved yet.`, sha256: "SHA-256 of the certificate",
+    compare: "Compare it with the SHA-256 of the certificate on the server itself, for example in its settings. Every group has to be the same. If one differs, somebody may stand between NewHarness and your server, so do not agree.", same: "It is the same, connect", back: "Go back",
+  },
   page: {
     lastUsed: (ago: string) => `Last used ${ago}`, looks: "Looks", changes: "Changes, or unknown",
     changed: "This tool has changed since you allowed it.", alwaysAsks: "It asks each time, and that cannot be changed.",

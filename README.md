@@ -207,6 +207,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 
 - [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
 - [Chats](docs/guide/chats.md): choosing a model of your own for new chats, and what happens when it is not there.
+- [Connecting mail, calendar, contacts and files](docs/guide/accounts.md): app passwords, Nextcloud, servers at home, and what the assistant may do. Not tried with a real provider yet, so it is hidden at first.
 - [Documents, pages and code in the side panel](docs/guide/items.md): writing in them, and what happens when something cannot be saved.
 - [Folders you already have](docs/guide/folders.md): letting the assistant work in a folder of your NAS, step by step.
 - [Notifications](docs/guide/notices.md): what you are told, and where. [On a phone](docs/guide/notifications.md): setting up ntfy or a webhook, and who reads the text.

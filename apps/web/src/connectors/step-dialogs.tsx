@@ -7,7 +7,7 @@ import { Button } from "../ui/button.tsx";
 import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
 import { TextArea } from "../ui/field.tsx";
 import { ActionButton, Notice } from "../ui/parts.tsx";
-import { appSecret, valueNames, type Step } from "./form.ts";
+import { accountPassword, appSecret, calendarLink, valueNames, type Step } from "./form.ts";
 import { SecretField } from "./named-values.tsx";
 import { SignInDialog } from "./sign-in-dialog.tsx";
 
@@ -26,8 +26,10 @@ export function StepDialog({ step, connector, onClose }: StepProps & { step: Ste
 export function ValuesDialog({ connector, onClose }: StepProps) {
   const names = valueNames(connector);
   const [values, setValues] = useState<Record<string, string>>({});
-  // Whoever opens this for an account wants to type its password, so the field is there at once.
+  // Whoever opens this for an account wants to type its password or its address, so the field is there at once.
   const isAccount = connector.transport.type === "account";
+  const takesPassword = isAccount && names.includes(accountPassword), takesLink = isAccount && names.includes(calendarLink), onlyLink = takesLink && !takesPassword;
+  const labelOf = (name: string): string => (isAppSecret(name) ? strings.services.clientSecret : !isAccount ? name : name === calendarLink ? words.accountLink : words.accountPassword);
   const [replacing, setReplacing] = useState<string[]>(isAccount ? names : []);
   const given = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
   const isAppSecret = (name: string): boolean => name === appSecret && connector.transport.type === "remote" && connector.transport.clientSecret === true;
@@ -37,15 +39,15 @@ export function ValuesDialog({ connector, onClose }: StepProps) {
     if (await change(call("connectors.setValues", { id: connector.id, values: given }))) onClose();
   };
   return (
-    <Dialog title={isAccount ? words.passwordTitle(connector.name) : words.valuesTitle(connector.name)} onClose={onClose}>
-      <p className="help">{isOwn && `${words.valuesOwn} `}{isAccount ? words.passwordHelp : words.secretHelp}</p>
+    <Dialog title={onlyLink ? words.linkTitle(connector.name) : takesPassword ? words.passwordTitle(connector.name) : words.valuesTitle(connector.name)} onClose={onClose}>
+      <p className="help">{isOwn && `${words.valuesOwn} `}{[takesPassword && words.passwordHelp, takesLink && words.linkHelp].filter(Boolean).join(" ") || words.secretHelp}</p>
       {names.map((name) => {
         const isMissing = connector.missingValues.includes(name);
-        return <SecretField key={name} label={isAppSecret(name) ? strings.services.clientSecret : isAccount ? words.accountPassword : name} help={isMissing ? words.missing : undefined} saved={!isMissing && !replacing.includes(name)} value={values[name] ?? ""} onChange={(value) => setValues((all) => ({ ...all, [name]: value }))} onReplace={() => setReplacing([...replacing, name])} />;
+        return <SecretField key={name} label={labelOf(name)} help={isMissing ? words.missing : undefined} saved={!isMissing && !replacing.includes(name)} value={values[name] ?? ""} onChange={(value) => setValues((all) => ({ ...all, [name]: value }))} onReplace={() => setReplacing([...replacing, name])} />;
       })}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
-        <ActionButton look="primary" blocked={Object.keys(given).length > 0 ? null : isAccount ? words.noPassword : words.nothingTyped} action={save}>{isAccount ? words.savePassword : words.saveValues}</ActionButton>
+        <ActionButton look="primary" blocked={Object.keys(given).length > 0 ? null : takesPassword && !takesLink ? words.noPassword : words.nothingTyped} action={save}>{takesPassword && !takesLink ? words.savePassword : words.saveValues}</ActionButton>
       </div>
     </Dialog>
   );

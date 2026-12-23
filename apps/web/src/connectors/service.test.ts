@@ -1,6 +1,6 @@
 import type { Service } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { contacted, freeName, groupsOf, matches } from "./service.ts";
+import { contacted, freeName, groupsOf, matches, needOf } from "./service.ts";
 
 const service = (change: Partial<Service> = {}): Service => ({
   id: "board", name: "Board", category: "work", summary: "Issues and projects", kind: "remote", address: "https://board.example/mcp", asksAddress: false, hosts: ["board.example", "login.example"], shareable: true,
@@ -21,6 +21,11 @@ describe("the list of services", () => {
   it("shows its groups in one order, without empty ones", () => {
     expect(groupsOf([home, service({ category: "reference" }), service({ category: "mail" })]).map(({ category }) => category)).toEqual(["mail", "home", "reference"]);
   });
+});
+
+it("says what an account needs, which is not always an app password", () => {
+  const account = (...names: string[]) => service({ kind: "account", ways: [{ way: "app-password", steps: [], wanted: names.map((name) => ({ name, title: name, help: "", secret: false, required: true, initial: "" })) }] });
+  expect([service(), account("user", "password"), account("waitId"), account("calendar_link")].map(needOf)).toEqual(["Sign in", "App password", "Sign in", "Needs a calendar link"]);
 });
 
 it("says which hosts are contacted, and nothing before the address is known", () => {

@@ -16,7 +16,7 @@ import { ConnectionAccess } from "./connection-access.tsx";
 import { ConnectionHistory } from "./connection-history.tsx";
 import { EnableSwitch, NextStep, ConnectorMark, WorkspaceLink } from "./connectors-screen.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
-import { type AddedConnector, argumentHint, isEditable, promptCommand, valueNames } from "./form.ts";
+import { accountPassword, type AddedConnector, argumentHint, calendarLink, isEditable, promptCommand, valueNames } from "./form.ts";
 import { SignInDialog } from "./sign-in-dialog.tsx";
 import { ValuesDialog } from "./step-dialogs.tsx";
 
@@ -33,7 +33,9 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
   // In its workspace it can go by another name, so that one of the person's own keeps its name.
   const promptsAs = (workspaceId && serverNames(list ?? [], workspaceId).get(id)) || name;
   const mayEdit = scope === "personal" || administrator;
-  const mayGiveValues = valueNames(connector).length > 0 && (mayEdit || !sharedCredential);
+  const values = valueNames(connector);
+  const again = !values.includes(calendarLink) ? words.passwordAgain : values.includes(accountPassword) ? words.bothAgain : words.linkAgain;
+  const mayGiveValues = values.length > 0 && (mayEdit || !sharedCredential);
   // Where it could not even connect, the step above leads to the same sign-in.
   const mayAllow = Boolean(wantsScope) && state === "ready" && (mayEdit || !sharedCredential);
   const close = (): void => setDialog(null);
@@ -59,7 +61,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
       {sharedCredential && <Notice>{words.credentialNote}</Notice>}
       <div className="row-actions">
         {enabled && <ActionButton small action={() => change(call("connectors.restart", { id }))}>{words.restart}</ActionButton>}
-        {mayGiveValues && <Button small needsServer onClick={() => setDialog("values")}>{transport.type === "account" ? strings.connectors.passwordAgain : words.steps.values}</Button>}
+        {mayGiveValues && <Button small needsServer onClick={() => setDialog("values")}>{transport.type === "account" ? again : words.steps.values}</Button>}
         {mayEdit && !workspaceId && isEditable(connector) && <Button small needsServer onClick={() => setDialog("edit")}>{words.edit}</Button>}
       </div>
       <Tools connector={connector} />

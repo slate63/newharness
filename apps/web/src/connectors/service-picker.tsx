@@ -6,7 +6,7 @@ import "../styles/services.css";
 import { Button } from "../ui/button.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
-import { groupsOf, matches } from "./service.ts";
+import { groupsOf, matches, needOf } from "./service.ts";
 
 const words = strings.services;
 
@@ -48,12 +48,11 @@ export function ServicePicker({ onPick, onAddress }: { onPick: (service: Service
 }
 
 function ServiceRow({ service, blocked, onPick }: { service: Service; blocked: string; onPick: (service: Service) => void }) {
-  const { id, name, summary, ways, checked } = service;
-  const way = ways[0]?.way;
+  const { id, name, summary, checked } = service;
   return (
     <button type="button" className="service-row" data-service={id} onClick={() => onPick(service)}>
       <span className="service-name"><strong>{name}</strong>{checked === "" && <Badge>{words.untried}</Badge>}<small>{summary}</small></span>
-      <span className="service-needs">{way && words.needs[way]}</span>
+      <span className="service-needs">{needOf(service)}</span>
       {blocked && <span className="service-blocked"><Icon name="lock" size={16} />{blocked}</span>}
     </button>
   );

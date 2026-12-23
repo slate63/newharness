@@ -1,5 +1,6 @@
 import { type Service, serverSlug, serviceAddress } from "@newharness/protocol";
 import { strings } from "../strings.ts";
+import { signsInThere, wantedOf } from "./account.ts";
 
 const words = strings.services;
 /** Pure work on the list of services. */
@@ -15,6 +16,13 @@ export function matches({ name, summary, category }: Service, query: string): bo
 
 export const groupsOf = (list: Service[]): { category: Service["category"]; list: Service[] }[] =>
   categories.map((category) => ({ category, list: list.filter((each) => each.category === category) })).filter((group) => group.list.length > 0);
+
+/** What a person needs for it, in a few words. An account does not always take an app password. */
+export function needOf(service: Service): string {
+  const way = service.ways[0]?.way;
+  if (way !== "app-password") return way ? words.needs[way] : "";
+  return signsInThere(service) ? words.needs.register : wantedOf(service).some(({ name }) => name === "password") ? words.needs[way] : words.account.needsLink;
+}
 
 /** Every host that is contacted, exactly as the server reads what was typed. Null while the address is missing or no address. */
 export function contacted({ address, asksAddress, hosts }: Service, typed: string): string[] | null {

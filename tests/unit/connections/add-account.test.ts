@@ -6,8 +6,9 @@ import { accountFrom, furtherHosts } from "../../../packages/core/src/personal/a
 import { tryAccount } from "../../../packages/core/src/personal/try-account.ts";
 import { type AccountTransport, accountHosts, methodAccess } from "../../../packages/protocol/src/index.ts";
 import { TestClient } from "../../fixtures/client.ts";
-import { type DavServer, startDavServer } from "../../fixtures/dav-server.ts";
+import { startDavServer } from "../../fixtures/dav-server.ts";
 import { type MailServerOptions, startMailServer } from "../../fixtures/mail-server.ts";
+import { startNextcloud } from "../../fixtures/nextcloud.ts";
 import { makeCertificate } from "../../fixtures/sealed.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
 
@@ -198,21 +199,7 @@ describe("the servers of a provider", () => {
 });
 
 describe("signing in at a Nextcloud", () => {
-  type Cloud = DavServer & { agrees: boolean; polls: number; named: string; page: string };
-  async function cloud(): Promise<Cloud> {
-    const dav = await davServer(), origin = `http://${at(dav.port)}`;
-    const state = Object.assign(dav, { agrees: false, polls: 0, named: origin, page: origin });
-    dav.collections = [{ href: "/home/ada/work/", name: "Work", kind: "calendar" }, { href: "/home/ada/people/", name: "People", kind: "addressbook" }];
-    dav.answer = ({ url }, response) => {
-      const json = (value: object) => { response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value)); return true; };
-      if (url === "/index.php/login/v2") return json({ poll: { token: "token-wren", endpoint: `${origin}/index.php/login/v2/poll` }, login: `${state.page}/index.php/login/v2/flow/abc` });
-      if (url !== "/index.php/login/v2/poll") return false;
-      if (!state.agrees || dav.asked.at(-1)?.body !== "token=token-wren") { response.writeHead(404).end("[]"); return true; }
-      state.polls++;
-      return json({ server: state.named, loginName: "ada", appPassword: password });
-    };
-    return state;
-  }
+  const cloud = async () => { const made = await startNextcloud(password); cleanup.push(made.close); return made; };
   const finish = (waitId: string, more: object = {}) => input({ waitId }, { serviceId: "nextcloud", name: "Cloud", allowPrivate: true, ...more });
 
   it("connects once the person agreed there", async () => {

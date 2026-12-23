@@ -1,22 +1,32 @@
-import { notFound } from "../errors.ts";
+import { notFound, UserError } from "../errors.ts";
 import type { FeatureModule } from "../feature.ts";
+import { rootOf } from "../online/root.ts";
 import type { Handlers } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
 import { OfferedFolders } from "./offered.ts";
 import { TemporaryNotes } from "./temporary.ts";
+import { FolderTurns } from "./turns.ts";
 
 /** What the model is told of such a folder, once, at the beginning. */
 const aboutFolder = "The workspace is a folder the user also uses with other programs. Files can change between your calls. There is no undo here, so change only what was asked for.";
 
 export const foldersFeature: FeatureModule = {
   name: "folders",
-  create: ({ accounts, bus, config, db, spaces, workspaceManager, workspaces }) => {
+  create: ({ accounts, bus, config, db, engine, spaces, workspaceManager, workspaces }) => {
     const offered = new OfferedFolders({ db, root: config.offeredDir, ownPlaces: config.ownPlaces });
     const notes = new TemporaryNotes(config.dataDir, config.offeredDir);
     workspaceManager.offered = offered;
     workspaceManager.temporaryIn = (folder, path, there) => notes.note(folder, path, there);
     const isOffered = (space: UserSpace, id: string | null): id is string => id !== null && workspaceManager.has(space, id) && workspaceManager.offeredName(space, id) !== undefined;
     workspaces.agentRoot = (space, { workspaceId }) => (isOffered(space, workspaceId) ? workspaceManager.rootFor(space, workspaceId) : undefined);
+    // Each run of a conversation counts its steps in an object of its own, which tells it from the next.
+    const turns = new FolderTurns((id) => engine.turnsOf(id));
+    workspaces.takeTurn = async (space, { id, workspaceId }, signal, say) => {
+      const name = isOffered(space, workspaceId) ? workspaceManager.offeredName(space, workspaceId) : undefined;
+      if (name === undefined) return;
+      const came = await turns.take(name, rootOf(space, id), signal, () => say("Other work is changing files here. This waits until it has finished."));
+      if (!came) throw new UserError("unavailable", "Other work is still changing files in this folder, so nothing was changed. Tell the user, and try again later.");
+    };
     /** Ends what a person's conversations still have running in a folder, or in all of them. */
     const endWork = async (userId: string, name?: string): Promise<void> => {
       if (!accounts.user(userId)) return;

@@ -30,13 +30,15 @@ export class LocalWorkspace implements Workspace {
   readonly folder = "/workspace";
   readonly #commands: Commands;
   readonly #place: EnginePlace;
+  readonly #takeTurn: NonNullable<Workspace["takeTurn"]>;
   /** The place its last command went to. */
   #open: { key: string; engine: CommandEngine } | undefined;
   /** Resolves once the places before that one have ended. */
   #ended: Promise<void> = Promise.resolve();
 
-  constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts">> & { commands: Commands; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
+  constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts">> & { commands: Commands; takeTurn?: Workspace["takeTurn"]; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
     this.#commands = options.commands;
+    this.#takeTurn = options.takeTurn ?? (async () => {});
     this.#place = {
       ...(options.of ?? { userId: "", conversationId: null, workspaceId: null }), folder: this.folder, roots: options.roots, spillFolder: options.spillFolder,
       // A list that covers everything is no limit.
@@ -110,6 +112,7 @@ export class LocalWorkspace implements Workspace {
     closeSync(descriptor);
     return true;
   }
+  takeTurn(signal: AbortSignal, say: (text: string) => void): Promise<void> { return this.#takeTurn(signal, say); }
   async writeText(path: string, text: string, options?: ChangeOptions): Promise<{ created: boolean }> {
     const target = this.resolve(path);
     if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);

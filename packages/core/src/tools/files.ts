@@ -24,6 +24,12 @@ async function permit(space: ReturnType<UserSpaces["get"]>, context: ToolContext
   return `The user did not allow this change.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : " Ask what they would like instead."}`;
 }
 
+/** Before a file is read to be changed: waits for other work in the same folder. In plan mode nothing is changed, so nobody is made to wait for it. */
+async function takeTurn(space: ReturnType<UserSpaces["get"]>, workspace: Workspace, context: ToolContext, path: string): Promise<void> {
+  if (!path.startsWith(`${workspace.folder}/`) || decide({ kind: "change-file", path }, space.conversation(context.conversation.id).mode) === "block") return;
+  await workspace.takeTurn?.(context.signal, context.stream);
+}
+
 /** The hash a file had when this conversation last read or wrote it. Calls that failed name none. */
 function lastSeen(space: ReturnType<UserSpaces["get"]>, conversationId: string, path: string): string | undefined {
   for (const event of space.storeFor(conversationId).path(conversationId).toReversed()) {
@@ -123,6 +129,7 @@ export const editTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTo
     const workspace = workspaces.for(space, context.conversation);
     const target = workspace.resolve(path);
     if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
+    await takeTurn(space, workspace, context, target.path);
     const { text: whole, hash, utf8 } = await workspace.readText(target.path);
     if (!utf8) return notUtf8(target.path);
     if ((lastSeen(space, context.conversation.id, target.path) ?? hash) !== hash) return outOfDate(target.path);
@@ -161,6 +168,7 @@ export const writeTool = (spaces: UserSpaces, workspaces: Workspaces) => defineT
     const workspace = workspaces.for(space, context.conversation);
     const target = workspace.resolve(path);
     if (!target.writable) throw new UserError("refused", target.refusal ?? `${target.path} cannot be changed.`);
+    await takeTurn(space, workspace, context, target.path);
     const file = (await workspace.exists(target.path)) ? await workspace.readText(target.path) : undefined;
     if (file && !file.utf8) return notUtf8(target.path);
     const seen = lastSeen(space, context.conversation.id, target.path);

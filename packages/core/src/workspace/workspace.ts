@@ -37,6 +37,8 @@ export interface Workspace {
   readBytes(path: string, limit: number): Promise<Buffer>;
   /** Throws a FileError with the code ECHANGED when the file is not the one that `base` names. */
   writeText(path: string, text: string, options?: ChangeOptions): Promise<{ created: boolean }>;
+  /** Waits until this conversation may change files in the workspace folder, and tells `say` that it waits. Throws a UserError when it may not. Without it, nobody waits. */
+  takeTurn?(signal: AbortSignal, say: (text: string) => void): Promise<void>;
   exists(path: string): Promise<boolean>;
   list(path: string): Promise<FileEntry[]>;
   search(mode: "names" | "content", pattern: string, path: string | undefined, limit: number, signal: AbortSignal): Promise<SearchHits>;

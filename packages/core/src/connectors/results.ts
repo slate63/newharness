@@ -23,8 +23,8 @@ const longestForUser = 100_000;
 const longestName = 100;
 
 type Part = CallToolResult["content"][number];
-/** What stands in the text for a part. For a picture it is known only once all files are kept. */
-type Said = string | (() => Promise<string>);
+/** What stands in the text for a part. What is said of a picture is known only once all files are kept. */
+type Said = string | { line: string; picture: string };
 /** A link that `read` can follow, by its key. */
 type Link = { key: string; uri: string; title: string };
 /** What a result holds beside its words: ids of files that were kept, those of them that the model is shown as pictures, links, and what only the user is shown. */
@@ -40,12 +40,19 @@ export function placesOf({ config, connectors, spaces }: Pick<Services, "config"
   };
 }
 
+/** Whether the model is shown these pictures. All are asked about at once, because each can take a while. */
+async function askedAbout(ids: string[], show: ResultPlaces["show"]): Promise<Map<string, ForModel>> {
+  if (!show) return new Map();
+  const first = await Promise.all(ids.map(async (id) => ({ id, answer: await show(id) })));
+  // While one was waited for, the person can have switched off pictures, and then those that were ready before it stay away too.
+  return new Map(await Promise.all(first.map(async ({ id, answer }) => [id, answer.ok ? await show(id) : answer] as const)));
+}
+
 /** The words of a result for the model. Files are kept, and a line stands where each of them was. */
 export async function readResult(result: CallToolResult, tool: string, places: ResultPlaces): Promise<{ text: string } & ToolFiles> {
   const made = new Set<string>();
-  /** The pictures that are not for the user alone, each with what is said of it. They are asked about together once all is kept, because each can take a while. */
-  const pictures = new Map<string, Promise<ForModel> | undefined>();
-  const toModel: string[] = [];
+  /** The pictures that are not for the user alone. */
+  const pictures = new Set<string>();
   const links: Link[] = [];
   const forUser: string[] = [];
   let tried = 0;
@@ -67,8 +74,8 @@ export async function readResult(result: CallToolResult, tool: string, places: R
       const isPicture = file.picture !== null && file.picture.mediaType !== "image/svg+xml";
       const line = `${isPicture ? "Picture" : "File"} kept: ${modelName(file.path)}, ${sizeInWords(file.bytes)}`;
       if (!isPicture || !forModel) return `[${line}]`;
-      pictures.set(file.id, undefined);
-      return async () => { const why = await notShown(file.id); return `[${line}${why && `. ${why}`}]`; };
+      pictures.add(file.id);
+      return { line, picture: file.id };
     } catch (error) {
       if (isFull(error)) return notKept("no room left");
       if (error instanceof UserError) throw error;
@@ -76,15 +83,6 @@ export async function readResult(result: CallToolResult, tool: string, places: R
       places.failed?.(error);
       return notKept("it could not be stored");
     }
-  };
-  /** Why the model is not shown a picture, or nothing. */
-  const notShown = async (id: string): Promise<string> => {
-    if (!places.show) return "Not shown to you.";
-    if ([...pictures.keys()].indexOf(id) >= mostShown) return `Not shown to you, because only the first ${mostShown} pictures of a result can be.`;
-    const asked = pictures.get(id) ?? places.show(id);
-    pictures.set(id, asked);
-    const said = await asked;
-    return said.ok ? "" : said.text;
   };
   const link = (uri: string, givenTitle: string): string => {
     // Cut first, because it can be as long as the whole answer.
@@ -116,8 +114,13 @@ export async function readResult(result: CallToolResult, tool: string, places: R
     // Files and links are shown as such. Only one that was left out has to be named.
     if (part.type === "text" || (part.type === "resource" && "text" in part.resource) || /^\[(Link n|N)ot kept/.test(String(said))) forUser.push(String(said));
   }
-  const parts = await Promise.all(given.map((said) => (typeof said === "string" ? said : said())));
-  for (const [id, asked] of pictures) if ((await asked)?.ok) toModel.push(id);
+  const answers = await askedAbout([...pictures].slice(0, mostShown), places.show);
+  const toModel = [...answers].flatMap(([id, answer]) => (answer.ok ? [id] : []));
+  const parts = given.map((said) => {
+    if (typeof said === "string") return said;
+    const answer = answers.get(said.picture) ?? { ok: false, text: places.show ? `Not shown to you, because only the first ${mostShown} pictures of a result can be.` : "Not shown to you." };
+    return `[${said.line}${answer.ok ? "" : `. ${answer.text}`}]`;
+  });
   if (!parts.some((part) => part.trim()) && result.structuredContent !== undefined) parts.push(JSON.stringify(result.structuredContent));
   const shown = forUser.join("\n\n");
   return {

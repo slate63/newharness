@@ -79,7 +79,7 @@ A model that can see is shown the first four pictures of an answer. A large one 
 - The pictures are still kept, and you still see them. The model reads only that one came.
 - It cannot look at the kept file by itself either. You can attach a picture to a message, and then it is shown.
 - Pictures that the model has seen before stay in their conversation. A new conversation does not have them.
-- A copy that a command makes under another name counts as a file of the workspace.
+- An exact copy under another name is kept from it too. One that a command changed, or that was taken along into agent work, counts as a file of the workspace.
 - The switch is yours alone, also for an MCP server that everyone shares.
 
 Of one answer at most 10 files are kept, each up to 25 MB and together up to 50 MB. The assistant is told which were left out, and that also when you have no storage left. An answer larger than 64 MB is cut off, and the call fails with "The answer was too large."

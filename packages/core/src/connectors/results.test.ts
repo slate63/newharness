@@ -125,7 +125,8 @@ describe("what a tool returned", () => {
       return id === "f3" ? { ok: false as const, text: "draw.png is too large to look at." } : { ok: true as const, width: 1, height: 1 };
     };
     const { lines, made, toModel } = await read([file("files://a.txt", "x"), ...Array.from({ length: 5 }, (_, index) => image(png(index + 1, 1)))], { show });
-    expect(asked).toEqual(["f2", "f3", "f4", "f5"]);
+    // Those that may be shown are asked about once more when all are ready.
+    expect(asked).toEqual(["f2", "f3", "f4", "f5", "f2", "f4", "f5"]);
     expect(most).toBe(4);
     expect(toModel).toEqual(["f2", "f4", "f5"]);
     expect(made).toHaveLength(6);
@@ -136,11 +137,11 @@ describe("what a tool returned", () => {
     const asked: string[] = [];
     const show = async (id: string) => { asked.push(id); return { ok: true as const, width: 1, height: 1 }; };
     const { toModel, lines } = await read([{ ...image(png(1, 1)), annotations: { audience: ["user"] } }, image(png(2, 2))], { show });
-    expect([asked, toModel]).toEqual([["f2"], ["f2"]]);
+    expect([[...new Set(asked)], toModel]).toEqual([["f2"], ["f2"]]);
     expect(lines[0]).toBe("[Shown to the user only]");
     const same = { id: "one", name: "draw.png", path: "/received/draw.png", bytes: 9, picture: pictureOf(png(1, 1)) } as MadeFile;
     const twice = await readResult({ content: [image(png(1, 1)), image(png(1, 1))] } as CallToolResult, "draw", { show, keep: async () => same });
-    expect([asked, twice.toModel]).toEqual([["f2", "one"], ["one"]]);
+    expect([[...new Set(asked)], twice.toModel]).toEqual([["f2", "one"], ["one"]]);
   });
 
   it("notes that a picture came and was not shown, and nothing where none came", async () => {

@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import type { FakeReply, FakeRequest } from "../fixtures/fake-model.ts";
@@ -153,6 +155,19 @@ describe("with pictures of an MCP server switched off", () => {
     expect(picturesIn(last())).toEqual([asSent(png(20, 10))]);
   });
 
+  it("an exact copy under another name is not shown either, and another picture of the workspace is", async () => {
+    const id = await h.chat();
+    await go(id, [chart], [imagePart(png(20, 10))]);
+    const folder = join(h.space.conversationFolder(id), "scratch");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "copy.png"), png(20, 10));
+    await writeFile(join(folder, "other.png"), png(10, 20));
+    expect((await go(id, [read("/workspace/copy.png")])).detail.toModel).toEqual([]);
+    expect(h.server.model.requests.flatMap(picturesIn)).toEqual([]);
+    expect((await go(id, [read("/workspace/other.png")])).detail.toModel).toHaveLength(1);
+    expect(picturesIn(last())).toEqual([asSent(png(10, 20))]);
+  });
+
   it("one that came before it was switched off is not looked at again", async () => {
     await h.ada.call("connectors.setPictures", { id: connectorId, pictures: true });
     const id = await h.chat();
@@ -162,19 +177,20 @@ describe("with pictures of an MCP server switched off", () => {
     expect(picturesIn(last())).toHaveLength(4);
   });
 
-  it("one whose smaller copy is still being made when it is switched off is not shown", async () => {
+  it("one whose smaller copy is still being made when it is switched off is not shown, nor one that was ready before it", async () => {
     await h.ada.call("connectors.setPictures", { id: connectorId, pictures: true });
     const id = await h.chat();
-    const ended = go(id, [chart], [imagePart(png(3000, 2000))]);
-    let [file] = await kept(id);
-    while (!file) { await new Promise((resolve) => setTimeout(resolve, 20)); [file] = await kept(id); }
+    const ended = go(id, [chart], [imagePart(png(20, 10)), imagePart(png(3000, 2000))]);
+    const large = async () => (await kept(id)).find(({ picture }) => picture?.width === 3000);
+    let file = await large();
+    while (!file) { await new Promise((resolve) => setTimeout(resolve, 20)); file = await large(); }
     // It is waited for from the moment after it was kept.
     await new Promise((resolve) => setTimeout(resolve, 200));
     await h.ada.call("connectors.setPictures", { id: connectorId, pictures: false });
     const copy = png(900, 600);
     h.services.spaces.pictures.keepView(h.space, id, file.id, copy, { mediaType: "image/png", width: 900, height: 600, moving: false });
     const { text, detail } = await ended;
-    expect(text).toContain("came from an MCP server whose pictures are not shown to you.");
+    expect(text.split("came from an MCP server whose pictures are not shown to you.")).toHaveLength(3);
     expect(detail.toModel).toEqual([]);
     expect(h.server.model.requests.flatMap(picturesIn)).toEqual([]);
   });

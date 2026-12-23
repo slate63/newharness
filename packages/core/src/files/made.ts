@@ -102,8 +102,9 @@ export class MadeFiles {
         const row = known
           ?? this.#save(space, root, place, [{ path, bytes: bytes.length, modified: sizeInside(folder, join(folder, path))?.modified ?? new Date(), picture: pictureOf(bytes) }])[0] as Row;
         const { from: earlier = [], mediaType: isPicture } = notedIn(row);
-        // The same file can come from several, and each of them can be switched off.
-        if (from !== undefined && isPicture && !earlier.includes(from)) this.#noteMore(space, root, String(row.id), { from: [...earlier, from] });
+        // The same picture can come from several, and each of them can be switched off. A copy under another name comes from where the first did.
+        const givers = isPicture ? [...new Set([...earlier, ...(from === undefined ? await this.#giversOf(space, root, folder, bytes) : [from])])] : [];
+        if (givers.length > earlier.length) this.#noteMore(space, root, String(row.id), { from: givers });
         if (!known) this.#tell(space, root);
         // A helper's event is in another store, or goes with the helper.
         if (eventId === null || root !== conversationId) return this.#shown(space, row);
@@ -114,6 +115,14 @@ export class MadeFiles {
         throw error;
       } finally { release(); }
     });
+  }
+
+  /** The MCP servers that gave this very picture to the conversation, under whatever name. */
+  async #giversOf(space: UserSpace, root: string, folder: string, bytes: Buffer): Promise<string[]> {
+    const rows = space.storeFor(root).db.all(`SELECT * FROM made_files WHERE conversation_id = ? AND place = 'tool' AND bytes = ? AND picture LIKE '%"from":%'`, root, bytes.length);
+    const givers: string[] = [];
+    for (const row of rows) if (await holds(folder, String(row.path), bytes)) givers.push(...(notedIn(row).from ?? []));
+    return givers;
   }
 
   /** Compares the chat's folder with what is known of it, and answers what is new or changed. In agent work there is nothing to look at. */

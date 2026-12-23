@@ -12,6 +12,7 @@ Your conversations, projects, files, memories, skills, workspaces and settings a
 - **API keys** let your own programs use the server as you. Only a hash of each is stored, with its name, when it was made and when it was last used.
 - **Incognito conversations** are kept in memory, and their attachments in a temporary folder on the server. They never go into the database. They are wiped when you close them or the server restarts. The model still receives their text.
 - **Model programs you share.** A model program that several people use through a connection keeps text it has read to answer faster, for everyone who uses it. This server empties the model's slot between people where the program allows it, and stops showing how much was read from the cache. Someone patient could still learn from the speed of an answer that a text had been read before. For your own llama.cpp server, `--cache-ram 0` keeps it from holding older prompts.
+- **Web pages the assistant read.** Their text is kept with the conversation and deleted with it. Results of Brave and Tavily are not stored, only the pages that were read. The connection log holds the sites that were opened, not the full addresses or the search words. The [guide](guide/web.md#what-is-protected-and-what-remains) says what a web page can still find out.
 - **Help with setup.** With the built-in MCP server the assistant can look up your settings, model connections, MCP servers and the names of your work, and for an administrator the server's settings. What it looks up becomes part of the conversation, so the model you use receives it. Passwords and keys are never included. You can switch it off.
 - **Logs.** The audit log records sign-ins and administrator actions, with the username and, for sign-ins, the network address. The connection log records each connection the server made for you: time, purpose, host, port and amount of data, but not the content. Administrators can read both. They stay after an account is deleted.
 
@@ -29,13 +30,15 @@ These are all the routes. Each is off until the person named turns it on. All of
 | A remote MCP server, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools |
 | A host a command may reach | A person, for one workspace, from the administrator's list | That host sees whatever the command sends |
 | Cloning, fetching, pulling or pushing a repository | A person entering its address and starting the action | That git host, including your token if you gave one |
+| Searching the web | The administrator choosing a search service, then a person switching the web on for a conversation or a job | That service sees the search words and the server's address. With SearXNG, your own server passes the words on to the search engines it is set up with |
+| Opening web pages | The administrator allowing it and a person switching it on. Then an address the person wrote, a search, or a yes on a card | Each site sees the server's address, the page asked for and the language set for the web |
 | The database, if it is not inside the container | The administrator, with `NH_DATABASE=external` | That PostgreSQL server stores everything but files and incognito conversations, and whoever runs it can read that |
 | Checking for a new version | The administrator answering yes | The host of the version file sees the server's address and version. No such file is published yet, so there is nothing to check |
 
 Two rules apply to all of them:
 
-- **Private addresses are refused** unless the administrator has listed them or named them as the database, so nobody can use the server to look around the network it is in.
-- **Members can only use hosts the administrator has listed.**
+- **Private addresses are refused** unless the administrator has listed them or named them as the database, so nobody can use the server to look around the network it is in. Web pages at private addresses are never opened, also when they are listed.
+- **Members can only use hosts the administrator has listed.** This does not hold for web pages: once the administrator allows them, any public site can be opened, apart from those named under **Never open these sites**.
 
 **Offline mode** stops every route except models at private addresses the administrator has listed, and the database, without which nothing works.
 
@@ -44,6 +47,7 @@ To find a host, the server's machine looks up its name, as every program does. W
 ### Not part of the server itself
 
 - **Network storage.** If the administrator keeps the folders on a NAS, the machine that runs Docker sends the files there. This does not go through the network helper or its log.
+- **A SearXNG server** that you run beside NewHarness contacts search engines itself. This does not go through the network helper or its log.
 - **Docker** contacts its registries when you build or pull an image.
 - **The sample reverse proxy** in `compose.proxy.yaml` contacts a public certificate authority to get a certificate. The domain name then appears in public certificate lists. This does not go through the network helper or its log.
 - **The model program** you connect to follows its own rules. Check whether it keeps logs or contacts anyone.

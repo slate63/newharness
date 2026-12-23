@@ -162,6 +162,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Projects with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame.
 - Skills in the open Agent Skills format (`SKILL.md`), and MCP servers, which give the assistant tools through the open Model Context Protocol.
+- [Web search and web pages](docs/guide/web.md), off until the administrator chooses a service and you press the globe. Answers name the pages they come from. Pages that try to give the assistant orders were the main concern in building it.
 - Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time. The assistant has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set. When it splits work up between helpers, you can watch each of them and stop one without the others.
 - Jobs that go on when the browser is closed, by hand or on a schedule.
@@ -178,11 +179,13 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - One model serves one person at a time, so others wait their turn.
 - Nothing answers without a model program that is running and that the server can reach.
 - Scripts in pages the model writes run only in Chromium-based browsers, version 161 or later. Elsewhere such pages are shown without scripts. The reason is in [decision record 0003](docs/decisions/0003-page-scripts.md).
-- There is no web search, voice, desktop app or offline copy.
+- There is no voice, desktop app or offline copy.
+- The four services for searching the web were tested with pretended answers only, not yet with the real ones. What a web page can still bring about is in the [guide](docs/guide/web.md#what-is-protected-and-what-remains).
 
 ## Documentation
 
 - [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
+- [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
 - [The HTTP API](docs/api.md): using the server from your own programs.
 - [Security](SECURITY.md): how to report a problem.

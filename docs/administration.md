@@ -9,6 +9,7 @@ For the person who runs the server. All `docker compose` commands here are run i
 - [Wrong passwords and the proxy](#wrong-passwords-and-the-proxy)
 - [Accounts](#accounts)
 - [Model connections and the network](#model-connections-and-the-network)
+- [The web](#the-web)
 - [Limits](#limits)
 - [Backup and restore](#backup-and-restore)
 - [Upgrade](#upgrade)
@@ -381,6 +382,17 @@ Whichever machine runs the model receives the text of the conversations that use
 - On a llama.cpp server, set the number with `--parallel`. The window given with `--ctx-size` is then split among the slots, so make it larger too: `--parallel 4 --ctx-size 131072` gives each request 32,768 tokens.
 - Jobs run side by side up to this number, and up to the limit **Running jobs**. While another person's job waits for the same model program, nobody gets a second place on it.
 - Requests of two people never run together on one model. When another person's turn comes, the running requests end first. A llama.cpp server is then also told to empty all its slots, which it only does if it was started with `--slot-save-path`.
+
+## The web
+
+**The web** under Server settings decides whether the assistant may open web pages and search, and with which service. It is off on a new server and after an upgrade. The [guide](guide/web.md) compares the levels and services, and shows how to run a search server of your own with SearXNG.
+
+- A change needs your password and is written to the audit log. A key is kept encrypted and never shown again.
+- The four search services were tested with pretended answers only. Press **Save and test** to see whether yours works.
+- **Hosts that can be offered** does not apply to web pages. Use **Never open these sites** to block some.
+- Web pages at private addresses are never opened, also when the address is listed under **Allowed private addresses**. A SearXNG server at a private address needs to be listed; the tick **Allow this private address** does it.
+- You see in the connection log which sites were opened and by whom, and people are told so when they switch the web on.
+- **Offline mode** stops searches and pages.
 
 ## Limits
 

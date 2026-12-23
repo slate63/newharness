@@ -21,7 +21,7 @@ export function ConversationProposals({ id }: { id: string }) {
     for (const proposal of own) {
       if (announced.current.has(proposal.id)) continue;
       announced.current.add(proposal.id);
-      announce(words.announce(proposal.text));
+      announce(proposal.helper ? words.announceHelper(proposal.helper, proposal.text) : words.announce(proposal.text));
     }
   }, [own]);
   if (own.length === 0) return null;
@@ -31,7 +31,7 @@ export function ConversationProposals({ id }: { id: string }) {
 export function ProposalCard({ proposal, inConversation = false }: { proposal: MemoryProposal; inConversation?: boolean }) {
   const [text, setText] = useState<string | null>(null);
   const project = useProject(proposal.projectId);
-  const question = proposal.scope === "everywhere" ? words.askEverywhere : inConversation || !project ? words.askThisProject : words.askProject(project.name);
+  const question = proposal.helper ? words.askHelper(proposal.helper) : proposal.scope === "everywhere" ? words.askEverywhere : inConversation || !project ? words.askThisProject : words.askProject(project.name);
   const answer = (keep: boolean, wording?: string): Promise<unknown> =>
     attempt(async () => {
       await decide(proposal, keep, wording);

@@ -7,15 +7,18 @@ export const helperNames = ["scout", "builder", "checker", "reviewer", "joiner"]
 export type HelperKind = (typeof helperNames)[number];
 /** What a helper's conversation carries. `kind` is one of the five, or with `own` the name of a helper that a person described. `files` is null when it was given none. `reports` says that its brief holds what other helpers reported, or other text that the person did not write. `private` is what those helpers read of the person's own. */
 export type Helper = { kind: string; files: string[] | null; taskId: string; reports?: boolean; own?: OwnCopy; private?: PrivateSource[] };
+/** Which text that the person did not write came before a note. */
+export type NotesFrom = "outside" | "web";
 /**
  * A helper that is not one of the five, as it was when it started. Later changes to it do not reach one that runs.
  * `model` is what its file names, such as `inherit` or `Office/qwen3`. Without `effort` and `mode` it takes those of the work.
  * `servers` are the only MCP servers it reaches; when there are none, `call_tool` among its tools says whether it reaches all of the person's.
  * `outside` says that its instructions came from a workspace, a plugin, an offer or the administrator.
+ * `notes` are what the person let it keep from earlier runs. `notesFrom` says that some were written after it had read text from outside, or from the web.
  */
 export type OwnCopy = {
   id: string; hash: string; brief: string; tools: string[]; writes: boolean; model: string; effort: ReasoningEffort | null; mode: PermissionMode | null;
-  skills: string[]; servers: string[]; maxTurns: number; notes: string; keepsNotes: boolean; outside: boolean;
+  skills: string[]; servers: string[]; maxTurns: number; notes: string; notesFrom?: NotesFrom; keepsNotes: boolean; outside: boolean;
 };
 
 const looking = ["read", "search", "find"];
@@ -73,9 +76,9 @@ export const helperKinds: Record<HelperKind, { brief: string; tools: readonly st
   },
 };
 
-/** What a helper is told, can call and may change. Undefined for a kind this version does not know. Nobody gets more tools than a builder has. */
+/** What a helper is told, can call and may change. Undefined for a kind this version does not know. Nobody gets more tools than a builder has, except `note` for one that keeps notes. */
 export function kindOf({ kind, own }: Pick<Helper, "kind" | "own">): { brief: string; tools: readonly string[]; writes: boolean } | undefined {
-  if (own) return { brief: own.outside ? quoteOutside(own.brief) : own.brief, tools: working.filter((tool) => own.tools.includes(tool)), writes: own.writes };
+  if (own) return { brief: own.outside ? quoteOutside(own.brief) : own.brief, tools: [...working.filter((tool) => own.tools.includes(tool)), ...(own.keepsNotes ? ["note"] : [])], writes: own.writes };
   // A name such as `constructor` is something that every object has.
   return Object.hasOwn(helperKinds, kind) ? helperKinds[kind as HelperKind] : undefined;
 }
@@ -117,6 +120,7 @@ export const writesBlocks = (carrier: Pick<Carrier, "helper">): boolean => (writ
 
 /** A helper's part of the instructions. `commands` says whether the sandbox is there. */
 export function helperBrief(helper: Helper, commands: boolean): string {
+  const notes = helper.own?.notes.trim() ?? "";
   const files = writableFiles({ helper });
   const has = (tool: string) => mayUse({ parentId: null, helper }, tool);
   const canRun = commands && has("run");
@@ -131,6 +135,7 @@ export function helperBrief(helper: Helper, commands: boolean): string {
   ];
   return [
     "# Your part", "", kindOf(helper)?.brief ?? "Read what the task names and report what you find.",
+    ...(notes ? ["", "Your notes from earlier runs, which the user agreed to. Use them when they matter:", helper.own?.notesFrom ? quoteOutside(notes) : notes] : []),
     ...(limits.length ? ["", "Limits:", ...limits.map((line) => `- ${line}`)] : []),
     "", "You do one part of a larger job for another assistant. You cannot see its conversation and nobody can answer questions: if something is unclear, take the simplest meaning and say so. Your last message is your report, and only that is passed on.",
   ].join("\n");

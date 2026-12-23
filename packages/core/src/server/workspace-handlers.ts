@@ -8,6 +8,7 @@ import { UserError } from "../errors.ts";
 import { filesToTake, takeFiles } from "../files/keep.ts";
 import { cannotGoBack } from "../files/overview.ts";
 import { helpersOf } from "../helpers/own.ts";
+import { memoryChanged } from "./knowledge-handlers.ts";
 import { webAtFirst } from "../online/switch.ts";
 import { newId, now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -96,7 +97,7 @@ export const workspaceHandlers: Handlers = {
       await s.connectors.stopOfWorkspace(space.id, id);
       await s.workspaceManager.delete(space, id);
       await forgetServers(s, space, id);
-      if (helpersOf(s).removePlace(space, id)) s.bus.toUser(space.id, { type: "helpers.changed" });
+      if (helpersOf(s).removePlace(space, id)) { s.bus.toUser(space.id, { type: "helpers.changed" }); memoryChanged(s, space); }
       if (s.projects.leaveWorkspace(space, id)) s.bus.toUser(space.id, { type: "projects.changed" });
       return {};
     },

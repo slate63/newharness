@@ -307,7 +307,7 @@ export const Memory = z.object({
   source: z.string().nullable().default(null), importId: id.nullable().default(null),
 });
 export type Memory = z.infer<typeof Memory>;
-export const MemoryProposal = z.object({ id, scope: z.enum(["project", "everywhere"]), projectId: id.nullable(), text: z.string(), conversationId: id, createdAt: time });
+export const MemoryProposal = z.object({ id, scope: z.enum(["project", "everywhere"]), projectId: id.nullable(), text: z.string(), conversationId: id, createdAt: time, /** The name of the helper that wants to note it for its next runs. Then it is no memory. */ helper: z.string().nullable().optional() });
 export type MemoryProposal = z.infer<typeof MemoryProposal>;
 
 export const PanelType = z.enum(["markdown", "code", "html", "svg", "diagram", "sheet", "slides"]);

@@ -3,6 +3,7 @@ import type { OwnHelper, ReasoningEffort } from "@newharness/protocol";
 import { Agreements } from "../agreements/agreements.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { notFound, UserError } from "../errors.ts";
+import { looksSecret, notesTooLong } from "../memory/memories.ts";
 import { readable, withoutHidden } from "../online/characters.ts";
 import type { Services } from "../server/services.ts";
 import type { Row } from "../storage/database.ts";
@@ -11,10 +12,10 @@ import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { namesInside } from "../workspace/files.ts";
 import { readInside } from "../workspace/local.ts";
 import { type HelperFile, mostBytes, parseHelper, tooLarge } from "./file.ts";
-import type { OwnCopy } from "./kinds.ts";
+import type { NotesFrom, OwnCopy } from "./kinds.ts";
 
 /** Where somebody works. What is left out counts as none. */
-export type HelperPlace = { projectId?: string | null | undefined; workspaceId?: string | null | undefined };
+export type HelperPlace = { projectId?: string | null | undefined; workspaceId?: string | null | undefined; incognito?: boolean };
 /** A file of a helper that lies elsewhere. `bytes` are missing when it could not be read, and `problem` says why. */
 export type FoundFile = { placeId: string; file: string; bytes?: Uint8Array; problem?: string };
 /**
@@ -34,7 +35,7 @@ const mostRemembered = 300;
 const order = ["workspace", "plugin", "everyone"] as const;
 
 /** `raw` is what the person set, whether or not it counts now. */
-type Entry = { shown: OwnHelper; file: HelperFile | undefined; text: string; raw: { enabled: boolean } };
+type Entry = { shown: OwnHelper; file: HelperFile | undefined; text: string; raw: { enabled: boolean; notesFrom: string } };
 
 /** Emoji are put together with characters that show nothing by themselves. */
 const emoji = /\p{RGI_Emoji}/gv;
@@ -90,12 +91,12 @@ function inWorkspace({ workspaceManager: manager }: Pick<Services, "workspaceMan
 
 /** The helpers that a person wrote, and what they set for those that lie elsewhere. */
 export class OwnHelpers {
-  readonly #s: Pick<Services, "projects" | "workspaceManager">;
+  readonly #s: Pick<Services, "projects" | "workspaceManager" | "memories">;
   /** A feature adds one for what it brings. */
   readonly sources: HelperSource[];
   /** By who wrote it and the hash of its text, the one used last at the end. */
   readonly #parsed = new Map<string, Parsed>();
-  constructor(services: Pick<Services, "projects" | "workspaceManager">) {
+  constructor(services: Pick<Services, "projects" | "workspaceManager" | "memories">) {
     this.#s = services;
     this.sources = [inWorkspace(services)];
   }
@@ -111,7 +112,7 @@ export class OwnHelpers {
   #row(space: UserSpace, id: string): Row | undefined { return space.db.get("SELECT * FROM helpers WHERE id = ?", id); }
   #entry(row: Row | undefined, now: { id: string; source: OwnHelper["source"]; placeId: string | null; name: string; hash: string; text: string; file: HelperFile | undefined; problem: string; agreed: boolean; warnings?: string[] }): Entry {
     const { id, source, placeId, name, hash, text, file, problem, agreed, warnings = [] } = now;
-    const raw = { enabled: row?.enabled === 1 };
+    const raw = { enabled: row?.enabled === 1, notesFrom: String(row?.notes_from ?? "") };
     return {
       file, text, raw,
       shown: {
@@ -194,12 +195,13 @@ export class OwnHelpers {
     if (place.workspaceId) this.#s.workspaceManager.name(space, place.workspaceId);
     return this.#all(space, place).map(({ shown }) => shown);
   }
-  /** Those switched on in a conversation, at most 20 and pinned ones first. Each is a copy, because what was read is remembered. */
+  /** Those switched on in a conversation, at most 20 and pinned ones first. Each is a copy, because what was read is remembered. Where memory is off, they have no notes and take none. */
   usable(space: UserSpace, conversation: HelperPlace): FoundHelper[] {
+    const remembers = this.#s.memories.enabled(space, conversation.projectId ?? null, conversation.incognito ?? false);
     return this.#all(space, conversation).filter(({ shown }) => shown.enabled && !shown.shadowedBy).sort((a, b) => Number(b.shown.pinned) - Number(a.shown.pinned)).slice(0, mostAtOnce)
-      .flatMap(({ shown, file }) => (file ? [structuredClone({
+      .flatMap(({ shown, file, raw }) => (file ? [structuredClone({
         id: shown.id, name: shown.name, hash: shown.hash, brief: file.instructions, tools: file.tools, writes: file.writes, mode: file.mode, skills: file.skills, servers: file.servers, maxTurns: file.steps,
-        notes: shown.notes, keepsNotes: file.keepsNotes, outside: shown.source !== "user" && shown.source !== "project", model: file.model, effort: file.effort,
+        notes: remembers ? shown.notes : "", ...(remembers && raw.notesFrom ? { notesFrom: raw.notesFrom as NotesFrom } : {}), keepsNotes: remembers && file.keepsNotes, outside: shown.source !== "user" && shown.source !== "project", model: file.model, effort: file.effort,
       })] : []));
   }
   find(space: UserSpace, conversation: HelperPlace, name: string): FoundHelper | undefined { return this.usable(space, conversation).find((each) => each.name === name); }
@@ -229,6 +231,10 @@ export class OwnHelpers {
     const enabled = change.enabled ?? raw.enabled;
     const pinned = change.pinned ?? shown.pinned;
     const notes = change.notes ?? shown.notes;
+    if (notes !== shown.notes) {
+      if (looksSecret(notes)) throw new UserError("refused", "That looks like a password, key or account number, so it is not kept.");
+      if (notesTooLong(notes)) throw new UserError("refused", `The notes of ${shown.name} are full. Shorten them first.`);
+    }
     const strange = shown.source !== "user" && shown.source !== "project";
     if (strange && change.enabled && change.hash !== shown.hash) throw new UserError("conflict", "This helper changed. Look at it again.");
     space.db.transaction(() => {
@@ -239,7 +245,8 @@ export class OwnHelpers {
       }
       space.db.run(
         `INSERT INTO helpers (id, version, hash, updated_at, created_at, source, place_id, name, enabled, pinned, notes) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET version = helpers.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, enabled = excluded.enabled, pinned = excluded.pinned, notes = excluded.notes`,
+         ON CONFLICT (id) DO UPDATE SET version = helpers.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, enabled = excluded.enabled, pinned = excluded.pinned, notes = excluded.notes,
+         notes_from = CASE WHEN excluded.notes !~ '\\S' THEN '' ELSE helpers.notes_from END`,
         id, shown.hash, now(), now(), shown.source, shown.placeId, shown.name, enabled ? 1 : 0, pinned ? 1 : 0, notes);
     });
     return this.#get(space, id).shown;

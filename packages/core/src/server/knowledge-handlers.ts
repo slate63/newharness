@@ -30,7 +30,7 @@ export const knowledgeHandlers: Handlers = {
       }
       s.skills.library(space).removeProject(id);
       s.projects.delete(space, id);
-      if (helpersOf(s).removePlace(space, id)) s.bus.toUser(space.id, { type: "helpers.changed" });
+      if (helpersOf(s).removePlace(space, id)) { s.bus.toUser(space.id, { type: "helpers.changed" }); memoryChanged(s, space); }
       projectsChanged(s, space);
       return {};
     },
@@ -52,6 +52,7 @@ export const knowledgeHandlers: Handlers = {
       const proposal = s.memories.decide(space, id, accept, text);
       memoryChanged(s, space);
       if (accept && proposal.scope === "project") projectsChanged(s, space);
+      if (accept && proposal.helper) s.bus.toUser(space.id, { type: "helpers.changed" });
       return {};
     },
   },

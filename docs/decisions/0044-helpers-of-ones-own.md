@@ -46,3 +46,15 @@ Added 2026-12-23. A helper can have instructions, tools, a model and limits of i
 - **Places are counted for each host.** A helper whose model runs on another computer works beside those on the main one, as many on each as "Requests at once" of its connection. In all, at most four of one conversation work at a time, or as many as the work's own connection takes when that is more.
 
 Checked by `tests/unit/agents/skill-apart.test.ts`, `tests/unit/agents/own-helper.test.ts`, `packages/core/src/helpers/*.test.ts`, `tests/unit/agents/run-one.test.ts` and `packages/core/src/skills/skills.test.ts`.
+
+## Notes of a helper
+
+Added 2026-12-23. A helper whose file says `memory` can propose notes for its own next runs, with the tool `note`.
+
+- **A note always waits for the person,** also when they let the assistant keep memories by itself. A memory is one fact among many, but a note is part of the helper's instructions in every later run, so a hostile page could steer all of them with one.
+- **At most two in one run, of 500 characters each,** and nothing that looks like a password or key. The card stands in the conversation the helper works for, because the helper's own is deleted.
+- **Notes stand with the helper, not among the memories.** They take at most 1,000 tokens. When they are full the proposal goes on waiting until the person shortens them. They are not part of the helper's file, and go when the helper does, with the proposals.
+- **A note keeps the mark of what was read before it.** When the helper had read text from outside, every later run counts as holding such text from its first step. When it had read the web, MCP servers ask again in the run and in the work it helps. The person's consent to the words does not take the mark away, and neither does changing them. Emptying the notes does. Memories do not carry such a mark; notes do because they are given as instructions.
+- **"Use memory" counts for notes too.** Where it is off, and in incognito conversations, a helper is given no notes and cannot propose any.
+
+Checked by `tests/unit/agents/helper-notes.test.ts`.

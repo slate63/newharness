@@ -1,5 +1,6 @@
 import type { Memory, MemoryProposal } from "@newharness/protocol";
 import type { PrefixPart } from "../conversation/prefix.ts";
+import type { NotesFrom } from "../helpers/kinds.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { notFound, UserError } from "../errors.ts";
 import { type Embedded, type Embedder, fromBlob, toBlob } from "../knowledge/embedder.ts";
@@ -23,6 +24,10 @@ const secrets = [
   /\b(pass(word|code|phrase)?|secret|token|api[ _-]?key|pin|cvv|credential)s?\b\s*(is|are|:|=|for .{1,40} (is|:))\s*\S+/i, /\b(?:\d[ -]?){13,19}\b/, /\b\d{3}-\d{2}-\d{4}\b/, /\b[A-Za-z0-9+/]{40,}={0,2}\b/, /:\/\/[^\s/:@]+:[^\s/@]+@/,
 ];
 export const looksSecret = (text: string): boolean => secrets.some((pattern) => pattern.test(text));
+
+/** What the notes of one helper may take. */
+const mostNotes = 1000;
+export const notesTooLong = (notes: string): boolean => estimateTokens(notes) > mostNotes;
 
 const tooMany = () => new UserError("refused", "You have 2,000 memories, the most this server keeps. Delete some first.");
 /** What speaks against keeping a line of a list. Nothing is cut short, because the person agreed to the whole line. */
@@ -173,12 +178,31 @@ export class Memories {
     const known = input.scope === "everywhere"
       ? space.db.get("SELECT 1 AS one FROM memories WHERE lower(text) = lower(?)", text)
       : space.db.get("SELECT 1 AS one FROM projects WHERE id = ? AND strpos(notes, ?) > 0", input.projectId, text);
-    if (known || space.db.get("SELECT 1 AS one FROM memory_proposals WHERE lower(text) = lower(?) AND scope = ?", text, input.scope)) return "known";
+    if (known || space.db.get("SELECT 1 AS one FROM memory_proposals WHERE lower(text) = lower(?) AND scope = ? AND helper_id IS NULL", text, input.scope)) return "known";
     // Where there is no more room it waits as a card, so that the person learns why.
     const fits = input.scope === "project" || this.#count(space) < most;
     if (!space.settings().memory.approval && !input.untrusted && fits) { this.#keep(space, input.scope, input.projectId, text, input.conversationId); return "kept"; }
     space.db.run("INSERT INTO memory_proposals (id, scope, project_id, text, conversation_id, created_at, reason) VALUES (?, ?, ?, ?, ?, ?, ?)", newId(), input.scope, input.scope === "project" ? input.projectId : null, text, input.conversationId, now(), input.reason);
     return "waiting";
+  }
+  /** A note for a helper's next runs. It always waits, also when approval is off, because it would act in every later run. */
+  proposeNote(space: UserSpace, input: { helperId: string; text: string; conversationId: string; from: NotesFrom | "" }): "waiting" | "secret" | "known" | "gone" {
+    const text = joined(input.text).slice(0, longestMemory);
+    if (!text || looksSecret(text)) return "secret";
+    const helper = space.db.get("SELECT notes FROM helpers WHERE id = ?", input.helperId);
+    if (!helper) return "gone";
+    if (String(helper.notes).split("\n").includes(`- ${text}`) || space.db.get("SELECT 1 AS one FROM memory_proposals WHERE lower(text) = lower(?) AND helper_id = ?", text, input.helperId)) return "known";
+    space.db.run("INSERT INTO memory_proposals (id, scope, project_id, text, conversation_id, created_at, reason, helper_id, notes_from) VALUES (?, 'everywhere', NULL, ?, ?, ?, 'model', ?, ?)", newId(), text, input.conversationId, now(), input.helperId, input.from);
+    return "waiting";
+  }
+  /** Puts an accepted note with the helper. What it was written after stays known, also when the person changed the words. */
+  #keepNote(space: UserSpace, proposalId: string, given: string): void {
+    const row = space.db.get("SELECT h.id, h.name, h.notes, h.notes_from, p.notes_from AS came_from FROM memory_proposals p JOIN helpers h ON h.id = p.helper_id WHERE p.id = ?", proposalId) as Row;
+    const notes = String(row.notes);
+    const next = `${notes.trimEnd()}${notes.trim() ? "\n" : ""}- ${joined(given)}`;
+    if (notesTooLong(next)) throw new UserError("refused", `The notes of ${String(row.name)} are full. Shorten them first.`);
+    const from = [row.notes_from, row.came_from];
+    space.db.run("UPDATE helpers SET version = version + 1, updated_at = ?, notes = ?, notes_from = ? WHERE id = ?", now(), next, from.includes("web") ? "web" : from.includes("outside") ? "outside" : "", String(row.id));
   }
   #keep(space: UserSpace, scope: string, projectId: string | null, text: string, conversationId: string): void {
     if (scope === "everywhere") { this.add(space, text, conversationId); return; }
@@ -187,7 +211,7 @@ export class Memories {
     space.db.run("UPDATE projects SET version = version + 1, hash = ?, updated_at = ?, notes = ? WHERE id = ?", sha256(next), now(), next, projectId);
   }
   proposals(space: UserSpace): MemoryProposal[] {
-    return space.db.all("SELECT * FROM memory_proposals ORDER BY created_at").map((row) => ({ id: String(row.id), scope: row.scope as MemoryProposal["scope"], projectId: row.project_id === null ? null : String(row.project_id), text: String(row.text), conversationId: String(row.conversation_id), createdAt: String(row.created_at) }));
+    return space.db.all("SELECT p.*, h.name AS helper FROM memory_proposals p LEFT JOIN helpers h ON h.id = p.helper_id ORDER BY p.created_at").map((row) => ({ id: String(row.id), scope: row.scope as MemoryProposal["scope"], projectId: row.project_id === null ? null : String(row.project_id), text: String(row.text), conversationId: String(row.conversation_id), createdAt: String(row.created_at), ...(row.helper === null ? {} : { helper: String(row.helper) }) }));
   }
   decide(space: UserSpace, id: string, accept: boolean, text?: string): MemoryProposal {
     const proposal = this.proposals(space).find((entry) => entry.id === id);
@@ -195,7 +219,8 @@ export class Memories {
     if (accept) {
       const wording = (text ?? proposal.text).trim();
       if (looksSecret(wording)) throw new UserError("refused", "That looks like a password, key or account number, so it is not kept.");
-      this.#keep(space, proposal.scope, proposal.projectId, wording, proposal.conversationId);
+      if (proposal.helper) this.#keepNote(space, id, wording);
+      else this.#keep(space, proposal.scope, proposal.projectId, wording, proposal.conversationId);
     }
     space.db.run("DELETE FROM memory_proposals WHERE id = ?", id);
     return proposal;

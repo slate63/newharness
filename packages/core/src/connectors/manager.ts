@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { auth, type CallToolResult, Client, discoverOAuthServerInfo, extractWWWAuthenticateParams, InsufficientScopeError, LATEST_PROTOCOL_VERSION, OAuthError, OAuthErrorCode, type OAuthDiscoveryState, type ReadResourceResult, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
-import { type Connector, type ConnectorTransport, isServerOf, serverNames, serverSlug as slug, type ToolSetting } from "@newharness/protocol";
+import { type Connector, type ConnectorCall, type ConnectorTransport, isServerOf, serverNames, serverSlug as slug, type ToolSetting } from "@newharness/protocol";
 import type { Fetch } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
 import type { Database, Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import { type SecretStore, SERVER_OWNER } from "../storage/secrets.ts";
+import { Agreements } from "../agreements/agreements.ts";
 import { safeTransport } from "../agreements/workspace-servers.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import type { Answer, Ask } from "../tools/tool.ts";
@@ -19,12 +20,17 @@ import { expand, hostAndPort, namesWorkspace, packageRunner, portOf } from "./co
 import { ConnectorSignIn, documentAddress, returnAddress, scopeNames, sendsCodeInTheClear, type SignInStart, type WayBack, wayBack } from "./sign-in.ts";
 import { limited } from "./answer-size.ts";
 import type { GivingPlace } from "./give-files.ts";
+import { allowedTool, ConnectionHistory, toolHash } from "./history.ts";
 import { resourceName } from "./results.ts";
 import { services } from "./services.ts";
 import { ProgramTransport } from "./transport.ts";
 
 const callLimit = 300_000;
 const startLimit = 45_000;
+/** Between a server's word that its tools changed and reading them, so that one that says so all the time is not asked all the time. */
+const rereadDelay = 1000;
+/** How long a server has to agree to say when its tools change. */
+const listenLimit = 8000;
 /** As long as a timer can be. A card waits for the person, not for the clock. */
 const longestWait = 2 ** 31 - 1;
 /** Of one resource. */
@@ -46,6 +52,8 @@ type Choices = { enabled: boolean; alwaysLoad: boolean; consent: string; hosts: 
   scopes: string[];
   /** Those among them that the service asked for only later, by refusing something. */
   added: string[];
+  /** Names in `tools` that were allowed before the tools themselves were known. They are agreed to as they are when the server is first ready. */
+  waiting: string[];
   /** When its address last became that of another service. */
   movedAt?: string };
 type Definition = { id: string; version: number; scope: "shared" | "personal"; stored: Stored };
@@ -55,13 +63,21 @@ type Live = {
   starting?: Promise<void>; ask?: ((request: Ask) => Promise<Answer>) | undefined; turn: Promise<unknown>; generation: number;
   /** Ends the requests that wait for an answer. */
   waiting: Set<AbortController>;
+  /** The server said that its tools changed, or could not have said so, and they were not read again yet. */
+  stale: boolean; /** It no longer says when they change. */ deaf: boolean; rereading?: Promise<void> | undefined; rereadTimer?: NodeJS.Timeout | undefined;
 };
-export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
+/** How a call came about, for the list of what a server was used for. Without a conversation it is not written down. */
+export type CallNote = { conversationId: string | null; asked: boolean };
+export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; /** It was allowed, and is another tool since. */ changed: boolean; /** It cannot be allowed. */ alwaysAsks: boolean; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
 
 /** The service refused a call because the sign-in lacks a permission. The words are for the model. */
 export class PermissionMissing extends Error {}
 /** Something speaks against using this server now. The words are for the person and for the model. */
 export class ServerHeld extends UserError { constructor(problem: string) { super("refused", problem); } }
+/** The tool is no longer the one that was looked up, or that the person was asked about. Nothing was sent. The words are for the model. */
+export class ToolChanged extends UserError {
+  constructor(full: string) { super("conflict", `The tool ${full} has changed since it was looked up, so it was not called. Get it again with find, kind tools.`); }
+}
 class HostNeeded extends Error { readonly host: string; constructor(host: string) { super(`It needs to reach ${host}.`); this.host = host; } }
 /** Reads the marker itself, so there is no separate check that could go out of date. */
 function isInstalled(marker: string): boolean {
@@ -76,7 +92,7 @@ function basic(header: string, values: Record<string, string>): string | undefin
   return pair && `Basic ${Buffer.from(expand(pair, values)).toString("base64")}`;
 }
 export { slug };
-const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [] };
+const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [], waiting: [] };
 
 /** How a server is reached or started, as a person may read it. Of one they did not write themselves, without the secrets its file holds. */
 const shownTransport = ({ source, transport }: Stored): ConnectorTransport => (source ? safeTransport(transport) : transport);
@@ -117,6 +133,8 @@ export type ConnectorParts = {
   /** Whether something on the internet could read a page of this server. */
   reach: () => "home" | "public";
   isAdministrator: (userId: string) => boolean;
+  /** Whether a tool of this entry of the list of services asks each time, whatever the person wants. */
+  alwaysAsks: (serviceId: string | undefined, tool: string) => boolean;
 };
 
 /** Runs connectors on the server: one connection, one process and one set of secrets per person, even for a shared one. */
@@ -125,7 +143,7 @@ export class Connectors {
   readonly #live = new Map<string, Live>();
   readonly #signIns = new Map<string, { userId: string; connectorId: string; provider: ConnectorSignIn; scopes: string[] | undefined; added: string[]; expires: number }>();
   readonly #moves = new Map<string, number>();
-  readonly #parts: ConnectorParts = { reach: () => "home", isAdministrator: () => false };
+  readonly #parts: ConnectorParts = { reach: () => "home", isAdministrator: () => false, alwaysAsks: () => false };
   /** Servers that were left out of the open hosts because something spoke against them. */
   readonly #closed = new Set<string>();
   /**
@@ -151,10 +169,33 @@ export class Connectors {
   }
   #choices(userId: string, id: string): Choices {
     const row = this.#s.userDb(userId).get("SELECT body FROM connector_choices WHERE connector_id = ?", id);
-    return { ...noChoices, enabled: id === builtInId, ...(row ? (JSON.parse(String(row.body)) as Partial<Choices>) : {}) };
+    const saved = row ? (JSON.parse(String(row.body)) as Partial<Choices>) : {};
+    // What was allowed before the tools themselves were kept in mind waits like what was allowed ahead.
+    const waiting = saved.waiting ?? Object.entries(saved.tools ?? {}).flatMap(([name, setting]) => (setting === "allow" ? [name] : []));
+    return { ...noChoices, enabled: id === builtInId, ...saved, waiting };
   }
   #choose(userId: string, id: string, change: Partial<Choices>): void {
     this.#s.userDb(userId).run("INSERT INTO connector_choices VALUES (?, ?) ON CONFLICT(connector_id) DO UPDATE SET body = excluded.body", id, JSON.stringify({ ...this.#choices(userId, id), ...change }));
+  }
+  #agreements(userId: string): Agreements { return new Agreements(this.#s.userDb(userId)); }
+  /** What holds for a tool now. "Allow" is for exactly the tool that was allowed. */
+  #settingOf(userId: string, { id, stored }: Definition, { tools }: Choices, tool: McpTool): Pick<FoundTool, "setting" | "changed" | "alwaysAsks"> {
+    const { name } = tool;
+    // The server chooses the name, and it can be one that every object has, such as `constructor`.
+    const chosen = Object.hasOwn(tools, name) ? (tools[name] as ToolSetting) : "ask";
+    const alwaysAsks = this.#parts.alwaysAsks(stored.serviceId, name);
+    if (chosen !== "allow") return { setting: chosen, changed: false, alwaysAsks };
+    const changed = !alwaysAsks && !this.#agreements(userId).agreed(allowedTool, `${id}/${name}`, toolHash(tool));
+    return { setting: changed || alwaysAsks ? "ask" : "allow", changed, alwaysAsks };
+  }
+  /** Agrees, once, to what was allowed before the tools were known. A name that no tool has now would otherwise allow one that comes later. */
+  #settleWaiting(userId: string, id: string, found: readonly McpTool[]): void {
+    const { waiting, tools } = this.#choices(userId, id);
+    if (!waiting.length) return;
+    const allowed = waiting.filter((name) => Object.hasOwn(tools, name) && tools[name] === "allow");
+    const missing = allowed.filter((name) => !found.some((tool) => tool.name === name));
+    for (const name of allowed) { const tool = found.find((each) => each.name === name); if (tool) this.#agreements(userId).agree(allowedTool, `${id}/${name}`, toolHash(tool)); }
+    this.#choose(userId, id, { waiting: [], tools: Object.fromEntries(Object.entries(tools).filter(([name]) => !missing.includes(name))) });
   }
   /** Why it must not be used now. What cannot be checked is not used. */
   #held(userId: string, { stored: { source } }: Definition): string | undefined {
@@ -215,10 +256,11 @@ export class Connectors {
   #state(userId: string, id: string): Live {
     const key = `${userId}:${id}`;
     let live = this.#live.get(key);
-    if (!live) this.#live.set(key, (live = { state: "off", problem: "", log: [], wantsHost: "", wantsScope: undefined, tools: [], prompts: [], protocol: "", hasResources: false, turn: Promise.resolve(), generation: 0, waiting: new Set() }));
+    if (!live) this.#live.set(key, (live = { state: "off", problem: "", log: [], wantsHost: "", wantsScope: undefined, tools: [], prompts: [], protocol: "", hasResources: false, turn: Promise.resolve(), generation: 0, waiting: new Set(), stale: false, deaf: false }));
     return live;
   }
-  describe(userId: string, id: string): Connector { return id === builtInId && this.#s.builtIn ? this.#describeBuiltIn(userId, this.#s.builtIn) : this.#describe(userId, this.#get(userId, id)); }
+  describe(userId: string, id: string): Connector { return id === builtInId && this.#s.builtIn ? this.#describeBuiltIn(userId, this.#s.builtIn) : this.#withUse(userId, this.#describe(userId, this.#get(userId, id))); }
+  #withUse(userId: string, connector: Connector): Connector { return { ...connector, lastUsedAt: this.#history(userId).lastUsed(connector.id) }; }
   /** Always there, on until somebody switches it off. */
   #describeBuiltIn(userId: string, builtIn: BuiltInServer): Connector {
     const { enabled: wanted, alwaysLoad } = this.#choices(userId, builtInId);
@@ -239,14 +281,18 @@ export class Connectors {
     const held = this.#held(userId, connector);
     const enabled = choices.enabled && held === undefined;
     const workspaceId = workspaceOf(connector.stored);
+    const quiet = services.find(({ id }) => id === connector.stored.serviceId)?.quietTools ?? [];
     const state = !enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
       id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }),
       state, problem: held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
-      tools: held === undefined ? live.tools.map((tool) => ({ name: tool.name, description: tool.description ?? "", setting: choices.tools[tool.name] ?? "ask" })) : [], prompts: held === undefined ? live.prompts : [], protocol: live.protocol, log: live.log.slice(-200),
+      tools: held === undefined ? live.tools.map((tool) => {
+        const { setting, changed, alwaysAsks } = this.#settingOf(userId, connector, choices, tool);
+        return { name: tool.name, description: tool.description ?? "", setting, looks: quiet.includes(tool.name), asks: alwaysAsks ? "always" as const : "setting" as const, changed };
+      }) : [], prompts: held === undefined ? live.prompts : [], protocol: live.protocol, log: live.log.slice(-200),
     };
   }
-  list(userId: string): Connector[] { return [...this.#defined(userId).map((connector) => this.#describe(userId, connector)), ...(this.#s.builtIn ? [this.#describeBuiltIn(userId, this.#s.builtIn)] : [])]; }
+  list(userId: string): Connector[] { return [...this.#defined(userId).map((connector) => this.#withUse(userId, this.#describe(userId, connector))), ...(this.#s.builtIn ? [this.#describeBuiltIn(userId, this.#s.builtIn)] : [])]; }
   /** What a server reported, without this person's saved values should they be quoted in it. */
   withoutSecrets(userId: string, id: string, text: string): string {
     const connector = this.#get(userId, id);
@@ -289,7 +335,7 @@ export class Connectors {
   /**
    * Another scheme, host or port is another service. It must never get what was given for the one before, so that is deleted for everyone
    * whose address changes, before the change is stored. At another path of the same service only a sign-in that counts for the old
-   * path goes. `given` are the values that come with the change.
+   * path goes. The tools of another service all ask again, whatever was set for those of the one before. `given` are the values that come with the change.
    */
   #leaveOldAddress(userId: string, before: Defined, after: Definition, given: Record<string, string> = {}): void {
     const { id, scope } = before;
@@ -310,7 +356,8 @@ export class Connectors {
       // What is still under way for the old address can store nothing from here on.
       this.#moves.set(`${person}:${id}`, this.#movesOf(person, id) + 1);
       for (const [state, entry] of this.#signIns) if (entry.userId === person && entry.connectorId === id) this.#signIns.delete(state);
-      if (signIn && this.#s.userDb(person).get("SELECT 1 AS one FROM connector_choices WHERE connector_id = ?", id)) this.#choose(person, id, { signedIn: false, ...(everything && { scopes: [], added: [], movedAt: now() }) });
+      if (signIn && this.#s.userDb(person).get("SELECT 1 AS one FROM connector_choices WHERE connector_id = ?", id)) this.#choose(person, id, { signedIn: false, ...(everything && { scopes: [], added: [], tools: {}, waiting: [], movedAt: now() }) });
+      if (everything) this.#agreements(person).forgetBelow(allowedTool, `${id}/`);
       for (const owner of everything ? [person, ...owners] : owners) { if (signIn) going.push({ owner, name: "sign-in" }); if (everything) going.push({ owner, name: "values" }); }
     }
     for (const { owner, name } of going) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
@@ -371,6 +418,8 @@ export class Connectors {
     for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) { await this.#stop(key); await this.#installations.get(key)?.over; this.#live.delete(key); }
     (connector.scope === "shared" ? this.#s.server : this.#s.userDb(userId)).run("DELETE FROM connectors WHERE id = ?", id);
     this.#s.userDb(userId).run("DELETE FROM connector_choices WHERE connector_id = ?", id);
+    this.#history(userId).forget(id);
+    this.#agreements(userId).forgetBelow(allowedTool, `${id}/`);
     for (const owner of connector.scope === "shared" ? [userId, SERVER_OWNER] : [userId]) for (const name of ["values", "sign-in"]) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
     rmSync(join(this.#s.dataDir, "bundles", id), { recursive: true, force: true });
     rmSync(this.#programFolder(userId, id), { recursive: true, force: true });
@@ -420,12 +469,40 @@ export class Connectors {
     live.wantsHost = "";
     return this.restart(userId, id);
   }
-  setTool(userId: string, id: string, tool: string, setting: ToolSetting): Connector {
-    this.#get(userId, id);
-    this.#choose(userId, id, { tools: { ...this.#choices(userId, id).tools, [tool]: setting } });
+  /** `shown` is the tool as the person read it. Left out, it is the one there is now. */
+  setTool(userId: string, id: string, tool: string, setting: ToolSetting, shown = this.#state(userId, id).tools.find((each) => each.name === tool)): Connector {
+    const { stored } = this.#get(userId, id);
+    if (setting === "allow" && this.#parts.alwaysAsks(stored.serviceId, tool)) throw new UserError("refused", "This always asks.");
+    const { tools, waiting } = this.#choices(userId, id);
+    const [agreements, subject] = [this.#agreements(userId), `${id}/${tool}`];
+    if (setting !== "allow") agreements.forget(allowedTool, subject);
+    else if (shown) agreements.agree(allowedTool, subject, toolHash(shown));
+    this.#choose(userId, id, { tools: { ...tools, [tool]: setting }, waiting: setting === "allow" && !shown ? waiting : waiting.filter((name) => name !== tool) });
     this.#s.changed(userId);
     return this.describe(userId, id);
   }
+  /** Allows tools of a server that was never ready. Each is agreed to as it is when the server first is; one that is missing then asks. */
+  allowOnceReady(userId: string, id: string, names: readonly string[]): void {
+    this.#get(userId, id);
+    const { tools, waiting } = this.#choices(userId, id);
+    this.#choose(userId, id, { tools: { ...tools, ...Object.fromEntries(names.map((name) => [name, "allow" as const])) }, waiting: [...new Set([...waiting, ...names])] });
+  }
+
+  // What they were used for
+
+  #history(userId: string): ConnectionHistory { return new ConnectionHistory(this.#s.userDb(userId)); }
+  history(userId: string, id: string, before: string | undefined, limit = 50): ConnectorCall[] {
+    this.describe(userId, id);
+    return this.#history(userId).list(id, before, limit);
+  }
+  forgetOldCalls(userId: string): void { this.#history(userId).forgetOld(); }
+  /** What a server was used for must not decide whether it can be used. */
+  #note(userId: string, { connectorId, tool }: FoundTool, { conversationId, asked }: CallNote, at: string, ok: boolean): void {
+    try {
+      if (conversationId !== null && this.#defined(userId).some(({ id }) => id === connectorId)) this.#history(userId).note({ connectorId, tool: tool.name, conversationId, at, ok, asked });
+    } catch (error) { this.#s.log(`History of an MCP server: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`); }
+  }
+
   setAlwaysLoad(userId: string, id: string, alwaysLoad: boolean): Connector { this.describe(userId, id); this.#choose(userId, id, { alwaysLoad }); this.#s.changed(userId); return this.describe(userId, id); }
 
   /** Remote hosts each switched-on connector may contact, for the network helper. */
@@ -459,7 +536,8 @@ export class Connectors {
     live.generation++;
     this.#installations.get(key)?.end.abort();
     const { client } = live;
-    Object.assign(live, { state: "off", problem: "", wantsScope: undefined, client: undefined, tools: [], prompts: [], starting: undefined, hasResources: false });
+    clearTimeout(live.rereadTimer);
+    Object.assign(live, { state: "off", problem: "", wantsScope: undefined, client: undefined, tools: [], prompts: [], starting: undefined, hasResources: false, stale: false, deaf: false, rereading: undefined, rereadTimer: undefined });
     if (this.#s.builtIn && key.endsWith(`:${builtInId}`)) void this.#s.builtIn.whenIdle(key.slice(0, key.indexOf(":"))).then(() => client?.close()).catch(() => undefined);
     else await client?.close().catch(() => undefined);
     this.#s.egress.close(`connector:${key}`);
@@ -494,11 +572,17 @@ export class Connectors {
       client.onclose = () => { if (live.generation === generation && live.client === client) { Object.assign(live, { state: "failed", problem: "The MCP server stopped. Restart it to try again.", client: undefined }); this.#s.changed(userId); } };
       const capabilities = client.getServerCapabilities();
       const tools = capabilities?.tools ? (await client.listTools(undefined, { timeout: startLimit })).tools : [];
+      tools.forEach(toolHash);
       const prompts = capabilities?.prompts ? (await client.listPrompts(undefined, { timeout: startLimit }).catch(() => ({ prompts: [] }))).prompts : [];
+      if (live.generation !== generation) { await client.close(); return; }
+      this.#settleWaiting(userId, id, tools);
+      this.#hearsNoMore(live, client);
       set({
         client, tools, state: "ready", problem: "", protocol: client.getProtocolEra() === "modern" ? "2026-07-28" : "earlier handshake", hasResources: Boolean(capabilities?.resources),
         prompts: prompts.map((prompt) => ({ name: prompt.name, description: prompt.description ?? "", arguments: (prompt.arguments ?? []).map((argument) => ({ name: argument.name, required: argument.required === true })) })),
       });
+      // It said so while it was asked for them.
+      if (live.stale) this.#toolsChanged(userId, id, live, client);
     } catch (error) {
       const cause = findCause(error);
       // Off and not failed, so that it goes on by itself once nothing speaks against it.
@@ -528,8 +612,46 @@ export class Connectors {
       if (live.generation === generation) Object.assign(live, { state: "failed", problem: "It could not start. Restart it to try again." });
     }
   }
-  #newClient(live: Live): Client {
-    const client = new Client({ name: "NewHarness", version: "0.1.0" }, { capabilities: { elicitation: { form: {}, url: {} } }, versionNegotiation: { mode: "auto", probe: { timeoutMs: 8000 } }, logger: {} as never });
+  /** The server says that its tools changed. Until they were read again none of them counts as allowed. */
+  #toolsChanged(userId: string, id: string, live: Live, client: Client): void {
+    // One that is still starting reads them anyway.
+    if (live.client !== undefined && live.client !== client) return;
+    live.stale = true;
+    if (live.client) live.rereadTimer ??= setTimeout(() => { live.rereadTimer = undefined; if (live.client === client && live.stale) void this.#reread(userId, id, live, client); }, rereadDelay).unref();
+  }
+  /** Once the server cannot tell any more that its tools changed, they are read again before the next use. */
+  #hearsNoMore(live: Live, client: Client, listening = client.autoOpenedSubscription): void {
+    void listening?.closed.then((by) => { if (by === "remote" && live.client === client) Object.assign(live, { stale: true, deaf: true }); });
+  }
+  /** Never fails. When the tools could not be read, those from before stay and ask. */
+  #reread(userId: string, id: string, live: Live, client: Client): Promise<void> {
+    const read = async () => {
+      try {
+        if (live.deaf) {
+          live.deaf = false;
+          const listening = await client.listen({ toolsListChanged: true }, { timeout: listenLimit }).catch(() => undefined);
+          if (listening) this.#hearsNoMore(live, client, listening);
+        }
+        live.stale = false;
+        const { tools } = await this.#asked(live, (signal) => client.listTools(undefined, { timeout: startLimit, cacheMode: "refresh", signal }));
+        tools.forEach(toolHash);
+        if (live.client !== client) return;
+        const isSame = tools.map(toolHash).join() === live.tools.map(toolHash).join();
+        live.tools = tools;
+        // Pages answer this by asking for the list, so it is said only when there is something new.
+        if (!isSame) this.#s.changed(userId);
+      } catch (error) {
+        if (live.client !== client) return;
+        live.stale = true;
+        this.#s.log(`Tools of an MCP server (${id}) could not be read again: ${error instanceof Error ? error.name : "unknown error"}`);
+      }
+    };
+    const reading: Promise<void> = (live.rereading ??= read().finally(() => { if (live.rereading === reading) live.rereading = undefined; }));
+    return reading;
+  }
+  /** `changed` is told when the server says that its tools are others. */
+  #newClient(live: Live, changed?: (client: Client) => void): Client {
+    const client: Client = new Client({ name: "NewHarness", version: "0.1.0" }, { ...(changed && { listChanged: { tools: { autoRefresh: false, debounceMs: 0, onChanged: () => changed(client) } } }), capabilities: { elicitation: { form: {}, url: {} } }, versionNegotiation: { mode: "auto", probe: { timeoutMs: 8000 } }, logger: {} as never });
     client.setRequestHandler("elicitation/create", async (request) => {
       const { ask } = live;
       if (!ask) return { action: "cancel" };
@@ -575,7 +697,7 @@ export class Connectors {
     const key = `connector:${userId}:${connector.id}`;
     const socket = await this.#s.egress.socket(key, { user: userId, purpose: "sandbox", hosts: () => (this.#held(userId, connector) === undefined ? this.#choices(userId, connector.id).hosts : []) });
     refuse();
-    const client = this.#newClient(live);
+    const client = this.#newClient(live, (from) => this.#toolsChanged(userId, connector.id, live, from));
     log(`Starting: ${this.#consentText(connector)}`);
     const child = startProgram(folders, command, environment, socket);
     await client.connect(new ProgramTransport(child, log), { timeout: startLimit });
@@ -717,11 +839,12 @@ export class Connectors {
     const headers = Object.fromEntries([...Object.entries(transport.headers).map(([name, value]) => [name, basic(value, values) ?? expand(value, values)]), ...transport.secretHeaders.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
     return { url: new URL(expand(transport.url, values)), headers, fetch: this.#remoteFetch(userId, connector) };
   }
-  async #connectRemote(userId: string, connector: Defined, live: Live, provider = this.#provider(userId, connector)): Promise<Client> {
+  async #connectRemote(userId: string, connector: Defined, live: Live, signsIn?: ConnectorSignIn): Promise<Client> {
+    const provider = signsIn ?? this.#provider(userId, connector);
     const { url, headers, fetch } = this.#remote(userId, connector);
     // A missing permission is told to the person. The library would otherwise go and ask for it by itself.
     const options = { fetch, requestInit: { headers }, onInsufficientScope: "throw" as const, ...(this.#ownKey(connector) ? {} : { authProvider: provider }) };
-    const connect = async (channel: Transport) => { const client = this.#newClient(live); await client.connect(channel, { timeout: startLimit }); return client; };
+    const connect = async (channel: Transport) => { const client = this.#newClient(live, signsIn ? undefined : (from) => this.#toolsChanged(userId, connector.id, live, from)); await client.connect(channel, { timeout: startLimit }); return client; };
     try {
       return await connect(new StreamableHTTPClientTransport(url, options));
     } catch (error) {
@@ -860,19 +983,20 @@ export class Connectors {
   // What conversations use
 
   /** Starts what is switched on but not running, and waits a little for it. What is held stops, wherever it belongs. */
-  async #ready(userId: string, fits: (connector: Defined) => boolean): Promise<void> {
+  async #ready(userId: string, fits: (connector: Defined) => boolean, rereads = true): Promise<void> {
     const defined = this.#defined(userId);
     await this.#stopHeld(userId, defined.filter((connector) => this.#held(userId, connector) !== undefined));
     const waiting: Promise<void>[] = [];
     for (const connector of [...defined.filter(fits).map((each) => this.#describe(userId, each)), ...(this.#s.builtIn ? [this.#describeBuiltIn(userId, this.#s.builtIn)] : [])]) {
       if (connector.state === "starting" && this.#state(userId, connector.id).state === "off") this.#begin(userId, connector.id);
-      const { starting } = this.#state(userId, connector.id);
-      if (starting) waiting.push(starting);
+      const live = this.#state(userId, connector.id);
+      if (live.starting) waiting.push(live.starting);
+      else if (rereads && live.stale && live.client) waiting.push(this.#reread(userId, connector.id, live, live.client));
     }
     if (waiting.length) await Promise.race([Promise.all(waiting), new Promise((resolve) => setTimeout(resolve, 20_000))]);
   }
-  /** For the MCP screen, which shows the servers of all workspaces. */
-  wake(userId: string): void { this.#ready(userId, () => true).catch((error: unknown) => this.#s.log(`MCP servers: ${String(error)}`)); }
+  /** For the MCP screen, which shows the servers of all workspaces. It asks each time something changes, so it has no tools read again: a server that changes them all the time would keep both busy. */
+  wake(userId: string): void { this.#ready(userId, () => true, false).catch((error: unknown) => this.#s.log(`MCP servers: ${String(error)}`)); }
   /** `workspaceId` is the conversation's. Left out, only what belongs to the person as a whole is meant, and nothing of a workspace is started. */
   async tools(userId: string, workspaceId?: string | null): Promise<FoundTool[]> {
     await this.#ready(userId, ({ stored }) => isServerOf({ workspaceId: workspaceOf(stored) }, workspaceId));
@@ -893,12 +1017,17 @@ export class Connectors {
       const taken = !ofWorkspace && this.#s.builtIn !== undefined && isBuiltInName(name);
       // On a card too it is told apart from the person's own of the same name.
       const shown = taken ? `${name} (added)` : called === slug(name) ? name : `${name} (${called.slice(slug(name).length + 1)})`;
-      return live.tools.map((tool) => ({ connector: shown, connectorId: connector.id, tool, setting: choices.tools[tool.name] ?? "ask" as const, full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
+      const settingOf = (tool: McpTool) => {
+        const known = this.#settingOf(userId, connector, choices, tool);
+        // The server may have changed it, and it was not read again yet.
+        return live.stale && known.setting === "allow" ? { ...known, setting: "ask" as const } : known;
+      };
+      return live.tools.map((tool) => ({ connector: shown, connectorId: connector.id, tool, ...settingOf(tool), full: `${called}${taken ? "-added" : ""}.${tool.name}`, builtIn: false, ofWorkspace })).filter((entry) => entry.setting !== "block");
     });
     const { builtIn } = this.#s;
     const live = this.#state(userId, builtInId);
     if (!builtIn || live.state !== "ready" || !this.#describeBuiltIn(userId, builtIn).enabled) return added;
-    return [...added, ...this.#builtInTools(userId, builtIn, live).map((tool) => ({ connector: builtInName, connectorId: builtInId, tool, setting: builtIn.setting(tool.name), full: `${builtInId}.${tool.name}`, builtIn: true, ofWorkspace: false }))];
+    return [...added, ...this.#builtInTools(userId, builtIn, live).map((tool) => ({ connector: builtInName, connectorId: builtInId, tool, setting: builtIn.setting(tool.name), changed: false, alwaysAsks: false, full: `${builtInId}.${tool.name}`, builtIn: true, ofWorkspace: false }))];
   }
   /** Why a tool with this full name cannot be called now, when its server is held. */
   heldTool(userId: string, full: string, workspaceId: string | null): { connector: string; connectorId: string; problem: string } | undefined {
@@ -916,8 +1045,8 @@ export class Connectors {
   }
   #programFolder(userId: string, id: string): string { return join(this.#s.userFolder(userId), "connectors", id); }
 
-  /** One call at a time per connection, so a question the connector asks reaches the conversation that called it. */
-  async call(userId: string, found: FoundTool, args: Record<string, unknown>, ask: (request: Ask) => Promise<Answer>, signal: AbortSignal, conversation: StoredConversation): Promise<CallToolResult> {
+  /** One call at a time per connection, so a question the connector asks reaches the conversation that called it. Only the tool that was found is called, as it was then. */
+  async call(userId: string, found: FoundTool, args: Record<string, unknown>, ask: (request: Ask) => Promise<Answer>, signal: AbortSignal, conversation: StoredConversation, how: CallNote = { conversationId: null, asked: false }): Promise<CallToolResult> {
     const live = this.#state(userId, found.connectorId);
     if (found.builtIn && this.#s.builtIn) {
       // Calls do not wait for each other here: one can be waiting for an answer in a job for days.
@@ -931,14 +1060,24 @@ export class Connectors {
     const work = live.turn.catch(() => undefined).then(async () => {
       await this.#mayUse(userId, connector);
       const { client } = live;
-      if (!client) throw new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
+      const stopped = () => new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
+      if (!client) throw stopped();
+      if (live.stale) await this.#reread(userId, connector.id, live, client);
+      if (live.client !== client) throw stopped();
+      signal.throwIfAborted();
+      // The card, or the call before this one, can have taken days.
+      if ((live.stale && !how.asked) || !live.tools.some((tool) => tool.name === found.tool.name && toolHash(tool) === toolHash(found.tool))) throw new ToolChanged(found.full);
+      const at = now();
+      let ok = false;
       live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);
       try {
-        return (await this.#asked(live, (either) => client.callTool({ name: found.tool.name, arguments: args }, { timeout: callLimit, signal: either, resetTimeoutOnProgress: true, onprogress: () => {} }), signal)) as CallToolResult;
+        const result = (await this.#asked(live, (either) => client.callTool({ name: found.tool.name, arguments: args }, { timeout: callLimit, signal: either, resetTimeoutOnProgress: true, onprogress: () => {} }), signal)) as CallToolResult;
+        ok = result.isError !== true;
+        return result;
       } catch (error) {
         const cause = findCause(error);
         throw cause instanceof InsufficientScopeError ? this.#permissionMissing(userId, connector, live, cause) : error;
-      } finally { live.ask = undefined; }
+      } finally { live.ask = undefined; this.#note(userId, found, how, at, ok); }
     });
     live.turn = work;
     if (connector.scope === "shared" && connector.stored.sharedCredential) this.#s.audit(userId, "used a shared MCP server", `${found.connector}: ${found.tool.name}`);

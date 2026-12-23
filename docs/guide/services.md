@@ -105,3 +105,11 @@ A tool that is set to **Allow** normally runs without a question. It asks all th
 Tick **Do not ask again for ... in this conversation** when you trust that service with what is there. The tick holds for all allowed tools of that one MCP server, in this conversation only. A fork of the conversation asks again.
 
 The question does not protect against everything. After the tick, and with tools of the server the material came from, text that misleads the assistant can still make it write something into that one service. Set tools that change things to **Ask** when that matters to you.
+
+**Allow** is for exactly the tool you allowed. When its name, its description or what it takes changes, it asks again, and the card says "This tool has changed since you allowed it." Allow it again if the new description is fine with you. When a running MCP server says that its tools changed, they are read again without a restart. When the MCP server gets the address of another service, all its tools begin at **Ask**. NewHarness sees what a tool says of itself, not what happens behind it: a service that changes what a tool does and keeps its description is not noticed.
+
+## What is written down about calls
+
+NewHarness writes down every call of a tool of an MCP server you added: the time, the tool, the conversation, whether it worked and whether you were asked. What was sent and what came back stand only in the conversation. A call by a helper is written down with the conversation it worked for. Calls from incognito conversations are not written down, and when you delete a conversation, its calls stay without it.
+
+This belongs to you alone, and no administrator can see it here. Where everyone uses one sign-in of the administrator, the server's audit log names who called which tool, as before. Calls are kept for 90 days and at most 5,000 of them, and go when you remove the MCP server. A program with an API key can read them with `connectors.history`.

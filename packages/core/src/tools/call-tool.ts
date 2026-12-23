@@ -2,8 +2,9 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
 import { outcomeOf } from "../built-in/server.ts";
-import { type Connectors, type FoundTool, PermissionMissing, ServerHeld } from "../connectors/manager.ts";
+import { type Connectors, type FoundTool, PermissionMissing, ServerHeld, ToolChanged } from "../connectors/manager.ts";
 import { fileInWords, findMarkers, type GivenFile, giveFiles, lookAt, readAgain, standIns, takesFile } from "../connectors/give-files.ts";
+import { toolHash } from "../connectors/history.ts";
 import { readResult } from "../connectors/results.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import { asSource, quoteOutside } from "../conversation/source.ts";
@@ -17,6 +18,7 @@ import { decide } from "../permissions/permissions.ts";
 import type { Ranker } from "../skills/service.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpaces } from "../users/space.ts";
+import { rootOf } from "../online/root.ts";
 import type { FindSource } from "./find.ts";
 import { defineTool } from "./tool.ts";
 
@@ -85,13 +87,14 @@ const summaryOf = (found: FoundTool, text: string) => `${found.full}: ${quoteOut
 /** The app's own tools answer with text alone. */
 const ownText = ({ content = [] }: CallToolResult): string => content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 
+const hasChanged = "This tool has changed since you allowed it.";
 /** The card for a call that hands over files. It comes each time, whatever was allowed before, so nothing on it settles anything for later. */
 function filesCard(found: FoundTool, args: Record<string, unknown>, files: ReadonlyMap<string, GivenFile>, leaving: LeaveAnswer): PermissionAsk {
   const tool = cardLine(found.tool.name), server = cardLine(found.connector);
   const each = [...new Map([...files.values()].map((file) => [file.path, file])).values()];
   const reasons = [
     `Hands over: ${each.map((file) => fileInWords(cardLine(file.name), file)).join("; ")}. ${server} receives ${each.length === 1 ? "the whole file" : "all of each file"}.`,
-    !leaving.ok && "ask" in leaving ? leaving.ask.reason : "", cardLine(found.tool.description ?? "", 300),
+    found.changed ? hasChanged : "", !leaving.ok && "ask" in leaving ? leaving.ask.reason : "", cardLine(found.tool.description ?? "", 300),
   ];
   return {
     kind: "permission", tool: "call_tool", title: `Let the assistant use ${tool} from ${server}?`, subject: visible(JSON.stringify(args, null, 2)), subjectKind: "text",
@@ -152,14 +155,14 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       const shown: LeaveAnswer = !leaving.ok && "refuse" in leaving ? leaving
         : files ? { ok: false, ask: filesCard(found, args, files, leaving), consent: null }
         : leaving.ok ? leaving
-        : verdict === "ask" ? { ...leaving, ask: { ...leaving.ask, destructive, reason: `${leaving.ask.reason} ${cardLine(found.tool.description ?? "", 300)}`.trim(), remember: null }, consent: null }
+        : verdict === "ask" ? { ...leaving, ask: { ...leaving.ask, destructive, reason: [found.changed ? hasChanged : "", leaving.ask.reason, cardLine(found.tool.description ?? "", 300)].filter(Boolean).join(" "), remember: null }, consent: null }
         : { ...leaving, ask: { ...leaving.ask, destructive } };
       const asked = await askToLeave(space, conversation.id, shown, context);
       if (!asked.ok) return { ok: false, text: asked.text, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
     } else if (verdict === "ask") {
-      const answer = await context.ask({ kind: "permission", tool: "call_tool", title: `Let the assistant use ${found.tool.name} from ${found.connector}?`, subject: JSON.stringify(args, null, 2), subjectKind: "text", reason: found.tool.description?.slice(0, 300) ?? "", rule: found.full, destructive });
+      const answer = await context.ask({ kind: "permission", tool: "call_tool", title: `Let the assistant use ${found.tool.name} from ${found.connector}?`, subject: JSON.stringify(args, null, 2), subjectKind: "text", reason: [found.changed ? hasChanged : "", found.tool.description?.slice(0, 300) ?? ""].filter(Boolean).join(" "), rule: found.alwaysAsks ? null : found.full, destructive });
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
-      if (answer.always) connectors.setTool(userId, found.connectorId, found.tool.name, "allow");
+      if (answer.always && !found.alwaysAsks) connectors.setTool(userId, found.connectorId, found.tool.name, "allow", found.tool);
     }
     let sent = args, target = found;
     if (files) {
@@ -167,6 +170,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
         // The card can have waited for days, and what has gone out cannot be taken back.
         const now = (await connectors.tools(userId, conversation.workspaceId)).find((each) => each.connectorId === found.connectorId && each.tool.name === found.tool.name);
         if (!now || reaches() !== receiver || decide({ kind: "connector", name: now.full, setting: now.setting }, modeNow()) === "block") return refused(`${found.full} cannot be used any more. Nothing was sent.`, detail);
+        if (toolHash(now.tool) !== toolHash(found.tool)) return refused(new ToolChanged(found.full).message, detail);
         target = now;
         const place = connectors.givingPlace(userId, now.connectorId);
         const release = place === "base64" ? () => {} : await services.disk.ensureRoom(userId, [...files.values()].reduce((sum, file) => sum + file.bytes, 0));
@@ -175,14 +179,16 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
         if (misfit) return refused(`${found.full} does not take this file. ${misfit} The tool was not called.`, detail);
       } catch (error) { if (error instanceof UserError) return refused(error.message, detail); throw error; }
     }
+    const root = space.conversation(rootOf(space, conversation.id));
+    const how = { conversationId: root.incognito ? null : root.id, asked: files !== undefined || !leaving.ok || verdict === "ask" };
     try {
-      const result = await connectors.call(userId, target, sent, context.ask, context.signal, conversation);
+      const result = await connectors.call(userId, target, sent, context.ask, context.signal, conversation, how);
       const { text, links, ...files } = await readResult(result, found.tool.name, { show: null, failed: (error) => services.config.log(`Tool ${found.full}, a file it returned: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`), keep: (name, bytes) => spaces.made.keep(space, conversation.id, { name, bytes, eventId: null, place: "tool" }) });
       const from = links && { links: links.map((link) => ({ ...link, connectorId: found.connectorId })) };
       return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail: { ...detail, ...files, ...from } };
     } catch (error) {
       if (context.signal.aborted) throw error;
-      if (error instanceof ServerHeld) return refused(error.message, detail);
+      if (error instanceof ServerHeld || error instanceof ToolChanged) return refused(error.message, detail);
       if (error instanceof PermissionMissing) return { ok: false, text: error.message, summary: "a permission is missing", detail };
       // Answered here and not passed on, so that the result says which server it came from.
       if (error instanceof UserError) return { ok: false, text: error.message, summary: "failed", detail };

@@ -26,7 +26,7 @@ Turned down: codes typed in on another device, which the large services do not o
 
 **One password, all or nothing.** Everything is looked at before anything is saved. When a later step fails, the MCP server, its values and what was added to the administrator's lists are removed again. Nothing is contacted before that, not even to show the list.
 
-**A tool is allowed only by name.** "Read without asking" allows the tools that somebody saw to only look. What a service says about its own tools does not count, because the service could say anything.
+**A tool is allowed only by name.** "Read without asking" allows the tools that somebody saw to only look. What a service says about its own tools does not count, because the service could say anything. The app keeps a hash of the name, the description and the arguments of each allowed tool, taken when the MCP server is first ready or when the person allows it. A tool that differs from it asks again, so a harmless one cannot be exchanged for another under the same name.
 
 **Nobody works in the administrator's account.** One added for everyone has each person sign in or give a key of their own. A Google project of the "personal" kind works for one account only, so those can only be added for oneself.
 

@@ -135,7 +135,7 @@ export async function addService(s: Services, caller: Caller, input: AddServiceI
   try {
     open(s, added);
     await s.connectors.consent(user.id, saved.id, saved.consent, plan.hosts.filter((each) => each !== url.host));
-    if (input.readWithoutAsking) for (const tool of entry.quietTools) s.connectors.setTool(user.id, saved.id, tool, "allow");
+    if (input.readWithoutAsking) s.connectors.allowOnceReady(user.id, saved.id, entry.quietTools);
     connector = await s.connectors.enable(user.id, saved.id, true);
   } catch (error) {
     close(s, added);

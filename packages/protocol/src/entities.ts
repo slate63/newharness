@@ -330,13 +330,25 @@ export const Connector = z.object({
   missingValues: z.array(z.string()), hosts: z.array(z.string()), workspaces: z.array(id), wantsHost: z.string(), signedIn: z.boolean(),
   /** The permission, or several with spaces between them, for lack of which the service refused something. Empty when it did not say which. */
   wantsScope: z.string().optional(),
-  tools: z.array(z.object({ name: z.string(), description: z.string(), setting: ToolSetting })),
+  tools: z.array(z.object({
+    name: z.string(), description: z.string(),
+    /** What holds now. "Allow" is for exactly the tool that was allowed, so it turns into "ask" when the tool changes. */
+    setting: ToolSetting,
+    /** Known to only look. What the server says of itself does not count. */
+    looks: z.boolean().optional(),
+    /** `always`: it asks each time and cannot be set to "allow". */
+    asks: z.enum(["setting", "always"]).optional(),
+    /** It was allowed, and has become another tool since. */
+    changed: z.boolean().optional(),
+  })),
   prompts: z.array(z.object({ name: z.string(), description: z.string(), arguments: z.array(z.object({ name: z.string(), required: z.boolean() })) })),
   protocol: z.string(), log: z.array(z.string()),
   /** The workspace whose file named it. Only conversations of that workspace have it. */
   workspaceId: id.nullable().optional(),
   /** The entry of the list of services it was added from. */
   serviceId: z.string().optional(),
+  /** When a tool of it was last called for this person, outside incognito conversations. */
+  lastUsedAt: time.nullable().optional(),
 });
 export type Connector = z.infer<typeof Connector>;
 /** A connector found in an imported config or bundle, not saved yet. */

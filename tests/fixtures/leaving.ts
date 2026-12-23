@@ -28,7 +28,7 @@ export async function leavingOn(server: TestServer, ada: TestClient, cleanup: ((
     const { id } = await ada.confirmed("connectors.save", { name, scope: "personal", transport: { type: "remote", url, headers: {}, secretHeaders: [], clientId: "" } });
     const state = async () => (await ada.call("connectors.list", {})).find((each) => each.id === id);
     const reaches = async (wanted: string) => {
-      for (const until = Date.now() + 10_000; (await state())?.state !== wanted; await new Promise((resolve) => setTimeout(resolve, 30))) if (Date.now() > until) throw new Error(`${name} is ${(await state())?.state} and not ${wanted}.`);
+      for (const until = Date.now() + 10_000; (await state())?.state !== wanted; await new Promise((resolve) => setTimeout(resolve, 30))) if (Date.now() > until) throw new Error(`${name} is ${(await state())?.state} and not ${wanted}. ${(await state())?.problem}`);
     };
     await ada.confirmed("connectors.enable", { id, enabled: true });
     await reaches("needs-consent");

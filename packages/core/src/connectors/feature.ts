@@ -8,6 +8,9 @@ export const connectorsFeature: FeatureModule = {
   create: (services) => {
     const { accounts, config, connectors } = services;
     connectors.equip({ reach: () => reach(config), isAdministrator: (userId) => accounts.user(userId)?.role === "administrator" });
-    return { handlers: serviceHandlers, reads: [linkReads(services)] };
+    return {
+      handlers: serviceHandlers, reads: [linkReads(services)],
+      upkeep: () => { for (const { id } of accounts.users()) connectors.forgetOldCalls(id); },
+    };
   },
 };

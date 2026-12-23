@@ -29,8 +29,18 @@ export const AddedService = z.object({
   certificate: z.object({ host: z.string(), sha256: z.string() }).nullable(),
 });
 export type AddedService = z.infer<typeof AddedService>;
+/** One call of a tool. What was sent and what came back stand only in the conversation. */
+export const ConnectorCall = z.object({
+  id, tool: z.string(),
+  /** The one that it was made for, also when a helper made it. Null once that was deleted. */
+  conversationId: id.nullable(), title: z.string(),
+  at: z.string(), ok: z.boolean(), /** Whether a card came first. */ asked: z.boolean(),
+});
+export type ConnectorCall = z.infer<typeof ConnectorCall>;
 
 export const servicesMethods = {
+  /** What this person's tools of one MCP server were called for, the newest first. `before` is the time of the last one shown. */
+  "connectors.history": method(z.object({ id, before: z.string().max(40).optional(), limit: z.number().int().min(1).max(100).default(50) }), z.array(ConnectorCall)),
   /** Ends a sign-in with the address the browser could not open: all of it, or what follows the question mark. It counts once, for the person who started, within 15 minutes. */
   "connectors.finishSignIn": method(z.object({ id, address: z.string().max(8000) }), Connector),
   /** Ready-made services this person can add. */
@@ -48,5 +58,5 @@ export const servicesMethods = {
     allowPrivate: z.boolean().optional(), offerToMembers: z.boolean().optional(),
   }), AddedService),
 };
-export const servicesAccess = { "connectors.finishSignIn": "browser", "connectors.services": "read", "connectors.addService": "change" } as const satisfies AccessOf<typeof servicesMethods>;
+export const servicesAccess = { "connectors.history": "read", "connectors.finishSignIn": "browser", "connectors.services": "read", "connectors.addService": "change" } as const satisfies AccessOf<typeof servicesMethods>;
 export const servicesEvents = [] as const;

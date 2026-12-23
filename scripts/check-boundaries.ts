@@ -3,7 +3,9 @@ import { globSync, readFileSync } from "node:fs";
 
 type Rule = { files: string; except?: RegExp; forbid: RegExp; why: string };
 const rules: Rule[] = [
-  { files: "apps/web/src/**/*.{ts,tsx}", except: /protocol-client\.ts$/, forbid: /\b(fetch|WebSocket|XMLHttpRequest|EventSource|sendBeacon)\s*\(/, why: "the interface reaches a core only through the protocol client" },
+  { files: "apps/web/src/**/*.{ts,tsx}", except: /protocol-client\.ts$|\/worker\//, forbid: /\b(fetch|WebSocket|XMLHttpRequest|EventSource|sendBeacon)\s*\(/, why: "the interface reaches a core only through the protocol client" },
+  // The service worker stands between the page and the server, so it has to ask for the app's own files itself.
+  { files: "apps/web/src/worker/*.ts", except: /\.test\.ts$/, forbid: /\b(WebSocket|XMLHttpRequest|EventSource|sendBeacon|importScripts)\s*\(|\bimport\(|https?:\/\//, why: "the service worker asks only for the app's own files, which are the same for everybody" },
   { files: "apps/web/src/**/*.{ts,tsx}", forbid: /from "(@newharness\/(?!protocol|documents)|node:)/, why: "the interface imports only the protocol and documents packages" },
   { files: "packages/{core,runtime,sandbox,protocol}/src/**/*.ts", except: /\.test\.ts$/, forbid: /from "node:(net|tls|dgram|dns|https)[/"]/, why: "only the network helper touches the network" },
   { files: "packages/documents/src/**/*.ts", except: /\.test\.ts$/, forbid: /(from |import\(?\s*)"(?!marked"|\.\/)/, why: "the documents package imports only marked and its own files" },

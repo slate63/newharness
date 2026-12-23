@@ -2,7 +2,9 @@
 
 NewHarness is a web page, not an app from a store. You can still put it on the home screen, where it has an icon and, on an iPhone or when Android installs it, a window of its own without the browser's bars. **Settings**, **Phone and notifications** shows what is possible on the phone you are holding, under **On this phone**. On a computer this part is not shown.
 
-The app is the same page from the same server. It opens only while the phone can reach the server, so at home that is usually over your Wi-Fi. Nothing is kept for use without a connection.
+The app is the same page from the same server. It works only while the phone can reach the server, so at home that is usually over your Wi-Fi.
+
+At an address with https, the browser keeps the app's own files, such as its program and fonts, so that it opens quickly. Without a connection it still opens, and says that the server is not answering. Your chats, files and settings are never kept on the phone. When you sign out, the app's files are deleted as well. After an update of the server, the next time you open or reload the page you have the new version.
 
 ## iPhone and iPad
 

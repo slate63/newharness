@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && vite build -c vite.viewer.config.ts"
+    "build": "vite build && vite build -c vite.viewer.config.ts && vite build -c vite.worker.config.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

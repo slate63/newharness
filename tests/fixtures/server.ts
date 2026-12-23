@@ -25,7 +25,7 @@ async function freePort(): Promise<number> {
 }
 
 /** The real server, natively: helper process, core and private sockets, on a scripted model. */
-export async function startTestServer(options: { script?: Script; env?: Record<string, string>; dir?: string; model?: FakeModel; modelPort?: number; /** In place of the server's own. */ features?: FeatureModule[]; /** In place of the internet. It ends with the server. */ web?: FakeWeb } = {}) {
+export async function startTestServer(options: { script?: Script; env?: Record<string, string>; dir?: string; model?: FakeModel; modelPort?: number; /** In place of the server's own. */ features?: FeatureModule[]; /** In place of the internet. It ends with the server. */ web?: FakeWeb; /** In place of the interface as it was built. */ webDir?: string } = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "nh-srv-"));
   const port = await freePort();
   const run = mkdtempSync(join(tmpdir(), "t-"));
@@ -45,7 +45,7 @@ export async function startTestServer(options: { script?: Script; env?: Record<s
   for (const until = Date.now() + 5000; !existsSync(join(run, "control.sock")) && helper.exitCode === null && Date.now() < until;) await new Promise((r) => setTimeout(r, 5));
   const log: string[] = [];
   let core: RunningCore;
-  try { core = await startCore({ ...read.config.core, log: (line) => log.push(line) }, options.features); } catch (error) {
+  try { core = await startCore({ ...read.config.core, ...(options.webDir !== undefined && { webDir: options.webDir }), log: (line) => log.push(line) }, options.features); } catch (error) {
     helper.kill();
     options.web?.close();
     backend.closeAllConnections();

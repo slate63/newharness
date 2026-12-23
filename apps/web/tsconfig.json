@@ -4,5 +4,6 @@
     "strict": true, "noUncheckedIndexedAccess": true, "verbatimModuleSyntax": true, "allowImportingTsExtensions": true, "noEmit": true,
     "skipLibCheck": true, "types": ["vite/client"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/worker/main.ts", "src/worker/remove.ts"]
 }

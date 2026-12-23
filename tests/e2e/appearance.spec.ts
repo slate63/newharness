@@ -11,7 +11,7 @@ const expectTheme = async (page: Page, theme: keyof typeof colours) => {
 };
 const openGeneral = async (page: Page) => { await page.evaluate("location.hash = '#/settings/general'"); await expect(page.getByRole("radiogroup", { name: "Appearance" })).toBeVisible(); };
 /** Holds back the app's own script, so what is on screen is what shows before it runs. */
-const beforeTheApp = async (page: Page) => { await page.route("**/assets/*.js", () => undefined); await page.reload({ waitUntil: "commit" }); await expect.poll(() => page.evaluate("document.styleSheets.length > 0 && document.body !== null").catch(() => false)).toBe(true); };
+const beforeTheApp = async (page: Page) => { await page.route(/\/assets\/(?!theme-)[^/]*\.js$/, () => undefined); await page.reload({ waitUntil: "commit" }); await expect.poll(() => page.evaluate("document.styleSheets.length > 0 && document.body !== null").catch(() => false)).toBe(true); };
 
 test("the page follows the device until something else is chosen, and keeps the choice", async ({ admin: page }) => {
   await page.emulateMedia({ colorScheme: "light" });

@@ -2,6 +2,7 @@ import { PROTOCOL_VERSION, type PushedEvent, type SignInState } from "@newharnes
 import { getSession, postSignIn, postSignOut, ProtocolClient, type ConnectionStatus, type SignInKind } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { createStore } from "./store.ts";
+import { forgetKept, startWorker } from "./worker.ts";
 
 export type Phase = "starting" | "unreachable" | "outdated" | "setup" | "signed-out" | "signed-in";
 export const session = createStore<{ phase: Phase; notice: string | null }>({ phase: "starting", notice: null });
@@ -22,7 +23,7 @@ export const client = new ProtocolClient({
   status(status, retryAt) {
     link.set((previous) => ({ status, retryAt, ready: status === "open" || (previous.ready && status !== "signed-out" && status !== "closed") }));
     if (status === "open") for (const hook of hooks.opened) hook();
-    if (status === "outdated") session.set({ phase: "outdated", notice: null });
+    if (status === "outdated") outdated();
     if (status === "signed-out") leave(strings.signIn.ended);
   },
   event(event) {
@@ -30,19 +31,27 @@ export const client = new ProtocolClient({
   },
 });
 
+/** The copy of this page is as old as the page, so loading it again must not bring it back, however slow the server is. */
+function outdated(): void {
+  void forgetKept();
+  session.set({ phase: "outdated", notice: null });
+}
+
 function leave(notice: string | null): void {
+  void forgetKept();
   for (const hook of hooks.left) hook();
   session.set({ phase: "signed-out", notice });
 }
 
 function accept(state: SignInState): void {
-  if (state.protocolVersion !== PROTOCOL_VERSION) return session.set({ phase: "outdated", notice: null });
+  if (state.protocolVersion !== PROTOCOL_VERSION) return outdated();
   session.set({ phase: state.state, notice: null });
   if (state.state === "signed-in") client.connect();
 }
 
 export async function start(): Promise<void> {
   session.set({ phase: "starting", notice: null });
+  void startWorker();
   try {
     accept(await getSession());
   } catch {

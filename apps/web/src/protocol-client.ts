@@ -39,9 +39,18 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
 const post = async (path: string, body: unknown): Promise<SignInState> =>
   readState(await send(path, { method: "POST", headers: { ...requestHeader, "content-type": "application/json" }, body: JSON.stringify(body) }));
 
-export const getSession = async (): Promise<SignInState> => readState(await send("/api/session"));
+/** A phone far from the server may get no answer at all, not even a refusal, and a browser waits for minutes. */
+const longestWait = 10_000;
+export const getSession = async (): Promise<SignInState> => readState(await send("/api/session", { signal: AbortSignal.timeout(longestWait) }));
 export const postSignIn = (kind: SignInKind, body: Record<string, string>): Promise<SignInState> => post(`/api/${kind}`, body);
 export const postSignOut = (): Promise<SignInState> => post("/api/signout", {});
+
+/** Whether the server has a service worker for this page. Null when it gave no clear answer, for example because a proxy answered in its place. */
+export const workerOffered = async (): Promise<boolean | null> => {
+  const response = await send("/sw.js", { method: "HEAD" }).catch(() => null);
+  if (response?.status === 404) return false;
+  return response?.ok && /^text\/javascript\b/.test(response.headers.get("content-type") ?? "") ? true : null;
+};
 
 /** The description of the HTTP API. It is the same for everyone and needs nobody's name, so the cookie stays behind. */
 export const getApiDescription = async (): Promise<unknown> => {

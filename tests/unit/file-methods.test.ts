@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { unzipSync } from "../../packages/core/node_modules/fflate/esm/browser.js";
 import { archivesOf } from "../../packages/core/src/archive/places.ts";
 import type { Services } from "../../packages/core/src/server/services.ts";
 import type { UserSpace } from "../../packages/core/src/users/space.ts";
@@ -44,13 +43,8 @@ async function fileIn(conversationId: string, path: string, content?: string | B
 }
 const download = async (client: TestClient, ticket: string) => fetch(`http://localhost:${server.port}/api/download/${ticket}`, { headers: { cookie: client.cookie } });
 async function unpacked(answer: Response): Promise<Record<string, string>> {
-  const folder = mkdtempSync(join(tmpdir(), "nh-files-"));
-  try {
-    writeFileSync(join(folder, "a.zip"), Buffer.from(await answer.arrayBuffer()));
-    execFileSync("unzip", ["-q", join(folder, "a.zip"), "-d", join(folder, "out")]);
-    return Object.fromEntries(readdirSync(join(folder, "out"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
-      .map((entry) => { const path = join(entry.parentPath, entry.name); return [path.slice(join(folder, "out").length + 1), readFileSync(path, "utf8")]; }));
-  } finally { rmSync(folder, { recursive: true, force: true }); }
+  const files = Object.entries(unzipSync(new Uint8Array(await answer.arrayBuffer())));
+  return Object.fromEntries(files.filter(([name]) => !name.endsWith("/")).map(([name, bytes]) => [name, new TextDecoder().decode(bytes)]));
 }
 
 describe("the files of a conversation", () => {

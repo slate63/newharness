@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { UserSettings } from "@newharness/protocol";
-import { ConversationStore, type StoredConversation } from "../conversation/store.ts";
+import { ConversationStore, type StoredConversation, unwritten } from "../conversation/store.ts";
 import { notFound } from "../errors.ts";
 import { MadeFiles } from "../files/made.ts";
 import { Pictures } from "../pictures/pictures.ts";
@@ -21,6 +21,8 @@ export class UserSpace {
   /** Incognito conversations live only in memory and a folder that is wiped. */
   readonly #incognito = new Map<string, { store: ConversationStore; key: string }>();
   readonly #incognitoFolder: string;
+  /** Conversations that are only asked about. They have no messages, and no list names them. */
+  readonly #tried = new Map<string, StoredConversation>();
   readonly #tables: Store;
 
   constructor(id: string, dataDir: string, tables: Store) {
@@ -35,11 +37,11 @@ export class UserSpace {
 
   storeFor(conversationId: string): ConversationStore {
     const store = this.#incognito.get(conversationId)?.store ?? this.conversations;
-    if (!store.has(conversationId)) throw notFound("conversation");
+    if (!this.#tried.has(conversationId) && !store.has(conversationId)) throw notFound("conversation");
     return store;
   }
   has(conversationId: string): boolean { return this.#incognito.has(conversationId) || this.conversations.has(conversationId); }
-  conversation(id: string): StoredConversation { return this.storeFor(id).get(id); }
+  conversation(id: string): StoredConversation { return this.#tried.get(id) ?? this.storeFor(id).get(id); }
   /** With `fill`, what it begins with is written together with it, so nobody ever sees it without. */
   createConversation(input: Parameters<ConversationStore["create"]>[0], id = newId(), fill?: (store: ConversationStore) => void): StoredConversation {
     const make = (store: ConversationStore): StoredConversation => store.db.transaction(() => { const made = store.create(input, id); fill?.(store); return fill ? store.get(id) : made; });
@@ -51,6 +53,12 @@ export class UserSpace {
       this.#incognito.set(id, { store, key });
       return conversation;
     } catch (error) { this.#tables.endIncognito(key); throw error; }
+  }
+  /** Lets `work` ask about a conversation as if it had just been made. It is written nowhere, and gone when `work` ends. */
+  async tryConversation<T>(input: Parameters<ConversationStore["create"]>[0], work: (conversation: StoredConversation) => Promise<T>): Promise<T> {
+    const conversation = unwritten(input);
+    this.#tried.set(conversation.id, conversation);
+    try { return await work(conversation); } finally { this.#tried.delete(conversation.id); }
   }
   incognitoConversations(): StoredConversation[] { return [...this.#incognito].map(([id, { store }]) => store.get(id)); }
   deleteConversation(id: string): void {

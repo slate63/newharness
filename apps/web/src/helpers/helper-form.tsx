@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { ReasoningEffort } from "@newharness/protocol";
+import type { ReasoningEffort, Result } from "@newharness/protocol";
 import { choosable } from "../conversation/model-menu.tsx";
-import { type ReadHelper, saveHelper, updateHelper } from "../state/helpers.ts";
+import { type ReadHelper, saveHelper, tryChoice, tryHelper, updateHelper } from "../state/helpers.ts";
 import { models, nameAmong } from "../state/models.ts";
 import { projects } from "../state/projects.ts";
 import { useStore } from "../state/store.ts";
@@ -11,7 +11,7 @@ import { useAttemptHere } from "../ui/attempt-here.tsx";
 import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
 import { SelectField, TextArea, TextField } from "../ui/field.tsx";
-import { ActionButton } from "../ui/parts.tsx";
+import { ActionButton, Notice } from "../ui/parts.tsx";
 import { HelperFacts } from "./helper-facts.tsx";
 import { type HelperFields, instructionsIn, usualSteps, withFields } from "./helper-text.ts";
 
@@ -21,11 +21,11 @@ const toolSets = { look: ["read", "search", "find"], change: ["read", "search", 
 /** All that a helper can have, in the server's order. */
 const allTools = ["read", "search", "find", "edit", "write", "run", "activate_skill", "call_tool"];
 const efforts = Object.keys(strings.chat.efforts) as ReasoningEffort[];
-type Choice = keyof typeof words.choices;
+type ToolSet = keyof typeof words.choices;
 
 const fresh: HelperFields = { name: "", description: "", tools: toolSets.look, model: "inherit", effort: null, steps: usualSteps, keepsNotes: false, instructions: "" };
 const same = (one: readonly string[], other: readonly string[]): boolean => one.join() === other.join();
-const choiceOf = (tools: string[]): Choice => (same(tools, toolSets.look) ? "look" : same(tools, toolSets.change) ? "change" : "choose");
+const choiceOf = (tools: string[]): ToolSet => (same(tools, toolSets.look) ? "look" : same(tools, toolSets.change) ? "change" : "choose");
 
 /** What the dialog begins with. `text` is null while the form is shown, and `made` is the text as it was when it was opened. */
 function begin(from: ReadHelper | null) {
@@ -51,7 +51,7 @@ export function HelperForm({ from: opened, onClose }: { from: ReadHelper | null;
   const unsaved = (text ?? written()) !== (from?.text ?? withFields("", null, fresh, [])) || badSteps !== null || projectId !== place || notes !== (from?.helper.notes ?? "");
   const blocked = text === null ? (!fields.name.trim() || !fields.description.trim() ? strings.passwords.required : badSteps) : text.trim() ? null : strings.passwords.required;
 
-  const save = (stay: boolean): Promise<unknown> => attemptHere(async () => {
+  const keep = async (): Promise<ReadHelper> => {
     const file = text ?? written();
     const isNew = !from || file !== from.text || projectId !== place;
     let helper = isNew ? await saveHelper({ ...(from && { id: from.helper.id }), projectId: projectId || null, text: file }) : from.helper;
@@ -63,8 +63,19 @@ export function HelperForm({ from: opened, onClose }: { from: ReadHelper | null;
       helper = { ...helper, notes };
     }
     showToast("info", words.saved(helper.name));
-    if (stay) setState(begin({ helper, text: file })); else onClose();
-  });
+    return { helper, text: file };
+  };
+  const save = (stay: boolean): Promise<unknown> => attemptHere(async () => { const saved = await keep(); if (stay) setState(begin(saved)); else onClose(); });
+  const savesFirst = !from || unsaved;
+  /** Only what is saved can be asked about or tried. */
+  const upToDate = async (): Promise<ReadHelper> => {
+    if (from && !savesFirst) return from;
+    const saved = await keep();
+    setState({ ...begin(saved), ...(text !== null && { text: saved.text, made: saved.text }) });
+    return saved;
+  };
+  const [asking, setAsking] = useState(false);
+  const tryIt = (): Promise<unknown> => attemptHere(async () => { const saved = await upToDate(); onClose(); tryHelper(saved); });
   const showText = (): void => { const file = written(); change({ text: file, made: file }); };
   return (
     <Dialog wide title={from ? words.editTitle(from.helper.name) : words.create} unsaved={unsaved} onClose={onClose}>
@@ -79,7 +90,7 @@ export function HelperForm({ from: opened, onClose }: { from: ReadHelper | null;
             <TextArea label={words.instructions} help={words.instructionsHelp} rows={8} value={fields.instructions} onChange={(instructions) => set({ instructions })} />
             <fieldset className="choices">
               <legend>{words.may}</legend>
-              {(Object.keys(words.choices) as Choice[]).map((each) => (
+              {(Object.keys(words.choices) as ToolSet[]).map((each) => (
                 <label key={each} className="radio-card">
                   <input type="radio" name="helper-may" checked={choice === each} onChange={() => { change({ choice: each }); if (each !== "choose") set({ tools: toolSets[each] }); }} />
                   <span><strong>{words.choices[each]}</strong><small>{words.choiceHelp[each]}</small></span>
@@ -109,6 +120,7 @@ export function HelperForm({ from: opened, onClose }: { from: ReadHelper | null;
             {allProjects.map(({ id, name }) => <option key={id} value={id}>{words.onlyIn(name)}</option>)}
           </SelectField>
         )}
+        {asking && <Choice blocked={blocked ?? (from && !from.helper.enabled ? words.isOff : null)} unsaved={savesFirst} upToDate={upToDate} />}
         {problem}
       </div>
       <div className="dialog-actions dialog-actions-stay helper-actions">
@@ -116,10 +128,35 @@ export function HelperForm({ from: opened, onClose }: { from: ReadHelper | null;
           // Only the server reads a file, so what was changed in the text has to be saved before the form can show it.
           : text === made && !from?.helper.problem ? <Button onClick={() => change({ text: null })}>{words.asForm}</Button>
           : <ActionButton blocked={blocked} action={() => save(true)}>{words.saveAsForm}</ActionButton>}
+        <Button aria-expanded={asking} onClick={() => setAsking(!asking)}>{words.choose}</Button>
+        <ActionButton blocked={blocked} action={tryIt}>{savesFirst ? words.saveAndTry : words.tryIt}</ActionButton>
         <Button onClick={onClose}>{strings.cancel}</Button>
         <ActionButton look="primary" blocked={blocked} busyLabel={strings.saving} action={() => save(false)}>{strings.save}</ActionButton>
       </div>
     </Dialog>
+  );
+}
+
+/** Asks the model which helper it would choose for a sentence. */
+function Choice({ blocked, unsaved, upToDate }: { blocked: string | null; unsaved: boolean; upToDate: () => Promise<ReadHelper> }) {
+  const [sentence, setSentence] = useState("");
+  const [answer, setAnswer] = useState<Result<"helpers.tryChoice"> | null>(null);
+  const [problem, attemptHere] = useAttemptHere();
+  const ask = (): Promise<unknown> => attemptHere(async () => {
+    setAnswer(null);
+    const { helper } = await upToDate();
+    setAnswer(await tryChoice({ text: sentence.trim(), projectId: helper.placeId }));
+  });
+  return (
+    <section className="helper-choice" aria-label={words.choose}>
+      <TextField label={words.sentence} help={words.chooseHelp} value={sentence} onChange={setSentence} maxLength={4000} autoComplete="off" autoFocus />
+      <ActionButton blocked={blocked ?? (sentence.trim() ? null : strings.passwords.required)} busyLabel={words.asking} action={ask}>{unsaved ? words.saveAndAsk : words.ask}</ActionButton>
+      <div role="status">
+        {answer && <Notice>{answer.helper === null ? words.choseNone : words.chose(answer.helper)}</Notice>}
+        {answer?.said && <><p className="help">{words.itSaid}</p><p className="helper-said" tabIndex={0}>{answer.said}</p></>}
+      </div>
+      {problem}
+    </section>
   );
 }
 

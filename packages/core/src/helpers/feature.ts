@@ -10,6 +10,7 @@ import { isServerNamed } from "./kinds.ts";
 import { copyOf, helperPart, helperTokens, offeredHelpers } from "./offer.ts";
 import { helpersOf, OwnHelpers, provideHelpers } from "./own.ts";
 import { provideParts, provideSources, runOneOf } from "./run-one.ts";
+import { tryChoice } from "./try-choice.ts";
 
 const changed = (s: Services, space: UserSpace) => s.bus.toUser(space.id, { type: "helpers.changed" });
 const handlers: Handlers = {
@@ -18,6 +19,7 @@ const handlers: Handlers = {
   "helpers.save": { run: (given, { space }, s) => { const helper = helpersOf(s).save(space, given); changed(s, space); return helper; } },
   "helpers.update": { run: (change, { space }, s) => { const helper = helpersOf(s).update(space, change); changed(s, space); return helper; } },
   "helpers.delete": { run: ({ id }, { space }, s) => { helpersOf(s).delete(space, id); changed(s, space); memoryChanged(s, space); return {}; } },
+  "helpers.tryChoice": { run: (asked, { user, space }, s) => tryChoice(s, user, space, asked) },
 };
 
 export const helpersFeature: FeatureModule = {

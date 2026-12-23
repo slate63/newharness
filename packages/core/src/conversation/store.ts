@@ -62,6 +62,14 @@ export type PrefixBody = {
 type Body = Pick<Conversation, "kind" | "pinned" | "incognito" | "workspaceId" | "model" | "nextModel" | "window" | "effort" | "mode" | "instructions" | "skills" | "web" | "webText" | "fromJob" | "unread"> & Pick<StoredConversation, "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "filesRead" | "refusedPictures" | "missedSnapshots" | "hostsClosed" | "shelf">;
 type NewBody = Omit<Body, "nextModel" | "skills" | "consents" | "retiredSkills" | "parentId" | "helper" | "seed" | "refusedPictures" | "missedSnapshots"> & { nextModel?: ModelRef | null; parentId?: string; helper?: Helper | null; seed?: string };
 
+/** What an older conversation, or a new one that says nothing of it, has. */
+const unset = () => ({ nextModel: null, skills: [], consents: [], retiredSkills: [], parentId: null, helper: null, seed: "", refusedPictures: [], missedSnapshots: [] });
+/** A conversation as `create` would make it, that is written nowhere. */
+export function unwritten({ title = "", ...input }: Parameters<ConversationStore["create"]>[0]): StoredConversation {
+  const at = now();
+  return { ...unset(), ...input, id: newId(), version: 1, title, archived: false, createdAt: at, updatedAt: at };
+}
+
 /** How many conversations a store remembers the loaded branch of. Work with its helpers fits. */
 const branchesKept = 8;
 /** This many new events are fetched one by one. Beyond that the whole branch is loaded in one go. */
@@ -86,7 +94,7 @@ export class ConversationStore {
 
   #conversation(row: Row): StoredConversation {
     return {
-      nextModel: null, skills: [], consents: [], retiredSkills: [], parentId: null, helper: null, seed: "", refusedPictures: [], missedSnapshots: [], ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
+      ...unset(), ...(JSON.parse(String(row.body)) as NewBody), id: String(row.id), version: Number(row.version), title: String(row.title), archived: row.archived === 1,
       projectId: row.project_id === null ? null : String(row.project_id), createdAt: String(row.created_at), updatedAt: String(row.updated_at),
     };
   }

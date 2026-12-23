@@ -74,3 +74,17 @@ Added 2026-12-23.
 - **Agent work can be begun with a helper itself,** also from a text that is not kept yet, to try it. Such a conversation has the helper's instructions and tools. Its mode never goes above what the file allows, also when the person changes it, and a fork of it stays that helper.
 
 Checked by `tests/unit/agents/choosing-helpers.test.ts`, `tests/unit/chats/prompt-budget.test.ts` and `tests/e2e/helper-command.spec.ts`.
+
+## Whether one would be chosen
+
+Added 2026-12-23. A helper is chosen by one sentence about it, and nobody can tell from reading that sentence whether a small model will. So the form can ask.
+
+- **One request, the same as real work would send.** It is built by the same code from the same instructions, list, tools and hints, for a conversation that is never written down. A test compares the two to the byte. An imitation with a shorter prompt would be faster and would answer another question.
+- **No call that comes back is run,** also not a harmless one. When the model wants to read a file first, the answer is that it chose no helper.
+- **A call with a mistake in it counts as a choice,** because in real work the model is told of the mistake and corrects it. A name that no helper has does not count. When several are named, the person's own is given before the five.
+- **Only what is saved can be asked about,** because the list is the real one. The button says when it saves first.
+- **"Try it" is for the other question,** what the helper does once it is chosen. It opens agent work with the helper itself, with the model and effort its file names. One that is switched off is tried by its text, and has no notes there.
+
+`pnpm conformance --tier agent --only helpers` measures the choice on a real model: eight helpers, twelve requests that fit one and eight that fit none. It passes with 16 of 20 right and at most one helper started where another or none belonged. It has not been run on a real model yet.
+
+Checked by `tests/unit/agents/try-choice.test.ts` and `tests/e2e/helpers-of-ones-own.spec.ts`.

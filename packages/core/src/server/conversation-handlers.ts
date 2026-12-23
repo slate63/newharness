@@ -5,7 +5,7 @@ import { contextLists } from "../conversation/context-lists.ts";
 import type { SkillBefore } from "../conversation/engine.ts";
 import { forkConversation } from "../conversation/fork.ts";
 import { asSource } from "../conversation/source.ts";
-import type { StoredConversation } from "../conversation/store.ts";
+import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
 import { moveToShelf } from "../items/shelf.ts";
 import { webAtFirst, webChosen, webNotice } from "../online/switch.ts";
@@ -29,11 +29,23 @@ export function newChatModel(s: Pick<Services, "connections">, space: UserSpace)
   return listed && listed.purpose === "chat" && !listed.hidden ? own : s.connections.defaultModel(space.id);
 }
 
-/** A conversation as a person begins one, or with a helper itself. What is left out is as they or the server have it. Nobody is told yet. */
-export function newConversation(s: Services, user: User, space: UserSpace, input: ParsedParams<"conversations.create">, own?: Awaited<ReturnType<typeof helperFor>>): StoredConversation {
-  const model = input.model ?? own?.model ?? newChatModel(s, space);
+/** The model of something new, and why there is none, for the person who begins it. */
+export function modelForNew(s: Pick<Services, "connections">, user: User, space: UserSpace, chosen?: ModelRef): ModelRef {
+  const model = chosen ?? newChatModel(s, space);
   if (!model) throw new UserError("unavailable", user.role === "administrator" ? "There is no model yet. Add one in Settings, under Models." : "There is no model yet. Ask your administrator to add one.");
   s.connections.get(user.id, model.connectionId);
+  return model;
+}
+/** Names what may fit a message and that the model could overlook: skills, tools of MCP servers and helpers. */
+export async function hintsFor(s: Services, space: UserSpace, conversation: StoredConversation, text: string): Promise<EventOf<"notice">["body"][]> {
+  return [
+    ...(mayUse(conversation, "activate_skill") ? await s.skills.hint(space, space.conversation(conversation.id), text) : []), ...(mayUse(conversation, "call_tool") ? toolHint(s.connectors, space.id, text, conversation.workspaceId) : []), ...(await helperHint(s, space, conversation, text)),
+  ];
+}
+
+/** A conversation as a person begins one, or with a helper itself. What is left out is as they or the server have it. Nobody is told yet. */
+export function newConversation(s: Services, user: User, space: UserSpace, input: ParsedParams<"conversations.create">, own?: Awaited<ReturnType<typeof helperFor>>): StoredConversation {
+  const model = modelForNew(s, user, space, input.model ?? own?.model);
   const kind = input.kind;
   if (kind === "agent" && !s.features.has("agent")) throw new UserError("unavailable", "Agent conversations are not available yet.");
   if (input.projectId && !s.features.has("projects")) throw new UserError("unavailable", "Projects are not available yet.");
@@ -129,9 +141,7 @@ export const conversationHandlers: Handlers = {
       const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? "", conversation.workspaceId));
       const start = started?.start ?? (prompted === undefined && !started ? await helperFromMessage(s, space, conversation, text, files) : undefined);
-      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : start ? [] : [
-        ...(mayUse(conversation, "activate_skill") ? await s.skills.hint(space, store.get(id), text) : []), ...(mayUse(conversation, "call_tool") ? toolHint(s.connectors, space.id, text, conversation.workspaceId) : []), ...(await helperHint(s, space, conversation, text)),
-      ]);
+      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : start ? [] : await hintsFor(s, space, conversation, text));
       const body = { text, attachments: files, ...(started ? { skill: started.skill } : {}), ...(start ? { start } : {}) };
       const all = [...planning, ...(await skillsAtFirst(s, space, conversation)), ...notices, ...along.notices];
       // One that runs apart does not become one of the conversation's own, so there is nothing to put back.

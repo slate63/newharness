@@ -23,6 +23,14 @@ To choose one yourself, write `/helper:`, its name and the task in agent work, f
 
 A helper never gets more rights than the work it helps. In a chat there are no helpers.
 
+## See whether it works
+
+**Would it be chosen?** in the form asks for one sentence, written as you would begin agent work. The model then says which helper it would hand that to: yours, one of the included five, or none. It is asked once, with the instructions, the list of helpers and the tools that agent work begins with. Nothing is started and nothing is kept. If your helper is not chosen, say more clearly when it should be used. The model may choose otherwise the next time, and in real work it can look at files first and hand on a part later.
+
+**Try it** opens new agent work with the helper itself, so you see at once what it does with a task. It sees only what you write there. A helper that is switched off can be tried too, but then it has no notes.
+
+Both work with what is saved. If you changed something, the button says that it saves first.
+
 ## The file of a helper
 
 Each helper is one Markdown file. **Edit as text** shows it, and **Add a file** takes one that you have, of at most 32 KB. The settings stand at the top between two lines of `---`, and the instructions below them:

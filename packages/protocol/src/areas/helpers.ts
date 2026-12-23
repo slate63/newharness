@@ -25,8 +25,10 @@ export const helpersMethods = {
   /** To switch on a helper that the person did not write, the hash they were shown is needed. */
   "helpers.update": method(z.object({ id, enabled: z.boolean().optional(), hash: z.string().optional(), pinned: z.boolean().optional(), notes: z.string().max(4000).optional() }), OwnHelper),
   "helpers.delete": method(z.object({ id }), done),
+  /** Which helper the assistant would hand this message to at the start of agent work there, or none. It asks the model once, and starts and keeps nothing. */
+  "helpers.tryChoice": method(z.object({ text: z.string().min(1).max(4000), projectId: id.nullable().optional(), workspaceId: id.nullable().optional() }), z.object({ helper: z.string().nullable(), /** What it wrote besides. */ said: z.string() })),
 };
 export const helpersAccess = {
-  "helpers.list": "read", "helpers.read": "read", "helpers.save": "change", "helpers.update": "change", "helpers.delete": "change",
+  "helpers.list": "read", "helpers.read": "read", "helpers.save": "change", "helpers.update": "change", "helpers.delete": "change", "helpers.tryChoice": "read",
 } as const satisfies AccessOf<typeof helpersMethods>;
 export const helpersEvents = [z.object({ type: z.literal("helpers.changed") })] as const;

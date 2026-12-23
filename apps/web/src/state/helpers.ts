@@ -1,9 +1,10 @@
-import type { OwnHelper, Params } from "@newharness/protocol";
+import type { OwnHelper, Params, Result } from "@newharness/protocol";
 import { useEffect } from "react";
 import { RequestError } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { attempt, call } from "./calls.ts";
 import { projects } from "./projects.ts";
+import { go, route } from "./route.ts";
 import { link, onLeft, onPushed } from "./session.ts";
 import { createStore, useStore } from "./store.ts";
 import { workspaces } from "./workspaces.ts";
@@ -13,6 +14,22 @@ type HelpersState = { list: OwnHelper[] | null; atOnce: number };
 const empty: HelpersState = { list: null, atOnce: 0 };
 export const helpers = createStore<HelpersState>(empty);
 onLeft(() => helpers.set(empty));
+
+/** The helper that the next agent work is begun with, chosen on the helpers screen. It ends when the person leaves the screen for new work. */
+export type Trying = { name: string; helper: NonNullable<Params<"conversations.create">["helper"]> };
+export const trying = createStore<Trying | null>(null);
+onLeft(() => trying.set(null));
+let screen = route.get().screen;
+route.subscribe(() => {
+  if (screen === "agent" && route.get().screen !== "agent") trying.set(null);
+  screen = route.get().screen;
+});
+/** Opens new agent work with the helper itself. One that is off or hidden can be tried too, by its text. */
+export function tryHelper({ helper: { id, name, enabled, shadowedBy, placeId }, text }: ReadHelper): void {
+  trying.set({ name, helper: enabled && !shadowedBy ? { id } : { text } });
+  go({ screen: "agent", ...(placeId && { projectId: placeId }) });
+}
+export const tryChoice = (asked: Params<"helpers.tryChoice">): Promise<Result<"helpers.tryChoice">> => call("helpers.tryChoice", asked);
 
 type Place = Params<"helpers.list">;
 /** One place can be gone a moment after it was listed. The others still count. */

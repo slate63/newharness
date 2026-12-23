@@ -17,5 +17,8 @@ export const helpers = {
   asText: "Edit as text", asForm: "Edit in the form", saveAsForm: "Save and show the form", text: "The file of this helper", textHelp: "The settings stand between the two lines of ---, the instructions below them.",
   skills: "Skills it loads", servers: "MCP servers it reaches", mode: "Permissions",
   strangerText: (place: string) => `${place}: you did not write this helper. Read it before you switch it on. If its file changes later, it is off until you look again.`, aPlugin: "A plugin", administrator: "The administrator",
+  choose: "Would it be chosen?", chooseHelp: "Write one sentence as you would begin agent work. The model is asked once, and nothing is started.", sentence: "What would you write?", ask: "Ask", saveAndAsk: "Save and ask", asking: "Asking the model…",
+  chose: (name: string) => `It chose ${name}.`, choseNone: "It chose no helper.", itSaid: "It wrote:", isOff: "This helper is switched off, so it cannot be chosen.",
+  tryIt: "Try it", saveAndTry: "Save and try it", trying: (name: string) => `${name} does this work itself, with its own instructions and tools.`, notTrying: "Use the assistant instead",
   turnOn: "Switch it on", readAgain: "This helper changed. Look at it again.",
 } as const;

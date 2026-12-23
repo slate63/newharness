@@ -3,3 +3,7 @@
 .helper-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.1rem 0.9rem; }
 .helper-file textarea { font-family: var(--mono); font-size: 0.8125rem; }
 .helper-actions > :first-child { margin-inline-end: auto; }
+.helper-choice { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0.6rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+.helper-choice > .field, .helper-choice > [role="status"], .helper-choice > [role="alert"] { width: 100%; }
+.helper-said { max-height: 12rem; margin-top: 0.2rem; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.helper-choice .notice + .help { margin-top: 0.6rem; }

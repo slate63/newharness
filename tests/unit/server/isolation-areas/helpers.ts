@@ -9,6 +9,7 @@ export const area: IsolationArea = {
   attacks: ({ project, workspace, helper, projectHelper }) => ({
     "helpers.list": { projectId: project, workspaceId: workspace }, "helpers.read": { id: helper },
     "helpers.save": { id: helper, text: "---\nname: mine\ndescription: x\n---\nx" }, "helpers.update": { id: projectHelper, enabled: false }, "helpers.delete": { id: helper },
+    "helpers.tryChoice": { text: "Look for zanzibar", projectId: project, workspaceId: workspace },
   }),
   ownOnly: [],
 };

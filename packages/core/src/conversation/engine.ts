@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { type Attachment, type CommandStatus, type ConnectionModel, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, otherNames, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
-import { checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, sameModelName, streamChat } from "@newharness/runtime";
+import { type ChatMessage, type ChatRequest, checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, sameModelName, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
 import { modeUnder, writesBlocks } from "../helpers/kinds.ts";
@@ -69,6 +69,7 @@ function callsOf({ tools: able }: ConnectionModel, tools: readonly Tool[]): { pr
   return { protocol: able === false && commands ? "shell" : "tools", describeCalls: able === false && !commands };
 }
 
+type FullReply = Awaited<ReturnType<typeof completeChat>>["message"];
 /** A beginning that is ready and not written down yet. */
 type Beginning = { event: EventOf<"prefix">["body"]; body: PrefixBody };
 type BeginningOptions = { firstMessage?: string; model?: ModelRef; summary?: string; carries?: string[]; protocol?: "tools" | "shell"; /** The program answers with another model by itself. */ swapped?: boolean };
@@ -932,6 +933,33 @@ export class Engine {
       return await this.#withoutRefused(space, id, (rendered, taken) => this.#stream(space, run, model, rendered, taken));
     } finally { lease.release(); }
   }
+  #requestOf(space: UserSpace, { effort }: StoredConversation, model: ResolvedModel, rendered: Rendered, messages: ChatMessage[], signal: AbortSignal): ChatRequest {
+    const { tools, sampling } = rendered.body;
+    return { messages, tools, sampling, signal, ...(this.#seed === undefined ? {} : { seed: this.#seed }), maxTokens: this.#replyRoom(space, rendered), ...(model.info.reasoning === false ? {} : { reasoning: effort }) };
+  }
+  /** What the model answers to the first message of a conversation that need not be written anywhere. Nothing is recorded, nobody is told, and no call that comes back is run. */
+  async firstReply(space: UserSpace, conversation: StoredConversation, text: string, notices: EventOf<"notice">["body"][], signal: AbortSignal): Promise<FullReply> {
+    const { id } = conversation;
+    const beginning = await this.#beginning(space, id, "start", { firstMessage: text });
+    const at = { conversationId: id, seq: 0, parentId: null, at: conversation.createdAt };
+    const path: ConversationEvent[] = [
+      { ...at, id: "beginning", kind: "prefix", body: beginning.event }, { ...at, id: "message", kind: "user", body: { text, attachments: [] } },
+      ...notices.map((body, index): EventOf<"notice"> => ({ ...at, id: `notice-${index}`, kind: "notice", body })),
+    ];
+    const rendered = render(path, () => beginning.body, this.#contentOf(space)) as Rendered;
+    const model = await this.#connections.resolve(space.id, beginning.event.model);
+    let reply: FullReply | undefined;
+    try {
+      await this.withModel(model, space, signal, async () => {
+        reply = (await completeChat(model.endpoint, this.#requestOf(space, conversation, model, rendered, await loadPictures(rendered.messages), signal))).message;
+      });
+    } catch (error) {
+      if (signal.aborted) throw new UserError("unavailable", "The model took too long to answer. Try again later.");
+      throw error instanceof ModelError ? new UserError("unavailable", this.#explain(error)) : error;
+    }
+    return reply as FullReply;
+  }
+
   /** `taken` is called once the program has begun to answer. */
   async #stream(space: UserSpace, run: Run, model: ResolvedModel, rendered: Rendered, taken: () => void): Promise<{ text: string; toolCalls: unknown[]; answered?: string | undefined }> {
     const id = run.conversationId;
@@ -939,10 +967,7 @@ export class Engine {
     const partial = { text: "", reasoning: "", tool: "" };
     run.partial = partial;
     const conversation = space.conversation(id);
-    for await (const delta of streamChat(model.endpoint, {
-      messages: await loadPictures(messages), tools: body.tools, sampling: body.sampling, signal: run.abort.signal, ...(this.#seed === undefined ? {} : { seed: this.#seed }), maxTokens: this.#replyRoom(space, rendered),
-      ...(model.info.reasoning === false ? {} : { reasoning: conversation.effort }),
-    })) {
+    for await (const delta of streamChat(model.endpoint, this.#requestOf(space, conversation, model, rendered, await loadPictures(messages), run.abort.signal))) {
       taken();
       if (delta.type === "text") partial.text += delta.text;
       else if (delta.type === "reasoning") partial.reasoning += delta.text;
@@ -1270,7 +1295,7 @@ export class Engine {
   }
   async #beginning(space: UserSpace, id: string, reason: EventOf<"prefix">["body"]["reason"], options: BeginningOptions): Promise<Beginning> {
     const store = space.storeFor(id);
-    const conversation = store.get(id);
+    const conversation = space.conversation(id);
     const current = this.#prefixOnPath(space, id);
     const model = await this.#connections.resolve(space.id, options.model ?? current?.prefix.body.model ?? conversation.nextModel ?? conversation.model);
     const { ref } = model;

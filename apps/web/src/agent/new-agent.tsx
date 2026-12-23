@@ -12,6 +12,7 @@ import { attempt } from "../state/calls.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
 import { newAgent, startChat } from "../state/drafts.ts";
 import { aboutFolder, openFolder } from "../state/folders.ts";
+import { trying } from "../state/helpers.ts";
 import { findModel, models, sameModel } from "../state/models.ts";
 import { preferences } from "../state/preferences.ts";
 import { projects, useProject } from "../state/projects.ts";
@@ -19,8 +20,9 @@ import { serverInfo } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { useWorkspace, workspaces } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
+import { Button } from "../ui/button.tsx";
 import { Switch } from "../ui/field.tsx";
-import { Loading } from "../ui/parts.tsx";
+import { Loading, Notice } from "../ui/parts.tsx";
 import { BranchPicker, LocationPicker, ProjectPicker, WorkspacePicker } from "../workspaces/place.tsx";
 import { Busy, isUntrusted, TrustQuestion } from "../workspaces/workspaces-screen.tsx";
 import { newWorkspace, resolveWorkspace, usualWorkspace } from "../workspaces/workspace-select.tsx";
@@ -78,6 +80,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
   const { model, effort, picked, pickModel, pickEffort } = useNewChatChoice(main);
   const connections = useStore(models, (state) => state.connections);
   useLengthCheck(model.connectionId, model.model, !findModel(connections, model)?.model.contextSize);
+  const helper = useStore(trying);
   const [starting, setStarting] = useState(false);
   const noSandbox = useSandboxProblem();
   const start = async (): Promise<void> => {
@@ -85,7 +88,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
     await attempt(async () => {
       const workspaceId = await resolveWorkspace(workspace);
       setWorkspace(workspaceId);
-      await startChat({ kind: "agent", workspaceId, mode, model, effort, ...(project && { projectId: project }), ...(incognito && { incognito }), ...web.params }, newAgent);
+      await startChat({ kind: "agent", workspaceId, mode, ...(helper ? { helper: helper.helper } : { model, effort }), ...(project && { projectId: project }), ...(incognito && { incognito }), ...web.params }, newAgent);
     });
     setStarting(false);
   };
@@ -95,13 +98,12 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
       <div className="new-chat">
         <div className="new-chat-inner">
           <p className="new-chat-lead">{words.newLead}</p>
-          <ModelTrouble model={model} />
-          {!picked && <OwnModelAway />}
+          {helper ? <Notice action={<Button small onClick={() => trying.set(null)}>{strings.helpers.notTrying}</Button>}>{strings.helpers.trying(helper.name)}</Notice> : <><ModelTrouble model={model} />{!picked && <OwnModelAway />}</>}
           {noSandbox && <p className="help">{noSandbox}</p>}
           <Composer
             agent draftId={newAgent} incognito={incognito} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : null} onSend={() => void start()}
             beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
-            controls={<><ModelPicker selected={model} onSelect={pickModel} /><EffortPicker model={model} value={effort} onSelect={pickEffort} /></>}
+            controls={!helper && <><ModelPicker selected={model} onSelect={pickModel} /><EffortPicker model={model} value={effort} onSelect={pickEffort} /></>}
           />
           <div className="place" role="group" aria-label={strings.place.label}>
             <ProjectPicker value={project} onChange={chooseProject} />

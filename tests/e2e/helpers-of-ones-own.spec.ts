@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { helpersOf } from "../../packages/core/src/helpers/own.ts";
 import type { TestServer } from "../fixtures/server.ts";
-import { expect, test } from "./helpers.ts";
+import { expect, send, test } from "./helpers.ts";
 
 const spaceOf = ({ core: { services } }: TestServer) => services.spaces.get(services.accounts.users()[0]?.id as string);
 const open = async (page: Page, server: TestServer): Promise<void> => {
@@ -238,4 +238,102 @@ test("at 390 pixels every button can be reached, and the pictures are taken", as
       await expect(dialog(page)).toHaveCount(0);
     }
   }
+});
+
+test("the form says which helper would be chosen, and saves first what was changed", async ({ admin: page, server, script }) => {
+  script((request) => (JSON.stringify(request.messages.at(-1)).includes("release") ? { calls: [{ name: "delegate", args: { tasks: [{ id: "one", helper: "release-notes", task: "write" }] } }] } : { text: "Good morning to you." }));
+  const own = helpersOf(server.core.services);
+  await open(page, server);
+  await page.getByRole("button", { name: "New helper" }).click();
+  await dialog(page).getByRole("button", { name: "Would it be chosen?" }).click();
+  const part = dialog(page).getByRole("region", { name: "Would it be chosen?" });
+  await part.getByLabel("What would you write?").fill("Write the release notes");
+  await expect(part.getByRole("button", { name: "Save and ask" })).toHaveAttribute("aria-disabled", "true");
+  await dialog(page).getByLabel("Name", { exact: true }).fill("release-notes");
+  await dialog(page).getByLabel("When should it be used?").fill("To write release notes");
+  await part.getByRole("button", { name: "Save and ask" }).click();
+  await expect(part.getByRole("status")).toHaveText("It chose release-notes.");
+  await expect(dialog(page).getByRole("heading", { name: "Edit release-notes" })).toBeVisible();
+  expect(own.list(spaceOf(server), {})).toMatchObject([{ name: "release-notes", description: "To write release notes" }]);
+  await part.getByLabel("What would you write?").fill("Say good morning");
+  await part.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(part.getByRole("status")).toContainText("It chose no helper.");
+  await expect(part.getByText("Good morning to you.")).toBeVisible();
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 860 });
+    await part.getByRole("button", { name: "Ask", exact: true }).click({ trial: true });
+    for (const name of ["Edit as text", "Would it be chosen?", "Try it", "Cancel", "Save"]) await dialog(page).getByRole("button", { name, exact: true }).click({ trial: true });
+    expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await part.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `test-results/helper-pictures/chosen-${width}-${colorScheme}.png`, animations: "disabled" });
+    }
+  }
+
+  // In the text it stays the text, and one that is off cannot be chosen.
+  await dialog(page).getByRole("button", { name: "Edit as text" }).click();
+  const text = dialog(page).getByLabel("The file of this helper");
+  await text.fill((await text.inputValue()).replace("To write release notes", "Writes release notes"));
+  await part.getByRole("button", { name: "Save and ask" }).click();
+  await expect(part.getByRole("status")).toContainText("It chose no helper.");
+  await expect(text).toHaveValue(/Writes release notes/);
+  expect(own.list(spaceOf(server), {})).toMatchObject([{ description: "Writes release notes" }]);
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await row(page, "Yours", "release-notes").getByRole("switch").click();
+  await expect(row(page, "Yours", "release-notes").getByRole("switch")).not.toBeChecked();
+  await edit(page, "release-notes");
+  await dialog(page).getByRole("button", { name: "Would it be chosen?" }).click();
+  await part.getByLabel("What would you write?").fill("Write the release notes");
+  await expect(part.getByRole("button", { name: "Ask", exact: true })).toHaveAttribute("aria-description", "This helper is switched off, so it cannot be chosen.");
+});
+
+test("Try it opens new agent work with the helper itself, also with one that is switched off", async ({ admin: page, server, script }) => {
+  script((request) => ({ text: String(request.messages[0]?.content).includes("Say heron.") ? "Heron." : "I am the assistant." }));
+  const own = helpersOf(server.core.services);
+  const space = spaceOf(server);
+  const project = server.core.services.projects.create(space, "Shed", "");
+  server.core.services.bus.toUser(space.id, { type: "projects.changed" });
+  const { id } = own.save(space, { projectId: project.id, text: file("bird", "effort: high\ntools: [read]\n", "Say heron.") });
+  await open(page, server);
+  const start = async (): Promise<void> => {
+    await edit(page, "bird", "From projects");
+    await dialog(page).getByRole("button", { name: "Try it" }).click();
+    await expect(page.getByRole("heading", { name: "New agent work" })).toBeVisible();
+  };
+  const notice = page.getByText("bird does this work itself");
+  const newest = () => space.conversations.list()[0];
+  await start();
+  await expect(notice).toBeVisible();
+  await expect(page.locator(".place")).toContainText("Shed");
+  for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ colorScheme });
+    expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+    await page.screenshot({ path: `test-results/helper-pictures/try-${width}-${colorScheme}.png`, animations: "disabled" });
+  }
+  await send(page, "Which bird?");
+  await expect(page.getByRole("article").getByText("Heron.")).toBeVisible();
+  expect(newest()).toMatchObject({ kind: "agent", effort: "high", projectId: project.id, helper: { kind: "bird", own: { id } } });
+
+  // Once that work began, the next is the assistant's again.
+  await page.goto(`http://localhost:${server.port}/#/agent`);
+  await expect(page.getByRole("heading", { name: "New agent work" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  own.update(space, { id, enabled: false });
+  await open(page, server);
+  await expect(row(page, "From projects", "bird").getByRole("switch")).not.toBeChecked();
+  await start();
+  await send(page, "Which bird?");
+  await expect(page.getByRole("article").getByText("Heron.")).toBeVisible();
+  expect(newest()).toMatchObject({ helper: { kind: "bird", own: { id: "" } } });
+
+  await open(page, server);
+  await start();
+  await page.getByRole("button", { name: "Use the assistant instead" }).click();
+  await expect(notice).toHaveCount(0);
+  await send(page, "Which bird?");
+  await expect(page.getByRole("article").getByText("I am the assistant.")).toBeVisible();
+  expect(newest()?.helper).toBeNull();
 });

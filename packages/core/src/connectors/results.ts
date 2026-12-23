@@ -13,7 +13,7 @@ import type { UserSpace } from "../users/space.ts";
 const mostFiles = 10;
 /** Pictures of one result that the model may be shown. */
 const mostShown = 4;
-const largestFile = 25_000_000;
+export const largestFile = 25_000_000;
 const largestTogether = 50_000_000;
 /** These go to the page with the result, in one message that has a limit of its own. */
 const mostLinks = 100;

@@ -5,6 +5,7 @@ declare module "turndown" {
     constructor(options?: Record<string, string>);
     use(plugins: ((service: TurndownService) => void)[]): this;
     addRule(key: string, rule: { filter: string | string[]; replacement: (content: string, node: Node) => string }): this;
+    escape(text: string): string;
     turndown(html: string): string;
   }
   export = TurndownService;

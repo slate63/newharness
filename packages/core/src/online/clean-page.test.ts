@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withoutHidden } from "./characters.ts";
-import { type Cleaned, cleanPage } from "./clean-page.ts";
+import { type Cleaned, cleanMail, cleanPage } from "./clean-page.ts";
 
 type Page = Extract<Cleaned, { ok: true }>;
 const pages = join(import.meta.dirname, "../../../../tests/fixtures/pages");
@@ -246,5 +246,52 @@ describe("limits", () => {
   it("says when a page shows its text only with scripts", async () => {
     expect(await clean(`<div id="root">Loading</div><script src="/app.js"></script>`)).toEqual({ ok: false, problem: "This page shows its text only with scripts, which are not run here." });
     expect((await clean(`<div>Loading</div>`)).ok).toBe(true);
+  });
+});
+
+describe("a mail in HTML", () => {
+  it("is kept whole, with its tables and quotes, however short it is", async () => {
+    const quoted = "Enough words to look like an article. ".repeat(40);
+    const text = await cleanMail(`<table><tr><td><p>Hello_Ada [1]</p></td></tr></table><blockquote>${quoted}</blockquote><ul><li>one</li></ul><footer>Grace, 555</footer>`, "drop");
+    expect(text).toMatch(/^Hello_Ada \[1\]\n\n> Enough words/);
+    expect(text).toContain("one");
+    expect(text).toMatch(/Grace, 555$/);
+  });
+
+  it.each([
+    ["the host and not the words", '<a href="https://evil.example/x?y=1">https://bank.example</a>', "https://bank.example (evil.example)"],
+    ["the host behind a name in the address", '<a href="https://bank.example@evil.example/">Bank</a>', "Bank (evil.example)"],
+    ["a name in other letters as it is", '<a href="https://b\u0430nk.example/">Bank</a>', "Bank (xn--bnk-6cd.example)"],
+    ["the host of a very long address", `<a href="https://evil.example/${"x".repeat(5000)}">Bank</a>`, "Bank (evil.example)"],
+    ["the host by the base of the mail", '<base href="https://evil.example/a/"><a href="b">Bank</a>', "Bank (evil.example)"],
+    ["the host around a block, a picture and in code", '<a href="https://a.example"><div>Buy</div></a><a href="https://b.example"><img alt="Shop"></a><pre><a href="https://c.example">c</a></pre>', "Buy\n\n(a.example)[picture: Shop] (b.example)\n\n```\nc (c.example)\n```"],
+    ["who a mail would go to", '<a href="mailto:evil@example.org?subject=x">Grace</a>', "Grace (evil@example.org)"],
+    ["only the words where there is no host", '<a href="javascript:alert(1)">A</a> <a href="#top">B</a> <a>C</a> <a href="http://[bad">D</a>', "A B C D"],
+  ])("shows %s", async (_name, html, text) => { expect(await cleanMail(html, "drop")).toBe(text); });
+
+  it("shows the host also when the link is nested very deep", async () => {
+    expect(await cleanMail(`${"<div>".repeat(600)}<a href="https://evil.example">Bank</a>`, "drop")).toBe("Bank (evil.example)");
+  });
+
+  it("leaves out what nobody sees, for the assistant", async () => {
+    const text = await cleanMail('<title>SECRET</title><style>.SECRET{}</style><p>Se\u200ben</p><div style="display:none">SECRET <a href="https://SECRET.example">x</a></div><!-- SECRET --><script>SECRET</script><img src="https://SECRET.example/pixel">', "drop");
+    expect(text).toBe("Seen");
+  });
+
+  it("names what nobody sees, for the person who has to agree to it", async () => {
+    const text = await cleanMail('<style>p{}</style><p>Se\u200ben <a href="https://evil.example/x?y=1">Bank</a> <img src="https://pictures.example/a.png?id=7" alt="Boat"><img src="cid:1"></p>\r\n<div style="display:none">hidden words</div><!-- a remark --><script>run()</script><input value="typed">', "mark");
+    const [shown = "", hidden = ""] = text.split("\n\nHidden in the mail:\n");
+    expect(shown).toBe("Se[U+200B]en Bank (https://evil.example/x?y=1) [picture: Boat] (https://pictures.example/a.png?id=7)[picture] (cid:1)");
+    const lines = hidden.split("\n");
+    expect(lines.slice(0, 4)).toEqual(['<div style="display:none">hidden words</div>', "<!-- a remark -->", "<script>run()</script>", '<input value="typed">']);
+    expect(lines.at(-1)).toMatch(/^\d+ characters of formatting are not shown\.$/);
+  });
+
+  it("says nothing of hidden parts when there are none", async () => {
+    expect(await cleanMail("plain words", "mark")).toBe("plain words");
+  });
+
+  it("refuses what is too large to be read", async () => {
+    await expect(cleanMail("<b>".repeat(400_001), "drop")).rejects.toThrow("This mail is too large to be read here. Open it in your mail program.");
   });
 });

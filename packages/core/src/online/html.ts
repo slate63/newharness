@@ -2,10 +2,11 @@ import { tables, strikethrough } from "@joplin/turndown-plugin-gfm";
 import { Readability } from "@mozilla/readability";
 import { DOMParser } from "linkedom";
 import TurndownService from "turndown";
+import { visible } from "../built-in/words.ts";
 import { readable } from "./characters.ts";
 import { PageLinks, picture } from "./page-links.ts";
 
-type PageNode = { nodeType: number; localName: string; data: string; textContent: string; firstChild: PageNode | null; nextSibling: PageNode | null; previousElementSibling: PageNode | null; parentNode: PageNode | null; getAttributeNames(): string[]; getAttribute(name: string): string | null };
+type PageNode = { nodeType: number; localName: string; data: string; textContent: string; outerHTML: string; firstChild: PageNode | null; nextSibling: PageNode | null; previousElementSibling: PageNode | null; parentNode: PageNode | null; getAttributeNames(): string[]; getAttribute(name: string): string | null };
 type PageDocument = { body: PageNode; childNodes: PageNode[]; querySelector(selector: string): PageNode | null };
 type Attributes = Record<string, string>;
 
@@ -89,19 +90,60 @@ function factsOf(page: PageDocument): Facts {
   return facts;
 }
 
+/** Only arranges or colours. Its text, if somebody put one in, is named all the same, but not that of a style. */
+const formatting = new Set(["meta", "link", "base", "col", "colgroup", "wbr"]);
+/**
+ * How a mail is written where it differs from a page. There is no list of addresses, so a link says where it leads.
+ * For a person who has to agree to the mail, nothing goes missing in silence: what nobody would see is collected.
+ */
+class MailParts {
+  readonly hidden: string[] = [];
+  /** How many characters of the mail are shown in one way or another. */
+  shown = 0;
+  readonly #base: string | undefined;
+  readonly #all: boolean;
+  constructor(base: string | undefined, all: boolean) { this.#base = base; this.#all = all; }
+
+  text(text: string): string { this.shown += text.length; return readable(this.#all ? visible(text) : text); }
+  leaveOut(node: PageNode): void {
+    if (!this.#all || (node.nodeType !== 1 && node.nodeType !== 8)) return;
+    if (node.localName === "style" || (formatting.has(node.localName) && !node.textContent.trim())) return;
+    this.hidden.push(this.text(node.nodeType === 8 ? `<!--${node.data}-->` : node.outerHTML));
+  }
+  link(address: string | undefined): string {
+    const leads = address === undefined ? "" : this.#all ? this.text(address.trim()) : this.#host(address.trim());
+    return leads && ` (${leads})`;
+  }
+  picture({ alt = "", src }: Attributes): string {
+    if (!this.#all) return picture(alt);
+    this.shown += alt.length;
+    return `${picture(visible(alt)) || "[picture]"}${this.link(src)}`;
+  }
+  #host(address: string): string {
+    const url = URL.parse(address, this.#base);
+    if (url?.protocol !== "mailto:") return url?.host ?? "";
+    const to = url.pathname.slice(0, 1000);
+    try { return readable(decodeURIComponent(to)); } catch { return to; }
+  }
+}
+
 /** Writes the page anew with only what a person sees: known elements, the few attributes used later, and full addresses. */
-function visibleBody(page: PageDocument, layout: Set<PageNode>, links: PageLinks): string {
+function visibleBody(page: PageDocument, layout: Set<PageNode>, links: PageLinks | MailParts): string {
+  const mail = links instanceof MailParts ? links : null;
   const html: string[] = [], open: { close: string; code: boolean; data: boolean | null }[] = [];
   let inCode = false, /** Inside a table of figures, inside one that arranges the page, or in none. */ inData: boolean | null = null;
   const enter = (node: PageNode): boolean => {
-    if (node.nodeType === 3) { html.push(escaped(readable(node.data))); return false; }
-    if (node.nodeType !== 1 || dropped.has(node.localName)) return false;
+    if (node.nodeType === 3) { html.push(escaped(mail ? mail.text(node.data) : readable(node.data))); return false; }
+    if (node.nodeType !== 1 || dropped.has(node.localName)) { mail?.leaveOut(node); return false; }
     const name = node.localName, attributes = attributesOf(node);
-    if (isHidden(attributes)) return false;
+    if (isHidden(attributes)) { mail?.leaveOut(node); return false; }
     const before = { code: inCode, data: inData };
     const element = (start: string, close: string): true => { const flat = open.length > deepest; html.push(flat ? "" : start); open.push({ close: flat ? " " : close, ...before }); return true; };
     const named = (tag: string, more = "") => element(`<${tag}${["id", "class", "role"].map((key) => (attributes[key] ? ` ${key}="${escaped(attributes[key].slice(0, 200))}"` : "")).join("")}${more}>`, `</${tag}>`);
 
+    // Before all else, so that neither code nor deep nesting can hide where a link leads.
+    if (mail && name === "a") { open.push({ close: escaped(mail.link(attributes["href"])), ...before }); return true; }
+    if (mail && (name === "img" || name === "image")) { html.push(escaped(mail.picture(attributes))); return false; }
     if (name === "br") { html.push(inCode ? "\n" : "<br>"); return false; }
     if (inCode) return element("", blocks.has(name) || name === "tr" ? "\n" : "");
     if (codeBlocks.has(name)) { const result = element("<pre><code>", "</code></pre>"); inCode = open.length <= deepest + 1; return result; }
@@ -116,7 +158,7 @@ function visibleBody(page: PageDocument, layout: Set<PageNode>, links: PageLinks
     // A Markdown table has no room for a list, so its entries become lines of the cell.
     if (inData && (name === "ul" || name === "ol" || name === "dl")) return element("", "");
     if (inData && (name === "li" || name === "dt" || name === "dd")) return element(name === "li" ? "• " : "", "<br>");
-    if (name === "a") { const address = attributes["href"] === undefined ? undefined : links.resolve(attributes["href"].trim()); return named("a", address === undefined ? "" : ` href="${escaped(address)}"`); }
+    if (name === "a" && links instanceof PageLinks) { const address = attributes["href"] === undefined ? undefined : links.resolve(attributes["href"].trim()); return named("a", address === undefined ? "" : ` href="${escaped(address)}"`); }
     if (blocks.has(name) || inline.has(name)) return named(name);
     if (otherBlocks.has(name)) return named("div");
     return element("", " ");
@@ -125,10 +167,12 @@ function visibleBody(page: PageDocument, layout: Set<PageNode>, links: PageLinks
   return html.join("");
 }
 
-function toMarkdown(html: string, links: PageLinks): string {
+function toMarkdown(html: string, links: PageLinks | null): string {
   const service = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-", hr: "---", emDelimiter: "*" });
   service.use([tables, strikethrough]);
-  service.addRule("numberedLink", { filter: "a", replacement: (words, node) => { const target = node.getAttribute("href"); return target ? links.write(words, target) : words; } });
+  // The text of a mail stays as it was written: it is quoted, compared and copied.
+  if (!links) service.escape = (text) => text;
+  else service.addRule("numberedLink", { filter: "a", replacement: (words, node) => { const target = node.getAttribute("href"); return target ? links.write(words, target) : words; } });
   service.addRule("describedPicture", { filter: "img", replacement: (_words, node) => picture(node.getAttribute("alt") ?? "") });
   return service.turndown(html);
 }
@@ -150,10 +194,25 @@ function mainPart(body: string, title: string): { html: string; title: string; l
   return { html: article?.content && !torn && found >= 500 && found >= length / 4 ? article.content : body, title: article?.title || title || heading, length };
 }
 
+function isTooLarge(html: string): boolean {
+  let tags = 0;
+  for (let at = html.indexOf("<"); at >= 0; at = html.indexOf("<", at + 1)) if (++tags > mostTags) return true;
+  return false;
+}
+
+/** All of a mail as Markdown. With `all`, for a person who has to agree to it, also what nobody would see. Runs only in the process for pages. */
+export function readMail(source: string, all: boolean): { ok: true; text: string } | { ok: false; problem: string } {
+  if (isTooLarge(source)) return { ok: false, problem: "This mail is too large to be read here. Open it in your mail program." };
+  const html = source.replace(/\r\n?/g, "\n"), page = parse(html), { layout, base } = factsOf(page), parts = new MailParts(base, all);
+  const text = toMarkdown(visibleBody(page, layout, parts), null);
+  if (!all) return { ok: true, text };
+  const rest = html.length - parts.shown;
+  return { ok: true, text: [text, ...(parts.hidden.length ? [`Hidden in the mail:\n${parts.hidden.join("\n")}`] : []), ...(rest > 0 ? [`${rest} characters of formatting are not shown.`] : [])].join("\n\n") };
+}
+
 /** The main text of an HTML page as Markdown. Runs only in the process for pages. */
 export function readHtml(html: string, address: string, number: number): { ok: true; title: string; date: string | null; text: string; links: string[] } | { ok: false; problem: string } {
-  let tags = 0;
-  for (let at = html.indexOf("<"); at >= 0; at = html.indexOf("<", at + 1)) if (++tags > mostTags) return { ok: false, problem: "This page is too large to read." };
+  if (isTooLarge(html)) return { ok: false, problem: "This page is too large to read." };
   const { body, facts, links } = rewritten(html, address, number), main = mainPart(body, facts.title);
   if (main.length < 200 && facts.hasScript) return { ok: false, problem: "This page shows its text only with scripts, which are not run here." };
   return { ok: true, title: main.title, date: facts.published ?? facts.time ?? facts.data, text: toMarkdown(main.html, links), links: links.addresses };

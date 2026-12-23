@@ -135,6 +135,7 @@ it("finds the newest mails by what is asked", async () => {
   expect(await uids({ messageId: "<day2@example.com>" })).toEqual([2]);
   expect(await uids({ from: "grace", text: "of day1" })).toEqual([1]);
   expect(await uids({ to: "nobody" })).toEqual([]);
+  expect(await uids({ oldest: true, aboveUid: 1 }, 2)).toEqual([2, 3]);
   expect((await mailbox.search("INBOX", { subject: "day3" }, 1)).mails[0]).toEqual({ uid: 3, from: "Grace H <grace@example.com>", to: ["ada@example.com"], cc: [], subject: "day3", date: "2026-12-18T08:00:00.000Z", unread: false, bytes: simple("day3").length, files: [], notice: false });
   await expect(mailbox.search("Nowhere", {}, 20)).rejects.toMatchObject({ code: "refused" });
 });

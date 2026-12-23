@@ -21,7 +21,7 @@ export type MailHead = {
   /** It has the header `X-NewHarness: notice`. */
   notice: boolean;
 };
-export type MailQuery = { text?: string; from?: string; to?: string; subject?: string; /** YYYY-MM-DD */ after?: string; before?: string; unread?: boolean; aboveUid?: number; messageId?: string };
+export type MailQuery = { text?: string; from?: string; to?: string; subject?: string; /** YYYY-MM-DD */ after?: string; before?: string; unread?: boolean; aboveUid?: number; messageId?: string; /** Those that came first, from the oldest on, and not the newest. */ oldest?: boolean };
 export type FolderUse = "all" | "drafts" | "sent" | "bin" | "inbox";
 
 /** One signed-in connection to a mailbox. It does one thing at a time; what is asked for meanwhile waits. */
@@ -144,11 +144,11 @@ class OpenMailbox implements Mailbox {
       const found = await this.#client.search(asSearch(query), { uid: true });
       if (!Array.isArray(found)) throw new AccountError("refused", `${this.#host} refused the search.`);
       // A range without an end always holds the last mail, also when it lies below the start.
-      const newest = found.filter((uid) => uid > (query.aboveUid ?? 0)).sort((a, b) => b - a).slice(0, Math.max(1, Math.min(limit, most.mails)));
-      if (!newest.length) return { validity, mails: [] };
-      const mails = await this.#client.fetchAll(newest.join(","), { uid: true, flags: true, envelope: true, bodyStructure: true, size: true, internalDate: true, headers: ["X-NewHarness"] }, { uid: true });
+      const wanted = found.filter((uid) => uid > (query.aboveUid ?? 0)).sort((a, b) => (query.oldest ? a - b : b - a)).slice(0, Math.max(1, Math.min(limit, most.mails)));
+      if (!wanted.length) return { validity, mails: [] };
+      const mails = await this.#client.fetchAll(wanted.join(","), { uid: true, flags: true, envelope: true, bodyStructure: true, size: true, internalDate: true, headers: ["X-NewHarness"] }, { uid: true });
       const byUid = new Map(mails.map((mail) => [mail.uid, mail]));
-      return { validity, mails: newest.flatMap((uid) => { const mail = byUid.get(uid); return mail ? [headOf(mail, mail.headers?.toString() ?? "")] : []; }) };
+      return { validity, mails: wanted.flatMap((uid) => { const mail = byUid.get(uid); return mail ? [headOf(mail, mail.headers?.toString() ?? "")] : []; }) };
     });
   }
 

@@ -60,8 +60,9 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | @modelcontextprotocol/client, @modelcontextprotocol/core, @modelcontextprotocol/server | Apache-2.0 |
 | @cfworker/json-schema | MIT |
 | diff | BSD-3-Clause |
-| fflate, ignore, marked, robots-parser, undici, ws, yazl, zod | MIT |
+| docx, fflate, ignore, marked, robots-parser, undici, ws, yazl, zod | MIT |
 | buffer-crc32 (used by yazl) | MIT |
+| nanoid (used by docx), parse5, parse5-htmlparser2-tree-adapter (inside docx) | MIT |
 | pdfjs-dist | Apache-2.0; see below for its parts |
 | yaml | ISC |
 | @napi-rs/canvas (used by pdfjs-dist) | MIT |

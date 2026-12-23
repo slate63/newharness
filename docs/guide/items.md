@@ -48,6 +48,14 @@ Unsaved text is kept for a reload in the same tab only. It is gone when you clos
 
 The server makes the file itself, without a model and without asking another service. If something could not be put into the file as you see it, a message says what.
 
+### A document as Word
+
+Headings use Word's own styles, formulas can be edited there, and `[^1]` with a line `[^1]: Your note` becomes a footnote. The paper is Letter if your browser is set to the US or Canada, and otherwise A4. These things look different in the file:
+
+- Code has no colours.
+- A picture from the web is a link, so opening the file tells nobody that you did.
+- A formula that Word cannot take, a diagram, and HTML other than simple tags such as `<br>` or `<b>` stand there as their source.
+
 ### A sheet as Excel or CSV
 
 - **Excel** keeps the formulas, with numbers, dates and yes or no as such, and offers the choices of a column as a list. Each sheet is a worksheet. What only looks like a formula, or uses a function that sheets here do not have, goes in as text, so the file cannot fetch anything or start a program.

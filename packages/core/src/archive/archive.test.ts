@@ -71,6 +71,18 @@ it("packs what can be packed, and says at its end what is not in it and why", as
   expect(statSync(join(out, "website/src/a.txt")).mtimeMs).toBe(1_700_000_000_000);
 });
 
+it("keeps a script a script", async () => {
+  put("run.sh", "#!/bin/sh\n");
+  chmodSync(at("run.sh"), 0o4755);
+  put("own");
+  chmodSync(at("own"), 0o600);
+  await save(entriesOf(walk(root), ""));
+  const out = join(base, "out");
+  unzip("-q", zip, "-d", out);
+  expect(statSync(join(out, "run.sh")).mode & 0o7777).toBe(0o755);
+  expect(statSync(join(out, "own")).mode & 0o777).toBe(0o600);
+});
+
 it("has no list of what is missing when nothing is, and a name of its own for one that the person has too", async () => {
   await save(listed({ path: "about.txt", text: "é" }, { path: "left-out.txt", text: "mine" }));
   expect(names()).toEqual(["about.txt", "left-out.txt"]);

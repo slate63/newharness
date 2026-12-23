@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { unzipSync } from "../../../packages/core/node_modules/fflate/esm/browser.js";
 import { archivesOf } from "../../../packages/core/src/archive/places.ts";
 import { TestClient } from "../../fixtures/client.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
@@ -31,16 +31,13 @@ beforeEach(async () => {
 });
 
 const get = (ticket: string, client = ada) => fetch(`${client.origin}/api/download/${ticket}`, { headers: { cookie: client.cookie } });
-/** Fetches an archive and names the files in it. */
-async function archive(ticket: string): Promise<{ zip: string; name: string; files: string[] }> {
+/** Fetches an archive and opens it. */
+async function archive(ticket: string): Promise<{ name: string; files: string[]; read: (name: string) => string }> {
   const answer = await get(ticket);
   expect(answer.status).toBe(200);
-  const zip = join(base, `${ticket}.zip`);
-  writeFileSync(zip, Buffer.from(await answer.arrayBuffer()));
-  const names = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).split("\n");
-  return { zip, name: decodeURIComponent(/filename\*=UTF-8''(\S+)/.exec(answer.headers.get("content-disposition") ?? "")?.[1] ?? ""), files: names.filter((name) => name && !name.endsWith("/")).toSorted() };
+  const held = unzipSync(new Uint8Array(await answer.arrayBuffer()));
+  return { name: decodeURIComponent(/filename\*=UTF-8''(\S+)/.exec(answer.headers.get("content-disposition") ?? "")?.[1] ?? ""), files: Object.keys(held).filter((name) => !name.endsWith("/")).toSorted(), read: (name) => Buffer.from(held[name] as Uint8Array).toString() };
 }
-const read = (zip: string, name: string) => execFileSync("unzip", ["-p", zip, name], { encoding: "utf8" });
 
 it("says before packing what a download would take, also without the command sandbox", async () => {
   expect(await ada.call("workspaces.sizes", { id })).toEqual({ bytes: 350, files: 3, gitBytes: 100, packageBytes: 200, whole: true, busy: false });
@@ -64,17 +61,6 @@ it("packs one folder, whose own name does not leave it out", async () => {
   expect((await archive((await ada.call("workspaces.download", { id, path: "node_modules", leaveOut: ["packages"] })).ticket)).files).toEqual(["a/b.js"]);
 });
 
-it("keeps a script a script", async () => {
-  put("run.sh", "#!/bin/sh\n");
-  chmodSync(join(folder, "run.sh"), 0o4755);
-  chmodSync(join(folder, "src/x.ts"), 0o600);
-  const { zip } = await archive((await ada.call("workspaces.download", { id })).ticket);
-  const out = mkdtempSync(join(base, "out-"));
-  execFileSync("unzip", ["-q", zip, "-d", out]);
-  expect(statSync(join(out, "run.sh")).mode & 0o7777).toBe(0o755);
-  expect(statSync(join(out, "src/x.ts")).mode & 0o777).toBe(0o600);
-});
-
 it("sends a single file with its length, and as it is when it is fetched", async () => {
   const { ticket } = await ada.call("workspaces.download", { id, path: "/workspace/src/x.ts" });
   put("src/x.ts", "changed since");
@@ -95,9 +81,9 @@ it("gives nothing that lies outside the workspace, by a link or by a path", asyn
   symlinkSync(outside, join(folder, "away"));
   symlinkSync(join(outside, "secret.txt"), join(folder, "secret.txt"));
   symlinkSync("x.ts", join(folder, "src/near"));
-  const { zip, files } = await archive((await ada.call("workspaces.download", { id })).ticket);
+  const { files, read } = await archive((await ada.call("workspaces.download", { id })).ticket);
   expect(files).toEqual([".git/config", "left-out.txt", "node_modules/a/b.js", "src/near", "src/x.ts"]);
-  expect(read(zip, "left-out.txt").trim().split("\n").toSorted()).toEqual(["away: It is a link that may lead out of this folder.", "secret.txt: It is a link that may lead out of this folder."]);
+  expect(read("left-out.txt").trim().split("\n").toSorted()).toEqual(["away: It is a link that may lead out of this folder.", "secret.txt: It is a link that may lead out of this folder."]);
   expect(await ada.call("workspaces.sizes", { id })).toMatchObject({ bytes: 350 });
   for (const path of ["away", "away/secret.txt", "secret.txt", "../", "..", "src/../..", "/etc", "/etc/passwd", "src/near", "a\0b", "no"]) {
     for (const method of ["workspaces.download", "workspaces.sizes"] as const) await expect(ada.call(method, { id, path }), `${method} ${path}`).rejects.toMatchObject({ code: "not-found" });

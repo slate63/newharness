@@ -52,7 +52,10 @@ const newChat = async (page: Page, server: TestServer): Promise<string> => {
   await send(page, "hi");
   await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
   await expect.poll(() => person(server).space.conversations.list().length).toBeGreaterThan(0);
-  return decodeURIComponent(new URL(page.url()).hash.split("/")[2] ?? "");
+  const id = decodeURIComponent(new URL(page.url()).hash.split("/")[2] ?? "");
+  // The reply takes no time. A page that left before it said what it shows would leave the chat unread.
+  await expect.poll(() => person(server).looksAt(id)).toBe(true);
+  return id;
 };
 const toast = (page: Page) => page.getByRole("status").getByText("Kitchen plan: It has a question for you.");
 

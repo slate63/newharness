@@ -3,6 +3,7 @@ import { expect, send, test } from "./helpers.ts";
 
 const row = (page: Page) => page.getByRole("navigation").getByRole("listitem").filter({ hasText: "Plan the kitchen" });
 const mark = (page: Page) => row(page).getByText("Not read yet");
+const toast = (page: Page) => page.getByRole("status").getByText("Plan the kitchen: The reply is ready.");
 const settings = "#/settings/general";
 
 test("a chat whose reply ended while nobody looked is marked on every page until it is opened on one", async ({ admin: page, server, script }) => {
@@ -10,8 +11,8 @@ test("a chat whose reply ended while nobody looked is marked on every page until
   const person = accounts.users()[0]?.id as string;
   const second = await page.context().newPage();
   await second.goto(`http://localhost:${server.port}/${settings}`);
-  // It comes in four pieces, long enough to go elsewhere meanwhile.
-  script(() => ({ text: "It is done, and every cupboard has a place.", delayMs: 1200 }));
+  // It comes in four pieces, long enough to go elsewhere meanwhile and to be told about.
+  script(() => ({ text: "It is done, and every cupboard has a place.", delayMs: 1500 }));
   await send(page, "Plan the kitchen");
   await expect(page).toHaveURL(/#\/c\//);
   const address = page.url();
@@ -27,11 +28,13 @@ test("a chat whose reply ended while nobody looked is marked on every page until
     await expect(row(each).getByText("Working")).toHaveCount(0);
     await expect(each).toHaveTitle("(1) Settings - NewHarness");
     await expect(each.locator("link[rel=icon]")).toHaveAttribute("href", "/icon-mark.svg");
+    await expect(toast(each)).toBeVisible();
   }
   await row(second).getByRole("link").click();
   await expect(second).toHaveURL(address);
   for (const each of [page, second]) {
     await expect(mark(each)).toHaveCount(0);
+    await expect(toast(each)).toHaveCount(0, { timeout: 2000 });
     await expect(each).not.toHaveTitle(/^\(/);
     await expect(each.locator("link[rel=icon]")).toHaveAttribute("href", "/icon.svg");
   }

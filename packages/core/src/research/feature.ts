@@ -1,3 +1,22 @@
 import type { FeatureModule } from "../feature.ts";
+import { researchHandlers } from "./handlers.ts";
+import { provideResearch } from "./research.ts";
 
-export const researchFeature: FeatureModule = { name: "research", create: () => ({}) };
+export const researchFeature: FeatureModule = {
+  name: "research",
+  create: (services) => {
+    const research = provideResearch(services);
+    return {
+      handlers: researchHandlers,
+      hooks: {
+        recorded: (space, id, event) => { if (event.kind === "user" || event.kind === "assistant" || event.kind === "tool") research.heard(space, id); },
+        // The end of a job can make room for research.
+        settled: () => { research.next(); },
+      },
+      outsideText: (space, id) => space.storeFor(id).path(id).some((event) => event.kind === "notice" && event.body.label.startsWith("research:")),
+      start: () => { research.begin(); },
+      remove: (userId) => research.leave(userId),
+      close: () => research.close(),
+    };
+  },
+};

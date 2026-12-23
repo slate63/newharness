@@ -185,6 +185,8 @@ export class Engine {
   /** Messages that no run is there to read and that could not be written down, by conversation. They go when the account does. */
   readonly #unread = new WeakMap<UserSpace, Map<string, Queued[]>>();
   readonly #queues = new Map<string, ModelQueue>();
+  /** Told that a conversation is about to be deleted, for work that belongs to it and is no reply. */
+  readonly onForget: ((space: UserSpace, id: string) => void)[] = [];
   /** Whether the model that would have to write a summary first could be reached when another one was chosen, by conversation. */
   readonly #reached = new Map<string, { from: ModelRef; to: ModelRef; answers: boolean }>();
 
@@ -332,7 +334,7 @@ export class Engine {
   /** The files of messages that wait. They belong to a message as much as those in the history. */
   queuedFiles(space: UserSpace, id: string): string[] { return this.#waiting(space, id).flatMap((message) => message.body.attachments.map((file) => file.id)); }
   /** The conversation is deleted, and with it what waits. */
-  forget(space: UserSpace, id: string): void { this.#unreadOf(space).delete(id); this.#reached.delete(id); }
+  forget(space: UserSpace, id: string): void { this.#unreadOf(space).delete(id); this.#reached.delete(id); for (const told of this.onForget) told(space, id); }
   #sendQueue(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.queued", id, queued: shownQueue(this.#waiting(space, id)) }); }
   /** Writes the first waiting message into the history. Only then does it wait no more, so a database that fails on the way loses nothing. */
   #recordFirst(space: UserSpace, id: string, waiting: Queued[]): EventOf<"user"> {
@@ -560,6 +562,12 @@ export class Engine {
     const run = this.#claim(space, id, priority.interactive);
     return this.#asked(space, run, async () => { this.closeOpenCalls(space, id, cutShort); return this.#writeSummary(space, run); });
   }
+  /** Builds the beginning of a conversation that has none, so that something can be told to it before its first message. */
+  async begin(space: UserSpace, id: string, firstMessage: string): Promise<void> {
+    if (this.#prefixOnPath(space, id)) return;
+    this.#refuseIfBusy(space, id, priority.job);
+    await this.#asked(space, this.#claim(space, id, priority.job), () => this.#ensurePrefix(space, id, firstMessage));
+  }
   /** Work other than a reply. Only the one who asked learns that it failed: whoever stops it just waits for its end. */
   #asked<T>(space: UserSpace, run: Run, work: () => Promise<T>): Promise<T> {
     const id = run.conversationId;
@@ -649,6 +657,7 @@ export class Engine {
     await this.stopAll(userId);
     return () => { this.#barred.delete(userId); };
   }
+  isBarred(userId: string): boolean { return this.#barred.has(userId); }
   async stopAll(userId?: string): Promise<void> {
     await Promise.all([...this.#runs.values()].filter((run) => !userId || run.userId === userId).map((run) => this.stop(run.conversationId)));
   }

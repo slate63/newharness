@@ -63,6 +63,8 @@ export class Jobs {
   /** Jobs that a person resumed while their history could not take the note of it. */
   readonly #toNote = new Set<string>();
   #turn = 0;
+  /** Work of a person that is no job and counts as a running one. Given by the feature for research. */
+  alsoRunning: (userId: string) => number = () => 0;
   /** Given by the feature for starts. */
   starter: Starter | undefined;
   #interval: NodeJS.Timeout | undefined;
@@ -315,6 +317,8 @@ export class Jobs {
 
   // The queue
 
+  /** Something that `alsoRunning` counts has ended. */
+  wake(): void { try { this.#next(); } catch (error) { this.#s.log(`Jobs: ${String(error)}`); } }
   /** Starts jobs until nothing more can start. A host works for one person at a time. */
   #next(): void {
     if (this.#closed || !this.#started) return;
@@ -331,7 +335,7 @@ export class Jobs {
         .map((row) => ({ id: String(row.id), running: row.state === "running", places: this.#places(space, String(row.conversation_id), row.state === "running") }));
       const running = jobs.filter((job) => job.running);
       for (const place of running.flatMap((job) => job.places)) take(space.id, place);
-      return { space, running: running.length, queued: jobs.filter((job) => !job.running).map(({ id, places: [place] }) => ({ id, place })) };
+      return { space, running: running.length + this.alsoRunning(space.id), queued: jobs.filter((job) => !job.running).map(({ id, places: [place] }) => ({ id, place })) };
     });
     type Person = (typeof everyone)[number];
     const fits = (person: Person, place: Place): boolean => {

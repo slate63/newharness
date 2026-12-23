@@ -48,7 +48,7 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
       user: adaId, project: project.id, projectFile: file.id, workspace: workspace.id, conversation: conversationId, attachment: attachment.id, event: eventId, item: item?.id, memory: memory.id,
       modelConnection: connection.id, connector: connector.id, skill: skill.id, schedule: schedule.id, job: job.id, session: session?.id, apiKey: adasKey.id,
     });
-    for (const area of Object.values(areas)) await area.own(ada, made);
+    for (const area of Object.values(areas)) await area.own(ada, made, server);
 
     const id = conversationId;
     const coreAttacks: Partial<Record<MethodName, object>> = {
@@ -111,7 +111,7 @@ describe("the lists of the areas", () => {
   it("are joined, and an attack names what the area made", async () => {
     const made = thingsMade({ project: "p1" });
     const one = area({ own: async (_ada, things) => { things.page = "g1"; }, attacks: (things) => ({ "projects.delete": { id: things.project, page: things.page } }) });
-    await one.own(undefined as never, made);
+    await one.own(undefined as never, made, undefined as never);
     expect(joinAreas({ one, two: area({ ownOnly: ["projects.list"] }) }, made)).toEqual({ attacks: { "projects.delete": { id: "p1", page: "g1" } }, ownOnly: ["projects.list"] });
   });
   it("cannot name a method twice, because one entry would hide the other", () => {

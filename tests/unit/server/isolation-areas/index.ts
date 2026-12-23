@@ -1,5 +1,6 @@
 import type { MethodName } from "../../../../packages/protocol/src/index.ts";
 import type { TestClient } from "../../../fixtures/client.ts";
+import type { TestServer } from "../../../fixtures/server.ts";
 import { area as address } from "./address.ts";
 import { area as chats } from "./chats.ts";
 import { area as commands } from "./commands.ts";
@@ -36,7 +37,7 @@ export type Made = Record<"user" | "project" | "projectFile" | "workspace" | "co
 /** What one area adds to the test that one person can reach nothing of another's. */
 export type IsolationArea = {
   /** Makes the things Ada owns in this area, with "zanzibar" in their text, and puts their ids into `made` under new names. */
-  own: (ada: TestClient, made: Made) => Promise<void>;
+  own: (ada: TestClient, made: Made, server: TestServer) => Promise<void>;
   /** What Bob tries, for every method that names something: its parameters with Ada's ids. Each one has to be refused. */
   attacks: (made: Made) => Partial<Record<MethodName, object>>;
   /** Methods that name nothing of anyone's: they answer only about the caller, or about what everyone shares. */

@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installPackage, startProgram } from "../../packages/core/src/workspace/programs.ts";
@@ -332,6 +332,22 @@ describe("trust in a workspace", () => {
     expect(h.lastResult(work)).toMatchObject({ ok: true });
     expect((await h.listed()).servers.map(({ key, state }) => [key, state])).toEqual([["db", "added"], ["other", "new"]]);
     expect(h.connectors.list(h.user).filter(({ workspaceId }) => workspaceId)).toHaveLength(1);
+  }, 60_000);
+
+  it("ends a running program at once when it is taken back, and before the folder goes when the workspace is deleted", async () => {
+    const h = await start();
+    const folderWasThere: boolean[] = [];
+    vi.mocked(startProgram).mockImplementation(() => answeringProgram([]).on("close", () => { folderWasThere.push(existsSync(h.folder)); }));
+    h.write({ db: { command: "db-server" } });
+    await h.trust();
+    await h.add();
+    expect(await h.names()).toEqual(["db.query"]);
+    await h.trust(false);
+    expect(folderWasThere).toEqual([true]);
+    await h.trust();
+    expect(await h.names()).toEqual(["db.query"]);
+    await h.ada.call("workspaces.delete", { id: h.id });
+    expect(folderWasThere).toEqual([true, true]);
   }, 60_000);
 
   it("goes with the workspace, and so does everything about its servers", async () => {

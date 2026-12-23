@@ -65,6 +65,8 @@ export const workspaceHandlers: Handlers = {
       const using = space.conversations.all().filter((conversation) => conversation.workspaceId === id);
       if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Stop it first.");
       for (const conversation of using) await s.workspaces.close(conversation.id);
+      // A program of the workspace could otherwise write into the folder while it is being removed.
+      await s.connectors.stopOfWorkspace(space.id, id);
       await s.workspaceManager.delete(space, id);
       await forgetServers(s, space, id);
       if (s.projects.leaveWorkspace(space, id)) s.bus.toUser(space.id, { type: "projects.changed" });

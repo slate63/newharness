@@ -45,6 +45,13 @@ function dated(text: string): ReadItem {
   return start?.[1] && isDay(start[1]) ? { text: text.slice(start[0].length), at: start[1] } : { text, at: null };
 }
 
+/** The space given, or an earlier one if a password would be cut in two there and no longer be known as one. */
+function beforeSecret(text: string, space: number, at: number): number {
+  const first = Math.max(at, space - 150);
+  let cut = space;
+  while (cut > first && looksSecret(text.slice(Math.max(at, cut - 50), cut + 50))) cut = text.lastIndexOf(" ", cut - 1);
+  return cut > first ? cut : space;
+}
 /** Cuts at the last end of a sentence that fits, else at the last space, else where the room ends. */
 function pieces(text: string): string[] {
   const found: string[] = [];
@@ -57,7 +64,7 @@ function pieces(text: string): string[] {
       if (next && !space) space = end;
       if (/[。！？]/.test(text[end - 1] as string) || (next && /[.!?…]["'”’»)\]]?$/.test(text.slice(Math.max(at, end - 2), end)))) cut = end;
     }
-    cut ||= space || at + longestMemory;
+    cut ||= beforeSecret(text, space, at) || at + longestMemory;
     // Never between the two halves of one character.
     if (/[\uD800-\uDBFF]/.test(text[cut - 1] as string) && /[\uDC00-\uDFFF]/.test(text[cut] as string)) cut--;
     found.push(text.slice(at, cut).trim());
@@ -67,7 +74,7 @@ function pieces(text: string): string[] {
   return found.filter(Boolean);
 }
 function add(items: ReadItem[], { text, at }: ReadItem, most: number): void {
-  if (!/[\p{L}\p{N}]/u.test(text)) return;
+  if (!/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(text)) return;
   if (text.length <= most) items.push({ text, at });
   else for (const piece of pieces(text)) items.push({ text: piece, at });
 }
@@ -122,8 +129,8 @@ function readLines(text: string): ReadItem[] {
       open = undefined;
       continue;
     }
-    // A line that was broken to fit a width goes on in the next one. Without a mark, only a long line before and a small letter tell that.
-    const goesOn = open?.marked ? inside || line.follows : line.follows && last.length >= 40 && !/[.!?…:]$/.test(last) && /^\p{Ll}/u.test(line.text);
+    // A line that was broken to fit a width goes on in the next one. Unless that stands further in, only a long line before and a small letter tell it.
+    const goesOn = inside || (line.follows && last.length >= 40 && !/[.!?…:]$/.test(last) && /^\p{Ll}/u.test(line.text));
     last = line.text;
     if (open && !line.marked && goesOn) { open.parts.push(line.text); continue; }
     if (!line.marked) above = [];
@@ -135,9 +142,11 @@ function readLines(text: string): ReadItem[] {
 
   for (const block of blocks) Object.assign(block, dated(joined(block.parts.join(" "))));
   /** What is put in front of an item that is too short to make sense alone. */
-  const frontOf = ({ text: item, below }: Block): string => {
+  const frontOf = (block: Block): string => {
+    const { text: item, below } = block;
     const words = typeof below === "object" ? below.text : (below ?? "");
     const front = item && isShort(item) && words.length <= longestFront ? label(words) : "";
+    if (typeof below === "object" && front) block.at ??= below.at;
     // An item such as "Drinks:" only names what stands below it.
     if (typeof below === "object" && (front || /[:：]$/.test(words))) below.carried = true;
     return front && `${front}: `;

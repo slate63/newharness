@@ -40,6 +40,13 @@ describe("a list as text", () => {
   it("puts a line that goes on back together", () => {
     expect(texts("- The user lives in Graz\n  with two cats.\n- The user sails.")).toEqual(["The user lives in Graz with two cats.", "The user sails."]);
   });
+  it("keeps a line without a mark below a list apart, unless the line above was broken to fit a width", () => {
+    expect(texts("- The user sails.\nThe user has a dog.")).toEqual(["The user sails.", "The user has a dog."]);
+    expect(texts("- The user lives in the old town of Graz together with\ntwo cats.")).toEqual(["The user lives in the old town of Graz together with two cats."]);
+  });
+  it("keeps the date of an item that is put in front of another", () => {
+    expect(readList("- Moved (2024-01-01)\n  - to Graz\n  - by train (2024-01-02)")).toEqual([{ text: "Moved: to Graz", at: "2024-01-01" }, { text: "Moved: by train", at: "2024-01-02" }]);
+  });
   it("reads what stands in a code block, and leaves its marks out", () => {
     expect(texts("Here is the list:\n\n```markdown\n- The user lives in Graz.\n- The user has a dog.\n```")).toEqual(["The user lives in Graz.", "The user has a dog."]);
   });
@@ -72,6 +79,18 @@ describe("long text", () => {
     expect(texts("a".repeat(1200)).map((piece) => piece.length)).toEqual([500, 500, 200]);
     // A letter that takes two places stays whole.
     expect(texts(`a${"😀".repeat(600)}`).every((piece) => piece.isWellFormed() && piece.length <= 500)).toBe(true);
+  });
+  it("is not cut within a password, where neither half would look like one", () => {
+    for (const secret of ["password is hunter22", "4111 1111 1111 1111"]) for (let before = 230; before < 250; before++) {
+      const drafts = judge(readList(`${"x ".repeat(before)}${secret} ${"y ".repeat(300)}`), []);
+      expect(drafts.find((draft) => draft.text.includes(secret))?.state, `${secret} after ${before}`).toBe("secret");
+    }
+  });
+  it("comes to an end when every place to cut looks like a password", () => {
+    const run = `${"pin is a ".repeat(56)}${"-".repeat(600)}`;
+    const pieces = texts(run.repeat(5));
+    expect(pieces.every((piece) => piece.length <= 500)).toBe(true);
+    expect(pieces.join("").replaceAll(" ", "")).toBe(run.repeat(5).replaceAll(" ", ""));
   });
   it("as one item of a list or of JSON is cut the same way, and one of up to 2,000 characters is left whole", () => {
     const long = sentence.repeat(50).slice(0, 3000);
@@ -165,7 +184,7 @@ describe("a file", () => {
 it("reads hostile text of 5 MB in little time", () => {
   const size = 5_000_000;
   const fill = (part: string, before = "") => (before + part.repeat(Math.ceil(size / part.length))).slice(0, size);
-  for (const text of [fill("a"), fill("a "), fill("a. "), fill(" ", "- a"), fill("- a\n"), fill("- a\n", `# ${"b".repeat(90)}\n`), fill("- a\n", `# ${"b".repeat(2_000_000)}\n`), fill("- "), fill("("), fill("*", "**"), fill("#", "# "), fill(" #", "# a"), fill("a:\n\n"), fill("```\n"), fill("```\n[\n"), fill("[", ""), fill("1"), fill("\u200b").slice(0, 1_600_000), fill("a\n\n"), fill(" \n", "- a\n")]) {
+  for (const text of [fill("a"), fill("a "), fill("a. "), fill(" ", "- a"), fill("- a\n"), fill("- a\n", `# ${"b".repeat(90)}\n`), fill("- a\n", `# ${"b".repeat(2_000_000)}\n`), fill("- "), fill("("), fill("*", "**"), fill("#", "# "), fill(" #", "# a"), fill("a:\n\n"), fill("```\n"), fill("```\n[\n"), fill("[", ""), fill("1"), fill("\u200b").slice(0, 1_600_000), fill("a\n\n"), fill(" \n", "- a\n"), fill("pin is a "), fill("1 ")]) {
     const from = performance.now();
     try { file("a.txt", text); } catch (error) { expect((error as Error).message).toMatch(/^(Nothing in this|That JSON)/); }
     // Millions of lines take longer than one line of the same size.
@@ -208,7 +227,7 @@ describe("each line gets one state", () => {
 
 describe("the download", () => {
   const kept = [
-    memory("The user sails", { createdAt: "2025-05-01T10:00:00.000Z" }), memory("1. [x] - The user (2024-01-01)", { createdAt: "2025-04-01T10:00:00.000Z" }), memory("# MORE"), memory("MORE"), memory("vegetarian"),
+    memory("The user sails", { createdAt: "2025-05-01T10:00:00.000Z" }), memory("1. [x] - The user (2024-01-01)", { createdAt: "2025-04-01T10:00:00.000Z" }), memory("# MORE"), memory("MORE"), memory("vegetarian"), memory("❤️"),
     memory("[2024-01-01] The family 👩‍👩‍👧 is\nat home\u0085"), memory("From a chat", { conversationId: "c1", conversationTitle: "Tea" }), memory("From elsewhere", { source: "Another\n# assistant" }), memory("tea ".repeat(125).trim(), { source: "Second" }),
   ];
   it("has a part for each origin, oldest first", () => {

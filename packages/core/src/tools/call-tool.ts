@@ -3,6 +3,7 @@ import { nearestNames, validate } from "@newharness/runtime";
 import { z } from "zod";
 import { outcomeOf } from "../built-in/server.ts";
 import { type Connectors, type FoundTool, PermissionMissing, ServerHeld } from "../connectors/manager.ts";
+import { readResult } from "../connectors/results.ts";
 import type { PrefixPart } from "../conversation/prefix.ts";
 import { asSource, quoteOutside } from "../conversation/source.ts";
 import type { EventOf } from "../conversation/store.ts";
@@ -79,16 +80,8 @@ export function toolHint(connectors: Connectors, userId: string, text: string, w
 /** The line that stays in the conversation once the result itself is collapsed. */
 const summaryOf = (found: FoundTool, text: string) => `${found.full}: ${quoteOutside(text.replace(/\s+/g, " ").slice(0, 100))}`;
 
-function resultText(result: CallToolResult): string {
-  const parts = (result.content ?? []).map((part) => {
-    if (part.type === "text") return part.text;
-    if (part.type === "resource") return "text" in part.resource ? String(part.resource.text) : `[A file: ${part.resource.uri}]`;
-    if (part.type === "resource_link") return `[A link: ${part.name} ${part.uri}]`;
-    return `[${part.type} content, not shown]`;
-  });
-  if (!parts.some((part) => part.trim()) && result.structuredContent !== undefined) parts.push(JSON.stringify(result.structuredContent));
-  return parts.join("\n");
-}
+/** The app's own tools answer with text alone. */
+const ownText = ({ content = [] }: CallToolResult): string => content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 
 export const callTool = (spaces: UserSpaces, connectors: Connectors, services: Services) => defineTool({
   name: "call_tool",
@@ -107,7 +100,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     if (found.builtIn) {
       // Looking is free, and each change puts its own card to the user, so there is nothing to allow here.
       const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
-      const text = resultText(result);
+      const text = ownText(result);
       return { ok: result.isError !== true, text: asSource(found.full, text), summary: summaryOf(found, text), detail: { connector: found.connector, tool: found.tool.name, builtIn: true, ...outcomeOf(result) } };
     }
     const detail = { connector: found.connector, connectorId: found.connectorId, tool: found.tool.name };
@@ -132,8 +125,12 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       if (answer.kind !== "permission" || !answer.allow) return { ok: false, text: `The user did not allow this.${answer.kind === "permission" && answer.feedback ? ` They said: ${answer.feedback}` : ""}`, summary: "not allowed by the user", detail: { ...detail, notAllowed: true } };
       if (answer.always) connectors.setTool(userId, found.connectorId, found.tool.name, "allow");
     }
-    let result: CallToolResult;
-    try { result = await connectors.call(userId, found, args, context.ask, context.signal, conversation); } catch (error) {
+    try {
+      const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
+      const { text, links, ...files } = await readResult(result, found.tool.name, { show: null, keep: (name, bytes) => spaces.made.keep(space, conversation.id, { name, bytes, eventId: null, place: "tool" }) });
+      const from = links && { links: links.map((link) => ({ ...link, connectorId: found.connectorId })) };
+      return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail: { ...detail, ...files, ...from } };
+    } catch (error) {
       if (context.signal.aborted) throw error;
       if (error instanceof ServerHeld) return refused(error.message, detail);
       if (error instanceof PermissionMissing) return { ok: false, text: error.message, summary: "a permission is missing", detail };
@@ -143,7 +140,5 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
       // The server chooses the words of its errors too.
       return { ok: false, text: `The tool failed: ${asSource(found.full, error instanceof Error ? error.message : String(error))}`, summary: "failed", detail };
     }
-    const text = resultText(result);
-    return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail };
   },
 });

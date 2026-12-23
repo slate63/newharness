@@ -216,7 +216,7 @@ export const coreMethods = {
   })),
   "connectors.signOut": method(z.object({ id }), e.Connector),
   "connectors.resources": method(z.object({ id }), z.array(z.object({ uri: z.string(), name: z.string(), description: z.string() }))),
-  "connectors.attachResource": method(z.object({ id, uri: z.string().max(4000), conversationId: id }), e.Attachment),
+  "connectors.attachResource": method(z.object({ id, uri: z.string().max(4000), conversationId: id }), e.Attachment.extend({ /** The other parts of the resource, each a file of its own. */ others: z.array(e.Attachment).max(9).optional() })),
 
   /** An uploaded folder or archive becomes a workspace: `POST /api/workspace?name=<file name>` (.zip, .tar, .tar.gz), which returns an `UploadedWorkspace`. */
   "workspaces.list": method(none, z.array(e.Workspace)),

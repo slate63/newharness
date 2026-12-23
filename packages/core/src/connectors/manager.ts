@@ -17,6 +17,8 @@ import { installPackage, type ProgramFolders, startProgram } from "../workspace/
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import { expand, hostAndPort, namesWorkspace, packageRunner, portOf } from "./config.ts";
 import { ConnectorSignIn, documentAddress, returnAddress, scopeNames, sendsCodeInTheClear, type SignInStart, type WayBack, wayBack } from "./sign-in.ts";
+import { answerTooLarge, limited } from "./answer-size.ts";
+import { resourceName } from "./results.ts";
 import { services } from "./services.ts";
 import { ProgramTransport } from "./transport.ts";
 
@@ -24,6 +26,8 @@ const callLimit = 300_000;
 const startLimit = 45_000;
 /** As long as a timer can be. A card waits for the person, not for the clock. */
 const longestWait = 2 ** 31 - 1;
+/** Of one resource. */
+const mostParts = 10;
 /** How long a sign-in that was started can be finished. */
 const signInLimit = 15 * 60_000;
 const signInUnknown = () => new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the MCP server's page.");
@@ -46,6 +50,8 @@ type Defined = Definition & { /** Counts how often this person's address of it h
 type Live = {
   state: Connector["state"]; problem: string; log: string[]; wantsHost: string; wantsScope: string | undefined; client?: Client; tools: McpTool[]; prompts: Connector["prompts"]; protocol: string; hasResources: boolean;
   starting?: Promise<void>; ask?: ((request: Ask) => Promise<Answer>) | undefined; turn: Promise<unknown>; generation: number;
+  /** Ends the requests that wait for an answer. */
+  waiting: Set<AbortController>;
 };
 export type FoundTool = { connector: string; connectorId: string; tool: McpTool; setting: ToolSetting; full: string; /** One of this app's own tools, which asks for itself. */ builtIn: boolean; /** Its server is one that the file of a workspace named. */ ofWorkspace: boolean };
 
@@ -206,7 +212,7 @@ export class Connectors {
   #state(userId: string, id: string): Live {
     const key = `${userId}:${id}`;
     let live = this.#live.get(key);
-    if (!live) this.#live.set(key, (live = { state: "off", problem: "", log: [], wantsHost: "", wantsScope: undefined, tools: [], prompts: [], protocol: "", hasResources: false, turn: Promise.resolve(), generation: 0 }));
+    if (!live) this.#live.set(key, (live = { state: "off", problem: "", log: [], wantsHost: "", wantsScope: undefined, tools: [], prompts: [], protocol: "", hasResources: false, turn: Promise.resolve(), generation: 0, waiting: new Set() }));
     return live;
   }
   describe(userId: string, id: string): Connector { return id === builtInId && this.#s.builtIn ? this.#describeBuiltIn(userId, this.#s.builtIn) : this.#describe(userId, this.#get(userId, id)); }
@@ -629,7 +635,7 @@ export class Connectors {
   readonly #installations = new Map<string, { end: AbortController; over: Promise<void> }>();
   get installing(): boolean { return this.#installing.size > 0; }
 
-  /** Every request of a remote connector goes through the helper, and only to hosts this person agreed to. */
+  /** Every request of a remote connector goes through the helper, and only to hosts this person agreed to. An answer that is too large ends there. */
   #remoteFetch(userId: string, connector: Defined) {
     const { transport } = connector.stored;
     const { hostname: home, host: own } = transport.type === "remote" ? new URL(transport.url) : { hostname: "", host: "" };
@@ -645,8 +651,8 @@ export class Connectors {
         const headers = Object.fromEntries(new Headers(init?.headers));
         const response = await fetch(url.href, { method: init?.method ?? "GET", headers, ...(init?.body ? { body: String(init.body) } : {}), ...(init?.signal ? { signal: init.signal } : {}) });
         const next = [301, 302, 307, 308].includes(response.status) && (init?.method ?? "GET") === "GET" ? response.headers.get("location") : null;
-        // The MCP library reads why a sign-in server refused only from a response of the platform's own kind, which this one is not.
-        if (!next) return response.ok ? response : new Response(response.body, { status: response.status, statusText: response.statusText, headers: [...response.headers] });
+        // Whoever waits is told here: from a stream that ends the MCP library would conclude nothing and go on waiting.
+        if (!next) return limited(response, () => { for (const request of this.#state(userId, connector.id).waiting) request.abort(); });
         await response.body?.cancel();
         const target = new URL(next, url);
         // A token is never carried to another host by a redirect.
@@ -655,6 +661,15 @@ export class Connectors {
       }
       throw new Error("Too many redirects.");
     };
+  }
+  /** Asks a connection for something, and says so when the answer was too large. */
+  async #asked<T>(live: Live, request: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const tooLarge = new AbortController();
+    live.waiting.add(tooLarge);
+    try { return await request(signal ? AbortSignal.any([signal, tooLarge.signal]) : tooLarge.signal); } catch (error) {
+      if (tooLarge.signal.aborted && !signal?.aborted) throw new UserError("unavailable", answerTooLarge);
+      throw error;
+    } finally { live.waiting.delete(tooLarge); }
   }
   /** With `start` for a sign-in that a person begins, else for a connection that uses the one there is. */
   #provider(userId: string, connector: Defined, start?: SignInStart): ConnectorSignIn {
@@ -910,7 +925,7 @@ export class Connectors {
       if (!client) throw new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
       live.ask = (request) => ask({ ...request, ...("connector" in request ? { connector: found.connector } : {}) } as Ask);
       try {
-        return (await client.callTool({ name: found.tool.name, arguments: args }, { timeout: callLimit, signal, resetTimeoutOnProgress: true, onprogress: () => {} })) as CallToolResult;
+        return (await this.#asked(live, (either) => client.callTool({ name: found.tool.name, arguments: args }, { timeout: callLimit, signal: either, resetTimeoutOnProgress: true, onprogress: () => {} }), signal)) as CallToolResult;
       } catch (error) {
         const cause = findCause(error);
         throw cause instanceof InsufficientScopeError ? this.#permissionMissing(userId, connector, live, cause) : error;
@@ -934,25 +949,30 @@ export class Connectors {
     const values = Object.fromEntries(prompt.arguments.map((argument, index) => [argument.name, index === prompt.arguments.length - 1 ? words.slice(index).join(" ") : (words[index] ?? "")]).filter(([, value]) => value));
     const missing = prompt.arguments.filter((argument) => argument.required && !values[argument.name]);
     if (missing.length) throw new UserError("invalid", `/${connectorSlug}:${name} needs: ${missing.map((argument) => argument.name).join(", ")}.`);
-    const result = await live.client.getPrompt({ name, arguments: values });
+    const { client } = live;
+    const result = await this.#asked(live, (signal) => client.getPrompt({ name, arguments: values }, { signal }));
     return result.messages.map((message) => (message.content.type === "text" ? message.content.text : message.content.type === "resource" && "text" in message.content.resource ? String(message.content.resource.text) : "")).filter(Boolean).join("\n\n");
   }
   async resources(userId: string, id: string): Promise<{ uri: string; name: string; description: string }[]> {
     await this.#mayUse(userId, this.#get(userId, id));
     const live = this.#state(userId, id);
-    if (!live.client || !live.hasResources) return [];
-    return (await live.client.listResources(undefined, { timeout: startLimit })).resources.slice(0, 1000).map((resource) => ({ uri: resource.uri, name: resource.title ?? resource.name, description: resource.description ?? "" }));
+    const { client } = live;
+    if (!client || !live.hasResources) return [];
+    return (await this.#asked(live, (signal) => client.listResources(undefined, { timeout: startLimit, signal }))).resources.slice(0, 1000).map((resource) => ({ uri: resource.uri, name: resource.title ?? resource.name, description: resource.description ?? "" }));
   }
-  async readResource(userId: string, id: string, uri: string): Promise<{ name: string; bytes: Buffer }> {
+  /** Every part of it that holds something, up to ten. */
+  async readResource(userId: string, id: string, uri: string): Promise<{ name: string; bytes: Buffer }[]> {
     await this.#mayUse(userId, this.#get(userId, id));
-    const { client } = this.#state(userId, id);
+    const live = this.#state(userId, id);
+    const { client } = live;
     if (!client) throw new UserError("unavailable", "That MCP server is not running.");
-    const { contents } = await client.readResource({ uri }, { timeout: 60_000 });
-    const first = contents[0];
-    if (!first) throw new UserError("not-found", "That resource is empty.");
-    const base = decodeURIComponent(uri.split(/[/?#]/).filter(Boolean).at(-1) ?? "resource");
-    if ("text" in first && typeof first.text === "string") return { name: /\.\w{1,5}$/.test(base) ? base : `${base}.txt`, bytes: Buffer.from(contents.map((entry) => ("text" in entry ? entry.text : "")).join("\n\n")) };
-    return { name: base, bytes: Buffer.from(String((first as { blob?: string }).blob ?? ""), "base64") };
+    const { contents } = await this.#asked(live, (signal) => client.readResource({ uri }, { timeout: 60_000, signal }));
+    const parts = contents.map((part) => {
+      const name = resourceName(part.uri || uri);
+      return "text" in part ? { name: /\.\w{1,5}$/.test(name) ? name : `${name}.txt`, bytes: Buffer.from(part.text) } : { name, bytes: Buffer.from(part.blob, "base64") };
+    }).filter(({ bytes }) => bytes.length > 0).slice(0, mostParts);
+    if (!parts.length) throw new UserError("not-found", "That resource is empty.");
+    return parts;
   }
 }
 

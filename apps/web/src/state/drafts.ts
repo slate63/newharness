@@ -11,8 +11,11 @@ import { showToast } from "./toasts.ts";
 /** What is being written, per conversation, so switching away loses nothing. A new chat keeps its files here until it exists. */
 /** `source` is a file from this device, something a connector offers, which the server fetches itself, or a file that a conversation made. */
 export type DraftSource = { type: "file"; file: File } | { type: "resource"; connectorId: string; uri: string } | { type: "made"; file: Made };
+/** A resource can have several parts. They come, are sent and go together. */
+type Uploaded = Attachment & { others?: Attachment[] | undefined };
+const partsOf = (uploaded: Uploaded | null | undefined): string[] => (uploaded ? [uploaded, ...(uploaded.others ?? [])].map(({ id }) => id) : []);
 type Made = Pick<MadeFile, "id" | "conversationId" | "path">;
-export type DraftFile = { key: number; name: string; source: DraftSource; uploaded: Attachment | null; private: boolean; /** Share of the upload that is done, from 0 to 1. */ progress: number };
+export type DraftFile = { key: number; name: string; source: DraftSource; uploaded: Uploaded | null; private: boolean; /** Share of the upload that is done, from 0 to 1. */ progress: number };
 export type Draft = { text: string; files: DraftFile[] };
 export const newChat = "new";
 export const newAgent = "new-agent";
@@ -30,7 +33,7 @@ export const draftOf = (all: Record<string, Draft>, id: string): Draft => all[id
 export const changeDraft = (id: string, change: (draft: Draft) => Draft): void => drafts.set((all) => ({ ...all, [id]: change(draftOf(all, id)) }));
 const fileIn = (id: string, key: number): DraftFile | undefined => draftOf(drafts.get(), id).files.find((each) => each.key === key);
 /** The server drops the copy; the page no longer needs it either way, so a failure is not worth a message. */
-const forget = (conversationId: string, uploaded: Attachment | null | undefined): void => void (uploaded && call("attachments.remove", { conversationId, id: uploaded.id }).catch(() => undefined));
+const forget = (conversationId: string, uploaded: Uploaded | null | undefined): void => { for (const id of partsOf(uploaded)) call("attachments.remove", { conversationId, id }).catch(() => undefined); };
 
 export function removeFile(id: string, key: number): void {
   forget(id, fileIn(id, key)?.uploaded);
@@ -66,7 +69,7 @@ export function setPrivate(id: string, entry: DraftFile, isPrivate: boolean): vo
   if (!isUnsent(id)) void upload(id, next);
 }
 
-async function upload(id: string, entry: DraftFile): Promise<Attachment | null> {
+async function upload(id: string, entry: DraftFile): Promise<Uploaded | null> {
   try {
     const { source } = entry;
     const uploaded = source.type === "file"
@@ -115,7 +118,7 @@ export async function sendDraft(id: string): Promise<void> {
 }
 async function sendNow(id: string, draft: Draft): Promise<void> {
   try {
-    const attachments = draft.files.flatMap(({ uploaded }) => (uploaded ? [uploaded.id] : []));
+    const attachments = draft.files.flatMap(({ uploaded }) => partsOf(uploaded));
     const { eventId } = await call("conversations.send", { id, text: draft.text, ...(attachments.length > 0 && { attachments }) });
     if (draft.files.length) sentDrafts.set((all) => Object.fromEntries([...Object.entries(all), [eventId, draft]].slice(-maxFiles)));
   } catch (error) {

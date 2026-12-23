@@ -10,6 +10,9 @@ export function newId(): string {
   return head + [...randomBytes(13)].map((byte) => alphabet[byte % 32]).join("");
 }
 
+/** Short enough for a model to copy. Unique only among a few, and no secret. */
+export const newKey = (): string => [...randomBytes(6)].map((byte) => alphabet[byte % 32]).join("");
+
 /** Where something that looks like one of them stands in a text. */
 export const idInText = new RegExp(`(?<![0-9a-z])[${alphabet}]{22}(?![0-9a-z])`, "g");
 

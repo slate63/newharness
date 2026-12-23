@@ -1,4 +1,4 @@
-import { isServerOf } from "@newharness/protocol";
+import { type Attachment, isServerOf } from "@newharness/protocol";
 import { reach } from "../address/reach.ts";
 import { clientMetadata, documentAddress, returnAddress } from "../connectors/sign-in.ts";
 import { mkdirSync, rmSync } from "node:fs";
@@ -72,8 +72,16 @@ export const connectorHandlers: Handlers = {
     run: async ({ id, uri, conversationId }, { user, space }, s) => {
       const { workspaceId } = s.connectors.describe(user.id, id);
       if (!isServerOf({ workspaceId }, space.conversation(conversationId).workspaceId)) throw notFound("MCP server");
-      const { name, bytes } = await s.connectors.readResource(user.id, id, uri);
-      return s.attachments.add(space, conversationId, name, false, bytes);
+      const added: Attachment[] = [];
+      try {
+        for (const { name, bytes } of await s.connectors.readResource(user.id, id, uri)) added.push(await s.attachments.add(space, conversationId, name, false, bytes));
+      } catch (error) {
+        // The page would never learn of those that came first.
+        for (const each of added) s.attachments.remove(space, conversationId, each.id);
+        throw error;
+      }
+      const [first, ...others] = added as [Attachment, ...Attachment[]];
+      return { ...first, ...(others.length && { others }) };
     },
   },
 };

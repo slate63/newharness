@@ -62,6 +62,14 @@ When you open NewHarness at an `https://` address or at `localhost`, the service
 
 Most services need neither. If yours gave you a client ID, enter it under **Edit**. If it also gave you a client secret, tick **The service also gave me a client secret** and enter it. The service will ask you for a return address: enter `http://localhost:47813/return` if you paste the address, or the address of your NewHarness followed by `/api/connector-return` if you come back by itself. For an MCP server that everyone shares, the administrator enters the secret once.
 
+## Pictures and files that a tool returns
+
+A picture or a file in the answer of a tool is kept with the conversation and stands on a card below the step, like any [file made in a chat](files.md#files-made-in-a-chat). You can open it, download it or attach it to your next message. The assistant is told its name and size, and can read it.
+
+Of one answer at most 10 files are kept, each up to 25 MB and together up to 50 MB. The assistant is told which were left out, and that also when you have no storage left. An answer larger than 64 MB is cut off, and the call fails with "The answer was too large."
+
+A resource that you attach yourself can have several parts, such as a folder of notes. Up to 10 of them come along. They stand in the message box as one entry, and are sent and removed together.
+
 ## When an allowed tool still asks
 
 A tool that is set to **Allow** normally runs without a question. It asks all the same once the conversation holds something of yours that did not come from its own MCP server: an attached or reference file, the workspace of agent work, or what another MCP server answered. What a helper read counts too, also after the helper is gone. So does a file that you added and took away again before sending it, if the assistant had read it by then, or if the assistant or a skill had run a command while it was there. The reason is that a mail or a file can contain instructions, and the assistant could follow them and send your material somewhere else. The card names what the conversation holds and shows exactly what would be sent.

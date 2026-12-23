@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { attachMade, changeDraft, draftOf, drafts, newChat, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
+import { attachMade, changeDraft, draftOf, drafts, newChat, removeFile, sendDraft, sendToFork, startChat, takeBack, type DraftFile } from "./drafts.ts";
 import { RequestError } from "../protocol-client.ts";
 import { client, session } from "./session.ts";
 import { toasts } from "./toasts.ts";
@@ -103,4 +103,15 @@ it("attaches a file the conversation made, and in a fork the copy that belongs t
   await sendToFork("a");
   expect(asked).toContainEqual(["files.attach", { conversationId: "b", id: "copy" }]);
   expect(asked.at(-1)).toEqual(["conversations.send", { id: "b", text: "", attachments: ["attached"] }]);
+});
+
+it("sends all parts of a resource with the message, and removes them together", async () => {
+  const uploaded = { id: "one", others: [{ id: "two" }, { id: "three" }] } as DraftFile["uploaded"];
+  changeDraft("a", () => ({ text: "look", files: [{ ...file, uploaded }] }));
+  await sendDraft("a");
+  expect(asked).toEqual([["conversations.send", { id: "a", text: "look", attachments: ["one", "two", "three"] }]]);
+  asked.length = 0;
+  changeDraft("a", () => ({ text: "", files: [{ ...file, uploaded }] }));
+  removeFile("a", file.key);
+  expect(asked.map(([method, params]) => [method, (params as { id: string }).id])).toEqual([["attachments.remove", "one"], ["attachments.remove", "two"], ["attachments.remove", "three"]]);
 });

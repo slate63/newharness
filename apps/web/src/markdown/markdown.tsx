@@ -1,6 +1,7 @@
 import type { WebSource } from "@newharness/protocol";
-import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Code } from "../code/code.tsx";
 import { LinkRules } from "../conversation/link-dialog.tsx";
 import { PageNumber } from "../conversation/web-sources.tsx";
 import { strings } from "../strings.ts";
@@ -8,6 +9,7 @@ import { Button } from "../ui/button.tsx";
 import { copyText, CopyButton } from "../ui/parts.tsx";
 import { Diagram } from "./diagram.tsx";
 import { drawLoaded, drawMath, hasMath } from "./math.ts";
+import { NestedCode } from "./nested-code.ts";
 import { type PagePlace, placePageNumbers, sourcesInOrder } from "./page-numbers.ts";
 import { type Block, parseBlocks } from "./parse.ts";
 import { sanitizeText } from "./sanitize.ts";
@@ -25,7 +27,7 @@ export function Markdown({ text, streaming = false, sources, conversationId, onF
   return (
     <div className="markdown">
       {blocks.map((block, index) =>
-        block.type === "html" ? <HtmlBlock key={block.key} html={block.html} sources={sources} shown={shown?.[index]} conversationId={conversationId} onFile={onFile} /> : <CodeBlock key={block.key} text={block.text} language={block.language} complete={block.complete} />)}
+        block.type === "html" ? <HtmlBlock key={block.key} html={block.html} growing={streaming && index === blocks.length - 1} sources={sources} shown={shown?.[index]} conversationId={conversationId} onFile={onFile} /> : <CodeBlock key={block.key} text={block.text} language={block.language} complete={block.complete} />)}
     </div>
   );
 }
@@ -40,10 +42,11 @@ function sourcesOfBlocks(blocks: readonly Block[], sources: readonly WebSource[]
 
 const nowhere: PagePlace[] = [];
 
-const HtmlBlock = memo(function HtmlBlock({ html, sources, shown, conversationId = "", onFile }: { html: string; shown?: readonly WebSource[] | undefined; onFile?: OnFile | undefined } & Named) {
+const HtmlBlock = memo(function HtmlBlock({ html, growing, sources, shown, conversationId = "", onFile }: { html: string; growing: boolean; shown?: readonly WebSource[] | undefined; onFile?: OnFile | undefined } & Named) {
   const element = useRef<HTMLDivElement>(null);
   const links = useRef<Link[]>([]);
   const names = useRef<FileName[]>([]);
+  const nested = useRef<NestedCode[]>([]);
   const rules = useContext(LinkRules);
   const [places, setPlaces] = useState(nowhere);
   useLayoutEffect(() => {
@@ -53,7 +56,7 @@ const HtmlBlock = memo(function HtmlBlock({ html, sources, shown, conversationId
     const content = sanitizeText(html);
     const found = sources?.length ? placePageNumbers(content, sources) : nowhere;
     setPlaces(found.length ? found : nowhere);
-    prepare(content);
+    prepare(content, nested.current);
     links.current = [...content.querySelectorAll("a")].flatMap((link) => (link.hasAttribute("href") ? [{ link, now: link }] : []));
     names.current = fileNames(content);
     const math = hasMath(content) && !drawLoaded(content);
@@ -63,6 +66,8 @@ const HtmlBlock = memo(function HtmlBlock({ html, sources, shown, conversationId
       current = false;
     };
   }, [html, sources]);
+  useEffect(() => nested.current.forEach((code) => code.want(growing)), [html, sources, growing]);
+  useEffect(() => () => nested.current.forEach((code) => code.stop()), []);
   // Before anything is painted, and on its own: another known address must not draw the text again, which would close what is open at its numbers.
   useLayoutEffect(() => askFirst(links.current, rules), [html, sources, rules]);
   // The same for files, whose list arrives after the text and grows with every step.
@@ -130,8 +135,12 @@ function openFiles(places: FileName[], onFile: OnFile | undefined): void {
   }
 }
 
-/** Code inside lists and quotes gets a copy button, and wide tables a box that scrolls and can be reached by keyboard. */
-function prepare(content: DocumentFragment): void {
+/** Code inside lists and quotes gets a copy button and the colours that `nested` knows for it, and wide tables a box that scrolls and can be reached by keyboard. */
+function prepare(content: DocumentFragment, nested: NestedCode[]): void {
+  // Code that holds other elements was written as HTML and stays as it is.
+  const codes = [...content.querySelectorAll<HTMLElement>("pre > code")].filter((code) => !code.childElementCount);
+  codes.forEach((code, index) => (nested[index] ??= new NestedCode()).show(code));
+  for (const gone of nested.splice(codes.length)) gone.stop();
   for (const pre of content.querySelectorAll("pre")) {
     const button = document.createElement("button");
     button.type = "button";
@@ -171,7 +180,7 @@ const CodeBlock = memo(function CodeBlock({ text, language, complete }: { text: 
       </figcaption>
       {isDiagram && !complete && <p className="diagram-wait">{strings.code.waiting}</p>}
       {failed && <p className="diagram-wait">{strings.code.badDiagram}</p>}
-      {drawn ? <Diagram source={text} onProblem={fail} /> : <pre tabIndex={0}><code>{text}</code></pre>}
+      {drawn ? <Diagram source={text} onProblem={fail} /> : <pre tabIndex={0}><code><Code text={text} language={language} growing={!complete} /></code></pre>}
     </figure>
   );
 });

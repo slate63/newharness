@@ -1,5 +1,5 @@
 import createSanitizer, { type Config } from "dompurify";
-import { imageAsLink, mathBlockClass, mathClass, safeLink } from "./parse.ts";
+import { imageAsLink, mathBlockClass, mathClass, plainClass, safeLink } from "./parse.ts";
 
 /** Everything a model writes passes through here before it reaches the page. Nothing returned can run or load anything. */
 
@@ -16,7 +16,7 @@ const textRules: Config = {
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
 };
-const ownClass = new RegExp(`^(${mathClass}|${mathBlockClass}|language-[\\w+#.-]+)$`);
+const ownClass = new RegExp(`^(${mathClass}|${mathBlockClass}|${plainClass}|language-[\\w+#.-]+)$`);
 
 forText.addHook("uponSanitizeElement", (node, { tagName }) => {
   // A picture written as raw HTML becomes a link too. The template keeps the new markup inert.

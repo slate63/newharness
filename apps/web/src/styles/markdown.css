@@ -21,6 +21,7 @@ th, td { padding: 0.4rem 0.9rem 0.4rem 0; border-bottom: 1px solid var(--line); 
 th[align="right"], td[align="right"], .number { text-align: end; font-variant-numeric: tabular-nums; }
 th[align="center"], td[align="center"] { text-align: center; }
 th { font-weight: 650; border-bottom-color: var(--edge); }
+.nh-plain { white-space: pre-wrap; }
 .nh-math-block { overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; text-align: center; }
 .nh-math:not(:has(.katex)), .nh-math-block:not(:has(.katex)) { font-family: var(--mono); font-size: 0.875em; }
 

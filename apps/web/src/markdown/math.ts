@@ -26,6 +26,15 @@ export async function drawMath(root: ParentNode, stillWanted: () => boolean): Pr
   if (stillWanted()) drawLoaded(root);
 }
 
+/** The formula as markup, or null when it is nested too deeply to be drawn. Then its source stays readable. */
+function drawingOf(draw: typeof renderToString, tex: string, displayMode: boolean): string | null {
+  try {
+    return draw(tex, { displayMode, throwOnError: false, trust: false, strict: "ignore", maxSize: 20, maxExpand: 500, errorColor: "inherit" });
+  } catch {
+    return null;
+  }
+}
+
 /** Returns false when the library has not arrived yet. */
 export function drawLoaded(root: ParentNode): boolean {
   if (!render) return false;
@@ -36,7 +45,9 @@ export function drawLoaded(root: ParentNode): boolean {
     const key = `${displayMode}${tex}`;
     let result = drawn.get(key);
     if (!result) {
-      result = sanitizeMath(render(tex, { displayMode, throwOnError: false, trust: false, strict: "ignore", maxSize: 20, maxExpand: 500, errorColor: "inherit" }));
+      const drawing = drawingOf(render, tex, displayMode);
+      if (drawing === null) continue;
+      result = sanitizeMath(drawing);
       if (drawn.size > 500) drawn.clear();
       drawn.set(key, result);
     }

@@ -11,8 +11,9 @@ import { Diagram } from "./diagram.tsx";
 import { drawLoaded, drawMath, hasMath } from "./math.ts";
 import { NestedCode } from "./nested-code.ts";
 import { type PagePlace, placePageNumbers, sourcesInOrder } from "./page-numbers.ts";
-import { type Block, parseBlocks } from "./parse.ts";
+import type { Block } from "./parse.ts";
 import { sanitizeText } from "./sanitize.ts";
+import { useBlocks } from "./use-blocks.ts";
 
 /** The pages of the web that a reply names by their numbers, and the conversation they were read in. */
 type Named = { sources?: readonly WebSource[] | undefined; conversationId?: string | undefined };
@@ -22,7 +23,7 @@ export type OnFile = (name: string) => (() => void) | null;
 
 /** Model or user text as sanitised Markdown. Finished blocks keep their nodes while the rest streams in. With `sources` the numbers of pages in it become buttons, and with `onFile` the files it names. */
 export function Markdown({ text, streaming = false, sources, conversationId, onFile }: { text: string; streaming?: boolean; onFile?: OnFile | undefined } & Named) {
-  const blocks = useMemo(() => parseBlocks(text, streaming), [text, streaming]);
+  const blocks = useBlocks(text, streaming);
   const shown = useMemo(() => (sources?.some(({ places }) => places) ? sourcesOfBlocks(blocks, sources) : undefined), [blocks, sources]);
   return (
     <div className="markdown">

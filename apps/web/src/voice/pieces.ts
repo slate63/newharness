@@ -1,4 +1,5 @@
 import type { MarkedToken, Token, Tokens } from "marked";
+import type { PlainToken } from "../markdown/careful-lexer.ts";
 import { tokensOf } from "../markdown/parse.ts";
 import { strings } from "../strings.ts";
 
@@ -33,14 +34,14 @@ class Words {
   #code = false;
 
   read(tokens: readonly Token[]): void {
-    for (const token of tokens) this.#token(token as MarkedToken | { type: "blockMath" | "inlineMath" });
+    for (const token of tokens) this.#token(token as MarkedToken | { type: "blockMath" | "inlineMath" } | PlainToken);
   }
   finished(): string[] {
     this.#end();
     return this.#passages;
   }
 
-  #token(token: MarkedToken | { type: "blockMath" | "inlineMath" }): void {
+  #token(token: MarkedToken | { type: "blockMath" | "inlineMath" } | PlainToken): void {
     switch (token.type) {
       case "heading": case "paragraph": case "blockquote": case "list_item": return this.#passage(token.tokens);
       case "list": return token.items.forEach((item) => this.#passage(item.tokens));
@@ -52,7 +53,7 @@ class Words {
       case "image": return this.#add(decoded(token.text).trim() || strings.voice.picture);
       case "blockMath": case "inlineMath": return this.#add(strings.voice.formula);
       case "br": return this.#add(" ");
-      case "codespan": case "escape": return this.#add(token.text);
+      case "codespan": case "escape": case "plain": return this.#add(token.text);
       // As a block it holds what stands in its line, for example in an entry of a list.
       case "text": return token.tokens ? this.#passage(token.tokens) : this.#add(decoded(token.text));
       case "checkbox": case "def": case "hr": case "space": return;
@@ -178,9 +179,12 @@ const decoded = (text: string): string => text.replace(/&(?:#(\d{1,7})|#[xX]([\d
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : written;
 });
 
+/** Kept, because making one takes longer than reading a short passage. Not every browser can find sentences. */
+let segmenter: Intl.Segmenter | undefined;
+
 function sentencesOf(text: string): string[] {
-  // Not every browser can find sentences.
-  if ("Segmenter" in Intl) return Array.from(new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text), ({ segment }) => segment.trim()).filter((sentence) => sentence !== "");
+  if ("Segmenter" in Intl) segmenter ??= new Intl.Segmenter(undefined, { granularity: "sentence" });
+  if (segmenter) return Array.from(segmenter.segment(text), ({ segment }) => segment.trim()).filter((sentence) => sentence !== "");
   const sentences: string[] = [];
   let from = 0;
   for (let at = 1; at < text.length; at++) {

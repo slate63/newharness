@@ -118,16 +118,73 @@ export function speakableEnd(text: string, from: number): number {
 
 /** Reading out Markdown marks and whole code blocks helps nobody. */
 export function speakableText(markdown: string, codeBlock: string): string {
-  let text = markdown.replace(/(^|\n)\s*(```|~~~)[\s\S]*?(\n\s*\2|$)/g, `$1${codeBlock}`);
-  let before: string;
-  // Taking one tag out can join the text around it into another.
-  do {
-    before = text;
-    text = text.replace(/<\/?[a-z][^>]*>/gi, "");
-  } while (text !== before);
-  return text
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+  return withoutLinks(withoutTags(withoutCode(markdown, codeBlock)))
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\|)\s?/gm, "")
     .replace(/[*_`|]+/g, "")
     .trim();
+}
+
+// Each of these goes over the text once. A reply can repeat text that was written to be slow to read.
+
+/** Puts a word in the place of each block of code. One that does not end goes on to the end of the text. */
+function withoutCode(text: string, codeBlock: string): string {
+  const fences = [...text.matchAll(/```|~~~/g)];
+  /** Where the line ends behind which only blanks stand before the fence, or -1. Not before `from`. */
+  const lineBefore = (fence: number, from: number): number => {
+    let blanks = fence;
+    while (blanks > from && /\s/.test(text.charAt(blanks - 1))) blanks--;
+    const line = text.slice(blanks, fence).indexOf("\n");
+    return line < 0 ? -1 : blanks + line;
+  };
+  let read = "", from = 0, opening: string | null = null;
+  for (const { 0: mark, index } of fences) {
+    if (index < from || (opening !== null && mark !== opening)) continue;
+    const line = lineBefore(index, from), first = opening === null && from === 0 && text.slice(0, index).trim() === "";
+    if (line < 0 && !first) continue;
+    if (opening === null) {
+      read += text.slice(from, first ? 0 : line) + (first ? "" : "\n") + codeBlock;
+      opening = mark;
+    } else opening = null;
+    from = index + mark.length;
+  }
+  return opening === null ? read + text.slice(from) : read;
+}
+
+/** Taking one tag out can join the text around it into another, which goes too. */
+function withoutTags(text: string): string {
+  if (!text.includes("<")) return text;
+  const kept: string[] = [];
+  /** Where in `kept` the tag begins that is not closed yet. */
+  let open = -1;
+  for (const character of text) {
+    if (character === ">" && open >= 0) {
+      kept.length = open;
+      open = -1;
+      continue;
+    }
+    if (open < 0 && /[a-z]/i.test(character)) {
+      const start = kept.length - (kept.at(-1) === "/" ? 2 : 1);
+      if (kept[start] === "<") open = start;
+    }
+    kept.push(character);
+  }
+  return kept.join("");
+}
+
+/** Leaves of each link and picture only its words. */
+function withoutLinks(text: string): string {
+  let read = "", from = 0;
+  for (let open = text.indexOf("["); open >= 0; open = text.indexOf("[", from)) {
+    const close = text.indexOf("]", open);
+    const end = close < 0 ? -1 : text.indexOf(")", close);
+    if (end < 0) break;
+    if (text.charAt(close + 1) === "(") {
+      read += text.slice(from, open > from && text.charAt(open - 1) === "!" ? open - 1 : open) + text.slice(open + 1, close);
+      from = end + 1;
+    } else {
+      read += text.slice(from, close + 1);
+      from = close + 1;
+    }
+  }
+  return read + text.slice(from);
 }

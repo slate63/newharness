@@ -4,6 +4,7 @@ import type { UserSpace } from "../../packages/core/src/users/space.ts";
 import type { MemoryDrafts } from "../../packages/protocol/src/index.ts";
 import { member } from "../fixtures/assistant.ts";
 import type { TestClient } from "../fixtures/client.ts";
+import { embedWords } from "../fixtures/fake-model.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
 let server: TestServer;
@@ -208,10 +209,13 @@ describe("vectors", () => {
     expect(JSON.stringify(server.model.requests[0]?.messages)).toContain("plays the ocarina");
   });
   it("of another model are not compared with those of the present one", async () => {
-    await bring([...facts(70)]);
-    space.db.run("UPDATE memories SET embedding_model = 'before', embedding = ?", new Uint8Array(new Float32Array([1, 2]).buffer));
+    await bring(facts(70));
+    // Each looks as if it meant exactly what is asked for.
+    space.db.run("UPDATE memories SET embedding_model = 'before', embedding = ?", new Uint8Array(Float32Array.from(embedWords("ocarina")).buffer));
     await embeddings(true);
-    expect((await ada.call("memory.list", { query: "number7" })).length).toBeGreaterThan(0);
+    const found = (await ada.call("memory.list", { query: "ocarina" })).map(({ id }) => id);
+    const old = space.db.all("SELECT id FROM memories WHERE embedding_model = 'before'").map(({ id }) => String(id));
+    expect(old.filter((id) => found.includes(id))).toEqual([]);
     expect(Number(space.db.get("SELECT count(*) AS n FROM memories WHERE embedding_model = 'before'")?.n)).toBe(6);
   });
   it("are made in the background after a list was kept, and bring nothing back that was deleted meanwhile", async () => {
@@ -227,6 +231,24 @@ describe("vectors", () => {
     go();
     await vi.waitFor(() => expect(withoutVector()).toBe(0), 10_000);
     expect(await texts()).toEqual(facts(40, "other").sort());
+  });
+  it("wait in the background while people search", async () => {
+    await embeddings(true);
+    let go = () => {};
+    const held = new Promise<void>((resolve) => { go = resolve; });
+    const asked: string[][] = [];
+    server.model.beforeEmbedding = async (input) => { asked.push(input); await held; };
+    await bring(facts(100));
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    const found = [ada.call("memory.list", { query: "ocarina" }), ada.call("memory.list", { query: "kettle" })];
+    // An answer to a later call says that both searches are waiting for the model by now.
+    await ada.call("memory.list", {});
+    go();
+    await Promise.all(found);
+    // Four requests for each search, in turns, before the background's second.
+    const newest = (await ada.call("memory.list", {})).slice(0, 64).map(({ text }) => text);
+    const parts = [0, 16, 32, 48].map((from) => newest.slice(from, from + 16));
+    expect(asked.slice(1, 9)).toEqual(parts.flatMap((part) => [part, part]));
   });
   it("are not made in the background while memory is off", async () => {
     await embeddings(true);

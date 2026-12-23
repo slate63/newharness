@@ -34,7 +34,7 @@ export async function lookAt(
     const place = branch !== null && (what === "commits" || what === "failed-runs") ? `${what} ${branch}` : what;
     const before = next.seen[place];
     let list: HostList | "unchanged" | "unsupported";
-    try { list = await adapter.look(listening, repository.path, what, branch, before === undefined ? undefined : next.tags[place]); } catch (error) {
+    try { list = await adapter.look(listening, repository.path, what, branch, before === undefined ? undefined : next.tags[place], signIn?.userName); } catch (error) {
       if (!(error instanceof WaitError)) throw error;
       waitMs = Math.max(waitMs, error.waitMs);
       break;

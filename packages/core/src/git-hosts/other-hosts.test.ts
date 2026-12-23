@@ -124,10 +124,9 @@ describe.each(kinds)("$name", ({ kind, name, path, signedIn, base, archive, file
     expect(begun).toMatchObject({ news: [], waitMs: 300_000, unsupported: [] });
     project.commits.main = [commit(third, { login: "ada", author: "ada" }), commit(second), commit(first)];
     const { news, state } = await look(["commits"], begun.state);
-    // GitLab names no account with a commit, so nobody can tell whether it was one's own.
     expect(news).toEqual([
       { what: "commits", key: second, title: "Change bbb", author: kind === "gitlab" ? "Grace" : "grace", own: false, address: `${host.address}/${path}/${kind === "gitlab" ? "-/" : ""}commit/${second}`, at, text: "Change bbb\n\nWhy." },
-      expect.objectContaining({ key: third, author: "ada", own: kind !== "gitlab" }),
+      expect.objectContaining({ key: third, author: "ada", own: true }),
     ]);
     expect(await look(["commits"], state)).toEqual({ news: [], state, waitMs: 300_000, unsupported: [] });
     expect(asked().at(-1)?.headers["if-none-match"]).toBe(state.tags.commits);
@@ -148,7 +147,7 @@ describe.each(kinds)("$name", ({ kind, name, path, signedIn, base, archive, file
     project.runs = [run(9), run(8, { conclusion: "success" })];
     const { news, state: next } = await look(every, state);
     expect(news.map(({ what, title, own }) => [what, title, own])).toEqual([
-      ["pull-requests", `${kind === "gitlab" ? "!" : "#"}3 Pull 3`, true], ["issues", "#2 Pull 2", false], ["releases", "One", true], ...(hasRuns ? [["failed-runs", "Tests", kind === "github"]] : []),
+      ["pull-requests", `${kind === "gitlab" ? "!" : "#"}3 Pull 3`, true], ["issues", "#2 Pull 2", false], ["releases", "One", true], ...(hasRuns ? [["failed-runs", "Tests", true]] : []),
     ]);
     // The draft is published, and a run fails again.
     project.releases[0] = { ...(project.releases[0] as FakeRepository["releases"][number]), draft: false };
@@ -256,6 +255,30 @@ describe("other hosts", () => {
     await ada.confirmed("server.updateSettings", { hostList: ["gitlab.com"] });
     expect((await made.commitOf(bobs, itself, "main", git)).commit).toBe(first);
     expect(seen).toEqual(["https://gitlab.com/api/v4/projects/group%2Fpart%2Fshop/repository/commits/main"]);
+  });
+  it("tell at GitLab what the account did itself, by its addresses and its name", async () => {
+    const lab = await new FakeGitHost("gitlab").listen();
+    try {
+      await ada.confirmed("server.updateSettings", { allowedPrivate: [place(lab.address)], hostList: [] });
+      lab.tokens = [token];
+      hosts.signIns = () => [{ id: "account-1", address: lab.address, userName: "ada", token }];
+      const project = lab.repository("group/shop", { refs: { "heads/main": first }, commits: { main: [commit(first)] } }), repository = { address: lab.address, path: "group/shop" };
+      const look = (state: LookState | null) => hosts.look(space, repository, { kinds: ["commits", "failed-runs"], branch: "main" }, state, signal);
+      const { state } = await look(null), sha = (digit: number) => String(digit).repeat(40);
+      const emails = ["Ada@Mail.example", "second-ada@mail.example", "5-ada@users.noreply.gitlab.com", "15-ada@users.noreply.gitlab.com", "grace@mail.example"];
+      project.commits.main = [...emails.map((email, index) => commit(sha(index + 1), { email })), commit(first)];
+      project.runs = [run(9), run(8, { login: "grace" })];
+      const { news, state: next } = await look(state);
+      expect(news.map(({ own }) => own)).toEqual([false, false, true, true, true, false, true]);
+      // The host asks to wait before it said whose they are: nothing is told, and nothing is lost.
+      project.commits.main.unshift(commit(sha(6), { email: "ada@mail.example" }));
+      lab.instead = ({ path: at }) => (at.endsWith("/user") ? { status: 429, headers: { "retry-after": "1" }, body: "" } : undefined);
+      const waiting = await look(next);
+      expect(waiting.news).toEqual([]);
+      hosts.requests.forget(space.id);
+      lab.instead = undefined;
+      expect((await look(waiting.state)).news.map(({ key, own }) => [key, own])).toEqual([[sha(6), true]]);
+    } finally { lab.close(); }
   });
   it("are read from the address GitLab shows for a folder", () => {
     expect(hosts.parse("https://gitlab.com/group/part/shop/-/tree/main/x/y")).toEqual({ repository: { address: "https://gitlab.com", path: "group/part/shop" }, ref: "main", folder: "x/y" });

@@ -266,7 +266,6 @@ describe("what is refused", () => {
     await expect(save(chat({ does: research, when: feed }))).rejects.toThrow(wrong);
     await expect(save(chat({ does: research, prompt: "x".repeat(4001) }))).rejects.toThrow(wrong);
     await expect(save(chat({ does: research }))).rejects.toThrow("Research cannot start by itself on this server yet.");
-    await expect(save(chat({ when: { kind: "git", repository: "https://example.com/a/b", what: ["commits"], branch: null, everyMinutes: 60 } }))).rejects.toThrow("cannot watch for that yet");
     await expect(save(chat({ prompt: " " }))).rejects.toThrow("Say what should be done.");
     await expect(save(chat({ tools: ["notes.add"] }))).rejects.toThrow("There is no MCP tool notes.add now.");
     const agent = t.agent().does as Extract<StartDraft["does"], { kind: "agent" }>;

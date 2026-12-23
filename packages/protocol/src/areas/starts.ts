@@ -5,7 +5,7 @@ import { type AccessOf, done, id, method, none } from "../method.ts";
 const time = z.string();
 const minutes = (least: number) => z.number().int().min(least).max(10_080);
 
-/** What makes work start. This server can do `repeat`, `once`, `address`, `feed` and `files` so far and refuses to save the others. */
+/** What makes work start. */
 export const StartWhen = z.discriminatedUnion("kind", [
   /** Five cron fields: minute hour day month weekday, in `timeZone`. */
   z.object({ kind: z.literal("repeat"), cron: z.string().max(100), timeZone: z.string().max(100) }),

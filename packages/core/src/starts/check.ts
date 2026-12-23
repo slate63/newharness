@@ -4,14 +4,12 @@ import { UserError } from "../errors.ts";
 /** Refuses what cannot be, and says plainly what this server cannot do yet, instead of keeping a start that would not do what it says. */
 export function checkDraft({ when, does, prompt }: StartDraft): void {
   const timed = when.kind === "repeat" || when.kind === "once";
-  const notYet = (what: string) => new UserError("unavailable", what);
   if (does.kind === "research") {
     const { length } = prompt.trim();
     if (!timed || length < 3 || length > 4000) throw new UserError("invalid", "Research starts at a time, with a task of 3 to 4,000 characters.");
-    throw notYet("Research cannot start by itself on this server yet.");
+    throw new UserError("unavailable", "Research cannot start by itself on this server yet.");
   }
   checkCopy({ when, does });
-  if (!timed && when.kind !== "address" && when.kind !== "feed" && when.kind !== "files") throw notYet("This server cannot watch for that yet.");
   if (does.kind !== "tell" && !prompt.trim()) throw new UserError("invalid", "Say what should be done.");
 }
 

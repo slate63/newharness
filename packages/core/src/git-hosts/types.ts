@@ -46,5 +46,6 @@ export interface HostAdapter {
   archivePath(path: string, commit: string): string;
   filePath(path: string, commit: string, file: string): string;
   defaultBranch(ask: HostRequest, path: string): Promise<string>;
-  look(ask: HostRequest, path: string, kind: News["what"], branch: string | null, tag: string | undefined): Promise<HostList | "unchanged" | "unsupported">;
+  /** `userName`: whose sign-in goes along, for a host that names no account with everything. */
+  look(ask: HostRequest, path: string, kind: News["what"], branch: string | null, tag: string | undefined, userName: string | undefined): Promise<HostList | "unchanged" | "unsupported">;
 }

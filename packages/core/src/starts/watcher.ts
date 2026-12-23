@@ -24,11 +24,11 @@ export type Looked = {
 /** A kind of thing that is asked regularly whether something is new. */
 export type WatchSource = {
   /** Where it asks, or null when it asks nobody else. Each host is asked one thing at a time. */
-  host(start: Start): string | null;
+  host(start: Start, space: UserSpace): string | null;
   /** `state` is null at the first look, which only notes where things stand. What it throws counts as a failure, with its words. */
   look(space: UserSpace, start: Start, state: unknown): Promise<Looked>;
   /** Throws when this cannot be watched, before a start is saved. */
-  refuse?(space: UserSpace, start: Pick<Start, "when">): Promise<void>;
+  refuse?(space: UserSpace, start: Pick<Start, "when" | "enabled">): Promise<void>;
 };
 type Kind = Start["when"]["kind"];
 type Due = { space: UserSpace; id: string; at: number; host: string | null; source: WatchSource };
@@ -57,7 +57,7 @@ export class Watcher {
   register(kind: Kind, source: WatchSource): void { this.#sources.set(kind, source); }
   close(): void { this.#closed = true; this.#waiting = []; }
 
-  async refuse(space: UserSpace, start: Pick<Start, "when">): Promise<void> { await this.#sources.get(start.when.kind)?.refuse?.(space, start); }
+  async refuse(space: UserSpace, start: Pick<Start, "when" | "enabled">): Promise<void> { await this.#sources.get(start.when.kind)?.refuse?.(space, start); }
   /** After a start was saved. One that is new, was off or watched something else begins with where things stand now. */
   saved(space: UserSpace, before: Start | undefined, start: Start): void {
     if (!this.#sources.has(start.when.kind)) return;
@@ -77,7 +77,7 @@ export class Watcher {
            WHERE s.body::jsonb->>'enabled' = 'true' AND s.body::jsonb->'when'->>'kind' IN (${kinds.map(() => "?").join(", ")}) AND coalesce(t.next_at, 0) <= ?`, ...kinds, at,
         )) {
           const start = this.#starts.get(space, String(row.id)), source = this.#sources.get(start.when.kind) as WatchSource;
-          due.push({ space, id: start.id, at: Number(row.next_at), source, host: source.host(start) });
+          due.push({ space, id: start.id, at: Number(row.next_at), source, host: source.host(start, space) });
         }
       } catch (error) { this.#say(space, error); }
     }

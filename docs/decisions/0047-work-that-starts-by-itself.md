@@ -61,4 +61,21 @@ A start can watch a feed or the files of a workspace. The server asks regularly,
 
 Checked by `tests/unit/agents/watcher.test.ts` and `packages/core/src/starts/feed.test.ts`.
 
+## Watching repositories and mail
+
+Added 2026-12-23.
+
+A start can also watch a repository, for commits, pull requests, issues, releases or failed runs, and a folder of a mail account. What stands above for feeds and files holds here too.
+
+- **What the person's own account did at the git host starts nothing,** or work would start itself. This also leaves out failed runs that the person's own push began. It needs a saved sign-in. Without one nobody knows which account is the person's. GitLab names no account for commits and failed runs. There a commit is the person's own when it has an e-mail address of their account, and the failed runs of the account are asked for by its name. A commit under another address counts as somebody else's.
+- **What was read with a sign-in is private, and what was read without one is not.** It is decided anew at each look, and exactly that sign-in is used for it. A mail is always private.
+- **A repository is asked every 5 minutes at most with a sign-in, and every 15 without.** Git hosts allow few requests to somebody they do not know.
+- **What a git host cannot tell is refused when the start is saved.** So the host is asked once then. If a kind is switched off in the repository later, the others are still watched. A start that is switched off can be saved without asking anybody.
+- **The app's own mails start nothing.** Otherwise the mail that tells of a run would begin the next one.
+- **An account that is switched off is no failure.** The start waits and goes on from where it was, so mail that came meanwhile counts as new. An account that was removed ends the start at once, because one that is added again is another account.
+- **A look has a limit of time,** two minutes for a repository and five for mail, because only two hosts are asked at once and a slow one would hold up the starts of everybody.
+- **The password is taken out of what a mail server says,** because the reason is kept with the start and can be sent to a phone.
+
+Checked by `tests/unit/agents/watch-repository-and-mail.test.ts`.
+
 Work without anybody there is checked by `tests/unit/agents/unattended.test.ts`.

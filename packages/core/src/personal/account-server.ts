@@ -237,6 +237,13 @@ export class AccountServers {
     if (!session) this.#sessions.set(key, (session = this.#session(userId, () => this.#parts.account(userId, connectorId))));
     return session.open(this.#parts.timeZone(userId), false);
   }
+  /** What a server of this account said, without the password it may have repeated. Nothing is left of it when the account cannot be used any more. */
+  withoutSecrets(userId: string, connectorId: string, text: string): string {
+    try { return withoutSecrets(text, this.#parts.account(userId, connectorId)); } catch (error) {
+      if (error instanceof UserError) return "The mail server could not be used.";
+      throw error;
+    }
+  }
   /** For an account that is not saved yet. Whoever opens it also closes its parts. */
   openTrial(userId: string, definition: AccountDefinition): OpenAccount { return this.#session(userId, () => definition).open(this.#parts.timeZone(userId), true); }
   #session(userId: string, definition: () => AccountDefinition): Session { return new Session(definition, this.#parts.dial(userId), this.#parts.idleMs ?? idleTime); }

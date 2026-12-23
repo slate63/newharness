@@ -5,9 +5,12 @@ import { webChosen } from "../online/switch.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import { readServerValue, writeServerSettings, writeServerValue } from "../storage/settings.ts";
 import { endAddress, forgetAddresses, newSecret, settleAddress, startRoute, withAddress } from "./address.ts";
+import { checkDraft } from "./check.ts";
 import { feedHosts, feedSource } from "./feed.ts";
 import { addToFirst, holdsLastRun, privateLastRun } from "./first-message.ts";
 import { folderSource } from "./folder.ts";
+import { mailSource } from "./mail.ts";
+import { repositorySource } from "./repository.ts";
 import { provideStarts, type Starts, startsOf } from "./starts.ts";
 import { nameTools, unattended } from "./unattended.ts";
 import { provideWatcher, watcherOf } from "./watcher.ts";
@@ -28,6 +31,8 @@ const handlers: Handlers = {
       if (start.does.kind === "agent" || start.does.kind === "chat") webChosen(s, start.does.web);
       const before = input.id === undefined ? [] : startsOf(s).namedTools(space, input.id);
       const named = await nameTools(s, user.id, start, before), watcher = watcherOf(s);
+      // Before anybody outside is asked for it.
+      checkDraft(start);
       await watcher.refuse(space, start);
       const old = input.id === undefined ? undefined : startsOf(s).get(space, input.id), saved = startsOf(s).save(space, input, named);
       settleAddress(s, user.id, saved);
@@ -74,6 +79,8 @@ export const startsFeature: FeatureModule = {
     const watcher = provideWatcher(services, starts), closing = new AbortController();
     watcher.register("feed", feedSource(services, closing.signal));
     watcher.register("files", folderSource(services, closing.signal));
+    watcher.register("git", repositorySource(services, closing.signal));
+    watcher.register("mail", mailSource(services, closing.signal));
     watcher.switchedOff = () => { services.network.apply().catch((error: unknown) => services.config.log(`Feeds: ${String(error)}`)); };
     starts.watch = (spaces, at) => watcher.tick(spaces, at);
     return {

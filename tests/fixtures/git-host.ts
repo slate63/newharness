@@ -5,7 +5,7 @@ import { zip } from "./archives.ts";
 import type { HostKind } from "../../packages/core/src/git-hosts/types.ts";
 import type { FakeAnswer } from "./fake-web.ts";
 
-export type FakeCommit = { sha: string; message: string; author: string; /** The account, when the host knows it. */ login?: string; at: string };
+export type FakeCommit = { sha: string; message: string; author: string; /** The account, when the host knows it. */ login?: string; /** GitLab shows this instead of an account. */ email?: string; at: string };
 export type FakePull = { number: number; title: string; body: string | null; login: string; at: string };
 export type FakeRelease = { id: number; tag: string; name: string | null; body: string | null; login: string; draft?: boolean; at: string };
 /** A run of the checks. */
@@ -150,6 +150,8 @@ export class FakeGitHost {
     if (token !== undefined && !this.tokens.includes(token)) return json({ message: "401 Unauthorized" }, 401);
     const [, , , top, id = "", ...rest] = url.pathname.split("/").map(decodeURIComponent);
     if (top === "version") return token ? json({ version: "18.7.0", revision: "ceb07b24cb0" }) : json({ message: "401 Unauthorized" }, 401);
+    const { login } = this.account;
+    if (top === "user" && token) return json(id === "emails" ? [{ id: 1, email: `second-${login}@mail.example`, confirmed_at: "2026-01-01T00:00:00Z" }, { id: 2, email: "grace@mail.example", confirmed_at: null }] : { id: 5, username: login, email: `${login}@mail.example`, commit_email: `${login}@mail.example`, public_email: "" });
     const repository = top === "projects" ? this.repositories[id] : undefined;
     if (!repository || (repository.private && !token)) return missing("Project");
     const page = `http://${headers.host ?? "host"}/${id}/-`, asked = url.searchParams;
@@ -161,7 +163,7 @@ export class FakeGitHost {
       return commit ? json({ id: commit, short_id: commit.slice(0, 8) }) : missing("Commit");
     }
     if (what === "repository" && kind === "commits") {
-      return json(newest(repository.commits[asked.get("ref_name") ?? repository.defaultBranch] ?? []).map(({ sha, message, author, at }) => ({ id: sha, title: message.split("\n", 1)[0], message, author_name: author, authored_date: at, created_at: at, web_url: `${page}/commit/${sha}` })));
+      return json(newest(repository.commits[asked.get("ref_name") ?? repository.defaultBranch] ?? []).map(({ sha, message, author, login: by, email = `${by ?? author}@mail.example`, at }) => ({ id: sha, title: message.split("\n", 1)[0], message, author_name: author, author_email: email, committer_email: email, authored_date: at, created_at: at, web_url: `${page}/commit/${sha}` })));
     }
     if (what === "repository" && kind === "archive.zip") return archiveOf(repository, asked.get("sha") ?? "", `shop-${asked.get("sha") ?? ""}`);
     if (what === "repository" && kind === "files" && raw === "raw") {
@@ -173,7 +175,7 @@ export class FakeGitHost {
     if (what === "issues") return json(newest(repository.issues).map(numbered));
     if (what === "releases") return json(newest(repository.releases).map(({ tag, name: title, body, login, draft, at }) => ({ tag_name: tag, name: title ?? tag, description: body, released_at: at, author: { username: login }, ...(draft ? { upcoming_release: true } : {}), _links: { self: `${page}/releases/${tag}` } })));
     if (what === "pipelines") {
-      const runs = repository.runs.filter((run) => (asked.get("status") !== "failed" || run.conclusion === "failure") && (!asked.get("ref") || run.branch === asked.get("ref")));
+      const runs = repository.runs.filter((run) => (asked.get("status") !== "failed" || run.conclusion === "failure") && (!asked.get("ref") || run.branch === asked.get("ref")) && (!asked.get("username") || run.login === asked.get("username")?.toLowerCase()));
       return json(newest(runs).map(({ id: run, attempt = 1, name: title, branch, at }) => ({ id: run, status: "failed", ref: branch, name: title, updated_at: at.replace(/00Z$/, `0${attempt}Z`), web_url: `${page}/pipelines/${run}` })));
     }
     return missing("Page");

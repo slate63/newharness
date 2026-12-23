@@ -130,6 +130,8 @@ export const Conversation = z.object({
   web: z.enum(["on", "off"]).optional(),
   /** It holds text from the web, or did once. Never taken back. */
   webText: z.boolean().optional(),
+  /** A fork of a job's conversation, or of such a fork. Its first message is the job's task, which the assistant may have written. */
+  fromJob: z.boolean().optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 

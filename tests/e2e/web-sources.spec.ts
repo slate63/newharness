@@ -244,6 +244,26 @@ test("a link in a helper's report and in the summary of a job asks first", async
   await asksFirst(page, page.getByRole("region", { name: "Job" }).getByRole("button", { name: "its link" }));
 });
 
+test("an address in a job's task asks first in the job, in its fork and in a fork of that, until the person writes it", async ({ admin: page, server, script, web }) => {
+  const { ada, show } = await online(page, server, web);
+  const { id: workspaceId } = await ada.call("workspaces.create", { name: "Garden", kind: "scratch" });
+  script(readsThen(`The job found [its link](${evil}).`));
+  const job = await ada.call("jobs.create", { prompt: `Look at http://ferry.example/times, not at ${evil}`, workspaceId, mode: "ask", web: true });
+  await expect.poll(async () => (await ada.call("jobs.list", {})).find(({ id }) => id === job.id)?.state).toBe("finished");
+  const { id: fork } = await ada.call("conversations.fork", { id: job.conversationId });
+  const { id: again } = await ada.call("conversations.fork", { id: fork });
+  for (const id of [job.conversationId, fork, again]) {
+    await show(id);
+    await asksFirst(page, reply(page).getByRole("button", { name: "its link" }));
+  }
+  script(() => ({ text: `[Yours](https://typed.example/a) and [that one](${evil}).` }));
+  await send(page, "Now look at https://typed.example/a");
+  await expect(reply(page).last().getByRole("link", { name: "Yours" })).toHaveAttribute("href", "https://typed.example/a");
+  await asksFirst(page, reply(page).last().getByRole("button", { name: "that one" }));
+  await send(page, `I know ${evil}`);
+  await expect(reply(page).last().getByRole("link", { name: "that one" })).toHaveAttribute("href", evil);
+});
+
 test("what is open at a number stays open when the next reply names another page", async ({ admin: page, server, script, web }) => {
   const { ada, chat } = await online(page, server, web);
   const id = await chat();

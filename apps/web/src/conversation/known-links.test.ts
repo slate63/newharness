@@ -12,7 +12,7 @@ function add(kind: Kind, body: object, parentId: string | null = events.at(-1)?.
 }
 const says = (text: string, parentId?: string | null) => add("user", { text, attachments: [] }, parentId);
 const replies = (text: string, addresses: string[] = []) => add("assistant", { text, reasoning: "", toolCalls: [], model: "m", finish: "stop", webSources: addresses.map((address, i) => ({ number: i + 1, address }) as WebSource) });
-const known = (isJob = false, head = events.at(-1)?.id ?? null) => { const test = isKnownLink(knownLinks(events, head, isJob)); return (address: string) => test(address); };
+const known = (isJob = false, head = events.at(-1)?.id ?? null, fromJob = false) => { const test = isKnownLink(knownLinks(events, head, isJob, fromJob)); return (address: string) => test(address); };
 const fresh = () => { events = []; };
 
 describe("links that open without a question", () => {
@@ -55,6 +55,17 @@ describe("links that open without a question", () => {
     says("https://task.example/");
     replies("Done [1].", ["https://page.example/"]);
     expect([known(true)("https://task.example/"), known(true)("https://page.example/")]).toEqual([false, true]);
+  });
+  it("leave out only the job's task in a fork of a job, also when the person writes in its place", () => {
+    fresh();
+    const start = add("notice", { label: "day", text: "" });
+    says("https://task.example/");
+    says("https://own.example/");
+    const is = known(false, undefined, true);
+    expect([is("https://task.example/"), is("https://own.example/")]).toEqual([false, true]);
+    says("https://instead.example/", start);
+    const other = known(false, undefined, true);
+    expect([other("https://task.example/"), other("https://instead.example/")]).toEqual([false, true]);
   });
 });
 

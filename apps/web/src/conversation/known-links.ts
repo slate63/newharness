@@ -10,12 +10,12 @@ function writtenIn(event: ConversationEvent): string {
   return typeof typed === "string" ? typed : "";
 }
 
-/** The addresses on the branch that the person wrote, and those of the pages that its replies name. The task of a job counts as the assistant's, which may have written it. */
-export function knownLinks(events: ConversationEvent[], head: string | null, isJob: boolean): string[] {
-  const copied = copiedUpTo(events);
+/** The addresses on the branch that the person wrote, and those of the pages that its replies name. The task of a job counts as the assistant's, which may have written it. With `fromJob` it is the first message of all, whichever branch is shown. */
+export function knownLinks(events: ConversationEvent[], head: string | null, isJob: boolean, fromJob = false): string[] {
+  const copied = copiedUpTo(events), task = fromJob ? events.find((event) => event.kind === "user")?.id : undefined;
   return visiblePath(events, head).flatMap((event) => {
     if (event.kind === "assistant") return (event.body.webSources ?? []).flatMap(({ address }) => address || []);
-    return isJob || event.seq <= copied ? [] : typedAddresses(writtenIn(event));
+    return isJob || event.seq <= copied || event.id === task ? [] : typedAddresses(writtenIn(event));
   });
 }
 

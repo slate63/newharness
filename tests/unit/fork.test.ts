@@ -228,6 +228,30 @@ it("lists a skill only where its instructions came along", async () => {
   expect((await ada.call("conversations.open", { id: later })).conversation.skills).toMatchObject([{ name: "fruit-words", retired: true }]);
 });
 
+it("remembers that its first message was the task of a job, also in a fork of the fork", async () => {
+  const { id: workspaceId } = await ada.call("workspaces.create", { name: "jobs", kind: "scratch" });
+  const job = await ada.call("jobs.create", { prompt: "count the boats", workspaceId, mode: "ask" });
+  await expect.poll(async () => (await ada.call("jobs.list", {})).find(({ id }) => id === job.id)?.state).toBe("finished");
+  const fork = await ada.call("conversations.fork", { id: job.conversationId });
+  const again = await ada.call("conversations.fork", { id: fork.id });
+  expect([fork.fromJob, again.fromJob]).toEqual([true, true]);
+  // The browser reads it from here.
+  expect((await ada.call("conversations.open", { id: again.id })).conversation.fromJob).toBe(true);
+
+  const { id: plain } = await ada.call("conversations.create", { kind: "chat" });
+  await ada.say(plain, "hello");
+  expect("fromJob" in (await ada.call("conversations.fork", { id: plain }))).toBe(false);
+});
+
+it("has no task of a job when the job had not begun", async () => {
+  const { id: workspaceId } = await ada.call("workspaces.create", { name: "waiting", kind: "scratch" });
+  const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId });
+  space().db.run("INSERT INTO jobs VALUES (?, ?, 'paused', 1, ?, '{}')", `job-${id}`, id, new Date().toISOString());
+  const fork = await ada.call("conversations.fork", { id });
+  space().db.run("DELETE FROM jobs WHERE id = ?", `job-${id}`);
+  expect("fromJob" in fork).toBe(false);
+});
+
 it("is found by its title", async () => {
   const { id } = await ada.call("conversations.create", { kind: "chat" });
   await ada.call("conversations.update", { id, title: "Zebra crossing" });

@@ -32,13 +32,13 @@ export function LinkDialog({ address, onClose }: { address: string; onClose: () 
 }
 
 /** Sets the rules for everything that is drawn in or about a conversation. */
-export function LinkGuard({ opened, conversation: { web, webText }, children }: { opened: OpenConversation; conversation: Conversation; children: ReactNode }) {
+export function LinkGuard({ opened, conversation: { web, webText, fromJob }, children }: { opened: OpenConversation; conversation: Conversation; children: ReactNode }) {
   const { events, head, jobId } = opened;
   const [asked, ask] = useState<string | null>(null);
   const helpersAtWork = opened.helpers !== undefined;
   const asks = useMemo(() => asksBeforeLinks({ web, webText }, events, head, helpersAtWork), [web, webText, events, head, helpersAtWork]);
   // As one text, so that what is drawn already stays as it is until another address is known.
-  const known = useMemo(() => (asks ? JSON.stringify([...new Set(knownLinks(events, head, jobId !== null))]) : null), [asks, events, head, jobId]);
+  const known = useMemo(() => (asks ? JSON.stringify([...new Set(knownLinks(events, head, jobId !== null, fromJob))]) : null), [asks, events, head, jobId, fromJob]);
   const rules = useMemo(() => (known === null ? null : { known: isKnownLink(JSON.parse(known) as string[]), ask }), [known]);
   return (
     <LinkRules value={rules}>

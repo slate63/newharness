@@ -1,4 +1,5 @@
-import { Lexer, type Token, Tokenizer, type Tokens } from "marked";
+import { Lexer, type MarkedOptions, type Token, Tokenizer, type Tokens } from "marked";
+import { CountedPattern, workOn } from "./passage-work.ts";
 
 /**
  * Reads Markdown with a limit on the work. A reply can repeat text that was written to keep the reader busy: some marks make
@@ -19,14 +20,16 @@ export const limits = {
   blockWork: 2_000_000,
   /** For each line: its characters times the marks of lists and quotes it begins with. */
   lineWork: 1_000_000,
-  /** For each line of a list that has no empty line: the characters of the list before it, times the marks its first line begins with. */
+  /** For each line of an entry of a list that has no empty line: the characters of the entry before it, times the marks its first line begins with. */
   listWork: 400_000_000,
   /** Characters up to the next empty line, counted for each block that may be a paragraph or a table there. */
   lookingAhead: 20_000_000,
-  /** For one passage, see `workOn`. The library may look at the whole passage for each mark. */
+  /** Characters up to the next empty line, counted for each quote that begins there. */
+  quoteWork: 40_000_000,
+  /** For one passage, see `passage-work.ts`. */
   passageWork: 30_000_000,
   /** The same for all passages together. */
-  allPassagesWork: 150_000_000,
+  allPassagesWork: 100_000_000,
   /** Cells that a table does not write but that would be drawn, because its first row has more. */
   missingCells: 20_000,
   /** Characters of addresses and titles that are written once and drawn for every link that names them. */
@@ -37,38 +40,27 @@ export const limits = {
 };
 
 class TooMuch extends Error {}
+class PassageTooMuch extends Error {}
 
 /** For each pattern where it was found last, counted from the end of the text, which stays the same while the beginning is taken away. */
 type Found = Map<RegExp, { from: number; at: number | null }>;
 
-const marks = new Set("[]()<>`*_~$\\!&:.@|\"'#=+-/?{}^%");
-/** What a passage may cost: its characters times those that can be a mark, and for each mark of emphasis all others. */
-function workOn(text: string): number {
-  let any = 0, emphasis = 0, before = "";
-  for (let at = 0; at < text.length; at++) {
-    const character = text.charAt(at);
-    // Of several spaces each one after the first counts too, for they can end a line.
-    if (marks.has(character) || (character === " " && before === " ")) any++;
-    if (character !== before && (character === "*" || character === "_" || character === "~")) emphasis++;
-    before = character;
-  }
-  return any * text.length + 50 * emphasis * emphasis;
-}
-
 /** The beginning of the text in which the lines do not begin with too many marks of lists and quotes. */
 function readableLines(source: string): string {
-  let work = 0, listWork = 0, list = -1, depth = 0;
+  let work = 0, listWork = 0, list = -1, indent = 0, depth = 0;
   for (let from = 0; from < source.length; ) {
     const end = source.indexOf("\n", from), next = end < 0 ? source.length : end + 1;
-    let markers = 0, at = from;
+    let markers = 0, first = from, at = from;
+    while (" \t".includes(source.charAt(first)) && first < next) first++;
     for (; at < next; at++) {
       const character = source.charAt(at);
       // Without a blank behind it, it is only a sign, as in a line of dashes.
       if (character === ">" || ("-+*.)".includes(character) && /\s/.test(source.charAt(at + 1)))) markers++;
       else if (!" \t0123456789".includes(character)) break;
     }
-    if (markers > 0 && list < 0) {
+    if (markers > 0 && (list < 0 || first - from <= indent)) {
       list = from;
+      indent = first - from;
       depth = markers;
     } else if (source.charAt(at) === "\n" && markers === 0) list = -1;
     work += markers * (next - from);
@@ -89,6 +81,12 @@ function partsOf(text: string, mark: string): number {
 }
 
 export class CarefulTokenizer extends Tokenizer {
+  /** The library first finds all lines that may belong to a quote, and then may keep only the first of them. */
+  override blockquote(source: string): Tokens.Blockquote | undefined {
+    if (this.rules.other.blockquoteStart.test(source)) careful(this).workOnQuote(source);
+    return super.blockquote(source);
+  }
+
   /** Each row is filled up to the length of the first, which can make a huge page of a short text. */
   override table(source: string): Tokens.Table | undefined {
     careful(this).lookAhead(source);
@@ -117,12 +115,31 @@ export class CarefulLexer extends Lexer {
   #inlineDepth = 0;
   #blockWork = 0;
   #lookedAhead = 0;
+  #quoteWork = 0;
+  #passageWork = 0;
   #passagesWork = 0;
   #missingCells = 0;
   #repeated = 0;
   #formulas = 0;
   /** What is left of the whole text at the block that is being read. */
   #rest = "";
+
+  constructor(options: MarkedOptions) {
+    super(options);
+    const { rules } = this.tokenizer, count = (work: number): void => this.#workOnPassage(work);
+    const { emStrongLDelim, emStrongRDelimAst, emStrongRDelimUnd, delRDelim } = rules.inline;
+    this.tokenizer.rules = {
+      ...rules,
+      inline: {
+        ...rules.inline,
+        // The library goes along each row of marks for each mark in it.
+        emStrongLDelim: new CountedPattern(emStrongLDelim, 20, count),
+        emStrongRDelimAst: new CountedPattern(emStrongRDelimAst, 5, count),
+        emStrongRDelimUnd: new CountedPattern(emStrongRDelimUnd, 5, count),
+        delRDelim: new CountedPattern(delRDelim, 5, count),
+      },
+    };
+  }
 
   read(text: string): Token[] {
     const source = text.replace(/\r\n|\r/g, "\n");
@@ -175,25 +192,55 @@ export class CarefulLexer extends Lexer {
     this.#look(end < 0 ? source.length : end);
   }
 
+  workOnQuote(source: string): void {
+    const end = this.next(emptyLine, source, 0);
+    this.#quoteWork += end < 0 ? source.length : end;
+    if (this.#quoteWork > limits.quoteWork) throw new TooMuch();
+  }
+
   #look(characters: number): void {
     this.#lookedAhead += characters;
     if (this.#lookedAhead > limits.lookingAhead) throw new TooMuch();
   }
 
   override inlineTokens(source: string, tokens: Token[] = []): Token[] {
-    const work = workOn(source);
-    if (this.#inlineDepth > limits.inlineDepth || work > limits.passageWork || this.#passagesWork + work > limits.allPassagesWork) {
+    if (this.#inlineDepth > 0) return this.#readPassage(source, tokens);
+    const before = tokens.length;
+    this.#passageWork = 0;
+    try {
+      return this.#readPassage(source, tokens);
+    } catch (error) {
+      if (!(error instanceof PassageTooMuch)) throw error;
+      this.state.inLink = false;
+      this.state.linkEmitted = false;
+      this.state.inRawBlock = false;
+      tokens.length = before;
       tokens.push(plainToken(source));
       return tokens;
     }
-    this.#passagesWork += work;
+  }
+
+  #readPassage(source: string, tokens: Token[]): Token[] {
+    if (this.#inlineDepth > limits.inlineDepth) {
+      tokens.push(plainToken(source));
+      return tokens;
+    }
+    this.#workOnPassage(workOn(source, limits.passageWork));
     const found = this.#found;
     this.#found = new Map();
     this.#inlineDepth++;
-    const read = super.inlineTokens(source, tokens);
-    this.#inlineDepth--;
-    this.#found = found;
-    return read;
+    try {
+      return super.inlineTokens(source, tokens);
+    } finally {
+      this.#inlineDepth--;
+      this.#found = found;
+    }
+  }
+
+  #workOnPassage(work: number): void {
+    this.#passageWork += work;
+    this.#passagesWork += work;
+    if (this.#passageWork > limits.passageWork || this.#passagesWork > limits.allPassagesWork) throw new PassageTooMuch();
   }
 
   /** Whether a table may be drawn with so many cells that it does not write. */

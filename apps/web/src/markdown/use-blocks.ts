@@ -5,8 +5,11 @@ import { restAfter } from "./rest.ts";
 /** The blocks of a text. A growing text is read anew each time something is added, but one that takes long to draw only now and then. */
 export function useBlocks(text: string, streaming: boolean): Block[] {
   const [reached, setReached] = useState(text);
-  // What does not go on from there is another text, and a finished one is shown whole.
-  const drawn = streaming && text.startsWith(reached) ? reached : text;
+  const goesOn = text.startsWith(reached);
+  // Another text has begun, which grows from here.
+  if (!goesOn) setReached(text);
+  // A finished text is shown whole.
+  const drawn = streaming && goesOn ? reached : text;
   const blocks = useMemo(() => parseBlocks(drawn, streaming), [drawn, streaming]);
   const began = useRef<number | null>(null), rested = useRef(0);
   // The blocks are in the page by now, so what that took counts too.

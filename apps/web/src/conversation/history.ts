@@ -128,7 +128,7 @@ export function speakableText(markdown: string, codeBlock: string): string {
 
 /** Puts a word in the place of each block of code. One that does not end goes on to the end of the text. */
 function withoutCode(text: string, codeBlock: string): string {
-  const fences = [...text.matchAll(/```|~~~/g)];
+  const fences = [...text.matchAll(/```|~~~/g)], begins = text.length - text.trimStart().length;
   /** Where the line ends behind which only blanks stand before the fence, or -1. Not before `from`. */
   const lineBefore = (fence: number, from: number): number => {
     let blanks = fence;
@@ -139,7 +139,7 @@ function withoutCode(text: string, codeBlock: string): string {
   let read = "", from = 0, opening: string | null = null;
   for (const { 0: mark, index } of fences) {
     if (index < from || (opening !== null && mark !== opening)) continue;
-    const line = lineBefore(index, from), first = opening === null && from === 0 && text.slice(0, index).trim() === "";
+    const line = lineBefore(index, from), first = opening === null && index === begins;
     if (line < 0 && !first) continue;
     if (opening === null) {
       read += text.slice(from, first ? 0 : line) + (first ? "" : "\n") + codeBlock;
@@ -152,7 +152,17 @@ function withoutCode(text: string, codeBlock: string): string {
 
 /** Taking one tag out can join the text around it into another, which goes too. */
 function withoutTags(text: string): string {
-  if (!text.includes("<")) return text;
+  let left = text;
+  // Nobody writes more tags into each other than this. Behind the last bracket no tag ends, so none is looked for there.
+  for (let times = 0; times < 20; times++) {
+    const before = left, end = left.lastIndexOf(">") + 1;
+    left = left.slice(0, end).replace(/<\/?[a-z][^>]*>/gi, "") + left.slice(end);
+    if (left === before) return left;
+  }
+  return withoutNestedTags(left);
+}
+
+function withoutNestedTags(text: string): string {
   const kept: string[] = [];
   /** Where in `kept` the tag begins that is not closed yet. */
   let open = -1;

@@ -35,6 +35,18 @@ const hostile: Record<string, string> = {
   "opened fences": fill("```\n~~~\n"),
   "empty lines": fill("\n"),
   "many formulas": fill("$x^2+y$ "),
+  "an address with commas behind it": `<http://a_a${fill(",", longest - 20)}<div>`,
+  "an address with entities behind it": `www.a${fill("&a;", longest - 5)}`,
+  "addresses in addresses": fill("www.a1a_"),
+  "an address of a letter with stops behind it": `xmpp:a@b.c/${fill(".", longest - 20)}>`,
+  "quotes that end at once": fill("***\n\t---\n> "),
+  "rows of stars in many passages": fill(`${`[${"*".repeat(200)}0`.repeat(4)}\n\n`),
+  "underscores in a word": fill("_a"),
+  "a row of underscores": `]<br>${fill("_", longest - 20)}a_`,
+  "links behind backslashes": fill(`${"\\[a".repeat(600)}\n\n`),
+  "ticks of many lengths": Array.from({ length: 600 }, (_, length) => `${"`".repeat(length + 1)}a`).join(""),
+  "opened tags with quotes": fill("<a b=\"<a b=\" "),
+  "blanks before many fences": " ".repeat(longest / 2) + fill("%```\n> ", longest / 2),
 };
 
 describe("text that was written to be slow", () => {
@@ -60,7 +72,7 @@ describe("text that was written to be slow", () => {
     expect(draw(quotes)).toContain(" end");
     const table = `${"|a".repeat(500)}\n${"|-".repeat(500)}\n${"|b\n".repeat(500)}`;
     expect(draw(table)).toBe(`<span class="nh-plain">${table.trimEnd()}</span>`);
-    const passage = "*a <b ".repeat(20_000).trimEnd();
+    const passage = "*a <!b ".repeat(20_000).trimEnd();
     expect(draw(`${passage}\n\n*After*`)).toBe(`<p><span class="nh-plain">${passage.replaceAll("<", "&lt;")}</span></p>\n\n<p><em>After</em></p>\n`);
     const formula = `$${"x".repeat(6000)}$`;
     expect(draw(formula)).toBe(`<p><span class="nh-plain">${formula}</span></p>\n`);
@@ -84,6 +96,25 @@ describe("ordinary replies", () => {
     expect(JSON.stringify(once)).not.toContain("nh-plain");
     expect(many).toEqual(Array.from({ length: times }, () => once).flat());
   });
+  // One passage each, with no empty line. A person pastes such texts, and none of them is hard to read.
+  const passages: Record<string, (line: number) => string> = {
+    "names and values": (line) => `**Key ${line}:** value\n`,
+    "links": (line) => `[a ${line}](https://example.org/a_${line}) `,
+    "numbers of sources": (line) => `The quick brown fox isn't lazy [${line}]. `,
+    "data": (line) => `{"id": ${line}, "name": "a_b", "v": [1, 2], "at": "http://example.org/${line}"}\n`,
+    "a log": (line) => `10:00:${line} [info] GET /a/b_c?x=${line} -> 200 (3.2 ms)\n`,
+    "code in lines": (line) => `Use \`a_${line}\` or <br> *b*.\n`,
+    "a quote": (line) => `> Line ${line}, *often*.\n`,
+    "a list": (line) => `- Item ${line}\n`,
+    "tasks in lists": (line) => `${"  ".repeat(line % 3)}- [ ] Task ${line}\n`,
+  };
+  for (const [name, write] of Object.entries(passages)) {
+    it(`draws ${name} without an empty line`, () => {
+      const lines = Array.from({ length: 10_000 }, (_, line) => write(line)).join("").slice(0, longest / 2);
+      expect(lines).toHaveLength(longest / 2);
+      expect(draw(lines)).not.toContain("nh-plain");
+    });
+  }
   it("draws a long printout with lines of dashes as code", () => {
     const printout = `${`${"-".repeat(80)}\n+${"-".repeat(40)}+\n- one\n| two | 1.5 |\n`.repeat(1000)}`;
     expect(parseBlocks(`Before.\n\n\`\`\`\n${printout}\`\`\`\n\nAfter.`, false)).toMatchObject([{ html: "<p>Before.</p>\n" }, { type: "code", text: printout.trimEnd() }, { html: "<p>After.</p>\n" }]);
@@ -94,6 +125,13 @@ describe("ordinary replies", () => {
     expect(draw("\\[ a \\] b \\]\nc")).toBe('<div class="nh-math-block">a \\] b</div>\n<p>c</p>\n');
     expect(draw("a \\(b\nc\\) d")).toBe("<p>a (b\nc) d</p>\n");
     expect(draw("a \\[b\\] \\(\\) c")).toBe('<p>a\n\n<span class="nh-math">b</span> () c</p>\n');
+  });
+});
+
+describe("reading aloud", () => {
+  it("leaves out tags in tags as before", () => {
+    expect(speakableText("a$<<b>word. More.\n<div>\nEnd", "Code")).toBe("a$<word. More.\n\nEnd");
+    expect(speakableText(`a ${"<".repeat(30)}${"b>".repeat(30)} c`, "Code")).toBe("a  c");
   });
 });
 

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { attempt, call } from "../state/calls.ts";
 import { loadChanges } from "../state/changes.ts";
 import { changeDraft } from "../state/drafts.ts";
+import { useNoUndo } from "../state/folders.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
@@ -13,7 +14,10 @@ const choices: What[] = ["both", "files", "conversation"];
 
 /** Goes back to just before a message, and says afterwards what could not be brought back. */
 export function RewindDialog({ id, eventId, text, onClose }: { id: string; eventId: string; text: string; onClose: () => void }) {
-  const [what, setWhat] = useState<What>("both");
+  // Where files cannot be put back, only the conversation goes back.
+  const noFiles = useNoUndo(id);
+  const [chosen, setWhat] = useState<What>("both");
+  const what = noFiles ? "conversation" : chosen;
   const [notes, setNotes] = useState<string[] | null>(null);
   const rewind = (): Promise<unknown> =>
     attempt(async () => {
@@ -35,8 +39,9 @@ export function RewindDialog({ id, eventId, text, onClose }: { id: string; event
         <>
           <fieldset className="choices">
             <legend>{words.rewindWhat}</legend>
-            {choices.map((each) => <label key={each} className="radio-card"><input type="radio" name="what" checked={each === what} onChange={() => setWhat(each)} /><span><strong>{words.rewindChoices[each]}</strong><small>{words.rewindHelp[each]}</small></span></label>)}
+            {(noFiles ? (["conversation"] as const) : choices).map((each) => <label key={each} className="radio-card"><input type="radio" name="what" checked={each === what} onChange={() => setWhat(each)} /><span><strong>{words.rewindChoices[each]}</strong><small>{words.rewindHelp[each]}</small></span></label>)}
           </fieldset>
+          {noFiles && <p className="help">{strings.folders.noUndo}</p>}
           {what !== "conversation" && <p className="help">{words.rewindLimits}</p>}
           <div className="dialog-actions">
             <Button onClick={onClose}>{strings.cancel}</Button>

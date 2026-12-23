@@ -11,6 +11,7 @@ import { Button } from "../ui/button.tsx";
 import { useDraft } from "../ui/draft.ts";
 import { Switch, TextArea, TextField } from "../ui/field.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
+import { FoldersPart } from "./offered-folders.tsx";
 import { Part } from "./part.tsx";
 import { WebPart } from "./web-settings.tsx";
 
@@ -54,6 +55,7 @@ export function ServerSettingsScreen() {
       <Part plain title={words.second}><Switch label={words.second} help={words.secondHelp} checked={settings.requireSecondFactor} onChange={(requireSecondFactor) => update({ requireSecondFactor })} /></Part>
       <Part plain title={words.addresses}><Lines label={words.addresses} help={words.addressesHelp} saved={settings.allowedPrivate} most={200} onSave={(allowedPrivate) => update({ allowedPrivate })} /></Part>
       <Part plain title={words.hosts}><Lines label={words.hosts} help={words.hostsHelp} saved={settings.hostList} most={500} onSave={(hostList) => update({ hostList })} /></Part>
+      <FoldersPart />
       <Part title={words.limits}><Limits saved={settings.limits} update={update} /></Part>
       <Part title={words.sandbox}><Notice tone={info.sandbox.available ? "info" : "warn"}>{info.sandbox.available ? words.sandboxOk : words.sandboxBad(info.sandbox.reason)}</Notice></Part>
       <Part title={strings.storage.disk}><p>{strings.storage.diskText}</p></Part>

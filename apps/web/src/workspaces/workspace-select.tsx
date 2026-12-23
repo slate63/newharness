@@ -1,4 +1,6 @@
+import type { Workspace } from "@newharness/protocol";
 import { call } from "../state/calls.ts";
+import { aboutFolder } from "../state/folders.ts";
 import { useStore } from "../state/store.ts";
 import { putWorkspace, workspaces } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
@@ -10,13 +12,17 @@ export const newWorkspace = "";
 
 export function WorkspaceSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const list = useStore(workspaces, (state) => state.list) ?? [];
+  const folder = list.find((each) => each.id === value)?.offered;
   return (
-    <SelectField label={words.one} help={value === newWorkspace ? words.newHelp : undefined} value={value} onChange={onChange}>
+    <SelectField label={words.one} help={value === newWorkspace ? words.newHelp : folder && (folder.problem || aboutFolder(folder))} value={value} onChange={onChange}>
       <option value={newWorkspace}>{words.newOne}</option>
       {list.map((each) => <option key={each.id} value={each.id}>{each.name}{each.git && ` (${each.git.branch})`}</option>)}
     </SelectField>
   );
 }
+
+/** What work starts in unless something else is chosen. Never a folder of the server's machine: people's own files are changed only where somebody said so. */
+export const usualWorkspace = (list: readonly Workspace[]): string => list.find((each) => !each.offered)?.id ?? newWorkspace;
 
 /** The chosen workspace, made first when a new one was asked for. */
 export async function resolveWorkspace(id: string): Promise<string> {

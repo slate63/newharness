@@ -5,11 +5,11 @@ import { workspaces } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
-import { newWorkspace, resolveWorkspace } from "../workspaces/workspace-select.tsx";
+import { resolveWorkspace, usualWorkspace } from "../workspaces/workspace-select.tsx";
 import { WorkFields, workLimits, workProblem, type Work } from "./work-fields.tsx";
 
 const words = strings.jobs;
-export const emptyWork = (): Work => ({ title: "", prompt: "", workspace: workspaces.get().list?.[0]?.id ?? newWorkspace, mode: "ask", model: null, turns: "", minutes: "", web: false });
+export const emptyWork = (): Work => ({ title: "", prompt: "", workspace: usualWorkspace(workspaces.get().list ?? []), mode: "ask", model: null, turns: "", minutes: "", web: false });
 
 export function JobDialog({ onClose }: { onClose: () => void }) {
   const [work, setWork] = useState(emptyWork);

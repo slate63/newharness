@@ -1,0 +1,12 @@
+/* The name, what is allowed and how it stands are in one line where there is room. */
+.offered-folder { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.5rem 1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
+.offered-folder:first-child { border-top: 0; }
+.offered-folder h3 { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.offered-folder > .offered-people, .offered-folder > .part-actions { grid-column: 1 / -1; }
+.offered-people { display: grid; gap: 0.3rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.offered-people legend { padding: 0; font-size: var(--small); font-weight: 600; }
+.offered-people > div { display: flex; flex-wrap: wrap; gap: 0.1rem 1.25rem; }
+.offered-people .radio { min-width: 0; }
+.offered-people .radio input { flex: none; }
+.offered-people .radio span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .offered-folder { grid-template-columns: minmax(0, 1fr); justify-items: start; } }

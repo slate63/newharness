@@ -7,6 +7,7 @@ import { leaveConversation, reopen } from "./open-conversation.ts";
 import { loadPreferences, preferences, updatePreferences } from "./preferences.ts";
 import { pageUsed, reportPresence, watchPresence } from "./presence.ts";
 import { followAddress, go, route } from "./route.ts";
+import { loadFolders } from "./folders.ts";
 import { loadWorkspaces } from "./workspaces.ts";
 import "./users.ts";
 import { loadJobs } from "./jobs.ts";
@@ -49,6 +50,7 @@ export async function catchUp(): Promise<void> {
   has("memory", loadProposals);
   has("connectors", loadConnectors);
   has("agent", loadWorkspaces);
+  has("agent", loadFolders);
   has("jobs", loadJobs);
   has("web", loadWebStatus);
 }

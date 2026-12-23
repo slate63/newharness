@@ -12,8 +12,8 @@ import { crumbs } from "./names.ts";
 
 const words = strings.workspaces;
 
-/** Looks around in a workspace. `version` changes when its files may have. */
-export function FileBrowser({ id, version }: { id: string; version: number }) {
+/** Looks around in a workspace. `version` changes when its files may have; `singly` leaves only one file at a time to download. */
+export function FileBrowser({ id, version, singly = false }: { id: string; version: number; singly?: boolean }) {
   const [folder, setFolder] = useState("");
   const [file, setFile] = useState<string | null>(null);
   const noSaving = useHostBlock("save-file");
@@ -31,7 +31,7 @@ export function FileBrowser({ id, version }: { id: string; version: number }) {
           <Button look="quiet" small onClick={() => open("")}>{words.root}</Button>
           {crumbs(folder).map((crumb) => <span key={crumb.path}>/<Button look="quiet" small onClick={() => open(crumb.path)}>{crumb.name}</Button></span>)}
         </nav>
-        <Button small icon="down" needsServer blocked={noSaving ?? noSandbox} onClick={() => download()}>{words.downloadAll}</Button>
+        {!singly && <Button small icon="down" needsServer blocked={noSaving ?? noSandbox} onClick={() => download()}>{words.downloadAll}</Button>}
       </div>
       <Folder key={folder} id={id} path={folder} version={version} chosen={file} onOpen={(entry) => (entry.kind === "folder" ? open(entry.path) : setFile(entry.path))} />
       {file !== null && <FileView key={file} id={id} path={file} version={version} onDownload={() => download(file)} blocked={noSaving} onClose={() => setFile(null)} />}

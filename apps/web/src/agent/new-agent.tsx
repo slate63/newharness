@@ -9,6 +9,7 @@ import { useSandboxProblem } from "../skills/facts.tsx";
 import { attempt } from "../state/calls.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
 import { newAgent, startChat } from "../state/drafts.ts";
+import { aboutFolder, openFolder } from "../state/folders.ts";
 import { findModel, models } from "../state/models.ts";
 import { projects, useProject } from "../state/projects.ts";
 import { serverInfo } from "../state/server-info.ts";
@@ -18,8 +19,8 @@ import { strings } from "../strings.ts";
 import { Switch } from "../ui/field.tsx";
 import { Loading } from "../ui/parts.tsx";
 import { BranchPicker, LocationPicker, ProjectPicker, WorkspacePicker } from "../workspaces/place.tsx";
-import { Busy } from "../workspaces/workspaces-screen.tsx";
-import { newWorkspace, resolveWorkspace } from "../workspaces/workspace-select.tsx";
+import { Busy, isUntrusted, TrustQuestion } from "../workspaces/workspaces-screen.tsx";
+import { newWorkspace, resolveWorkspace, usualWorkspace } from "../workspaces/workspace-select.tsx";
 import { ModeChoice } from "./modes.tsx";
 
 const words = strings.agent;
@@ -33,20 +34,33 @@ export function NewAgent({ workspaceId, projectId }: { workspaceId: string | nul
   if (!roles.main) return role === "administrator" ? <AddModel /> : <NoModelForMember />;
   const project = projectList.find((each) => each.id === projectId);
   const known = (id: string | null | undefined): string | undefined => list.find((each) => each.id === id)?.id;
-  return <NewAgentForm main={roles.main} firstProject={project?.id ?? null} asked={workspaceId} first={known(workspaceId) ?? known(project?.workspaceId) ?? list[0]?.id ?? newWorkspace} />;
+  return <NewAgentForm main={roles.main} firstProject={project?.id ?? null} asked={workspaceId} first={known(workspaceId) ?? known(project?.workspaceId) ?? usualWorkspace(list)} />;
 }
 
 function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; first: string; firstProject: string | null; asked: string | null }) {
   const [wanted, setWanted] = useState(first);
   // One that was made a moment ago may not be in the list yet. It is taken when it comes, unless another is chosen first.
   const [awaited, setAwaited] = useState(asked === first ? null : asked);
-  const setWorkspace = (id: string): void => { setAwaited(null); setWanted(id); };
+  // A folder of the server's machine that was just chosen, until the workspace that stands for it is there.
+  const [awaitedFolder, setAwaitedFolder] = useState<string | null>(null);
+  const setWorkspace = (id: string): void => { setAwaited(null); setAwaitedFolder(null); setWanted(id); };
   const arrived = useWorkspace(awaited);
   if (arrived) setWorkspace(arrived.id);
+  const opened = useStore(workspaces, ({ list }) => (awaitedFolder === null ? undefined : list?.find((each) => each.offered?.name === awaitedFolder)?.id));
+  if (opened !== undefined) setWorkspace(opened);
   const [wantedProject, setProject] = useState(firstProject);
   // What was chosen may be deleted meanwhile, here or in another window.
   const chosen = useWorkspace(wanted);
   const workspace = chosen?.id ?? newWorkspace;
+  const folder = chosen?.offered;
+  const location = awaitedFolder ?? folder?.name ?? null;
+  const chooseLocation = (name: string | null): void => {
+    if (name === location) return;
+    if (name === null) return setWorkspace(usualWorkspace(workspaces.get().list ?? []));
+    setAwaited(null);
+    setAwaitedFolder(name);
+    void attempt(() => openFolder(name)).then((done) => { if (!done) setAwaitedFolder((now) => (now === name ? null : now)); });
+  };
   const project = useProject(wantedProject)?.id ?? null;
   const [incognito, setIncognito] = useState(false);
   const web = useWebChoice(incognito);
@@ -80,17 +94,19 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
           <ModelTrouble model={model} />
           {noSandbox && <p className="help">{noSandbox}</p>}
           <Composer
-            draftId={newAgent} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : null} onSend={() => void start()}
+            draftId={newAgent} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : null} onSend={() => void start()}
             beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
             controls={<><ModelPicker selected={model} onSelect={setModel} /><EffortPicker model={model} value={effort} onSelect={setEffort} /></>}
           />
           <div className="place" role="group" aria-label={strings.place.label}>
             <ProjectPicker value={project} onChange={chooseProject} />
-            <LocationPicker />
-            <WorkspacePicker value={workspace} onChange={setWorkspace} />
+            <LocationPicker value={location} onChange={chooseLocation} />
+            {location === null && <WorkspacePicker value={workspace} onChange={setWorkspace} />}
             {chosen && <BranchPicker workspace={chosen} />}
           </div>
           {chosen && <Busy workspace={chosen} />}
+          {folder && !folder.problem && <p className="help">{aboutFolder(folder)}</p>}
+          {folder && isUntrusted(chosen) && <TrustQuestion workspace={chosen} />}
           <div className="new-chat-options" role="group" aria-label={words.options}>
             <ModeChoice value={mode} onChange={setMode} />
             <Switch label={strings.chat.incognito} help={words.incognitoHelp} needsServer={false} checked={incognito} onChange={setIncognito} />

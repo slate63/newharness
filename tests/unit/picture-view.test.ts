@@ -1,5 +1,7 @@
-import { globSync } from "node:fs";
+import { globSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { holdsOutsideText } from "../../packages/core/src/conversation/outside-text.ts";
 import type { UserSpace } from "../../packages/core/src/users/space.ts";
 import type { Attachment, ModelRef } from "../../packages/protocol/src/index.ts";
 import { member } from "../fixtures/assistant.ts";
@@ -155,9 +157,40 @@ describe("a smaller copy", () => {
     expect((await post(of, png(10, 10))).status).toBe(409);
     expect((await get({ ...of, view: "1" })).bytes.equals(copy)).toBe(true);
     expect((await get(of)).type).toBe("image/webp");
+    // What the model was given as it is stays so, and a page that comes too late reads why.
+    const plan = await made.keep(space, id, { name: "plan.png", bytes: png(20, 20), eventId: null, place: "tool" });
+    made.noteGiven(space, id, plan.id);
+    const late = await post({ conversation: id, file: plan.id }, png(10, 10));
+    expect([late.status, late.body.problem]).toEqual([409, "The model was shown this picture already."]);
     const text = await made.keep(space, id, { name: "a.csv", bytes: Buffer.from("a,b"), eventId: null, place: "tool" });
     expect((await post({ conversation: id, file: text.id }, copy)).status).toBe(400);
   });
+});
+
+it("a page that has the conversation open is asked for the copy of a picture that the model reads, which counts as text from outside", async () => {
+  const id = await chat();
+  const scratch = join(space.conversationFolder(id), "scratch");
+  mkdirSync(scratch, { recursive: true });
+  writeFileSync(join(scratch, "photo.jpg"), photo);
+  // Whoever has opened it is told, and nobody else.
+  await ada.call("conversations.open", { id });
+  const wanted = () => ada.events.filter((event) => event.type === "picture.wanted");
+  const outside = () => holdsOutsideText(server.core.services, space, id);
+  expect(outside()).toBe(false);
+  server.model.script = (request) => (request.messages.at(-1)?.role === "user" && !sent(request).length ? { calls: [{ name: "read", args: { path: "photo.jpg" } }] } : { text: "Seen." });
+  try {
+    await ada.call("conversations.send", { id, text: "look at photo.jpg" });
+    await expect.poll(wanted).toEqual([{ type: "picture.wanted", conversationId: id, fileId: expect.any(String), side: 1024 }]);
+    const [event] = wanted();
+    const of = { conversation: id, file: event?.type === "picture.wanted" ? event.fileId : "" };
+    expect((await post(of, copy, { client: bob })).status).toBe(404);
+    expect((await post(of, copy)).status).toBe(200);
+    expect((await post(of, copy)).status).toBe(409);
+    await ada.settled(id);
+  } finally { server.model.script = () => ({ text: "Seen." }); }
+  expect(sent(server.model.requests.at(-1))).toEqual([asSent("image/jpeg", copy)]);
+  expect(outside()).toBe(true);
+  expect(bob.events.filter((event) => event.type === "picture.wanted")).toEqual([]);
 });
 
 describe("what comes as a smaller copy", () => {

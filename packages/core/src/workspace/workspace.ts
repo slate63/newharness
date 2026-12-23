@@ -1,6 +1,8 @@
+import { isUtf8 } from "node:buffer";
 import type { CommandStatus, FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import type { BackgroundState, CommandOptions } from "./engines/engine.ts";
+import { sha256 } from "../storage/ids.ts";
 import type { FilesOptions } from "./files.ts";
 
 /** A folder the model can name. Paths are the ones the model sees, never the server's own layout. */
@@ -26,6 +28,17 @@ export type SearchHits = { hits: string[]; more: boolean; note?: string };
 export class FileTooLarge extends UserError {
   readonly bytes: number;
   constructor(path: string, bytes: number) { super("invalid", `${path} is ${(bytes / 1048576).toFixed(1)} MB, too large to read whole. Use run with head, tail or grep.`); this.bytes = bytes; }
+}
+
+export const largestText = 20 * 1024 * 1024;
+/** Whether these bytes are no text. */
+export const isBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8000).includes(0);
+/** The text that a file's bytes hold. `path` is the whole one. */
+export function textIn(path: string, bytes: Buffer): FileText {
+  if (bytes.length > largestText) throw new FileTooLarge(path, bytes.length);
+  if (isBinary(bytes)) throw new UserError("invalid", `${path} is not a text file.`);
+  const text = bytes.toString("utf8");
+  return { path, text, bytes: bytes.length, lines: text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0), hash: sha256(bytes), utf8: isUtf8(bytes) };
 }
 
 /**

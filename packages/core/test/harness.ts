@@ -45,7 +45,11 @@ export async function createHarness(script?: Script, hooks: Partial<EngineHooks>
   };
   const say = async (id: string, text: string, space: UserSpace = ada) => { const sent = await engine.send(space, id, { text, attachments: [] }); await sent.finished; return sent.event; };
   const reply = (id: string, space: UserSpace = ada) => space.storeFor(id).path(id).findLast((event) => event.kind === "assistant");
-  /** What the files feature does on a server: the store of made files finds the workspaces of agent work. */
-  const connectFiles = (workspaces: Workspaces) => spaces.made.connect({ bus, workspaces } as Services);
+  /** What the features for files and pictures do on a server: the store of made files finds the workspaces of agent work, and pages are told. The disk always has room. */
+  const connectFiles = (workspaces: Workspaces) => {
+    const services = { bus, workspaces, disk: { ensureRoom: async () => () => {} } } as unknown as Services;
+    spaces.made.connect(services);
+    spaces.pictures.connect(services);
+  };
   return { dir, model, tables, server, spaces, connections, connection, ref, bus, pushed, engine, ada, create, say, reply, log, connectFiles };
 }

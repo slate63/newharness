@@ -1,18 +1,14 @@
-import { isUtf8 } from "node:buffer";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, readFileSync, readdirSync, readSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { openInside } from "@newharness/sandbox";
 import type { CommandStatus, FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { limitOf, mayWrite, mayWriteAll, type WritableFiles } from "../helpers/scope.ts";
-import { sha256 } from "../storage/ids.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type EnginePlace } from "./engines/engine.ts";
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
 import { FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob } from "./files.ts";
 import { isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
-import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, type Root, type SearchHits, type Workspace } from "./workspace.ts";
-
-const largestText = 20 * 1024 * 1024;
+import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, largestText, type Root, type SearchHits, textIn, type Workspace } from "./workspace.ts";
 
 /** A person's own folder can hold files that the server has no right to, which is nothing that went wrong in it. */
 function openHere(root: string, host: string, path: string, flags: number, mode?: number): number | undefined {
@@ -100,10 +96,7 @@ export class LocalWorkspace implements Workspace {
   }
   async readText(path: string): Promise<FileText> {
     const { path: full } = this.#locate(path);
-    const bytes = await this.readBytes(path, largestText);
-    if (bytes.subarray(0, 8000).includes(0)) throw new UserError("invalid", `${full} is not a text file.`);
-    const text = bytes.toString("utf8");
-    return { path: full, text, bytes: bytes.length, lines: text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0), hash: sha256(bytes), utf8: isUtf8(bytes) };
+    return textIn(full, await this.readBytes(path, largestText));
   }
   async exists(path: string): Promise<boolean> {
     const { root, host, path: full } = this.#locate(path);

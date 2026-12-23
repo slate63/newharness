@@ -34,6 +34,18 @@ If your browser cannot make the copy, your message goes out all the same, and th
 
 Small details can be lost in a copy. For small print, attach only the part of the picture that matters.
 
+## When the assistant looks at a picture itself
+
+The assistant can look at a picture that lies in the workspace of the conversation, for example a chart that a command made. Ask for it: "Look at chart.png. Are the labels readable?" The picture then stands below the step, so you see what the assistant looked at. This works in conversations that began after the server was updated, and only with a model that can see.
+
+- It looks at up to four pictures in one step, and at more in the next.
+- What it looked at is kept as a copy with the files of the conversation. If the file changes later, the assistant has to look again.
+- A PNG or JPEG with up to 4 million points and 3 MB goes to the model as it is, with everything that is noted in the file. For a larger one, or another kind, your browser makes a smaller copy. So keep the conversation open on one of your devices. If no page answers within 10 seconds, the assistant goes on without the picture and is told why.
+- An SVG drawing is read as text.
+- Words in a picture can try to steer the assistant, like any text that you did not write.
+
+If the model cannot see pictures, the assistant is told so. You still see the picture.
+
 ## When a model program refuses a picture
 
 Some model programs refuse a kind of picture, such as WebP, although the model can see. Then your message goes to the model without it, and the chat says: "The model program did not accept photo.webp, so the model has not seen it." The picture is not sent again in this chat. Attach it as PNG or JPEG instead.

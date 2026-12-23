@@ -1,5 +1,7 @@
 import type { MadeFile } from "@newharness/protocol";
 import { saveTicket } from "../host.ts";
+import { smallerCopy } from "../pictures/smaller.ts";
+import { getPicture, uploadFileView } from "../protocol-client.ts";
 import { attempt, call, explain } from "./calls.ts";
 import { onLeft, onPushed } from "./session.ts";
 import { createStore } from "./store.ts";
@@ -53,8 +55,16 @@ export function filesChanged(conversationId: string): void {
     if (open !== null) void loadFiles(open);
   }, pause);
 }
+/** The model is to look at a picture that is too large for it or of a kind it may not take. The server draws none, so it asks here. */
+async function giveSmallerCopy(conversationId: string, fileId: string, side: number): Promise<void> {
+  try {
+    const copy = await smallerCopy(await getPicture({ conversationId, fileId }), side);
+    if (copy) await uploadFileView(conversationId, fileId, copy);
+  } catch { /* another page was first, or the model goes on without it and is told why */ }
+}
 onPushed((event) => {
   if (event.type === "files.changed") filesChanged(event.conversationId);
+  else if (event.type === "picture.wanted") void giveSmallerCopy(event.conversationId, event.fileId, event.side);
   // A command that only takes files away names none, and the server tells nobody.
   else if (event.type === "conversation.event" && event.event.kind === "tool" && event.event.body.name === "run" && files.get().list?.length) filesChanged(event.event.conversationId);
 });

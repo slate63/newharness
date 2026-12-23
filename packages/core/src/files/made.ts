@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { mkdir, open, type FileHandle, rm } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import type { ConversationEvent, MadeFile, Picture } from "@newharness/protocol";
@@ -7,6 +8,7 @@ import { notFound, UserError } from "../errors.ts";
 import { mediaType } from "../knowledge/extract.ts";
 import { rootOf } from "../online/root.ts";
 import { headBytes, pictureIn, pictureOf } from "../pictures/header.ts";
+import { viewPath } from "../pictures/view-path.ts";
 import type { Services } from "../server/services.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now } from "../storage/ids.ts";
@@ -17,8 +19,8 @@ import { cleanName, fittingName, numbered } from "./names.ts";
 type Place = MadeFile["place"];
 type Found = { path: string; bytes: number; modified: Date; picture?: Picture | undefined };
 type Known = Map<string, Row>;
-/** As a row holds it. The smaller copy is of this very content, so it is forgotten together with it when the file changes. */
-type Noted = Partial<Picture> & { view?: Picture };
+/** As a row holds it. The smaller copy is of this very content, so it is forgotten together with it when the file changes. `given`: the model was given the file as it is. */
+type Noted = Partial<Picture> & { view?: Picture; given?: true };
 const notedIn = ({ picture }: Row): Noted => (picture === null ? {} : (JSON.parse(String(picture)) as Noted));
 export type Kept = { name: string; bytes: Buffer; /** Null while the step's event is not written yet, which is usual for a tool. */ eventId: string | null; place: "tool" };
 
@@ -46,11 +48,24 @@ export function modelName(name: string): string {
   return quoteTag([...plain].slice(0, 120).join(""), "notice");
 }
 
-/** What is known of the smaller copy of a made file that the model is shown in its place. */
-export function viewOfMade(space: UserSpace, conversationId: string, id: string): Picture | undefined {
+/** The part of a row that says what the picture is. */
+function pictureNoted(row: Row): Picture | null {
+  const { view: _view, given: _given, ...picture } = notedIn(row);
+  return picture.mediaType === undefined ? null : (picture as Picture);
+}
+
+/** What is known of a file as a picture, without a look at the disk. `root`: the conversation that has it. `path` is where a file that a tool gave lies, `view` the smaller copy that the model is shown in its place. */
+export type KeptPicture = { id: string; root: string; name: string; path: string; bytes: number; picture: Picture | null; view?: { path: string; picture: Picture } | undefined; given: boolean };
+export function keptPicture(space: UserSpace, conversationId: string, id: string): KeptPicture | undefined {
   const root = rootOf(space, conversationId);
-  const row = space.storeFor(root).db.get("SELECT picture FROM made_files WHERE id = ? AND conversation_id = ?", id, root);
-  return row && notedIn(row).view;
+  const row = space.storeFor(root).db.get("SELECT * FROM made_files WHERE id = ? AND conversation_id = ?", id, root);
+  if (!row) return undefined;
+  const { view, given = false } = notedIn(row);
+  const path = String(row.path);
+  return {
+    id, root, name: basename(path), path: join(space.conversationFolder(root), folders.tool, path), bytes: Number(row.bytes), picture: pictureNoted(row), given,
+    view: view && { path: viewPath(space, root, id, view), picture: view },
+  };
 }
 
 /**
@@ -188,9 +203,12 @@ export class MadeFiles {
   }
   get(space: UserSpace, conversationId: string, id: string): MadeFile { return this.#shown(space, this.#row(space, conversationId, id)); }
   /** Notes that there is a smaller copy of the file. */
-  noteView(space: UserSpace, conversationId: string, id: string, view: Picture): MadeFile {
+  noteView(space: UserSpace, conversationId: string, id: string, view: Picture): MadeFile { return this.#noteMore(space, conversationId, id, { view }); }
+  /** Notes that the model is given the file as it is. From then on no smaller copy can take its place. */
+  noteGiven(space: UserSpace, conversationId: string, id: string): MadeFile { return this.#noteMore(space, conversationId, id, { given: true }); }
+  #noteMore(space: UserSpace, conversationId: string, id: string, more: Noted): MadeFile {
     const row = this.#row(space, conversationId, id);
-    space.storeFor(String(row.conversation_id)).db.run("UPDATE made_files SET picture = ? WHERE id = ?", JSON.stringify({ ...notedIn(row), view } satisfies Noted), id);
+    space.storeFor(String(row.conversation_id)).db.run("UPDATE made_files SET picture = ? WHERE id = ?", JSON.stringify({ ...notedIn(row), ...more } satisfies Noted), id);
     return this.get(space, conversationId, id);
   }
   /** Opened without following a link; undefined when it is gone. The caller closes it. */
@@ -225,15 +243,19 @@ export class MadeFiles {
     if (!row) throw notFound("file");
     return row;
   }
-  /** All in one statement, because there can be thousands. What is known already keeps its id. */
+  /** All in one statement, because there can be thousands. What is known already keeps its id, and loses the smaller copy of what it held before. */
   #save(space: UserSpace, root: string, place: Place, files: Found[]): Row[] {
     if (!files.length) return [];
     const rows = files.map(({ path, bytes, modified, picture }) => ({ id: newId(), path, media_type: mediaType(path), bytes, picture: picture ? JSON.stringify(picture) : null, changed_at: timeOf(modified) }));
-    return space.storeFor(root).db.all(
+    const { db } = space.storeFor(root);
+    const before = db.all(`SELECT id, picture FROM made_files WHERE conversation_id = ? AND place = ? AND picture LIKE '%"view":%' AND path IN (SELECT json_array_elements_text(?::json))`, root, place, JSON.stringify(files.map(({ path }) => path)));
+    const saved = db.all(
       `INSERT INTO made_files (id, conversation_id, event_id, place, path, media_type, bytes, picture, made_at, changed_at)
        SELECT f.id, ?::text, NULL, ?::text, f.path, f.media_type, f.bytes, f.picture, ?::text, f.changed_at FROM json_to_recordset(?::json) AS f(id TEXT, path TEXT, media_type TEXT, bytes BIGINT, picture TEXT, changed_at TEXT)
        ON CONFLICT (conversation_id, place, path) DO UPDATE SET media_type = excluded.media_type, bytes = excluded.bytes, picture = excluded.picture, changed_at = excluded.changed_at RETURNING *`,
       root, place, now(), JSON.stringify(rows));
+    for (const row of before) { const { view } = notedIn(row); if (view) rmSync(viewPath(space, root, String(row.id), view), { force: true }); }
+    return saved;
   }
   #folder(space: UserSpace, root: string, place: Place): string | undefined {
     if (place !== "workspace") return join(space.conversationFolder(root), folders[place]);
@@ -249,11 +271,10 @@ export class MadeFiles {
   #shown(space: UserSpace, row: Row, present = false): MadeFile {
     const place = row.place as Place;
     const path = String(row.path);
-    const { view: _view, ...picture } = notedIn(row);
     const there = present ? { bytes: Number(row.bytes) } : this.#onDisk(space, String(row.conversation_id), place, path);
     return {
       id: String(row.id), conversationId: String(row.conversation_id), eventId: row.event_id === null ? null : String(row.event_id), place, name: basename(path), path: `${inside[place]}/${path}`,
-      mediaType: String(row.media_type), bytes: there?.bytes ?? Number(row.bytes), picture: picture.mediaType === undefined ? null : (picture as Picture), changedAt: String(row.changed_at), gone: there === undefined,
+      mediaType: String(row.media_type), bytes: there?.bytes ?? Number(row.bytes), picture: pictureNoted(row), changedAt: String(row.changed_at), gone: there === undefined,
     };
   }
 }

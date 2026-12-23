@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { ConversationEvent, ModelRef } from "@newharness/protocol";
 import { type ChatMessage, type ContentPart, historyArguments, type ToolCall } from "@newharness/runtime";
+import { modelName } from "../files/made.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { EventOf, PrefixBody } from "./store.ts";
 
@@ -14,6 +15,9 @@ const collapsedLine = (event: EventOf<"tool">) => `[Earlier ${event.body.name} r
 
 /** `vision`: whether the model can be shown pictures. Undefined for a beginning from before that was noted. `leftOut`: pictures that it is not shown all the same. */
 export type ContentOf = (event: EventOf<"user">, vision: boolean | undefined, leftOut: ReadonlySet<string>) => string | Part[];
+
+/** The pictures that a result shows the model. */
+export type PicturesOf = (event: EventOf<"tool">) => PicturePart[];
 
 /** Loads the bytes of the pictures, just before a request goes out. */
 export function loadPictures(messages: readonly RenderedMessage[]): Promise<ChatMessage[]> {
@@ -34,7 +38,7 @@ const plainId = (id: string): string => sha256(id).slice(0, 9);
  * Turns a branch into the messages the model is sent. Pure and append-only: adding an event never changes
  * how the ones before it are rendered, which is what keeps the backend's prompt cache valid.
  */
-export function render(path: readonly ConversationEvent[], prefixOf: (eventId: string) => PrefixBody, contentOf: ContentOf): Rendered | undefined {
+export function render(path: readonly ConversationEvent[], prefixOf: (eventId: string) => PrefixBody, contentOf: ContentOf, picturesOf: PicturesOf = () => []): Rendered | undefined {
   const prefix = path.findLast((event) => event.kind === "prefix");
   if (!prefix || prefix.kind !== "prefix") return undefined;
   const body = prefixOf(prefix.id);
@@ -58,6 +62,8 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
   /** Some backends refuse anything between a call and its result, so what the app adds meanwhile waits for the last result. */
   const open = new Set<string>();
   const held: string[] = [];
+  /** Pictures of the results since the last call, each once. They follow the last result, because a result itself can hold none. */
+  const pictures = new Map<string, PicturePart>();
   // What was written under a beginning from an earlier version is sent as it was then, or the cache of every open conversation would be lost.
   const asBefore = body.vision === undefined;
   const asText = prefix.body.protocol === "shell" || body.describeCalls === true;
@@ -66,7 +72,15 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
   const ids = new Map<string, string>();
   const writtenUnder = (event: ConversationEvent | undefined) => { if (event?.kind === "prefix") own = asBefore || sameModel(event.body.model, prefix.body.model); };
   writtenUnder(path[start]);
-  const release = () => { open.clear(); for (const text of held.splice(0)) addUser(text); };
+  const release = () => {
+    open.clear();
+    const [shown, hidden] = [true, false].map((wanted) => [...pictures.values()].filter(({ id }) => (body.vision === true && !leftOut.has(id)) === wanted)) as [PicturePart[], PicturePart[]];
+    pictures.clear();
+    const names = (parts: PicturePart[]) => parts.map(({ name }) => modelName(name)).join(", ");
+    if (shown.length) addUser([{ type: "text", text: `Pictures from the results above, in order: ${names(shown)}.` }, ...shown]);
+    if (hidden.length) addUser(`[Pictures from the results above that you cannot be shown: ${names(hidden)}.]`);
+    for (const text of held.splice(0)) addUser(text);
+  };
   for (const event of path.slice(start + 1)) {
     if (event.kind === "user" || event.kind === "assistant") release();
     switch (event.kind) {
@@ -97,6 +111,7 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
       }
       case "tool": {
         const content = collapsed.has(event.id) ? collapsedLine(event) : event.body.text;
+        if (!collapsed.has(event.id)) for (const picture of picturesOf(event)) if (!pictures.has(picture.id)) pictures.set(picture.id, picture);
         if (asText) addUser(`<output>\n${content}\n</output>`);
         else messages.push({ role: "tool", tool_call_id: ids.get(event.body.callId) ?? event.body.callId, content });
         open.delete(event.body.callId);

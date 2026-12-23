@@ -7,6 +7,7 @@ import { notFound, UserError } from "../errors.ts";
 import { writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowOf, windowSizes } from "../models/connections.ts";
 import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
+import { partsOf, toModelOf } from "../pictures/pictures.ts";
 import { DatabaseError } from "../storage/database.ts";
 import { webOn } from "../online/switch.ts";
 import { newId, sha256 } from "../storage/ids.ts";
@@ -25,7 +26,7 @@ import { blockCall, type ContentOf, leftOutOf, loadPictures, nextStep, render, t
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
 import { summaryMessages } from "./summary-messages.ts";
-import { capText, characters, estimateTokens, holdsPicture, learnRatio, messageTokens, tokensFor } from "./tokens.ts";
+import { capText, characters, estimateTokens, holdsPicture, learnRatio, messageTokens, pictureTokens, tokensFor } from "./tokens.ts";
 
 /** Old tool results are shortened well before anything is summarised. */
 const trimAt = (compactAt: number): number => Math.min(0.6, Math.max(compactAt - 0.2, compactAt * 0.6));
@@ -1010,7 +1011,7 @@ export class Engine {
     return this.#rendered(space, id, space.storeFor(id).path(id));
   }
   #rendered(space: UserSpace, id: string, path: readonly ConversationEvent[]): Rendered | undefined {
-    return render(path, (eventId) => space.storeFor(id).prefix(eventId), this.#contentOf(space));
+    return render(path, (eventId) => space.storeFor(id).prefix(eventId), this.#contentOf(space), (event) => partsOf(space, event));
   }
   #contentOf(space: UserSpace): ContentOf { return (...asked) => this.#hooks.userContent(space, ...asked); }
   #prefixOnPath(space: UserSpace, id: string): { prefix: EventOf<"prefix">; body: PrefixBody } | undefined {
@@ -1073,6 +1074,8 @@ export class Engine {
     if (!model || model.info.vision === (body.vision ?? true)) return false;
     const path = space.storeFor(id).path(id);
     const leftOut = leftOutOf(path);
+    // A model that is said to see now can look at what it was only told of before. One that is said not to see must not be sent what it was shown.
+    if (path.map(toModelOf).some((ids) => ids && (model.info.vision || ids.some((each) => !leftOut.has(each))))) return true;
     return [...files, ...path.flatMap((event) => (event.kind === "user" ? event.body.attachments : []))].some((file) => isShown(file) && !leftOut.has(file.id));
   }
 
@@ -1116,7 +1119,7 @@ export class Engine {
   /** What the model would be sent if this prefix came next. */
   #usedWith(space: UserSpace, id: string, event: EventOf<"prefix">["body"], body: PrefixBody): number {
     const next: EventOf<"prefix"> = { id: "", conversationId: id, seq: 0, parentId: null, at: "", kind: "prefix", body: event };
-    const { messages } = render([...space.storeFor(id).path(id), next], () => body, this.#contentOf(space)) as Rendered;
+    const { messages } = render([...space.storeFor(id).path(id), next], () => body, this.#contentOf(space), (each) => partsOf(space, each)) as Rendered;
     return messageTokens(messages, body.tools, event.model.model);
   }
 
@@ -1190,7 +1193,10 @@ export class Engine {
       const already = new Set(path.flatMap((event) => (event.kind === "trim" ? event.body.collapsed : [])));
       const results = path.filter((event) => event.kind === "tool" && !already.has(event.id) && !(event.body.detail as { keep?: boolean } | undefined)?.keep) as EventOf<"tool">[];
       const collapse = results.slice(0, -keepRecentResults);
-      const saved = collapse.reduce((sum, event) => sum + estimateTokens(event.body.text), 0);
+      const leftOut = leftOutOf(path);
+      const sees = this.#prefixOnPath(space, id)?.body.vision === true;
+      const pictures = (event: EventOf<"tool">) => (sees ? partsOf(space, event) : []).reduce((sum, picture) => sum + (leftOut.has(picture.id) ? 0 : pictureTokens(picture.width, picture.height)), 0);
+      const saved = collapse.reduce((sum, event) => sum + estimateTokens(event.body.text) + pictures(event), 0);
       // Each trim breaks the cache once, so it must be worth it.
       if (saved > use.window * 0.1) {
         this.append(space, id, "trim", { collapsed: collapse.map((event) => event.id) });

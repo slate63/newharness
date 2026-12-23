@@ -1,5 +1,5 @@
 import {
-  Attachment, ConnectorDraft, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
+  Attachment, ConnectorDraft, MadeFile, methods, PROTOCOL_VERSION, ProjectFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
   type ErrorCode, type MethodName, type Params, type PushedEvent, type RequestMessage, type Result,
 } from "@newharness/protocol";
 
@@ -71,6 +71,9 @@ export const uploadFile = (conversationId: string, file: File, isPrivate: boolea
 /** Gives the server a smaller copy of an attached picture, which the model is shown in its place. */
 export const uploadPictureView = (conversationId: string, attachmentId: string, copy: Blob): Promise<Attachment> =>
   sendFile(`/api/picture-view?${new URLSearchParams({ conversation: conversationId, attachment: attachmentId })}`, copy, Attachment, () => undefined);
+/** The same for a file that a conversation made or a tool gave. */
+export const uploadFileView = (conversationId: string, fileId: string, copy: Blob): Promise<MadeFile> =>
+  sendFile(`/api/picture-view?${new URLSearchParams({ conversation: conversationId, file: fileId })}`, copy, MadeFile, () => undefined);
 export const uploadProjectFile = (projectId: string, file: File, progress: Progress): Promise<ProjectFile> =>
   sendFile(`/api/project-file?project=${encodeURIComponent(projectId)}&name=${encodeURIComponent(file.name)}`, file, ProjectFile, progress);
 /** Sends a skill to be checked. Nothing is installed until the check is confirmed. */
@@ -109,6 +112,13 @@ export type PictureOf = { conversationId: string; attachmentId: string } | { con
 export const pictureAddress = (of: PictureOf, view = false): string => {
   const place: Record<string, string> = "workspaceId" in of ? { workspace: of.workspaceId, path: of.path } : { conversation: of.conversationId, ...("fileId" in of ? { file: of.fileId } : { attachment: of.attachmentId }) };
   return `/api/picture?${new URLSearchParams({ ...place, ...(view ? { view: "1" } : {}) })}`;
+};
+
+/** The picture itself, to work on it here. */
+export const getPicture = async (of: PictureOf): Promise<Blob> => {
+  const response = await send(pictureAddress(of));
+  if (!response.ok) throw new RequestError("refused", `HTTP ${response.status}`);
+  return response.blob();
 };
 
 type Waiting = { method: MethodName; resolve: (value: unknown) => void; reject: (reason: RequestError) => void };

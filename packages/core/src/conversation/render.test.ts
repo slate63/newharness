@@ -1,6 +1,6 @@
 import type { ConversationEvent, ModelRef } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { render } from "./render.ts";
+import { type PicturePart, render } from "./render.ts";
 import type { EventKind, EventOf, PrefixBody } from "./store.ts";
 
 const one: ModelRef = { connectionId: "c1", model: "alpha" };
@@ -107,5 +107,30 @@ describe("what the model is sent", () => {
     // In the plain-text protocol the block is the call.
     b.begin(two, { vision: false }, "shell");
     expect(b.messages()?.[2]).toEqual({ role: "assistant", content: "```js\nx\n```" });
+  });
+  it("puts the pictures of a step behind its last result and before what the app says, and leaves what was sent as it was", () => {
+    const events: ConversationEvent[] = [];
+    const add = (kind: string, body: object) => { events.push({ id: `e${events.length}`, conversationId: "c", seq: events.length, parentId: null, at: "", kind, body } as unknown as ConversationEvent); };
+    const picture = (id: string): PicturePart => ({ type: "picture", id, name: `${id}.png`, path: `/${id}`, mediaType: "image/png", width: 1, height: 1 });
+    const messages = (vision?: boolean) => render(events, () => ({ system: "s", background: "", resendReasoning: true, ...(vision === undefined ? {} : { vision }) }) as unknown as PrefixBody, (event) => event.body.text, (event) => ((event.body.detail ?? []) as string[]).map(picture))?.messages ?? [];
+    const step = (...calls: string[]) => add("assistant", { text: "", reasoning: "", toolCalls: calls.map((id) => ({ id, name: "read", arguments: "{}" })) });
+    const result = (callId: string, ...detail: string[]) => add("tool", { callId, name: "read", text: callId, summary: callId, detail });
+    add("prefix", { reason: "start", model: one, protocol: "tools", tokens: 1, summary: "" });
+    add("user", { text: "look", attachments: [] });
+    step("1", "2", "3");
+    result("1", "a", "b");
+    add("notice", { label: "mode", text: "Now." });
+    result("2", "a");
+    result("3", "c");
+    const sent = messages(true);
+    expect(sent.slice(-4)).toEqual([
+      ...["1", "2", "3"].map((id) => ({ role: "tool", tool_call_id: id, content: id })),
+      { role: "user", content: [{ type: "text", text: "Pictures from the results above, in order: a.png, b.png, c.png." }, picture("a"), picture("b"), picture("c"), { type: "text", text: "<notice>Now.</notice>" }] },
+    ]);
+    for (const vision of [false, undefined]) expect(messages(vision).at(-1)).toEqual({ role: "user", content: "[Pictures from the results above that you cannot be shown: a.png, b.png, c.png.]\n\n<notice>Now.</notice>" });
+    for (let turn = 0; turn < 20; turn++) { step(`t${turn}`); result(`t${turn}`, ...(turn % 5 ? [] : ["a"])); }
+    expect(JSON.stringify(messages(true).slice(0, sent.length))).toBe(JSON.stringify(sent));
+    add("trim", { collapsed: ["e3", "e6"] });
+    expect(messages(true)[6]).toEqual({ role: "user", content: [{ type: "text", text: "Pictures from the results above, in order: a.png." }, picture("a"), { type: "text", text: "<notice>Now.</notice>" }] });
   });
 });

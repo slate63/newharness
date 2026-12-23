@@ -7,7 +7,8 @@ import type { Route } from "../server/http.ts";
 import type { Services } from "../server/services.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 import { pictureOf } from "./header.ts";
-import { isPlain, viewLimits } from "./pictures.ts";
+import { viewLimits } from "./pictures.ts";
+import { isPlain } from "./view-path.ts";
 
 export const viewUpload: UploadRoute = {
   path: "/api/picture-view", id: "pictureView", result: z.union([Attachment, MadeFile]), query: ["conversation"], access: "change",

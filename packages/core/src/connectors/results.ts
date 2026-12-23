@@ -22,7 +22,7 @@ type Part = CallToolResult["content"][number];
 type Link = { key: string; uri: string; title: string };
 /** What a result holds beside its words: ids of files that were kept, links, and what only the user is shown. */
 export type ToolFiles = { made?: string[]; links?: Link[]; forUser?: string };
-export type ResultPlaces = { keep: (name: string, bytes: Buffer) => Promise<MadeFile>; /** Nothing shows a picture to the model yet. */ show: null };
+export type ResultPlaces = { keep: (name: string, bytes: Buffer) => Promise<MadeFile>; /** Nothing shows a picture to the model yet. */ show: null; /** Told why a file could not be stored. */ failed?: (error: unknown) => void };
 
 /** The words of a result for the model. Files are kept, and a line stands where each of them was. */
 export async function readResult(result: CallToolResult, tool: string, places: ResultPlaces): Promise<{ text: string } & ToolFiles> {
@@ -49,7 +49,10 @@ export async function readResult(result: CallToolResult, tool: string, places: R
       return `[${isPicture ? "Picture" : "File"} kept: ${modelName(file.path)}, ${sizeInWords(file.bytes)}]`;
     } catch (error) {
       if (isFull(error)) return notKept("no room left");
-      throw error;
+      if (error instanceof UserError) throw error;
+      // The tool has done its work by now. Called a failure, it might be asked to do it again.
+      places.failed?.(error);
+      return notKept("it could not be stored");
     }
   };
   const link = (uri: string, givenTitle: string): string => {

@@ -57,6 +57,12 @@ describe("what a tool returned", () => {
     expect(made).toHaveLength(3);
   });
 
+  it("still gives the text when the file cannot be stored, because the tool has done its work", async () => {
+    const { lines, made } = await read([text("The mail is sent."), image(png(1, 1))], { problem: Object.assign(new Error("read-only file system, open '/data/x'"), { code: "EROFS" }) });
+    expect(lines).toEqual(["The mail is sent.", `[Not kept: draw.png, ${png(1, 1).length} bytes. it could not be stored]`]);
+    expect(made ?? []).toEqual([]);
+  });
+
   it("still gives the text when there is no room for the file", async () => {
     for (const problem of [new UserError("refused", "Your data takes too much."), Object.assign(new Error("full"), { code: "ENOSPC" })]) {
       const { lines, made } = await read([text("The chart is ready."), image(png(1, 1))], { problem });

@@ -127,7 +127,7 @@ export const callTool = (spaces: UserSpaces, connectors: Connectors, services: S
     }
     try {
       const result = await connectors.call(userId, found, args, context.ask, context.signal, conversation);
-      const { text, links, ...files } = await readResult(result, found.tool.name, { show: null, keep: (name, bytes) => spaces.made.keep(space, conversation.id, { name, bytes, eventId: null, place: "tool" }) });
+      const { text, links, ...files } = await readResult(result, found.tool.name, { show: null, failed: (error) => services.config.log(`Tool ${found.full}, a file it returned: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`), keep: (name, bytes) => spaces.made.keep(space, conversation.id, { name, bytes, eventId: null, place: "tool" }) });
       const from = links && { links: links.map((link) => ({ ...link, connectorId: found.connectorId })) };
       return { ok: result.isError !== true, text: asSource(found.full, text || "(No content.)"), summary: summaryOf(found, text), detail: { ...detail, ...files, ...from } };
     } catch (error) {

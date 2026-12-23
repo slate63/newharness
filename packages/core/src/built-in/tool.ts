@@ -1,4 +1,4 @@
-import type { MethodName, Params, PendingRequest, Result } from "@newharness/protocol";
+import type { Connector, MethodName, Params, PendingRequest, Result } from "@newharness/protocol";
 import { nearestNames } from "@newharness/runtime";
 import type { z } from "zod";
 import { UserError } from "../errors.ts";
@@ -43,6 +43,9 @@ export type BuiltInTool = ReadTool | ChangeTool;
 /** Ties a tool's argument type to its schema. */
 export const readTool = <S extends z.ZodObject>(tool: Omit<ReadTool, "kind" | "parameters" | "run"> & { parameters: S; run: (args: z.output<S>, desk: Desk) => ReturnType<ReadTool["run"]> }): ReadTool => ({ ...tool, kind: "read" }) as unknown as ReadTool;
 export const changeTool = <S extends z.ZodObject>(tool: Omit<ChangeTool, "kind" | "parameters" | "plan"> & { parameters: S; plan: (args: z.output<S>, desk: Desk) => ReturnType<ChangeTool["plan"]> }): ChangeTool => ({ ...tool, kind: "change" }) as unknown as ChangeTool;
+
+/** Whether an MCP server is off because something speaks against it, and not because somebody switched it off. Its problem says what. */
+export const isHeld = ({ state, problem }: Pick<Connector, "state" | "problem">): boolean => state === "off" && problem !== "";
 
 /** Finds what the model means by an id, a name, or a part of a name that fits only one. */
 export function pick<T extends { id: string; name: string }>(list: readonly T[], wanted: string, what: string): T {

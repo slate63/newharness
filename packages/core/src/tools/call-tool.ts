@@ -52,17 +52,20 @@ export async function alwaysLoaded(connectors: Connectors, userId: string, budge
   return lines.length ? [{ name: "Connector schemas", text: `# Tools of MCP servers\n\nCall these with call_tool, using the full name.\n\n${lines.map((line) => line.text).join("\n\n")}`, items: lines, outside }] : [];
 }
 
-/** Which services are connected. Without it a model does not think to look for a tool. */
-export async function connectedServices(connectors: Connectors, userId: string): Promise<PrefixPart[]> {
-  const tools = await connectors.tools(userId);
-  if (!tools.length) return [];
+/** A line for each server, with the names of its tools. */
+export function serviceLines(tools: FoundTool[]): string[] {
   const byConnector = Map.groupBy(tools, (found) => found.full.slice(0, found.full.indexOf(".")));
-  const lines = [...byConnector].slice(0, 20).map(([name, found]) => {
+  return [...byConnector].slice(0, 20).map(([name, found]) => {
     let names = "";
     for (const { tool } of found) { if (names.length > 240) { names += `, and ${found.length} in all`; break; } names += `${names ? ", " : ""}${tool.name}`; }
     return `- ${name}${found.every((each) => each.builtIn) ? " (this app itself: its setup and settings)" : ""}: ${names}`;
   });
-  return [{ name: "Connected services", text: `# Connected services\n\nThe user has connected these services, each an MCP server, and you can act in them. When a request is about something kept there, use the service instead of saying you cannot: search with find, kind tools, to get a tool's arguments, then use call_tool with its full name, like ${tools[0]?.full}. The user is asked before anything happens.\n\n${lines.join("\n")}` }];
+}
+/** Which services are connected. Without it a model does not think to look for a tool. */
+export async function connectedServices(connectors: Connectors, userId: string): Promise<PrefixPart[]> {
+  const tools = await connectors.tools(userId);
+  if (!tools.length) return [];
+  return [{ name: "Connected services", text: `# Connected services\n\nThe user has connected these services, each an MCP server, and you can act in them. When a request is about something kept there, use the service instead of saying you cannot: search with find, kind tools, to get a tool's arguments, then use call_tool with its full name, like ${tools[0]?.full}. The user is asked before anything happens.\n\n${serviceLines(tools).join("\n")}` }];
 }
 /** Names the connector tools nearest to a message, for the same reason skills are named. */
 export function toolHint(connectors: Connectors, userId: string, text: string, workspaceId: string | null): EventOf<"notice">["body"][] {

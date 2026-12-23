@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { Attachment, ConnectorDraft } from "../entities.ts";
-import { type AccessOf, id, method } from "../method.ts";
+import { Attachment, Connector, ConnectorDraft } from "../entities.ts";
+import { type AccessOf, done, id, method } from "../method.ts";
 import { Picture } from "./pictures.ts";
 
 /** A file that a step of a conversation made (`chat`, `workspace`) or a tool handed over (`tool`). */
@@ -22,6 +22,9 @@ export const WorkspaceServer = z.object({
 });
 export type WorkspaceServer = z.infer<typeof WorkspaceServer>;
 
+/** One entry of the file, exactly as it was shown. */
+const entry = { id, key: z.string().max(200), hash: z.string().length(64) };
+
 export const filesMethods = {
   /** Nothing is listed before the workspace is trusted. `problem` says why the file as a whole cannot be read. */
   "workspaces.servers": method(z.object({ id }), z.object({ problem: z.string(), servers: z.array(WorkspaceServer) })),
@@ -37,9 +40,13 @@ export const filesMethods = {
   ),
   /** Copies a file into an attachment for the message being written. */
   "files.attach": method(z.object({ conversationId: id, id }), Attachment),
+  /** Agrees to an entry, saves it and switches it on. `values` are those that `draft.wanted` names; a secret one that is left out is taken from the file. */
+  "workspaces.addServer": method(z.object({ ...entry, values: z.record(z.string(), z.string().max(20_000)) }), Connector),
+  /** Not now: holds until the entry changes. */
+  "workspaces.declineServer": method(z.object(entry), done),
 };
 export const filesAccess = {
-  "workspaces.servers": "read", "files.list": "read", "files.text": "read", "files.download": "read", "files.keep": "change", "files.attach": "change",
+  "workspaces.servers": "read", "workspaces.addServer": "change", "workspaces.declineServer": "change", "files.list": "read", "files.text": "read", "files.download": "read", "files.keep": "change", "files.attach": "change",
 } as const satisfies AccessOf<typeof filesMethods>;
 export const filesEvents = [
   /** To connections that opened the conversation: a step made or changed files, or a tool handed one over. */

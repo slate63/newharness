@@ -1,6 +1,5 @@
 import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Connectors } from "../../packages/core/src/connectors/manager.ts";
@@ -10,6 +9,7 @@ import { type ConnectorTransport, serverNames } from "../../packages/protocol/sr
 import type { FakeRequest } from "../fixtures/fake-model.ts";
 import { startLeaving, stepsOf } from "../fixtures/leaving.ts";
 import { startCounted } from "../fixtures/mcp/counted.ts";
+import { answeringProgram } from "../fixtures/mcp/program.ts";
 
 /** Set here, so that nothing depends on whether this computer has a sandbox. No program is really started. */
 vi.mock(import("../../packages/core/src/workspace/sandbox-status.ts"), async (original) => ({ ...await original(), checkSandbox: async () => ({ available: true, reason: "" }) }));
@@ -301,23 +301,6 @@ describe("what leaves a conversation through a server of its workspace", () => {
 describe("a program of a workspace", () => {
   /** A program that says nothing. */
   const silent = () => Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true, exitCode: null }) as unknown as ReturnType<typeof startProgram>;
-  /** A program with one tool, which keeps the calls it gets. */
-  const answering = (calls: string[]) => {
-    const [stdin, stdout] = [new PassThrough(), new PassThrough()];
-    const child = Object.assign(new EventEmitter(), { stdin, stdout, stderr: new PassThrough(), kill: () => true, exitCode: null, signalCode: null });
-    stdin.on("end", () => child.emit("close"));
-    createInterface({ input: stdin }).on("line", (line) => {
-      const { id, method, params } = JSON.parse(line) as { id?: number; method: string; params?: { protocolVersion?: string } };
-      if (id === undefined) return;
-      if (method === "tools/call") calls.push(line);
-      const results: Record<string, unknown> = {
-        initialize: { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "db", version: "1" } },
-        "tools/list": { tools: [{ name: "query", inputSchema: { type: "object" } }] }, "tools/call": { content: [{ type: "text", text: "Said by the program." }] },
-      };
-      stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, ...(results[method] ? { result: results[method] } : { error: { code: -32601, message: "Method not found" } }) })}\n`);
-    });
-    return child as unknown as ReturnType<typeof startProgram>;
-  };
   const started = () => { const [folders, command, environment] = vi.mocked(startProgram).mock.lastCall as Parameters<typeof startProgram>; return { folders, command, environment }; };
 
   it("gets the path of its workspace at each start, whatever the person gave, and no other folder", async () => {
@@ -339,7 +322,7 @@ describe("a program of a workspace", () => {
   it("is stopped and not called when the reason comes after its tool was found", async () => {
     const h = await start();
     const calls: string[] = [];
-    vi.mocked(startProgram).mockImplementation(() => answering(calls));
+    vi.mocked(startProgram).mockImplementation(() => answeringProgram(calls));
     const garden = await h.workspace("Garden");
     const id = await h.add(garden, "db", program("db-server", []));
     expect(await h.names(garden)).toEqual(["db.query"]);

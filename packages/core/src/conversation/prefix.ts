@@ -22,7 +22,7 @@ export type PrefixInput = {
 };
 
 /** Parts that list what happens to be available. A change in them waits for the next prefix. */
-const availability = new Set(["Skill catalogue", "Connector schemas", "Connected services"]);
+const availability = new Set(["Skill catalogue", "Connector schemas", "Connected services", "MCP servers of this workspace"]);
 
 /** Whether definitions say how to open web pages. */
 export const offersWeb = (definitions: readonly ToolDefinition[]): boolean => definitions.some(({ function: { name, description } }) => name === "read" && description.includes("/web/3"));

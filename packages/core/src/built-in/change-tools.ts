@@ -4,7 +4,7 @@ import { UserError } from "../errors.ts";
 import { nextRun, parseCron } from "../jobs/cron.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
 import { looksPrivate, memberMayUse, purposeOfRole, unfit } from "../server/model-handlers.ts";
-import { type BuiltInTool, type ChangeLine, changeTool, type Desk, ForeignError, pick, type Plan } from "./tool.ts";
+import { type BuiltInTool, type ChangeLine, changeTool, type Desk, ForeignError, isHeld, pick, type Plan } from "./tool.ts";
 import { holdsSecret, isForeignName, plainAddress, quoted, secretProblem, splitLine } from "./words.ts";
 
 const same = "Nothing to change: it is already like that.";
@@ -278,6 +278,7 @@ const switchServer = changeTool({
   name: "switch_mcp_server", description: "Switches one of the user's MCP servers on or off.", parameters: z.object({ server: z.string().describe("Name or id"), on: z.boolean() }),
   plan: async ({ server, on }, { read }): Promise<Plan | string> => {
     const found = pick((await read("connectors.list")).filter((each) => each.transport.type !== "built-in"), server, "MCP server");
+    if (on && isHeld(found)) return `${quoted(found.name)} cannot be switched on now. ${quoted(found.problem, 300)}`;
     if (found.enabled === on) return same;
     const { transport } = found;
     return {

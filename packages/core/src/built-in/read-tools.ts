@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { readGuide } from "./guide.ts";
-import { type BuiltInTool, type Desk, readTool } from "./tool.ts";
+import { type BuiltInTool, type Desk, isHeld, readTool } from "./tool.ts";
 import { isForeignName, plainAddress, quoted } from "./words.ts";
 
 const none = z.object({});
@@ -74,8 +74,9 @@ export const readTools: BuiltInTool[] = [
       const lines = servers.map((each) => {
         const { transport } = each;
         const problem = services.connectors.withoutSecrets(caller.user.id, each.id, each.problem);
+        const advice = isHeld(each) ? "It cannot be switched on before that is settled." : next[each.state];
         const place = transport.type === "remote" ? quoted(plainAddress(transport.url)) : transport.type === "program" ? `program ${quoted(transport.command)}` : "";
-        return `- ${quoted(each.name)}, ${place}, ${each.scope}, ${each.state.replaceAll("-", " ")}, ${each.tools.length} tools, screen #/mcp/${each.id}${problem ? `. Problem it reported: ${quoted(problem, 300)}` : ""}${next[each.state] ? `. ${next[each.state]}` : ""}`;
+        return `- ${quoted(each.name)}, ${place}, ${each.scope}, ${each.state.replaceAll("-", " ")}, ${each.tools.length} tools, screen #/mcp/${each.id}${problem ? `. Problem it reported: ${quoted(problem, 300)}` : ""}${advice ? `. ${advice}` : ""}`;
       });
       return { text: lines.length ? `${lines.join("\n")}\n${problemNote}` : "There are no MCP servers yet. Add one with add_mcp_server.", foreign: servers.some((each) => each.problem !== "") };
     },

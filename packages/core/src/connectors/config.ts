@@ -8,7 +8,8 @@ import { sha256 } from "../storage/ids.ts";
 type Wanted = ConnectorDraft["wanted"][number];
 export const looksSecret = (name: string) => /key|token|secret|pass|auth|credential|cookie|bearer/i.test(name);
 const want = (name: string, over: Partial<Wanted> = {}): Wanted => ({ name, title: name, help: "", secret: looksSecret(name), required: true, initial: "", ...over });
-const cleanName = (name: string) => name.replace(/[^A-Za-z0-9 _.-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 60) || "MCP server";
+/** The name of a server as it is saved and shown, whatever its file says. */
+export const cleanName = (name: string) => name.replace(/[^A-Za-z0-9 _.-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 60) || "MCP server";
 
 /** Finds `${NAME}` and `${NAME:-default}`, which stand for values the user gives here. A default is at most as long as anything that can be saved, because a hostile file could otherwise keep the server busy with the search for its end. */
 export function variables(text: string): Wanted[] {

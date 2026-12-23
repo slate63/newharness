@@ -1,7 +1,8 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import type { ConnectorDraft, WorkspaceServer } from "@newharness/protocol";
-import { expand, type FileEntry, fileLimits, looksSecret, namesWorkspace, packageRunner, readEntries, tooLarge, unusable, variables } from "../connectors/config.ts";
+import type { Connector, ConnectorDraft, ConnectorTransport, WorkspaceServer } from "@newharness/protocol";
+import { cleanName, expand, type FileEntry, fileLimits, looksSecret, namesWorkspace, packageRunner, readEntries, tooLarge, unusable, variables } from "../connectors/config.ts";
+import type { ConnectorSource } from "../connectors/manager.ts";
 import { UserError } from "../errors.ts";
 import { readable } from "../online/characters.ts";
 import type { Services } from "../server/services.ts";
@@ -17,12 +18,13 @@ export const subjectOf = (workspaceId: string, key: string): string => `${worksp
 const fromFile = "a value from the file";
 const youGive = "you give this";
 
-/** The draft as it may leave the server: without the values in the file that look secret. The command itself and the package it fetches stay as they are, because a person has to see what would run. */
-export function withoutSecrets(draft: ConnectorDraft): ConnectorDraft {
-  const { transport } = draft;
-  const pairs = Object.entries(transport.type === "remote" ? transport.headers : transport.environment);
-  // A variable is as secret as the header it fills, whatever its own name is.
-  const inSecrets = new Set(pairs.filter(([name]) => looksSecret(name)).flatMap(([, value]) => variables(value).map((variable) => variable.name)));
+const pairsOf = (transport: ConnectorTransport) => Object.entries(transport.type === "remote" ? transport.headers : transport.environment);
+/** The variables that fill a header or variable with a secret-looking name. Each is as secret as what it fills, whatever its own name is. */
+const fillSecrets = (transport: ConnectorTransport) => new Set(pairsOf(transport).filter(([name]) => looksSecret(name)).flatMap(([, value]) => variables(value).map((variable) => variable.name)));
+/** What a workspace's file says of a server, as it may leave the server: without the values that look secret. The command itself and the package it fetches stay as they are, because a person has to see what would run. */
+export function safeTransport(transport: ConnectorTransport): ConnectorTransport {
+  const pairs = pairsOf(transport);
+  const inSecrets = fillSecrets(transport);
   const isSecret = (name: string) => looksSecret(name) || inSecrets.has(name);
   const withoutDefaults = (text: string) => text.replace(/\$\{([A-Za-z_][\w.]*):-([^}]+)\}/g, (whole, name: string) => (isSecret(name) ? `\${${name}:-${fromFile}}` : whole));
   // Of a value that looks secret, only whether the file holds a part of it.
@@ -32,14 +34,19 @@ export function withoutSecrets(draft: ConnectorDraft): ConnectorDraft {
     return /^(?:bearer|basic|token)?$/i.test(own) ? value : fromFile;
   };
   const safe = Object.fromEntries(pairs.map(([name, value]) => [name, safeValue(name, value)]));
+  if (transport.type === "remote") return { ...transport, url: withoutDefaults(transport.url), headers: safe };
+  const run = packageRunner(transport.command, transport.args);
+  const runs = (part: string) => run !== undefined && [run.name, run.program].some((name) => name !== "" && (part === name || part.endsWith(`=${name}`)));
+  return { ...transport, args: transport.args.map((part) => (runs(part) ? part : withoutDefaults(part))), environment: safe };
+}
+/** The same of a whole draft. Of a value it wants, only whether the file holds one. */
+export function withoutSecrets(draft: ConnectorDraft): ConnectorDraft {
+  const inSecrets = fillSecrets(draft.transport);
   const wanted = draft.wanted.map((value) => {
     const secret = value.secret || inSecrets.has(value.name);
     return secret && value.initial ? { ...value, secret, initial: "", required: false } : { ...value, secret };
   });
-  if (transport.type === "remote") return { ...draft, wanted, transport: { ...transport, url: withoutDefaults(transport.url), headers: safe } };
-  const run = packageRunner(transport.command, transport.args);
-  const runs = (part: string) => run !== undefined && [run.name, run.program].some((name) => name !== "" && (part === name || part.endsWith(`=${name}`)));
-  return { ...draft, wanted, transport: { ...transport, args: transport.args.map((part) => (runs(part) ? part : withoutDefaults(part))), environment: safe } };
+  return { ...draft, wanted, transport: safeTransport(draft.transport) };
 }
 
 /** On one line, and with a sign for each character that nobody sees. */
@@ -135,7 +142,13 @@ export function readServerFile(folder: string): string | undefined {
 /** Where a workspace is, and the path under which an MCP server sees it. */
 export const mountOf = (s: Pick<Services, "workspaceManager">, space: UserSpace, id: string): Mount => ({ host: s.workspaceManager.folder(space, id), inside: `/folders/${s.workspaceManager.name(space, id).replace(/[^\w.-]+/g, "-")}` });
 
-/** What the file of a workspace offers this person. Nothing is read before they trust the workspace, and nothing starts or is asked by listing it. */
+/** Why an entry cannot be used here, as the page of the workspace says it, or "". */
+function blockedHere(s: Services, draft: ConnectorDraft, mount: Mount): string {
+  const sandbox = s.sandbox();
+  return draft.transport.type === "program" && !sandbox.available ? `Programs cannot run on this server: ${sandbox.reason}` : problemOf(draft, mount);
+}
+
+/** What the file of a workspace offers this person, and what became of it. Nothing is read before they trust the workspace, and nothing starts or is asked by listing it. */
 export function workspaceServers(s: Services, space: UserSpace, id: string): { problem: string; servers: WorkspaceServer[] } {
   if (!s.workspaceManager.trusted(space, id)) return { problem: "", servers: [] };
   const mount = mountOf(s, space, id);
@@ -144,14 +157,103 @@ export function workspaceServers(s: Services, space: UserSpace, id: string): { p
     if (error instanceof UserError) return { problem: error.message, servers: [] };
     throw error;
   }
-  const sandbox = s.sandbox();
   const agreements = new Agreements(space.db);
-  return {
-    problem: "",
-    servers: entries.map(({ key, hash, draft, problem }) => {
-      const blocked = !draft ? "" : draft.transport.type === "program" && !sandbox.available ? `Programs cannot run on this server: ${sandbox.reason}` : problemOf(draft, mount);
-      const state = !draft ? "invalid" : blocked ? "blocked" : agreements.agreed(declinedServer, subjectOf(id, key), hash) ? "declined" : "new";
-      return { key, hash, state, problem: problem || blocked, draft: draft && withoutSecrets(draft), consent: draft ? shownEntry(draft) : "", agreed: "", connectorId: null };
-    }),
+  const added = new Map(s.connectors.ofWorkspace(space.id, id).map((each) => [each.source.key, each]));
+  const offered = entries.map(({ key, hash, draft, problem }): WorkspaceServer => {
+    const before = added.get(key);
+    added.delete(key);
+    const known = { key, hash, agreed: before?.source.shown ?? "", connectorId: before?.id ?? null };
+    if (!draft) return { ...known, state: "invalid", problem, draft, consent: "" };
+    const shown = { ...known, draft: withoutSecrets(draft), consent: shownEntry(draft) };
+    const blocked = blockedHere(s, draft, mount);
+    if (blocked) return { ...shown, state: "blocked", problem: blocked };
+    const subject = subjectOf(id, key);
+    if (before && agreements.agreed(agreedServer, subject, hash)) return { ...shown, state: "added", problem: "" };
+    if (agreements.agreed(declinedServer, subject, hash)) return { ...shown, state: "declined", problem: "" };
+    return before ? { ...shown, state: "changed", problem: `${cleanName(key)} changed in this workspace. Look at it before it is used again.` } : { ...shown, state: "new", problem: "" };
+  });
+  const removed = [...added.values()].map(({ id: connectorId, source: { key, shown } }): WorkspaceServer => ({ key, hash: "", state: "removed", problem: `${cleanName(key)} is no longer in this workspace's file.`, draft: null, consent: "", agreed: shown, connectorId }));
+  return { problem: "", servers: [...offered, ...removed] };
+}
+
+type Shown = { id: string; key: string; hash: string };
+/** The entry a person looked at, read from the file again. Refused when it is not the same any more. */
+function entryShown(s: Services, space: UserSpace, { id, key, hash }: Shown): FileEntry {
+  if (!s.workspaceManager.trusted(space, id)) throw new UserError("refused", "Trust this workspace first. Its MCP servers are not read before.");
+  const entry = readEntries(readServerFile(s.workspaceManager.folder(space, id)) ?? "{}").find((each) => each.key === key);
+  if (entry?.hash !== hash) throw new UserError("conflict", `${cleanName(key)} changed in this workspace. Look at it before you add it.`);
+  return entry;
+}
+/** The person agrees to this entry: it is saved as the file has it now, and switched on. */
+export async function addServer(s: Services, space: UserSpace, shown: Shown & { values: Record<string, string> }): Promise<Connector> {
+  const { id, key, hash, values: given } = shown;
+  // Never what the page sends back: that has no secret values, and could be something else.
+  const { draft, problem } = entryShown(s, space, shown);
+  const refusal = draft ? blockedHere(s, draft, mountOf(s, space, id)) : problem;
+  if (!draft || refusal) throw new UserError("refused", refusal);
+  const { name, transport, wanted } = draft;
+  const host = transport.type === "remote" ? new URL(transport.url).hostname : undefined;
+  if (host !== undefined && !s.mayReach(space.id, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
+  const secret = new Set(withoutSecrets(draft).wanted.filter((value) => value.secret).map((value) => value.name));
+  const values = Object.fromEntries(wanted.flatMap((value) => {
+    const text = (Object.hasOwn(given, value.name) && given[value.name]) || (secret.has(value.name) ? value.initial : "");
+    return text ? [[value.name, text]] : [];
+  }));
+  const agreements = new Agreements(space.db);
+  const subject = subjectOf(id, key);
+  const before = s.connectors.ofWorkspace(space.id, id).find((each) => each.source.key === key);
+  // Whatever happens in between, nothing that was agreed to earlier can stand for what is saved now.
+  agreements.forget(agreedServer, subject);
+  const saved = await s.connectors.save(space.id, { ...(before && { id: before.id }), name, scope: "personal", transport, values, source: { kind: "workspace", id, key, shown: shownEntry(draft) } });
+  // The workspace can have been deleted meanwhile, and its servers with it.
+  const { consent } = s.connectors.describe(space.id, saved.id);
+  agreements.agree(agreedServer, subject, hash);
+  agreements.forget(declinedServer, subject);
+  // Without hosts, so that those allowed for an earlier sign-in go.
+  await s.connectors.consent(space.id, saved.id, consent);
+  return s.connectors.enable(space.id, saved.id, true);
+}
+/** The person does not want this entry, until it changes. */
+export function declineServer(s: Services, space: UserSpace, shown: Shown): void {
+  entryShown(s, space, shown);
+  new Agreements(space.db).agree(declinedServer, subjectOf(shown.id, shown.key), shown.hash);
+}
+/** Removes the servers of a workspace that is gone, their secrets, and all that was agreed to there. */
+export async function forgetServers(s: Services, space: UserSpace, id: string): Promise<void> {
+  await s.connectors.deleteOfWorkspace(space.id, id);
+  const agreements = new Agreements(space.db);
+  for (const kind of [agreedServer, declinedServer]) agreements.forgetBelow(kind, subjectOf(id, ""));
+}
+
+/** A file changed so short a time ago could change again without another time, where times are kept in whole seconds. */
+const settled = 2000;
+/** What tells one state of the file from another without reading it. The time of the last change of any kind cannot be set by a program. */
+function stampOf(folder: string): string | undefined {
+  const found = lstatSync(join(folder, ".mcp.json"), { throwIfNoEntry: false, bigint: true });
+  if (!found || Date.now() - Number(found.ctimeMs) < settled) return undefined;
+  return [found.ino, found.size, found.mtimeNs, found.ctimeNs].join(" ");
+}
+/** Answers why a server that a workspace's file named must not be used now, or undefined. It is asked before every use, so the file is read again only when it is another. */
+export function checkOfSources(s: Services): (userId: string, source: ConnectorSource) => string | undefined {
+  const known = new Map<string, { stamp: string; entries: FileEntry[] }>();
+  const entriesOf = (id: string, folder: string): FileEntry[] => {
+    const stamp = stampOf(folder);
+    const last = known.get(id);
+    if (last && last.stamp === stamp) return last.entries;
+    known.delete(id);
+    let entries: FileEntry[] = [];
+    try { entries = readEntries(readServerFile(folder) ?? "{}"); } catch (error) { if (!(error instanceof UserError)) throw error; }
+    if (stamp) known.set(id, { stamp, entries });
+    return entries;
+  };
+  return (userId, { id, key }) => {
+    const space = s.spaces.get(userId);
+    const name = `The MCP server ${cleanName(key)}`;
+    if (!s.workspaceExists(space, id)) { known.delete(id); return `${name} belongs to a workspace that no longer exists.`; }
+    if (!s.workspaceManager.trusted(space, id)) return `${name} belongs to a workspace that the user does not trust. It can be used again once they trust the workspace on its page.`;
+    const mount = mountOf(s, space, id);
+    const entry = entriesOf(id, mount.host).find((each) => each.key === key);
+    if (entry?.draft && new Agreements(space.db).agreed(agreedServer, subjectOf(id, key), entry.hash) && !problemOf(entry.draft, mount)) return undefined;
+    return `${name} changed in this workspace. The user has to look at it on the workspace's page before it can be used again.`;
   };
 }

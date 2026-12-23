@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CallToolResult, Client, discoverOAuthServerInfo, extractWWWAuthenticateParams, InsufficientScopeError, LATEST_PROTOCOL_VERSION, OAuthError, OAuthErrorCode, type OAuthDiscoveryState, SSEClientTransport, StreamableHTTPClientTransport, type Tool as McpTool, type Transport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { type Connector, type ConnectorTransport, isServerOf, serverNames, serverSlug as slug, type ToolSetting } from "@newharness/protocol";
@@ -7,6 +7,7 @@ import { notFound, UserError } from "../errors.ts";
 import type { Database, Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import { type SecretStore, SERVER_OWNER } from "../storage/secrets.ts";
+import { safeTransport } from "../agreements/workspace-servers.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import type { Answer, Ask } from "../tools/tool.ts";
 import { quoteOutside } from "../conversation/source.ts";
@@ -62,6 +63,8 @@ function isInstalled(marker: string): boolean {
 export { slug };
 const noChoices: Choices = { enabled: false, alwaysLoad: false, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [] };
 
+/** How a server is reached or started, as a person may read it. Of one they did not write themselves, without the secrets its file holds. */
+const shownTransport = ({ source, transport }: Stored): ConnectorTransport => (source ? safeTransport(transport) : transport);
 /** The workspace a server belongs to, if it does. */
 const workspaceOf = ({ source }: Stored): string | null => (source?.kind === "workspace" ? source.id : null);
 
@@ -187,9 +190,10 @@ export class Connectors {
   }
   /** The exact thing agreed to. Any change to it means asking again. */
   #consentText({ stored }: Defined): string {
+    const transport = shownTransport(stored);
     // The person did not write this address, so all of it counts.
-    if (stored.transport.type === "remote") return stored.source ? stored.transport.url : new URL(stored.transport.url).host;
-    const { command, args, environment } = stored.transport;
+    if (transport.type === "remote") return stored.source ? transport.url : new URL(transport.url).host;
+    const { command, args, environment } = transport;
     return [...Object.entries(environment).map(([name, value]) => `${name}=${value}`), command, ...args].map((part) => (/^[\w@%+=:,./${}-]+$/.test(part) ? part : JSON.stringify(part))).join(" ");
   }
 
@@ -222,7 +226,7 @@ export class Connectors {
     const workspaceId = workspaceOf(connector.stored);
     const state = !enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
-      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: connector.stored.transport, sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, ...(workspaceId !== null && { workspaceId }),
+      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, ...(workspaceId !== null && { workspaceId }),
       state, problem: held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
       tools: held === undefined ? live.tools.map((tool) => ({ name: tool.name, description: tool.description ?? "", setting: choices.tools[tool.name] ?? "ask" })) : [], prompts: held === undefined ? live.prompts : [], protocol: live.protocol, log: live.log.slice(-200),
     };
@@ -251,6 +255,7 @@ export class Connectors {
     const db = input.scope === "shared" ? this.#s.server : this.#s.userDb(userId);
     const body = JSON.stringify(stored);
     db.run("INSERT INTO connectors VALUES (?, 1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET version = connectors.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body", id, sha256(body), now(), body);
+    if (existing && source) this.#dropUnwanted(userId, connector);
     if (input.values) this.#saveValues(userId, connector, input.values);
     if (stored.bundleId) this.#adoptBundle(userId, id, stored.bundleId);
     for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) await this.#stop(key);
@@ -297,6 +302,14 @@ export class Connectors {
     write(this.#owner(userId, connector), once ? others : values);
     if (once) write(SERVER_OWNER, { [appSecret]: secret });
   }
+  /** Deletes the values that nothing in the definition asks for any more. */
+  #dropUnwanted(userId: string, connector: Definition): void {
+    const [owner, name] = [this.#owner(userId, connector), `connector:${connector.id}:values`];
+    const saved = this.#s.secrets.get(owner, name);
+    if (!saved) return;
+    const wanted = new Set(this.#needed(connector.stored).map((entry) => entry.name));
+    this.#s.secrets.set(owner, name, JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(saved) as Record<string, string>).filter(([value]) => wanted.has(value)))));
+  }
   /** Where an uploaded bundle waits until its connector is saved. */
   bundleFolder(userId: string, bundleId: string): string { return join(this.#s.dataDir, "bundles", "staged", userId, bundleId); }
   /** What this person's bundles take: the ones waiting and those of their own connectors. */
@@ -331,7 +344,7 @@ export class Connectors {
   }
   async delete(userId: string, id: string): Promise<void> {
     const connector = this.#get(userId, id);
-    for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) { await this.#stop(key); this.#live.delete(key); }
+    for (const key of [...this.#live.keys()].filter((entry) => entry.endsWith(`:${id}`))) { await this.#stop(key); await this.#installations.get(key)?.over; this.#live.delete(key); }
     (connector.scope === "shared" ? this.#s.server : this.#s.userDb(userId)).run("DELETE FROM connectors WHERE id = ?", id);
     this.#s.userDb(userId).run("DELETE FROM connector_choices WHERE connector_id = ?", id);
     for (const owner of connector.scope === "shared" ? [userId, SERVER_OWNER] : [userId]) for (const name of ["values", "sign-in"]) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
@@ -340,16 +353,19 @@ export class Connectors {
     await this.#s.applyNetwork();
     this.#s.changed(connector.scope === "shared" ? null : userId);
   }
-  #ofWorkspace(userId: string, workspaceId: string): Defined[] { return this.#defined(userId).filter(({ stored }) => workspaceOf(stored) === workspaceId); }
+  /** The servers that the file of this workspace named, with what the person agreed to. */
+  ofWorkspace(userId: string, workspaceId: string): { id: string; source: ConnectorSource }[] {
+    return this.#defined(userId).flatMap(({ id, stored: { source } }) => (source?.kind === "workspace" && source.id === workspaceId ? [{ id, source }] : []));
+  }
   /** Stops the servers of a workspace. They start again when nothing speaks against them. */
   async stopOfWorkspace(userId: string, workspaceId: string): Promise<void> {
-    for (const { id } of this.#ofWorkspace(userId, workspaceId)) await this.#stop(`${userId}:${id}`);
+    for (const { id } of this.ofWorkspace(userId, workspaceId)) await this.#stop(`${userId}:${id}`);
     this.#s.changed(userId);
     await this.#s.applyNetwork();
   }
   /** Removes the servers of a workspace, with their secrets. */
   async deleteOfWorkspace(userId: string, workspaceId: string): Promise<void> {
-    for (const { id } of this.#ofWorkspace(userId, workspaceId)) await this.delete(userId, id);
+    for (const { id } of this.ofWorkspace(userId, workspaceId)) await this.delete(userId, id);
   }
   async enable(userId: string, id: string, enabled: boolean): Promise<Connector> {
     if (enabled && id === builtInId && this.#s.builtIn?.allowed() === false) throw new UserError("refused", "The administrator has switched this off for everyone.");
@@ -416,6 +432,7 @@ export class Connectors {
     const live = this.#live.get(key);
     if (!live) return;
     live.generation++;
+    this.#installations.get(key)?.end.abort();
     const { client } = live;
     Object.assign(live, { state: "off", problem: "", wantsScope: undefined, client: undefined, tools: [], prompts: [], starting: undefined, hasResources: false });
     if (this.#s.builtIn && key.endsWith(`:${builtInId}`)) void this.#s.builtIn.whenIdle(key.slice(0, key.indexOf(":"))).then(() => client?.close()).catch(() => undefined);
@@ -541,6 +558,10 @@ export class Connectors {
 
   /** Installs a package once, from the registry only, and from then on runs that copy without any network. */
   async #ensureInstalled(userId: string, connector: Defined, folders: ProgramFolders, run: NonNullable<ReturnType<typeof packageRunner>>, log: (line: string) => void, set: (change: Partial<Live>) => void, refuse: () => void): Promise<string[]> {
+    const own = `${userId}:${connector.id}`;
+    // An earlier installation writes into the same folder. It is of no use any more, and has to be over first.
+    for (let earlier = this.#installations.get(own); earlier; earlier = this.#installations.get(own)) { earlier.end.abort(); await earlier.over; }
+    refuse();
     const marker = join(folders.install, "..", `installed-${sha256(run.name).slice(0, 16)}`);
     if (!isInstalled(marker)) {
       set({ state: "installing" });
@@ -549,25 +570,31 @@ export class Connectors {
       const base = join(folders.install, "..");
       for (const name of existsSync(base) ? readdirSync(base) : []) if (name.startsWith("installed-")) rmSync(join(base, name));
       rmSync(folders.install, { recursive: true, force: true });
-      const key = `install:${userId}:${connector.id}`;
-      const socket = await this.#s.egress.socket(key, { user: userId, purpose: "package", hosts: () => packageHosts });
+      const key = `install:${own}`;
+      const end = new AbortController();
+      const over = Promise.withResolvers<void>();
+      this.#installations.set(own, { end, over: over.promise });
       const command = run.kind === "npm"
         ? ["npm", "install", "--prefix", "/install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", run.name]
         : ["uv", "pip", "install", "--python", "/usr/bin/python3", "--target", "/install", "--no-config", run.name];
       try {
+        const socket = await this.#s.egress.socket(key, { user: userId, purpose: "package", hosts: () => packageHosts });
         this.#installing.add(key);
         await this.#s.applyNetwork();
         refuse();
-        const result = await installPackage(folders, command, socket as string, AbortSignal.timeout(310_000));
+        const result = await installPackage(folders, command, socket as string, AbortSignal.any([end.signal, AbortSignal.timeout(310_000)]));
+        refuse();
         result.output.split("\n").filter(Boolean).slice(-40).forEach(log);
         if (result.exitCode !== 0) throw new UserError("unavailable", `${run.name} could not be installed. The log says why.`);
+        // Before the next one may begin, which would put something else into the folder.
+        writeFileSync(marker, now());
       } finally {
         this.#installing.delete(key);
         this.#s.egress.close(key);
+        this.#installations.delete(own);
+        over.resolve();
         await this.#s.applyNetwork();
       }
-      const { writeFileSync } = await import("node:fs");
-      writeFileSync(marker, now());
       set({ state: "starting" });
     }
     let { program } = run;
@@ -581,6 +608,8 @@ export class Connectors {
     return [run.kind === "npm" ? `/install/node_modules/.bin/${program}` : `/install/bin/${program}`, ...run.rest];
   }
   readonly #installing = new Set<string>();
+  /** The installation under way for one person's server: how to end it, and when it is over. */
+  readonly #installations = new Map<string, { end: AbortController; over: Promise<void> }>();
   get installing(): boolean { return this.#installing.size > 0; }
 
   /** Every request of a remote connector goes through the helper, and only to hosts this person agreed to. */

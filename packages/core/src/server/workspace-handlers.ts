@@ -1,3 +1,4 @@
+import { forgetServers } from "../agreements/workspace-servers.ts";
 import { holdsWebText } from "../conversation/web-text.ts";
 import { UserError } from "../errors.ts";
 import { filesToTake, takeFiles } from "../files/keep.ts";
@@ -28,7 +29,13 @@ export const workspaceHandlers: Handlers = {
       return s.workspaceManager.clone(space, { name, url, branch, credential });
     },
   },
-  "workspaces.update": { sensitive: ({ hosts }, _c) => hosts !== undefined && hosts.length > 0, run: ({ id, ...change }, { space }, s) => s.workspaceManager.update(space, id, change) },
+  "workspaces.update": { sensitive: ({ hosts }, _c) => hosts !== undefined && hosts.length > 0, run: async ({ id, ...change }, { space }, s) => {
+    const updated = await s.workspaceManager.update(space, id, change);
+    if (change.trusted === false) await s.connectors.stopOfWorkspace(space.id, id);
+    // Its servers go on when they are used next, or when a page that shows them asks for them again.
+    else if (change.trusted) s.bus.toUser(space.id, { type: "connectors.changed" });
+    return updated;
+  } },
   "workspaces.hostChoices": { run: (_p, _c, s) => s.workspaceManager.hostChoices() },
   "workspaces.git": { run: ({ id, action, credential }, { space }, s) => s.workspaceManager.gitAction(space, id, action, credential) },
   "workspaces.branches": { run: ({ id }, { space }, s) => s.workspaceManager.branches(space, id) },
@@ -59,6 +66,7 @@ export const workspaceHandlers: Handlers = {
       if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Stop it first.");
       for (const conversation of using) await s.workspaces.close(conversation.id);
       await s.workspaceManager.delete(space, id);
+      await forgetServers(s, space, id);
       if (s.projects.leaveWorkspace(space, id)) s.bus.toUser(space.id, { type: "projects.changed" });
       return {};
     },

@@ -43,14 +43,16 @@ async function setUp(options: Parameters<typeof startTestServer>[0] = {}) {
     /** Called in each piece, by its key. */ during: async (_key: string, _run: Run): Promise<void> => {},
     steps: undefined as unknown as Steps,
   };
-  const use = (server: TestServer) => {
-    t.server = server;
-    running.push(server);
-    webOf(server.core.services).adapters = [service];
-    t.research = researchOf(server.core.services);
+  /** In place of the real steps before the server starts, because it goes on with research at once. */
+  const made = { name: "made", create: (services: Services) => {
+    webOf(services).adapters = [service];
+    t.research = researchOf(services);
     t.research.clock.now = () => t.at;
     t.research.steps = t.steps;
-  };
+    return {};
+  } };
+  const features = [...featureModules, made];
+  const use = (server: TestServer) => { t.server = server; running.push(server); };
   const get = (id: string, who = t.ada) => who.call("research.get", { id });
   const helpers = {
     get,
@@ -59,7 +61,7 @@ async function setUp(options: Parameters<typeof startTestServer>[0] = {}) {
       const { dir, model, modelPort } = t.server;
       await running.splice(running.indexOf(t.server), 1)[0]?.stop();
       const { password } = t.ada;
-      use(await startTestServer({ dir, model, modelPort }));
+      use(await startTestServer({ dir, model, modelPort, features }));
       t.ada = new TestClient(t.server.port);
       await t.ada.signIn("signin", { username: "ada", password });
       await t.ada.connect();
@@ -92,7 +94,7 @@ async function setUp(options: Parameters<typeof startTestServer>[0] = {}) {
       return { title: "On herons", summary: "They live by water.", report: `# On herons\n\n${texts.join(" ")}\n` };
     },
   };
-  use(await startTestServer(options));
+  use(await startTestServer({ features, ...options }));
   t.ada = await t.server.administrator();
   await t.ada.confirmed("web.saveSettings", { provider: "wikipedia" });
   t.space = t.server.core.services.spaces.get((await t.ada.call("server.info", {})).user.id);

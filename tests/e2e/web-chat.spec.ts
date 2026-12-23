@@ -215,12 +215,12 @@ test("the globe says why it cannot be used: with a model that calls no tools, an
   connections.updateModel("ada", { connectionId: connection?.id as string, model: "fake-model" }, { tools: false });
   await home(page, server);
   await expect(globe(page)).toHaveAttribute("aria-disabled", "true");
-  await expect(globe(page)).toHaveAttribute("aria-description", "This model cannot look things up by itself.");
+  await expect(globe(page)).toHaveAttribute("aria-description", "This model cannot look things up by itself. Research still works.");
   await globe(page).click({ force: true });
   await expect(explanation(page)).toHaveCount(0);
   await send(page, "hello");
   await replied(page, "Hello from the model.");
-  await expect(globe(page)).toHaveAttribute("aria-description", "This model cannot look things up by itself.");
+  await expect(globe(page)).toHaveAttribute("aria-description", "This model cannot look things up by itself. Research still works.");
 });
 
 test("the globe goes away when the administrator switches the web off, and moves nothing beside it", async ({ admin: page, server, web }) => {
@@ -241,14 +241,17 @@ test("the globe goes away when the administrator switches the web off, and moves
     await ada.confirmed("web.saveSettings", { provider: "none", pages: false });
     await expect(globe(page)).toHaveCount(0);
     expect(await places()).toEqual(there);
-    await ada.confirmed("web.saveSettings", { provider: "searxng", address: "http://search.home" });
+    await ada.confirmed("web.saveSettings", { pages: true });
     await expect(globe(page)).toBeVisible();
   };
   await expect(globe(page)).toBeVisible();
-  await without(await places());
   // On the narrowest phone the name of the model gives way.
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await cutOff(page.locator(".composer-row"))).toEqual([]);
+  // Where nothing is searched there is no button for research, so the globe alone comes and goes.
+  await ada.confirmed("web.saveSettings", { provider: "none", pages: true });
+  await expect(page.getByRole("button", { name: "Research", exact: true })).toHaveCount(0);
+  await without(await places());
   await send(page, "hello");
   await replied(page, "Hello from the model.");
   await expect(page.locator(".composer .meter")).toBeVisible();

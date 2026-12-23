@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { comparable, type WebPage } from "@newharness/protocol";
 import { visible } from "../built-in/words.ts";
 import { markWebText } from "../conversation/web-text.ts";
@@ -8,11 +10,12 @@ import { notAllowedLine, switchedOff, type ToolContext, type ToolOutput } from "
 import type { UserSpace } from "../users/space.ts";
 import { addressesFromPerson, type OpenTarget, savedPage } from "./guard.ts";
 import type { PageTarget } from "./pages.ts";
+import { rootOf } from "./root.ts";
 import { webOn } from "./switch.ts";
 import type { Web } from "./web.ts";
 
 type Answer = Awaited<ReturnType<ReadAddress["read"]>>;
-const savedPath = /^\/web\/(\d+)$/, linkPath = /^\/web\/(\d+)\/(\d+)$/, fullAddress = /^https?:\/\//i;
+const savedPath = /^\/web\/(\d+)$/, reportPath = /^\/web\/report-(\d{1,6})$/, linkPath = /^\/web\/(\d+)\/(\d+)$/, fullAddress = /^https?:\/\//i;
 const msToRead = 20_000, mostTurns = 5;
 
 /** What an event keeps of a page. A title that may not be stored is left out by whoever asks. */
@@ -83,8 +86,18 @@ export function webReads(services: Services, web: Web): ReadAddress[] {
     return ownWords("This address leads on in a way that is not followed.", "not opened");
   }
 
+  /** The report of finished research. Its links are the app's own, but what it says comes from pages. */
+  async function readReport(path: string, { userId, conversation: { id } }: ToolContext): Promise<Answer> {
+    const space = services.spaces.get(userId), number = Number(reportPath.exec(path)?.[1]);
+    const file = join(space.conversationFolder(rootOf(space, id)), "web", `report-${number}.md`), name = `research report ${number}`;
+    if (!existsSync(file)) return ownWords(`There is no ${name} in this conversation.`, "no such research report");
+    markWebText(services, space, id);
+    return { text: readFileSync(file, "utf8"), summary: `read ${name}`, source: { name } };
+  }
+
   return [
     { takes: (path) => savedPath.test(path), describe: "", offered: () => web.guard !== undefined, read },
+    { takes: (path) => reportPath.test(path), describe: "", offered: () => web.guard !== undefined, read: readReport },
     { takes: (path) => linkPath.test(path) || fullAddress.test(path), describe: "A web page is /web/3, a link on it /web/3/12.", offered: (space, { id }) => isOn(space, id), read },
   ];
 }

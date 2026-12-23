@@ -2,11 +2,13 @@ import type { FeatureModule } from "../feature.ts";
 import { webOf } from "../online/web.ts";
 import { researchHandlers } from "./handlers.ts";
 import { provideResearch } from "./research.ts";
+import { stepsFor } from "./steps.ts";
 
 export const researchFeature: FeatureModule = {
   name: "research",
   create: (services) => {
     const research = provideResearch(services);
+    research.steps = stepsFor(services);
     return {
       handlers: researchHandlers,
       hooks: {

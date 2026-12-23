@@ -32,9 +32,11 @@ const nothingReadable = "None of the pages found could be read.";
 const nothingSaid = "The pages found say nothing about this question.";
 const endedEarly = "The research ended before a page was read, so there is nothing to report.";
 
-const line = (text: string, most: number): string => firstOf(readable(text).replace(/\s+/g, " ").trim(), most).trimEnd();
+/** Words of a model or a file on one line. */
+export const line = (text: string, most: number): string => firstOf(readable(text).replace(/\s+/g, " ").trim(), most).trimEnd();
 const query = (text: string): string => firstOf(searchWords(text), longestQuery).trimEnd();
-const kept = <T>(run: Run, step: ResearchStep, key: string): T | undefined => readPiece(run.space, run.id, step, key)?.value as T | undefined;
+/** What a piece gave that is done. */
+export const kept = <T>(run: Run, step: ResearchStep, key: string): T | undefined => readPiece(run.space, run.id, step, key)?.value as T | undefined;
 /** The first of every list, then the second ones, and so on. */
 const inTurns = <T>(lists: readonly (readonly T[])[]): T[] =>
   Array.from({ length: Math.max(0, ...lists.map((each) => each.length)) }, (_, turn) => lists.flatMap((each) => each.slice(turn, turn + 1))).flat();
@@ -64,7 +66,9 @@ class SearchFailed extends Error {
  * time: what is done is taken from its pieces, and what came of it all is a piece too, so the report always rests on the same facts.
  */
 export async function gather(services: Services, run: Run): Promise<Gathered> {
-  return kept<Gathered>(run, "gaps", "facts") ?? new Gathering(services, run).all();
+  const before = kept<Gathered>(run, "gaps", "facts");
+  // It found nothing and the files of the project gave nothing either. One that the person had finished too early can still search.
+  return before && (before.facts.length || readPiece(run.space, run.id, "outline", "files")) ? before : new Gathering(services, run).all();
 }
 
 class Gathering {
@@ -251,6 +255,6 @@ class Gathering {
     }
     if (this.#refused || this.#usedUp) notes.push(limitReached);
     if (this.#full) notes.push(noNumbersLeft);
-    return this.#run.piece("gaps", "facts", async () => ({ facts: this.#facts.map((fact, index) => ({ number: index + 1, ...fact })), notes }));
+    return this.#run.piece("gaps", "facts", async () => ({ facts: this.#facts.map((fact, index) => ({ number: index + 1, ...fact })), notes }), { anew: true });
   }
 }

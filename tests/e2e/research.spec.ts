@@ -8,7 +8,9 @@ import type { Services } from "../../packages/core/src/server/services.ts";
 import { SERVER_OWNER } from "../../packages/core/src/storage/secrets.ts";
 import type { ResearchPlan } from "../../packages/protocol/src/index.ts";
 import { TestClient } from "../fixtures/client.ts";
-import { FakeModel } from "../fixtures/fake-model.ts";
+import { FakeModel, type FakeReply } from "../fixtures/fake-model.ts";
+import { FakeWeb } from "../fixtures/fake-web.ts";
+import { addSites, askOf, goodModel, opened, question as aboutHerons, searchFor } from "../fixtures/research.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 import { box, expect, password, send, test as base } from "./helpers.ts";
 
@@ -279,5 +281,56 @@ test.describe("on a phone", () => {
     await expect(dialog(page).getByRole("textbox", { name: "Question" })).toHaveValue(question);
     await page.waitForTimeout(300);
     await page.screenshot({ path: "test-results/research-pictures/phone-dialog.png" });
+  });
+});
+
+/** The server as people run it: nothing of research is made up, only the sites, the search service and what the model says. */
+const whole = base.extend<{ web: FakeWeb }>({
+  // oxlint-disable-next-line no-empty-pattern
+  web: async ({}, use) => { const web = new FakeWeb(); addSites(web); await use(web); },
+  server: async ({ web }, use) => { const server = await startTestServer({ web, model: new FakeModel(() => ({ text: "Hello from the model." })) }); await use(server); await server.stop(); },
+});
+whole.describe("a whole research", () => {
+  // The page is loaded from a second server after the restart, which has another port.
+  whole.use({ hostile: true });
+  whole("goes from the question to the report on the screen, with a restart of the server in the middle", async ({ admin: page, server, web }) => {
+    const says = goodModel(), sent: string[] = [], { write } = says;
+    let held = 0;
+    says.write = (request): FakeReply => (++held === 2 ? { text: "x".repeat(6000), delayMs: 1000 } : write(request));
+    const use = (one: TestServer) => {
+      webOf(one.core.services).adapters = [searchFor(sent)];
+      one.model.script = (request) => { const ask = askOf(request); return ask ? says[ask](request) : { text: "Hello from the model." }; };
+    };
+    use(server);
+    await searching(server);
+    await box(page).fill(aboutHerons);
+    await button(page).click();
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(card(page)).toContainText("The plan is ready.");
+    await expect(card(page).getByRole("textbox", { name: "Part 1" })).toHaveValue("Where they nest");
+    await act(page, "Start").click();
+    await expect(card(page)).toContainText("1 of 3 sections", { timeout: 30_000 });
+    await expect(card(page)).toContainText("6 of 20 pages, 6 facts, 3 of 12 searches");
+    await expect.poll(() => held).toBe(2);
+    await pictures(page, "whole-writing", card(page));
+
+    const { dir, model, modelPort } = server, { hash } = new URL(page.url());
+    await server.stop();
+    const again = await startTestServer({ dir, model, modelPort, web });
+    try {
+      use(again);
+      await page.goto(`http://localhost:${again.port}/${hash}`);
+      await expect(card(page)).toContainText("The report is ready", { timeout: 30_000 });
+      expect([sent.length, opened(web).length]).toEqual([3, 6]);
+      await act(page, "Open the report").click();
+      const report = page.frameLocator(".panel iframe");
+      for (const name of ["The life of herons", "Nests", "Food", "Size", "Sources"]) await expect(report.getByRole("heading", { name, exact: true })).toBeVisible();
+      await expect(report.getByText("A colony can hold 240 nests [2] (one source).")).toBeVisible();
+      await expect(report.getByRole("link", { name: "[2]" }).first()).toHaveAttribute("href", "http://trees.example/");
+      await expect(report.locator("body")).toContainText("Written by fake-model on");
+      await expect(report.locator("body")).toContainText("from 6 pages.");
+      await expect(page.getByText("The research report is ready")).toBeVisible();
+      await pictures(page, "whole-report", page.locator(".panel iframe"));
+    } finally { await again.stop(); }
   });
 });

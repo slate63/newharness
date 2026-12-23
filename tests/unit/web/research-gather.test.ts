@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { featureModules } from "../../../packages/core/src/features.ts";
 import type { SearchAdapter } from "../../../packages/core/src/online/search/adapter.ts";
 import { webOf } from "../../../packages/core/src/online/web.ts";
 import { askModel } from "../../../packages/core/src/research/ask-model.ts";
@@ -6,6 +7,7 @@ import { gather, type Gathered, planOf } from "../../../packages/core/src/resear
 import { summaryAsk } from "../../../packages/core/src/research/prompts.ts";
 import { type Researches, researchOf } from "../../../packages/core/src/research/research.ts";
 import type { Run } from "../../../packages/core/src/research/run.ts";
+import type { Services } from "../../../packages/core/src/server/services.ts";
 import type { UserSpace } from "../../../packages/core/src/users/space.ts";
 import type { Params, Research, ResearchPlan } from "../../../packages/protocol/src/index.ts";
 import { TestClient } from "../../fixtures/client.ts";
@@ -57,17 +59,22 @@ async function setUp({ keeps = true }: { keeps?: boolean } = {}) {
     id: "wikipedia", keeps, host: () => "en.wikipedia.org:443",
     search: async ({ query }) => { t.sent.push(query); return t.finds(query).map((host) => ({ address: `http://${host}/`, title: `zanzibar title ${host}`, snippet: `zanzibar snippet about ${query}`, date: null })); },
   };
+  /** Ends with the facts in place of a report. Put there before the server starts, because it goes on with research at once. */
+  const made = { name: "made", create: (services: Services) => {
+    webOf(services).adapters = [adapter];
+    t.research = researchOf(services);
+    t.research.clock.now = () => t.at;
+    t.research.steps = {
+      plan: planOf,
+      work: async (run) => { await t.before(run); t.gathered = await gather(services, run); return { title: "On herons", summary: "They nest.", report: "# On herons\n" }; },
+    };
+    return {};
+  } };
+  const features = [...featureModules, made];
   const use = (server: TestServer) => {
     t.server = server;
     running.push(server);
-    webOf(server.core.services).adapters = [adapter];
-    t.research = researchOf(server.core.services);
-    t.research.clock.now = () => t.at;
     server.model.script = (request) => { const step = stepOf(request); return step ? t.says[step](request) : { text: "By the river." }; };
-    t.research.steps = {
-      plan: planOf,
-      work: async (run) => { await t.before(run); t.gathered = await gather(server.core.services, run); return { title: "On herons", summary: "They nest.", report: "# On herons\n" }; },
-    };
   };
   const get = (id: string) => t.ada.call("research.get", { id });
   const requests = (step?: StepName) => t.server.model.requests.filter((request) => (step ? stepOf(request) === step : stepOf(request) !== undefined));
@@ -87,7 +94,7 @@ async function setUp({ keeps = true }: { keeps?: boolean } = {}) {
       const { dir, model, modelPort } = t.server, { password } = t.ada;
       await running.splice(running.indexOf(t.server), 1)[0]?.stop();
       // The pretended sites stay the same, but close with their server.
-      use(await startTestServer({ dir, model, modelPort, web: net }));
+      use(await startTestServer({ dir, model, modelPort, web: net, features }));
       t.ada = new TestClient(t.server.port);
       await t.ada.signIn("signin", { username: "ada", password });
       await t.ada.connect();
@@ -97,7 +104,7 @@ async function setUp({ keeps = true }: { keeps?: boolean } = {}) {
     pieces: (id: string) => t.space.db.all("SELECT step, key, body FROM research_pieces WHERE research_id = ? ORDER BY at", id).map((row) => ({ step: String(row.step), key: String(row.key), body: String(row.body) })),
   };
   const known = new Set<string>();
-  use(await startTestServer({ web: net }));
+  use(await startTestServer({ web: net, features }));
   t.ada = await t.server.administrator();
   await t.ada.confirmed("web.saveSettings", { provider: "wikipedia" });
   t.space = t.server.core.services.spaces.get((await t.ada.call("server.info", {})).user.id);

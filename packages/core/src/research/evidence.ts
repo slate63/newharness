@@ -40,19 +40,32 @@ export function fileLetters(facts: Fact[]): Map<string, string> {
   return new Map(files.slice(0, 26).map((file, index) => [file, String.fromCharCode(65 + index)]));
 }
 
+/** The numbers and letters in a row such as [3][A]. */
+export const namesIn = (row: string): string[] => row.slice(1, -1).split("][");
+const withoutCode = (text: string): string => text.replace(/(?<!`)(`+)[^`]*\1(?!`)/g, (code) => " ".repeat(code.length));
+/** The numbers of pages and letters of files that a text names, each once. None are found in code. */
+export const namesOf = (text: string): string[] => [...new Set([...withoutCode(text).matchAll(sourceMarks)].flatMap(([row]) => namesIn(row)))];
+
+/** Where the sentences of a text stand, each with the numbers and letters behind it. */
+export function spansOf(text: string): { start: number; end: number }[] {
+  // Sentences are found by the numbers behind them, so letters have to look like numbers there.
+  const numbered = text.replace(sourceMarks, (row) => row.replace(/[A-Z]/g, "1"));
+  let sought = 0;
+  return sentencesOf(numbered).map((sentence) => {
+    const start = numbered.indexOf(sentence, sought);
+    sought = start + sentence.length;
+    return { start, end: sought };
+  });
+}
+
 const oneSource = " (one source)";
 /** Puts "(one source)" behind the numbers of each sentence that rests on one site or one file alone, and takes it away where a model wrote it. */
 export function markSingleSource(text: string, facts: Fact[]): string {
   const letters = fileLetters(facts), origins = new Map(facts.map((fact) => [fact.file === undefined ? String(fact.page) : letters.get(fact.file), originOf(fact)]));
   const said = text.replace(/\] ?\(one source\)/gi, "]");
-  // Sentences are found by the numbers behind them, so letters have to look like numbers there.
-  const numbered = said.replace(sourceMarks, (row) => row.replace(/[A-Z]/g, "1"));
-  let marked = "", from = 0, sought = 0;
-  for (const sentence of sentencesOf(numbered)) {
-    const start = numbered.indexOf(sentence, sought);
-    sought = start + sentence.length;
-    const plain = said.slice(start, sought).replace(/(?<!`)(`+)[^`]*\1(?!`)/g, (code) => " ".repeat(code.length));
-    const known = [...plain.matchAll(sourceMarks)].filter(([row]) => namesIn(row).some((name) => origins.has(name)));
+  let marked = "", from = 0;
+  for (const { start, end: until } of spansOf(said)) {
+    const known = [...withoutCode(said.slice(start, until)).matchAll(sourceMarks)].filter(([row]) => namesIn(row).some((name) => origins.has(name)));
     const last = known.at(-1);
     if (!last || new Set(known.flatMap(([row]) => namesIn(row)).map((name) => origins.get(name)).filter(Boolean)).size !== 1) continue;
     const end = start + last.index + last[0].length;
@@ -61,5 +74,3 @@ export function markSingleSource(text: string, facts: Fact[]): string {
   }
   return marked + said.slice(from);
 }
-/** The numbers and letters in a row such as [3][A]. */
-export const namesIn = (row: string): string[] => row.slice(1, -1).split("][");

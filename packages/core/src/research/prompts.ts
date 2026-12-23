@@ -108,9 +108,11 @@ export const sectionAsk = (question: string, headings: readonly string[], headin
   schema: null, maxTokens: 700,
 });
 
-/** At most eight at a time. `passages`: the closest ones of the pages and files that the statement names. */
+/** So many statements at a time, and so many characters of passages for all of them. */
+export const mostChecked = { statements: 8, characters: room(2000) };
+/** `passages`: the closest ones of the pages and files that the statement names. */
 export const checkAsk = (statements: readonly { statement: string; passages: string }[]) => ({
-  message: `Do the passages support the statement? Answer yes, partly or no for each.\n${statements.map(({ statement, passages }, index) => `${index + 1}. Statement: ${quoteOutside(statement)}\n${asSource(`passages for ${index + 1}`, firstOf(passages, Math.floor(room(2000) / statements.length)))}`).join("\n")}`,
+  message: `Do the passages support the statement? Answer yes, partly or no for each.\n${statements.map(({ statement, passages }, index) => `${index + 1}. Statement: ${quoteOutside(statement)}\n${asSource(`passages for ${index + 1}`, firstOf(passages, Math.floor(mostChecked.characters / statements.length)))}`).join("\n")}`,
   schema: z.object({ verdicts: atMost(z.object({ number: z.number().int(), supported: z.enum(["yes", "partly", "no"]) }), statements.length) }), maxTokens: 200,
   lines: {
     form: `${oneEntry}: number of the statement | yes, partly or no`,

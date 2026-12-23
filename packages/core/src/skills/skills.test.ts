@@ -19,6 +19,8 @@ describe("reading SKILL.md", () => {
     expect(mapTools(header.allowedTools)).toEqual({ mapped: ["read", "run"], missing: [] });
     expect(mapTools(["WebSearch", "WebFetch"])).toEqual({ mapped: ["find", "read"], missing: [] });
     expect(mapTools(["Read", "NotebookEdit"])).toEqual({ mapped: ["read"], missing: ["NotebookEdit"] });
+    expect(mapTools(["find", "call_tool", "activate_skill", "note"])).toEqual({ mapped: ["find", "call_tool", "activate_skill", "note"], missing: [] });
+    expect(mapTools(["constructor", "__proto__", "toString"])).toEqual({ mapped: [], missing: ["constructor", "__proto__", "toString"] });
   });
   it("takes the helper, model and effort only from a skill that runs apart", () => {
     const fields = "agent: Explore\nmodel: utility\neffort: max\nhooks: x\n";

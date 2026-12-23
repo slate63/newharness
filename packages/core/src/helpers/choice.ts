@@ -29,7 +29,8 @@ export function chooseModel(connections: Connections, userId: string, named: str
 /** Undefined for a word that is no effort: the helper then takes that of the work. */
 export function chooseEffort(named: string): ReasoningEffort | undefined {
   const wanted = named.trim().toLowerCase();
-  return ({ off: "off", low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" } as Record<string, ReasoningEffort | undefined>)[wanted];
+  const words: Record<string, ReasoningEffort> = { off: "off", low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" };
+  return Object.hasOwn(words, wanted) ? words[wanted] : undefined;
 }
 
 /** The kind of helper for a skill that runs apart. */

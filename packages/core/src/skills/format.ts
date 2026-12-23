@@ -21,21 +21,28 @@ const list = (value: unknown): string[] => {
 const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value).trim() : "");
 const flag = (value: unknown, fallback: boolean): boolean => (value === undefined || value === null ? fallback : value === true || value === "true");
 
+/** The YAML between two lines of --- at the top of a file, and the text below it. */
+export function splitHeader(source: string): { header: string; body: string } | undefined {
+  const match = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(source);
+  return match ? { header: match[1] as string, body: match[2] as string } : undefined;
+}
+/** Repairs a very common slip: an unquoted colon inside the description. */
+export const quoteColons = (header: string): string =>
+  header.replace(/^([\w-]+): (?!["'|>[{])(.*:.*)$/gm, (_line, key: string, value: string) => `${key}: ${JSON.stringify(value)}`);
+
 /** Reads a `SKILL.md`. Skills written for other tools must load, so only a missing name or description is fatal. */
 export function parseSkill(source: string, folderName: string): ParsedSkill {
-  const match = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(source);
-  if (!match) throw new Error("SKILL.md must begin with a header between two lines of ---.");
+  const parts = splitHeader(source);
+  if (!parts) throw new Error("SKILL.md must begin with a header between two lines of ---.");
   let fields: Record<string, unknown>;
   try {
-    fields = (parse(match[1] as string) ?? {}) as Record<string, unknown>;
+    fields = (parse(parts.header) ?? {}) as Record<string, unknown>;
   } catch {
-    // A very common slip: an unquoted colon inside the description.
-    const fixed = (match[1] as string).replace(/^([\w-]+): (?!["'|>[{])(.*:.*)$/gm, (_line, key: string, value: string) => `${key}: ${JSON.stringify(value)}`);
-    try { fields = (parse(fixed) ?? {}) as Record<string, unknown>; } catch (error) { throw new Error(`The header of SKILL.md is not valid YAML: ${(error as Error).message.split("\n")[0]}`); }
+    try { fields = (parse(quoteColons(parts.header)) ?? {}) as Record<string, unknown>; } catch (error) { throw new Error(`The header of SKILL.md is not valid YAML: ${(error as Error).message.split("\n")[0]}`); }
   }
   const field = (...names: string[]) => names.map((name) => fields[name]).find((value) => value !== undefined);
   const name = text(field("name")) || folderName;
-  const description = text(field("description")) || (match[2] as string).trim().split(/\n\s*\n/)[0]?.replace(/^#+\s*/, "").slice(0, 1024) || "";
+  const description = text(field("description")) || parts.body.trim().split(/\n\s*\n/)[0]?.replace(/^#+\s*/, "").slice(0, 1024) || "";
   if (!description) throw new Error("SKILL.md needs a description that says what the skill does and when to use it.");
   const warnings: string[] = [];
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 64) warnings.push(`The name "${name}" does not follow the specification: up to 64 lowercase letters, digits and single dashes.`);
@@ -44,7 +51,7 @@ export function parseSkill(source: string, folderName: string): ParsedSkill {
   const metadata = field("metadata");
   const separateContext = text(field("context")) === "fork";
   return {
-    instructions: (match[2] as string).trim(), warnings,
+    instructions: parts.body.trim(), warnings,
     header: {
       name, description, license: text(field("license")), compatibility: text(field("compatibility")),
       metadata: metadata && typeof metadata === "object" ? Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, typeof value === "object" ? JSON.stringify(value) : String(value)])) : {},
@@ -59,14 +66,16 @@ export function parseSkill(source: string, folderName: string): ParsedSkill {
 const toolNames: Record<string, string> = {
   read: "read", view: "read", edit: "edit", multiedit: "edit", write: "write", create: "write", bash: "run", shell: "run", execute: "run", terminal: "run", run: "run",
   glob: "search", grep: "search", search: "search", ls: "search", todowrite: "todo", todo: "todo", task: "delegate", agent: "delegate", delegate: "delegate", askuserquestion: "ask_user", ask_user: "ask_user", skill: "activate_skill", panel: "panel",
-  websearch: "find", webfetch: "read",
+  websearch: "find", webfetch: "read", find: "find", call_tool: "call_tool", activate_skill: "activate_skill", note: "note",
 };
 /** Maps another tool's names to this app's. A name with no equivalent is reported, and simply is not available. */
 export function mapTools(names: readonly string[]): { mapped: string[]; missing: string[] } {
   const mapped = new Set<string>();
   const missing: string[] = [];
   for (const name of names) {
-    const found = toolNames[name.replace(/\(.*$/, "").toLowerCase()];
+    const known = name.replace(/\(.*$/, "").toLowerCase();
+    // A file may name `constructor`, which every object has.
+    const found = Object.hasOwn(toolNames, known) ? toolNames[known] : undefined;
     if (found) mapped.add(found); else missing.push(name);
   }
   return { mapped: [...mapped], missing };

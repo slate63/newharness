@@ -4,7 +4,7 @@ import type { UserSpace } from "../users/space.ts";
 import { isBackgroundNews } from "../workspace/engines/background.ts";
 
 /** Tools whose results are the person's own answers or the assistant's own words. */
-const ownTools = ["ask_user", "note", "todo", "panel"];
+const ownTools = ["ask_user", "note", "todo"];
 
 /**
  * Whether a conversation holds text the person did not write, which could be what makes the assistant do something. The one check for
@@ -19,9 +19,9 @@ const ownTools = ["ask_user", "note", "todo", "panel"];
  * - attached files;
  * - skills that did not come with the app, whether the person or the assistant started them or the app offered them, and prompts from MCP servers;
  * - the report of a helper that did a skill, whoever made the skill, because the helper read things of its own;
- * - results of every tool, except the four above, bundled skills, and what the built-in MCP server or a search in its tools says in its own words;
+ * - results of every tool, except the three above, the side panel's, bundled skills, and what the built-in MCP server or a search in its tools says in its own words;
  * - what a command in the background printed last, which a notice tells when it has ended;
- * - text of a side-panel item that is marked as from elsewhere, once the assistant was told of it;
+ * - text of a side-panel item that is marked as from elsewhere, once the assistant was told of it or a result of `panel` showed it;
  * - what a feature says it brought in, by its `outsideText`.
  * What the conversation was given at any time counts, also when it has since left the project or the text was changed: it stays in the history.
  * It does not cover what is there in every conversation: the names of MCP servers' tools, the short descriptions in the list of skills,
@@ -49,6 +49,7 @@ export function holdsOutsideText(s: Services, space: UserSpace, conversationId: 
     }
     if (event.kind !== "tool") return false;
     const detail = (event.body.detail ?? {}) as { builtIn?: boolean; foreign?: boolean; skill?: string; forked?: boolean };
+    if (event.body.name === "panel") return detail.foreign === true;
     if (event.body.name === "activate_skill") return detail.forked === true || (detail.skill !== undefined && !bundled(detail.skill));
     return !ownTools.includes(event.body.name) && (detail.builtIn !== true || detail.foreign === true);
   });

@@ -14,6 +14,11 @@ export function unifiedDiff(path: string, before: string, after: string): string
   return createTwoFilesPatch(path, path, before, after, "", "", { context: 3 }).split("\n").slice(2).join("\n").slice(0, 200_000);
 }
 
+/** The same, or nothing when more lines differ than that: looking for all of them can take very long. */
+export function smallDiff(path: string, before: string, after: string, mostLines: number): string | undefined {
+  return createTwoFilesPatch(path, path, before, after, "", "", { context: 3, maxEditLength: mostLines })?.split("\n").slice(2).join("\n");
+}
+
 type Card = Pick<Extract<Ask, { kind: "permission" }>, "tool" | "title" | "subject" | "subjectKind"> & { reason?: string; destructive?: boolean };
 /** Asks about a change when the mode says so. Returns the answer to give the model when it is refused. */
 async function permit(space: ReturnType<UserSpaces["get"]>, context: ToolContext, actions: (Action & { path: string })[], card: Card): Promise<ToolOutput | undefined> {

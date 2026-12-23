@@ -61,19 +61,23 @@ describe("what the model writes", () => {
 });
 
 describe("going back to an earlier version", () => {
-  it("tells the model, and brings the marks of the item into the chat with its text", async () => {
+  it("tells the model at the next message, and brings the marks of the item into the chat with its text", async () => {
     const [from, to] = [await chat(), await chat()];
     const { panel } = server.core.services;
     const item = panel.create(space, from, page("from the web"), "user", { outside: true, webText: true });
     const { id } = panel.copy(space, { conversationId: from, id: item.id }, to);
     expect(holdsOutsideText(server.core.services, space, to)).toBe(false);
+    server.model.script = () => ({ text: "Fine." });
     await ada.call("panel.restore", { conversationId: to, id, version: 1 });
+    expect([holdsOutsideText(server.core.services, space, to), space.conversation(to).webText]).toEqual([false, undefined]);
+    await ada.say(to, "go on");
     expect(holdsOutsideText(server.core.services, space, to)).toBe(true);
     expect(space.conversation(to).webText).toBe(true);
 
     const own = await chat();
     const mine = panel.create(space, own, page("mine"), "user");
     await ada.call("panel.restore", { conversationId: own, id: mine.id, version: 1 });
+    await ada.say(own, "go on");
     expect(holdsOutsideText(server.core.services, space, own)).toBe(false);
     // The model was told of version 2, so what is typed next is a third.
     const { hash } = await ada.call("panel.content", { conversationId: own, id: mine.id });

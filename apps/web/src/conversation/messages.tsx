@@ -20,6 +20,7 @@ import { canSpeak } from "../voice/device-voice.ts";
 import { read } from "../voice/player.ts";
 import { madeFiles } from "./describe-call.ts";
 import { commentsWith, type EventOf, type Item, type Marker, type Step, type Versions } from "./history.ts";
+import { itemTold } from "./item-told.ts";
 import { ModelMenu } from "./model-menu.tsx";
 import { FromChats, linkedChatSaid, WithChatLinks } from "./past-chats.tsx";
 import { ToolView } from "./tool-view.tsx";
@@ -236,6 +237,8 @@ function NoticeView({ label, text }: { label: string; text: string }) {
   if (kind === "skill") return <details className="quiet-note"><summary>{words.loaded(name)}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
   if (kind === "background") return <details className="quiet-note"><summary>{strings.commands.news(name.split(":")[0] ?? "")}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
   if (kind === "comments") return <details className="quiet-note"><summary>{strings.comments.count(Number(name))}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
+  const told = itemTold(label, text);
+  if (told) return <p className="quiet-note" title={text}>{told}</p>;
   if (label === "picture-refused") return <p className="quiet-note">{text}</p>;
   const known = strings.agent.notices[label] ?? strings.starts.notices[label] ?? linkedChatSaid[kind];
   if (known) return <p className="quiet-note" title={text}>{known}</p>;

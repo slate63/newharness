@@ -66,3 +66,28 @@ setTimeout(() => { location.href = "${other}/navigate"; }, 1500);
   elsewhere.close();
 });
 });
+
+test("the history says in one line what the assistant was told of an item", async ({ admin: page, script }) => {
+  script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "Here it is." } : make("markdown", "One.", "Plan")));
+  await send(page, "make it");
+  await expect(page.getByRole("article").getByText("Here it is.")).toBeVisible();
+  script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "Updated it." } : { calls: [{ name: "panel", args: { action: "update", title: "Plan", content: "Two." } }] }));
+  await send(page, "change it");
+  await expect(page.getByRole("article").getByText("Updated it.")).toBeVisible();
+  await page.getByRole("button", { name: /older|previous version|earlier/i }).last().click();
+  await page.getByRole("button", { name: "Make this the newest" }).click();
+  await expect(page.getByText(/3 of 3/)).toBeVisible();
+  script(() => ({ text: "I see." }));
+  await send(page, "look at it");
+  await expect(page.getByRole("article").getByText("I see.")).toBeVisible();
+  const line = page.getByText("The assistant was told that you changed “Plan”.", { exact: true });
+  await expect(line).toHaveCount(1);
+  await page.getByRole("button", { name: "Close the side panel", exact: true }).click();
+  for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme });
+    await line.scrollIntoViewIfNeeded();
+    await expect(line).toBeVisible();
+    if (process.env.NH_SCREENSHOTS) await page.screenshot({ path: `test-results/item-news/line-${width}-${colorScheme}.png`, animations: "disabled" });
+  }
+});

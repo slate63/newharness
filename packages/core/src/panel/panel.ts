@@ -72,6 +72,10 @@ export class Panel {
   }
   /** Whether a model wrote it while text from the web was there. */
   hasWebText(space: UserSpace, conversationId: string, id: string): boolean { return this.#row(space, conversationId, id).web_text === 1; }
+  /** The items that were copied here from another chat. */
+  copied(space: UserSpace, conversationId: string): { id: string; title: string }[] {
+    return this.#db(space, conversationId).all("SELECT id, title FROM panel_items WHERE conversation_id = ? AND copied = 1", conversationId).map((row) => ({ id: String(row.id), title: String(row.title) }));
+  }
 
   /** What a model writes gets the marks of its conversation. `marks` are those the text brings along itself. */
   create(space: UserSpace, conversationId: string, input: NewItem, by: Maker = "model", marks: Marks = {}): PanelItem {

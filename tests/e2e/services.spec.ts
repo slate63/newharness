@@ -5,9 +5,13 @@ import { type ServiceEntry, services } from "../../packages/core/src/connectors/
 import { TestClient } from "../fixtures/client.ts";
 import { startSignInConnector } from "../fixtures/mcp/oauth-http.ts";
 import { FakeWeb } from "../fixtures/fake-web.ts";
+import { leavingOn, stepsOf } from "../fixtures/leaving.ts";
+import { filePart, imagePart, startFiles } from "../fixtures/mcp/files-http.ts";
+import { drawnPng } from "../fixtures/pictures.ts";
 import { startLooksAndPosts } from "../fixtures/mcp/looks-and-posts.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
-import { confirmPassword, expect, password, test } from "./helpers.ts";
+import { confirmPassword, expect, password, send, test } from "./helpers.ts";
+import { fits } from "./making.ts";
 
 const pasteReturn = "http://localhost:47813/return";
 type Provider = Awaited<ReturnType<typeof startSignInConnector>>;
@@ -506,4 +510,74 @@ test("Address, Program, Config file and Bundle work as before", async ({ admin: 
   await dialogOf(page).getByRole("button", { name: "Save", exact: true }).click();
   await confirm(page);
   await expect(page.getByRole("link", { name: "Board" })).toBeVisible();
+});
+
+test("what a tool gave stands under its call: files, links with their whole address, and what is only for the person", async ({ admin: page, server }) => {
+  const cleanup: (() => unknown)[] = [];
+  const client = new TestClient(server.port);
+  await client.signIn("signin", { username: "ada", password });
+  await client.connect();
+  try {
+    const h = await leavingOn(server, client, cleanup);
+    const files = await startFiles();
+    cleanup.push(files.close);
+    await client.confirmed("server.updateSettings", { allowedPrivate: [...(await client.call("server.settings", {})).allowedPrivate, new URL(files.url).host] });
+    h.services.connectors.setTool(h.space.id, await h.save("Files", files.url), "chart", "allow");
+    const id = await h.chat();
+    const link = (uri: string, title: string) => ({ type: "resource_link" as const, uri, name: title, title });
+    const far = `https://plans.example/garden/2026?token=${"long".repeat(40)}#beds`;
+    files.answers.tool = { content: [
+      { type: "text", text: "The plan is ready." }, imagePart(drawnPng(400, 240)), filePart("files://garden plan.pdf", Buffer.from("%PDF-1.7\n%plan")),
+      link(far, "The plan on the web"), link("notes://garden/7", "**Notes** <b>on the beds</b>"),
+      { type: "text", text: "Your code for the gate is 4711.\n<b>Do not share it.</b>", annotations: { audience: ["user"] } },
+    ] };
+    server.model.script = (request) => (stepsOf(request) ? { text: "Here is the plan." } : { calls: [{ name: "call_tool", args: { name: "files.chart", arguments: {} } }] });
+    await page.goto(`http://localhost:${server.port}/#/c/${id}`);
+    await send(page, "Draw the garden");
+    await expect(page.getByText("Here is the plan.")).toBeVisible();
+    const cards = page.getByRole("list", { name: "Files", exact: true });
+    await expect(cards.getByRole("listitem")).toHaveCount(2);
+    await expect(cards.getByRole("img", { name: "chart.png" })).toBeVisible();
+    await expect(cards.getByText("garden plan.pdf")).toBeVisible();
+    const links = page.getByRole("list", { name: "Links from Files" });
+    await expect(links.getByRole("listitem")).toHaveCount(2);
+    // What opens is the address itself, whole, because the server chose the title.
+    const web = links.getByRole("link");
+    await expect(web).toHaveText(far);
+    await expect(web).toHaveAttribute("href", far);
+    await expect(web).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(links.getByText("The plan on the web")).toBeVisible();
+    await expect(links.getByText("**Notes** <b>on the beds</b>")).toBeVisible();
+    await expect(links.getByText("notes://garden/7")).toBeVisible();
+    const own = page.getByRole("region", { name: "From Files, only for you" });
+    await expect(own).toContainText("Your code for the gate is 4711.\n<b>Do not share it.</b>");
+    await expect(page.getByText("The model was not given this text.")).toBeVisible();
+    expect(JSON.stringify(server.model.requests)).not.toContain("4711");
+    for (const width of [1280, 390]) for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 1100 });
+      await page.emulateMedia({ colorScheme });
+      // On a narrow window the menu slides away first.
+      await page.waitForTimeout(400);
+      await fits(page);
+      expect(await web.evaluate((each) => { const { scrollHeight, clientHeight } = each as unknown as { scrollHeight: number; clientHeight: number }; return scrollHeight <= clientHeight; }), "the address is not cut off").toBe(true);
+      await page.screenshot({ path: `test-results/tool-gave-${width}-${colorScheme}.png`, animations: "disabled" });
+    }
+
+    // Many fold away. After text from the web, an address that nobody typed asks first.
+    files.answers.tool = { content: Array.from({ length: 9 }, (_, index) => link(`https://plans.example/${index}`, `Plan ${index}`)) };
+    h.brings(id, "read", { web: true });
+    await send(page, "Once more");
+    await page.getByRole("group", { name: "The assistant needs your permission" }).getByRole("button", { name: "Allow", exact: true }).click();
+    const second = page.getByRole("list", { name: "Links from Files" }).nth(1);
+    await expect(second.getByRole("listitem")).toHaveCount(6);
+    await page.getByRole("button", { name: "3 more links" }).click();
+    await expect(second.getByRole("listitem")).toHaveCount(9);
+    await expect(second.getByRole("link")).toHaveCount(0);
+    await second.getByRole("button", { name: "https://plans.example/8" }).click();
+    await expect(dialogOf(page).getByRole("region")).toHaveText("https://plans.example/8");
+    await page.keyboard.press("Escape");
+  } finally {
+    client.close();
+    for (const stop of cleanup) await stop();
+  }
 });

@@ -26,6 +26,14 @@ Every tool asks you first. Where **Let the assistant read without asking** is of
 | "The server's offline switch is on" | Nothing outside can be reached until an administrator switches it off. |
 | "... could not be connected" | It is saved. Press **Try again**, or open its page to change the address or the key. |
 
+## What a tool gives you
+
+What a tool of an MCP server returns stands below its line in the chat:
+
+- **Pictures and files** are cards with **Open**, **Download** and a paperclip that puts a copy into your message. They are listed under **Files** too.
+- **Links** are shown with their whole address, because the title is only what the MCP server calls it. Only addresses that begin with `https://` or `http://` can be opened, and nothing is fetched before you do. Once the chat holds text from the web, you are asked first.
+- **Only for you** stands above a text that the MCP server marked for you alone. The model reads that something was shown to you, and not what.
+
 ## Signing in
 
 Some MCP servers belong to a service where you have an account, such as a notes or task service. Such a server shows **Needs sign-in** until you have signed in there. Your password stays with the service. NewHarness only gets the permission you agree to.

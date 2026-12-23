@@ -26,4 +26,8 @@ export const services = {
   nameChanged: (name: string) => `It is now called "${name}" here. Change that if you like, and press Connect again.`,
   connect: "Connect", connecting: "Connecting", connectingTo: (name: string) => `Connecting ${name}`, goesOn: "You can close this. It goes on, and the list shows how far it is.", connected: (name: string) => `${name} is connected.`,
   failed: (name: string) => `${name} could not be connected`, mayHaveChanged: "This service may have changed since this list was made. You can enter its address yourself.", failedAtHome: "It is saved. Check that it is running and that its address and key are right. You can change them on its page.", openItsPage: "Open its page",
+  gave: {
+    links: (name: string) => `Links from ${name}`, moreLinks: (count: number) => (count === 1 ? "1 more link" : `${count} more links`),
+    onlyYou: (name: string) => `From ${name}, only for you`, notGiven: "The model was not given this text.",
+  },
 } as const;

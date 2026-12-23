@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, helperReports, panelFacts, runFacts } from "./describe-call.ts";
+import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, helperReports, panelFacts, runFacts, toolGave } from "./describe-call.ts";
 
 const call = (args: string) => describeCall({ id: "1", name: "run", arguments: args });
 describe("facts about a command", () => {
@@ -36,6 +36,27 @@ describe("connector calls", () => {
     expect(connectorCall(made("x"), { connector: "Notes", tool: "search" })).toEqual({ connector: "Notes", tool: "search" });
     expect(connectorCall(made("notes__find_page"), undefined)).toEqual({ connector: "notes", tool: "find_page" });
     expect(connectorCall(made("search"), null)).toEqual({ connector: "", tool: "search" });
+  });
+});
+
+describe("what a tool gave beside its words", () => {
+  const links = (...uris: string[]) => toolGave({ links: uris.map((uri, index) => ({ key: `k${index}`, connectorId: "c", uri, title: `Link ${index}` })) }).links;
+  it("shows an address whole, and opens only one of a page", () => {
+    expect(links("https://a.example/plan?x=1#top", "notes://1", "javascript:alert(1)", "data:text/html,<p>x", "file:///etc/passwd", "no address")).toEqual([
+      { key: "k0", title: "Link 0", address: "https://a.example/plan?x=1#top", opens: true }, { key: "k1", title: "Link 1", address: "notes://1", opens: false },
+      { key: "k2", title: "Link 2", address: "javascript:alert(1)", opens: false }, { key: "k3", title: "Link 3", address: "data:text/html,<p>x", opens: false },
+      { key: "k4", title: "Link 4", address: "file:///etc/passwd", opens: false }, { key: "k5", title: "Link 5", address: "no address", opens: false },
+    ]);
+  });
+  it("lets no address pass for another", () => {
+    // The first letter is a Cyrillic one, the second address begins with a name to sign in with, and the third turns its own end around.
+    expect(links("https://\u0430pple.example/", "https://bank.example@other.example/", "https://a.example/\u202Egpj.exe").map(({ address, opens }) => [address, opens])).toEqual([
+      ["https://xn--pple-43d.example/", true], ["https://bank.example@other.example/", false], ["https://a.example/%E2%80%AEgpj.exe", true],
+    ]);
+  });
+  it("copes with anything else in its place", () => {
+    for (const detail of [undefined, null, "x", {}, { links: "x", forUser: 3 }, { links: [3, null, {}, { key: "k", uri: 1, title: "t" }] }]) expect(toolGave(detail)).toEqual({ links: [], forUser: "" });
+    expect(toolGave({ forUser: "Only for you." }).forUser).toBe("Only for you.");
   });
 });
 

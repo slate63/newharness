@@ -24,6 +24,23 @@ export function madeFiles(detail: unknown): string[] {
   return Array.isArray(made) ? made.filter((id) => typeof id === "string") : [];
 }
 
+/** What a tool of an MCP server gave beside its words and files. All of it is the server's claim, so a page is opened only by the address that is shown. */
+export type GivenLink = { key: string; title: string; address: string; opens: boolean };
+export function toolGave(detail: unknown): { links: GivenLink[]; forUser: string } {
+  const facts = isRecord(detail) ? detail : {};
+  const links = Array.isArray(facts["links"]) ? facts["links"].filter(isRecord) : [];
+  return {
+    links: links.flatMap(({ key, uri, title }) => (typeof key === "string" && typeof uri === "string" && typeof title === "string" ? [{ key, title, ...pageOf(uri) }] : [])),
+    forUser: typeof facts["forUser"] === "string" ? facts["forUser"] : "",
+  };
+}
+/** An address as the browser reads it, which shows foreign letters in a host for what they are. A name before an @ could pass for the host, so that one does not open. */
+function pageOf(uri: string): { address: string; opens: boolean } {
+  if (!/^https?:/i.test(uri) || !URL.canParse(uri)) return { address: uri, opens: false };
+  const { href, username, password } = new URL(uri);
+  return { address: href, opens: !username && !password };
+}
+
 /** What an edit or a new file did, for the interface to draw. */
 export function changeFacts(detail: unknown): { path: string; diff: string; created: boolean } | null {
   if (!isRecord(detail) || typeof detail["diff"] !== "string" || typeof detail["path"] !== "string") return null;

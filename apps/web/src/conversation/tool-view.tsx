@@ -12,6 +12,7 @@ import { ActionButton, Badge, CopyButton } from "../ui/parts.tsx";
 import { argument, changeFacts, connectorCall, delegateFacts, describeCall, handedOn, panelFacts, runFacts } from "./describe-call.ts";
 import { HelpersCard, useHelperRows } from "./helpers-view.tsx";
 import type { ToolUse } from "./history.ts";
+import { ToolGave } from "./tool-gave.tsx";
 import { isWebCall } from "./web-call.ts";
 import { WebRow } from "./web-row.tsx";
 
@@ -52,6 +53,7 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
           {result?.body.spill && <p className="help">{words.spilled}</p>}
         </div>
       </details>
+      {connector && <ToolGave connector={connector} detail={result?.body.detail} />}
       {result?.body.ok && <DraftOffer conversationId={conversationId} use={use} />}
     </>
   );

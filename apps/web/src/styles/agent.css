@@ -76,7 +76,7 @@
 /* Beside an open panel the message box can be as narrow as on a phone. */
 .composer { container-type: inline-size; }
 @container (max-width: 34rem) {
-  .picker-fixed, .picker-effort .only-wide { display: none; }
+  .picker-effort .only-wide { display: none; }
   .picker-effort .only-narrow { display: inline !important; }
   .composer-controls .picker-mode { flex: 0 1 auto; }
 }

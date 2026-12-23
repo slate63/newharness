@@ -2,6 +2,7 @@ import type { ModelRef, ReasoningEffort } from "@newharness/protocol";
 import { findModel, modelLabel, models } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
+import { Icon } from "../ui/icons.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
 import { ModelMenu } from "./model-menu.tsx";
 
@@ -11,7 +12,7 @@ const efforts: ReasoningEffort[] = ["off", "low", "medium", "high"];
 export function ModelPicker({ selected, onSelect }: { selected: ModelRef | null; onSelect: (ref: ModelRef) => void }) {
   const label = selected ? modelLabel(selected) : words.chooseModel;
   return (
-    <Popover menu label={words.chooseModel} button={{ look: "quiet", small: true, className: "picker", "aria-label": `${words.model}: ${label}`, children: <><span className="picker-text">{label}</span><Caret /></> }}>
+    <Popover menu label={words.chooseModel} button={{ look: "quiet", small: true, className: "picker picker-model", "aria-label": `${words.model}: ${label}`, hint: label, children: <><Icon name="chip" size={16} /><span className="picker-text">{label}</span><Caret /></> }}>
       {(close) => <ModelMenu selected={selected} onSelect={(ref) => { close(); onSelect(ref); }} />}
     </Popover>
   );

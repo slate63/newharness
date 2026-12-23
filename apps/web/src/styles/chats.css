@@ -1,0 +1,18 @@
+.next-model { display: flex; align-items: flex-start; gap: 0.75rem; margin-bottom: 0.6rem; padding: 0.55rem 0.6rem 0.55rem 0.9rem; border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: var(--radius); background: var(--raised); font-size: var(--small); }
+.next-model > div { flex: 1; min-width: 0; display: grid; gap: 0.2rem; overflow-wrap: anywhere; }
+.next-model > .button { flex: none; }
+.next-model-blocked { border-inline-start-color: var(--warn); }
+/* The name of the model gives way before anything else does. */
+.composer-controls .picker-model { flex: 0 1000 auto; }
+.picker-model > .icon { display: none; }
+/* Agent work has a control more. Beside it a phone has room for a sign, but not for a name. */
+@container (max-width: 34rem) {
+  .composer-controls:has(.picker-mode) .picker-model { flex: none; }
+  .composer-controls:has(.picker-mode) .picker-model > .icon { display: block !important; }
+  .composer-controls:has(.picker-mode) .picker-model > :not(.icon) { display: none; }
+}
+@container (max-width: 26rem) {
+  .composer-controls .button { padding-inline: 0.3rem; }
+  .composer-controls:has(.picker-mode) .picker > svg:not(.icon), .composer-controls:has(.picker-mode) .picker-mode > svg { display: none; }
+}
+@container (max-width: 22rem) { .composer-controls:has(.picker-mode) .meter > svg { display: none; } }

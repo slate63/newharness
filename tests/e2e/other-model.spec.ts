@@ -11,7 +11,7 @@ test("after an answer from another model, that model stands beside the message b
   await send(page, "hello there");
   const answers = page.getByRole("article").getByText("Hello from the model.");
   await expect(answers).toBeVisible();
-  const label = page.locator(".picker-fixed");
+  const label = page.locator(".composer .picker-model");
   await expect(label).toHaveText("fake-model");
   await page.getByRole("button", { name: "Answer again with another model" }).click();
   await page.getByRole("menuitemradio", { name: /meadow/ }).click();

@@ -6,5 +6,13 @@ export const chats = {
   awayInstead: (own: string, name: string, machine: string) => `Your model for new chats, ${own}, is not available. ${name} on ${machine} is used instead.`,
   awayAlone: (own: string) => `Your model for new chats, ${own}, is not available, and there is no other yet.`,
   answeredInstead: (name: string, asked: string) => `The model program answered with ${name} instead of ${asked}.`,
+  /** `machine` is null when the model runs where the one before it does. */
+  answersNext: (name: string, machine: string | null, tokens: string) => `From your next message, ${name}${machine === null ? "" : ` on ${machine}`} answers. It reads the chat again, about ${tokens} tokens.`,
+  summarisesFirst: (now: string, next: string) => `${now} first writes a summary, because the chat is longer than ${next} can take.`,
+  summarisesItself: (now: string, next: string) => `${now} cannot be reached, so ${next} summarises the part that fits.`,
+  tooLongForNext: (next: string) => `This chat is longer than ${next} can take, and auto-compact is off. Compact it, or choose another model.`,
+  lengthUnknown: (next: string) => `How much ${next} takes is not known yet.`,
+  picturesNotShown: (count: number) => `${count === 1 ? "1 picture is" : `${count} pictures are`} not shown to it, because it cannot see.`,
+  undoModel: "Undo", undoModelHint: (now: string) => `Keep ${now}`,
   answeredAgain: (asked: string) => `The model program answered with ${asked} again.`,
 } as const;

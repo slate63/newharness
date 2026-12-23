@@ -15,6 +15,20 @@ A model can be switched off, hidden or removed. New chats then begin with the se
 
 A model program that is only not running at the moment is another matter. Its models stay on the list, and a chat with one of them says that it cannot be reached.
 
+## Another model in the middle of a chat
+
+The name beside the message box is a menu, also in a chat that has begun. In agent work on a phone it is a small sign in place of the name. Choose another model there, and it answers **from your next message on**. A reply that is being written is finished by the model that began it.
+
+Until you send that message, a line above the message box says who answers next and, when the model runs elsewhere, on which machine. That machine then gets the whole chat. **Undo** takes the choice back. The line also says:
+
+- **about how much the new model reads.** It has to read the chat again once, so its first answer takes longer. A program that holds only one model at a time has to load the other one first as well.
+- **whether a summary is written first.** That happens when the chat is longer than the new model can take. The model that has answered so far writes it, because it knows the whole chat. If it cannot be reached, the new one summarises the part that fits.
+- **how many pictures it is not shown,** when it cannot see. They stay in the chat, and a model that can see gets them again.
+
+If you switched auto-compact off, nothing is summarised by itself. A chat that is too long for the new model is then refused, and you can compact it or choose another model.
+
+**Answer again with another model** under a reply does the same, for a new version of that reply.
+
 ## When the model program answers with another model
 
 Some model programs answer with whatever model they have loaded, also when they are asked for another one. The chat then says "The model program answered with ... instead of ...", once, and the name above the reply is that of the model that answered. A name that is only written a little differently, for example with a tag, a date, a file ending or how far the file was made smaller (`Q4_K_M`), is taken for the same model.

@@ -240,7 +240,8 @@ export function MarkerView({ event }: { event: Marker }) {
   if (event.kind === "notice") return <NoticeView label={event.body.label} text={event.body.text} />;
   const { reason, summary, model, room, from } = event.body;
   const freed = room ? room.before - room.after : 0;
-  const said = reason === "compaction" && room && freed > 0 ? marks.compacted(formatTokens(room.before), formatTokens(room.after), formatTokens(freed)) : reason === "model" ? (sameModel(from, model) ? marks.preparedAgain : marks.model(modelLabel(model))) : reason === "start" ? "" : marks[reason];
+  const compacted = room && freed > 0 ? marks.compacted(formatTokens(room.before), formatTokens(room.after), formatTokens(freed)) : marks.compaction;
+  const said = reason === "compaction" ? (from && !sameModel(from, model) ? marks.compactedFor(compacted, modelLabel(model)) : compacted) : reason === "model" ? (sameModel(from, model) ? marks.preparedAgain : marks.model(modelLabel(model))) : reason === "start" ? "" : marks[reason];
   return (
     <div className="marker">
       <span>{said}</span>

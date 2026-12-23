@@ -45,8 +45,7 @@ test("send stands beside the message; model, reasoning and context on the right 
   for (const [colorScheme, width, height] of [["dark", 1280, 800], ["light", 1280, 800], ["dark", 375, 740]] as const) {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width, height });
-    // A phone has no room for the name of the model, which cannot be changed here.
-    await standsRight(page, [...(width > 800 ? [".picker-fixed"] : []), ".picker-effort", ".meter"]);
+    await standsRight(page, [".picker-model", ".picker-effort", ".meter"]);
     await page.waitForTimeout(300);
     await page.screenshot({ path: `test-results/composer-${colorScheme}-${width}.png` });
   }
@@ -55,11 +54,11 @@ test("send stands beside the message; model, reasoning and context on the right 
   await page.screenshot({ path: "test-results/composer-tall.png" });
   await box(page).fill("");
   // A long name gives way; it does not push the others over the paperclip.
-  await page.locator(".composer .picker-fixed").evaluate((element) => { element.textContent = "a-model-with-a-very-long-name-indeed-70b-instruct-q4"; });
+  await page.locator(".composer .picker-model .picker-text").evaluate((element) => { element.textContent = "a-model-with-a-very-long-name-indeed-70b-instruct-q4"; });
   await page.setViewportSize({ width: 900, height: 640 });
-  await standsRight(page, [".picker-fixed", ".picker-effort", ".meter"]);
+  await standsRight(page, [".picker-model", ".picker-effort", ".meter"]);
   await page.setViewportSize({ width: 320, height: 640 });
-  await standsRight(page, [".picker-effort", ".meter"]);
+  await standsRight(page, [".picker-model", ".picker-effort", ".meter"]);
   await page.locator(".composer .meter").click();
   await expect(page.getByRole("dialog", { name: "Context", exact: true })).toBeInViewport({ ratio: 1 });
 });

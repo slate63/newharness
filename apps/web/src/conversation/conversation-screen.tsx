@@ -29,11 +29,12 @@ import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
 import { Composer, useAttachBlock } from "./composer.tsx";
 import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
-import { EffortPicker } from "./controls.tsx";
+import { EffortPicker, ModelPicker } from "./controls.tsx";
 import { buildItems, isAnswered, type EventOf, type Item } from "./history.ts";
 import { LinkGuard } from "./link-dialog.tsx";
 import { LiveReply, MarkerView, Reply, UserMessage } from "./messages.tsx";
 import { choosable, defaultModel } from "./model-menu.tsx";
+import { NextModelLine } from "./next-model.tsx";
 import { PendingCards } from "./pending.tsx";
 import { ConversationProposals } from "../memory/proposals.tsx";
 import { useProject } from "../state/projects.ts";
@@ -96,7 +97,9 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
   const busy = activity !== "idle";
   const { connections, roles } = useStore(models);
   // The server answers with its default model where a conversation still names the engine of earlier versions.
-  const next = model.connectionId === builtInEngine ? defaultModel(connections, roles) : model;
+  const current = model.connectionId === builtInEngine ? defaultModel(connections, roles) : model;
+  // The one the person chose answers from the next message on.
+  const next = conversation.nextModel ?? current;
   useLengthCheck(next?.connectionId, next?.model, context?.assumed === true);
   const history = useMemo(() => buildItems(events, head), [events, head]);
   const answered = useMemo(() => isAnswered(events, head), [events, head]);
@@ -186,18 +189,19 @@ function OpenedConversation({ opened, conversation }: { opened: OpenConversation
         <ConversationProposals id={id} />
         <SkillBar id={id} projectId={conversation.projectId} active={conversation.skills} suggested={opened.suggested} last={lastUser} busy={busy} />
         <ModelTrouble model={next} />
-        {next !== model && <ModelTakesOver next={next} />}
+        {!conversation.nextModel && current !== model && <ModelTakesOver next={current} />}
         <NothingAnswers model={model} />
         {context && <ContextWarning id={id} context={context} busy={busy} onCompact={jump} />}
+        {context && current && <NextModelLine id={id} current={current} context={context} />}
         <Composer
           draftId={id} projectId={conversation.projectId} workspaceId={conversation.workspaceId} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
           beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} onSwitch={(web) => updateConversation({ id, web })} />}
           controls={
             <>
-              <span className="picker-fixed" title={words.modelFixed}>{modelLabel(model)}</span>
+              <ModelPicker selected={next ?? model} onSelect={(ref) => void updateConversation({ id, model: ref })} />
               {isAgent && <ModePicker mode={conversation.mode} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
-              <EffortPicker model={model} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
-              {context && <ContextMeter id={id} context={context} most={findModel(connections, next)?.model.contextMaximum ?? null} busy={busy} onCompact={jump} skills={{ active: conversation.skills, projectId: conversation.projectId, last: lastUser }} />}
+              <EffortPicker model={next} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
+              {context && <ContextMeter id={id} context={context} most={findModel(connections, current)?.model.contextMaximum ?? null} busy={busy} onCompact={jump} skills={{ active: conversation.skills, projectId: conversation.projectId, last: lastUser }} />}
             </>
           }
         />
@@ -215,7 +219,7 @@ const hasRunningTool = (item: Extract<Item, { type: "reply" }>): boolean => {
 function ItemView({ id, item, busy, live, newest, conversation, onRewind }: { id: string; item: Item; busy: boolean; live: boolean; newest: boolean; conversation: Conversation; onRewind: ((event: EventOf<"user">) => void) | null }) {
   if (item.type === "user") return <UserMessage id={id} item={item} busy={busy} onRewind={onRewind} />;
   if (item.type === "marker") return <MarkerView event={item.event} />;
-  return <Reply id={id} item={item} busy={busy} live={live} newest={newest} waiting={conversation.activity === "waiting"} lastModel={conversation.model} />;
+  return <Reply id={id} item={item} busy={busy} live={live} newest={newest} waiting={conversation.activity === "waiting"} lastModel={conversation.nextModel ?? conversation.model} />;
 }
 
 /** The connection of the model that answers next is switched off, so the server would refuse. */

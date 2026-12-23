@@ -17,7 +17,7 @@ export const chat = {
   speed: (rate: string) => `${rate} tokens per second`, tokens: (count: string) => `${count} tokens`,
   streaming: "The assistant is replying.", finished: "Reply finished.",
   effort: "Reasoning effort", efforts: { off: "Off", low: "Low", medium: "Medium", high: "High" }, effortShort: (value: string) => `Reasoning: ${value}`,
-  model: "Model", chooseModel: "Choose a model", modelFixed: "The model is fixed once a conversation starts. Use \"Answer again with another model\" on a reply to branch.", modelGone: "Unknown model",
+  model: "Model", chooseModel: "Choose a model", modelGone: "Unknown model",
   runsOn: (machine: string) => `Runs on ${machine}`, noModels: "No model can be chosen yet.",
   options: "Options for this chat", incognito: "Incognito", incognitoHelp: "Nothing is kept after you close it: no history, no search, no memory.",
   incognitoOn: "Incognito chat. It is wiped from the server when you close it.", instructions: "Instructions for this chat", instructionsHelp: "Added to your general instructions. They are fixed once the chat starts.",

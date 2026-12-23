@@ -117,7 +117,6 @@
 .picker { max-width: 16rem; min-width: 0; }
 .composer-controls .meter, .composer-controls .picker-effort, .picker-mode { flex: none; }
 .picker-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picker-fixed { max-width: 14rem; padding: 0 0.55rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--small); }
 .meter { font-variant-numeric: tabular-nums; }
 .ring-back, .ring-front { fill: none; stroke-width: 2.5; stroke: var(--line); }
 .ring-front { stroke: var(--accent); }
@@ -266,7 +265,6 @@
   .new-chat { padding: 1rem 1rem 2rem; align-items: start; }
   .card-form { grid-template-columns: 1fr; }
   .change-lines > div { grid-template-columns: minmax(0, 1fr); }
-  .picker-fixed { display: none; }
 }
 
 .setup-offer { width: 100%; display: flex; align-items: center; gap: 0.75rem; padding: 0.8rem 0.6rem 0.8rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }

@@ -233,7 +233,7 @@ test("the globe goes away when the administrator switches the web off, and moves
     const all: unknown[] = [];
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 800 });
-      for (const part of [".composer-line .button-primary", ".picker:not(.picker-effort)", ".picker-fixed", ".picker-effort", ".meter", ".composer-row > :first-child"]) all.push(await page.locator(`.composer ${part}`).filter({ visible: true }).boundingBox({ timeout: 500 }).catch(() => null));
+      for (const part of [".composer-line .button-primary", ".picker:not(.picker-effort)", ".picker-effort", ".meter", ".composer-row > :first-child"]) all.push(await page.locator(`.composer ${part}`).filter({ visible: true }).boundingBox({ timeout: 500 }).catch(() => null));
     }
     return all;
   };
@@ -275,9 +275,11 @@ test("on a phone the globe lies under none of the controls of agent work, where 
     for (const width of [320, 360, 390]) {
       await page.setViewportSize({ width, height: 640 });
       const places = await page.locator(".composer-row button").filter({ visible: true }).evaluateAll((all) => all.map((each) => { const { left, right } = each.getBoundingClientRect(); return { left, right }; }));
-      expect(places).toHaveLength(5);
+      expect(places).toHaveLength(6);
       for (const [index, { left }] of places.entries()) expect(left, `${mode}, control ${index} at ${width} pixels`).toBeGreaterThanOrEqual((places[index - 1]?.right ?? 0) - 0.5);
-      if (mode === "ask") expect(await page.locator(".composer-row .picker-text").evaluateAll((all) => all.filter((each) => each.scrollWidth > each.clientWidth).map((each) => each.textContent)), `cut off at ${width} pixels`).toEqual([]);
+      if (process.env.NH_SCREENSHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `test-results/change-model/agent-${mode}-${width}.png` }); }
+      expect(places[2] && places[2].right - places[2].left, `the model's control at ${width} pixels`).toBeGreaterThan(24);
+      if (mode === "ask") expect(await page.locator(".composer-row .picker-text").filter({ visible: true }).evaluateAll((all) => all.filter((each) => each.scrollWidth > each.clientWidth).map((each) => each.textContent)), `cut off at ${width} pixels`).toEqual([]);
     }
   }
 });

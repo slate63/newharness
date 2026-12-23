@@ -4,6 +4,7 @@ import "./styles/controls.css";
 import "./styles/shell.css";
 import "./styles/markdown.css";
 import "./styles/conversation.css";
+import "./styles/chats.css";
 import "./styles/panel.css";
 import "./styles/connectors.css";
 import "./styles/agent.css";

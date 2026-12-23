@@ -65,3 +65,9 @@ describe("a form a connector asks for", () => {
     expect(readEntered(fields, { a: " ", n: "many", b: "false" }).problems).toEqual({ a: "required", n: "number" });
   });
 });
+
+it("does not ask for the path of the workspace that named a server, only of one the person wrote", () => {
+  const transport = { type: "program" as const, command: "db", args: ["${workspaceFolder}", "${MY_PROJECT_DIR}", "${LEVEL}"], environment: {}, secretEnvironment: [] };
+  expect(valueNames({ transport, missingValues: [], workspaceId: "w" })).toEqual(["LEVEL"]);
+  expect(valueNames({ transport, missingValues: [] })).toEqual(["workspaceFolder", "MY_PROJECT_DIR", "LEVEL"]);
+});

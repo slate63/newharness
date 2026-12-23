@@ -1,9 +1,10 @@
-import type { Connector, ToolSetting } from "@newharness/protocol";
+import { type Connector, serverNames, type ToolSetting } from "@newharness/protocol";
 import { useState } from "react";
 import { attempt, call } from "../state/calls.ts";
-import { change, loadConnectors } from "../state/connectors.ts";
+import { change, connectors, loadConnectors } from "../state/connectors.ts";
 import { go } from "../state/route.ts";
 import { useIsAdministrator } from "../state/server-info.ts";
+import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Fact, Names } from "../skills/facts.tsx";
 import { Button } from "../ui/button.tsx";
@@ -11,7 +12,7 @@ import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
 import { Switch } from "../ui/field.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Notice } from "../ui/parts.tsx";
-import { EnableSwitch, NextStep, ConnectorMark } from "./connectors-screen.tsx";
+import { EnableSwitch, NextStep, ConnectorMark, WorkspaceLink } from "./connectors-screen.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
 import { type AddedConnector, argumentHint, promptCommand, valueNames, whereItRuns } from "./form.ts";
 import { SignInDialog } from "./sign-in-dialog.tsx";
@@ -24,7 +25,10 @@ const manyTools = 8;
 export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
   const [dialog, setDialog] = useState<"edit" | "values" | "delete" | "sign-in" | null>(null);
   const administrator = useIsAdministrator();
-  const { id, name, scope, transport, enabled, signedIn, sharedCredential, alwaysLoad, prompts, log, hosts, protocol, problem, state, wantsScope } = connector;
+  const { id, name, scope, transport, enabled, signedIn, sharedCredential, alwaysLoad, prompts, log, hosts, protocol, problem, state, wantsScope, workspaceId } = connector;
+  const list = useStore(connectors, (each) => each.list);
+  // In its workspace it can go by another name, so that one of the person's own keeps its name.
+  const promptsAs = (workspaceId && serverNames(list ?? [], workspaceId).get(id)) || name;
   const mayEdit = scope === "personal" || administrator;
   const mayGiveValues = valueNames(connector).length > 0 && (mayEdit || !sharedCredential);
   // Where it could not even connect, the step above leads to the same sign-in.
@@ -43,6 +47,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
         <EnableSwitch connector={connector} />
         <span className="connector-state"><ConnectorMark state={connector.state} /></span>
         <NextStep connector={connector} />
+        <WorkspaceLink connector={connector} />
       </div>
       {problem && <Notice tone="error">{problem}</Notice>}
       {wantsScope !== undefined && <Notice tone="warn" action={mayAllow && <Button small look="primary" needsServer onClick={() => setDialog("sign-in")}>{words.allowScope}</Button>}>{wantsScope ? words.wantsScope(wantsScope.split(" ").join(", ")) : words.wantsUnnamed}</Notice>}
@@ -51,16 +56,16 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
         {enabled && <ActionButton small action={() => change(call("connectors.restart", { id }))}>{words.restart}</ActionButton>}
         {signedIn && (mayEdit || !sharedCredential) && <ActionButton small action={() => change(call("connectors.signOut", { id }))}>{words.signOut}</ActionButton>}
         {mayGiveValues && <Button small needsServer onClick={() => setDialog("values")}>{words.steps.values}</Button>}
-        {mayEdit && <Button small needsServer onClick={() => setDialog("edit")}>{words.edit}</Button>}
+        {mayEdit && !workspaceId && <Button small needsServer onClick={() => setDialog("edit")}>{words.edit}</Button>}
         {mayEdit && <Button small needsServer onClick={() => setDialog("delete")}>{words.delete}</Button>}
       </div>
       <Tools connector={connector} />
-      <Switch label={words.alwaysLoad} help={words.alwaysLoadHelp} checked={alwaysLoad} onChange={(on) => change(call("connectors.setAlwaysLoad", { id, alwaysLoad: on }))} />
+      {!workspaceId && <Switch label={words.alwaysLoad} help={words.alwaysLoadHelp} checked={alwaysLoad} onChange={(on) => change(call("connectors.setAlwaysLoad", { id, alwaysLoad: on }))} />}
       {prompts.length > 0 && (
         <section aria-label={words.prompts}>
           <h2 className="group-title">{words.prompts}</h2>
           <p className="help">{words.promptsHelp}</p>
-          <ul className="rows">{prompts.map((prompt) => <li key={prompt.name} className="row-card"><div className="row-main"><p className="download-name"><code>/{promptCommand(name, prompt.name)} {argumentHint(prompt.arguments)}</code></p>{prompt.description && <p className="help">{prompt.description}</p>}</div></li>)}</ul>
+          <ul className="rows">{prompts.map((prompt) => <li key={prompt.name} className="row-card"><div className="row-main"><p className="download-name"><code>/{promptCommand(promptsAs, prompt.name)} {argumentHint(prompt.arguments)}</code></p>{prompt.description && <p className="help">{prompt.description}</p>}</div></li>)}</ul>
         </section>
       )}
       <section aria-label={words.facts}>

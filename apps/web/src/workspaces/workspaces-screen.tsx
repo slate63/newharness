@@ -19,6 +19,7 @@ import { AddWorkspaceDialog, CredentialFields, type Credential } from "./add-wor
 import { BranchPicker } from "./place.tsx";
 import { FileBrowser } from "./file-browser.tsx";
 import { HostChoices } from "./host-choices.tsx";
+import { WorkspaceServers } from "./workspace-servers.tsx";
 
 const words = strings.workspaces;
 
@@ -100,6 +101,7 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
       </Part>
       {shownGit && <GitPart workspace={{ ...workspace, git: shownGit }} />}
       <Part title={words.files}><FileBrowser id={id} version={version} singly={offered !== undefined} /></Part>
+      {!isUntrusted(workspace) && <WorkspaceServers workspace={workspace} />}
       <HostChoices workspace={workspace} />
       {dialog === "rename" && <RenameWorkspace workspace={workspace} onClose={() => setDialog(null)} />}
       {dialog === "delete" && <ConfirmDialog danger title={offered ? strings.folders.removeTitle(name) : words.deleteTitle(name)} text={offered ? strings.folders.removeText : words.deleteText} action={offered ? strings.remove : words.delete} onClose={() => setDialog(null)} onConfirm={() => void remove()} />}

@@ -49,12 +49,14 @@ export const isWebAddress = (address: string): boolean => URL.canParse(address) 
 export const nameIsValid = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/.test(name);
 
 /** Every value a person may give for a saved connector: its secrets, and what `${NAME}` stands for in its definition. */
-export function valueNames({ transport, missingValues }: Pick<Connector, "transport" | "missingValues">): string[] {
+export function valueNames({ transport, missingValues, workspaceId }: Pick<Connector, "transport" | "missingValues" | "workspaceId">): string[] {
   if (transport.type === "built-in") return [];
   const texts = transport.type === "program" ? [transport.command, ...transport.args, ...Object.values(transport.environment)] : [transport.url, ...Object.values(transport.headers)];
   const secrets = transport.type === "program" ? transport.secretEnvironment : transport.secretHeaders;
   const inside = texts.flatMap((text) => [...text.matchAll(/\$\{([A-Za-z_]\w*)(?::-[^}]*)?\}/g)].map((match) => match[1] ?? ""));
-  return [...new Set([...missingValues, ...secrets, ...inside])].filter(Boolean);
+  // The server fills in the path of a workspace by itself, and only for the servers of its file.
+  const isPath = (name: string): boolean => Boolean(workspaceId) && (name === "workspaceFolder" || name.endsWith("PROJECT_DIR"));
+  return [...new Set([...missingValues, ...secrets, ...inside])].filter((name) => name !== "" && !isPath(name));
 }
 
 export const draftParams = (draft: ConnectorDraft, name: string, given: Record<string, string>, scope: Connector["scope"], sharedCredential: boolean): Params<"connectors.save"> => ({

@@ -6,6 +6,7 @@ import { change, connectors } from "../state/connectors.ts";
 import { routeAddress } from "../state/route.ts";
 import { serverInfo, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
+import { useWorkspace } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Switch } from "../ui/field.tsx";
@@ -67,12 +68,18 @@ function ConnectorRow({ connector }: { connector: AddedConnector }) {
     <li className="row-card">
       <div className="row-main">
         <h3><a href={routeAddress({ screen: "connectors", id })}>{name}</a></h3>
-        <p className="facts"><span>{words[transport.type]}</span><span className="mono one-line">{whereItRuns(transport)}</span>{tools.length > 0 && <span>{words.toolCount(tools.length)}</span>}{sharedCredential && <span>{words.sharedCredential}</span>}</p>
+        <p className="facts"><span>{words[transport.type]}</span><span className="mono one-line">{whereItRuns(transport)}</span>{tools.length > 0 && <span>{words.toolCount(tools.length)}</span>}{sharedCredential && <span>{words.sharedCredential}</span>}<WorkspaceLink connector={connector} /></p>
         <p className="connector-state"><ConnectorMark state={connector.state} />{problem && <span className="problem">{problem}</span>}</p>
       </div>
       <div className="row-actions"><NextStep connector={connector} /><EnableSwitch connector={connector} hideLabel /></div>
     </li>
   );
+}
+
+/** The workspace whose file named a server. It is changed there and not here. */
+export function WorkspaceLink({ connector: { workspaceId } }: { connector: Connector }) {
+  const workspace = useWorkspace(workspaceId);
+  return workspace && <a href={routeAddress({ screen: "workspaces", id: workspace.id })}>{strings.workspaces.in(workspace.name)}</a>;
 }
 
 /** The state in words, with a shape of its own so that colour is never the only sign. */
@@ -82,9 +89,10 @@ export function ConnectorMark({ state }: { state: Connector["state"] }) {
 }
 
 export function EnableSwitch({ connector, hideLabel = false, label = words.enabled }: { connector: Connector; hideLabel?: boolean; label?: string }) {
-  const { id, name, enabled } = connector;
+  const { id, name, enabled, problem, workspaceId } = connector;
   // The built-in server gives a reason while it is off only when the administrator switched it off for everyone.
-  const blocked = connector.transport.type === "built-in" && !enabled && connector.problem ? connector.problem : null;
+  // One of a workspace gives a reason while it is off only when it must not be used now.
+  const blocked = (connector.transport.type === "built-in" || workspaceId) && !enabled && problem ? problem : null;
   return <Switch hideLabel={hideLabel} label={hideLabel ? words.enable(name) : label} checked={enabled} blocked={blocked} onChange={(on) => change(call("connectors.enable", { id, enabled: on }))} />;
 }
 

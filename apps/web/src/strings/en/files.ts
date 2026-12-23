@@ -11,4 +11,11 @@ export const files = {
   project: "Project", folder: "Folder", folderHelp: "Leave it empty for the top. A folder that does not exist is made.", nowhere: "You have no project and no workspace yet. Make one, and you can keep files in it.",
   kept: (name: string, place: string) => `Kept in ${place} as ${name}.`, inPanel: "the side panel",
   copyToWorkspace: (count: number) => (count === 1 ? "Copy the file into the workspace" : `Copy the ${count} files into the workspace`), copyHelp: "The copies go into the folder from-chat.",
+  servers: {
+    title: "MCP servers in this workspace", lead: "From its file .mcp.json. None of them runs until you add it.", add: "Add", addNamed: (name: string) => `Add ${name}`, notNow: "Not now", notNowNamed: (name: string) => `Not now: ${name}`, declined: (count: number) => `Not now (${count})`,
+    remove: "Remove", removeNamed: (name: string) => `Remove ${name}`, states: { added: "Added", changed: "Changed" }, before: "Before", now: "Now", hiddenChange: "Something changed that is not shown here: a value that looks secret, or a setting NewHarness does not use.",
+    writes: "It can read and change this workspace's files.", onScreen: "Open it on the MCP screen", remote: "NewHarness contacts this address for you. It receives what the assistant sends to its tools, and any values you give.", program: "NewHarness runs this command for you in the sandbox. A package that npx or uvx names is downloaded from the public registry first. Apart from that it has no network.",
+    needed: (name: string) => `Fill in ${name} first.`, fromFile: "From the file. You can change it.", mayBeEmpty: "You can leave it empty.", emptyKeeps: "You can leave it empty. If you gave one before, that stays.",
+    secretFromFile: "Leave it empty to use the value from the file, if it holds one.", secretAgain: "Leave it empty to use the value from the file, also if you gave one of your own before. If the file holds none, your own stays.",
+  },
 } as const;

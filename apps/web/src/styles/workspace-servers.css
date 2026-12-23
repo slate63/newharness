@@ -1,0 +1,7 @@
+.workspace-server > .row-main, .server-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+.server-name { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.6rem; }
+.workspace-server h3 { min-width: 0; overflow-wrap: anywhere; }
+.workspace-server .connector-state { margin-top: 0; }
+/* Nothing of what a person agrees to is hidden behind a scroll bar of its own. */
+.workspace-server .subject, .server-facts .subject { max-height: none; margin-top: 0.2rem; }
+.declined-servers { width: 100%; }

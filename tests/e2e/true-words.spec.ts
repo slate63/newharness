@@ -23,10 +23,9 @@ test("the question of trust speaks only of the files that are read", async ({ ad
   const { id } = await broughtFiles(server);
   await page.goto(`http://localhost:${server.port}/#/workspaces/${id}`);
   const question = page.getByRole("region", { name: "Do you trust what is in this workspace?" });
-  await expect(question).toContainText("Until you trust it, its AGENTS.md is not read.");
-  await expect(question).not.toContainText("MCP");
+  await expect(question).toContainText("Until you trust it, its AGENTS.md and its MCP server file are not read. Trusting it starts no new server.");
   await question.getByRole("button", { name: "Trust this workspace" }).click();
-  await expect(page.getByTitle("Its instruction files are read when work starts here.")).toHaveText("Trusted");
+  await expect(page.getByTitle("Its instruction files are read when work starts here. Its MCP servers are offered below.")).toHaveText("Trusted");
 });
 
 test("downloading everything is offered only where it works, and single files everywhere", async ({ admin: page, server }) => {

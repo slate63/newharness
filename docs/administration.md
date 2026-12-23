@@ -368,7 +368,7 @@ Each person can switch it off for themselves. To switch it off for everyone, ope
 The server contacts another machine only by the routes in [privacy.md](privacy.md). Three settings under Server settings control them:
 
 - **Allowed private addresses.** The server refuses loopback, private and link-local addresses unless they are listed, so nobody can use it to look around your network. One per line, such as `host.docker.internal:11434`. When you add a connection, ticking **Allow this private address** adds it here. Members cannot do that.
-- **Hosts that can be offered.** The hosts that members may use for their own model connections, MCP servers, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one.
+- **Hosts that can be offered.** The hosts that members may use for their own model connections, MCP servers, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one. An MCP server that the `.mcp.json` of a workspace names follows the same list: a member can add it only when its host is on it. See [MCP servers that a workspace names](guide/files.md#mcp-servers-that-a-workspace-names).
 - **Offline mode.** Stops every route except connections to models at listed private addresses. A model program on your own network therefore keeps working.
 
 Everything the server sent, or refused to send, is in the connection log under **Privacy**. Members see their own entries, administrators all of them.

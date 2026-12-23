@@ -8,9 +8,13 @@ const day = "(?:0[1-9]|[12]\\d|3[01])";
 /** What programs put behind a name: a tag or the number of a loaded copy, or the date of a version, which some write as year and month alone. */
 const addition = new RegExp(`^(?::.*|-(?:20\\d{2}-${month}-${day}|20\\d{2}${month}${day}|${month}${day}|2\\d${month}))$`, "s");
 
+/** Endings that say how a file was packed or made smaller, or that the newest version is meant, but not which model it is. They stand at the end or before a tag. */
+const packing = /(?:[-.](?:gguf|mlx|awq|gptq|ud|i1|i?q\d\w*|b?f16|fp16|f32|fp8|int[48]|\d{1,2}bit|latest))+(?=:|$)/;
+const unpacked = (name: string): string => bareModelName(name).replace(packing, "");
+
 /** Whether two names mean the same model: programs write the name they were asked for a little differently. */
 export function sameModelName(a: string, b: string): boolean {
-  const [short = "", long = ""] = [bareModelName(a), bareModelName(b)].sort((one, other) => one.length - other.length);
+  const [short = "", long = ""] = [unpacked(a), unpacked(b)].sort((one, other) => one.length - other.length);
   return short === long || (short !== "" && long.startsWith(short) && addition.test(long.slice(short.length)));
 }
 

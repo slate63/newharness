@@ -45,7 +45,7 @@ describe("a goal read from the events", () => {
 
   it("stays when Goal reached has no check before it", () => {
     expect(goalOn(set().reply("Goal reached").path)).toEqual({ text: goal, checks: 0 });
-    expect(goalOn(asked().user().reply("Goal reached").path)).toEqual({ text: goal, checks: 1 });
+    expect(goalOn(asked().user().reply("Goal reached").path)).toEqual({ text: goal, checks: 0 });
   });
 
   it("is not judged by the note that a reply was stopped, nor by a call the person started", () => {
@@ -63,6 +63,13 @@ describe("a goal read from the events", () => {
     expect(goalOn(h.reply("", ["bash"]).result("bash").path)?.checks).toBe(0);
     expect(goalOn(check(h).path)?.checks).toBe(1);
     expect(goalOn(h.notice(goOnNotice).path)?.checks).toBe(0);
+  });
+
+  it("a message from the person begins the count anew", () => {
+    const h = asked().reply("Goal not reached.").notice(checkNotice(goal)).reply("Goal not reached.");
+    expect(goalOn(h.path)?.checks).toBe(2);
+    expect(goalOn(h.user().path)).toEqual({ text: goal, checks: 0 });
+    expect(goalOn(h.reply("I tried.").notice(checkNotice(goal)).path)?.checks).toBe(1);
   });
 
   it("does not begin anew after a failed tool result", () => {

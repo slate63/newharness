@@ -440,6 +440,8 @@ export class Engine {
         const shown = this.shownModel(space, id);
         store.setHead(id, options.parentId);
         this.#moveModels(space, id, shown);
+        // The goal is that of the branch.
+        this.announce(space, id);
       }
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
       await this.#hooks.still(store.get(id), run.abort.signal);
@@ -546,6 +548,8 @@ export class Engine {
   /** After a move to another branch. `shown`: the model that is to answer there. Without one it is that of the branch, or the one chosen for the next message. */
   followBranch(space: UserSpace, id: string, shown: ModelRef = space.conversation(id).nextModel ?? this.modelInUse(space, id) ?? space.conversation(id).model): void {
     this.#moveModels(space, id, shown);
+    // The goal is that of the branch.
+    this.announce(space, id);
     this.sendContext(space, id);
   }
 
@@ -643,8 +647,8 @@ export class Engine {
   }
   /** Sets the condition that the work goes on until, or takes it away with null. A new goal starts the work if none is under way. */
   setGoal(space: UserSpace, id: string, goal: string | null, { quiet = false }: { quiet?: boolean } = {}): void {
-    const { kind, parentId, helper, archived } = space.conversation(id);
-    if (kind !== "agent" || parentId || helper || archived) throw new UserError("refused", "Goals are for agent work.");
+    const { kind, parentId, archived } = space.conversation(id);
+    if (kind !== "agent" || parentId || archived) throw new UserError("refused", "Goals are for agent work.");
     const path = space.storeFor(id).path(id);
     const run = this.#runs.get(id);
     const waiting = run?.notes.at(-1);
@@ -660,7 +664,8 @@ export class Engine {
     else {
       this.#startAgain(space, id, quiet, () => {
         this.closeOpenCalls(space, id, cutShort);
-        this.beforeMarker(space, id);
+        // After a pause it is a Go on too, or the counts that led to the pause would end the work again at once.
+        if (isPaused(path)) this.noteGoOn(space, id); else this.beforeMarker(space, id);
         this.append(space, id, "notice", note);
       });
     }

@@ -10,7 +10,9 @@ import { createHarness } from "../../fixtures/harness.ts";
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 const goal = "all three files exist";
 const write = defineTool({ name: "write", description: "Writes.", kinds: ["agent"], parameters: z.object({ n: z.number() }), run: async () => ({ text: "Written.", summary: "written" }) });
-const tools = () => [todoTool, write];
+/** Answers the same whatever is asked, so a model that only looks learns nothing. */
+const search = defineTool({ name: "search", description: "Searches.", kinds: ["agent"], parameters: z.object({ n: z.number() }), run: async () => ({ text: "Nothing found.", summary: "nothing" }) });
+const tools = () => [todoTool, write, search];
 const says = (text: string): FakeReply => ({ text });
 const writes = (n: number, text = ""): FakeReply => ({ text, calls: [{ name: "write", args: { n } }] });
 /** A list of one task. */
@@ -75,6 +77,16 @@ describe("a goal", () => {
     expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check", "go-on", "goal:check", "goal:check"]);
     expect(h.reply(id)?.body).toMatchObject({ finish: "stopped", problem: goalLeft });
     expect(goalNow(h, id)).toBe(goal);
+  });
+
+  it("is asked about again after a message from the person, though the work was paused for it", async () => {
+    const { h, id } = await withGoal([says("a"), says("Goal not reached."), says("Goal not reached."), says("I looked again."), says("Goal reached.")]);
+    expect(h.reply(id)?.body).toMatchObject({ problem: goalLeft });
+    await h.say(id, "look in the other folder");
+    expect(h.model.requests).toHaveLength(5);
+    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check", "goal:check"]);
+    expect(lastSent(h, 4)).toContain("The user's goal is: all three files exist");
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "Goal reached." });
   });
 
   it("finishes the list first", async () => {
@@ -178,6 +190,20 @@ describe("setting a goal", () => {
     expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "Goal reached." });
   });
 
+  it("starts work again that was paused because it stood still", async () => {
+    const h = await createHarness((_request, index) => (index < 50 ? { calls: [{ name: "search", args: { n: index % 2 } }] } : says(index === 50 ? "Found it." : "Goal reached.")), { tools });
+    const { id } = h.create({ kind: "agent" });
+    await h.say(id, "find it");
+    expect(h.model.requests).toHaveLength(50);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stopped", problem: expect.stringContaining("Paused after 50 steps") });
+    h.engine.setGoal(h.ada, id, goal);
+    await rests(h, id);
+    expect(h.model.requests).toHaveLength(52);
+    expect(lastSent(h, 50)).toContain("The user set a goal for this work: all three files exist");
+    expect(told(h, id)).toEqual(["go-on", "goal", "goal:check"]);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "Goal reached." });
+  });
+
   it("is not lost when the work is stopped before it was read", async () => {
     const { h, id } = await without((set) => [() => { set(goal); return slow; }]);
     const { finished } = await h.engine.send(h.ada, id, { text: "make three files", attachments: [] });
@@ -193,8 +219,8 @@ describe("setting a goal", () => {
     const { h, id } = await withGoal([says("a"), says("Goal not reached."), says("Goal not reached."), says("Goal not reached."), says("Goal not reached.")]);
     h.engine.setGoal(h.ada, id, goal);
     await rests(h, id);
-    expect(h.model.requests).toHaveLength(5);
-    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check", "goal", "goal:check", "goal:check"]);
+    expect(h.model.requests).toHaveLength(6);
+    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check", "go-on", "goal", "goal:check", "goal:check"]);
     h.engine.setGoal(h.ada, id, null);
     expect(h.engine.isRunning(id)).toBe(false);
     expect(goalNow(h, id)).toBeNull();
@@ -205,12 +231,45 @@ describe("setting a goal", () => {
 
   it("is refused in a chat, for a helper and before the first message", async () => {
     const h = await createHarness(undefined, { tools });
-    const chat = h.create(), helper = h.create({ kind: "agent", helper: { kind: "scout", files: null, taskId: "" } }), archived = h.create({ kind: "agent" }), empty = h.create({ kind: "agent" });
+    const chat = h.create(), helper = h.create({ kind: "agent", helper: { kind: "scout", files: null, taskId: "a" } }), archived = h.create({ kind: "agent" }), empty = h.create({ kind: "agent" });
+    h.ada.conversations.update(helper.id, { parentId: empty.id });
     h.ada.conversations.update(archived.id, { archived: true });
     for (const { id } of [chat, helper, archived]) expect(() => h.engine.setGoal(h.ada, id, goal)).toThrow("Goals are for agent work.");
     expect(() => h.engine.setGoal(h.ada, empty.id, goal)).toThrow("Say what to do first, then set the goal.");
     expect(path(h, empty.id)).toEqual([]);
     expect(h.engine.isRunning(empty.id)).toBe(false);
+  });
+
+  it("is taken by agent work that the person began with a helper of their own", async () => {
+    const { h } = await without(() => [says("Hello."), says("Goal reached.")]);
+    const own = { id: "one", hash: "", brief: "Look after the garden.", tools: ["write"], writes: true, model: "inherit", effort: null, mode: null, skills: [], servers: [], maxTurns: 40, notes: "", keepsNotes: false, outside: false };
+    const { id } = h.create({ kind: "agent", helper: { kind: "gardener", files: null, taskId: "", own } });
+    await h.say(id, "hello");
+    h.engine.setGoal(h.ada, id, goal);
+    expect(goalNow(h, id)).toBe(goal);
+    await rests(h, id);
+    expect(h.model.requests).toHaveLength(2);
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("is shown as the branch in force has it, and every page is told", async () => {
+    const { h, id } = await without(() => [says("Hello."), says("a"), says("Goal not reached."), says("Goal not reached."), says("Hello again.")]);
+    const before = await h.say(id, "hello");
+    const edited = await h.engine.send(h.ada, id, { text: "make three files", attachments: [] }, { parentId: before.parentId, notices: [goalNotice(goal)] });
+    await edited.finished;
+    const shown = () => h.pushed.findLast((event) => event.type === "conversation.changed")?.conversation.goal;
+    expect([goalNow(h, id), shown()]).toEqual([goal, goal]);
+    h.engine.selectBranch(h.ada, id, before.id);
+    expect([goalNow(h, id), shown()]).toEqual([null, null]);
+    h.engine.selectBranch(h.ada, id, edited.event.id);
+    expect([goalNow(h, id), shown()]).toEqual([goal, goal]);
+    // An edit leaves the branch too, and says so before its message is there.
+    const began = h.pushed.length;
+    await (await h.engine.send(h.ada, id, { text: "hello again", attachments: [] }, { parentId: before.parentId })).finished;
+    const since = h.pushed.slice(began);
+    const gone = since.findIndex((event) => event.type === "conversation.changed" && event.conversation.goal === null);
+    expect(gone).toBeGreaterThanOrEqual(0);
+    expect(gone).toBeLessThan(since.findIndex((event) => event.type === "conversation.event" && event.event.kind === "user"));
   });
 
   it("is refused while a summary is written", async () => {

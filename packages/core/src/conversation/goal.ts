@@ -13,7 +13,7 @@ export const checkNotice = (goal: string): EventOf<"notice">["body"] => ({
 });
 export const goalLeft = 'Paused with the goal not reached. Say what to do differently, or choose "Go on".';
 
-/** The goal that stands. `checks`: how often the model was asked about it since something last worked. */
+/** The goal that stands. `checks`: how often the model was asked about it since something last worked or the person last wrote. */
 export type Goal = { text: string; checks: number };
 /** Marks of markdown and quoting before the words do not count. */
 const reached = /^[\s*_#>"'`]*goal reached(?![a-z0-9])/i;
@@ -32,8 +32,10 @@ export function goalOn(path: readonly ConversationEvent[]): Goal | undefined {
       else if (label === goOnNotice.label && goal) goal.checks = 0;
     } else if (event.kind === "tool") {
       if (event.body.ok && goal) goal.checks = 0;
-    } else if (event.kind === "user") asked = false;
-    else if (isStep(event) && event.kind === "assistant") {
+    } else if (event.kind === "user") {
+      asked = false;
+      if (goal) goal.checks = 0;
+    } else if (isStep(event) && event.kind === "assistant") {
       // A reply that also calls a tool is no verdict: the work goes on.
       if (asked && !event.body.toolCalls.length && reached.test(event.body.text)) goal = undefined;
       asked = false;

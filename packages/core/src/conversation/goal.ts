@@ -16,7 +16,7 @@ export const goalLeft = 'Paused with the goal not reached. Say what to do differ
 /** The goal that stands. `checks`: how often the model was asked about it since something last worked. */
 export type Goal = { text: string; checks: number };
 /** Marks of markdown and quoting before the words do not count. */
-const reached = /^[\s*_#>"'`]*goal reached\b/i;
+const reached = /^[\s*_#>"'`]*goal reached(?![a-z0-9])/i;
 
 /** The goal that stands at the end of the path. Read from the events alone, so a restart or a fork changes nothing. */
 export function goalOn(path: readonly ConversationEvent[]): Goal | undefined {

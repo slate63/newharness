@@ -29,11 +29,11 @@ describe("a goal read from the events", () => {
     expect(goalOn(h.notice(checkNotice(goal)).reply("Goal not reached.").path)).toBeUndefined();
   });
 
-  it.each(["Goal reached: the tests pass.", "**Goal reached**", "goal reached.", "> \"Goal reached\""])("ends with a reply to a check that begins %j", (text) => {
+  it.each(["Goal reached: the tests pass.", "**Goal reached**", "goal reached.", "> \"Goal reached\"", "__Goal reached__", "_Goal reached_"])("ends with a reply to a check that begins %j", (text) => {
     expect(goalOn(asked().reply(text).path)).toBeUndefined();
   });
 
-  it.each(["Goal not reached: two tests fail.", "Not yet. Goal reached comes later.", ""])("stays when the reply to a check is %j", (text) => {
+  it.each(["Goal not reached: two tests fail.", "Not yet. Goal reached comes later.", "Goal reachedness is unknown.", "Goal reached2", ""])("stays when the reply to a check is %j", (text) => {
     expect(goalOn(asked().reply(text).path)).toEqual({ text: goal, checks: 1 });
   });
 

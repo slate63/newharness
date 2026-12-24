@@ -40,10 +40,11 @@ FROM ubuntu:26.04
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     bubblewrap ca-certificates curl fontconfig fonts-dejavu-core git libnss-wrapper libssl3t64 libstdc++6 openssl \
     postgresql-18 \
-    python3 python3-docx python3-matplotlib python3-numpy python3-openpyxl python3-pandas python3-pil python3-pip python3-lxml python3-pypdf python3-reportlab python3-typing-extensions python3-venv python3-xlsxwriter \
+    python3 python3-docx python3-matplotlib python3-numpy python3-openpyxl python3-pandas python3-pil python3-pip python3-lxml python3-reportlab python3-typing-extensions python3-venv python3-xlsxwriter \
     ripgrep socat tini unzip zip \
   && rm -rf /var/lib/apt/lists/*
-RUN pip install --break-system-packages --no-deps --no-cache-dir python-pptx==1.0.2
+# pypdf in the version that the built-in shell has: an older one puts each cell of a table on a line of its own.
+RUN pip install --break-system-packages --no-deps --no-cache-dir python-pptx==1.0.2 pypdf==7.4.2
 # The system's matplotlib wants its settings from /etc, which the command sandbox does not show. The same file is with its other data.
 RUN file="$(python3 -c "import matplotlib; print(matplotlib.__file__)")" \
   && grep -q "yield '/etc/matplotlibrc'" "$file" && test -f /usr/share/matplotlib/mpl-data/matplotlibrc \

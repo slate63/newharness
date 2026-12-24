@@ -126,7 +126,8 @@ test.describe("with a model program that does not say how large its window is", 
 });
 
 test("compact now shows its work, also to someone who had scrolled up", async ({ admin: page, script }) => {
-  script((request) => (String(request.messages.at(-1)?.content).includes("about to be shortened") ? { text: "Goal: short.", delayMs: 1500 } : { text: `Reply. ${"word ".repeat(1600)}` }));
+  // The pause comes before each of the three pieces of the answer, and all of it has to fit well into the five seconds a check waits.
+  script((request) => (String(request.messages.at(-1)?.content).includes("about to be shortened") ? { text: "Goal: short.", delayMs: 700 } : { text: `Reply. ${"word ".repeat(1600)}` }));
   for (let i = 0; i < 2; i++) await settled(page, `message ${i}`, i + 1);
   await page.locator("#conversation").hover();
   await page.mouse.wheel(0, -4000);

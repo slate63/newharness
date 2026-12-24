@@ -185,10 +185,12 @@ it("reads hostile text of 5 MB in little time", () => {
   const size = 5_000_000;
   const fill = (part: string, before = "") => (before + part.repeat(Math.ceil(size / part.length))).slice(0, size);
   for (const text of [fill("a"), fill("a "), fill("a. "), fill(" ", "- a"), fill("- a\n"), fill("- a\n", `# ${"b".repeat(90)}\n`), fill("- a\n", `# ${"b".repeat(2_000_000)}\n`), fill("- "), fill("("), fill("*", "**"), fill("#", "# "), fill(" #", "# a"), fill("a:\n\n"), fill("```\n"), fill("```\n[\n"), fill("[", ""), fill("1"), fill("\u200b").slice(0, 1_600_000), fill("a\n\n"), fill(" \n", "- a\n"), fill("pin is a "), fill("1 ")]) {
-    const from = performance.now();
+    // The time this thread has worked, not the time that went by: on a busy machine others take their share of that.
+    const from = process.threadCpuUsage();
     try { file("a.txt", text); } catch (error) { expect((error as Error).message).toMatch(/^(Nothing in this|That JSON)/); }
     // Millions of lines take longer than one line of the same size.
-    expect(performance.now() - from, text.slice(0, 20)).toBeLessThan(text.includes("\n") ? 5000 : 2000);
+    const { user, system } = process.threadCpuUsage(from);
+    expect((user + system) / 1000, text.slice(0, 20)).toBeLessThan(text.includes("\n") ? 5000 : 2000);
   }
 }, 60_000);
 

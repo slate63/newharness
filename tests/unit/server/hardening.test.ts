@@ -110,18 +110,23 @@ describe("saved connections", () => {
   });
   it("keep the later of two saves when the first is still waiting for its list", async () => {
     const ada = await (await start()).administrator();
-    const address = await endpoint(async () => { await wait(700); return [200, JSON.stringify({ data: [{ id: "m" }] })]; });
+    let asked = 0;
+    const address = await endpoint(async () => { asked++; await wait(700); return [200, JSON.stringify({ data: [{ id: "m" }] })]; });
     const input = { kind: "openai" as const, address, scope: "shared" as const, enabled: true, allowPrivate: true };
     const { id } = await ada.confirmed("models.saveConnection", { ...input, name: "zero" });
+    asked = 0;
     const first = ada.confirmed("models.saveConnection", { ...input, id, name: "first" });
-    await wait(250);
+    // Only then is it saved: before that its password is checked, which takes as long as it takes.
+    await expect.poll(() => asked, { timeout: 10_000 }).toBeGreaterThan(0);
     await ada.confirmed("models.saveConnection", { ...input, id, name: "second", custom: { apiPath: "/api/v3", modelNames: [], contextSize: null, extraBody: {} } });
     await first;
     expect((await ada.call("models.connections", {})).find((entry) => entry.id === id)).toMatchObject({ name: "second", custom: { apiPath: "/api/v3" } });
   });
   it("are not overwritten by the answer to an older key", async () => {
     const ada = await (await start()).administrator();
+    const keys: (string | undefined)[] = [];
     const server = createServer(async (request, response) => {
+      keys.push(request.headers.authorization);
       const good = request.headers.authorization === "Bearer good-key";
       if (!good) await wait(700);
       response.writeHead(good ? 200 : 401, { "content-type": "application/json" }).end(JSON.stringify(good ? { data: [{ id: "m" }] } : { error: { message: "bad key" } }));
@@ -131,7 +136,7 @@ describe("saved connections", () => {
     const input = { name: "K", kind: "openai" as const, address: `http://127.0.0.1:${(server.address() as { port: number }).port}`, scope: "shared" as const, enabled: true, allowPrivate: true };
     const { id } = await ada.confirmed("models.saveConnection", { ...input, key: "bad-key" });
     const slow = ada.confirmed("models.saveConnection", { ...input, id, key: "bad-key-2" });
-    await wait(250);
+    await expect.poll(() => keys, { timeout: 10_000 }).toContain("Bearer bad-key-2");
     await ada.confirmed("models.saveConnection", { ...input, id, key: "good-key" });
     await slow;
     expect((await ada.call("models.connections", {})).find((entry) => entry.id === id)).toMatchObject({ problem: null, models: [{ id: "m" }] });

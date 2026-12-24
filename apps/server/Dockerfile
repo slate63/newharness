@@ -40,7 +40,7 @@ FROM ubuntu:26.04
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     bubblewrap ca-certificates curl fontconfig fonts-dejavu-core git libnss-wrapper libssl3t64 libstdc++6 openssl \
     postgresql-18 \
-    python3 python3-docx python3-openpyxl python3-pil python3-pip python3-lxml python3-pypdf python3-reportlab python3-typing-extensions python3-venv python3-xlsxwriter \
+    python3 python3-docx python3-matplotlib python3-numpy python3-openpyxl python3-pandas python3-pil python3-pip python3-lxml python3-pypdf python3-reportlab python3-typing-extensions python3-venv python3-xlsxwriter \
     ripgrep socat tini unzip zip \
   && rm -rf /var/lib/apt/lists/*
 RUN pip install --break-system-packages --no-deps --no-cache-dir python-pptx==1.0.2

@@ -45,7 +45,12 @@ The image is built on Ubuntu 26.04. Its base packages, among them Bash (GPL-3.0-
 | Component | Licence |
 |---|---|
 | python-docx, openpyxl, python-pptx | MIT |
-| pypdf, ReportLab, lxml | BSD-3-Clause |
+| pypdf, ReportLab, lxml, pandas, contourpy, cycler, kiwisolver | BSD-3-Clause |
+| NumPy | BSD-3-Clause, with parts under other permissive licences |
+| matplotlib | Matplotlib licence (based on PSF) |
+| fontTools, pytz, six | MIT |
+| python-dateutil, packaging | Apache-2.0 or BSD |
+| pyparsing | MIT |
 | XlsxWriter | BSD-2-Clause |
 | Pillow | MIT-CMU |
 | typing-extensions | PSF-2.0 |

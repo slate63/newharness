@@ -3,7 +3,7 @@
  * The slow files of `tests/groups.ts` are left out unless they were changed themselves. `pnpm test` runs everything.
  */
 import { spawnSync } from "node:child_process";
-import { globSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, futimesSync, globSync, mkdirSync, openSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { slow } from "../tests/groups.ts";
 
@@ -30,9 +30,9 @@ function main(given: string[]): number {
   if (watch) return status ?? 1;
   if (status === 0) {
     mkdirSync(dirname(stamp), { recursive: true });
-    writeFileSync(stamp, "");
-    // What is changed while the tests run belongs to the next run.
-    utimesSync(stamp, began, began);
+    // What is changed while the tests run belongs to the next run. One open file for both steps, so that nothing can come between them.
+    const file = openSync(stamp, "w");
+    try { futimesSync(file, began, began); } finally { closeSync(file); }
   }
   if (left.length) console.log(`Left out ${left.length} slow file${left.length === 1 ? "" : "s"}. pnpm test runs them.`);
   if (read.length) console.log(`Changed, and read by tests from the disk: ${read.slice(0, 5).join(", ")}${read.length > 5 ? ` and ${read.length - 5} more` : ""}. The quick run cannot tell which tests use them. pnpm test can.`);

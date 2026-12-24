@@ -13,6 +13,7 @@ import { strings } from "../strings.ts";
 import { formatWhen } from "../ui/format.ts";
 import { chatCommand, chatCommands, type ChatCommand } from "./chat-command.ts";
 import { chatsNamed, mentionAt, rankByName, replaceMention, withoutMention } from "./composer-tokens.ts";
+import { earlyGoal } from "./goal-command.ts";
 import { chatLink } from "./past-chats.tsx";
 
 const noSkills: Skill[] = [];
@@ -24,7 +25,7 @@ const noHelpers: OwnHelper[] = [];
 
 /** One line of the menu. `mark` is what was typed to open it. */
 type Entry = { key: string; name: string; description: string; hint: string; choose: () => void };
-export type ComposerMenu = { open: boolean; mark: "/" | "@"; found: Entry[]; index: number; empty: string; onKey: (event: KeyboardEvent) => boolean; pickedHint: string; command: ChatCommand | null };
+export type ComposerMenu = { open: boolean; mark: "/" | "@"; found: Entry[]; index: number; empty: string; onKey: (event: KeyboardEvent) => boolean; pickedHint: string; command: ChatCommand | null; /** Why what is typed cannot be sent. */ refusal: string | null };
 
 /**
  * The list above the message box: `/` at the start of a message for skills, prompts and helpers, `@` anywhere for workspace files, things connectors offer and earlier chats.
@@ -108,9 +109,10 @@ export function useComposerMenu({ draftId, incognito, projectId, workspaceId, te
     event.preventDefault();
     return true;
   };
+  const typed = chatCommand(text, commands.filter((entry) => !entry.key.startsWith("chat ")).map((entry) => entry.name));
   const words = strings.connectors;
   const empty = mark === "/" ? strings.skills.noMatch : !offersResources ? strings.agent.noFile : resources === null ? words.resourcesLoading : attachable.length === 0 ? words.noResources : words.noResourceHits;
-  return { open, mark, found, index, empty, onKey, pickedHint: hintFor(text, skills, commands), command: inConversation ? chatCommand(text, commands.filter((entry) => !entry.key.startsWith("chat ")).map((entry) => entry.name)) : null };
+  return { open, mark, found, index, empty, onKey, pickedHint: hintFor(text, skills, commands), command: inConversation ? typed : null, refusal: inConversation ? null : earlyGoal(typed, agent) };
 }
 
 /** Files of the workspace whose path fits what is being typed. The last answer stays until the next one is there. */

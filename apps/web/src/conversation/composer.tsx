@@ -8,6 +8,7 @@ import { ResearchDialog } from "../research/research-dialog.tsx";
 import { useResearchReady } from "../state/research.ts";
 import { webStatus } from "../state/web.ts";
 import { useWaitingComments } from "../state/comments.ts";
+import { showToast } from "../state/toasts.ts";
 import { addFiles, changeDraft, draftOf, drafts, isUnsent, removeFile, setPrivate, type DraftFile } from "../state/drafts.ts";
 import { useFeature } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
@@ -76,6 +77,8 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
     <form className="composer" onSubmit={(event) => { 
       event.preventDefault();
       if (reason) return;
+      // The draft stays, for the person to change.
+      if (menu.refusal) return showToast("error", menu.refusal);
       if (!menu.command || !onCommand) return onSend();
       changeDraft(draftId, (current) => ({ ...current, text: "" }));
       onCommand(menu.command);

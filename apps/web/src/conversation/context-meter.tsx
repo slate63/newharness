@@ -1,8 +1,6 @@
 import { compactionLevels, type ContextLists, type ContextUse } from "@newharness/protocol";
 import { useEffect, useId, useState } from "react";
 import { attempt, call } from "../state/calls.ts";
-import { conversations } from "../state/conversations.ts";
-import { changeDraft } from "../state/drafts.ts";
 import { preferences, updatePreferences } from "../state/preferences.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
@@ -13,6 +11,7 @@ import { Popover } from "../ui/popover.tsx";
 import type { ChatCommand } from "./chat-command.ts";
 import { contextRows, type Kind } from "./context-rows.ts";
 import { warning } from "./context-warning.ts";
+import { goalCommand, type Show } from "./goal-command.ts";
 import { type ChatSkills, meterLabel, SkillCount, SkillSection } from "./skill-section.tsx";
 
 const words = strings.context;
@@ -21,26 +20,10 @@ const meterId = (id: string): string => `context-${id}`;
 const compact = (id: string, keep = ""): Promise<unknown> => attempt(() => call("conversations.compact", { id, ...(keep && { keep }) }));
 
 /** Runs a command that is about the conversation itself, not a message. `/compact` may say what the summary must keep; `show` tells the person a line. */
-export function runCommand(id: string, { name, rest }: ChatCommand, onCompact: () => void, show: (text: string) => void): void {
+export function runCommand(id: string, { name, rest }: ChatCommand, onCompact: () => void, show: Show): void {
   if (name === "compact") { onCompact(); void compact(id, rest); }
-  else if (name === "goal") goalCommand(id, rest, show);
+  else if (name === "goal") void goalCommand(id, rest, show);
   else document.getElementById(meterId(id))?.click();
-}
-
-/** `/goal` shows the goal, `/goal clear` removes it, and anything else is the new condition. */
-function goalCommand(id: string, rest: string, show: (text: string) => void): void {
-  const said = strings.goal;
-  if (!rest) {
-    const conversation = conversations.get().byId[id];
-    return show(conversation?.kind === "chat" ? said.agentOnly : conversation?.goal ? said.line(conversation.goal) : said.none);
-  }
-  // The box is empty by now, so what could not be set goes back into it.
-  const giveBack = (): void => changeDraft(id, (draft) => (draft.text ? draft : { ...draft, text: `/goal ${rest}` }));
-  if (rest.length > 2000) {
-    giveBack();
-    return show(said.tooLong);
-  }
-  void attempt(() => call("conversations.setGoal", { id, goal: rest === "clear" ? null : rest }), (problem) => { giveBack(); show(problem); });
 }
 
 /** Says that the window is getting full before anything happens. */

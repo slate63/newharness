@@ -218,7 +218,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         <ReadingBar scroller={scroller} />
         <GoalLine id={id} goal={conversation.goal} />
         <Composer
-          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} agent={isAgent} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump, (text) => showToast("info", text))} onStop={busy ? stop : undefined}
+          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} agent={isAgent} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump, showToast)} onStop={busy ? stop : undefined}
           beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} research={!isAgent && !conversation.incognito} onSwitch={(web) => updateConversation({ id, web })} />}
           controls={
             <>

@@ -92,7 +92,8 @@ jobs:
           # Monday's run builds from nothing, so that old layers cannot hide a failure for more than a week.
           no-cache: ${{ github.event_name == 'schedule' }}
           cache-from: type=gha,scope=server-test
-          cache-to: type=gha,scope=server-test,mode=max
+          # A cache that cannot be written makes the next run slower, not this one wrong.
+          cache-to: type=gha,scope=server-test,mode=max,ignore-error=true
       - run: sh tests/security/run.sh
         env: { NH_SERVER_IMAGE_BUILT: "1" }
       - name: The commands in README.md start one container, also where the kernel can do less

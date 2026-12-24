@@ -111,7 +111,7 @@ A job can work in the folder as well, once you have chosen it here: pick it unde
 | Change text in an old encoding, not UTF-8 | No. It says so and leaves the file alone |
 | Delete, rename or move files | Yes, with **May change**, one file at a time. It cannot delete a folder |
 | Undo a change | Yes, file by file. See [Putting a file back](#putting-a-file-back) |
-| Run commands | Only where the [command sandbox](../administration.md#the-command-sandbox) works. They can read the folder and cannot write in it |
+| Run commands | Where [commands](commands.md) work. They can read the folder and cannot write in it |
 | Follow links to somewhere else | No |
 
 Good to know:

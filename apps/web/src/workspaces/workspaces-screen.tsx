@@ -2,7 +2,7 @@ import type { Result, Workspace } from "@newharness/protocol";
 import { useEffect, useState } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { Part } from "../settings/part.tsx";
-import { useSandboxProblem } from "../skills/facts.tsx";
+import { useGitProblem } from "../skills/facts.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
 import { aboutFolder } from "../state/folders.ts";
 import { go, routeAddress } from "../state/route.ts";
@@ -42,11 +42,11 @@ export function WorkspacesScreen({ id }: { id: string | null }) {
 
 function WorkspaceList({ list }: { list: Workspace[] }) {
   const [adding, setAdding] = useState(false);
-  const noSandbox = useSandboxProblem();
+  const gitProblem = useGitProblem();
   return (
     <>
       <p>{list.some((each) => each.offered) ? strings.folders.workspacesLead : words.lead}</p>
-      {noSandbox && <p className="help">{noSandbox}</p>}
+      {gitProblem && <p className="help">{gitProblem}</p>}
       <p><Button look="primary" icon="plus" needsServer onClick={() => setAdding(true)}>{words.add}</Button></p>
       {list.length === 0 && <p className="empty">{words.none}</p>}
       <ul className="rows">

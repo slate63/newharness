@@ -7,11 +7,11 @@ const words = strings.agent;
 export const allModes: PermissionMode[] = ["ask", "accept-edits", "auto-run", "plan"];
 
 /** The mode of a conversation, changed from its message box. */
-export function ModePicker({ mode, onSelect }: { mode: PermissionMode; onSelect: (mode: PermissionMode) => void }) {
+export function ModePicker({ mode, inShell = false, onSelect }: { mode: PermissionMode; /** Its commands run in the built-in shell. */ inShell?: boolean; onSelect: (mode: PermissionMode) => void }) {
   return (
-    <Popover menu label={words.mode} button={{ look: "quiet", small: true, className: "picker picker-mode", needsServer: true, hint: words.modeHelp[mode], "aria-label": `${words.mode}: ${words.modes[mode]}`, children: <><span className="picker-text">{words.modes[mode]}</span><Icon name="chevronDown" size={12} /></> }}>
-      {(close) => allModes.map((each) => <MenuItem key={each} checked={each === mode} onSelect={() => { close(); if (each !== mode) onSelect(each); }}>{words.modes[each]}<small>{words.modeHelp[each]}</small></MenuItem>)}
-    </Popover>
+    <><Popover menu label={words.mode} button={{ look: "quiet", small: true, className: "picker picker-mode", needsServer: true, hint: words.modeHelp[mode], "aria-label": `${words.mode}: ${words.modes[mode]}`, children: <><span className="picker-text">{words.modes[mode]}</span><Icon name="chevronDown" size={12} /></> }}>
+      {(close) => <>{allModes.map((each) => <MenuItem key={each} checked={each === mode} onSelect={() => { close(); if (each !== mode) onSelect(each); }}>{words.modes[each]}<small>{words.modeHelp[each]}</small></MenuItem>)}{inShell && <p className="menu-note">{strings.commands.inShell}. {strings.commands.shellHelp}</p>}</>}
+    </Popover>{inShell && <span className="place-note" title={strings.commands.shellHelp}>{strings.commands.inShell}</span>}</>
   );
 }
 

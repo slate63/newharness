@@ -55,7 +55,7 @@ Models are not kept here. They belong to the model program you [connect](../READ
 
 ## AppArmor (Ubuntu, Debian and others)
 
-Docker's usual AppArmor profile stops the command sandbox from starting. The server then refuses every command, and the rest works. The profile that ships beside the Compose file allows what the sandbox needs, and is narrower than turning AppArmor off.
+Docker's usual AppArmor profile stops the command sandbox from starting. Commands then run only in the [built-in shell](#the-built-in-shell), and the rest works. The profile that ships beside the Compose file allows what the sandbox needs, and is narrower than turning AppArmor off.
 
 Check whether the host has AppArmor:
 
@@ -577,13 +577,25 @@ Commands the model writes run in a sandbox inside the `server` container. A comm
 
 The container is a second wall: it runs without root, extra capabilities or access to Docker, and its own files are read-only. The sandbox is a strong guard rail, not a guarantee against a determined attack.
 
-**When it is not available,** the server refuses commands, skill scripts, and MCP servers that are programs. In workspaces it also refuses cloning and other git actions. Projects can still be uploaded, except as `.tar.xz` or `.tar.bz2`, and downloaded. Nothing runs unprotected instead. Chat, the file tools and remote MCP servers keep working, and changes in workspaces can be undone. Only states that were saved before the server had its own store need the sandbox, and they are gone 30 days after they were made. Server settings shows the reason, and so does the log. The usual causes:
+**When it is not available,** commands and the scripts of skills run in the [built-in shell](#the-built-in-shell) instead. MCP servers that are programs are refused, and so are cloning and other git actions in workspaces. Projects can still be uploaded, except as `.tar.xz` or `.tar.bz2`, and downloaded. Nothing runs unprotected. Chat, the file tools and remote MCP servers keep working, and changes in workspaces can be undone. Only states that were saved before the server had its own store need the sandbox, and they are gone 30 days after they were made. Server settings shows the reason, and so does the log. The usual causes:
 
 - The [AppArmor profile](#apparmor-ubuntu-debian-and-others) is not loaded, or `compose.apparmor.yaml` is not in use. The log then says something like `bwrap: Failed to make / slave: Permission denied`.
 - The host does not let ordinary programs make user namespaces.
 - The container was started without the seccomp profile in `security/seccomp.json`, for example by a tool that ignores that part of the Compose file.
 
 Do not work around it with `privileged` or by turning AppArmor off. That removes the wall instead of mending it.
+
+## The built-in shell
+
+Many NAS systems have a kernel that cannot confine programs. There the server does not start programs for the model at all. It interprets the commands instead, in a small shell of its own, which knows the usual text and file commands, `sqlite3`, archives, and Python 3 with numpy, pandas, matplotlib and libraries for Word, Excel, PowerPoint and PDF files. What works and what does not is in the [guide](guide/commands.md).
+
+It is used only where the command sandbox does not work. For now it is also off until you set `NH_ENGINE_TRIAL=1` for the container, because its tests against attacks are not finished.
+
+Each command gets a process of its own that has no permission to open files, to use the network or to start programs. It asks the server for each file, and the server gives it only the files of that conversation. The kernel sets limits on the process from outside. It is a strong guard rail, not a guarantee against a determined attack, and a weaker one where the kernel has no system call filter. **Server settings**, **Commands** then says so.
+
+- **Switch it off** under **Server settings**, **Commands**. Commands are then refused. Conversations that have begun are told that it is switched off.
+- **Memory.** A command may take up to 1.5 GB, and half of that on a server with 2 GB or less. Two commands run at the same time on the whole server, or one where there are four processor cores or fewer. Others wait for up to a minute.
+- **It tries itself out** when the server starts. If that fails, the log says `Built-in shell: not available` with the reason, and commands are refused.
 
 ## Publishing the image
 

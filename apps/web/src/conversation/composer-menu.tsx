@@ -1,7 +1,7 @@
 import { type Connector, type Conversation, isServerOf, serverNames, type OwnHelper, type Skill } from "@newharness/protocol";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { argumentHint, promptCommand } from "../connectors/form.ts";
-import { useSandboxProblem } from "../skills/facts.tsx";
+import { useCommandsProblem } from "../skills/facts.tsx";
 import { chosenSkill, slashQuery, startable } from "../skills/slash.ts";
 import { call } from "../state/calls.ts";
 import { connectors, useResources, type Resource } from "../state/connectors.ts";
@@ -164,7 +164,7 @@ export function menuAttributes(id: string, { open, found, index }: ComposerMenu)
 }
 
 export function ComposerMenuList({ id, menu }: { id: string; menu: ComposerMenu }) {
-  const noSandbox = useSandboxProblem();
+  const noCommands = useCommandsProblem();
   const { open, mark, found, index, empty, pickedHint } = menu;
   if (!open) return pickedHint ? <p className="slash-hint">{strings.skills.argumentHint}: <code>{pickedHint}</code></p> : null;
   return (
@@ -182,7 +182,7 @@ export function ComposerMenuList({ id, menu }: { id: string; menu: ComposerMenu 
         ))}
       </ul>
       {found.length === 0 && <p className="empty" role="status">{empty}</p>}
-      {mark === "/" && noSandbox && <p className="slash-note">{noSandbox}</p>}
+      {mark === "/" && noCommands && <p className="slash-note">{noCommands}</p>}
     </div>
   );
 }

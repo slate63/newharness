@@ -11,14 +11,14 @@ import { ConfirmDialog } from "../ui/dialog.tsx";
 import { Switch } from "../ui/field.tsx";
 import { formatTokens } from "../ui/format.ts";
 import { Badge, CopyButton, Loading, Notice } from "../ui/parts.tsx";
-import { Cautions, Fact, Names, useSandboxProblem } from "./facts.tsx";
+import { Cautions, Fact, Names, useCommandsProblem } from "./facts.tsx";
 
 const words = strings.skills;
 type Contents = Result<"skills.contents">;
 
 export function SkillDetail({ skill }: { skill: Skill }) {
   const [removing, setRemoving] = useState(false);
-  const noSandbox = useSandboxProblem();
+  const noCommands = useCommandsProblem();
   const { id, name, source, enabled, pinned, shadowedBy, modelMayActivate, userMayActivate } = skill;
   const starters = [modelMayActivate && words.model, userMayActivate && words.person].filter(Boolean).join(", ");
   const uninstall = async (): Promise<void> => {
@@ -37,7 +37,7 @@ export function SkillDetail({ skill }: { skill: Skill }) {
         <Switch label={words.pinned} help={words.pinHelp} checked={pinned} onChange={(on) => attempt(() => updateSkill(id, { pinned: on }))} />
       </div>
       <Cautions heading="h2" skill={skill} consent={<Switch label={words.consent} help={words.consentHelp} checked={skill.loadConsent} onChange={(on) => attempt(() => updateSkill(id, { loadConsent: on }))} />} />
-      {noSandbox && <p className="help">{noSandbox}</p>}
+      {noCommands && <p className="help">{noCommands}</p>}
       <section aria-label={words.about}>
         <h2 className="group-title">{words.about}</h2>
         <dl className="facts-list">

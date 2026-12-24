@@ -1,4 +1,4 @@
-import type { Params, ServerSettings, UpdateState } from "@newharness/protocol";
+import type { Params, ServerInfo, ServerSettings, UpdateState } from "@newharness/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { saveTicket, useHostBlock } from "../host.ts";
 import { attempt, call, explain } from "../state/calls.ts";
@@ -33,8 +33,8 @@ export function ServerSettingsScreen() {
   }, [info, web]);
   const update: Update = (change) => attempt(async () => {
     setSettings(await call("server.updateSettings", change));
-    // Requiring a second factor may apply to the person who just switched it on.
-    if (change.requireSecondFactor !== undefined) await refreshInfo();
+    // The built-in shell is where commands run for everybody. Requiring a second factor may apply to the person who just switched it on.
+    if (change.requireSecondFactor !== undefined || change.builtInEngine !== undefined) await refreshInfo();
   });
 
   if (problem && !settings) return <Notice tone="error">{problem}</Notice>;
@@ -57,10 +57,24 @@ export function ServerSettingsScreen() {
       <Part plain title={words.hosts}><Lines label={words.hosts} help={words.hostsHelp} saved={settings.hostList} most={500} onSave={(hostList) => update({ hostList })} /></Part>
       <FoldersPart />
       <Part title={words.limits}><Limits saved={settings.limits} update={update} /></Part>
-      <Part title={words.sandbox}><Notice tone={info.sandbox.available ? "info" : "warn"}>{info.sandbox.available ? words.sandboxOk : words.sandboxBad(info.sandbox.reason)}</Notice></Part>
+      <CommandsPart info={info} on={settings.builtInEngine} onSwitch={(builtInEngine) => update({ builtInEngine })} />
       <Part title={strings.storage.disk}><p>{strings.storage.diskText}</p></Part>
       <Part title={words.diagnostics} help={words.diagnosticsHelp}><ActionButton icon="down" blocked={noSaving} action={saveDiagnostics}>{words.diagnosticsSave}</ActionButton></Part>
     </>
+  );
+}
+
+/** Where commands run: in the sandbox, where the kernel allows it, or else in the built-in shell, which can be switched off. */
+function CommandsPart({ info, on, onSwitch }: { info: ServerInfo; on: boolean; onSwitch: (on: boolean) => Promise<unknown> }) {
+  const { sandbox, commands } = info;
+  if (sandbox.available) return <Part title={words.commands}><Notice tone="info">{words.sandboxOk}</Notice></Part>;
+  // It is not offered where it could not work either.
+  if (commands?.engine !== "built-in" && on) return <Part title={words.commands}><Notice tone="warn">{words.sandboxBad(commands?.reason || sandbox.reason)}</Notice></Part>;
+  return (
+    <Part title={words.commands}>
+      <Switch label={words.shell} help={words.shellHelp} checked={on} onChange={onSwitch} />
+      <p className="help">{words.noSandboxBecause(commands?.engine === "built-in" ? commands.reason : sandbox.reason)}</p>
+    </Part>
   );
 }
 

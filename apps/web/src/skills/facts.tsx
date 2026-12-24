@@ -7,8 +7,14 @@ import { Notice } from "../ui/parts.tsx";
 
 const words = strings.skills;
 
-/** Why commands cannot run on this server, or null when they can. */
-export const useSandboxProblem = (): string | null => useStore(serverInfo, ({ info }) => (info && !info.sandbox.available ? words.noSandbox(info.sandbox.reason) : null));
+/** Why commands cannot run on this server, or null when they can, in the sandbox or in the built-in shell. */
+export const useCommandsProblem = (): string | null => useStore(serverInfo, ({ info }) => {
+  if (!info) return null;
+  const { engine, reason } = info.commands ?? { engine: info.sandbox.available ? "sandbox" : "none", reason: info.sandbox.reason };
+  return engine === "none" ? words.noCommands(reason) : null;
+});
+/** Why git cannot work with workspaces on this server, or null when it can. */
+export const useGitProblem = (): string | null => useStore(serverInfo, ({ info }) => (info && !info.sandbox.available ? strings.place.gitNeedsSandbox(info.sandbox.reason) : null));
 
 export const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
 export const Names = ({ list }: { list: string[] }) => <ul className="names">{list.map((each) => <li key={each}><code>{each}</code></li>)}</ul>;

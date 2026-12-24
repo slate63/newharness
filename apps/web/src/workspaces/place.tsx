@@ -2,7 +2,7 @@ import type { Branches, Workspace } from "@newharness/protocol";
 import { useEffect, useState } from "react";
 import { useHostBlock } from "../host.ts";
 import { ProjectNameDialog } from "../projects/dialogs.tsx";
-import { useSandboxProblem } from "../skills/facts.tsx";
+import { useGitProblem } from "../skills/facts.tsx";
 import { attempt, call } from "../state/calls.ts";
 import { loadFolders, myFolders } from "../state/folders.ts";
 import { projects, useProject } from "../state/projects.ts";
@@ -104,8 +104,8 @@ export function WorkspacePicker({ value, onChange }: { value: string; onChange: 
 
 /** The git branch of a workspace, which everything that works in it shares. */
 export function BranchPicker({ workspace }: { workspace: Workspace }) {
-  const noSandbox = useSandboxProblem();
-  const reason = workspace.busy || (workspace.git ? (workspace.offered ? strings.folders.gitThere : null) : (workspace.problem || (noSandbox ?? words.noGit)));
+  const gitProblem = useGitProblem();
+  const reason = workspace.busy || (workspace.git ? (workspace.offered ? strings.folders.gitThere : null) : (workspace.problem || (gitProblem ?? words.noGit)));
   return (
     <Popover label={words.branch} button={chip("branch", words.branch, workspace.git?.branch ?? words.noBranch, reason)}>
       {(close) => <BranchList workspace={workspace} onDone={close} />}

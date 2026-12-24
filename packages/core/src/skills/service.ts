@@ -117,7 +117,7 @@ export class Skills {
     if (skill.loadCommands.length && workspace.commands.engine !== "none") {
       let allowed = skill.loadConsent;
       if (!allowed && ask) {
-        const answer = await ask({ kind: "permission", tool: "activate_skill", title: `Let the skill "${skill.name}" run these commands each time it loads?`, subject: skill.loadCommands.join("\n"), subjectKind: "command", reason: "They run in the sandbox and their output becomes part of the instructions.", rule: null, destructive: false });
+        const answer = await ask({ kind: "permission", tool: "activate_skill", title: `Let the skill "${skill.name}" run these commands each time it loads?`, subject: skill.loadCommands.join("\n"), subjectKind: "command", reason: `They run in the ${workspace.commands.engine === "built-in" ? "built-in shell" : "sandbox"} and their output becomes part of the instructions.`, rule: null, destructive: false });
         allowed = answer.kind === "permission" && answer.allow;
         if (allowed) library.update(skill.id, { loadConsent: true });
       }

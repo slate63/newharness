@@ -74,8 +74,8 @@ describe("a command in a chat", () => {
     h.command.does = (folder) => put(folder, "a.txt");
     expect((await h.call(id, "run", { command: "one" })).text).toBe("(No output. Exit code 0.)\n[The user can now see and download: a.txt]");
     h.command.does = () => {};
-    const after = await h.call(id, "run", { command: "two" });
-    expect([after.text, after.detail]).toEqual(["(No output. Exit code 0.)", { command: "two", exitCode: 0 }]);
+    const after = await h.call(id, "run", { command: "two", engine: "sandbox" });
+    expect([after.text, after.detail]).toEqual(["(No output. Exit code 0.)", { command: "two", engine: "sandbox", exitCode: 0 }]);
   });
 
   it("names its files also when it fails or takes too long", async () => {

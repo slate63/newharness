@@ -58,14 +58,14 @@ async function askToSend(command: string, context: ToolContext, space: UserSpace
 }
 
 const planned = "Plan mode is on: commands are not run. Finish the plan and ask the user to approve it.";
-async function permit(command: string, looks: boolean, reason: string, context: ToolContext, spaces: UserSpaces, allowHost?: AllowHost, services?: () => Services): Promise<string | undefined> {
+async function permit(command: string, looks: boolean, reason: string, engine: CommandStatus["engine"], context: ToolContext, spaces: UserSpaces, allowHost?: AllowHost, services?: () => Services): Promise<string | undefined> {
   const space = spaces.get(context.userId);
   const { conversation } = context;
   const refused = (answer: Answer) => (answer.absent ? notAllowed(answer, "") : `${notAllowed(answer, "The user did not allow this command.")}${noOtherWay}`);
   if (conversation.kind === "chat") {
     // One consent per conversation covers a chat's own folder.
     if (space.conversation(conversation.id).consents.includes("run")) return undefined;
-    const answer = await context.ask({ kind: "permission", tool: "run", title: "Let the assistant run commands in this chat?", subject: command, subjectKind: "command", reason: reason || "Commands run in this chat's private folder, inside a sandbox without network access.", rule: null, destructive: false });
+    const answer = await context.ask({ kind: "permission", tool: "run", title: "Let the assistant run commands in this chat?", subject: command, subjectKind: "command", reason: reason || `Commands run in this chat's private folder, ${engine === "built-in" ? "in the built-in shell, without network access." : "inside a sandbox without network access."}`, rule: null, destructive: false });
     if (answer.kind !== "permission" || !answer.allow) return refused(answer);
     space.storeFor(conversation.id).update(conversation.id, { consents: [...space.conversation(conversation.id).consents, "run"] });
     return undefined;
@@ -128,21 +128,27 @@ async function madeBy({ userId, conversation }: ToolContext, spaces: UserSpaces,
 }
 
 const description = "Run a bash command in /workspace. Python 3, Node, git and common tools are there. There is no network unless the user allowed a host. Set background for servers and long jobs, then read its output file. Pass a handle to stop a background command.";
+const inTheShell = "Run a bash command in /workspace. Commands run in a small built-in shell, not in Linux: usual text and file commands, sqlite3, and python3 with numpy, pandas, matplotlib, openpyxl, python-docx, python-pptx, pypdf, reportlab, xlsxwriter, lxml and Pillow. Nothing can be installed. There is no npm, node, git, compiler, server or network. For more than a few steps write Python. Save charts as files.";
+const why = z.string().optional().describe("Why, in a few words, for the user");
 const parameters = z.object({
-  command: z.string().optional(), reason: z.string().optional().describe("Why, in a few words, for the user"), background: z.boolean().optional(), handle: z.string().optional().describe("A background command to stop"),
+  command: z.string().optional(), reason: why, background: z.boolean().optional(), handle: z.string().optional().describe("A background command to stop"),
 });
+const parametersInTheShell = z.object({ command: z.string(), reason: why });
+const noBackground = "Background commands do not run here. Run it without background; it may take 300 seconds.";
 /** Made once for the server; `services` is asked only when a command runs. The function it gives makes the tool for one place. */
 export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: AllowHost, services?: () => Services) => (place: CommandStatus): Tool => defineTool({
   name: "run",
-  description,
+  description: place.engine === "built-in" ? inTheShell : description,
   // What commands make in agent work is seen in the changes of the workspace.
-  describe: ({ kind }) => (kind === "chat" ? `${description} Files you make in /workspace are shown to the user with a download button. Name them in your reply.` : description),
+  describe: ({ kind }) => `${place.engine === "built-in" ? inTheShell : description}${kind === "chat" ? " Files you make in /workspace are shown to the user with a download button. Name them in your reply." : ""}`,
   kinds: ["chat", "agent"],
-  parameters,
+  parameters: place.engine === "built-in" ? parametersInTheShell : parameters,
   // A conversation that began in one place may go on in another, whose definition holds less.
   accepts: parameters,
   run: async ({ command, reason, background, handle }, context) => {
     const workspace = workspaces.for(spaces.get(context.userId), context.conversation);
+    // Definitions from before the commands moved here still have both.
+    if (place.engine === "built-in" && (background || handle)) return { ok: false, text: noBackground, summary: "no background commands here", detail: { engine: place.engine } };
     if (handle) {
       const stopped = await workspace.stopBackground(handle);
       return { text: stopped ? `Stopped ${handle}.` : `${handle} is not running.`, summary: `stop ${handle}` };
@@ -151,12 +157,12 @@ export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: 
     if (place.engine === "none") throw cannotRun(place);
     // What runs in the background goes on when nobody waits for it, so it is no look.
     const looks = !background && onlyLooks(command, context, spaces, workspace.commands.engine, services);
-    const refusal = await permit(command, looks, reason ?? "", context, spaces, allowHost, services);
-    if (refusal) return { ok: false, text: refusal, summary: notAllowedLine(refusal), detail: { command, notAllowed: true } };
+    const refusal = await permit(command, looks, reason ?? "", place.engine, context, spaces, allowHost, services);
+    if (refusal) return { ok: false, text: refusal, summary: notAllowedLine(refusal), detail: { command, engine: place.engine, notAllowed: true } };
     const short = command.replace(/\s+/g, " ").slice(0, 100);
     if (background) {
       const started = await workspace.runInBackground(command);
-      return { text: `Started in the background as ${started.handle}. Its output goes to ${started.outputPath}; read that file to check on it.`, summary: `started ${started.handle}: ${short}`, detail: { command, ...started } };
+      return { text: `Started in the background as ${started.handle}. Its output goes to ${started.outputPath}; read that file to check on it.`, summary: `started ${started.handle}: ${short}`, detail: { command, engine: place.engine, ...started } };
     }
     const { command: line, environment } = looks && workspace.commands.engine !== "built-in" ? asLook(command) : { command, environment: {} };
     const result = await workspace.run(line, { signal: context.signal, onOutput: context.stream, environment });
@@ -166,7 +172,7 @@ export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: 
     const status = result.timedOut ? tooLong(workspace.commands.engine) : result.exitCode === 0 ? "" : `[Exit code ${result.exitCode}]`;
     return {
       ok: result.exitCode === 0 && !result.timedOut, text: [[result.output.trimEnd(), status, network].filter(Boolean).join("\n") || "(No output. Exit code 0.)", made.text].filter(Boolean).join("\n"),
-      summary: `ran ${short} (${result.timedOut ? "timed out" : `exit ${result.exitCode}`})`, detail: { command, exitCode: result.exitCode, ...(result.timedOut ? { timedOut: true } : {}), ...(made.ids.length ? { made: made.ids } : {}) },
+      summary: `ran ${short} (${result.timedOut ? "timed out" : `exit ${result.exitCode}`})`, detail: { command, engine: place.engine, exitCode: result.exitCode, ...(result.timedOut ? { timedOut: true } : {}), ...(made.ids.length ? { made: made.ids } : {}) },
     };
   },
 });

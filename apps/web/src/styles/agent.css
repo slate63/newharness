@@ -78,10 +78,13 @@
 .dock > .card { margin-bottom: 0.6rem; max-height: 55dvh; overflow-y: auto; }
 /* Beside an open panel the message box can be as narrow as on a phone. */
 .composer { container-type: inline-size; }
+.place-note { align-self: center; color: var(--muted); font-size: var(--small); white-space: nowrap; }
+.menu-note { max-width: 22rem; padding: 0.5rem 0.8rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--small); }
 @container (max-width: 34rem) {
   .picker-effort .only-wide { display: none; }
   .picker-effort .only-narrow { display: inline !important; }
   .composer-controls .picker-mode { flex: 0 1 auto; }
+  .place-note { display: none; }
 }
 /* On the narrowest phones the globe leaves less room for the controls beside it. */
 @container (max-width: 22rem) {

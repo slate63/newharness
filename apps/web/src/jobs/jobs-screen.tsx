@@ -2,7 +2,7 @@ import type { Job } from "@newharness/protocol";
 import { useState } from "react";
 import { speakableText } from "../conversation/history.ts";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
-import { useSandboxProblem } from "../skills/facts.tsx";
+import { useCommandsProblem } from "../skills/facts.tsx";
 import { jobs, moveJob } from "../state/jobs.ts";
 import { routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
@@ -21,13 +21,13 @@ const words = strings.jobs;
 export function JobsScreen() {
   const { list } = useStore(jobs);
   const [starting, setStarting] = useState(false);
-  const noSandbox = useSandboxProblem();
+  const noCommands = useCommandsProblem();
   return (
     <>
       <ScreenHead title={words.screen} />
       <div className="screen-body">
         <p>{words.lead}</p>
-        {noSandbox && <p className="help">{noSandbox}</p>}
+        {noCommands && <p className="help">{noCommands}</p>}
         <div className="row-actions">
           <Button look="primary" icon="plus" needsServer onClick={() => setStarting(true)}>{words.start}</Button>
         </div>

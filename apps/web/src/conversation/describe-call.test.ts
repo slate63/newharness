@@ -4,9 +4,10 @@ import { argument, changeFacts, connectorCall, delegateFacts, describeCall, gone
 const call = (args: string) => describeCall({ id: "1", name: "run", arguments: args });
 describe("facts about a command", () => {
   it("reads what is there and survives what is not", () => {
-    expect(runFacts({ exitCode: 2, handle: "b1", outputPath: "/tmp/o", command: "x" })).toEqual({ exitCode: 2, handle: "b1", outputPath: "/tmp/o", notAllowed: false, timedOut: false });
+    expect(runFacts({ exitCode: 2, handle: "b1", outputPath: "/tmp/o", command: "x" })).toEqual({ exitCode: 2, handle: "b1", outputPath: "/tmp/o", notAllowed: false, timedOut: false, inShell: false });
     expect(runFacts({ notAllowed: true, timedOut: "yes" })).toMatchObject({ notAllowed: true, timedOut: false });
-    expect(runFacts(undefined)).toEqual({ exitCode: null, handle: "", outputPath: "", notAllowed: false, timedOut: false });
+    expect(runFacts(undefined)).toEqual({ exitCode: null, handle: "", outputPath: "", notAllowed: false, timedOut: false, inShell: false });
+    expect([runFacts({ engine: "built-in" }).inShell, runFacts({ engine: "sandbox" }).inShell]).toEqual([true, false]);
     expect(argument({ id: "1", name: "run", arguments: '{"command":"ls","background":true}' }, "background")).toBe("");
     expect(argument({ id: "1", name: "run", arguments: "{" }, "command")).toBe("");
   });

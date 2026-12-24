@@ -7,7 +7,7 @@ import { DropArea, ModelTrouble, ScreenHead } from "../conversation/conversation
 import { defaultModel } from "../conversation/model-menu.tsx";
 import { OwnModelAway, useNewChatChoice } from "../conversation/own-default.tsx";
 import { useWebChoice, WebSwitch } from "../conversation/web-switch.tsx";
-import { useSandboxProblem } from "../skills/facts.tsx";
+import { useCommandsProblem } from "../skills/facts.tsx";
 import { attempt } from "../state/calls.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
 import { newAgent, startChat } from "../state/drafts.ts";
@@ -82,7 +82,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
   useLengthCheck(model.connectionId, model.model, !findModel(connections, model)?.model.contextSize);
   const helper = useStore(trying);
   const [starting, setStarting] = useState(false);
-  const noSandbox = useSandboxProblem();
+  const noCommands = useCommandsProblem();
   const start = async (): Promise<void> => {
     setStarting(true);
     await attempt(async () => {
@@ -99,7 +99,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
         <div className="new-chat-inner">
           <p className="new-chat-lead">{words.newLead}</p>
           {helper ? <Notice action={<Button small onClick={() => trying.set(null)}>{strings.helpers.notTrying}</Button>}>{strings.helpers.trying(helper.name)}</Notice> : <><ModelTrouble model={model} />{!picked && <OwnModelAway />}</>}
-          {noSandbox && <p className="help">{noSandbox}</p>}
+          {noCommands && <p className="help">{noCommands}</p>}
           <Composer
             agent draftId={newAgent} incognito={incognito} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : null} onSend={() => void start()}
             beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}

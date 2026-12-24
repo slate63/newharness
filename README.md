@@ -105,13 +105,13 @@ docker run -d \
   -v /volume1/papers:/offered/papers \
 ```
 
-On many NAS systems the assistant cannot run commands, skill scripts or MCP servers that are programs, because the kernel cannot confine them, and the log says `Command sandbox: not available`. Workspaces then have no cloning. You can upload a project instead of cloning it. Everything else works.
+On many NAS systems the kernel cannot confine programs, and the log says `Command sandbox: not available`. MCP servers that are programs do not run there, and workspaces have no cloning. Commands and skill scripts can run in a small [built-in shell](docs/administration.md#the-built-in-shell) with Python, which is still on trial and off until you switch it on. You can upload a project instead of cloning it. Everything else works.
 
 **An extra protection, if the log mentions it.** The server sends everything through one logged way out. Normally the kernel enforces that as well, so that even a flaw in the server could not get round it. Many NAS kernels let only root set that up. Add `--cap-add SYS_ADMIN` to the command, and a [small program](apps/server/launch.c) uses that right once, to put the part that holds your data where there is no network. It gives up root and every right before the server starts.
 
 ### So that the assistant can run commands
 
-Docker's usual rules stop the command sandbox, and commands are then refused. To allow it, run the command in the `apps/server` folder of this repository and add `--security-opt seccomp=security/seccomp.json`. On a host with AppArmor, such as Ubuntu and Debian, also load the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`. With Compose the first of these is set already.
+Docker's usual rules stop the command sandbox. To allow it, run the command in the `apps/server` folder of this repository and add `--security-opt seccomp=security/seccomp.json`. On a host with AppArmor, such as Ubuntu and Debian, also load the [profile](docs/administration.md#apparmor-ubuntu-debian-and-others) and add `--security-opt apparmor=newharness`. With Compose the first of these is set already.
 
 ### Afterwards
 
@@ -177,6 +177,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time. The assistant has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.
 - Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set. When it splits work up between helpers, you can watch each of them and stop one without the others.
 - Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
+- [Commands](docs/guide/commands.md), with Python for tables, charts and documents, also on a NAS whose kernel cannot confine programs.
 - The [files of a workspace](docs/guide/workfiles.md), which you can write in, add, rename, move and delete yourself. What you delete can be brought back for 30 days, unless it was too large to keep.
 - A token for a [git host](docs/guide/pulls.md) saved once, for all repositories there. Neither the assistant nor its commands see it.
 - Jobs that go on when the browser is closed. You begin them by hand, or they [start by themselves](docs/guide/starts.md): at a time, when another program calls, or when something is new in a feed, a repository, a mail folder or a workspace.
@@ -193,7 +194,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Agent work is experimental. No model has been through the full agent test yet.
 - Whoever runs the server can read what is stored on it. Accounts are separated from each other, not from the operator.
 - In folders you already have, only single files can be put back, for 30 days, and commands can only read. The [guide](docs/guide/folders.md) says what else to know.
-- The command sandbox is a strong guard rail, not a guarantee against a determined attack.
+- The command sandbox and the built-in shell are strong guard rails, not a guarantee against a determined attack.
 - There has been no outside security review. A private network is a better choice than the open internet.
 - One model serves one person at a time, so others wait their turn.
 - Nothing answers without a model program that is running and that the server can reach.

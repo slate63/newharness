@@ -20,7 +20,7 @@ Nothing is replaced: where the name is taken, the copy becomes `report (2).csv`,
 
 A file that was deleted or renamed since stays in the list, with the words "This file is no longer there."
 
-Commands need the command sandbox. On a server without it, chats make no files this way.
+Where commands run, and what works there, is in [Commands](commands.md). On a server where they cannot run, chats make no files this way.
 
 ## Going on as agent work
 

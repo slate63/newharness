@@ -47,7 +47,7 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
   // The instructions of a helper that reaches only some MCP servers name those. The others are not there for it.
   const parts = limitsServers(conversation) ? input.parts.filter((part) => !serverParts.includes(part.name)) : input.parts;
   const sections: PrefixPart[] = [
-    { name: "Base instructions", text: baseInstructions(conversation.kind, helperTools, webUse(definitions)) },
+    { name: "Base instructions", text: baseInstructions(conversation.kind, helperTools, webUse(definitions), input.commands.engine) },
     ...(input.userInstructions.trim() ? [{ name: "Your instructions", text: `# The user's standing instructions\n\n${input.userInstructions.trim()}` }] : []),
     ...(conversation.instructions.trim() ? [{ name: "Conversation instructions", text: `# Instructions for this conversation\n\n${conversation.instructions.trim()}` }] : []),
     // Without tool calls a skill cannot be activated by name, so its catalogue would only take up room.

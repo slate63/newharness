@@ -202,7 +202,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
       <div className="dock">
         {!following && <Button small icon="down" className="jump" onClick={jump}>{words.jump}</Button>}
         {eventId !== undefined && elsewhere && <OtherVersion id={id} eventId={eventId} busy={busy} onClose={dismiss} />}
-        <PendingCards pending={pending} />
+        <PendingCards pending={pending} inShell={conversation.commands?.engine === "built-in"} />
         {isPlan && <PlanCard id={id} />}
         <WorkStrip id={id} todo={opened.todo} background={opened.background} saving={opened.saving ?? false} />
         <ResearchCards conversationId={id} asked={lastUser?.at ?? null} />
@@ -220,7 +220,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
           controls={
             <>
               <ModelPicker selected={next ?? model} onSelect={(ref) => void updateConversation({ id, model: ref })} />
-              {isAgent && <ModePicker mode={conversation.mode} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
+              {isAgent && <ModePicker mode={conversation.mode} inShell={conversation.commands?.engine === "built-in"} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
               <EffortPicker model={next} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
               {context && <ContextMeter id={id} context={context} most={findModel(connections, current)?.model.contextMaximum ?? null} busy={busy} onCompact={jump} skills={{ active: conversation.skills, projectId: conversation.projectId, last: lastUser }} />}
             </>

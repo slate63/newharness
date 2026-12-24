@@ -11,7 +11,7 @@ import { Switch } from "../ui/field.tsx";
 import { formatTokens } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading } from "../ui/parts.tsx";
-import { useSandboxProblem } from "./facts.tsx";
+import { useCommandsProblem } from "./facts.tsx";
 import { NewSkillDialog } from "./new-skill.tsx";
 import { SkillDetail } from "./skill-detail.tsx";
 
@@ -33,13 +33,13 @@ export function SkillsScreen({ id, projectId }: { id: string | null; projectId: 
 
 function SkillList({ list }: { list: Skill[] }) {
   const [query, setQuery] = useState("");
-  const noSandbox = useSandboxProblem();
+  const noCommands = useCommandsProblem();
   const wanted = query.trim().toLowerCase();
   const found = wanted ? list.filter((skill) => `${skill.name} ${skill.description}`.toLowerCase().includes(wanted)) : list;
   return (
     <>
       <p>{words.lead}</p>
-      {noSandbox && <p className="help">{noSandbox}</p>}
+      {noCommands && <p className="help">{noCommands}</p>}
       <div className="skill-actions">
         <AddSkill projectId={null} />
         <div className="search"><Icon name="search" size={16} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label={words.search} placeholder={words.search} /></div>

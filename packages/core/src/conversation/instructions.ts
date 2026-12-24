@@ -1,3 +1,5 @@
+import type { CommandStatus } from "@newharness/protocol";
+
 /** What a conversation can do on the web: nothing, open pages that the person names, or search as well. */
 export type WebUse = "none" | "pages" | "search";
 const citing = "After a statement from a page put its number, like [3]. Never write an address you were not given.";
@@ -8,7 +10,7 @@ const aboutTheWeb: Record<WebUse, string> = {
 };
 
 /** The app's own base instructions. Kept short: a small model spends its window on them every turn. A helper is not told of tools it lacks. */
-export const baseInstructions = (kind: "chat" | "agent", helperTools?: readonly string[], web: WebUse = "none"): string => [
+export const baseInstructions = (kind: "chat" | "agent", helperTools?: readonly string[], web: WebUse = "none", engine: CommandStatus["engine"] = "sandbox"): string => [
   "You are a capable assistant running on the user's own server. Be direct, accurate and useful.",
   "",
   "Answering:",
@@ -35,7 +37,9 @@ export const baseInstructions = (kind: "chat" | "agent", helperTools?: readonly 
     ]),
     ...(helperTools ? [] : [
       "- For work of three steps or more, first write all of it as a list with todo. Then do one task after the other and mark each when it is done.",
-      "- Check your work by running the project's tests or the program itself. Report failures plainly.",
+      engine === "built-in"
+        ? "- Check your work by reading it again and with Python where that helps. Programs such as npm and compilers do not run here: say what you could not check."
+        : "- Check your work by running the project's tests or the program itself. Report failures plainly.",
       "- Keep going until the whole list is done. Do not stop to ask whether to go on. Finish with a short summary of what changed and anything left.",
     ]),
   ] : []),

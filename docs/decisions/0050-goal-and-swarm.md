@@ -9,7 +9,7 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 `/goal` and a condition keeps the work going until the model says that the condition holds. `/goal` alone shows the goal. `/goal clear` and the button "Clear" take it away. While a goal stands, a line above the message box shows it.
 
 - **The model judges, and gives its reason.** When a reply would end the work, the app asks whether the goal holds. The answer must begin with "Goal reached" or "Goal not reached". The person reads it in the conversation. Every question repeats the condition, so a summary cannot lose it.
-- **Only "Goal reached" at the start of a reply ends it.** Marks of markdown before the words do not count, underscores included, and neither do capitals. A reply that also calls a tool is no verdict. Anything else counts as not reached, so a wrong reading costs one more round and no more.
+- **Only "Goal reached" at the start of a reply ends it.** Spaces and the marks `*`, `_`, `#`, `>`, `` ` `` and quotation marks (`"` and `'`) before the words are skipped, and capitals do not matter. No other mark is: a reply that begins with the dash of a list counts as not reached. A reply that also calls a tool is no verdict. Anything else counts as not reached, so a wrong reading costs one more round and no more.
 - **It ends by itself.** After two questions in a row without a tool result that worked, the work pauses and offers "Go on". The goal stays. The limits on steps and the look every 40 steps stay as they are.
 - **The count begins anew** with "Go on", with a message from the person, and with a new goal. A goal that is set on paused work counts as "Go on", or the work would pause again at once.
 - **A goal set while the assistant works** waits for the end of the round of tools, like a message. On work that rests it starts the assistant.
@@ -47,6 +47,6 @@ What is given up:
 - A goal that is set while the work is being stopped starts nothing.
 - A goal on the conversation of a job does not go through the job.
 
-**Not tried yet:** how well a real model keeps to the two beginnings. Nothing here was run on the developer's machine. The tests run on GitHub only.
+**Not tried yet:** how well a real model keeps to the two beginnings. Unit tests, types and lint ran on the developer's machine for the first two steps only: the shapes of the messages, and reading a goal and a swarm from the events. Everything after that, the browser tests among it, ran on GitHub alone.
 
 Checked by `packages/core/src/conversation/goal.test.ts`, `tests/unit/agents/goal.test.ts`, `tests/unit/agents/swarm.test.ts`, `apps/web/src/conversation/goal-command.test.ts`, `apps/web/src/conversation/goal-line.test.tsx`, `tests/e2e/goal.spec.ts` and `tests/e2e/swarm.spec.ts`.

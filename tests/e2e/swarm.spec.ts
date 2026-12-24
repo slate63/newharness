@@ -22,6 +22,8 @@ test("/swarm hands a task to helpers, and says first that they work one after an
   await expect(item("pictures")).toContainText("Waits for its turn");
   await expect(page.getByRole("article").getByText("Both folders are tidy.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("2 of 2 done", { exact: true })).toBeVisible();
+  // Only once the work is at rest can no further request come.
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   // The assistant twice and each helper once: nobody was sent back.
   expect(server.model.requests).toHaveLength(4);
 });

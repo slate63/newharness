@@ -98,7 +98,7 @@ type Run = {
   settle: (rest?: Promise<void>) => void;
   /** Messages that arrived meanwhile, for before the next step. Absent when this is not a reply, or is over. */
   inbox?: Queued[] | undefined;
-  /** What the person did to the goal meanwhile, for the same moment. */
+  /** What the person did to the goal meanwhile, for the same moment, and before that the goal that came along from another branch. */
   notes: EventOf<"notice">["body"][];
   /** Replies so far. A helper of a job counts on the job's own. */
   turns: { count: number };
@@ -438,13 +438,14 @@ export class Engine {
     // Left over from a run that failed. They were written before this one.
     const earlier = [...(run.inbox ?? [])];
     let recorded = false;
+    let carried: Run["notes"] = [];
     try {
       if (options.parentId !== undefined) {
         const shown = this.shownModel(space, id);
+        const goal = goalOn(store.path(id));
         store.setHead(id, options.parentId);
+        carried = this.#carryGoal(space, run, goal);
         this.#moveModels(space, id, shown);
-        // The goal is that of the branch.
-        this.announce(space, id);
       }
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
       await this.#hooks.still(store.get(id), run.abort.signal);
@@ -469,7 +470,10 @@ export class Engine {
       this.#runs.delete(id);
       try {
         // An edit that was refused must not leave the conversation cut off where it began.
-        if (options.parentId !== undefined && !recorded) this.#putBack(space, id, before, options.parentId);
+        if (options.parentId !== undefined && !recorded) {
+          run.notes = run.notes.filter((note) => !carried.includes(note));
+          this.#putBack(space, id, before, options.parentId);
+        }
         this.#keepUnread(space, run);
         this.announce(space, id);
       } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
@@ -494,6 +498,20 @@ export class Engine {
     this.sendContext(space, id);
   }
 
+  /**
+   * After the head moved for another answer or an edit: the goal stays as it was just before, `stood`, whatever the new branch says. The note waits
+   * with those of the run, so that it is shown at once and written down after the message. It comes before what the person did to the goal meanwhile.
+   * Returns what was added, to be taken out again if the move is undone.
+   */
+  #carryGoal(space: UserSpace, run: Run, stood: Goal | undefined): Run["notes"] {
+    const now = goalOn(space.storeFor(run.conversationId).path(run.conversationId));
+    if (now?.text === stood?.text) return [];
+    // A copy, so that taking it out again leaves alone what the person cleared meanwhile.
+    const note = stood ? goalNotice(stood.text) : { ...clearNotice };
+    run.notes.unshift(note);
+    return [note];
+  }
+
   /** Continues from any event, as a new branch. The model shown until now answers, or the one that is named. */
   async regenerate(space: UserSpace, id: string, eventId: string, model?: ModelRef, { quiet = false }: { quiet?: boolean } = {}): Promise<void> {
     this.#refuseIfBusy(space, id, priority.interactive);
@@ -502,23 +520,22 @@ export class Engine {
     const before = this.#standing(space, id);
     const run = this.#claim(space, id, priority.interactive);
     run.quiet = quiet;
-    /** The last event that was there before the new answer. */
-    let from = eventId;
+    let carried: Run["notes"] = [];
     try {
       await this.#hooks.still(store.get(id), run.abort.signal);
       const shown = model ?? this.shownModel(space, id);
-      const goal = goalOn(store.path(id))?.text;
+      const goal = goalOn(store.path(id));
       store.setHead(id, eventId);
+      carried = this.#carryGoal(space, run, goal);
       this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: store.head(id) });
-      // A goal that was set after the message still stands: the person asked for another answer, not for less work.
-      if (goal !== undefined && goalOn(store.path(id))?.text !== goal) from = this.append(space, id, "notice", goalNotice(goal)).id;
       this.followBranch(space, id, shown);
       run.again = true;
       this.#start(space, run);
     } catch (error) {
       // First of all, or the conversation would stay busy if the database is what failed.
       this.#runs.delete(id);
-      try { this.#putBack(space, id, before, from); this.#keepUnread(space, run); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
+      run.notes = run.notes.filter((note) => !carried.includes(note));
+      try { this.#putBack(space, id, before, eventId); this.#keepUnread(space, run); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
       run.settle();
       throw error;
     }

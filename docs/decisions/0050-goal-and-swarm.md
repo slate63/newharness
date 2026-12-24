@@ -16,8 +16,8 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 - **The rest comes first.** A wish for helpers and an open list are dealt with before the goal is asked about.
 - **Not in plan mode**, where nothing can be done for it yet. The goal stands and is asked about later. It is also asked about when commands are written as plain text, because the answer needs no tool.
 - **Only the person sets or clears a goal, from a browser.** A request with an API key is refused, because a goal keeps work going by itself. Text from a file, a page or a tool cannot do it either.
-- **The goal is read from the conversation's events** and stored nowhere else. A restart changes nothing, and a fork has the goal and a count of its own. The goal shown is that of the branch in force.
-- **"Regenerate" and "Retry" keep the goal,** also one that was set after the message that is answered again. The count begins anew. An edit of an earlier message takes the goal of its branch.
+- **The goal is read from the conversation's events** and stored nowhere else. A restart changes nothing, and a fork has the goal and a count of its own.
+- **Answering again or editing keeps the goal as it stands now.** With "Regenerate", "Retry" and an edit of an earlier message, a goal that was set later stays, and one that was cleared or reached does not come back. The model is told with a notice after the message. The count begins anew. Switching to another branch shows that branch's goal.
 - **Not for every conversation.** Chats, archived conversations and a helper that was handed its work by another conversation take no goal. Agent work that was begun with a helper of one's own does.
 - **Not before the first message.** There `/goal` is not sent, and the person is told why.
 

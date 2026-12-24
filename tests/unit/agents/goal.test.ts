@@ -291,13 +291,11 @@ describe("setting a goal", () => {
     expect([goalNow(h, id), shown()]).toEqual([null, null]);
     h.engine.selectBranch(h.ada, id, edited.event.id);
     expect([goalNow(h, id), shown()]).toEqual([goal, goal]);
-    // An edit leaves the branch too, and says so before its message is there.
+    // An edit leaves the branch too, but the goal comes along, and no page sees it gone in between.
     const began = h.pushed.length;
     await (await h.engine.send(h.ada, id, { text: "hello again", attachments: [] }, { parentId: before.parentId })).finished;
-    const since = h.pushed.slice(began);
-    const gone = since.findIndex((event) => event.type === "conversation.changed" && event.conversation.goal === null);
-    expect(gone).toBeGreaterThanOrEqual(0);
-    expect(gone).toBeLessThan(since.findIndex((event) => event.type === "conversation.event" && event.event.kind === "user"));
+    expect(new Set(h.pushed.slice(began).flatMap((event) => (event.type === "conversation.changed" ? [event.conversation.goal] : [])))).toEqual(new Set([goal]));
+    expect(goalNow(h, id)).toBe(goal);
   });
 
   it("is kept when the message before it is answered again, and counts anew", async () => {
@@ -339,6 +337,66 @@ describe("setting a goal", () => {
     expect(h.model.requests).toHaveLength(4);
     expect(told(h, id)).toEqual([]);
     expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("stays cleared when a message from before that is answered again", async () => {
+    const { h, id } = await withGoal([says("a"), says("Goal not reached."), says("Goal not reached."), says("b"), says("Goal not reached."), says("Goal not reached."), says("c")]);
+    const event = await h.say(id, "look in the other folder");
+    h.engine.setGoal(h.ada, id, null);
+    await h.engine.regenerate(h.ada, id, event.id);
+    expect(goalNow(h, id)).toBeNull();
+    await rests(h, id);
+    expect(h.model.requests).toHaveLength(7);
+    expect(lastSent(h, 6)).toContain("The user took the goal away.");
+    // The two checks are from before the message.
+    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check", "goal:clear"]);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "c" });
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("does not come back when it was reached and the message is answered again", async () => {
+    const { h, id } = await withGoal([says("a"), says("Goal not reached."), says("Goal not reached."), says("b"), says("Goal reached."), says("c")]);
+    const event = await h.say(id, "look in the other folder");
+    expect(goalNow(h, id)).toBeNull();
+    await h.engine.regenerate(h.ada, id, event.id);
+    await rests(h, id);
+    expect(h.model.requests).toHaveLength(6);
+    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check", "goal:clear"]);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "c" });
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("an edit of an earlier message keeps a goal that was set later", async () => {
+    const { h, id } = await without(() => [says("Hello."), says("Goal not reached."), says("Goal not reached."), says("Hello again."), says("Goal reached.")]);
+    const event = await h.say(id, "hello");
+    h.engine.setGoal(h.ada, id, goal);
+    await rests(h, id);
+    await (await h.engine.send(h.ada, id, { text: "hello again", attachments: [] }, { parentId: event.parentId })).finished;
+    expect(h.model.requests).toHaveLength(5);
+    expect(lastSent(h, 3)).toContain("The user set a goal for this work: all three files exist");
+    expect(path(h, id).filter((each) => each.kind !== "prefix").map((each) => (each.kind === "notice" ? each.body.label : each.kind))).toEqual(["user", "goal", "assistant", "goal:check", "assistant"]);
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("an edit of an earlier message keeps a goal cleared that was cleared later", async () => {
+    const { h, id } = await withGoal([says("a"), says("Goal not reached."), says("Goal not reached."), says("b"), says("Goal not reached."), says("Goal not reached."), says("c")]);
+    const event = await h.say(id, "look in the other folder");
+    h.engine.setGoal(h.ada, id, null);
+    await (await h.engine.send(h.ada, id, { text: "look in the first folder", attachments: [] }, { parentId: event.parentId })).finished;
+    expect(h.model.requests).toHaveLength(7);
+    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check", "goal:clear"]);
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("an edit that is refused leaves the goal and the conversation as they were", async () => {
+    const { h, id } = await without(() => [says("Hello."), says("Goal not reached."), says("Goal not reached.")]);
+    const event = await h.say(id, "hello");
+    h.engine.setGoal(h.ada, id, goal);
+    await rests(h, id);
+    const before = path(h, id);
+    await expect(h.engine.send(h.ada, id, { text: "word ".repeat(40_000), attachments: [] }, { parentId: event.parentId })).rejects.toThrow("too long for this model's window");
+    expect(path(h, id)).toEqual(before);
+    expect(goalNow(h, id)).toBe(goal);
   });
 
   it("is refused while a summary is written", async () => {

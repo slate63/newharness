@@ -21,8 +21,11 @@ import type { SandboxEgress } from "./egress.ts";
 import { FileError, type FilesCaller, openFiles, quiet, type WorkspaceFiles } from "./files.ts";
 import { isMounted, sandboxSource } from "./engines/sandbox.ts";
 import { type Instructions, type InstructionSource, instructionSources, instructionsHash, readInstructions } from "./instruction-files.ts";
-import { branchOf, configHash, type Credential, type GitWork, sameWork, type Stand, standOf } from "./git/git-work.ts";
+import { isRepository } from "./git/checks.ts";
+import { branchOf, configHash, type Credential, type GitPlace, type GitState, type GitWork, sameWork, type Stand, standOf } from "./git/git-work.ts";
+import { BuiltInGit, type GitRunner } from "./git/built-in.ts";
 import { NativeGit } from "./git/native.ts";
+import { GitStates } from "./git/states.ts";
 import { LocalWorkspace } from "./local.ts";
 import { runConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
@@ -56,7 +59,8 @@ export type WorkspaceServices = {
   root: string; secrets: SecretStore; egress: SandboxEgress; sandbox: () => SandboxStatus; applyNetwork: () => Promise<void>; limitBytes: () => number;
   mayReach: (userId: string, host: string, port?: number) => boolean; hostList: () => string[];
   /** Where the commands of agents in this workspace run. */
-  commands: (space: UserSpace, id: string) => CommandStatus; changed: (userId: string) => void; log: (line: string) => void;
+  commands: (space: UserSpace, id: string) => CommandStatus;
+  changed: (userId: string) => void; log: (line: string) => void;
 };
 
 /** A person's workspaces: folders on the server, each inside that person's own tree. */
@@ -66,6 +70,8 @@ export class WorkspaceManager {
   /** Workspaces whose files are being replaced as a whole, until when. */
   readonly #moving = new Map<string, Promise<unknown>>();
   readonly #gitHosts = new Map<string, string>();
+  /** Only where the server's own git is used: asking the git program is quick. */
+  readonly #gitStates = new GitStates();
   /** Folders of workspaces whose files were opened for changes. */
   readonly #changed = new Map<string, string>();
   /** Workspaces counted within the last minute, and whether there was agent work since. */
@@ -75,6 +81,8 @@ export class WorkspaceManager {
   readonly #uploads = new Map<string, { userId: string; stop: AbortController; over: Promise<void> }>();
   /** Whether a command runs in the sandbox on this workspace now, in any conversation. */
   commandRuns: (workspaceId: string) => boolean = () => false;
+  /** The server's own git, for where there is no sandbox. */
+  ownGit: () => GitRunner | undefined = () => undefined;
   /** The folders of the server's machine, and whom they are offered to; set by their feature. Without it none can be reached. */
   offered: OfferedFolders | undefined;
   /** Told of each temporary file in such a folder before it is made and when it is gone. */
@@ -156,12 +164,13 @@ export class WorkspaceManager {
         // The right to an offered folder can have ended since these files were opened.
         const now = root.commands === "read" ? this.rootFor(space, id) : root;
         if (!now.writable) throw new FileError("EROFS", `This cannot be changed: ${onlyRead}.`);
+        this.#gitStates.changed(id);
       },
       ...(root.refusal ? { refusal: root.refusal } : {}), ...(root.temporary ? { temporary: root.temporary } : {}), ...(root.commands === "read" && caller !== "person" && caller !== "model" ? { keepsAll: "Nothing is deleted in this folder." } : {}),
     });
   }
 
-  async describe(space: UserSpace, id: string): Promise<WorkspaceInfo> {
+  async describe(space: UserSpace, id: string, isListed = false): Promise<WorkspaceInfo> {
     const row = this.#row(space, id);
     const stored = JSON.parse(String(row.body)) as Stored;
     const { configHash: _hash, checkedStand: _checked, ...shown } = stored;
@@ -171,7 +180,7 @@ export class WorkspaceManager {
     try {
       const files = this.files(space, id);
       for (const name of ["AGENTS.md", "CLAUDE.md", ".mcp.json"]) if (!busy && (await files.exists(name).catch(cannotRead))) looked.instructionFiles.push(name);
-      looked.git = busy ? null : await this.#gitState(space, id);
+      looked.git = busy ? null : await this.#gitState(space, id, isListed);
     } catch (error) {
       if (!offered) throw error;
       // It went away, or was taken from this person. The entry stays and says so, and the other workspaces are listed all the same.
@@ -185,7 +194,7 @@ export class WorkspaceManager {
     const mine = this.offered?.mine(space.id).find((folder) => folder.name === name);
     return { name, writable: mine?.writable ?? false, problem: mine ? mine.problem : notFound("folder").message, undo: true };
   }
-  async list(space: UserSpace): Promise<WorkspaceInfo[]> { return Promise.all(space.db.all("SELECT id FROM workspaces ORDER BY last_used_at DESC").map((row) => this.describe(space, String(row.id)))); }
+  async list(space: UserSpace): Promise<WorkspaceInfo[]> { return Promise.all(space.db.all("SELECT id FROM workspaces ORDER BY last_used_at DESC").map((row) => this.describe(space, String(row.id), true))); }
   name(space: UserSpace, id: string): string { return this.#stored(space, id).name; }
   trusted(space: UserSpace, id: string): boolean { return this.#stored(space, id).trusted; }
   kind(space: UserSpace, id: string): WorkspaceInfo["kind"] { return this.#stored(space, id).kind; }
@@ -254,13 +263,19 @@ export class WorkspaceManager {
   /** Git on this workspace, for whoever has checked that it is this person's. */
   git(space: UserSpace, id: string): GitWork {
     const folder = this.folder(space, id);
-    this.#needSandbox();
+    const run = this.#runner();
+    if (!run) this.#needSandbox();
     const { kind, origin } = this.#stored(space, id);
     const address = kind === "clone" ? new URL(origin) : null;
-    return new NativeGit({
+    const place: GitPlace = {
       userId: space.id, workspaceId: id, folder, origin: address, credential: () => address && this.credentialFor(space, id, address),
       guarded: (doing, work) => this.#guarded(space, id, doing, work), minding: (work) => this.#noteInUse(space, id).then(() => this.#minding(space, id, work)),
-    }, {
+    };
+    if (run) return new BuiltInGit(place, { run, root: (writable) => {
+      if (writable) { this.#needOwn(space, id); this.#gitStates.changed(id); }
+      return this.rootFor(space, id);
+    } });
+    return new NativeGit(place, {
       mount: (writable) => {
         if (writable) this.#needOwn(space, id);
         const { host, commands } = this.rootFor(space, id);
@@ -270,6 +285,7 @@ export class WorkspaceManager {
       egressSocket: () => this.#s.egress.socket(this.#wayOut(space, id), { user: space.id, purpose: "git", hosts: () => [this.#gitHosts.get(id) ?? ""].filter(Boolean) }),
     });
   }
+  #runner(): GitRunner | undefined { return this.#s.sandbox().available ? undefined : this.ownGit(); }
   #wayOut(space: UserSpace, id: string): string { return `git:${space.id}:${id}`; }
   /** Whether the repository's config is still the one that the server's clone left. */
   hasOwnConfig(space: UserSpace, id: string): boolean { const { configHash: kept } = this.#stored(space, id); return kept !== "" && kept === configHash(this.folder(space, id)); }
@@ -462,9 +478,12 @@ export class WorkspaceManager {
     await this.measure(space, id);
     return this.describe(space, id);
   }
-  async #gitState(space: UserSpace, id: string): Promise<WorkspaceInfo["git"]> {
-    if (!this.#s.sandbox().available) return null;
-    const state = await this.git(space, id).state();
+  async #gitState(space: UserSpace, id: string, isListed: boolean): Promise<WorkspaceInfo["git"]> {
+    const look = async (): Promise<GitState | null> => { if (this.#busy.has(id)) throw new UserError("conflict", "This workspace is busy."); return this.git(space, id).state(); };
+    let state: GitState | null = null;
+    if (this.#s.sandbox().available) state = await look();
+    // It starts a process, which takes a moment for each. A list does not wait for that.
+    else if (this.#runner() && isRepository(this.folder(space, id))) state = isListed ? this.#gitStates.shown(id, look, () => this.#s.changed(space.id)) : await this.#gitStates.now(id, look);
     if (!state) return null;
     const { partial: _partial, ...shown } = state;
     return shown;
@@ -583,6 +602,7 @@ export class WorkspaceManager {
   }
   /** Counts it now, or a minute after the last count, so that a busy agent does not keep the disk at work and its last change is still counted. */
   measureAfterWork(space: UserSpace, id: string): void {
+    this.#gitStates.changed(id);
     if (!this.has(space, id) || this.offeredName(space, id) !== undefined) return;
     const counting = this.#counting.get(id);
     if (counting) { counting.again = true; return; }
@@ -638,6 +658,7 @@ export class WorkspaceManager {
     new Agreements(space.db).forgetBelow(agreedInstructions, this.#agreementOf(id));
     this.#s.secrets.delete(space.id, `workspace:${id}:git`);
     this.#changed.delete(id);
+    this.#gitStates.forget(id);
     const own = resolve(this.#s.root, space.id);
     const folder = resolve(own, id);
     if (ownKinds.includes(kind) && dirname(folder) === own) rmSync(folder, { recursive: true, force: true });

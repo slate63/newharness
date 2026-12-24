@@ -4,6 +4,7 @@
  * on this program does nothing but read its input and write its output, waiting for each.
  */
 import type { EngineStart } from "@newharness/protocol/engine";
+import { runGit } from "./git.ts";
 import { startPython } from "./python.ts";
 import { runShell } from "./shell.ts";
 import { Gone, Wire } from "./wire.ts";
@@ -32,6 +33,12 @@ function next(): EngineStart {
 if (python) try { for (;;) wire.say(python(next())); } catch (error) { if (error instanceof Gone) Deno.exit(0); throw error; }
 
 const start = next();
+if (role === "git") {
+  // These would work in threads of their own, which this process may not start. The library has its own way without them.
+  for (const [holder, name] of [[crypto, "subtle"], [globalThis, "CompressionStream"], [globalThis, "DecompressionStream"]] as const) Object.defineProperty(holder, name, { value: undefined });
+  wire.say({ type: "result", ...await runGit(start, wire.ask) });
+  Deno.exit(0);
+}
 if (start.command === undefined) Deno.exit(2);
 const done = await runShell({ ...start, command: start.command }, wire.ask);
 if (role === "check") {

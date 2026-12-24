@@ -182,6 +182,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
     changed: (userId) => bus.toUser(userId, { type: "workspaces.changed" }), log: config.log,
   });
   workspaceManager.trustTaken = (userId, id) => connectors.stopOfWorkspace(userId, id);
+  workspaceManager.ownGit = () => shell?.git();
   workspaceManager.commandRuns = (id) => workspaces.commandRuns(id);
   const workspaceExists = (space: UserSpace, id: string) => workspaceManager.has(space, id);
   network.addSource("git", () => workspaceManager.gitHosts());

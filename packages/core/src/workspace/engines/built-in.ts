@@ -3,10 +3,12 @@ import { readFile } from "node:fs/promises";
 import { availableParallelism, tmpdir, totalmem } from "node:os";
 import { basename, join } from "node:path";
 import type { CommandStatus } from "@newharness/protocol";
-import type { EngineAnswer, EngineAsk, EngineDone, EngineLimits, EngineStart } from "@newharness/protocol/engine";
+import { type EngineAnswer, type EngineAsk, type EngineDone, type EngineLimits, type EngineStart, type GitJob, gitResults, type GitResult } from "@newharness/protocol/engine";
+import { Turns as GitTurns } from "../../archive/turns.ts";
 import { UserError } from "../../errors.ts";
 import type { CommandResult, Root } from "../workspace.ts";
-import { type Answer, answerFile } from "./answers.ts";
+import type { GitRunner } from "../git/built-in.ts";
+import { type Answer, answerFile, type AnswerPlace } from "./answers.ts";
 import { type CommandEngine, type CommandOptions, cannotRun, type EnginePlace, type EngineSource, switchedOff } from "./engine.ts";
 import { type EngineConfig, EngineEnded, EngineProcess, type Machine } from "./engine-process.ts";
 
@@ -136,7 +138,45 @@ except SyntaxError as error:
     print(*traceback.format_exception_only(error), sep="", end="")
     sys.exit(1)`;
 
-const startOf = ({ name, args, stdin, folder, environment }: Extract<EngineAsk, { what: "program" }>, within: EngineLimits): EngineStart => ({ type: "start", role: "python", args: [name, ...args], stdin, folder, environment, limits: within });
+/** One job of git takes this long at most. In an offered folder, which can be a whole disk, nobody waits that long. */
+const gitWithin = { own: 60_000, offered: 10_000 };
+/** Git's jobs have a turn of their own, so that they wait for no command. */
+function gitRunner(config: EngineConfig, isChecked: () => boolean, log: (line: string) => void, machine?: Machine): GitRunner {
+  const turns = new GitTurns(1);
+  return async <Job extends GitJob>(place: { userId: string; root: Root }, job: Job, signal?: AbortSignal): Promise<GitResult<Job["do"]>> => {
+    if (!isChecked()) throw new UserError("unavailable", "Git cannot run on this server now.");
+    const patience = AbortSignal.timeout(longestWait);
+    const giveBack = await turns.take(place.userId, signal ? AbortSignal.any([signal, patience]) : patience, () => new UserError("unavailable", signal?.aborted ? "This was stopped." : "Git is busy with other workspaces. Try again in a minute."));
+    const { megabytes, mostMemory } = sizes();
+    const child = new EngineProcess(config, "git", { ...(machine ? { machine } : {}), megabytes });
+    let isLate = false;
+    const stop = () => void child.kill();
+    const timer = setTimeout(() => { isLate = true; stop(); }, place.root.commands === "read" ? gitWithin.offered : gitWithin.own);
+    signal?.addEventListener("abort", stop, { once: true });
+    if (signal?.aborted) stop();
+    try {
+      await child.limit({ mostMemory });
+      const files: AnswerPlace = { folder: "/workspace", files: null, roots: () => [place.root], caller: "git" };
+      const { value, refusal } = await child.send({ type: "start", role: "git", git: job, folder: "/workspace", environment: {}, limits }, { ask: async (ask, bytes) => {
+        if (ask.what === "program" || ask.what === "package") throw new Error("Git needs only files.");
+        return answerFile(ask, bytes, files, limits.fileBytes);
+      } });
+      if (refusal) throw new UserError(refusal.code, refusal.message);
+      const result = gitResults[job.do].safeParse(value);
+      if (!result.success) throw new EngineEnded("fault", `Its result for "${job.do}" does not fit.`);
+      return result.data as GitResult<Job["do"]>;
+    } catch (error) {
+      if (!(error instanceof EngineEnded)) throw error;
+      if (isLate) throw new UserError("unavailable", "Git took too long, so it was stopped.");
+      if (error.why === "stopped") throw new UserError("unavailable", "This was stopped.");
+      if (error.why === "memory") throw new UserError("unavailable", "Git needed too much memory for this repository, so it was stopped.");
+      log(`Built-in git: "${job.do}" ended early. ${error.message}`);
+      throw new UserError("unavailable", "Git stopped because of an internal error.");
+    } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); await child.kill(); giveBack(); }
+  };
+}
+
+const startOf = ({ name, args, stdin, folder, environment }: Extract<EngineAsk, { what: "program" }>, within: EngineLimits): EngineStart & { role: "python" } => ({ type: "start", role: "python", args: [name, ...args], stdin, folder, environment, limits: within });
 /** Answers what Python asks for: the files of the place, the letters to draw with, and packages. */
 const forPython = (place: EnginePlace, packages: Packages) => async (ask: EngineAsk, bytes: Uint8Array): Promise<Answer> => {
   if (ask.what === "program") throw new Error("Python starts no program.");
@@ -284,7 +324,11 @@ async function checkBuiltIn(config: EngineConfig, packages: Packages, pythons: P
   } finally { clearTimeout(timer); await Promise.all([child.kill(), python?.kill()]); rmSync(folder, { recursive: true, force: true }); }
 }
 
-export type BuiltInSource = EngineSource & { check: () => Promise<void>; close: () => Promise<void> };
+export type BuiltInSource = EngineSource & {
+  check: () => Promise<void>; close: () => Promise<void>;
+  /** The server's own git, whether or not commands may run. Undefined where the check failed. */
+  git: () => GitRunner | undefined;
+};
 /** The built-in shell of this server, for every conversation. `mayRun` is asked at each command, `whyNoSandbox` says why there is need of it. */
 export function builtInSource(options: { config: EngineConfig; mayRun: () => boolean; whyNoSandbox: () => string; log: (line: string) => void; machine?: Machine; atOnce?: number; keepsPython?: boolean }): BuiltInSource {
   const { config, mayRun, whyNoSandbox, log, machine } = options;
@@ -298,7 +342,9 @@ export function builtInSource(options: { config: EngineConfig; mayRun: () => boo
     if (!checked.ok) return { engine: "none", reason: checked.reason, ...nothing };
     return { engine: "built-in", reason: [whyNoSandbox(), checked.filtered ? "" : "This kernel has no system call filter either, so the guard rail is weaker."].filter(Boolean).join(" "), ...nothing };
   };
+  const git = gitRunner(config, () => checked.ok, log, machine);
   return {
+    git: () => (checked.ok ? git : undefined),
     status, open: (place) => new BuiltInEngine(shell, place, status),
     close: () => pythons.close(true),
     check: async () => {

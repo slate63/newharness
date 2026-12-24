@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { answers, encodeMessage, type EngineAsk, type EngineDone, type EngineStart, FromEngine, type Heard, MessageStream } from "@newharness/protocol/engine";
+import { answers, encodeMessage, type EngineAsk, type EngineDone, type EngineResult, type EngineStart, FromEngine, type Heard, MessageStream } from "@newharness/protocol/engine";
 import { FileError } from "../files.ts";
 import { type Answer, codeOf } from "./answers.ts";
 
@@ -28,7 +28,7 @@ export const thisMachine: Machine = {
 };
 
 /** What a program may ask for besides files. */
-const askable: Record<EngineStart["role"], readonly EngineAsk["what"][]> = { shell: ["program"], python: ["package"], check: [] };
+const askable: Record<EngineStart["role"], readonly EngineAsk["what"][]> = { shell: ["program"], python: ["package"], check: [], git: [] };
 export const programs = ["python3", "python", "sqlite3", "tar", "zip", "unzip"] as const;
 
 const startsWithin = 60_000;
@@ -54,7 +54,7 @@ export class EngineProcess {
   readonly #stream = new MessageStream(FromEngine);
   readonly #closed: Promise<void>;
   readonly #ready = Promise.withResolvers<void>();
-  #done = Promise.withResolvers<EngineDone>();
+  #done = Promise.withResolvers<EngineDone | EngineResult>();
   #state: "starting" | "ready" | "working" | "answering" | "over" = "starting";
   #work: Work | undefined;
   #errors = "";
@@ -106,8 +106,8 @@ export class EngineProcess {
     if (type === "ready" && this.#state === "starting") { this.#state = "ready"; this.#ready.resolve(); return; }
     if (this.#state !== "working") throw new Error(`It said "${type}" when it was not its turn.`);
     if (type === "live") this.#work?.live?.(message.text);
-    else if (type === "done") {
-      this.#done.resolve(message);
+    else if (type === (this.#role === "git" ? "result" : "done")) {
+      this.#done.resolve(message as EngineDone | EngineResult);
       // Only Python may be told more than one thing.
       if (this.#role === "python") this.#state = "ready";
       else { this.#state = "over"; clearInterval(this.#watch); this.#child.kill("SIGKILL"); }
@@ -155,9 +155,11 @@ export class EngineProcess {
     }, looksEvery);
   }
   /** Tells it what to do. Only after `limit`. */
-  send(start: EngineStart, work: Work): Promise<EngineDone> {
+  send(start: EngineStart & { role: "git" }, work: Work): Promise<EngineResult>;
+  send(start: EngineStart & { role: Exclude<EngineStart["role"], "git"> }, work: Work): Promise<EngineDone>;
+  send(start: EngineStart, work: Work): Promise<EngineDone | EngineResult> {
     if (this.#state === "ready" && this.#watch) {
-      this.#done = Promise.withResolvers<EngineDone>();
+      this.#done = Promise.withResolvers<EngineDone | EngineResult>();
       this.#done.promise.catch(() => undefined);
       this.#work = work;
       this.#state = "working";

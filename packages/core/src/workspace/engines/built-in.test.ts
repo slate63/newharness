@@ -312,3 +312,67 @@ describe("the files a command asks for", () => {
     await expect(ask(place, "write", "/workspace/a")).rejects.toMatchObject({ fileCode: "EACCES" });
   });
 });
+
+describe("a job for the server's own git", () => {
+  const status = [{ path: "a.txt", state: "new" }];
+  const git = async (act: (talk: Talk) => Promise<void>, options: Parameters<typeof opened>[2] = {}, over: Partial<Machine> = {}) => {
+    const made = await opened(act, over, options);
+    const { host } = placeOf();
+    const ask = (root: Partial<Root> = {}, signal?: AbortSignal) => { const run = made.source.git(); if (!run) throw new Error("There is no git."); return run({ userId: "u", root: { inside: "/workspace", host, writable: false, ...root } }, { do: "status" }, signal); };
+    return { ...made, host, ask };
+  };
+  it("is done in a process of its own, also where the administrator switched commands off", async () => {
+    const { ask, log, alive } = await git(async ({ hear, say }) => { expect((await hear()).message).toMatchObject({ role: "git", git: { do: "status" } }); say({ type: "result", value: status }); }, { mayRun: () => false });
+    expect(await ask()).toEqual(status);
+    expect(log.slice(0, 4)).toEqual(["started git", "limits --nofile=0:0 --nproc=0:0 --fsize=0:0 --core=0:0", "limits read", "told start"]);
+    expect(alive()).toBe(0);
+  });
+  it.each<[string, FromEngine]>([
+    ["a result of another form", { type: "result", value: [{ path: "", state: "gone" }] }], ["the end of a command", done("x")], ["a program", { type: "ask", what: "program", name: "tar", args: [], stdin: "", folder: "/workspace", environment: {} }], ["a package", { type: "ask", what: "package", name: "numpy" }],
+  ])("ends with %s", async (_, message) => {
+    const { ask, alive, said } = await git(async ({ hear, say }) => { await hear(); say(message); });
+    await expect(ask()).rejects.toThrow("Git stopped because of an internal error.");
+    expect(alive()).toBe(0);
+    expect(said.at(-1)).toContain('Built-in git: "status" ended early.');
+  });
+  it("cannot make a command say that it is git", async () => {
+    const { run } = await opened(async ({ hear, say }) => { await hear(); say({ type: "result", value: status }); });
+    expect((await run()).output).toBe(internal);
+  });
+  it("changes files only for a job that may, and never what could make git run something", async () => {
+    const said: unknown[] = [];
+    const tries = async ({ hear, say }: Talk) => {
+      await hear();
+      for (const path of ["a.txt", ".git/refs/heads/x", ".git/config", ".git/hooks/post-checkout", ".git/info/attributes", ".git/objects/info/alternates", "sub/.git/config", "../x"]) { say({ type: "ask", what: "write", path: `/workspace/${path}` }, Buffer.from("x")); const { message } = await hear(); said.push(message.type === "answer" && message.ok); }
+      say({ type: "result", value: [] });
+    };
+    const { ask, host } = await git(tries);
+    await ask();
+    expect(said.splice(0)).toEqual(Array(8).fill(false));
+    await ask({ writable: true });
+    expect(said).toEqual([true, true, false, false, false, false, false, false]);
+    expect(existsSync(join(host, ".git/config"))).toBe(false);
+  });
+  it("tells what git refuses, and stops when it is told to or takes too long", async () => {
+    await expect((await git(async ({ hear, say }) => { await hear(); say({ type: "result", value: null, refusal: { code: "conflict", message: "Not now." } }); })).ask()).rejects.toMatchObject({ code: "conflict", message: "Not now." });
+    const { ask, alive, log } = await git(async ({ hear }) => { await hear(); });
+    const stopper = new AbortController();
+    const stopped = ask({}, stopper.signal);
+    await vi.waitFor(() => { expect(log).toContain("told start"); });
+    stopper.abort();
+    await expect(stopped).rejects.toThrow("This was stopped.");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const late = ask({ commands: "read" });
+    late.catch(() => undefined);
+    await vi.waitFor(() => { expect(log.filter((line) => line === "told start")).toHaveLength(2); });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(late).rejects.toThrow("Git took too long, so it was stopped.");
+    expect(alive()).toBe(0);
+  });
+  it("is not there where the check failed", async () => {
+    const made = madeUp(async ({ say }) => { say(done("")); });
+    const source = builtInSource({ config, mayRun: () => true, whyNoSandbox: () => "", log: () => {}, machine: made.machine });
+    await source.check();
+    expect(source.git()).toBeUndefined();
+  });
+});

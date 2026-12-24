@@ -15,9 +15,54 @@ const Environment = z.record(z.string(), z.string());
 export const EngineCode = z.enum(["ENOENT", "EACCES", "EROFS", "EEXIST", "ENOTDIR", "EISDIR", "ENOTEMPTY", "EFBIG", "ENOSPC", "EINVAL"]);
 export type EngineCode = z.infer<typeof EngineCode>;
 
+const Commit = z.string().regex(/^[0-9a-f]{40}$/);
+const Refs = z.string().max(1000);
+/** What the server's own git does on one workspace where there is no command sandbox. One form for each thing it can be asked for. */
+export const GitJob = z.discriminatedUnion("do", [
+  /** `hosted`: it was cloned, so its branches are compared with those of the host. */
+  z.object({ do: z.literal("state"), hosted: z.boolean() }),
+  z.object({ do: z.literal("branches") }),
+  z.object({ do: z.literal("switchTo"), name: Refs, make: z.boolean(), from: z.object({ commit: Commit, known: Commit.nullable() }).optional() }),
+  z.object({ do: z.literal("status") }),
+  z.object({ do: z.literal("commitOf"), ref: Refs }),
+  z.object({ do: z.literal("diff"), from: Refs, to: Refs.nullable(), fromAncestor: z.boolean() }),
+  z.object({ do: z.literal("log"), limit: z.number().int().min(0) }),
+  z.object({ do: z.literal("commit"), message: z.string(), author: z.object({ name: z.string(), email: z.string() }), paths: z.array(z.string()).min(1) }),
+]);
+export type GitJob = z.infer<typeof GitJob>;
+const count = z.number().int().min(0);
+/** What each of them gives. Whatever does not fit ends the program. */
+export const gitResults = {
+  state: z.object({ branch: z.string().max(1000), changed: count, ahead: count, behind: count, partial: z.boolean() }).nullable(),
+  branches: z.array(z.object({ name: z.string().max(1000), local: z.boolean() })),
+  switchTo: z.null(),
+  status: z.array(z.object({ path: z.string().min(1), state: z.enum(["new", "changed", "deleted"]) })),
+  commitOf: Commit.nullable(),
+  diff: z.array(z.object({ path: z.string().min(1), status: z.enum(["added", "modified", "deleted"]), added: count, removed: count, binary: z.boolean(), diff: z.string() })),
+  log: z.array(z.object({ id: Commit, author: z.string(), at: z.string().max(100), subject: z.string() })),
+  commit: Commit,
+} as const satisfies Record<GitJob["do"], z.ZodType>;
+export type GitResult<Do extends GitJob["do"]> = z.infer<(typeof gitResults)[Do]>;
+
+const files = (count: number) => (count === 1 ? "1 file has changes that are" : `${count} files have changes that are`);
+/** What a person is told when git does not do something, whichever git it was. */
+export const gitSays = {
+  taken: (name: string) => `There is a branch named ${name} already.`,
+  noBranch: (name: string) => `There is no branch named ${name} here. Fetch first if it is new on the git host.`,
+  notFetched: "That commit is not in this workspace. Fetch it first.",
+  uncommitted: (changed: number) => `${files(changed)} not committed. Commit them first, or make a new branch, which takes them along.`,
+  onNoBranch: "The workspace has commits that are on no branch, and switching would lose them. Make a new branch first, which keeps them.",
+  repositoryInside: (path: string, branch: string) => `${path} is a repository of its own, and ${branch} has a file in its place, so switching would delete it. Move it out of the workspace first.`,
+  ownCommits: (branch: string) => `The branch ${branch} has commits of its own. Rename it or push them first.`,
+  noCommit: "There is no such commit in this workspace.",
+  noneInCommon: "The two have no commit in common.",
+  unchanged: (path: string) => `${path} has no changes that could be committed. Look again.`,
+  git: (text: string) => `Git said: ${text.trim().slice(-400) || "nothing"}`,
+} as const;
+
 export const ToEngine = z.discriminatedUnion("type", [
   z.object({
-    type: z.literal("start"), role: z.enum(["shell", "python", "check"]), command: z.string().optional(), args: z.array(z.string()).optional(), stdin: z.string().optional(),
+    type: z.literal("start"), role: z.enum(["shell", "python", "check", "git"]), git: GitJob.optional(), command: z.string().optional(), args: z.array(z.string()).optional(), stdin: z.string().optional(),
     folder: z.string(), environment: Environment, limits: EngineLimits,
   }),
   z.discriminatedUnion("ok", [
@@ -52,9 +97,12 @@ export const FromEngine = z.discriminatedUnion("type", [
   z.object({ type: z.literal("live"), text: z.string() }),
   /** `errors`: what a program that the shell asked for wrote to its error output. From a check: the ways out that were open. */
   z.object({ type: z.literal("done"), exitCode: z.number(), output: z.string(), errors: z.string().optional(), folder: z.string(), environment: Environment }),
+  /** How a job for git ended. `value` is checked against `gitResults`, and `message` is a sentence for the person. */
+  z.object({ type: z.literal("result"), value: z.unknown(), refusal: z.object({ code: z.enum(["not-found", "invalid", "conflict", "unavailable"]), message: z.string().max(2000) }).optional() }),
   EngineAsk,
 ]);
 export type FromEngine = z.infer<typeof FromEngine>;
+export type EngineResult = Extract<FromEngine, { type: "result" }>;
 export type EngineDone = Extract<FromEngine, { type: "done" }>;
 
 const Stat = z.object({ kind: z.enum(["file", "folder", "link", "other"]), bytes: z.number(), modifiedMs: z.number(), changedMs: z.number(), inode: z.number(), executable: z.boolean() });

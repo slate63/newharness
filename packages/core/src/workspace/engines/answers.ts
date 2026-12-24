@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { type EngineCode, type EngineStat, type FileAsk, largestPart } from "@newharness/protocol/engine";
 import { mayWrite } from "../../helpers/scope.ts";
-import { FileError, type FileCode, type FileStat, openFiles, type WorkspaceFiles } from "../files.ts";
+import { FileError, type FileCode, type FilesCaller, type FileStat, openFiles, type WorkspaceFiles } from "../files.ts";
 import type { Root } from "../workspace.ts";
 import type { EnginePlace } from "./engine.ts";
 import { isMounted } from "./sandbox.ts";
@@ -20,18 +20,21 @@ const notThere = (path: string) => new FileError("ENOENT", `${path} does not exi
 /** What is told when a command tries to change something where commands only read. */
 const onlyReads = "Commands cannot write in this folder. Use edit or write.";
 
+/** `caller`: for whom the files are opened, when it is not a command of the model. */
+export type AnswerPlace = Pick<EnginePlace, "folder" | "files" | "roots"> & { caller?: FilesCaller };
+
 /** The files of a folder as a command may use them: the same names are closed to it as to the model's other tools. */
-function filesOf(place: EnginePlace, root: Root): WorkspaceFiles {
+function filesOf(place: AnswerPlace, root: Root): WorkspaceFiles {
   const own = root.inside === place.folder;
   const { files } = place;
   return openFiles(root.host, {
-    caller: own ? "model" : "unpack", writable: root.writable && root.commands !== "read", ...(root.refusal ? { refusal: root.refusal } : {}),
+    caller: place.caller ?? (own ? "model" : "unpack"), writable: root.writable && root.commands !== "read", ...(root.refusal ? { refusal: root.refusal } : {}),
     ...(own && files ? { mayWrite: (path: string) => mayWrite(files, path) } : {}), ...(root.temporary ? { temporary: root.temporary } : {}), inPlace: (path) => isMounted(posix.join(root.host, path)),
   });
 }
 
 /** Carries out one request for files. Whatever the path is, only the folders of the conversation can be reached; anything else does not exist. */
-export async function answerFile(ask: FileAsk, bytes: Uint8Array, place: EnginePlace, largestFile: number): Promise<Answer> {
+export async function answerFile(ask: FileAsk, bytes: Uint8Array, place: AnswerPlace, largestFile: number): Promise<Answer> {
   const { path } = ask;
   if (!path.startsWith("/") || posix.normalize(path) !== path || (path !== "/" && path.endsWith("/"))) throw new FileError("EINVAL", "That path cannot be used here.");
   const holds = (root: Root, inner: string) => inner === root.inside || inner.startsWith(`${root.inside}/`);

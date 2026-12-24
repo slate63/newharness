@@ -124,7 +124,7 @@ Parts inside pdfjs-dist:
 
 ## Built-in shell
 
-What interprets commands on a machine whose kernel cannot confine programs. Versions and hashes are in `packages/engine/fetch-runtime.ts` and `packages/engine/wheels.json`. The licence texts of Deno, Pyodide and just-bash are in the image under `/usr/share/doc/newharness`, those of the Python packages inside their wheels under `/usr/local/lib/newharness/engine/wheels`.
+What interprets commands on a machine whose kernel cannot confine programs. Versions and hashes are in `packages/engine/fetch-runtime.ts` and `packages/engine/wheels.json`. The licence texts of Deno, Pyodide, just-bash and isomorphic-git are in the image under `/usr/share/doc/newharness`, those of the Python packages inside their wheels under `/usr/local/lib/newharness/engine/wheels`.
 
 | Component | Licence |
 |---|---|
@@ -132,6 +132,9 @@ What interprets commands on a machine whose kernel cannot confine programs. Vers
 | Pyodide, unchanged; [its source](https://github.com/pyodide/pyodide/tree/314.0.8) | MPL-2.0 |
 | CPython, inside Pyodide | PSF-2.0 |
 | just-bash, with re2js (MIT), ieee754 (BSD-3-Clause) and other packages in its bundle | Apache-2.0 |
+| isomorphic-git, async-lock, diff3, ignore, minimist, minimisted, pify | MIT |
+| pako, inside isomorphic-git | MIT and Zlib |
+| clean-git-ref, crc-32, inside isomorphic-git | Apache-2.0 |
 | diff, sprintf-js | BSD-3-Clause |
 | zod | MIT |
 | numpy | BSD-3-Clause, with parts under 0BSD, MIT, Zlib and CC0-1.0 |

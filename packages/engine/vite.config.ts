@@ -7,6 +7,8 @@ const withoutTurndown: Plugin = { name: "without-turndown", enforce: "pre", reso
 const configuration = defineConfig({
   publicDir: false,
   plugins: [withoutTurndown],
+  // A library looks for this as soon as it is loaded, and reading the environment is refused.
+  define: { "process.env.IGNORE_TEST_WIN32": "undefined" },
   build: {
     outDir: "dist", emptyOutDir: true, target: "es2024", minify: false, modulePreload: false, chunkSizeWarningLimit: 6000,
     lib: { entry: "src/main.ts", formats: ["es"], fileName: () => "engine.js" },

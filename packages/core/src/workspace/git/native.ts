@@ -1,11 +1,13 @@
-import { chmodSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { FileChange } from "@newharness/protocol";
+import { gitSays } from "@newharness/protocol/engine";
 import type { Mount } from "@newharness/sandbox";
 import { UserError } from "../../errors.ts";
 import { isTemporary, temporaryGlob } from "../files.ts";
 import { runConfined } from "../programs.ts";
-import { branchOf, type Credential, type GitAuthor, type GitCommit, type GitFile, type GitPlace, type GitState, type GitWork, isBranchName, isPlainName, readSmall, standOf } from "./git-work.ts";
+import { holds, isCommit, isCommitName, isRepository, needBranchName, needCommittable, needRepository } from "./checks.ts";
+import { branchOf, type Credential, type GitAuthor, type GitCommit, type GitFile, type GitPlace, type GitState, type GitWork, isBranchName, readSmall, standOf } from "./git-work.ts";
 
 const gitLimit = 600_000;
 /** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
@@ -48,13 +50,8 @@ export function onlyThere(origin: URL): Record<string, string> {
 /** Lists and diffs can be long. */
 const mostOutput = 64 * 1024 * 1024;
 const longestDiff = 400_000;
-/** Names go to git as arguments, and the system takes only so many. */
-const mostNameBytes = 1_000_000;
 /** The repository's config decides nothing about how a diff looks, and names no program for it. */
-const diffOptions = "--raw --numstat -p -z --no-abbrev --no-renames --no-ext-diff --no-textconv --no-color --no-relative --src-prefix=a/ --dst-prefix=b/ -U3 --inter-hunk-context=0 --submodule=short --ignore-submodules=dirty";
-/** In the middle of one of these, a commit of single files would lose what is being put together. */
-const unfinishedWork = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"];
-const isCommit = (text: string) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(text);
+const diffOptions = "--raw --numstat -p -z --no-abbrev --full-index --no-renames --no-ext-diff --no-textconv --no-color --no-relative --src-prefix=a/ --dst-prefix=b/ -U3 --inter-hunk-context=0 --submodule=short --ignore-submodules=dirty";
 const isRef = (text: string) => text.startsWith("refs/") && isBranchName(text.slice("refs/".length));
 
 export type NativeGitServices = {
@@ -106,28 +103,22 @@ export class NativeGit implements GitWork {
   async #says(command: string, options: HereOptions = {}): Promise<string> { return (await this.#answer(command, options)).output; }
   async #answer(command: string, options: HereOptions): Promise<{ output: string; truncated: boolean }> {
     const { exitCode, output, truncated } = await this.#here(`{ ${command}; } 2>/tmp/said || { code=$?; cat /tmp/said; exit $code; }`, options);
-    if (exitCode !== 0) throw new UserError("unavailable", `Git said: ${output.trim().slice(-400) || "nothing"}`);
+    if (exitCode !== 0) throw new UserError("unavailable", gitSays.git(output));
     return { output, truncated };
-  }
-  #has(path: string): boolean { return lstatSync(join(this.#place.folder, path), { throwIfNoEntry: false }) !== undefined; }
-  #isRepository(): boolean { return lstatSync(join(this.#place.folder, ".git"), { throwIfNoEntry: false })?.isDirectory() ?? false; }
-  #needRepository(): void {
-    if (!this.#isRepository()) throw new UserError("unavailable", "This workspace has no git repository, so it has no branches.");
-    if (this.#has(".git/reftable")) throw new UserError("unavailable", "This repository keeps its branches in a format that is not supported here (reftable).");
   }
   /** The branch it is on, or null. */
   #branch(): string | null { return branchOf(standOf(this.#place.folder)?.place); }
-  #isPartial(): boolean { return this.#has(".git/shallow"); }
+  #isPartial(): boolean { return holds(this.#place.folder, ".git/shallow"); }
 
   /** Tells no progress: git gives none where nobody watches. */
   async clone({ branch, depth, signal }: Parameters<GitWork["clone"]>[0]): Promise<{ partial: boolean; lfs: boolean; submodules: boolean }> {
     const { origin, folder } = this.#place;
     if (!origin) throw new UserError("invalid", "Only a cloned workspace has a git host to talk to.");
     await this.#place.guarded("cloning", () => this.#online(`clone --no-recurse-submodules ${depth === null ? "" : `--depth ${depth} --no-tags `}${branch ? `--branch ${quote(branch)}` : ""} -- ${quote(origin.href)} .`, signal, true));
-    return { partial: this.#isPartial(), lfs: /\bfilter=lfs\b/.test(Buffer.from(readSmall(folder, ".gitattributes", 1_000_000) ?? "").toString("utf8")), submodules: this.#has(".gitmodules") };
+    return { partial: this.#isPartial(), lfs: /\bfilter=lfs\b/.test(Buffer.from(readSmall(folder, ".gitattributes", 1_000_000) ?? "").toString("utf8")), submodules: holds(this.#place.folder, ".gitmodules") };
   }
   async remote(action: "fetch" | "pull" | "push", { branch, all = false, signal }: Parameters<GitWork["remote"]>[1]): Promise<void> {
-    if (action !== "fetch" && !isBranchName(branch)) throw new UserError("invalid", "That is not a name a branch can have.");
+    if (action !== "fetch") needBranchName(branch, false);
     await this.#place.guarded(`${action}ing`, () => {
       const whole = all && this.#isPartial() ? "--unshallow " : "";
       // Each names both sides, so that nothing has to be noted in the config.
@@ -145,16 +136,16 @@ export class NativeGit implements GitWork {
   }
 
   async state(): Promise<GitState | null> {
-    if (!this.#isRepository()) return null;
+    if (!isRepository(this.#place.folder)) return null;
     // A branch follows the one of its name on the host. One the host does not have is all to push.
-    const script = "g status --porcelain=v2 --branch --ignore-submodules=all || exit 1; b=$(g symbolic-ref -q HEAD) || exit 0; b=${b#refs/heads/}; printf '\\n# between '; g rev-list --left-right --count \"HEAD...refs/remotes/origin/$b\" -- 2>/dev/null || g rev-list --count HEAD --not --remotes=origin -- 2>/dev/null || true";
+    const script = "g status --porcelain=v2 --branch --no-renames --ignore-submodules=all || exit 1; b=$(g symbolic-ref -q HEAD) || exit 0; b=${b#refs/heads/}; printf '\\n# between '; g rev-list --left-right --count \"HEAD...refs/remotes/origin/$b\" -- 2>/dev/null || g rev-list --count HEAD --not --remotes=origin -- 2>/dev/null || true";
     const { exitCode, output } = await this.#here(script);
     if (exitCode !== 0) return null;
     const [, ahead = "0", behind = "0"] = (this.#place.origin && /^# between (\d+)(?:\s+(\d+))?/m.exec(output)) || [];
     return { branch: /^# branch\.head (.+)$/m.exec(output)?.[1] ?? "", changed: output.split("\n").filter((line) => /^[12u?] /.test(line)).length, ahead: Number(ahead), behind: Number(behind), partial: this.#isPartial() };
   }
   async branches(): Promise<{ name: string; local: boolean }[]> {
-    this.#needRepository();
+    needRepository(this.#place.folder);
     const lines = (await this.#says("g for-each-ref --sort=-committerdate --format='%(refname)' refs/heads refs/remotes/origin")).split("\n");
     const found = new Map<string, boolean>();
     for (const line of lines) {
@@ -167,15 +158,15 @@ export class NativeGit implements GitWork {
   }
 
   async switchTo(branch: string, make: boolean, from?: { commit: string; known: string | null }): Promise<void> {
-    this.#needRepository();
-    if (!(make || from ? isPlainName(branch) : isBranchName(branch))) throw new UserError("invalid", "That is not a name a branch can have.");
+    needRepository(this.#place.folder);
+    needBranchName(branch, make || from !== undefined);
     await this.#place.minding(async () => {
       if (from) return this.#follow(branch, from);
       const has = async (ref: string) => (await this.#here(`g show-ref --verify --quiet ${quote(ref)}`)).exitCode === 0;
       const local = await has(`refs/heads/${branch}`);
       const onHost = await has(`refs/remotes/origin/${branch}`);
-      if (make && (local || onHost)) throw new UserError("conflict", `There is a branch named ${branch} already.`);
-      if (!make && !local && !onHost) throw new UserError("not-found", `There is no branch named ${branch} here. Fetch first if it is new on the git host.`);
+      if (make && (local || onHost)) throw new UserError("conflict", gitSays.taken(branch));
+      if (!make && !local && !onHost) throw new UserError("not-found", gitSays.noBranch(branch));
       // Git also takes ignored files for something it may write over, unless told otherwise. And nothing is noted in the config, which must stay as the clone left it.
       if (make) { await this.#says(`g switch --no-overwrite-ignore --no-track -c ${quote(branch)}`, { writable: true }); return; }
       await this.#needCommitted();
@@ -186,11 +177,11 @@ export class NativeGit implements GitWork {
   }
   /** For a branch that belongs to somebody else's work, such as a pull request. */
   async #follow(branch: string, { commit, known }: { commit: string; known: string | null }): Promise<void> {
-    if (!isCommit(commit) || (await this.commitOf(commit)) !== commit) throw new UserError("not-found", "That commit is not in this workspace. Fetch it first.");
+    if (!isCommit(commit) || (await this.commitOf(commit)) !== commit) throw new UserError("not-found", gitSays.notFetched);
     await this.#needCommitted();
     const own = await this.commitOf(`refs/heads/${branch}`);
     if (own && own !== commit && own !== known && (await this.#here(`g merge-base --is-ancestor ${own} ${commit}`)).exitCode !== 0) {
-      throw new UserError("conflict", `The branch ${branch} has commits of its own. Rename it or push them first.`);
+      throw new UserError("conflict", gitSays.ownCommits(branch));
     }
     await this.#needNothingInTheWay(branch, commit);
     // Git moves the branch only once the files are there, so a refusal leaves both as they were.
@@ -208,21 +199,21 @@ export class NativeGit implements GitWork {
     }
   }
   async #needCommitted(): Promise<void> {
-    const changed = (await this.#says("g status --porcelain --untracked-files=no --ignore-submodules=all")).split("\n").filter(Boolean).length;
-    if (changed) throw new UserError("conflict", `${changed === 1 ? "1 file has changes that are" : `${changed} files have changes that are`} not committed. Commit them first, or make a new branch, which takes them along.`);
+    const changed = (await this.#says("g status --porcelain --no-renames --untracked-files=no --ignore-submodules=all")).split("\n").filter(Boolean).length;
+    if (changed) throw new UserError("conflict", gitSays.uncommitted(changed));
     // Between branches, commits that no branch holds would be out of reach afterwards.
     if (!this.#branch() && !/^refs\//m.test(await this.#says("g for-each-ref --count=1 --contains HEAD --format='%(refname)' refs/heads refs/remotes refs/tags"))) {
-      throw new UserError("conflict", "The workspace has commits that are on no branch, and switching would lose them. Make a new branch first, which keeps them.");
+      throw new UserError("conflict", gitSays.onNoBranch);
     }
   }
   /** `target` is ready for the shell. */
   async #needNothingInTheWay(branch: string, target: string): Promise<void> {
     const lost = (await this.#says(nestedInTheWay(target))).trim();
-    if (lost) throw new UserError("conflict", `${lost.split("\n")[0]} is a repository of its own, and ${branch} has a file in its place, so switching would delete it. Move it out of the workspace first.`);
+    if (lost) throw new UserError("conflict", gitSays.repositoryInside(lost.split("\n")[0] as string, branch));
   }
 
   async status(): Promise<GitFile[]> {
-    this.#needRepository();
+    needRepository(this.#place.folder);
     const { output, truncated } = await this.#answer("g status --porcelain=v1 -z --no-renames --untracked-files=all --ignore-submodules=all", { maxBytes: mostOutput });
     if (truncated) throw new UserError("unavailable", "Too many files have changed to list them.");
     const found = new Map<string, GitFile["state"]>();
@@ -238,15 +229,15 @@ export class NativeGit implements GitWork {
     return [...found].map(([path, state]) => ({ path, state }));
   }
   async commitOf(ref: string): Promise<string | undefined> {
-    this.#needRepository();
-    if (!/^[^-\p{C}][^\p{C}]*$/u.test(ref)) return undefined;
+    needRepository(this.#place.folder);
+    if (!isCommitName(ref)) return undefined;
     const { exitCode, output } = await this.#here(`g rev-parse --quiet --verify ${quote(`${ref}^{commit}`)} 2>/dev/null`);
     const commit = output.trim();
     return exitCode === 0 && isCommit(commit) ? commit : undefined;
   }
   async #needCommit(ref: string): Promise<string> {
     const commit = await this.commitOf(ref);
-    if (!commit) throw new UserError("not-found", "There is no such commit in this workspace.");
+    if (!commit) throw new UserError("not-found", gitSays.noCommit);
     return commit;
   }
   async diff(from: string, to: string | null, { fromAncestor = false }: { fromAncestor?: boolean } = {}): Promise<FileChange[]> {
@@ -255,7 +246,7 @@ export class NativeGit implements GitWork {
     if (fromAncestor) {
       const { output } = await this.#here(`g merge-base ${start} ${end ?? "HEAD"} 2>/dev/null`);
       start = output.trim();
-      if (!isCommit(start)) throw new UserError("not-found", "The two have no commit in common.");
+      if (!isCommit(start)) throw new UserError("not-found", gitSays.noneInCommon);
     }
     // The files now, with those git does not know yet: they are noted in a list of our own, and nothing is written in the workspace.
     const withNew = `mkdir -p /tmp/objects && { [ ! -f .git/index ] || cp .git/index /tmp/index; } && export GIT_INDEX_FILE=/tmp/index GIT_OBJECT_DIRECTORY=/tmp/objects GIT_ALTERNATE_OBJECT_DIRECTORIES=/workspace/.git/objects && { [ -z "$(g ls-files --unmerged)" ] || g read-tree HEAD; } && g ls-files -z --others --exclude-standard --exclude=${quote(temporaryGlob)} > /tmp/others && while IFS= read -r -d '' path; do case "$path" in */) ;; *) printf '%s\\0' "$path";; esac; done < /tmp/others > /tmp/new && { [ ! -s /tmp/new ] || GIT_LITERAL_PATHSPECS=1 g add --intent-to-add --pathspec-from-file=/tmp/new --pathspec-file-nul; } && `;
@@ -274,14 +265,11 @@ export class NativeGit implements GitWork {
     return commits;
   }
   async commit({ message, author, paths }: { message: string; author: GitAuthor; paths: string[] }): Promise<string> {
-    this.#needRepository();
-    if (!paths.length) throw new UserError("invalid", "Choose at least one file to commit.");
-    if (!message.trim() || message.includes("\0")) throw new UserError("invalid", "Write what the commit is about.");
-    if (Buffer.byteLength(paths.join("\0") + message) > mostNameBytes) throw new UserError("invalid", "That is too much for one commit. Choose fewer files.");
-    if (unfinishedWork.some((name) => this.#has(`.git/${name}`))) throw new UserError("conflict", "Git is in the middle of a merge or a rebase here. Finish that first.");
+    needRepository(this.#place.folder);
+    needCommittable(this.#place.folder, { message, paths });
     const states = new Map((await this.status()).map(({ path, state }) => [path, state]));
     const unknown = paths.find((path) => !states.has(path));
-    if (unknown !== undefined) throw new UserError("conflict", `${unknown} has no changes that could be committed. Look again.`);
+    if (unknown !== undefined) throw new UserError("conflict", gitSays.unchanged(unknown));
     const chosen = [...new Set(paths)];
     const gone = chosen.filter((path) => states.get(path) === "deleted");
     // The commit is put together in a list of its own, so that what else was put forward stays out. These commands take names, no patterns. What is gone goes first: a file can stand where a folder was.

@@ -10,6 +10,7 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/core/package.json packages/core/
 COPY packages/documents/package.json packages/documents/
+COPY packages/engine/package.json packages/engine/
 COPY packages/nethelper/package.json packages/nethelper/
 COPY packages/protocol/package.json packages/protocol/
 COPY packages/runtime/package.json packages/runtime/

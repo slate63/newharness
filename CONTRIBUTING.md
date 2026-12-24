@@ -70,7 +70,7 @@ GitHub Actions runs types, lint, unit tests, the build and the security suite on
 | Group | What it covers |
 |---|---|
 | `chats` | Conversations, models, memory, past chats, pictures and attached files |
-| `agents` | Agent work, helpers, jobs, skills, workspaces, permissions and the sandbox's rules |
+| `agents` | Agent work, helpers, jobs, skills, workspaces, permissions, the sandbox's rules and the built-in shell |
 | `connections` | MCP servers, services, git hosts and signing in to them |
 | `web` | Searching the web, reading pages, and what may leave the server |
 | `hostile-pages` | Pages that try to misuse the assistant |

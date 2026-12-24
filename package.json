@@ -9,7 +9,7 @@
   "scripts": {
     "dev:server": "node apps/server/src/dev.ts",
     "dev:web": "pnpm --filter @newharness/web dev",
-    "build": "pnpm --filter @newharness/web build",
+    "build": "pnpm --filter @newharness/web build && pnpm --filter @newharness/engine build",
     "test": "vitest run",
     "test:security": "sh tests/security/run.sh",
     "test:e2e": "playwright test -c tests/e2e/playwright.config.ts",

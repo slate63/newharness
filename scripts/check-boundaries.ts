@@ -9,6 +9,8 @@ const rules: Rule[] = [
   { files: "apps/web/src/**/*.{ts,tsx}", forbid: /from "(@newharness\/(?!protocol|documents)|node:)/, why: "the interface imports only the protocol and documents packages" },
   { files: "packages/{core,runtime,sandbox,protocol}/src/**/*.ts", except: /\.test\.ts$/, forbid: /from "node:(net|tls|dgram|dns|https)[/"]/, why: "only the network helper touches the network" },
   { files: "packages/documents/src/**/*.ts", except: /\.test\.ts$/, forbid: /(from |import\(?\s*)"(?!marked"|\.\/)/, why: "the documents package imports only marked and its own files" },
+  { files: "packages/engine/src/**/*.ts", except: /\.test\.ts$/, forbid: /(from |import\(?\s*)"(?!@newharness\/protocol\/engine"|just-bash\/browser"|\.\/)/, why: "the built-in shell imports only its messages, just-bash and its own files" },
+  { files: "{packages/core,packages/runtime,packages/nethelper,packages/sandbox,packages/documents,apps}/**/*.{ts,tsx}", forbid: /(from |import\(?\s*)"(just-bash|@newharness\/engine)/, why: "the built-in shell runs only as a program of its own" },
   { files: "packages/core/src/**/*.ts", except: /\.test\.ts$|\/workspace\//, forbid: /from "@newharness\/sandbox"/, why: "the core reaches workspaces only through the workspace interface" },
   { files: "{packages,apps,tests}/**/*.{ts,tsx}", except: /^packages\/runtime\/src\/(mail|dav)(\.test)?\.ts$/, forbid: /(from|import|import\(|require\()\s*"(imapflow|nodemailer|tsdav)["/]/, why: "only mail.ts and dav.ts use the mail libraries, on connections they are given" },
   { files: "{packages,apps}/**/*.{ts,tsx}", forbid: /\bfromURL\b/, why: "a calendar is fetched through the network helper, never by the library that reads it" },

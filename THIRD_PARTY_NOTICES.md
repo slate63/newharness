@@ -117,6 +117,16 @@ Parts inside pdfjs-dist:
 | robust-predicates | Unlicense |
 | commander, iconv-lite, safer-buffer, @types/trusted-types | MIT |
 
+## Built-in shell
+
+These are put together into the one file `engine.js` when the image is built. The program that would run it is not in the image yet, so nothing uses it.
+
+| Package | Licence |
+|---|---|
+| just-bash, with the packages it brings along in its own bundle | Apache-2.0, with parts under other permissive licences |
+| diff, sprintf-js | BSD-3-Clause |
+| zod | MIT |
+
 ## Files based on other work
 
 | File | Based on | Licence |

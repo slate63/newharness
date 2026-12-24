@@ -12,11 +12,12 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 - **Only "Goal reached" at the start of a reply ends it.** Spaces and the marks `*`, `_`, `#`, `>`, `` ` `` and quotation marks (`"` and `'`) before the words are skipped, and capitals do not matter. No other mark is: a reply that begins with the dash of a list counts as not reached. A reply that also calls a tool is no verdict. Anything else counts as not reached, so a wrong reading costs one more round and no more.
 - **It ends by itself.** After two questions in a row without a tool result that worked, the work pauses and offers "Go on". The goal stays. The limits on steps and the look every 40 steps stay as they are.
 - **The count begins anew** with "Go on", with a message from the person, and with a new goal. A goal that is set on paused work counts as "Go on", or the work would pause again at once.
-- **A goal set while the assistant works** waits for the end of the round of tools, like a message. On work that rests it starts the assistant.
+- **A goal set while the assistant works** waits for the end of the round of tools, like a message. The line shows it at once, and a goal that is taken away is gone from it at once. On work that rests it starts the assistant.
 - **The rest comes first.** A wish for helpers and an open list are dealt with before the goal is asked about.
 - **Not in plan mode**, where nothing can be done for it yet. The goal stands and is asked about later. It is also asked about when commands are written as plain text, because the answer needs no tool.
 - **Only the person sets or clears a goal, from a browser.** A request with an API key is refused, because a goal keeps work going by itself. Text from a file, a page or a tool cannot do it either.
 - **The goal is read from the conversation's events** and stored nowhere else. A restart changes nothing, and a fork has the goal and a count of its own. The goal shown is that of the branch in force.
+- **"Regenerate" and "Retry" keep the goal,** also one that was set after the message that is answered again. The count begins anew. An edit of an earlier message takes the goal of its branch.
 - **Not for every conversation.** Chats, archived conversations and a helper that was handed its work by another conversation take no goal. Agent work that was begun with a helper of one's own does.
 - **Not before the first message.** There `/goal` is not sent, and the person is told why.
 
@@ -29,7 +30,7 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 - **Not sent back when commands are written as plain text,** because the model cannot call `delegate` there, and not once plan mode is on.
 - **Nothing else about helpers changes:** one to twelve tasks, the same rights, the same limits, the same live view.
 - **It says when helpers cannot work side by side.** Where the connection takes one request at a time, a line under the message says so.
-- **Refused before anything is written down** in a chat, in plan mode, in work that cannot start helpers, and without a task.
+- **Refused** in a chat, in plan mode, in work that cannot start helpers, and without a task. Then nothing is written to the conversation.
 - **It is read on the server,** like `/helper:`, so it works with an API key too. It gives no right that `delegate` does not have.
 
 A skill or a prompt of an MCP server named `goal` or `swarm` goes first.
@@ -46,6 +47,11 @@ What is given up:
 - "Regenerate" and "Retry" leave out the notice for helpers, so the model then sees only the message. Skills started by name have the same gap.
 - A goal that is set while the work is being stopped starts nothing.
 - A goal on the conversation of a job does not go through the job.
+- A summary that is written in the middle of a check costs that check. It also costs the one sending back of a swarm, as with the task list.
+- A goal that is set while the work rests comes to the model together with its first check.
+- A long goal can be read in full only by pointing at it.
+- With commands as plain text the wish for helpers is passed on, but cannot be met.
+- A `delegate` call that was closed by a restart counts as not handed on, so the model may hand the same files on twice.
 
 **Not tried yet:** how well a real model keeps to the two beginnings. Unit tests, types and lint ran on the developer's machine for the first two steps only: the shapes of the messages, and reading a goal and a swarm from the events. Everything after that, the browser tests among it, ran on GitHub alone.
 

@@ -243,6 +243,9 @@ export class Engine {
   /** The goal that stands. Few conversations ever had one, and a list of them all must not load every history. */
   #goalOf(space: UserSpace, { id, kind }: StoredConversation): string | null {
     if (kind !== "agent") return null;
+    // What the person did to it during the work counts at once, though the model is told only after the round.
+    const waiting = this.#runs.get(id)?.notes.at(-1);
+    if (waiting) return waiting.goal ?? null;
     const store = space.storeFor(id);
     const had = store.db.get("SELECT 1 AS one FROM events WHERE conversation_id = ? AND kind = 'notice' AND strpos(body, '\"label\":\"goal\"') > 0 LIMIT 1", id);
     return had ? (goalOn(store.path(id))?.text ?? null) : null;
@@ -499,18 +502,23 @@ export class Engine {
     const before = this.#standing(space, id);
     const run = this.#claim(space, id, priority.interactive);
     run.quiet = quiet;
+    /** The last event that was there before the new answer. */
+    let from = eventId;
     try {
       await this.#hooks.still(store.get(id), run.abort.signal);
       const shown = model ?? this.shownModel(space, id);
+      const goal = goalOn(store.path(id))?.text;
       store.setHead(id, eventId);
       this.#bus.toOpen(space.id, id, { type: "conversation.head", id, head: store.head(id) });
+      // A goal that was set after the message still stands: the person asked for another answer, not for less work.
+      if (goal !== undefined && goalOn(store.path(id))?.text !== goal) from = this.append(space, id, "notice", goalNotice(goal)).id;
       this.followBranch(space, id, shown);
       run.again = true;
       this.#start(space, run);
     } catch (error) {
       // First of all, or the conversation would stay busy if the database is what failed.
       this.#runs.delete(id);
-      try { this.#putBack(space, id, before, eventId); this.#keepUnread(space, run); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
+      try { this.#putBack(space, id, before, from); this.#keepUnread(space, run); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
       run.settle();
       throw error;
     }

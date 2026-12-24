@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request ends the run it replaces. Runs that image.yml starts (main, a tag, by hand) have no pull request and are never ended by another.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     name: Types, rules and build
@@ -74,6 +79,21 @@ jobs:
         with: { persist-credentials: false }
       - name: Load the AppArmor profile, as the administration guide says
         run: sudo install -m 644 apps/server/security/newharness.apparmor /etc/apparmor.d/newharness && sudo apparmor_parser -r /etc/apparmor.d/newharness
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: The server image, from the layers of the run before where nothing changed
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/server/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: newharness-server
+          pull: true
+          # Monday's run builds from nothing, so that old layers cannot hide a failure for more than a week.
+          no-cache: ${{ github.event_name == 'schedule' }}
+          cache-from: type=gha,scope=server-test
+          cache-to: type=gha,scope=server-test,mode=max
       - run: sh tests/security/run.sh
+        env: { NH_SERVER_IMAGE_BUILT: "1" }
       - name: The commands in README.md start one container, also where the kernel can do less
         run: bash tests/container/readme-commands.sh

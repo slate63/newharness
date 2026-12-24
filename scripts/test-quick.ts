@@ -7,8 +7,12 @@ import { globSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node
 import { dirname } from "node:path";
 import { slow } from "../tests/groups.ts";
 
-/** The slow files that were not changed. */
-export const leftOut = (slowFiles: string[], changedSince: (file: string) => boolean): string[] => slowFiles.filter((file) => !changedSince(file));
+/** The slow files that were not changed, and whose source file beside them was not changed either. */
+export const leftOut = (slowFiles: string[], changedSince: (file: string) => boolean): string[] =>
+  slowFiles.filter((file) => !changedSince(file) && !changedSince(file.replace(/\.test(\.tsx?)$/, "$1")));
+
+/** A run of only some tests says nothing about the others, so it does not move the time that "changed since the last run" is counted from. */
+export const remembers = (status: number | null, passedOn: string[]): boolean => status === 0 && passedOn.length === 0;
 
 /** Of the changed files, those the runner cannot follow to the tests that use them: they are read from the disk, not imported. */
 export const unseen = (changed: string[]): string[] =>
@@ -26,9 +30,10 @@ function main(given: string[]): number {
   if (last === undefined) console.log("First quick run: everything but the slow files runs once, which takes several minutes.");
   const left = leftOut(slow, changedSince);
   const read = unseen(globSync(["tests/fixtures/**", "skills/**", "**/*.json"], { exclude: ["**/node_modules/**", "**/dist/**", "test-results/**"] }).filter(changedSince));
-  const { status } = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", ...runnerArguments(left, watch), ...given.filter((argument) => argument !== "--watch")], { stdio: "inherit" });
+  const passedOn = given.filter((argument) => argument !== "--watch");
+  const { status } = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", ...runnerArguments(left, watch), ...passedOn], { stdio: "inherit" });
   if (watch) return status ?? 1;
-  if (status === 0) {
+  if (remembers(status, passedOn)) {
     mkdirSync(dirname(stamp), { recursive: true });
     // The stamp holds the time the run began: what is changed while the tests run belongs to the next run.
     writeFileSync(stamp, String(began.getTime()));

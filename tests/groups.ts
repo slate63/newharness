@@ -17,7 +17,7 @@ export const groups: Record<string, { about: string; sources: string[] }> = {
 
 export const filesOf = (group: string): string[] => [`tests/unit/${group}`, ...(groups[group]?.sources ?? [])].map((folder) => `${folder}/**/*.test.{ts,tsx}`);
 
-/** Test files that take over 30 seconds alone. `pnpm test:quick` leaves them out unless they were changed themselves. `pnpm test` and GitHub run them all. */
+/** Test files that take over 30 seconds alone. `pnpm test:quick` leaves them out unless they or the source file beside them were changed. `pnpm test` and GitHub run them all. */
 export const slow: string[] = [
   "packages/core/src/online/clean-page.test.ts",
   "tests/unit/agents/unattended.test.ts",

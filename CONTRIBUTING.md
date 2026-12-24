@@ -53,7 +53,7 @@ GitHub Actions runs types, lint, unit tests, the build and the security suite on
 
 `pnpm test:quick` asks the test runner which tests import a file that changed since the last quick run, and runs those and the ones that failed last time. The first run has nothing to compare with and takes about six minutes on a Mac with ten processors. After that, a change to a test or to a file that few tests import is answered in seconds; a change to a file of the core brings about 120 test files with it, because the tests of the core start all of it, and takes about four minutes.
 
-It leaves out the files named in `slow` in `tests/groups.ts`, which take over 30 seconds each, unless such a file was changed itself, and says how many it left out. It cannot follow files that tests read from the disk, such as the pages in `tests/fixtures/pages/`; it names them when they changed. Arguments go on to the runner: `pnpm test:quick --project chats`.
+It leaves out the files named in `slow` in `tests/groups.ts`, which take over 30 seconds each, unless such a file or the source file beside it was changed, and says how many it left out. A run of only some tests, such as `pnpm test:quick --project chats`, does not count as the last run: what changed before it is still looked at next time. It cannot follow files that tests read from the disk, such as the pages in `tests/fixtures/pages/`; it names them when they changed. Arguments go on to the runner.
 
 It is no replacement for `pnpm test` before a commit. GitHub always runs everything.
 

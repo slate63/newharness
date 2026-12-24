@@ -24,6 +24,7 @@ async function pausedWithGoal(page: Page, server: TestServer, script: (script: (
   await expect(box(page)).toHaveValue("");
   await expect(pause(page)).toBeVisible();
   await expect(said(page, "Goal not reached.")).toHaveCount(2);
+  await expect(page.getByText("The assistant was asked whether the goal is reached", { exact: true })).toHaveCount(2);
 }
 
 test("work with a goal goes on until the model says that it holds, and pauses when nothing comes of it", async ({ admin: page, server, script }) => {

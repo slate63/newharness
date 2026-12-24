@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { type Attachment, type CommandStatus, type ConnectionModel, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, otherNames, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
+import { type RequestTimes, type Attachment, type CommandStatus, type ConnectionModel, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, otherNames, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
 import { type ChatMessage, type ChatRequest, checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, sameModelName, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -89,6 +89,8 @@ type Run = {
   /** The number of steps after which it was paused, if that is how it ended. */
   limit: number | null;
   partial: { text: string; reasoning: string; tool: string } | null;
+  /** The request to the model under way: when it asked for a place, when it was sent, and when the first word came. */
+  clock?: { asked: number; sent?: number; first?: number } | undefined;
   pending: Map<string, { request: PendingRequest; resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
   finished: Promise<void>;
   /** Ends `finished` as it was when the run was claimed: with the work that began, or at once when none did. */
@@ -111,6 +113,14 @@ type Run = {
   watch?: Watch | undefined;
 };
 /** Looks on while a helper works, for the conversation that asked for the help. */
+/** What the clock of the request says now that it is over. It is read once. */
+function timesOf(run: Run): { times?: RequestTimes } {
+  const { clock } = run;
+  run.clock = undefined;
+  if (!clock) return {};
+  const now = performance.now(), sent = clock.sent ?? now, first = clock.first ?? now;
+  return { times: { waitedMs: Math.round(sent - clock.asked), firstMs: Math.round(first - sent), writeMs: Math.round(now - first) } };
+}
 export type Watch = { event: (event: ConversationEvent) => void; delta: (part: "text" | "reasoning" | "tool", text: string) => void; activity: (activity: "queued" | "running" | "waiting") => void };
 
 /** What the rest of the core adds to a conversation. Later milestones plug in here. */
@@ -732,7 +742,7 @@ export class Engine {
     // After this marker nothing would look for calls that are still open.
     this.closeOpenCalls(space, run.conversationId, finish === "stopped" ? "Stopped by the user before it finished." : cutShort);
     this.append(space, run.conversationId, "assistant", {
-      text: partial?.text ?? "", reasoning: partial?.reasoning ?? "", toolCalls: [], model: this.#prefixOnPath(space, run.conversationId)?.prefix.body.model.model ?? "", finish, ...(problem ? { problem } : {}),
+      text: partial?.text ?? "", reasoning: partial?.reasoning ?? "", toolCalls: [], model: this.#prefixOnPath(space, run.conversationId)?.prefix.body.model.model ?? "", finish, ...(problem ? { problem } : {}), ...timesOf(run),
     });
     this.#bus.toOpen(space.id, run.conversationId, { type: "conversation.partial-cleared", id: run.conversationId });
   }
@@ -929,6 +939,7 @@ export class Engine {
     const id = run.conversationId;
     const model = (await this.#modelOf(space, id)) as ResolvedModel;
     this.#setActivity(space, run, "queued");
+    run.clock = { asked: performance.now() };
     const lease = await this.acquire(model, space.id, run.level, run.abort.signal);
     try {
       this.#setActivity(space, run, "running");
@@ -970,8 +981,11 @@ export class Engine {
     const partial = { text: "", reasoning: "", tool: "" };
     run.partial = partial;
     const conversation = space.conversation(id);
-    for await (const delta of streamChat(model.endpoint, this.#requestOf(space, conversation, model, rendered, await loadPictures(messages), run.abort.signal))) {
+    const request = this.#requestOf(space, conversation, model, rendered, await loadPictures(messages), run.abort.signal);
+    if (run.clock) run.clock.sent ??= performance.now();
+    for await (const delta of streamChat(model.endpoint, request)) {
       taken();
+      if (run.clock) run.clock.first ??= performance.now();
       if (delta.type === "text") partial.text += delta.text;
       else if (delta.type === "reasoning") partial.reasoning += delta.text;
       else if (delta.type === "tool") partial.tool = delta.name;
@@ -987,7 +1001,7 @@ export class Engine {
         const name = delta.model?.trim().slice(0, 300);
         if (name) this.#connections.noteName(space.id, model.ref, name);
         const event = this.append(space, id, "assistant", {
-          text: message.content, reasoning: message.reasoning, model: model.ref.model, ...(name && !sameModelName(name, model.ref.model) ? { answeredBy: name } : {}), ...(usage ? { usage } : {}),
+          text: message.content, reasoning: message.reasoning, model: model.ref.model, ...(name && !sameModelName(name, model.ref.model) ? { answeredBy: name } : {}), ...(usage ? { usage } : {}), ...timesOf(run),
           toolCalls: message.toolCalls.map((call) => ({ id: call.id, name: call.function.name, arguments: call.function.arguments })),
           finish: message.toolCalls.length ? "tools" : finish === "length" ? "length" : "stop",
           ...(finish === "length" ? { problem: "The reply reached its length limit." } : {}),

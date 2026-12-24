@@ -148,6 +148,16 @@ export type Conversation = z.infer<typeof Conversation>;
 export const Usage = z.object({
   promptTokens: z.number(), cachedTokens: z.number().optional(), completionTokens: z.number(), promptMs: z.number().optional(), tokensPerSecond: z.number().optional(),
 });
+/** How long one request to the model took, in milliseconds. A request that was cut short has the time until then. */
+export const RequestTimes = z.object({
+  /** Until the model was free for it. */
+  waitedMs: z.number(),
+  /** From then until the first word of the answer. */
+  firstMs: z.number(),
+  /** From the first word to the last. */
+  writeMs: z.number(),
+});
+export type RequestTimes = z.infer<typeof RequestTimes>;
 
 export const ToolCall = z.object({ id: z.string(), name: z.string(), arguments: z.string() });
 export type ToolCall = z.infer<typeof ToolCall>;
@@ -189,7 +199,7 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
   }) }),
   z.object({ ...base, kind: z.literal("assistant"), body: z.object({
     text: z.string(), reasoning: z.string(), toolCalls: z.array(ToolCall), model: z.string(), finish: z.enum(["stop", "tools", "length", "stopped", "failed"]),
-    problem: z.string().optional(), usage: Usage.optional(), usedMemory: z.boolean().optional(), sources: z.array(z.string()).optional(),
+    problem: z.string().optional(), usage: Usage.optional(), times: RequestTimes.optional(), usedMemory: z.boolean().optional(), sources: z.array(z.string()).optional(),
     /** Pages of the web that the reply names. */
     webSources: z.array(WebSource).optional(),
     /** Earlier chats that the reply drew on. `eventId`: the first message named for that chat; null opens its end. */

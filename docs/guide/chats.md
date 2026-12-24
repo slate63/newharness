@@ -35,6 +35,18 @@ Some model programs answer with whatever model they have loaded, also when they 
 
 What **Check abilities** in **Settings, Models** found out no longer holds when the model behind a name changes, so its tools and reasoning are shown as *not checked*. Check again to know what the model can do now. If the new model has to be spoken to in another way, it reads the chat again at your next message.
 
+## What a reply took
+
+Under each finished reply stands how many tokens went to the model, how many it wrote and how long it all took, such as *2,140 in · 310 out · 12 s*. Click it for the rest:
+
+- **Requests to the model.** A reply that uses tools asks the model again after each step. Each request sends the conversation again, so its tokens count each time.
+- **Tokens in**, and how many of them the model program still had **from cache**, and **tokens out**, with the speed.
+- **Waiting for the model.** The model was busy with something else. How many requests it gets at once is set on its connection, under *Requests at once*.
+- **Until the first word.** The model was reading. This is long when it has to read the whole conversation again.
+- **Writing**, and the time for **tools and waiting for you**.
+
+The server measures the times itself, for every kind of connection. The tokens come from the model program; if it does not count them, they are left out. Replies from before this was added show only what was recorded then. **Performance**, at the top of a chat, lists every request by itself, and all of them together.
+
 ## Finding what was said in an earlier chat
 
 Ask as you would ask a person: "Which heater did we choose for the greenhouse?" or "What did we talk about last week?" The assistant then searches your earlier chats and reads on where it has to. The step shows which chats it found, and below the reply stands **From earlier chats**. Each name is a link that opens the chat at the right message and marks it for a moment. A result of the search in the menu opens at its message too.

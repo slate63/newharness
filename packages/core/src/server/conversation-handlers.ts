@@ -203,7 +203,7 @@ export const conversationHandlers: Handlers = {
     run: ({ id }, { space }) => {
       const labels = { prefix: "Prompt rebuilt", trim: "Old results collapsed", assistant: "Reply" } as Record<string, string>;
       return space.storeFor(id).path(id).filter((event) => event.kind in labels).map((event) => ({
-        at: event.at, label: event.kind === "prefix" ? `Prompt rebuilt: ${event.body.reason}` : (labels[event.kind] as string), usage: event.kind === "assistant" ? (event.body.usage ?? null) : null,
+        at: event.at, label: event.kind === "prefix" ? `Prompt rebuilt: ${event.body.reason}` : (labels[event.kind] as string), usage: event.kind === "assistant" ? (event.body.usage ?? null) : null, times: event.kind === "assistant" ? (event.body.times ?? null) : null,
       }));
     },
   },

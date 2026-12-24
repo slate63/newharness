@@ -67,3 +67,6 @@ export function formatSpan(ms: number): string {
 }
 
 export const formatWait = (seconds: number): string => (seconds < 90 ? strings.time.seconds(Math.ceil(seconds)) : strings.time.minutes(Math.ceil(seconds / 60)));
+
+/** How long something took, with a tenth of a second while that says something: 3.4 s, 34 s, 2 min 5 s. */
+export const formatTiming = (ms: number): string => (ms < 9950 ? strings.performance.seconds(oneDecimal.format(ms / 1000)) : formatSpan(ms));

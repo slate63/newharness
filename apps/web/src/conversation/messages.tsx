@@ -16,7 +16,7 @@ import { routeAddress } from "../state/route.ts";
 import { openConversation, type Partial } from "../state/open-conversation.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
-import { formatRate, formatTokens, formatWhen } from "../ui/format.ts";
+import { formatTokens, formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, CopyButton, Notice } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
@@ -30,6 +30,7 @@ import { researchTold } from "../research/research-told.ts";
 import { ModelMenu } from "./model-menu.tsx";
 import { FromChats, linkedChatSaid, WithChatLinks } from "./past-chats.tsx";
 import { ToolView } from "./tool-view.tsx";
+import { ReplyFacts } from "./reply-facts.tsx";
 import { WebSources } from "./web-sources.tsx";
 
 const words = strings.chat;
@@ -129,7 +130,6 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
   const text = texts.map((each) => each.text).join("\n\n");
   const webSources = steps.flatMap((step) => (step.type === "assistant" ? (step.event.body.webSources ?? []) : []));
   const blocked = busy ? words.busy : null;
-  const usage = last?.body.usage;
   const label = useStore(models, () => answeredLabel(last?.body.answeredBy ?? last?.body.model ?? ""));
   return (
     <article className="message message-reply" aria-label={words.assistant}>
@@ -152,8 +152,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
             <Switcher id={id} versions={versions} busy={busy} />
             <span className="message-facts">
               {last.body.usedMemory && <a href={routeAddress({ screen: "memory" })} title={strings.memory.usedHint}>{strings.memory.used}</a>}
-              {usage?.tokensPerSecond !== undefined && <span>{words.speed(formatRate(usage.tokensPerSecond))}</span>}
-              {usage && <span>{words.tokens(formatTokens(usage.completionTokens))}</span>}
+              <ReplyFacts steps={steps} />
             </span>
           </footer>
         </>

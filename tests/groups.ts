@@ -25,7 +25,7 @@ export const browserGroups: Record<string, { about: string; files: string[] }> =
       "agent", "auto-compact", "background", "change-model", "changes", "chat", "chat-scroll", "code-colours", "commands", "comments", "comments-on-plans",
       "composer", "context-length", "go-on", "helper-command", "helpers-at-work", "helpers-of-ones-own", "instructions-trust", "knowledge", "leaving",
       "new-workspace-late", "offered-folders", "other-model", "own-default", "panel", "panel-links", "past-chats", "photo", "picked-chat", "pictures",
-      "read-aloud", "read-picture", "requests-at-once", "research", "send-menu", "send-while-working", "skills", "slow-replies", "smaller-picture",
+      "read-aloud", "read-picture", "reply-statistics", "requests-at-once", "research", "send-menu", "send-while-working", "skills", "slow-replies", "smaller-picture",
       "starts", "time-zone", "true-words", "undo", "unread", "upload-workspace", "web-chat", "web-sources", "workfiles", "workspace-archive",
     ],
   },

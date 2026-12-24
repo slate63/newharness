@@ -41,6 +41,26 @@ describe("the turn loop", () => {
     expect(h.reply(id)?.body).toMatchObject({ text: "Again.", usage: { cachedTokens: expect.any(Number) } });
   });
 
+  it("writes down how long a reply waited for the model, read and wrote, also when it was stopped", async () => {
+    const h = await createHarness(() => ({ text: "A few words that come one after the other.", delayMs: 30 }));
+    const [first, second, third] = [h.create(), h.create(), h.create()];
+    const timesOf = (id: string) => h.reply(id)?.body.times;
+    await Promise.all([h.say(first.id, "Hi"), h.say(second.id, "Hi too")]);
+    expect(timesOf(first.id)).toEqual({ waitedMs: expect.any(Number), firstMs: expect.any(Number), writeMs: expect.any(Number) });
+    expect(timesOf(first.id)?.firstMs).toBeGreaterThanOrEqual(25);
+    expect(timesOf(first.id)?.writeMs).toBeGreaterThanOrEqual(75);
+    // One request at a time: the second one waited until the first was over.
+    expect(timesOf(second.id)?.waitedMs).toBeGreaterThanOrEqual(100);
+
+    h.model.script = () => ({ text: "far too long ".repeat(200), delayMs: 20 });
+    const said = h.say(third.id, "Go on for ever");
+    await expect.poll(() => h.engine.view(h.ada, third.id).partial?.text).toBeTruthy();
+    await h.engine.stop(third.id);
+    await said;
+    expect(h.reply(third.id)?.body).toMatchObject({ finish: "stopped", times: { waitedMs: expect.any(Number), firstMs: expect.any(Number), writeMs: expect.any(Number) } });
+    expect(h.reply(third.id)?.body.usage).toBeUndefined();
+  });
+
   it("repairs near-miss calls and explains bad ones to the model", async () => {
     const h = await createHarness((_r, i) => [{ calls: [{ name: "LookUp", args: '{"n":"4"' }] }, { calls: [{ name: "lookup", args: {} }] }, { text: "ok" }][i] ?? {}, withLookup);
     const { id } = h.create();

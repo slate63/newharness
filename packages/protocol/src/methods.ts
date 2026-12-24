@@ -167,7 +167,7 @@ export const coreMethods = {
     ]),
   }), done),
   "conversations.export": method(z.object({ id, format: z.enum(["markdown", "json"]) }), z.object({ ticket: z.string() })),
-  "conversations.performance": method(z.object({ id }), z.array(z.object({ at: z.string(), label: z.string(), usage: e.Usage.nullable() }))),
+  "conversations.performance": method(z.object({ id }), z.array(z.object({ at: z.string(), label: z.string(), usage: e.Usage.nullable(), times: e.RequestTimes.nullable() }))),
   /** The names behind the parts of the context meter. */
   "conversations.contextLists": method(z.object({ id }), e.ContextLists),
   /** Stops following a skill in this conversation. */

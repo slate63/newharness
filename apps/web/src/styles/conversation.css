@@ -278,3 +278,11 @@
   .setup-offer > .button-icon { order: 1; }
   .setup-offer > .button:not(.button-icon) { order: 2; }
 }
+.reply-facts { color: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
+.stats-box { width: min(21rem, calc(100vw - 3rem)); padding: 0.4rem; }
+.stats-box-head { font-weight: 600; }
+.stats-box dl { display: grid; grid-template-columns: 1fr; gap: 0.35rem; width: 100%; margin-top: 0.6rem; }
+.stats-box dl div { display: flex; justify-content: space-between; gap: 1rem; }
+.stats-box dt { color: var(--muted); }
+.stats-box dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stats-box .help { margin-top: 0.7rem; }

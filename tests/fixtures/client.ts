@@ -106,7 +106,8 @@ export class TestClient {
     let view: Result<"conversations.open"> | undefined;
     const settled = sayIfLate(() => `a conversation is ${view?.conversation.activity}, with ${view?.pending.length} questions open, after ${JSON.stringify(view?.events.slice(-3).map(({ kind, at, body }) => [kind, at, JSON.stringify(body).slice(0, 300)]))}`);
     try {
-      for (const until = Date.now() + 120_000; Date.now() < until;) {
+      // Not the date: tests set that as they like.
+      for (const until = performance.now() + 120_000; performance.now() < until;) {
         // Asked for before the look, so that a change during the look is not missed.
         const changed = this.#nextChange(id, 250);
         view = await this.call("conversations.open", { id });

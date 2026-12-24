@@ -100,8 +100,8 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
         updateUrl: value("NH_UPDATE_URL") ?? null,
         firstLimits,
         untriedServices: value("NH_UNTRIED_SERVICES") === "1",
-        // Not offered before every attack on it has been tried. Until then it is for tests alone.
-        engine: value("NH_ENGINE_TRIAL") === "1" ? { deno: "/usr/local/bin/deno", folder: `${programs}/engine`, start: `${programs}/engine-start` } : null,
+        // It is used only where the command sandbox does not work, and tries itself out first.
+        engine: process.platform === "linux" ? { deno: "/usr/local/bin/deno", folder: `${programs}/engine`, start: `${programs}/engine-start` } : null,
         version: (JSON.parse(readFileSync(join(root, "apps/server/package.json"), "utf8")) as { version: string }).version,
       },
       helper: { runDir, port, bind: value("NH_BIND") ?? "0.0.0.0", hosts: address.hosts, homeNetwork, trustedProxies, ...(certFile && keyFile ? { certFile, keyFile } : {}), ...(storage.address ? { database: storage.address } : {}) },

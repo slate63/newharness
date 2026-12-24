@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { EngineConfig } from "../../packages/core/src/workspace/engines/engine-process.ts";
 import type { FeatureModule } from "../../packages/core/src/feature.ts";
 import { type RunningCore, startCore } from "../../packages/core/src/index.ts";
 import { readConfig } from "../../apps/server/src/config.ts";
@@ -43,7 +44,7 @@ async function freePort(): Promise<number> {
 }
 
 /** The real server, natively: helper process, core and private sockets, on a scripted model. */
-export async function startTestServer(options: { script?: Script; env?: Record<string, string>; dir?: string; model?: FakeModel; modelPort?: number; /** In place of the server's own. */ features?: FeatureModule[]; /** In place of the internet. It ends with the server. */ web?: FakeWeb; /** In place of the interface as it was built. */ webDir?: string } = {}) {
+export async function startTestServer(options: { script?: Script; env?: Record<string, string>; dir?: string; model?: FakeModel; modelPort?: number; /** The built-in shell. Without it there is none, on every system. */ engine?: EngineConfig; /** In place of the server's own. */ features?: FeatureModule[]; /** In place of the internet. It ends with the server. */ web?: FakeWeb; /** In place of the interface as it was built. */ webDir?: string } = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "nh-srv-"));
   const port = await freePort();
   const run = mkdtempSync(join(tmpdir(), "t-"));
@@ -68,7 +69,7 @@ export async function startTestServer(options: { script?: Script; env?: Record<s
   for (const until = Date.now() + 5000; !existsSync(join(run, "control.sock")) && helper.exitCode === null && Date.now() < until;) await new Promise((r) => setTimeout(r, 5));
   const log: string[] = [];
   let core: RunningCore;
-  try { core = await Promise.race([startCore({ ...read.config.core, ...(options.webDir !== undefined && { webDir: options.webDir }), log: (line) => log.push(line) }, options.features), ended]); } catch (error) {
+  try { core = await Promise.race([startCore({ ...read.config.core, engine: options.engine ?? null, ...(options.webDir !== undefined && { webDir: options.webDir }), log: (line) => log.push(line) }, options.features), ended]); } catch (error) {
     helper.kill();
     options.web?.close();
     backend.closeAllConnections();

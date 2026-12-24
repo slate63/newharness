@@ -589,7 +589,7 @@ Do not work around it with `privileged` or by turning AppArmor off. That removes
 
 Many NAS systems have a kernel that cannot confine programs. There the server does not start programs for the model at all. It interprets the commands instead, in a small shell of its own, which knows the usual text and file commands, `sqlite3`, archives, and Python 3 with numpy, pandas, matplotlib and libraries for Word, Excel, PowerPoint and PDF files. What works and what does not is in the [guide](guide/commands.md).
 
-It is used only where the command sandbox does not work. For now it is also off until you set `NH_ENGINE_TRIAL=1` for the container, because its tests against attacks are not finished.
+It is used only where the command sandbox does not work.
 
 Each command gets a process of its own that has no permission to open files, to use the network or to start programs. It asks the server for each file, and the server gives it only the files of that conversation. The kernel sets limits on the process from outside. It is a strong guard rail, not a guarantee against a determined attack, and a weaker one where the kernel has no system call filter. **Server settings**, **Commands** then says so.
 

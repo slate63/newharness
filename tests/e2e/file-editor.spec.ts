@@ -305,10 +305,14 @@ test("a file that was deleted or renamed meanwhile keeps the text, and can be sa
   await expect(page.getByText("This file was deleted while you were editing.")).toHaveCount(0);
 
   await add(page, editor(page, "c.txt"), "!");
-  rmSync(at("c.txt"));
-  // The page may have noticed by itself already, and then the button is gone.
-  await editor(page, "c.txt").press("ControlOrMeta+s");
-  await view(page, "c.txt").locator(".notice").getByRole("button", { name: "Close", exact: true }).click();
+  const close = view(page, "c.txt").locator(".notice").getByRole("button", { name: "Close", exact: true });
+  // The page may notice by itself first. Saving then means to save it again, which brings the file back.
+  await expect(async () => {
+    rmSync(at("c.txt"), { force: true });
+    if (!(await close.isVisible())) await editor(page, "c.txt").press("ControlOrMeta+s");
+    await expect(close).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  await close.click();
   await expect(view(page, "c.txt")).toHaveCount(0);
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   await openRow(page, "b.txt");

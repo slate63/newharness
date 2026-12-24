@@ -8,4 +8,6 @@
 
 **Protected paths are opened without following links, and their parent folders are pinned as mount points.** Without the first, a planted link could make the server mount a file from outside. Without the second, a command could rename `.git` and make its own.
 
-**Hosts with AppArmor need one more step than the spec expected.** Docker's default AppArmor profile forbids mounts, and Ubuntu 24.04 also restricts user namespaces, so the seccomp profile alone is not enough there. The narrowest fix is our own profile, `apps/server/security/newharness.apparmor`, loaded on the host once and named in a Compose override. It is narrower than turning AppArmor off. Where it is not loaded, commands are refused and everything else works, as the spec says.
+**Hosts with AppArmor need one more step than the spec expected.** Docker's default AppArmor profile forbids mounts, and Ubuntu 24.04 also restricts user namespaces, so the seccomp profile alone is not enough there. The narrowest fix is our own profile, `apps/server/security/newharness.apparmor`, loaded on the host once and named in a Compose override. It is narrower than turning AppArmor off. Where it is not loaded, commands go to the built-in shell and everything else works.
+
+**Servers without the sandbox have a second way.** There no program is started for the model. Its commands are interpreted by a process of their own, see [0031](0031-built-in-shell.md). The sandbox comes first wherever it works.

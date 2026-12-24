@@ -9,6 +9,7 @@ Many NAS systems have a kernel without user namespaces, so the command sandbox c
 - **Limits from outside.** Before anything of the person is sent, the kernel's limits on the process are set and read back: no open files, no new processes, no written files. A small starter sets the system call filter where the kernel has one. Without the filter the wall is weaker, and the settings say so.
 - **Only where the sandbox does not work.** The sandbox can do more, so it always comes first. The administrator can switch the shell off.
 - **It tries itself out at each start,** including tries to open a file, to connect and to start a program, which must fail. If anything is not as expected, it is not offered.
+- **It was attacked before it was offered.** 34 ways out are tried through the real server, by Python code and by a program that has already been taken over, and also with the kernel's limits as the only wall. The same program sends the server hostile messages. None of it may reach a listener, a private socket or a file of the server, and the next command must work.
 - **The model is told what works.** The tool has only `command` and `reason` there, and the instructions ask the model to say what it could not check, instead of asking it to run the project's tests. A conversation that began in the sandbox keeps its longer definition, and is answered with what to do instead.
 - **The person is told where a command ran:** beside the permissions, on the card that asks, and at each step.
 
@@ -16,6 +17,6 @@ Pyodide is under the MPL 2.0 and is used unchanged.
 
 The words for people are "a strong guard rail, not a guarantee". Against machine code that breaks out of the interpreter and of Deno, only the kernel's limits and the filter stand.
 
-**Not known yet:** whether the limits hold on the kernel of a real NAS. The self-check decides there. Until the tests against attacks are finished, the shell is off in the published image unless `NH_ENGINE_TRIAL=1` is set.
+**Not known yet:** whether the limits hold on the kernel of a real NAS. The self-check decides there.
 
-Checked by `tests/unit/agents/built-in-words.test.ts`, `packages/core/src/workspace/engines/built-in.test.ts`, `tests/security/built-in.test.ts`, `tests/security/python.test.ts` and `tests/e2e/commands.spec.ts`.
+Checked by `tests/unit/agents/built-in-words.test.ts`, `packages/core/src/workspace/engines/built-in.test.ts`, `tests/security/built-in.test.ts`, `tests/security/python.test.ts`, `tests/security/engine-attacks.test.ts` and `tests/e2e/commands.spec.ts`.

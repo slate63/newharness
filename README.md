@@ -105,7 +105,7 @@ docker run -d \
   -v /volume1/papers:/offered/papers \
 ```
 
-On many NAS systems the kernel cannot confine programs, and the log says `Command sandbox: not available`. MCP servers that are programs do not run there, and workspaces have no cloning. Commands and skill scripts can run in a small [built-in shell](docs/administration.md#the-built-in-shell) with Python, which is still on trial and off until you switch it on. You can upload a project instead of cloning it. Everything else works.
+On many NAS systems the kernel cannot confine programs, and the log says `Command sandbox: not available`. MCP servers that are programs do not run there, and workspaces have no cloning. Commands and skill scripts run in a small [built-in shell](docs/administration.md#the-built-in-shell) with Python instead. You can upload a project instead of cloning it. Everything else works.
 
 **An extra protection, if the log mentions it.** The server sends everything through one logged way out. Normally the kernel enforces that as well, so that even a flaw in the server could not get round it. Many NAS kernels let only root set that up. Add `--cap-add SYS_ADMIN` to the command, and a [small program](apps/server/launch.c) uses that right once, to put the part that holds your data where there is no network. It gives up root and every right before the server starts.
 

@@ -5,7 +5,7 @@ import { readConfig } from "../../apps/server/src/config.ts";
 import { builtInSource } from "../../packages/core/src/workspace/engines/built-in.ts";
 import type { EnginePlace } from "../../packages/core/src/workspace/engines/engine.ts";
 
-const read = readConfig({ NH_ENGINE_TRIAL: "1" });
+const read = readConfig({});
 const config = (read.ok && read.config.core.engine) || { deno: "", folder: "", start: "" };
 const source = builtInSource({ config, mayRun: () => true, whyNoSandbox: () => "A test.", log: () => undefined, atOnce: 2, keepsPython: true });
 const [host, temporary] = [mkdtempSync("/data/python-"), mkdtempSync("/data/python-")];

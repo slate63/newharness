@@ -100,7 +100,7 @@ describe("Go on", () => {
     const h = await createHarness(() => ({ text: "Done." }));
     const { id } = h.create();
     await h.say(id, "go");
-    for (const [label, step] of [["mode", "done"], ["progress", "done"], ["go-onwards", "done"], ["go-on:tests", "model"], ["go-on", "model"]] as const) {
+    for (const [label, step] of [["mode", "done"], ["progress", "done"], ["go-onwards", "done"], ["goal", "done"], ["goal:clear", "done"], ["goal:check", "model"], ["go-on:tests", "model"], ["go-on", "model"]] as const) {
       h.engine.append(h.ada, id, "notice", { label, text: "x" });
       expect(nextStep(path(h, id)).step, label).toBe(step);
     }

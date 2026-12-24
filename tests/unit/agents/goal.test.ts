@@ -1,0 +1,225 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { forkConversation } from "../../../packages/core/src/conversation/fork.ts";
+import { goalLeft, goalNotice, goalOn } from "../../../packages/core/src/conversation/goal.ts";
+import { todoTool } from "../../../packages/core/src/tools/todo.ts";
+import { defineTool } from "../../../packages/core/src/tools/tool.ts";
+import type { FakeReply } from "../../fixtures/fake-model.ts";
+import { createHarness } from "../../fixtures/harness.ts";
+
+type Harness = Awaited<ReturnType<typeof createHarness>>;
+const goal = "all three files exist";
+const write = defineTool({ name: "write", description: "Writes.", kinds: ["agent"], parameters: z.object({ n: z.number() }), run: async () => ({ text: "Written.", summary: "written" }) });
+const tools = () => [todoTool, write];
+const says = (text: string): FakeReply => ({ text });
+const writes = (n: number, text = ""): FakeReply => ({ text, calls: [{ name: "write", args: { n } }] });
+/** A list of one task. */
+const list = (state: "open" | "done"): FakeReply => ({ calls: [{ name: "todo", args: { items: [{ text: "part 1", state }] } }] });
+const slow: FakeReply = { text: "word ".repeat(200), delayMs: 20 };
+/** Replies in order. One that is a function does something first, while the request is under way. */
+const script = (...replies: (FakeReply | (() => FakeReply))[]) => (_request: unknown, index: number): FakeReply => {
+  const reply = replies[index] ?? says("Nothing more to say.");
+  return typeof reply === "function" ? reply() : reply;
+};
+const path = (h: Harness, id: string) => h.ada.conversations.path(id);
+/** What the app said about the goal and the list, in order. */
+const told = (h: Harness, id: string) => path(h, id).flatMap((event) => (event.kind === "notice" && /^(goal|go-on)/.test(event.body.label) ? [event.body.label] : []));
+const goalNow = (h: Harness, id: string) => h.engine.withActivity(h.ada, h.ada.conversation(id)).goal;
+const lastSent = (h: Harness, index: number) => h.model.requests[index]?.messages.at(-1)?.content;
+const rests = (h: Harness, id: string) => expect.poll(() => h.engine.isRunning(id), { timeout: 10_000 }).toBe(false);
+/** Work whose first message came with the goal, until it comes to rest. */
+const withGoal = async (replies: FakeReply[], change: object = {}, turnLimit = 200) => {
+  const h = await createHarness(script(...replies), { tools, turnLimit: () => turnLimit });
+  const { id } = h.create({ kind: "agent" });
+  if (Object.keys(change).length) h.ada.conversations.update(id, change);
+  await (await h.engine.send(h.ada, id, { text: "make three files", attachments: [] }, { notices: [goalNotice(goal)] })).finished;
+  return { h, id };
+};
+/** Work without a goal. `replies` gets what sets one meanwhile. */
+const without = async (replies: (set: (to: string | null) => void) => (FakeReply | (() => FakeReply))[]) => {
+  const h = await createHarness(undefined, { tools });
+  const { id } = h.create({ kind: "agent" });
+  h.model.script = script(...replies((to) => h.engine.setGoal(h.ada, id, to)));
+  return { h, id };
+};
+
+describe("a goal", () => {
+  it("asks whether the goal holds when the work would end, and ends when the model says so", async () => {
+    const { h, id } = await withGoal([says("Done."), says("Goal reached: all three exist.")]);
+    expect(h.model.requests).toHaveLength(2);
+    expect(lastSent(h, 1)).toContain("The user's goal is: all three files exist");
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "Goal reached: all three exist." });
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("sends the model on when it is not reached", async () => {
+    const { h, id } = await withGoal([says("Done."), writes(3, "Goal not reached, one is missing."), says("Now done."), says("Goal reached.")]);
+    expect(h.model.requests).toHaveLength(4);
+    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check"]);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "Goal reached." });
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("pauses after two checks without a tool result that worked", async () => {
+    const { h, id } = await withGoal([says("a"), says("Goal not reached."), says("Goal not reached.")]);
+    expect(h.model.requests).toHaveLength(3);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stopped", problem: goalLeft });
+    expect(goalNow(h, id)).toBe(goal);
+  });
+
+  it("Go on begins the count anew", async () => {
+    const { h, id } = await withGoal([says("a"), says("Goal not reached."), says("Goal not reached."), says("b"), says("Goal not reached."), says("Goal not reached.")]);
+    h.engine.goOn(h.ada, id);
+    await rests(h, id);
+    expect(h.model.requests).toHaveLength(6);
+    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check", "go-on", "goal:check", "goal:check"]);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stopped", problem: goalLeft });
+    expect(goalNow(h, id)).toBe(goal);
+  });
+
+  it("finishes the list first", async () => {
+    const { h, id } = await withGoal([list("open"), says("Done."), list("done"), says("Now done."), says("Goal reached.")]);
+    expect(h.model.requests).toHaveLength(5);
+    expect(told(h, id)).toEqual(["goal", "go-on:list", "goal:check"]);
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("is not checked in plan mode", async () => {
+    const { h, id } = await withGoal([says("This is the plan.")], { mode: "plan" });
+    expect(h.model.requests).toHaveLength(1);
+    expect(told(h, id)).toEqual(["goal"]);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "This is the plan." });
+    expect(goalNow(h, id)).toBe(goal);
+  });
+
+  it("the limit on steps still pauses the work", async () => {
+    const { h, id } = await withGoal([writes(1), writes(2), writes(3), writes(4)], {}, 3);
+    expect(h.model.requests).toHaveLength(3);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stopped", problem: 'Paused after 3 steps. Send a message to let it continue, or choose "Go on".' });
+    expect(goalNow(h, id)).toBe(goal);
+  });
+
+  it("a fork has the goal and its own count", async () => {
+    const { h, id } = await withGoal([says("a"), says("Goal not reached."), says("Goal not reached."), says("b"), says("Goal reached.")]);
+    const fork = await forkConversation(h.ada, id, async () => () => {});
+    expect(goalNow(h, fork.id)).toBe(goal);
+    h.engine.goOn(h.ada, fork.id);
+    await rests(h, fork.id);
+    expect(h.reply(fork.id)?.body).toMatchObject({ finish: "stop", text: "Goal reached." });
+    expect(goalNow(h, fork.id)).toBeNull();
+    expect(goalOn(path(h, id))).toEqual({ text: goal, checks: 2 });
+  });
+});
+
+describe("setting a goal", () => {
+  it("clear during the work ends it at the next reply", async () => {
+    const { h, id } = await without((set) => [() => { set(goal); return writes(1); }, () => { set(null); return says("Two are there."); }]);
+    await h.say(id, "make three files");
+    expect(h.model.requests).toHaveLength(2);
+    expect(told(h, id)).toEqual(["goal", "goal:clear"]);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "Two are there." });
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("clear while the model is asked lets the reply to that check end the work", async () => {
+    const { h, id } = await without((set) => [() => { set(goal); return says("Done."); }, () => { set(null); return says("Goal not reached."); }]);
+    await h.say(id, "make three files");
+    expect(h.model.requests).toHaveLength(2);
+    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:clear"]);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "Goal not reached." });
+  });
+
+  it("can be taken back before the model was told of it", async () => {
+    const { h, id } = await without((set) => [() => { set(goal); set(null); return says("Done."); }]);
+    await h.say(id, "make three files");
+    expect(h.model.requests).toHaveLength(1);
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("a goal set during the work is checked when it ends", async () => {
+    const { h, id } = await without((set) => [() => { set(goal); return writes(1); }, says("Done."), says("Goal reached.")]);
+    await h.say(id, "make three files");
+    expect(h.model.requests).toHaveLength(3);
+    // After the result of the round under way, not between it and its call.
+    expect(path(h, id).filter((event) => event.kind !== "prefix").map((event) => (event.kind === "notice" ? event.body.label : event.kind))).toEqual(["user", "assistant", "tool", "goal", "assistant", "goal:check", "assistant"]);
+    expect(h.pushed.some((event) => event.type === "conversation.changed" && event.conversation.goal === goal)).toBe(true);
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("a goal set during the last reply is checked", async () => {
+    const { h, id } = await without((set) => [() => { set(goal); return says("Done."); }, says("Goal reached.")]);
+    await h.say(id, "make three files");
+    expect(h.model.requests).toHaveLength(2);
+    expect(lastSent(h, 1)).toContain("The user's goal is: all three files exist");
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("starts the work when none is under way", async () => {
+    const { h, id } = await without(() => [says("Hello."), says("Goal reached.")]);
+    await h.say(id, "hello");
+    h.engine.setGoal(h.ada, id, goal);
+    expect(goalNow(h, id)).toBe(goal);
+    await rests(h, id);
+    expect(h.model.requests).toHaveLength(2);
+    expect(lastSent(h, 1)).toContain("The user set a goal for this work: all three files exist");
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "Goal reached." });
+    expect(goalNow(h, id)).toBeNull();
+  });
+
+  it("starts work again that was stopped", async () => {
+    const { h, id } = await without(() => [slow, says("Done."), says("Goal reached.")]);
+    const { finished } = await h.engine.send(h.ada, id, { text: "make three files", attachments: [] });
+    await expect.poll(() => h.model.requests.length).toBe(1);
+    await h.engine.stop(id);
+    await finished;
+    h.engine.setGoal(h.ada, id, goal);
+    await rests(h, id);
+    expect(h.model.requests).toHaveLength(3);
+    expect(h.reply(id)?.body).toMatchObject({ finish: "stop", text: "Goal reached." });
+  });
+
+  it("is not lost when the work is stopped before it was read", async () => {
+    const { h, id } = await without((set) => [() => { set(goal); return slow; }]);
+    const { finished } = await h.engine.send(h.ada, id, { text: "make three files", attachments: [] });
+    await expect.poll(() => h.model.requests.length).toBe(1);
+    await h.engine.stop(id);
+    await finished;
+    expect(h.model.requests).toHaveLength(1);
+    expect(told(h, id)).toEqual(["goal"]);
+    expect(goalNow(h, id)).toBe(goal);
+  });
+
+  it("counts anew when the same goal is set again, and clearing it starts nothing", async () => {
+    const { h, id } = await withGoal([says("a"), says("Goal not reached."), says("Goal not reached."), says("Goal not reached."), says("Goal not reached.")]);
+    h.engine.setGoal(h.ada, id, goal);
+    await rests(h, id);
+    expect(h.model.requests).toHaveLength(5);
+    expect(told(h, id)).toEqual(["goal", "goal:check", "goal:check", "goal", "goal:check", "goal:check"]);
+    h.engine.setGoal(h.ada, id, null);
+    expect(h.engine.isRunning(id)).toBe(false);
+    expect(goalNow(h, id)).toBeNull();
+    const { length } = path(h, id);
+    h.engine.setGoal(h.ada, id, null);
+    expect(path(h, id)).toHaveLength(length);
+  });
+
+  it("is refused in a chat, for a helper and before the first message", async () => {
+    const h = await createHarness(undefined, { tools });
+    const chat = h.create(), helper = h.create({ kind: "agent", helper: { kind: "scout", files: null, taskId: "" } }), archived = h.create({ kind: "agent" }), empty = h.create({ kind: "agent" });
+    h.ada.conversations.update(archived.id, { archived: true });
+    for (const { id } of [chat, helper, archived]) expect(() => h.engine.setGoal(h.ada, id, goal)).toThrow("Goals are for agent work.");
+    expect(() => h.engine.setGoal(h.ada, empty.id, goal)).toThrow("Say what to do first, then set the goal.");
+    expect(path(h, empty.id)).toEqual([]);
+    expect(h.engine.isRunning(empty.id)).toBe(false);
+  });
+
+  it("is refused while a summary is written", async () => {
+    const { h, id } = await without(() => [says("Hello."), slow]);
+    await h.say(id, "hello");
+    const summary = h.engine.compactNow(h.ada, id).catch(() => undefined);
+    expect(() => h.engine.setGoal(h.ada, id, goal)).toThrow("This conversation is still working.");
+    await h.engine.stop(id);
+    await summary;
+    expect(goalNow(h, id)).toBeNull();
+  });
+});

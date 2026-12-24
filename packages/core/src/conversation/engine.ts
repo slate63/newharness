@@ -20,6 +20,7 @@ import { Notices } from "../notices/notices.ts";
 import { asked } from "../notices/texts.ts";
 import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
+import { checkNotice, clearNotice, type Goal, goalLeft, goalNotice, goalOn, mostChecks } from "./goal.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { atLimit, goOnNotice, isPaused, isStep, listLeft, listNotice, look, lookDue, looking, mostSentBack, type OpenList, openList, progressNotice, standsStill } from "./progress.ts";
 import { buildPrefix, instructionsHash, offersWeb, type PrefixPart } from "./prefix.ts";
@@ -97,6 +98,8 @@ type Run = {
   settle: (rest?: Promise<void>) => void;
   /** Messages that arrived meanwhile, for before the next step. Absent when this is not a reply, or is over. */
   inbox?: Queued[] | undefined;
+  /** What the person did to the goal meanwhile, for the same moment. */
+  notes: EventOf<"notice">["body"][];
   /** Replies so far. A helper of a job counts on the job's own. */
   turns: { count: number };
   compacting?: boolean;
@@ -235,7 +238,14 @@ export class Engine {
     const { missedSnapshots: _missed, refusedPictures: _refused, helper: _helper, ...shown } = conversation;
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
     const isJob = conversation.kind === "agent" && space.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ?", conversation.id) !== undefined;
-    return { ...shown, ...(isJob ? { isJob } : {}), skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", goal: null, commands: this.#hooks.commands(space, conversation) };
+    return { ...shown, ...(isJob ? { isJob } : {}), skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", goal: this.#goalOf(space, conversation), commands: this.#hooks.commands(space, conversation) };
+  }
+  /** The goal that stands. Few conversations ever had one, and a list of them all must not load every history. */
+  #goalOf(space: UserSpace, { id, kind }: StoredConversation): string | null {
+    if (kind !== "agent") return null;
+    const store = space.storeFor(id);
+    const had = store.db.get("SELECT 1 AS one FROM events WHERE conversation_id = ? AND kind = 'notice' AND strpos(body, '\"label\":\"goal\"') > 0 LIMIT 1", id);
+    return had ? (goalOn(store.path(id))?.text ?? null) : null;
   }
 
   announce(space: UserSpace, id: string): void {
@@ -377,14 +387,19 @@ export class Engine {
       await this.#hooks.beforeTurn(space, space.conversation(id), event, (notice) => this.append(space, id, "notice", notice));
     }
   }
-  /** The run is over, by a stop or a failure, with messages unread. They stand in the history, where they can be answered. */
+  #takeNotes(space: UserSpace, run: Run): void {
+    for (let note = run.notes[0]; note; note = run.notes[0]) { this.append(space, run.conversationId, "notice", note); run.notes.shift(); }
+  }
+  /** The run is over, by a stop or a failure, with messages or a change of the goal unread. They stand in the history, where they can be answered. */
   #keepUnread(space: UserSpace, run: Run): void {
     const id = run.conversationId;
     const unread = run.inbox ?? [];
     run.inbox = undefined;
-    if (!unread.length || !space.has(id)) return;
+    if (!space.has(id)) return;
     // Until each is written down they wait here for whatever runs next, also when the database is what failed.
-    this.#unreadOf(space).set(id, unread);
+    if (unread.length) this.#unreadOf(space).set(id, unread);
+    this.#takeNotes(space, run);
+    if (!unread.length) return;
     // Before the instructions the model would not see them, and between a call and its result they must not stand.
     if (this.#prefixOnPath(space, id) && nextStep(space.storeFor(id).path(id)).step !== "tools") {
       while (unread.length) this.#recordFirst(space, id, unread);
@@ -609,10 +624,14 @@ export class Engine {
   /** Lets work go on that was paused after a number of steps. */
   goOn(space: UserSpace, id: string, { quiet = false }: { quiet?: boolean } = {}): void {
     this.refuseUnlessPaused(space, id);
+    this.#startAgain(space, id, quiet, () => this.noteGoOn(space, id));
+  }
+  /** Starts work without a new message. `note` writes down why. */
+  #startAgain(space: UserSpace, id: string, quiet: boolean, note: () => void): void {
     this.#refuseIfBusy(space, id, priority.interactive);
     const run = this.#claim(space, id, priority.interactive);
     run.quiet = quiet;
-    try { this.noteGoOn(space, id); } catch (error) {
+    try { note(); } catch (error) {
       // First of all, or the conversation would stay busy if the database is what failed.
       this.#runs.delete(id);
       try { this.#keepUnread(space, run); this.announce(space, id); } catch (second) { this.#log(`Conversation ${id}: ${String(second)}`); }
@@ -621,6 +640,31 @@ export class Engine {
     }
     run.again = true;
     this.#start(space, run);
+  }
+  /** Sets the condition that the work goes on until, or takes it away with null. A new goal starts the work if none is under way. */
+  setGoal(space: UserSpace, id: string, goal: string | null, { quiet = false }: { quiet?: boolean } = {}): void {
+    const { kind, parentId, helper, archived } = space.conversation(id);
+    if (kind !== "agent" || parentId || helper || archived) throw new UserError("refused", "Goals are for agent work.");
+    const path = space.storeFor(id).path(id);
+    const run = this.#runs.get(id);
+    const waiting = run?.notes.at(-1);
+    if (goal === null && !(waiting ? waiting.label === "goal" : goalOn(path))) return;
+    if (!path.some((event) => event.kind === "user")) throw new UserError("conflict", "Say what to do first, then set the goal.");
+    const note = goal === null ? clearNotice : goalNotice(goal);
+    if (run) {
+      // A summary under way takes no messages either.
+      if (!run.inbox) this.#refuseIfBusy(space, id, priority.interactive);
+      run.notes.push(note);
+      if (!quiet) run.quiet = false;
+    } else if (goal === null) this.append(space, id, "notice", note);
+    else {
+      this.#startAgain(space, id, quiet, () => {
+        this.closeOpenCalls(space, id, cutShort);
+        this.beforeMarker(space, id);
+        this.append(space, id, "notice", note);
+      });
+    }
+    this.announce(space, id);
   }
   refuseUnlessPaused(space: UserSpace, id: string): void {
     const store = space.storeFor(id);
@@ -702,7 +746,7 @@ export class Engine {
     if (this.#barred.has(space.id)) throw notFound("account");
     // Whoever stops it in its first moments waits for its end too.
     const { promise: finished, resolve: settle } = Promise.withResolvers<void>();
-    const run: Run = { userId: space.id, conversationId: id, abort: new AbortController(), activity: "running", level, began: Date.now(), quiet: false, limit: null, partial: null, pending: new Map(), finished, settle: (rest) => settle(rest), turns: { count: 0 }, inbox: [] };
+    const run: Run = { userId: space.id, conversationId: id, abort: new AbortController(), activity: "running", level, began: Date.now(), quiet: false, limit: null, partial: null, pending: new Map(), finished, settle: (rest) => settle(rest), turns: { count: 0 }, inbox: [], notes: [] };
     this.#runs.set(id, run);
     try { this.announce(space, id); } catch (error) { this.#runs.delete(id); throw error; }
     run.inbox = this.#unreadOf(space).get(id) ?? [];
@@ -771,7 +815,12 @@ export class Engine {
       if (signal.aborted) return;
       const path = store.path(id);
       const next = nextStep(path);
-      // Nothing may come between a call and its result, so a message waits for the end of the round.
+      // Nothing may come between a call and its result, so a message waits for the end of the round, and so does a change of the goal.
+      if (next.step !== "tools" && run.notes.length) {
+        this.#takeNotes(space, run);
+        this.announce(space, id);
+        continue;
+      }
       if (next.step !== "tools" && run.inbox?.length) {
         // First what the round did to the workspace, or it would look like somebody else's doing.
         if (own) await this.#hooks.atTurn(space, store.get(id), own, (notice) => this.append(space, id, "notice", notice));
@@ -782,9 +831,15 @@ export class Engine {
       }
       if (next.step === "done") {
         const list = this.#leftOpen(space, run, path);
-        if (!list) return;
-        if (list.sentBack >= mostSentBack) { run.limit = run.turns.count; return this.#fail(space, run, listLeft(run.turns.count, list), "stopped"); }
-        this.append(space, id, "notice", listNotice(list));
+        if (list) {
+          if (list.sentBack >= mostSentBack) { run.limit = run.turns.count; return this.#fail(space, run, listLeft(run.turns.count, list), "stopped"); }
+          this.append(space, id, "notice", listNotice(list));
+          continue;
+        }
+        const goal = this.#goalLeft(space, run, path);
+        if (!goal) return;
+        if (goal.checks >= mostChecks) { run.limit = run.turns.count; return this.#fail(space, run, goalLeft, "stopped"); }
+        this.append(space, id, "notice", checkNotice(goal.text));
         continue;
       }
       if (next.step === "tools") {
@@ -858,6 +913,12 @@ export class Engine {
     if (!run.turns.count || last?.kind !== "assistant" || !isStep(last)) return undefined;
     if (space.conversation(run.conversationId).mode === "plan" || this.#prefixOnPath(space, run.conversationId)?.prefix.body.protocol === "shell") return undefined;
     return openList(path);
+  }
+  /** The goal that a reply which would end this run leaves standing. Not in plan mode, where nothing can be done for it yet. */
+  #goalLeft(space: UserSpace, run: Run, path: readonly ConversationEvent[]): Goal | undefined {
+    const last = path.findLast((event) => event.kind === "assistant");
+    if (!last || !isStep(last) || space.conversation(run.conversationId).mode === "plan") return undefined;
+    return goalOn(path);
   }
   /** Writes the calls that the person asked for as a step of the assistant. From there on they run like any others. */
   #writeStart(space: UserSpace, id: string, calls: { name: string; arguments: string }[]): void {

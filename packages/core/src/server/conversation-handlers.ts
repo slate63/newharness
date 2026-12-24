@@ -178,8 +178,7 @@ export const conversationHandlers: Handlers = {
   },
   "conversations.selectBranch": { run: ({ id, eventId }, { space }, s) => ({ head: s.engine.selectBranch(space, id, eventId) }) },
   "conversations.stop": { run: async ({ id }, { space }, s) => { space.conversation(id); await s.engine.stop(id); return {}; } },
-  // Until the engine keeps goals: the request is there, so that who may ask is checked like for any other.
-  "conversations.setGoal": { run: ({ id }, { space }) => { space.conversation(id); throw new UserError("unavailable", "Goals are not there yet."); } },
+  "conversations.setGoal": { run: ({ id, goal }, { space }, s) => { s.engine.setGoal(space, id, goal); return {}; } },
   "conversations.openHelper": { run: (helper, { space, open }, s) => { space.conversation(helper.id); return s.helperBoards.open(space.id, helper, open); } },
   "conversations.closeHelper": { run: (helper, { open }, s) => { s.helperBoards.close(helper, open); return {}; } },
   "conversations.stopHelper": { run: async (helper, { space }, s) => { space.conversation(helper.id); await s.helperBoards.stop(space.id, helper); return {}; } },

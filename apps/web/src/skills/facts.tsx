@@ -14,7 +14,8 @@ export const useCommandsProblem = (): string | null => useStore(serverInfo, ({ i
   return engine === "none" ? words.noCommands(reason) : null;
 });
 /** Why git cannot work with workspaces on this server, or null when it can. */
-export const useGitProblem = (): string | null => useStore(serverInfo, ({ info }) => (info && !info.sandbox.available ? strings.place.gitNeedsSandbox(info.sandbox.reason) : null));
+export const gitProblemOf = ({ info }: ReturnType<typeof serverInfo.get>): string | null => (info && !(info.git ?? info.sandbox.available) ? strings.place.gitNeedsSandbox(info.commands?.reason || info.sandbox.reason) : null);
+export const useGitProblem = (): string | null => useStore(serverInfo, gitProblemOf);
 
 export const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
 export const Names = ({ list }: { list: string[] }) => <ul className="names">{list.map((each) => <li key={each}><code>{each}</code></li>)}</ul>;

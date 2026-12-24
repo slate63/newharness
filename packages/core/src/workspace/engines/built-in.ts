@@ -3,11 +3,13 @@ import { readFile } from "node:fs/promises";
 import { availableParallelism, tmpdir, totalmem } from "node:os";
 import { basename, join } from "node:path";
 import type { CommandStatus } from "@newharness/protocol";
-import { type EngineAnswer, type EngineAsk, type EngineDone, type EngineLimits, type EngineStart, type GitJob, gitResults, type GitResult } from "@newharness/protocol/engine";
+import { type EngineAnswer, type EngineAsk, type EngineDone, type EngineLimits, type EngineStart, type GitJob, gitResults, type GitResult, gitSays } from "@newharness/protocol/engine";
 import { Turns as GitTurns } from "../../archive/turns.ts";
 import { UserError } from "../../errors.ts";
 import type { CommandResult, Root } from "../workspace.ts";
+import { FileError } from "../files.ts";
 import type { GitRunner } from "../git/built-in.ts";
+import type { GitService } from "../git/git-http.ts";
 import { type Answer, answerFile, type AnswerPlace } from "./answers.ts";
 import { type CommandEngine, type CommandOptions, cannotRun, type EnginePlace, type EngineSource, switchedOff } from "./engine.ts";
 import { type EngineConfig, EngineEnded, EngineProcess, type Machine } from "./engine-process.ts";
@@ -139,27 +141,46 @@ except SyntaxError as error:
     sys.exit(1)`;
 
 /** One job of git takes this long at most. In an offered folder, which can be a whole disk, nobody waits that long. */
-const gitWithin = { own: 60_000, offered: 10_000 };
-/** Git's jobs have a turn of their own, so that they wait for no command. */
+const gitWithin = { own: 60_000, offered: 10_000, online: 600_000 };
+/** What a job may want of the git host. Any other talks to none. */
+const wantedBy = (job: GitJob): GitService | undefined => (job.do === "clone" || job.do === "fetchRef" ? "upload" : job.do === "remote" ? (job.action === "push" ? "receive" : "upload") : undefined);
+/** Git's jobs have turns of their own, so that they wait for no command, and those that talk to a host hold up no others. */
 function gitRunner(config: EngineConfig, isChecked: () => boolean, log: (line: string) => void, machine?: Machine): GitRunner {
-  const turns = new GitTurns(1);
-  return async <Job extends GitJob>(place: { userId: string; root: Root }, job: Job, signal?: AbortSignal): Promise<GitResult<Job["do"]>> => {
+  const [here, online] = [new GitTurns(1), new GitTurns(1)];
+  return async <Job extends GitJob>(place: Parameters<GitRunner>[0], job: Job, signal?: AbortSignal): Promise<GitResult<Job["do"]>> => {
     if (!isChecked()) throw new UserError("unavailable", "Git cannot run on this server now.");
-    const patience = AbortSignal.timeout(longestWait);
-    const giveBack = await turns.take(place.userId, signal ? AbortSignal.any([signal, patience]) : patience, () => new UserError("unavailable", signal?.aborted ? "This was stopped." : "Git is busy with other workspaces. Try again in a minute."));
+    const { host, mostWritten = Infinity } = place;
+    const wanted = wantedBy(job);
+    const patience = AbortSignal.timeout(host ? gitWithin.online : longestWait);
+    // A short wait is not worth telling.
+    let hasWaited = false;
+    const telling = setTimeout(() => { hasWaited = true; host?.waits(true); }, 300);
+    let giveBack: () => void;
+    try { giveBack = await (host ? online : here).take(place.userId, signal ? AbortSignal.any([signal, patience]) : patience, () => new UserError("unavailable", signal?.aborted ? "This was stopped." : "Git is busy with other workspaces. Try again in a minute.")); }
+    finally { clearTimeout(telling); if (hasWaited) host?.waits(false); }
     const { megabytes, mostMemory } = sizes();
     const child = new EngineProcess(config, "git", { ...(machine ? { machine } : {}), megabytes });
     let isLate = false;
-    const stop = () => void child.kill();
-    const timer = setTimeout(() => { isLate = true; stop(); }, place.root.commands === "read" ? gitWithin.offered : gitWithin.own);
+    /** What the core itself refused. It is told as it is, and the program hears nothing of it. */
+    let refused: UserError | undefined;
+    let written = 0;
+    const over = new AbortController();
+    const stop = () => { over.abort(); void child.kill(); };
+    const timer = setTimeout(() => { isLate = true; stop(); }, host ? gitWithin.online : place.root.commands === "read" ? gitWithin.offered : gitWithin.own);
     signal?.addEventListener("abort", stop, { once: true });
     if (signal?.aborted) stop();
     try {
       await child.limit({ mostMemory });
       const files: AnswerPlace = { folder: "/workspace", files: null, roots: () => [place.root], caller: "git" };
       const { value, refusal } = await child.send({ type: "start", role: "git", git: job, folder: "/workspace", environment: {}, limits }, { ask: async (ask, bytes) => {
-        if (ask.what === "program" || ask.what === "package") throw new Error("Git needs only files.");
-        return answerFile(ask, bytes, files, limits.fileBytes);
+        try {
+          if ("path" in ask) {
+            if (ask.what === "write" && (written += bytes.length) > mostWritten) throw new UserError("unavailable", `That is larger than a workspace may be (${(mostWritten / 1e9).toFixed(1)} GB).`);
+            return await answerFile(ask, bytes, files, limits.fileBytes);
+          }
+          if (ask.what !== "host" || !host || ask.service !== wanted) throw new Error(`It wanted something that "${job.do}" does not need.`);
+          return { value: null, bytes: await host.request(ask.step, ask.service, bytes, over.signal) };
+        } catch (error) { if (error instanceof UserError && !(error instanceof FileError)) refused = error; throw error; }
       } });
       if (refusal) throw new UserError(refusal.code, refusal.message);
       const result = gitResults[job.do].safeParse(value);
@@ -167,12 +188,13 @@ function gitRunner(config: EngineConfig, isChecked: () => boolean, log: (line: s
       return result.data as GitResult<Job["do"]>;
     } catch (error) {
       if (!(error instanceof EngineEnded)) throw error;
-      if (isLate) throw new UserError("unavailable", "Git took too long, so it was stopped.");
+      if (isLate) throw new UserError("unavailable", host ? gitSays.tooLarge : "Git took too long, so it was stopped.");
+      if (refused) throw refused;
       if (error.why === "stopped") throw new UserError("unavailable", "This was stopped.");
       if (error.why === "memory") throw new UserError("unavailable", "Git needed too much memory for this repository, so it was stopped.");
       log(`Built-in git: "${job.do}" ended early. ${error.message}`);
       throw new UserError("unavailable", "Git stopped because of an internal error.");
-    } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); await child.kill(); giveBack(); }
+    } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); over.abort(); await child.kill(); giveBack(); }
   };
 }
 
@@ -181,6 +203,7 @@ const startOf = ({ name, args, stdin, folder, environment }: Extract<EngineAsk, 
 const forPython = (place: EnginePlace, packages: Packages) => async (ask: EngineAsk, bytes: Uint8Array): Promise<Answer> => {
   if (ask.what === "program") throw new Error("Python starts no program.");
   if (ask.what === "package") return packages.read(ask.name);
+  if (ask.what === "host") throw new Error("Python talks to no git host.");
   return answerFile(ask, bytes, { ...place, roots: (path) => [...place.roots(path), fonts] }, limits.fileBytes);
 };
 
@@ -240,7 +263,7 @@ class BuiltInEngine implements CommandEngine {
       }, {
         ask: async (ask, bytes) => {
           if (ask.what === "program") return program(ask);
-          if (ask.what === "package") throw new Error("The shell needs no package.");
+          if (!("path" in ask)) throw new Error("The shell needs only files and programs.");
           return answerFile(ask, bytes, this.#place, limits.fileBytes);
         },
         live,
@@ -276,7 +299,7 @@ class BuiltInEngine implements CommandEngine {
       const place = { folder: "/", environment: {}, limits: { ...limits, timeMs: 15_000 } };
       if (kind !== "py") await child.limit({ mostMemory: sizes().mostMemory });
       const done = await child.send(kind === "py" ? { type: "start", role: "python", args: ["python3", "-c", check, path], stdin: Buffer.from(text).toString("latin1"), ...place } : { type: "start", role: "shell", command: `set -n; ${text}`, ...place }, { ask: kind === "py" ? forPython(nothing, packages) : async (ask, bytes) => {
-        if (ask.what === "program" || ask.what === "package") throw new Error("Nothing is run to see whether a file parses.");
+        if (!("path" in ask)) throw new Error("Nothing is run to see whether a file parses.");
         return answerFile(ask, bytes, nothing, 0);
       } });
       return done.exitCode === 0 ? undefined : (done.output + Buffer.from(done.errors ?? "", "latin1").toString()).trim().split("\n").slice(-6).join("\n").slice(0, 800) || undefined;
@@ -310,7 +333,7 @@ async function checkBuiltIn(config: EngineConfig, packages: Packages, pythons: P
     const place = { folder: "/workspace", files: null, roots: () => [{ inside: "/workspace", host, writable: true }] } as unknown as EnginePlace;
     await child.limit({ mostMemory: sizes().mostMemory });
     const done = await child.send({ type: "start", role: "check", command: "echo $((6 * 7)) > checked; cat checked", folder: "/workspace", environment: {}, limits: { ...limits, timeMs: 30_000 } }, { ask: async (ask, bytes) => {
-      if (ask.what === "program" || ask.what === "package") throw new Error("The check needs only files.");
+      if (!("path" in ask)) throw new Error("The check needs only files.");
       return answerFile(ask, bytes, place, limits.fileBytes);
     } });
     if (done.errors) return { ok: false, reason: `The built-in shell could ${done.errors} by itself on this host.` };

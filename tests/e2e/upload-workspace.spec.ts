@@ -7,8 +7,11 @@ import { tar } from "../fixtures/archives.ts";
 import type { TestServer } from "../fixtures/server.ts";
 import { expect, test } from "./helpers.ts";
 
-/** Says of the command sandbox what the test needs, whatever this computer has. */
-const says = (server: TestServer, available: boolean) => { server.core.services.sandbox = () => (available ? { available } : { available, reason: "It is off in this test." }) as never; };
+/** Says of the command sandbox what the test needs, whatever this computer has. Without it there is no git of the server's own either. */
+const says = (server: TestServer, available: boolean) => {
+  server.core.services.workspaceManager.ownGit = () => undefined;
+  server.core.services.sandbox = () => (available ? { available } : { available, reason: "It is off in this test." }) as never;
+};
 async function add(page: Page, server: TestServer) {
   await page.goto(`http://localhost:${server.port}/#/workspaces`);
   await page.reload();

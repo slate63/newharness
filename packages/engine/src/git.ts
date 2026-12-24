@@ -5,6 +5,7 @@ import { textDiff } from "./git-diff.ts";
 import { below, bytesOf, GitFiles, isSafePath, Refusal, textOf, waysTo } from "./git-files.ts";
 import { byPath, entryOf, type IndexEntry, isFile, isLink, isRepository, isUntouched, modeOf, notHere, onlyAnnounced, parseIndex, writeIndex } from "./git-index.ts";
 import { bytesOfLetters, compare, GitObjects, letters, oidOf, type Tree, type TreeEntry } from "./git-objects.ts";
+import { Remote } from "./git-remote.ts";
 import { Attributes, Ignored } from "./git-rules.ts";
 import { AskError, type Asks } from "./wire.ts";
 
@@ -22,7 +23,7 @@ type Seen = {
   freshLines: number;
 };
 
-class Repository {
+export class Repository {
   readonly files: GitFiles;
   readonly objects: GitObjects;
   readonly #ignored: Ignored;
@@ -296,7 +297,7 @@ class Repository {
     await this.#needCommitted(start);
     if (own && own !== commit && own !== known && !(await compare(objects, [own], [commit])).reaches(own)) throw new Refusal("conflict", gitSays.ownCommits(name));
     needRoom();
-    await this.#replace(await objects.treeOf(start), await objects.treeOf(commit), name);
+    await this.replace(await objects.treeOf(start), await objects.treeOf(commit), name, "switch");
     // The branch moves only once the files are there, so a refusal leaves both as they were.
     if (own !== commit) {
       objects.setRef(`refs/heads/${name}`, commit, own ? `branch: Reset to ${commit}` : `branch: Created from ${commit}`);
@@ -309,7 +310,6 @@ class Repository {
   async #needCommitted(start: string | undefined): Promise<void> {
     const changed = (await this.letters(this.look())).length;
     if (changed) throw new Refusal("conflict", gitSays.uncommitted(changed));
-    if (this.entries.some(({ extended }) => extended & notHere)) throw new Refusal("unavailable", "This workspace shows only a part of its files (sparse checkout), which the built-in git cannot switch.");
     // Between branches, commits that no branch holds would be out of reach afterwards.
     if (this.objects.head || !start) return;
     const tips: string[] = [];
@@ -320,8 +320,12 @@ class Repository {
   *#all(folder: string): Iterable<string> {
     for (const [name, { kind }] of this.files.list(folder) ?? []) if (kind === "folder") yield* this.#all(below(folder, name)); else yield below(folder, name);
   }
-  /** Puts the files of another commit there. Everything that could stand in the way is looked at before the first of them is touched. */
-  async #replace(old: Tree, next: Tree, name: string): Promise<void> {
+  /**
+   * Puts the files of another commit there. Everything that could stand in the way is looked at before the first of them is touched.
+   * Before a switch all is committed; a merge leaves alone what the other commit does not change.
+   */
+  async replace(old: Tree, next: Tree, name: string, why: "switch" | "merge" | "clone"): Promise<void> {
+    if (this.entries.some(({ extended }) => extended & notHere)) throw new Refusal("unavailable", "This workspace shows only a part of its files (sparse checkout), which the built-in git cannot change as a whole.");
     for (const path of next.keys()) if (!isSafePath(path) || waysTo(path).some((folder) => next.has(folder))) throw new Refusal("unavailable", gitSays.git(`error: invalid path '${path}'`));
     const kept = new Map(this.entries.map((entry) => [entry.path, entry]));
     for (const { path, mode } of this.entries) {
@@ -330,6 +334,8 @@ class Repository {
     }
     const gone = [...old].filter(([path, { mode }]) => mode !== isRepository && !next.has(path)).map(([path]) => path);
     const leaving = new Set(gone);
+    const changed = [...next].filter(([path, { oid, mode }]) => { const before = old.get(path); return !before || before.oid !== oid || before.mode !== mode; });
+    const touched = new Set([...changed.map(([path]) => path), ...gone]);
     const [inTheWay, folders] = [new Set<string>(), new Set<string>()];
     for (const path of next.keys()) {
       if (old.has(path)) continue;
@@ -340,12 +346,15 @@ class Repository {
       else if (stat && next.get(path)?.mode !== isRepository) for (const each of this.#all(path)) if (!leaving.has(each)) { folders.add(path); break; }
     }
     const list = (paths: Set<string>) => [...paths].sort(byPath).map((path) => `\t${path}\n`).join("");
-    if (inTheWay.size) throw new Refusal("unavailable", gitSays.git(`error: The following untracked working tree files would be overwritten by checkout:\n${list(inTheWay)}Please move or remove them before you switch branches.\nAborting`));
+    if (why === "merge") {
+      const own = new Set((await this.letters(this.look())).filter(({ path }) => touched.has(path) && old.has(path)).map(({ path }) => path));
+      if (own.size) throw new Refusal("unavailable", gitSays.git(`error: Your local changes to the following files would be overwritten by merge:\n${list(own)}Please commit your changes or stash them before you merge.\nAborting`));
+    }
+    if (inTheWay.size) throw new Refusal("unavailable", gitSays.git(`error: The following untracked working tree files would be overwritten by checkout:\n${list(inTheWay)}Please move or remove them before you ${why === "merge" ? "merge" : "switch branches"}.\nAborting`));
     if (folders.size) throw new Refusal("unavailable", gitSays.git(`error: Updating the following directories would lose untracked files in them:\n${list(folders)}\nAborting`));
 
-    // Read before anything is written, so that a content that is not here stops it in time.
-    const changed = [...next].filter(([path, { oid, mode }]) => { const before = old.get(path); return !before || before.oid !== oid || before.mode !== mode; });
-    for (const [, { oid, mode }] of changed) if (mode !== isRepository) await this.objects.blob(oid);
+    // Read before anything is written, so that a content that is not here stops it in time. A clone that fails leaves nothing anyway.
+    if (why !== "clone") for (const [, { oid, mode }] of changed) if (mode !== isRepository) await this.objects.blob(oid);
     const rules = new Map<string, string>();
     for (const [path, { oid, mode }] of next) if (/(^|\/)\.gitattributes$/.test(path) && mode !== isLink) rules.set(path, textOf(await this.objects.blob(oid)));
     const attributes = this.#attributes((path) => rules.get(path));
@@ -358,13 +367,12 @@ class Repository {
       else if (mode === isLink) this.files.link(path, textOf(await this.objects.blob(oid)));
       else this.files.write(path, attributes.shown(path, await this.objects.blob(oid)), mode !== isFile);
     }
-    const touched = new Set(changed.map(([path]) => path));
-    this.entries = [...next].map(([path, { oid, mode }]) => (touched.has(path) ? undefined : kept.get(path)) ?? entryOf(path, oid, mode, this.files.stat(path)));
+    this.entries = [...changed.map(([path, { oid, mode }]) => entryOf(path, oid, mode, this.files.stat(path))), ...[...kept.values()].filter(({ path }) => !touched.has(path))];
   }
   /** Folders that hold nothing. */
   #clear(folder: string): void { for (const name of this.files.list(folder)?.keys() ?? []) this.#clear(below(folder, name)); this.files.remove(folder); }
 
-  async run(job: GitJob): Promise<unknown> {
+  async run(job: GitJob, asks: Asks): Promise<unknown> {
     switch (job.do) {
       case "state": return this.state(job.hosted);
       case "branches": return this.branches();
@@ -374,6 +382,7 @@ class Repository {
       case "diff": return this.diff(job.from, job.to, job.fromAncestor);
       case "log": return this.log(job.limit);
       case "commit": return this.commit(job);
+      default: return new Remote(this, asks).run(job);
     }
   }
 }
@@ -403,7 +412,7 @@ function patch(path: string, old: TreeEntry | undefined, now: TreeEntry | undefi
 type Outcome = { value: unknown } | { value: null; refusal: { code: Refusal["code"]; message: string } };
 export async function runGit({ git: job, folder }: Pick<EngineStart, "git" | "folder">, ask: Asks): Promise<Outcome> {
   if (!job) return { value: null, refusal: { code: "invalid", message: "There is nothing to do." } };
-  try { return { value: await (await Repository.open(new GitFiles(ask, folder))).run(job) }; }
+  try { return { value: await (await Repository.open(new GitFiles(ask, folder))).run(job, ask) }; }
   catch (error) {
     if (error instanceof Refusal) return { value: null, refusal: { code: error.code, message: error.message.slice(0, 2000) } };
     if (error instanceof AskError) return { value: null, refusal: { code: "unavailable", message: error.refusal ?? gitSays.git(error.message) } };

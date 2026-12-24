@@ -28,6 +28,10 @@ export const GitJob = z.discriminatedUnion("do", [
   z.object({ do: z.literal("diff"), from: Refs, to: Refs.nullable(), fromAncestor: z.boolean() }),
   z.object({ do: z.literal("log"), limit: z.number().int().min(0) }),
   z.object({ do: z.literal("commit"), message: z.string(), author: z.object({ name: z.string(), email: z.string() }), paths: z.array(z.string()).min(1) }),
+  /** These three talk to the git host, through the core. `depth`: only so many of the newest commits. */
+  z.object({ do: z.literal("clone"), branch: Refs.optional(), depth: z.number().int().min(1).nullable() }),
+  z.object({ do: z.literal("remote"), action: z.enum(["fetch", "pull", "push"]), branch: Refs, all: z.boolean() }),
+  z.object({ do: z.literal("fetchRef"), ref: Refs, as: Refs, depth: z.number().int().min(1).nullable() }),
 ]);
 export type GitJob = z.infer<typeof GitJob>;
 const count = z.number().int().min(0);
@@ -41,6 +45,7 @@ export const gitResults = {
   diff: z.array(z.object({ path: z.string().min(1), status: z.enum(["added", "modified", "deleted"]), added: count, removed: count, binary: z.boolean(), diff: z.string() })),
   log: z.array(z.object({ id: Commit, author: z.string(), at: z.string().max(100), subject: z.string() })),
   commit: Commit,
+  clone: z.null(), remote: z.null(), fetchRef: Commit,
 } as const satisfies Record<GitJob["do"], z.ZodType>;
 export type GitResult<Do extends GitJob["do"]> = z.infer<(typeof gitResults)[Do]>;
 
@@ -57,6 +62,9 @@ export const gitSays = {
   noCommit: "There is no such commit in this workspace.",
   noneInCommon: "The two have no commit in common.",
   unchanged: (path: string) => `${path} has no changes that could be committed. Look again.`,
+  parted: "The two histories have parted. Pull requests and merges are made on the git host.",
+  behind: (branch: string) => `The git host has commits on ${branch} that are not here. Pull them first.`,
+  tooLarge: "This repository is too large for the built-in git. Download it as a .zip from the git host and upload that, or add it on a server with the command sandbox.",
   git: (text: string) => `Git said: ${text.trim().slice(-400) || "nothing"}`,
 } as const;
 
@@ -87,6 +95,8 @@ export const EngineAsk = z.discriminatedUnion("what", [
   z.object({ type: z.literal("ask"), what: z.literal("program"), name: z.string(), args: z.array(z.string()), stdin: z.string(), folder: z.string(), environment: Environment }),
   /** Only Python asks for this one. The answer carries the bytes. */
   z.object({ type: z.literal("ask"), what: z.literal("package"), name: z.string() }),
+  /** Only git asks for this one: what the git host of the workspace has, and then to exchange objects with it. The core knows the address. Both ways carry bytes. */
+  z.object({ type: z.literal("ask"), what: z.literal("host"), step: z.enum(["refs", "pack"]), service: z.enum(["upload", "receive"]) }),
 ]);
 export type EngineAsk = z.infer<typeof EngineAsk>;
 export type FileAsk = Extract<EngineAsk, { path: string }>;
@@ -111,7 +121,7 @@ const nothing = z.null();
 /** The `value` of a good answer to each `ask`. */
 export const answers = {
   stat: Stat.nullable(), list: z.array(Stat.extend({ name: z.string() })), read: nothing, write: z.object({ created: z.boolean() }), mkdir: nothing, remove: nothing, move: nothing, link: nothing, readlink: z.string(), mode: nothing,
-  program: z.object({ exitCode: z.number(), output: z.string(), errors: z.string() }), package: nothing,
+  program: z.object({ exitCode: z.number(), output: z.string(), errors: z.string() }), package: nothing, host: nothing,
 } as const;
 export type EngineAnswer<What extends EngineAsk["what"]> = z.infer<(typeof answers)[What]>;
 

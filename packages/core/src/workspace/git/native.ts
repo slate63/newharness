@@ -6,8 +6,9 @@ import type { Mount } from "@newharness/sandbox";
 import { UserError } from "../../errors.ts";
 import { isTemporary, temporaryGlob } from "../files.ts";
 import { runConfined } from "../programs.ts";
-import { holds, isCommit, isCommitName, isRepository, needBranchName, needCommittable, needRepository } from "./checks.ts";
-import { branchOf, type Credential, type GitAuthor, type GitCommit, type GitFile, type GitPlace, type GitState, type GitWork, isBranchName, readSmall, standOf } from "./git-work.ts";
+import { cloned, holds, isCommit, isCommitName, isRef, isRepository, needBranchName, needCommittable, needRepository } from "./checks.ts";
+import { ownAddress } from "./git-http.ts";
+import { branchOf, type Credential, type GitAuthor, type GitCommit, type GitFile, type GitPlace, type GitState, type GitWork, isBranchName, standOf } from "./git-work.ts";
 
 const gitLimit = 600_000;
 /** The server's own git: no hooks, no odd transports, no prompts, no submodules. */
@@ -42,8 +43,8 @@ export function without(credential: Credential | null, text: string): string {
  * without `.git`, so that is asked for with it. The repository's config keeps the address as it is.
  */
 export function onlyThere(origin: URL): Record<string, string> {
-  const path = origin.pathname.replace(/\/+$/, ""), wanted = `${origin.origin}${path}.git`;
-  const settings = [["http.followRedirects", "false"], ...(path.endsWith(".git") || origin.search || origin.hash ? [] : [[`url.${wanted}.insteadOf`, origin.href]])];
+  const wanted = ownAddress(origin);
+  const settings = [["http.followRedirects", "false"], ...(wanted === origin.href.replace(/[?#].*$/, "").replace(/\/+$/, "") ? [] : [[`url.${wanted}.insteadOf`, origin.href]])];
   return Object.fromEntries([["GIT_CONFIG_COUNT", String(settings.length)], ...settings.flatMap(([key = "", value = ""], at) => [[`GIT_CONFIG_KEY_${at}`, key], [`GIT_CONFIG_VALUE_${at}`, value]])]) as Record<string, string>;
 }
 
@@ -52,7 +53,6 @@ const mostOutput = 64 * 1024 * 1024;
 const longestDiff = 400_000;
 /** The repository's config decides nothing about how a diff looks, and names no program for it. */
 const diffOptions = "--raw --numstat -p -z --no-abbrev --full-index --no-renames --no-ext-diff --no-textconv --no-color --no-relative --src-prefix=a/ --dst-prefix=b/ -U3 --inter-hunk-context=0 --submodule=short --ignore-submodules=dirty";
-const isRef = (text: string) => text.startsWith("refs/") && isBranchName(text.slice("refs/".length));
 
 export type NativeGitServices = {
   /** The workspace for a program. It is asked each time, and throws when git may not write there, or when the folder may no longer be used. */
@@ -115,7 +115,7 @@ export class NativeGit implements GitWork {
     const { origin, folder } = this.#place;
     if (!origin) throw new UserError("invalid", "Only a cloned workspace has a git host to talk to.");
     await this.#place.guarded("cloning", () => this.#online(`clone --no-recurse-submodules ${depth === null ? "" : `--depth ${depth} --no-tags `}${branch ? `--branch ${quote(branch)}` : ""} -- ${quote(origin.href)} .`, signal, true));
-    return { partial: this.#isPartial(), lfs: /\bfilter=lfs\b/.test(Buffer.from(readSmall(folder, ".gitattributes", 1_000_000) ?? "").toString("utf8")), submodules: holds(this.#place.folder, ".gitmodules") };
+    return cloned(folder);
   }
   async remote(action: "fetch" | "pull" | "push", { branch, all = false, signal }: Parameters<GitWork["remote"]>[1]): Promise<void> {
     if (action !== "fetch") needBranchName(branch, false);

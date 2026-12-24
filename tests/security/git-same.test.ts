@@ -7,6 +7,7 @@ import { builtInSource } from "../../packages/core/src/workspace/engines/built-i
 import { BuiltInGit, type GitRunner } from "../../packages/core/src/workspace/git/built-in.ts";
 import type { GitPlace } from "../../packages/core/src/workspace/git/git-work.ts";
 import { NativeGit } from "../../packages/core/src/workspace/git/native.ts";
+import { withoutHost } from "../fixtures/built-in-git.ts";
 import { doneBy, gitCases, hostileBranches, lookOf, Repository } from "../fixtures/git-cases.ts";
 
 /** Each step takes several processes, so only some cases are done here. All of them are in `tests/unit/agents/git-same.test.ts`, without the real processes. */
@@ -19,7 +20,7 @@ const source = builtInSource({ config, mayRun: () => false, whyNoSandbox: () => 
 let run: GitRunner, base: string;
 const placeOf = (folder: string): GitPlace => ({ userId: "u", workspaceId: "w", folder, origin: new URL("https://git.example/a.git"), credential: () => null, guarded: (_doing, work) => work(), minding: (work) => work() });
 const native = (folder: string) => new NativeGit(placeOf(folder), { mount: (writable) => ({ host: folder, inside: "/workspace", writable }), temporary: base, egressSocket: async () => undefined });
-const builtIn = (folder: string) => new BuiltInGit(placeOf(folder), { run, root: (writable) => ({ host: folder, inside: "/workspace", writable }) });
+const builtIn = (folder: string) => new BuiltInGit(placeOf(folder), { run, ...withoutHost, root: (writable) => ({ host: folder, inside: "/workspace", writable }) });
 const running = () => readdirSync("/proc").filter((name) => /^\d+$/.test(name)).filter((id) => { try { return readFileSync(`/proc/${id}/cmdline`, "utf8").includes("engine.js\0git"); } catch { return false; } });
 
 beforeAll(async () => {

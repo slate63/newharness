@@ -4,6 +4,7 @@ import { useStillHere } from "../ui/still-here.ts";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { uploadWorkspace } from "../protocol-client.ts";
 import { zipFolder } from "../skills/files.ts";
+import { gitProblemOf } from "../skills/facts.tsx";
 import { belongsInWorkspace, mostZipBytes, mostZipFiles } from "../skills/zip.ts";
 import { attempt, call, explain } from "../state/calls.ts";
 import { go } from "../state/route.ts";
@@ -24,8 +25,7 @@ type FormProps = { onClose: () => void; onMade: (workspace: Workspace) => void }
 
 /** The new workspace is opened, unless `onMade` takes it. */
 export function AddWorkspaceDialog({ onClose, onMade }: { onClose: () => void; onMade?: (workspace: Workspace) => void }) {
-  // Cloning needs the command sandbox.
-  const [way, setWay] = useState<Way>(() => (serverInfo.get().info?.sandbox.available === false ? "upload" : "clone"));
+  const [way, setWay] = useState<Way>(() => (gitProblemOf(serverInfo.get()) ? "upload" : "clone"));
   const isHere = useStillHere();
   const made = (workspace: Workspace): void => {
     putWorkspace(workspace);

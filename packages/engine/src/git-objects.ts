@@ -38,12 +38,20 @@ export class GitObjects {
   readonly #fs: ReturnType<typeof filesFor>;
   readonly #cache = {};
   readonly #commits = new Map<string, Commit>();
-  readonly #ends: Set<string>;
+  #ends: Set<string>;
   #packed: Map<string, string> | undefined;
   constructor(files: GitFiles) {
     this.files = files;
     this.#fs = filesFor(files);
-    this.#ends = new Set(files.readText(".git/shallow")?.split("\n"));
+    this.#ends = new Set(files.readText(".git/shallow")?.split("\n").filter(Boolean));
+  }
+  /** Commits whose parents were not fetched. */
+  get ends(): ReadonlySet<string> { return this.#ends; }
+  set ends(ends: ReadonlySet<string>) {
+    this.#ends = new Set(ends);
+    this.#commits.clear();
+    if (ends.size) this.files.write(".git/shallow", bytesOf([...ends].sort().map((oid) => `${oid}\n`).join("")));
+    else if (this.isPartial) this.files.remove(".git/shallow");
   }
   get isPartial(): boolean { return this.files.stat(".git/shallow") !== undefined; }
   /** Yes and no as git understands them. */
@@ -58,6 +66,9 @@ export class GitObjects {
     const found = await readObject({ fs: this.#fs, gitdir, oid, format: "content", cache: this.#cache });
     return { type: found.type as string, bytes: found.object as Uint8Array };
   }
+  async has(oid: string): Promise<boolean> {
+    try { await this.read(oid); return true; } catch (error) { if ((error as { code?: string }).code === "NotFoundError") return false; throw error; }
+  }
   async blob(oid: string): Promise<Uint8Array> { return (await this.read(oid)).bytes; }
   async write(type: "blob" | "tree" | "commit", bytes: Uint8Array): Promise<string> { return writeObject({ fs: this.#fs, gitdir, type, object: bytes, format: "content" }); }
   async commit(oid: string): Promise<Commit> {
@@ -65,20 +76,24 @@ export class GitObjects {
     if (!commit) this.#commits.set(oid, commit = commitFrom((await this.read(oid)).bytes, oid, this.#ends.has(oid)));
     return commit;
   }
-  /** All files below a tree. */
-  async tree(oid: string, folder = "", found: Tree = new Map()): Promise<Tree> {
-    const { bytes } = await this.read(oid);
+  /** What one folder of a commit holds. */
+  *entriesOf(bytes: Uint8Array): Iterable<TreeEntry & { name: string }> {
     for (let at = 0; at < bytes.length;) {
       const [space, end] = [bytes.indexOf(32, at), bytes.indexOf(0, at)];
-      const mode = Number.parseInt(textOf(bytes.subarray(at, space)), 8);
-      const path = below(folder, textOf(bytes.subarray(space + 1, end)));
-      const its = Array.from(bytes.subarray(end + 1, end + 21), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (space < 0 || end < space) throw new Refusal("unavailable", "A folder in this repository cannot be read.");
+      yield { mode: Number.parseInt(textOf(bytes.subarray(at, space)), 8), name: textOf(bytes.subarray(space + 1, end)), oid: Array.from(bytes.subarray(end + 1, end + 21), (byte) => byte.toString(16).padStart(2, "0")).join("") };
+      at = end + 21;
+    }
+  }
+  /** All files below a tree. */
+  async tree(oid: string, folder = "", found: Tree = new Map()): Promise<Tree> {
+    for (const { mode, name, oid: its } of this.entriesOf((await this.read(oid)).bytes)) {
+      const path = below(folder, name);
       if (mode === 0o40000) await this.tree(its, path, found);
       else {
         if (found.has(path)) throw new Refusal("unavailable", `This commit names ${path} twice, so it is not used here.`);
         found.set(path, { oid: its, mode: mode >> 12 === 8 ? (mode & 0o100 ? 0o100755 : 0o100644) : mode });
       }
-      at = end + 21;
     }
     return found;
   }
@@ -151,13 +166,20 @@ export class GitObjects {
     whole.set(more, old.length);
     this.files.write(path, whole);
   }
+  putRef(name: string, to: string): void { this.files.write(`.git/${name}`, bytesOf(`${to}\n`)); }
   setRef(name: string, to: string, why: string): void {
     const from = this.ref(name);
-    this.files.write(`.git/${name}`, bytesOf(`${to}\n`));
+    this.putRef(name, to);
     this.note(name, from, to, why);
   }
-  /** Only for one that was made a moment ago. */
-  dropRef(name: string): void { for (const path of [`.git/${name}`, `.git/logs/${name}`]) if (this.files.stat(path)) this.files.remove(path); }
+  dropRef(name: string): void {
+    if (this.#inPack().has(name)) {
+      // A line that begins with ^ belongs to the one before it.
+      this.files.write(".git/packed-refs", bytesOf((this.files.readText(".git/packed-refs") ?? "").replace(/^[0-9a-f]{40} (.+)\n(?:\^.*\n)?/gm, (all, its) => (its === name ? "" : all))));
+      this.#packed = undefined;
+    }
+    for (const path of [`.git/${name}`, `.git/logs/${name}`]) if (this.files.stat(path)) { this.files.remove(path); this.files.removeEmptyAbove(path, path.slice(0, path.indexOf("refs/") + "refs/heads".length)); }
+  }
   setHead(branch: string): void { this.files.write(".git/HEAD", bytesOf(`ref: refs/heads/${branch}\n`)); }
 
   /** The commit that a name, a hash, the beginning of one, or one of these with `~2` or `^` stands for. */

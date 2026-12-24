@@ -22,7 +22,7 @@ function made(files: Record<string, string | Entry> = {}, program: (ask: Extract
   const answer = (ask: EngineAsk, bytes = none): { value: unknown; bytes: Uint8Array } => {
     asked.push(ask);
     if (ask.what === "program") return { value: program(ask), bytes: none };
-    if (ask.what === "package") throw new AskError("EINVAL");
+    if (!("path" in ask)) throw new AskError("EINVAL");
     const { path } = ask;
     for (let up = parent(path); up !== "/"; up = parent(up)) { const over = all.get(up); if (over && !("folder" in over)) throw new AskError("ENOTDIR"); }
     const entry = all.get(path);

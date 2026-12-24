@@ -177,7 +177,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   network.addSource("package", () => (connectors.installing ? packageHosts : []));
   network.addSource("sandbox", () => activeUsers().flatMap((id) => connectors.list(id).filter((entry) => entry.enabled && entry.transport.type === "program").flatMap((entry) => entry.hosts)));
   const workspaceManager: WorkspaceManager = new WorkspaceManager({
-    root: config.workspacesDir, secrets, egress, sandbox: () => sandbox, applyNetwork: () => network.apply(), limitBytes: () => settings().limits.workspaceBytes, mayReach, hostList: () => settings().hostList,
+    root: config.workspacesDir, secrets, egress, sandbox: () => services.sandbox(), applyNetwork: () => network.apply(), limitBytes: () => settings().limits.workspaceBytes, gitFetch: (userId) => fetchFor("git", userId), version: config.version, mayReach, hostList: () => settings().hostList,
     commands: (space, id) => commandsFor(space, { kind: "agent", workspaceId: id }),
     changed: (userId) => bus.toUser(userId, { type: "workspaces.changed" }), log: config.log,
   });

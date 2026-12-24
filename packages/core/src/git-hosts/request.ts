@@ -54,7 +54,7 @@ function missingRight(headers: Headers): string {
 }
 
 /** What a request that failed on its way means. The network helper gives its reason as the cause. */
-function problemOf(error: unknown, host: string): Error {
+export function problemOf(error: unknown, host: string): Error {
   if (error instanceof UserError) return error;
   for (let cause = error, depth = 0; cause instanceof Error && depth < 5; cause = cause.cause, depth++) {
     if (cause.message.includes(" private address")) return new UserError("refused", `${host} is a private address the administrator has not listed.`);

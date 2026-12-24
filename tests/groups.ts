@@ -22,7 +22,7 @@ export const browserGroups: Record<string, { about: string; files: string[] }> =
   "chats-and-agents": {
     about: "Conversations, models at work, agent work, helpers, skills, research, and what is attached or shown beside them",
     files: [
-      "agent", "auto-compact", "background", "change-model", "changes", "chat", "chat-scroll", "code-colours", "commands", "comments", "comments-on-plans",
+      "agent", "auto-compact", "background", "change-model", "changes", "chat", "chat-scroll", "clone", "code-colours", "commands", "comments", "comments-on-plans",
       "composer", "context-length", "go-on", "helper-command", "helpers-at-work", "helpers-of-ones-own", "instructions-trust", "knowledge", "leaving",
       "new-workspace-late", "offered-folders", "other-model", "own-default", "panel", "panel-links", "past-chats", "photo", "picked-chat", "pictures",
       "read-aloud", "read-picture", "reply-statistics", "requests-at-once", "research", "send-menu", "send-while-working", "skills", "slow-replies", "smaller-picture",

@@ -66,7 +66,8 @@ describe("asking the core", () => {
     expect(() => core(answer).wire.ask({ ...ask, what: "write" })).toThrow('This is no answer to "write".');
     const start = encodeMessage({ type: "start", role: "shell", command: "ls", folder: "/", environment: {}, limits: { timeMs: 1, outputBytes: 1, fileBytes: 1, steps: 1 } });
     expect(() => core(start).wire.ask(ask)).toThrow("This is no answer.");
-    expect(Object.keys(answers)).toHaveLength(12);
+    expect(() => core(answer).wire.ask({ type: "ask", what: "host", step: "refs", service: "upload" })).toThrow('This is no answer to "host".');
+    expect(Object.keys(answers)).toHaveLength(13);
   });
   it("ends when the core is gone", () => expect(() => core().wire.ask(ask)).toThrow(Gone));
 });

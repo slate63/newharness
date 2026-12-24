@@ -249,7 +249,7 @@ export const coreMethods = {
   "workspaces.instructions": method(z.object({ id }), z.object({ files: z.array(z.object({ path: z.string(), text: z.string() })), hash: z.string().length(64), changed: z.boolean() })),
   /** Hosts a person may choose from. */
   "workspaces.hostChoices": method(none, z.array(z.string())),
-  "workspaces.git": method(z.object({ id, action: z.enum(["fetch", "pull", "push"]), credential: z.object({ username: z.string().max(200), password: z.string().max(2000) }).optional() }), e.Workspace),
+  "workspaces.git": method(z.object({ id, action: z.enum(["fetch", "fetch-all", "pull", "push"]), credential: z.object({ username: z.string().max(200), password: z.string().max(2000) }).optional() }), e.Workspace),
   "workspaces.branches": method(z.object({ id }), e.Branches),
   /** With `create`, a new branch from where the workspace is now, which takes changes that are not committed along. */
   "workspaces.switchBranch": method(z.object({ id, branch: z.string().min(1).max(200), create: z.boolean().optional() }), e.Workspace),

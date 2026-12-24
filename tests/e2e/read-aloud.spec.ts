@@ -24,7 +24,8 @@ const usual = [{ name: "Google US English", lang: "en-US", localService: false }
 const withVoices = async (page: Page, voices = usual) => { await page.addInitScript(pretendVoices, voices); await page.reload(); await expect(box(page)).toBeVisible(); };
 const said = (page: Page) => page.evaluate<string[]>("window.device.said");
 const queue = (page: Page) => page.evaluate<string[]>("window.device.queue()");
-const end = (page: Page) => page.evaluate("window.device.end()");
+/** What is said next comes a moment after the last has ended, and an end that comes before it would be lost. */
+const end = async (page: Page) => { await expect.poll(() => queue(page)).not.toEqual([]); await page.evaluate("window.device.end()"); };
 const button = (page: Page) => page.getByRole("button", { name: "Read aloud" });
 const bar = (page: Page) => page.getByRole("group", { name: "Reading aloud" });
 const marked = (page: Page) => page.locator("[data-reading]");

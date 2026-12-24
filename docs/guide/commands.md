@@ -29,3 +29,20 @@ It cannot run programs, such as `npm`, `node`, `git` or a compiler. Nothing can 
 | "This is switched off now." | The administrator switched the built-in shell off |
 
 It is a strong guard rail, not a guarantee against a determined attack.
+
+## Git without the sandbox
+
+Workspaces can be cloned, fetched, pulled and pushed there too, with a small git of the server's own. You use the same buttons. The differences:
+
+- **A clone brings the newest 50 commits of one branch.** **Fetch all history** on the page of the workspace brings the rest, and the other branches come with **Fetch**.
+- **Pull only moves forward, and push never forces.** When both sides have commits of their own, merge at the git host.
+- **Large files that Git LFS keeps elsewhere, and repositories inside a repository, are not fetched.** The page of the workspace says so.
+- **A repository may be up to 200 MB as the host sends it, with up to 100,000 files.**
+
+| What you see | What to do |
+|---|---|
+| "This repository is too large for the built-in git." | Download it as a .zip file from the git host and upload that |
+| "The two histories have parted." | Push your commits to a new branch, and merge at the git host |
+| "The git host has commits on main that are not here." | Press **Pull**, then **Push** |
+| "Only the newest commits are here, and the git host has none of them." | Press **Fetch all history**, then **Push** |
+| "waiting for its turn" | Another clone, fetch, pull or push is running on this server. Yours begins by itself |

@@ -577,7 +577,7 @@ Commands the model writes run in a sandbox inside the `server` container. A comm
 
 The container is a second wall: it runs without root, extra capabilities or access to Docker, and its own files are read-only. The sandbox is a strong guard rail, not a guarantee against a determined attack.
 
-**When it is not available,** commands and the scripts of skills run in the [built-in shell](#the-built-in-shell) instead. MCP servers that are programs are refused, and so are cloning and other git actions in workspaces. Projects can still be uploaded, except as `.tar.xz` or `.tar.bz2`, and downloaded. Nothing runs unprotected. Chat, the file tools and remote MCP servers keep working, and changes in workspaces can be undone. Only states that were saved before the server had its own store need the sandbox, and they are gone 30 days after they were made. Server settings shows the reason, and so does the log. The usual causes:
+**When it is not available,** commands and the scripts of skills run in the [built-in shell](#the-built-in-shell) instead. The server's own [built-in git](guide/commands.md#git-without-the-sandbox) clones repositories and does the other git actions in workspaces. MCP servers that are programs are refused. Projects can still be uploaded, except as `.tar.xz` or `.tar.bz2`, and downloaded. Nothing runs unprotected. Chat, the file tools and remote MCP servers keep working, and changes in workspaces can be undone. Only states that were saved before the server had its own store need the sandbox, and they are gone 30 days after they were made. Server settings shows the reason, and so does the log. The usual causes:
 
 - The [AppArmor profile](#apparmor-ubuntu-debian-and-others) is not loaded, or `compose.apparmor.yaml` is not in use. The log then says something like `bwrap: Failed to make / slave: Permission denied`.
 - The host does not let ordinary programs make user namespaces.
@@ -593,7 +593,7 @@ It is used only where the command sandbox does not work.
 
 Each command gets a process of its own that has no permission to open files, to use the network or to start programs. It asks the server for each file, and the server gives it only the files of that conversation. The kernel sets limits on the process from outside. It is a strong guard rail, not a guarantee against a determined attack, and a weaker one where the kernel has no system call filter. **Server settings**, **Commands** then says so.
 
-- **Switch it off** under **Server settings**, **Commands**. Commands are then refused. Conversations that have begun are told that it is switched off.
+- **Switch it off** under **Server settings**, **Commands**. Commands are then refused. The git buttons of workspaces keep working. Conversations that have begun are told that it is switched off.
 - **Memory.** A command may take up to 1.5 GB, and half of that on a server with 2 GB or less. Two commands run at the same time on the whole server, or one where there are four processor cores or fewer. Others wait for up to a minute.
 - **It tries itself out** when the server starts. If that fails, the log says `Built-in shell: not available` with the reason, and commands are refused.
 

@@ -156,7 +156,7 @@ function GitPart({ workspace }: { workspace: Workspace }) {
   const { id, git, busy, kind } = workspace;
   if (!git) return null;
   const given = credential?.username && credential.password ? { credential } : {};
-  const run = (action: "fetch" | "pull" | "push") => async (): Promise<void> => {
+  const run = (action: "fetch" | "fetch-all" | "pull" | "push") => async (): Promise<void> => {
     if (await changeWorkspace(call("workspaces.git", { id, action, ...given }))) setCredential(null);
   };
   return (
@@ -170,6 +170,8 @@ function GitPart({ workspace }: { workspace: Workspace }) {
             {(["fetch", "pull", "push"] as const).map((action) => <ActionButton key={action} small blocked={busy ? words.gitBusy : null} action={run(action)}>{words[action]}</ActionButton>)}
             <Button small look="quiet" aria-expanded={credential !== null} onClick={() => setCredential(credential ? null : { username: "", password: "" })}>{words.newCredential}</Button>
           </div>
+          {git.partial && <div className="row-actions"><p className="help">{words.partial}</p><ActionButton small look="quiet" blocked={busy ? words.gitBusy : null} action={run("fetch-all")}>{words.fetchAll}</ActionButton></div>}
+          {workspace.notes?.map((note) => <p key={note} className="help">{note}</p>)}
           {credential && <div className="credential"><CredentialFields value={credential} onChange={setCredential} /></div>}
         </>
       )}

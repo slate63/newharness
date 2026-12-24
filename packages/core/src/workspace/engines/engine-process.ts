@@ -28,7 +28,7 @@ export const thisMachine: Machine = {
 };
 
 /** What a program may ask for besides files. */
-const askable: Record<EngineStart["role"], readonly EngineAsk["what"][]> = { shell: ["program"], python: ["package"], check: [], git: [] };
+const askable: Record<EngineStart["role"], readonly EngineAsk["what"][]> = { shell: ["program"], python: ["package"], check: [], git: ["host"] };
 export const programs = ["python3", "python", "sqlite3", "tar", "zip", "unzip"] as const;
 
 const startsWithin = 60_000;
@@ -114,7 +114,7 @@ export class EngineProcess {
     }
     else if (type === "ask") {
       const { what } = message;
-      if ((what === "program" || what === "package") && !askable[this.#role].includes(what)) throw new Error(`The part "${this.#role}" may not ask for a ${what}.`);
+      if (!("path" in message) && !askable[this.#role].includes(what)) throw new Error(`The part "${this.#role}" may not ask for a ${what}.`);
       if (what === "program" && !(programs as readonly string[]).includes(message.name)) throw new Error("It asked for a program that is not on the list.");
       if (what === "package" && !this.#packages.has(message.name)) throw new Error("It asked for a package that is not on the list.");
       this.#state = "answering";

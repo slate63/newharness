@@ -9,6 +9,7 @@ import { Turns } from "../archive/turns.ts";
 import { type ArchiveKind, archiveKind, stopped, unpack } from "../archive/unpack.ts";
 import { openBelow, passOver } from "../archive/walk.ts";
 import { portOf } from "../connectors/config.ts";
+import type { Fetch } from "@newharness/runtime";
 import { notFound, UserError } from "../errors.ts";
 import type { OfferedFolders, OfferedPlace } from "../folders/offered.ts";
 import { folderBytes } from "../server/upkeep.ts";
@@ -32,11 +33,16 @@ import type { SandboxStatus } from "./sandbox-status.ts";
 import type { Root } from "./workspace.ts";
 
 type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trusted: boolean; bytes: number; hosts: string[]; problem: string; configHash: string;
+  /** What a person should know about the clone. */
+  notes?: string[];
   /** Where git stood when the instruction files were last compared with what the person agreed to. Null when that has to be done anew, and absent in a workspace from before it was noted. */
   checkedStand?: Stand | null;
 };
 /** The kinds whose folder the server made for the workspace. Only these are ever removed, copied or given to a program. */
 const ownKinds: readonly WorkspaceInfo["kind"][] = ["clone", "upload", "scratch"];
+/** So many commits the server's own git brings with a clone. */
+const newestCommits = 50;
+const leftOut = { lfs: "This repository keeps large files elsewhere (Git LFS). They were not fetched.", submodules: "This repository includes others (submodules). Their folders are empty." };
 const onlyRead = "this folder is offered for reading only";
 /** One file that the server has no right to does not hide the rest of a workspace. */
 const cannotRead = (error: unknown): false => { if (error instanceof UserError && error.code === "refused") return false; throw error; };
@@ -57,6 +63,8 @@ const quote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
 
 export type WorkspaceServices = {
   root: string; secrets: SecretStore; egress: SandboxEgress; sandbox: () => SandboxStatus; applyNetwork: () => Promise<void>; limitBytes: () => number;
+  /** For the server's own git. Only hosts in `gitHosts` answer. */
+  gitFetch: (userId: string) => Fetch; version: string;
   mayReach: (userId: string, host: string, port?: number) => boolean; hostList: () => string[];
   /** Where the commands of agents in this workspace run. */
   commands: (space: UserSpace, id: string) => CommandStatus;
@@ -69,6 +77,8 @@ export class WorkspaceManager {
   readonly #busy = new Map<string, string>();
   /** Workspaces whose files are being replaced as a whole, until when. */
   readonly #moving = new Map<string, Promise<unknown>>();
+  /** What a workspace will do when its turn comes. */
+  readonly #waiting = new Map<string, string>();
   readonly #gitHosts = new Map<string, string>();
   /** Only where the server's own git is used: asking the git program is quick. */
   readonly #gitStates = new GitStates();
@@ -245,14 +255,14 @@ export class WorkspaceManager {
     return url;
   }
   async clone(space: UserSpace, input: { name: string; url: string; branch?: string | undefined; credential?: Credential | undefined }): Promise<WorkspaceInfo> {
-    this.#needSandbox();
+    this.#needGit();
     const url = this.#gitAddress(space, input.url);
     if (input.branch && !/^[\w./-]+$/.test(input.branch)) throw new UserError("invalid", "That is not a branch name.");
     const id = this.#create(space, { name: input.name, kind: "clone", origin: url.href, trusted: false });
     if (input.credential) this.#s.secrets.set(space.id, `workspace:${id}:git`, JSON.stringify(input.credential));
     // The person sees the workspace at once, with what is happening to it.
-    const cloned: Promise<unknown> = this.git(space, id).clone({ ...(input.branch ? { branch: input.branch } : {}), depth: null, progress: () => {}, signal: new AbortController().signal })
-      .then(() => this.#write(space, id, { configHash: configHash(this.folder(space, id)) }), (error: Error) => this.#write(space, id, { problem: error.message }))
+    const cloned: Promise<unknown> = this.git(space, id).clone({ ...(input.branch ? { branch: input.branch } : {}), depth: this.#runner() ? newestCommits : null, progress: () => {}, signal: new AbortController().signal })
+      .then(({ lfs, submodules }) => this.#write(space, id, { configHash: configHash(this.folder(space, id)), notes: [...(lfs ? [leftOut.lfs] : []), ...(submodules ? [leftOut.submodules] : [])] }), (error: Error) => this.#write(space, id, { problem: error.message }))
       .catch(() => undefined).finally(() => { if (this.#moving.get(id) === cloned) this.#moving.delete(id); });
     // No command may run before the config is known as the clone left it.
     this.#moving.set(id, cloned);
@@ -263,8 +273,8 @@ export class WorkspaceManager {
   /** Git on this workspace, for whoever has checked that it is this person's. */
   git(space: UserSpace, id: string): GitWork {
     const folder = this.folder(space, id);
+    this.#needGit();
     const run = this.#runner();
-    if (!run) this.#needSandbox();
     const { kind, origin } = this.#stored(space, id);
     const address = kind === "clone" ? new URL(origin) : null;
     const place: GitPlace = {
@@ -274,6 +284,11 @@ export class WorkspaceManager {
     if (run) return new BuiltInGit(place, { run, root: (writable) => {
       if (writable) { this.#needOwn(space, id); this.#gitStates.changed(id); }
       return this.rootFor(space, id);
+    }, fetch: this.#s.gitFetch(space.id), agent: `NewHarness/${this.#s.version}`, mostBytes: this.#s.limitBytes, waits: (isWaiting) => {
+      const doing = this.#busy.get(id);
+      if (isWaiting && doing) { this.#waiting.set(id, doing); this.#busy.set(id, "waiting for its turn"); }
+      else if (!isWaiting) { const before = this.#waiting.get(id); this.#waiting.delete(id); if (before) this.#busy.set(id, before); }
+      this.#s.changed(space.id);
     } });
     return new NativeGit(place, {
       mount: (writable) => {
@@ -285,6 +300,9 @@ export class WorkspaceManager {
       egressSocket: () => this.#s.egress.socket(this.#wayOut(space, id), { user: space.id, purpose: "git", hosts: () => [this.#gitHosts.get(id) ?? ""].filter(Boolean) }),
     });
   }
+  #needGit(): void { if (!this.#runner()) this.#needSandbox(); }
+  /** Whether git works here, in either way. */
+  get hasGit(): boolean { return this.#s.sandbox().available || this.#runner() !== undefined; }
   #runner(): GitRunner | undefined { return this.#s.sandbox().available ? undefined : this.ownGit(); }
   #wayOut(space: UserSpace, id: string): string { return `git:${space.id}:${id}`; }
   /** Whether the repository's config is still the one that the server's clone left. */
@@ -327,17 +345,18 @@ export class WorkspaceManager {
       this.#s.changed(space.id);
     }
   }
-  async gitAction(space: UserSpace, id: string, action: "fetch" | "pull" | "push", credential?: Credential): Promise<WorkspaceInfo> {
+  async gitAction(space: UserSpace, id: string, asked: "fetch" | "fetch-all" | "pull" | "push", credential?: Credential): Promise<WorkspaceInfo> {
+    const action = asked === "fetch-all" ? "fetch" : asked;
     const stored = this.#stored(space, id);
     this.#needOwn(space, id);
-    this.#needSandbox();
+    this.#needGit();
     if (stored.kind !== "clone") throw new UserError("invalid", "Only a cloned workspace has a git host to talk to.");
     this.#needQuiet(id);
     this.#needSameConfig(space, id);
     if (credential) this.#s.secrets.set(space.id, `workspace:${id}:git`, JSON.stringify(credential));
     const branch = this.branch(space, id);
     if (action !== "fetch" && branch === null) throw new UserError("conflict", "The workspace is on no branch, so there is nothing to pull or push. Choose or make a branch first.");
-    await this.git(space, id).remote(action, { branch: branch ?? "", signal: new AbortController().signal });
+    await this.git(space, id).remote(action, { branch: branch ?? "", all: asked === "fetch-all", signal: new AbortController().signal });
     if (action !== "push") await this.measure(space, id);
     return this.describe(space, id);
   }
@@ -484,9 +503,7 @@ export class WorkspaceManager {
     if (this.#s.sandbox().available) state = await look();
     // It starts a process, which takes a moment for each. A list does not wait for that.
     else if (this.#runner() && isRepository(this.folder(space, id))) state = isListed ? this.#gitStates.shown(id, look, () => this.#s.changed(space.id)) : await this.#gitStates.now(id, look);
-    if (!state) return null;
-    const { partial: _partial, ...shown } = state;
-    return shown;
+    return state;
   }
 
   /**

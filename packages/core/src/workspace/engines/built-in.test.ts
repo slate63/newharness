@@ -1,11 +1,13 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { encodeMessage, type FileAsk, type FromEngine, MessageStream, ToEngine } from "@newharness/protocol/engine";
+import { encodeMessage, type FileAsk, type FromEngine, type GitJob, MessageStream, ToEngine } from "@newharness/protocol/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { UserError } from "../../errors.ts";
+import type { GitRunner } from "../git/built-in.ts";
 import type { Root } from "../workspace.ts";
 import { answerFile } from "./answers.ts";
 import { builtInSource } from "./built-in.ts";
@@ -368,6 +370,60 @@ describe("a job for the server's own git", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     await expect(late).rejects.toThrow("Git took too long, so it was stopped.");
     expect(alive()).toBe(0);
+  });
+  it("reaches its git host only with a job that needs one, for that service, and through the server", async () => {
+    const host = (service: "upload" | "receive", step: "refs" | "pack" = "refs"): FromEngine => ({ type: "ask", what: "host", step, service });
+    const jobs: [GitJob, "upload" | "receive"][] = [
+      [{ do: "clone", depth: 50 }, "upload"], [{ do: "remote", action: "fetch", branch: "main", all: false }, "upload"], [{ do: "remote", action: "pull", branch: "main", all: false }, "upload"], [{ do: "remote", action: "push", branch: "main", all: false }, "receive"],
+    ];
+    let asks: FromEngine[] = [];
+    const { source, alive } = await git(async ({ hear, say }) => {
+      await hear();
+      for (const each of asks) { say(each, Buffer.from("asked")); const { bytes } = await hear(); expect(Buffer.from(bytes).toString()).toBe("answered"); }
+      say({ type: "result", value: null });
+    });
+    const run = source.git() as GitRunner, root = { inside: "/workspace", host: placeOf().host, writable: true };
+    const request = vi.fn(async () => Buffer.from("answered"));
+    const online = { userId: "u", root, host: { request, waits: () => {} } };
+    for (const [job, service] of jobs) {
+      asks = [host(service), host(service, "pack")]; request.mockClear();
+      await run(online, job);
+      expect(request.mock.calls.map((call) => (call as unknown[]).slice(0, 2))).toEqual([["refs", service], ["pack", service]]);
+      request.mockClear(); asks = [host(service === "upload" ? "receive" : "upload")];
+      await expect(run(online, job)).rejects.toThrow("Git stopped because of an internal error.");
+      asks = [host(service)];
+      await expect(run({ userId: "u", root }, job)).rejects.toThrow("Git stopped because of an internal error.");
+    }
+    await expect(run(online, { do: "status" })).rejects.toThrow("Git stopped because of an internal error.");
+    expect(request).not.toHaveBeenCalled();
+    // What the server refuses is told as it is, whatever the program would make of it.
+    asks = [host("upload")];
+    request.mockRejectedValueOnce(new UserError("unavailable", "The git host refused the username or token."));
+    await expect(run(online, { do: "clone", depth: 50 })).rejects.toThrow("The git host refused the username or token.");
+    expect(alive()).toBe(0);
+  });
+  it("writes no more than a workspace may hold", async () => {
+    const { source } = await git(async ({ hear, say }) => { await hear(); for (let at = 0; at < 5; at++) { say({ type: "ask", what: "write", path: `/workspace/${at}` }, Buffer.alloc(400_000)); await hear(); } say({ type: "result", value: null }); });
+    const place = { userId: "u", root: { inside: "/workspace", host: placeOf().host, writable: true }, host: { request: async () => Buffer.alloc(0), waits: () => {} }, mostWritten: 1_000_000 };
+    await expect((source.git() as GitRunner)(place, { do: "clone", depth: 50 })).rejects.toThrow("That is larger than a workspace may be (0.0 GB).");
+    expect(readdirSync(place.root.host).sort()).toEqual(["0", "1"]);
+  });
+  it("lets those that talk to a host wait for each other, says so, and holds up nobody else", async () => {
+    const go: (() => void)[] = [];
+    const { source } = await git(async ({ hear, say }) => { const { message } = await hear(); const isOnline = message.type === "start" && message.git?.do === "clone"; if (isOnline) await new Promise<void>((done) => { go.push(done); }); say({ type: "result", value: isOnline ? null : status }); });
+    const run = source.git() as GitRunner, root = { inside: "/workspace", host: placeOf().host, writable: true };
+    const told: string[] = [];
+    const clone = (name: string) => run({ userId: name, root, host: { request: async () => Buffer.alloc(0), waits: (isWaiting) => { told.push(`${name} ${isWaiting}`); } } }, { do: "clone", depth: 50 });
+    const first = clone("ada");
+    await vi.waitFor(() => { expect(go).toHaveLength(1); });
+    const second = clone("ben");
+    await vi.waitFor(() => { expect(told).toEqual(["ben true"]); });
+    expect(await run({ userId: "eve", root }, { do: "status" })).toEqual(status);
+    expect(go).toHaveLength(1);
+    go[0]?.(); await first;
+    await vi.waitFor(() => { expect(go).toHaveLength(2); });
+    expect(told).toEqual(["ben true", "ben false"]);
+    go[1]?.(); await second;
   });
   it("is not there where the check failed", async () => {
     const made = madeUp(async ({ say }) => { say(done("")); });

@@ -441,7 +441,9 @@ export const Workspace = z.object({
   hosts: z.array(z.string()),
   /** A clone, fetch or push that is running now. */
   busy: z.string(), problem: z.string(),
-  git: z.object({ branch: z.string(), changed: z.number(), ahead: z.number(), behind: z.number() }).nullable(), instructionFiles: z.array(z.string()),
+  git: z.object({ branch: z.string(), changed: z.number(), ahead: z.number(), behind: z.number(), /** Only the newest commits are here. */ partial: z.boolean().optional() }).nullable(), instructionFiles: z.array(z.string()),
+  /** What a person should know about a clone, such as files that were not fetched. */
+  notes: z.array(z.string()).optional(),
   /** Where the commands of agents that work in it run. */
   commands: CommandStatus.optional(),
   /**
@@ -620,7 +622,7 @@ export type ServerSettings = z.infer<typeof ServerSettings>;
 export const ServerInfo = z.object({
   version: z.string(), protocolVersion: z.number(), user: User, hostFunctions: z.array(HostFunction),
   /** The command sandbox of this machine. `commands` says where commands run when nothing more is known, such as which workspace. */
-  sandbox: z.object({ available: z.boolean(), reason: z.string() }), commands: CommandStatus.optional(), offline: z.boolean(), panelOrigin: z.string(), modelReady: z.boolean(),
+  sandbox: z.object({ available: z.boolean(), reason: z.string() }), commands: CommandStatus.optional(), /** Whether git works with workspaces, in the sandbox or without it. */ git: z.boolean().optional(), offline: z.boolean(), panelOrigin: z.string(), modelReady: z.boolean(),
   /** The server requires a second factor and this person has none: everything but adding one is refused. */
   mustAddSecondFactor: z.boolean(),
   /** Parts of the product this build has; the interface shows only these. */

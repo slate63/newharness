@@ -1,15 +1,12 @@
 import { execFile } from "node:child_process";
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { UserError } from "../../../packages/core/src/errors.ts";
-import { BuiltInGit, type GitRunner } from "../../../packages/core/src/workspace/git/built-in.ts";
+import { BuiltInGit } from "../../../packages/core/src/workspace/git/built-in.ts";
 import type { GitPlace } from "../../../packages/core/src/workspace/git/git-work.ts";
 import { NativeGit } from "../../../packages/core/src/workspace/git/native.ts";
-import { runGit } from "../../../packages/engine/src/git.ts";
-import { AskError, type Asks } from "../../../packages/engine/src/wire.ts";
-import { type EngineAsk, type EngineStat, gitResults } from "../../../packages/protocol/src/engine.ts";
+import { runHere, withoutHost } from "../../fixtures/built-in-git.ts";
 import { doneBy, gitCases, hostileBranches, lookOf, Repository } from "../../fixtures/git-cases.ts";
 
 // The sandbox needs Linux. Here the git program of this computer runs without it, on folders that this test made.
@@ -26,36 +23,9 @@ vi.mock("../../../packages/core/src/workspace/programs.ts", () => ({
 const base = mkdtempSync(join(tmpdir(), "nh-same-"));
 afterAll(() => { rmSync(base, { recursive: true, maxRetries: 5 }); });
 
-/** Answers the program at once, straight from the disk. What may be reached is tested where the real answers are given. */
-const answering = (root: string): Asks => ((ask: EngineAsk, bytes: Uint8Array = new Uint8Array()) => {
-  if (ask.what === "program" || ask.what === "package") throw new Error("Git needs only files.");
-  const at = join(root, ask.path.slice("/workspace".length));
-  const statOf = (path: string): EngineStat => { const stat = lstatSync(path); return { kind: stat.isDirectory() ? "folder" : stat.isSymbolicLink() ? "link" : "file", bytes: stat.size, modifiedMs: stat.mtimeMs, changedMs: stat.ctimeMs, inode: stat.ino, executable: stat.isFile() && (stat.mode & 0o100) !== 0 }; };
-  const act = (): { value: unknown; bytes?: Uint8Array } => {
-    switch (ask.what) {
-      case "list": return { value: readdirSync(at).map((name) => ({ name, ...statOf(join(at, name)) })) };
-      case "read": return { value: null, bytes: readFileSync(at).subarray(ask.from, (ask.from ?? 0) + (ask.length ?? 0)) };
-      case "readlink": return { value: readlinkSync(at) };
-      case "write": mkdirSync(dirname(at), { recursive: true }); writeFileSync(`${at}.part`, bytes, { mode: ask.executable ? 0o755 : 0o644 }); renameSync(`${at}.part`, at); return { value: { created: true } };
-      case "link": mkdirSync(dirname(at), { recursive: true }); symlinkSync(ask.to ?? "", at); return { value: null };
-      case "mkdir": mkdirSync(at, { recursive: true }); return { value: null };
-      case "remove": if (lstatSync(at).isDirectory()) rmdirSync(at); else unlinkSync(at); return { value: null };
-      default: throw new Error(`Git does not ask for "${ask.what}".`);
-    }
-  };
-  try { return { bytes: new Uint8Array(), ...act() }; } catch (error) {
-    const { code, message } = error as NodeJS.ErrnoException;
-    throw code ? new AskError(code as AskError["code"], message) : error;
-  }
-}) as Asks;
-const run: GitRunner = async ({ root }, job) => {
-  const outcome = await runGit({ git: job, folder: "/workspace" }, answering(root.host));
-  if ("refusal" in outcome) throw new UserError(outcome.refusal.code, outcome.refusal.message);
-  return gitResults[job.do].parse(outcome.value) as never;
-};
 const placeOf = (folder: string): GitPlace => ({ userId: "u", workspaceId: "w", folder, origin: new URL("https://git.example/a.git"), credential: () => null, guarded: (_doing, work) => work(), minding: (work) => work() });
 const native = (folder: string) => new NativeGit(placeOf(folder), { mount: (writable) => ({ host: folder, inside: "/workspace", writable }), temporary: base, egressSocket: async () => undefined });
-const builtIn = (folder: string) => new BuiltInGit(placeOf(folder), { run, root: (writable) => ({ host: folder, inside: "/workspace", writable }) });
+const builtIn = (folder: string) => new BuiltInGit(placeOf(folder), { run: runHere(), ...withoutHost, root: (writable) => ({ host: folder, inside: "/workspace", writable }) });
 const copyOf = (folder: string, name: string) => { cpSync(folder, `${folder}-${name}`, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true }); return `${folder}-${name}`; };
 
 describe("the git program and the server's own git do and say the same", { timeout: 60_000 }, () => {

@@ -19,7 +19,7 @@ export const accountHandlers: Handlers = {
     run: (_p, { user, space, panelOrigin }, s) => {
       const sandbox = s.sandbox();
       return {
-        version: s.config.version, protocolVersion: PROTOCOL_VERSION, user, hostFunctions, sandbox: { available: sandbox.available, reason: sandbox.available ? "" : sandbox.reason }, commands: enginesOf(s).status(space, null),
+        version: s.config.version, protocolVersion: PROTOCOL_VERSION, user, hostFunctions, sandbox: { available: sandbox.available, reason: sandbox.available ? "" : sandbox.reason }, commands: enginesOf(s).status(space, null), git: s.workspaceManager.hasGit,
         offline: readServerSettings(s.db).offline, panelOrigin, modelReady: s.connections.defaultModel(user.id) !== undefined, features: [...s.features], exports: madeFormats, mustAddSecondFactor: readServerSettings(s.db).requireSecondFactor && !user.secondFactor,
       };
     },

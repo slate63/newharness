@@ -11,11 +11,30 @@ export const groups: Record<string, { about: string; sources: string[] }> = {
   connections: { about: "MCP servers, services, git hosts and signing in to them", sources: core("connectors", "git-hosts", "personal") },
   web: { about: "Searching the web, reading pages, and what may leave the server", sources: core("online", "research") },
   "hostile-pages": { about: "Pages that try to misuse the assistant, brought in by every way there is", sources: [] },
-  server: { about: "Accounts, the HTTP interface, storage, upgrades, archives, notifications and the network helper", sources: [...core("accounts", "address", "archive", "notices", "storage"), "packages/nethelper", "packages/protocol", "apps/server"] },
+  server: { about: "Accounts, the HTTP interface, storage, upgrades, archives, notifications and the network helper", sources: [...core("accounts", "address", "archive", "notices", "storage"), "packages/nethelper", "packages/protocol", "apps/server", "scripts"] },
   interface: { about: "The web interface's own logic and the reading of documents, without a browser", sources: ["apps/web", "packages/documents"] },
 };
 
 export const filesOf = (group: string): string[] => [`tests/unit/${group}`, ...(groups[group]?.sources ?? [])].map((folder) => `${folder}/**/*.test.{ts,tsx}`);
+
+/** Test files that take over 30 seconds alone. `pnpm test:quick` leaves them out unless they or the source file beside them were changed. `pnpm test` and GitHub run them all. */
+export const slow: string[] = [
+  "packages/core/src/online/clean-page.test.ts",
+  "tests/unit/agents/unattended.test.ts",
+  "tests/unit/agents/watcher.test.ts",
+  "tests/unit/connections/built-in-mcp.test.ts",
+  "tests/unit/connections/connectors.test.ts",
+  "tests/unit/connections/paste-sign-in.test.ts",
+  "tests/unit/hostile-pages/hostile-pages-1.test.ts",
+  "tests/unit/hostile-pages/hostile-pages-2.test.ts",
+  "tests/unit/hostile-pages/hostile-pages-3.test.ts",
+  "tests/unit/hostile-pages/hostile-pages-4.test.ts",
+  "tests/unit/hostile-pages/hostile-pages.test.ts",
+  "tests/unit/web/leaving.test.ts",
+  "tests/unit/web/research-gather.test.ts",
+  "tests/unit/web/research-whole.test.ts",
+  "tests/unit/web/web-tools.test.ts",
+];
 
 /** The browser tests, by subject: the files of `tests/e2e/` without `.spec.ts`. Each group is a job on GitHub too, and both take about as long. */
 export const browserGroups: Record<string, { about: string; files: string[] }> = {

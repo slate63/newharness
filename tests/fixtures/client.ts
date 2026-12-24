@@ -23,6 +23,8 @@ export class TestClient {
   closeCode: number | undefined;
   #socket: WebSocket | undefined;
   #next = 1;
+  /** Told of every conversation the server says has changed. */
+  readonly #changed = new Set<(id: string) => void>();
   readonly #waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error & { code?: string }) => void }>();
   /** Sent with every request marked `confirmed`. */
   password = "correct horse battery";
@@ -58,7 +60,10 @@ export class TestClient {
       socket.on("message", (data) => {
         const message = JSON.parse(String(data)) as { hello?: unknown; event?: PushedEvent; id?: number; result?: unknown; error?: { code: string; message: string } };
         if (message.hello) resolve();
-        if (message.event) this.events.push(message.event);
+        if (message.event) {
+          this.events.push(message.event);
+          if (message.event.type === "conversation.changed") for (const told of [...this.#changed]) told(message.event.conversation.id);
+        }
         const waiting = this.#waiting.get(message.id ?? -1);
         if (!waiting) return;
         this.#waiting.delete(message.id as number);
@@ -85,14 +90,28 @@ export class TestClient {
     await this.call("conversations.send", { id, text, ...extra });
     return this.settled(id);
   }
+  /**
+   * Ends when the server says this conversation changed, or after this long: a look costs the server many questions to its database,
+   * so the tests do not look every few milliseconds. The limit is for a change that comes without a word, and for a closed connection.
+   */
+  #nextChange(id: string, limitMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const told = (which: string) => { if (which === id) done(); };
+      const timer = setTimeout(() => done(), limitMs);
+      const done = () => { clearTimeout(timer); this.#changed.delete(told); resolve(); };
+      this.#changed.add(told);
+    });
+  }
   async settled(id: string): Promise<Result<"conversations.open">> {
     let view: Result<"conversations.open"> | undefined;
     const settled = sayIfLate(() => `a conversation is ${view?.conversation.activity}, with ${view?.pending.length} questions open, after ${JSON.stringify(view?.events.slice(-3).map(({ kind, at, body }) => [kind, at, JSON.stringify(body).slice(0, 300)]))}`);
     try {
-      for (let i = 0; i < 2400; i++) {
+      for (const until = Date.now() + 120_000; Date.now() < until;) {
+        // Asked for before the look, so that a change during the look is not missed.
+        const changed = this.#nextChange(id, 250);
         view = await this.call("conversations.open", { id });
         if (view.conversation.activity === "idle") return view;
-        await new Promise((r) => setTimeout(r, 50));
+        await changed;
       }
       throw new Error("The conversation did not settle.");
     } finally { settled(); }

@@ -43,6 +43,10 @@ describe("/goal in a conversation", () => {
     expect(vi.mocked(call).mock.calls).toEqual([["conversations.setGoal", { id: "c", goal: "all tests pass" }], ["conversations.setGoal", { id: "c", goal: null }]]);
     expect(show).not.toHaveBeenCalled();
   });
+  it("clears however the word is written, but only when it stands alone", async () => {
+    for (const text of ["/goal Clear", "/goal CLEAR", "/goal Clear the table"]) await typed(text);
+    expect(vi.mocked(call).mock.calls.map(([, params]) => params)).toEqual([{ id: "c", goal: null }, { id: "c", goal: null }, { id: "c", goal: "Clear the table" }]);
+  });
   it("sends nothing that is too long, and gives the text back", async () => {
     const long = "a".repeat(2001);
     await typed(`/goal ${long}`);

@@ -29,5 +29,5 @@ export async function goalCommand(id: string, rest: string, show: Show): Promise
     giveBack();
     return show("error", words.tooLong);
   }
-  await attempt(() => call("conversations.setGoal", { id, goal: rest === "clear" ? null : rest }), (problem) => { giveBack(); show("error", problem); });
+  await attempt(() => call("conversations.setGoal", { id, goal: rest.toLowerCase() === "clear" ? null : rest }), (problem) => { giveBack(); show("error", problem); });
 }

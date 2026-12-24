@@ -42,8 +42,9 @@ test("work with a goal goes on until the model says that it holds, and pauses wh
 test("a goal can be taken away, and /goal then says that there is none", async ({ admin: page, server, script }) => {
   await pausedWithGoal(page, server, script, () => false);
   const asked = server.model.requests.length;
-  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await page.getByRole("button", { name: "Clear the goal", exact: true }).click();
   await expect(line(page)).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
   await send(page, "/goal");
   await expect(page.locator(".toast").filter({ hasText: "No goal is set." })).toBeVisible();
   await expect(box(page)).toHaveValue("");

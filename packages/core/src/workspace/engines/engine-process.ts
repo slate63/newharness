@@ -29,7 +29,7 @@ export const thisMachine: Machine = {
 
 /** What a program may ask for besides files. */
 const askable: Record<EngineStart["role"], readonly EngineAsk["what"][]> = { shell: ["program"], python: ["package"], check: [], git: ["host"] };
-export const programs = ["python3", "python", "sqlite3", "tar", "zip", "unzip"] as const;
+export const programs = ["python3", "python", "sqlite3", "tar", "zip", "unzip", "git"] as const;
 
 const startsWithin = 60_000;
 const looksEvery = 250;

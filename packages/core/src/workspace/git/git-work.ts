@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { FileChange } from "@newharness/protocol";
+import { isBranchName } from "@newharness/protocol/engine";
 import { sha256 } from "../../storage/ids.ts";
 import { readInside } from "../local.ts";
 
@@ -59,8 +60,7 @@ export type GitPlace = {
   minding: <T>(work: () => Promise<T>) => Promise<T>;
 };
 
-/** What git itself takes as a branch name. In quotes, and behind `refs/heads/`, it is nothing but a name to the shell and to git. */
-export const isBranchName = (name: string) => name !== "" && name.length <= 250 && !/[\s\p{C}~^:?*[\\]|\.\.|\/\/|@\{|^[-/.]|\/\.|[/.]$|\.lock(\/|$)/u.test(name) && name !== "@" && name !== "HEAD";
+export { isBranchName };
 /** One that can also stand in a sentence to a model, or be given to a new branch. */
 export const isPlainName = (name: string) => isBranchName(name) && !/["'`$<>|;&(){}]/.test(name);
 export const branchOf = (place: string | undefined): string | null => { const name = /^refs\/heads\/(.+)$/.exec(place ?? "")?.[1]; return name && isBranchName(name) ? name : null; };

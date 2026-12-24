@@ -12,10 +12,11 @@ Git runs only in the command sandbox, because a repository can hold what makes g
 - **A clone takes one branch and 50 commits,** without tags. All history comes when the person asks for it.
 - **Limits:** 200 MB as the host sends it, 100,000 files, 10 minutes, and the size of a workspace. The whole answer is held in memory, so there is one exchange with a git host at a time on the whole server. Others wait and say so.
 - **What it cannot do:** merge histories that have parted, rebase, sign, fetch Git LFS files, and fetch repositories inside a repository. Repositories that name their objects by SHA-256 are refused.
-- **Switching the built-in shell off does not switch it off.** That setting is about commands of the model. These are a person's own actions.
+- **In the built-in shell nine commands of git work:** status, diff, log, show, add, commit, branch, switch and restore, with few options. Each runs in a process of its own with the files of that command. It gets no git host, may change neither what git runs later nor the names that are closed to the model, and a helper that may change only some files can put nothing forward or commit. Its commits have the author "Assistant", as in the sandbox.
+- **Switching the built-in shell off does not switch it off.** That setting is about commands of the model. These are a person's own actions. The commands go with the shell.
 
 Turned down: running the git program without a sandbox, and letting the library talk to the network itself.
 
 **Not known yet:** whether the process works on the kernel of a real NAS. The self-check of the built-in shell decides there, for git too.
 
-Checked by `tests/unit/agents/git-same.test.ts`, `tests/unit/agents/git-online.test.ts`, `tests/unit/agents/git-http.test.ts`, `packages/core/src/workspace/engines/built-in.test.ts`, `tests/security/git-same.test.ts`, `tests/security/clone.test.ts` and `tests/e2e/clone.spec.ts`.
+Checked by `packages/engine/src/git-words.test.ts`, `tests/unit/agents/git-same.test.ts`, `tests/unit/agents/git-online.test.ts`, `tests/unit/agents/git-http.test.ts`, `packages/core/src/workspace/engines/built-in.test.ts`, `tests/security/git-same.test.ts`, `tests/security/clone.test.ts`, `tests/security/git-words.test.ts` and `tests/e2e/clone.spec.ts`.

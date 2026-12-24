@@ -2,11 +2,12 @@
 import type { EngineStart, GitJob, GitResult } from "@newharness/protocol/engine";
 import { gitSays } from "@newharness/protocol/engine";
 import { textDiff } from "./git-diff.ts";
-import { below, bytesOf, GitFiles, isSafePath, Refusal, textOf, waysTo } from "./git-files.ts";
+import { above, below, bytesOf, GitFiles, isSafePath, Refusal, textOf, waysTo } from "./git-files.ts";
 import { byPath, entryOf, type IndexEntry, isFile, isLink, isRepository, isUntouched, modeOf, notHere, onlyAnnounced, parseIndex, writeIndex } from "./git-index.ts";
-import { bytesOfLetters, compare, GitObjects, letters, oidOf, type Tree, type TreeEntry } from "./git-objects.ts";
+import { bytesOfLetters, type Commit, compare, GitObjects, letters, oidOf, type Tree, type TreeEntry } from "./git-objects.ts";
 import { Remote } from "./git-remote.ts";
 import { Attributes, Ignored } from "./git-rules.ts";
+import { needKnown, runWords } from "./git-words.ts";
 import { AskError, type Asks } from "./wire.ts";
 
 const longestDiff = 400_000;
@@ -23,6 +24,9 @@ type Seen = {
   freshLines: number;
 };
 
+/** `head`: the lines above the differences, where these are not shown. The core does not take it over. */
+export type Change = GitResult<"diff">[number] & { head: string };
+
 export class Repository {
   readonly files: GitFiles;
   readonly objects: GitObjects;
@@ -31,6 +35,8 @@ export class Repository {
   readonly #modes: boolean;
   readonly #here: Attributes;
   #entries: IndexEntry[] | undefined;
+  /** Names in the folder that may not change now, with everything below them. The core refuses them as well, but only one by one. */
+  closed: readonly string[] = [];
   private constructor(files: GitFiles, objects: GitObjects, ends: string | boolean | undefined, modes: boolean) {
     this.files = files; this.objects = objects; this.#ends = ends; this.#modes = modes; this.#ignored = new Ignored(files);
     this.#here = this.#attributes((path) => files.readText(path));
@@ -169,18 +175,14 @@ export class Repository {
     }
     return [...found].map(([name, local]) => ({ name, local }));
   }
-  async log(limit: number): Promise<GitResult<"log">> {
+  /** The commits that lead to the present one, the newest first. */
+  async *history(): AsyncGenerator<{ id: string; commit: Commit }> {
     const head = await this.objects.commitOf("HEAD");
     const queue = head ? [{ id: head, commit: await this.objects.commit(head) }] : [];
     const met = new Set([head]);
-    const found: GitResult<"log"> = [];
-    while (queue.length && found.length < limit) {
+    while (queue.length) {
       const { id, commit } = queue.shift() as (typeof queue)[number];
-      const { author, at, zone, message } = commit;
-      const minutes = (zone.startsWith("-") ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(3)));
-      const here = new Date((at + minutes * 60) * 1000).toISOString().slice(0, 19);
-      const subject = message.replace(/^(?:[^\S\n]*\n)+/, "").split(/\n[ \t]*\n/)[0] as string;
-      found.push({ id, author, at: here + (minutes === 0 ? "Z" : `${zone.slice(0, 3)}:${zone.slice(3)}`), subject: subject.split("\n").map((line) => line.trimEnd()).join(" ").trimEnd() });
+      yield { id, commit };
       for (const parent of commit.parents) if (!met.has(parent)) {
         met.add(parent);
         const its = await this.objects.commit(parent);
@@ -189,41 +191,61 @@ export class Repository {
         queue.splice(place, 0, { id: parent, commit: its });
       }
     }
+  }
+  async log(limit: number): Promise<GitResult<"log">> {
+    const found: GitResult<"log"> = [];
+    if (limit) for await (const { id, commit } of this.history()) {
+      const { author, at, zone, message } = commit;
+      const minutes = (zone.startsWith("-") ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(3)));
+      const here = new Date((at + minutes * 60) * 1000).toISOString().slice(0, 19);
+      found.push({ id, author, at: here + (minutes === 0 ? "Z" : `${zone.slice(0, 3)}:${zone.slice(3)}`), subject: subjectOf(message) });
+      if (found.length === limit) break;
+    }
     return found;
   }
 
-  async #needCommit(ref: string): Promise<string> {
+  async needCommit(ref: string): Promise<string> {
     const commit = await this.objects.commitOf(ref);
     if (!commit) throw new Refusal("not-found", gitSays.noCommit);
     return commit;
   }
   async diff(from: string, to: string | null, fromAncestor: boolean): Promise<GitResult<"diff">> {
-    let start = await this.#needCommit(from);
-    const end = to === null ? null : await this.#needCommit(to);
+    let start = await this.needCommit(from);
+    const end = to === null ? null : await this.needCommit(to);
     if (fromAncestor) {
-      const [common] = (await compare(this.objects, [start], [end ?? await this.#needCommit("HEAD")])).common;
+      const [common] = (await compare(this.objects, [start], [end ?? await this.needCommit("HEAD")])).common;
       if (!common) throw new Refusal("not-found", gitSays.noneInCommon);
       start = common;
     }
     const before = await this.objects.treeOf(start);
-    const inFolder = new Map<string, Uint8Array>();
-    const after: Tree = end ? await this.objects.treeOf(end) : new Map();
-    if (!end) {
-      const seen = this.look();
-      for (const entry of this.entries) {
-        const stat = seen.tracked.get(entry.path);
-        if (entry.mode === isRepository || (!stat && entry.extended & notHere) || entry.assumed) after.set(entry.path, entry);
-        else if (stat) after.set(entry.path, await this.now(entry, stat));
-      }
-      for (const path of seen.fresh) { const stat = this.files.stat(path); if (stat) { const bytes = await this.content(path, stat); inFolder.set(path, bytes); after.set(path, { oid: oidOf("blob", bytes), mode: modeOf(stat) }); } }
+    if (end) return this.changes(before, await this.objects.treeOf(end));
+    const { tree, fresh } = await this.folder(true);
+    return this.changes(before, tree, fresh);
+  }
+  /** What git has put forward for the next commit. Of a file in conflict, our side. */
+  get forward(): Tree { return new Map(this.entries.filter(({ stage, extended }) => (stage === 0 || stage === 2) && !(extended & onlyAnnounced)).map(({ path, oid, mode }) => [path, { oid, mode }])); }
+  /** The files as they are now. `fresh`: what is in those that git does not know, if they are wanted. */
+  async folder(withFresh: boolean): Promise<{ tree: Tree; fresh: Map<string, Uint8Array> }> {
+    const tree: Tree = new Map();
+    const fresh = new Map<string, Uint8Array>();
+    const seen = this.look();
+    for (const entry of this.entries) {
+      const stat = seen.tracked.get(entry.path);
+      if (entry.mode === isRepository || (!stat && entry.extended & notHere) || entry.assumed) tree.set(entry.path, entry);
+      else if (stat) tree.set(entry.path, await this.now(entry, stat));
     }
+    if (withFresh) for (const path of seen.fresh) { const stat = this.files.stat(path); if (stat) { const bytes = await this.content(path, stat); fresh.set(path, bytes); tree.set(path, { oid: oidOf("blob", bytes), mode: modeOf(stat) }); } }
+    return { tree, fresh };
+  }
+  /** What differs between two states. `fresh`: given when the second is what stands in the folder. */
+  async changes(before: Tree, after: Tree, fresh?: ReadonlyMap<string, Uint8Array>): Promise<Change[]> {
     const read = async (path: string, entry: TreeEntry | undefined, isNow: boolean): Promise<Uint8Array> => {
       if (!entry) return new Uint8Array();
       if (entry.mode === isRepository) return bytesOf(`Subproject commit ${entry.oid}\n`);
-      const stat = isNow && !end ? this.files.stat(path) : undefined;
-      return inFolder.get(path) ?? (stat ? this.content(path, stat, this.entries.find((each) => each.path === path)?.oid) : this.objects.blob(entry.oid));
+      const stat = isNow && fresh ? this.files.stat(path) : undefined;
+      return fresh?.get(path) ?? (stat ? this.content(path, stat, this.entries.find((each) => each.path === path)?.oid) : this.objects.blob(entry.oid));
     };
-    const changes: GitResult<"diff"> = [];
+    const changes: Change[] = [];
     let shown = 0;
     for (const path of [...new Set([...before.keys(), ...after.keys()])].sort(byPath)) {
       const [old, now] = [before.get(path), after.get(path)];
@@ -235,7 +257,7 @@ export class Repository {
       const diff = binary || shown > mostDiffs ? "" : textOf(bytesOfLetters(parts.map(({ text }) => text).join(""))).slice(0, longestDiff);
       shown += diff.length;
       const sum = (what: "added" | "removed") => (binary ? 0 : parts.reduce((total, part) => total + part[what], 0));
-      changes.push({ path, status: !old ? "added" : !now ? "deleted" : "modified", added: sum("added"), removed: sum("removed"), binary, diff });
+      changes.push({ path, status: !old ? "added" : !now ? "deleted" : "modified", added: sum("added"), removed: sum("removed"), binary, diff, head: diff ? "" : patch(path, old, now, new Uint8Array(), new Uint8Array()).text });
     }
     return changes;
   }
@@ -259,18 +281,65 @@ export class Repository {
       files.set(path, { oid, mode });
       entries.set(path, entryOf(path, oid, mode, stat));
     }
+    return this.record(files, message, author, [...entries.values()]);
+  }
+  /** Makes a commit of these files on the present branch. `entries`: git's list as it is afterwards, when it changes. */
+  async record(files: Tree, message: string, author: { name: string; email: string }, entries?: IndexEntry[]): Promise<string> {
+    const parent = await this.objects.commitOf("HEAD");
     const tree = await this.objects.writeTree(files);
     if (parent && (await this.objects.commit(parent)).tree === tree) throw new Refusal("unavailable", gitSays.git("nothing to commit, working tree clean"));
     const text = message.split("\n").map((line) => line.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
     const plain = (part: string) => part.replace(/[<>\n\0]/g, "").trim();
     const who = `${plain(author.name)} <${plain(author.email)}> ${Math.floor(Date.now() / 1000)} +0000`;
     const commit = await this.objects.write("commit", bytesOf(`tree ${tree}\n${parent ? `parent ${parent}\n` : ""}author ${who}\ncommitter ${who}\n\n${text}\n`));
-    this.entries = [...entries.values()];
+    if (entries) this.entries = entries;
     const why = `commit${parent ? "" : " (initial)"}: ${text.split("\n")[0]}`;
     const { head } = this.objects;
     if (head) this.objects.setRef(head, commit, why); else this.files.write(".git/HEAD", bytesOf(`${commit}\n`));
     this.objects.note("HEAD", parent, commit, why);
     return commit;
+  }
+
+  /** Puts these files forward for the next commit as they are now, also those that are gone. */
+  async stage(paths: readonly string[]): Promise<void> {
+    const old = new Map(this.entries.map((entry) => [entry.path, entry]));
+    const next: IndexEntry[] = [];
+    for (const path of paths) {
+      const stat = this.files.stat(path);
+      if (!stat || stat.kind === "folder") continue;
+      const before = old.get(path);
+      next.push(entryOf(path, await this.objects.write("blob", await this.content(path, stat, before?.oid)), this.#modeOf(path, stat, before?.mode), stat));
+    }
+    const [chosen, files, folders] = [new Set(paths), new Set(next.map(({ path }) => path)), new Set(next.flatMap(({ path }) => waysTo(path)))];
+    // A file cannot stand where a folder does.
+    this.entries = [...this.entries.filter(({ path }) => !chosen.has(path) && !folders.has(path) && !waysTo(path).some((folder) => files.has(folder))), ...next];
+  }
+  /** Takes back what was put forward. The files stay as they are. */
+  async unstage(paths: readonly string[]): Promise<void> {
+    const last = await this.objects.treeOf(await this.objects.commitOf("HEAD"));
+    const chosen = new Set(paths);
+    const next = paths.flatMap((path) => { const before = last.get(path); return before ? [this.entries.find((entry) => entry.path === path && entry.stage === 0 && entry.oid === before.oid && entry.mode === before.mode) ?? entryOf(path, before.oid, before.mode)] : []; });
+    this.entries = [...this.entries.filter(({ path }) => !chosen.has(path)), ...next];
+  }
+  /** Gives files the content that git's list has for them. */
+  async restore(paths: readonly string[]): Promise<void> {
+    const { forward } = this;
+    const wanted = paths.flatMap((path) => { const entry = forward.get(path); return entry && entry.mode !== isRepository ? [{ path, entry }] : []; });
+    this.#needOpen(paths);
+    for (const { path } of wanted) {
+      const inTheWay = [...waysTo(path).filter((folder) => { const stat = this.files.stat(folder); return stat && stat.kind !== "folder"; }), ...(this.files.stat(path)?.kind === "folder" ? [path] : [])][0];
+      if (inTheWay !== undefined) throw new Refusal("conflict", `${inTheWay} is in the way of ${path}. Move or remove it first.`);
+    }
+    for (const { path, entry: { oid, mode } } of wanted) {
+      const stat = this.files.stat(path);
+      const bytes = await this.objects.blob(oid);
+      if (stat && (stat.kind === "link" || mode === isLink)) this.files.remove(path);
+      if (mode === isLink) this.files.link(path, textOf(bytes)); else this.files.write(path, this.#here.shown(path, bytes), mode !== isFile);
+    }
+  }
+  ignores(path: string): boolean { return waysTo(path).some((folder) => this.#ignored.has(folder, true)) || this.#ignored.has(path, this.files.stat(path)?.kind === "folder"); }
+  #needOpen(paths: Iterable<string>): void {
+    for (const path of paths) if (this.closed.some((name) => path === name || path.startsWith(`${name}/`))) throw new Refusal("unavailable", `This would change ${path}, which is protected. Ask the user to do it.`);
   }
 
   async switchTo(name: string, make: boolean, from?: { commit: string; known: string | null }): Promise<null> {
@@ -291,7 +360,7 @@ export class Repository {
         if (start) objects.note("HEAD", start, start, `checkout: moving from ${place} to ${name}`);
         return null;
       }
-      from = { commit: await this.#needCommit(own ?? onHost as string), known: own ?? null };
+      from = { commit: await this.needCommit(own ?? onHost as string), known: own ?? null };
     } else if ((await objects.commitOf(from.commit)) !== from.commit) throw new Refusal("not-found", gitSays.notFetched);
     const { commit, known } = from;
     await this.#needCommitted(start);
@@ -336,6 +405,7 @@ export class Repository {
     const leaving = new Set(gone);
     const changed = [...next].filter(([path, { oid, mode }]) => { const before = old.get(path); return !before || before.oid !== oid || before.mode !== mode; });
     const touched = new Set([...changed.map(([path]) => path), ...gone]);
+    this.#needOpen(touched);
     const [inTheWay, folders] = [new Set<string>(), new Set<string>()];
     for (const path of next.keys()) {
       if (old.has(path)) continue;
@@ -372,7 +442,7 @@ export class Repository {
   /** Folders that hold nothing. */
   #clear(folder: string): void { for (const name of this.files.list(folder)?.keys() ?? []) this.#clear(below(folder, name)); this.files.remove(folder); }
 
-  async run(job: GitJob, asks: Asks): Promise<unknown> {
+  async run(job: Exclude<GitJob, { do: "words" }>, asks: Asks): Promise<unknown> {
     switch (job.do) {
       case "state": return this.state(job.hosted);
       case "branches": return this.branches();
@@ -388,8 +458,10 @@ export class Repository {
 }
 
 const marks: Record<string, string> = { "\n": "n", "\t": "t", "\r": "r", '"': '"', "\\": "\\", "\x07": "a", "\b": "b", "\v": "v", "\f": "f" };
+/** The first part of a message, in one line. */
+export const subjectOf = (message: string): string => (message.replace(/^(?:[^\S\n]*\n)+/, "").split(/\n[ \t]*\n/)[0] as string).split("\n").map((line) => line.trimEnd()).join(" ").trimEnd();
 /** A name in quotes when git would write it so. */
-function quoted(path: string): string {
+export function quoted(path: string): string {
   const name = letters(bytesOf(path));
   const written = Array.from(name, (letter) => {
     const code = letter.charCodeAt(0);
@@ -409,10 +481,24 @@ function patch(path: string, old: TreeEntry | undefined, now: TreeEntry | undefi
   return { text: `diff --git ${a} ${b}\n${modes}${index}${hunks && `--- ${old ? named(a) : "/dev/null"}\n+++ ${now ? named(b) : "/dev/null"}\n${hunks}`}`, added, removed };
 }
 
+/** The folder of the repository that a command stands in: this one, or the nearest above it. */
+function repositoryAt(ask: Asks, folder: string): string {
+  for (let at = folder; at !== ""; at = above(at)) {
+    try { if (ask({ type: "ask", what: "stat", path: `${at}/.git` }).value?.kind === "folder") return at; } catch (error) { if (!(error instanceof AskError)) throw error; }
+  }
+  throw new Refusal("not-found", "fatal: not a git repository (or any of the parent directories): .git");
+}
 type Outcome = { value: unknown } | { value: null; refusal: { code: Refusal["code"]; message: string } };
 export async function runGit({ git: job, folder }: Pick<EngineStart, "git" | "folder">, ask: Asks): Promise<Outcome> {
   if (!job) return { value: null, refusal: { code: "invalid", message: "There is nothing to do." } };
-  try { return { value: await (await Repository.open(new GitFiles(ask, folder))).run(job, ask) }; }
+  try {
+    if (job.do !== "words") return { value: await (await Repository.open(new GitFiles(ask, folder))).run(job, ask) };
+    needKnown(job.args);
+    const root = repositoryAt(ask, folder);
+    const repository = await Repository.open(new GitFiles(ask, root));
+    repository.closed = job.closed.flatMap((path) => (path.startsWith(`${root}/`) ? [path.slice(root.length + 1)] : []));
+    return { value: await runWords(repository, job.args, folder.slice(root.length + 1)) };
+  }
   catch (error) {
     if (error instanceof Refusal) return { value: null, refusal: { code: error.code, message: error.message.slice(0, 2000) } };
     if (error instanceof AskError) return { value: null, refusal: { code: "unavailable", message: error.refusal ?? gitSays.git(error.message) } };

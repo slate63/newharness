@@ -15,9 +15,10 @@ The administrator sees under **Server settings**, **Commands** which of them the
 
 - The usual text and file commands, such as `grep`, `sed`, `sort`, `awk` and `find`, with pipes and loops, and `jq`
 - `sqlite3`, `tar`, `zip` and `unzip`
+- `git status`, `diff`, `log`, `show`, `add`, `commit`, `branch`, `switch` and `restore`, in a cloned workspace
 - `python3` with numpy, pandas, matplotlib, openpyxl, python-docx, python-pptx, pypdf, reportlab, xlsxwriter, lxml and Pillow
 
-It cannot run programs, such as `npm`, `node`, `git` or a compiler. Nothing can be installed, there is no network, and nothing goes on in the background. When the assistant works on a program there, it cannot run the program's tests, and it is asked to tell you what it could not check.
+It cannot run programs, such as `npm`, `node` or a compiler. Nothing can be installed, there is no network, and nothing goes on in the background. When the assistant works on a program there, it cannot run the program's tests, and it is asked to tell you what it could not check.
 
 | What you see | What it means |
 |---|---|
@@ -25,6 +26,8 @@ It cannot run programs, such as `npm`, `node`, `git` or a compiler. Nothing can 
 | "No module named" and "Nothing can be installed here" | That Python library is not there |
 | "Stopped after 300 seconds." | What was printed and saved until then is kept. Ask for the work in parts |
 | "Stopped: it needed more than 1 GB of memory." | Ask to work on a part of the data at a time |
+| "The built-in git knows only" | Fetch, pull and push are buttons on the page of the workspace. For anything else, use git on your own computer |
+| "This would change ..., which is protected." | That branch has other settings of tools, such as `.vscode`. Switch with the button on the page of the workspace |
 | "Another command is running. Try again in a minute." | A small server runs one or two commands at the same time, for everybody |
 | "This is switched off now." | The administrator switched the built-in shell off |
 

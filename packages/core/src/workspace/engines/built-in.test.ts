@@ -169,6 +169,57 @@ describe("a command in the built-in shell", () => {
   });
 });
 
+describe("git for a command", () => {
+  const git: FromEngine = { type: "ask", what: "program", name: "git", args: ["status", "-s"], stdin: "", folder: "/workspace/src", environment: { A: "1" } };
+  const shell = async ({ hear, say }: Talk) => { await hear(); say(git); const { message } = await hear(); say(done(JSON.stringify(message))); };
+  const words = (exitCode: number, output: string): FromEngine => ({ type: "result", value: { exitCode, output } });
+  const answer = (value: object) => JSON.stringify({ type: "answer", ok: true, value });
+
+  it("is a process of its own, which is told what was said and ends with it", async () => {
+    let told: unknown;
+    const { run, log, alive } = await opened(async (talk) => { if (talk.role === "shell") return shell(talk); told = (await talk.hear()).message; talk.say(words(0, "?? a\n")); });
+    expect((await run()).output).toBe(answer({ exitCode: 0, output: "?? a\n", errors: "" }));
+    expect(told).toMatchObject({ role: "git", folder: "/workspace/src", environment: {}, git: { do: "words", args: ["status", "-s"], closed: expect.arrayContaining(["/workspace/.vscode", "/workspace/.npmrc"]) } });
+    expect(JSON.stringify(told)).not.toContain("/workspace/.git/");
+    expect(log.filter((line) => line.startsWith("started") || line === "limits read" || line === "told start")).toEqual(["started shell", "limits read", "told start", "started git", "limits read", "told start"]);
+    expect(alive()).toBe(0);
+  });
+  it("says what it refuses as an error of the command", async () => {
+    const { run } = await opened(async (talk) => { if (talk.role === "shell") return shell(talk); await talk.hear(); talk.say({ type: "result", value: null, refusal: { code: "invalid", message: "Größe" } }); });
+    expect((await run()).output).toBe(answer({ exitCode: 1, output: "", errors: Buffer.from("Größe\n").toString("latin1") }));
+  });
+  it("may write what git keeps, but nothing that could run something later, and for a helper only its files", async () => {
+    const tries = async (files: string[] | null) => {
+      const said: string[] = [];
+      const { source } = await opened(async (talk) => {
+        if (talk.role === "shell") return shell(talk);
+        await talk.hear();
+        for (const path of [".git/index", ".git/config", ".git/hooks/post-commit", ".vscode/tasks.json", ".npmrc", "src/a.ts", "src/b.ts"]) { talk.say({ type: "ask", what: "write", path: `/workspace/${path}` }, Buffer.from("x")); const { message } = await talk.hear(); if (message.type === "answer" && message.ok) said.push(path); }
+        talk.say(words(0, ""));
+      });
+      await source.open(placeOf("u", { files }).place).run("git", { signal: new AbortController().signal });
+      return said;
+    };
+    expect(await tries(null)).toEqual([".git/index", "src/a.ts", "src/b.ts"]);
+    expect(await tries(["src/a.ts"])).toEqual(["src/a.ts"]);
+  });
+  it.each<[string, FromEngine]>([["a git host", { type: "ask", what: "host", step: "refs", service: "upload" }], ["to push", { type: "ask", what: "host", step: "pack", service: "receive" }], ["a program", git], ["nothing, with a result of another form", { type: "result", value: "x" }]])("ends the command when it wants %s", async (_, message) => {
+    const { run, alive, said } = await opened(async (talk) => { if (talk.role === "shell") return shell(talk); await talk.hear(); talk.say(message); });
+    expect(await run()).toMatchObject({ exitCode: 1, output: internal });
+    expect(alive()).toBe(0);
+    expect(said.at(-1)).toContain("Built-in shell: a command ended early.");
+  });
+  it("ends with a stop", async () => {
+    const { run, alive, log } = await opened(async (talk) => { if (talk.role === "shell") return shell(talk); await talk.hear(); });
+    const stopper = new AbortController();
+    const running = run("git", { signal: stopper.signal });
+    await vi.waitFor(() => { expect(log.filter((line) => line === "told start")).toHaveLength(2); });
+    stopper.abort();
+    expect(await running).toMatchObject({ stopped: true });
+    expect(alive()).toBe(0);
+  });
+});
+
 describe("Python for a command", () => {
   const program = (name: string, args: string[] = []): FromEngine => ({ type: "ask", what: "program", name, args, stdin: "in", folder: "/workspace", environment: { A: "1" } });
   /** A shell that calls Python twice, and a Python that says what it was told. */

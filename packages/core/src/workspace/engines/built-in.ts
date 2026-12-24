@@ -7,7 +7,7 @@ import { type EngineAnswer, type EngineAsk, type EngineDone, type EngineLimits, 
 import { Turns as GitTurns } from "../../archive/turns.ts";
 import { UserError } from "../../errors.ts";
 import type { CommandResult, Root } from "../workspace.ts";
-import { FileError } from "../files.ts";
+import { FileError, protectedNames } from "../files.ts";
 import type { GitRunner } from "../git/built-in.ts";
 import type { GitService } from "../git/git-http.ts";
 import { type Answer, answerFile, type AnswerPlace } from "./answers.ts";
@@ -207,6 +207,25 @@ const forPython = (place: EnginePlace, packages: Packages) => async (ask: Engine
   return answerFile(ask, bytes, { ...place, roots: (path) => [...place.roots(path), fonts] }, limits.fileBytes);
 };
 
+/** Names in the workspace that a command may not change, by their whole path. */
+const closedTo = (folder: string) => protectedNames.filter((name) => !name.startsWith(".git/")).map((name) => `${folder}/${name}`);
+/**
+ * One "git" of a command, in a process of its own. It has the files of the command, and what git keeps in `.git` besides, but nothing there that
+ * could run something later. It gets no git host: asking for one ends it.
+ */
+async function gitWords(child: EngineProcess, { args, folder }: Extract<EngineAsk, { what: "program" }>, place: EnginePlace, within: EngineLimits): Promise<EngineAnswer<"program">> {
+  await child.limit({ mostMemory: sizes().mostMemory });
+  const { value, refusal } = await child.send({ type: "start", role: "git", git: { do: "words", args, closed: closedTo(place.folder) }, folder, environment: {}, limits: within }, { ask: async (ask, bytes) => {
+    if (!("path" in ask)) throw new Error("A command talks to no git host.");
+    return answerFile(ask, bytes, { folder: place.folder, files: place.files, roots: (path) => place.roots(path), caller: "runner" }, within.fileBytes);
+  } });
+  if (refusal) return { exitCode: 1, output: "", errors: Buffer.from(`${refusal.message}\n`).toString("latin1") };
+  const result = gitResults.words.safeParse(value);
+  if (!result.success) throw new EngineEnded("fault", "Its result for a command does not fit.");
+  const { exitCode, output } = result.data;
+  return { exitCode, output, errors: "" };
+}
+
 class BuiltInEngine implements CommandEngine {
   readonly longestMs = longestMs;
   readonly #shell: Shell;
@@ -240,18 +259,23 @@ class BuiltInEngine implements CommandEngine {
     const child = new EngineProcess(config, "shell", { ...(machine ? { machine } : {}), megabytes });
     // One serves every Python program of this command and no other.
     let python: EngineProcess | undefined;
+    let git: EngineProcess | undefined;
     let ended: EngineEnded | undefined;
     let shown = "";
     let timedOut = false;
-    const stop = () => { void child.kill(); void python?.kill(); };
+    const stop = () => { void child.kill(); void python?.kill(); void git?.kill(); };
     const live = (text: string) => { if (shown.length < limits.outputBytes) { shown += text; options.onOutput?.(text); } };
     const program = async (ask: Extract<EngineAsk, { what: "program" }>): Promise<Answer> => {
       try {
+        if (ask.name === "git") {
+          git = new EngineProcess(config, "git", { ...(machine ? { machine } : {}), megabytes });
+          return { value: await gitWords(git, ask, this.#place, { ...limits, timeMs }) };
+        }
         python ??= await pythons.take();
         if (signal.aborted || timedOut) throw new EngineEnded("stopped", "It was stopped.");
         const done = await python.send(startOf(ask, { ...limits, timeMs }), { ask: forPython(this.#place, packages), live });
         return { value: { exitCode: done.exitCode, output: done.output, errors: done.errors ?? "" } satisfies EngineAnswer<"program"> };
-      } catch (error) { if (error instanceof EngineEnded) ended = error; throw error; }
+      } catch (error) { if (error instanceof EngineEnded) ended = error; throw error; } finally { if (ask.name === "git") await git?.kill(); }
     };
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeMs);
     signal.addEventListener("abort", stop, { once: true });
@@ -279,7 +303,7 @@ class BuiltInEngine implements CommandEngine {
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", stop);
-      await Promise.all([child.kill(), python?.kill()]);
+      await Promise.all([child.kill(), python?.kill(), git?.kill()]);
     }
   }
   /** Python files with the process that waits, if one does, and shell files with the shell itself. Never waits for its turn. */

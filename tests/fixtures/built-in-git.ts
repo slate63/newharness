@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { UserError } from "../../packages/core/src/errors.ts";
 import type { BuiltInGitServices, GitRunner } from "../../packages/core/src/workspace/git/built-in.ts";
@@ -23,13 +23,16 @@ export const hosting = (bare: string) => ({ step, service }: HostAsk, body: Uint
 };
 
 /** Answers the program at once, straight from the disk. What may be reached is tested where the real answers are given. */
-const answering = (root: string, host?: (ask: HostAsk, body: Uint8Array) => Uint8Array): Asks => ((ask: EngineAsk, bytes: Uint8Array = new Uint8Array()) => {
+const answering = (root: string, host?: (ask: HostAsk, body: Uint8Array) => Uint8Array, mayWrite: (path: string) => boolean = () => true): Asks => ((ask: EngineAsk, bytes: Uint8Array = new Uint8Array()) => {
   if (ask.what === "host" && host) return { value: null, bytes: host(ask, bytes) };
   if (!("path" in ask)) throw new Error("Git needs only files.");
+  if (ask.what === "stat" && !ask.path.startsWith("/workspace/")) return { value: null, bytes };
+  if (!["stat", "list", "read", "readlink"].includes(ask.what) && !mayWrite(ask.path)) throw new AskError("EACCES", `${ask.path} is not yours to change.`);
   const at = join(root, ask.path.slice("/workspace".length));
   const statOf = (path: string): EngineStat => { const stat = lstatSync(path); return { kind: stat.isDirectory() ? "folder" : stat.isSymbolicLink() ? "link" : "file", bytes: stat.size, modifiedMs: stat.mtimeMs, changedMs: stat.ctimeMs, inode: stat.ino, executable: stat.isFile() && (stat.mode & 0o100) !== 0 }; };
   const act = (): { value: unknown; bytes?: Uint8Array } => {
     switch (ask.what) {
+      case "stat": return { value: existsSync(at) ? statOf(at) : null };
       case "list": return { value: readdirSync(at).map((name) => ({ name, ...statOf(join(at, name)) })) };
       case "read": return { value: null, bytes: readFileSync(at).subarray(ask.from, (ask.from ?? 0) + (ask.length ?? 0)) };
       case "readlink": return { value: readlinkSync(at) };
@@ -51,3 +54,11 @@ export const runHere = (host?: (ask: HostAsk, body: Uint8Array) => Uint8Array): 
   if ("refusal" in outcome) throw new UserError(outcome.refusal.code, outcome.refusal.message);
   return gitResults[job.do].parse(outcome.value) as never;
 };
+
+/** Does what a command says after "git", in the test's own process. `errors` is what it says when it does not work. */
+export async function wordsHere(root: string, args: string[], { folder = "/workspace", closed = [], mayWrite }: { folder?: string; closed?: string[]; mayWrite?: (path: string) => boolean } = {}): Promise<{ exitCode: number; output: string; errors: string }> {
+  const outcome = await runGit({ git: { do: "words", args, closed }, folder }, answering(root, undefined, mayWrite));
+  if ("refusal" in outcome) return { exitCode: 1, output: "", errors: outcome.refusal.message };
+  const { exitCode, output } = gitResults.words.parse(outcome.value);
+  return { exitCode, output: Buffer.from(output, "latin1").toString(), errors: "" };
+}

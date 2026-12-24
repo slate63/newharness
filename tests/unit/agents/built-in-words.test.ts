@@ -36,7 +36,7 @@ describe("what the model is told where commands run in the built-in shell", () =
     const chat = await firstRequest(h, (await h.ada.call("conversations.create", { kind: "chat" })).id);
     const agent = await firstRequest(h, await h.agent());
     for (const { run } of [chat, agent]) {
-      expect(run?.function.description).toContain("There is no npm, node, git, compiler, server or network.");
+      expect(run?.function.description).toContain("git (status, diff, log, show, add, commit, branch, switch, restore)"); expect(run?.function.description).toContain("No npm, node, compiler, server, network or installing.");
       expect(Object.keys((run as unknown as { function: { parameters: { properties: object } } }).function.parameters.properties)).toEqual(["command", "reason"]);
       expect(size(run)).toBeLessThanOrEqual(185);
     }

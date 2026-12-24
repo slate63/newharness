@@ -4,7 +4,7 @@ import { AskedFiles } from "./files.ts";
 import { AskError, type Asks } from "./wire.ts";
 
 /** What the core runs for the shell, in a process of its own. */
-const programs = ["python3", "python", "sqlite3", "tar", "zip", "unzip"];
+const programs = ["python3", "python", "sqlite3", "tar", "zip", "unzip", "git"];
 /** `html-to-markdown` needs the parser of a browser. */
 const commands = getCommandNames().filter((name) => name !== "html-to-markdown") as CommandName[];
 /** What the shell sets for itself. Anything else a command leaves behind is the person's. */

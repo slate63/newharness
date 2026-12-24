@@ -128,7 +128,7 @@ async function madeBy({ userId, conversation }: ToolContext, spaces: UserSpaces,
 }
 
 const description = "Run a bash command in /workspace. Python 3, Node, git and common tools are there. There is no network unless the user allowed a host. Set background for servers and long jobs, then read its output file. Pass a handle to stop a background command.";
-const inTheShell = "Run a bash command in /workspace. Commands run in a small built-in shell, not in Linux: usual text and file commands, sqlite3, and python3 with numpy, pandas, matplotlib, openpyxl, python-docx, python-pptx, pypdf, reportlab, xlsxwriter, lxml and Pillow. Nothing can be installed. There is no npm, node, git, compiler, server or network. For more than a few steps write Python. Save charts as files.";
+const inTheShell = "Run a command in /workspace. This is a small bash, not Linux: text and file commands, sqlite3, git (status, diff, log, show, add, commit, branch, switch, restore), and python3 with numpy, pandas, matplotlib, openpyxl, python-docx, python-pptx, pypdf, reportlab, xlsxwriter, lxml and Pillow. No npm, node, compiler, server, network or installing. For longer work write Python. Save charts as files.";
 const why = z.string().optional().describe("Why, in a few words, for the user");
 const parameters = z.object({
   command: z.string().optional(), reason: why, background: z.boolean().optional(), handle: z.string().optional().describe("A background command to stop"),

@@ -32,6 +32,8 @@ export const GitJob = z.discriminatedUnion("do", [
   z.object({ do: z.literal("clone"), branch: Refs.optional(), depth: z.number().int().min(1).nullable() }),
   z.object({ do: z.literal("remote"), action: z.enum(["fetch", "pull", "push"]), branch: Refs, all: z.boolean() }),
   z.object({ do: z.literal("fetchRef"), ref: Refs, as: Refs, depth: z.number().int().min(1).nullable() }),
+  /** What a command of the model said after "git". `closed`: names in the workspace that a command may not change, so that a switch that would is refused before it begins. */
+  z.object({ do: z.literal("words"), args: z.array(z.string()), closed: z.array(z.string()) }),
 ]);
 export type GitJob = z.infer<typeof GitJob>;
 const count = z.number().int().min(0);
@@ -46,8 +48,13 @@ export const gitResults = {
   log: z.array(z.object({ id: Commit, author: z.string(), at: z.string().max(100), subject: z.string() })),
   commit: Commit,
   clone: z.null(), remote: z.null(), fetchRef: Commit,
+  /** Each character stands for one byte. */
+  words: z.object({ exitCode: count, output: z.string() }),
 } as const satisfies Record<GitJob["do"], z.ZodType>;
 export type GitResult<Do extends GitJob["do"]> = z.infer<(typeof gitResults)[Do]>;
+
+/** What git itself takes as a branch name. In quotes, and behind `refs/heads/`, it is nothing but a name to the shell and to git. */
+export const isBranchName = (name: string): boolean => name !== "" && name.length <= 250 && !/[\s\p{C}~^:?*[\\]|\.\.|\/\/|@\{|^[-/.]|\/\.|[/.]$|\.lock(\/|$)/u.test(name) && name !== "@" && name !== "HEAD";
 
 const files = (count: number) => (count === 1 ? "1 file has changes that are" : `${count} files have changes that are`);
 /** What a person is told when git does not do something, whichever git it was. */

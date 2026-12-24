@@ -6,7 +6,7 @@ import { byPath } from "./git-index.ts";
 export type TreeEntry = { oid: string; mode: number };
 /** Every file of a commit, by its path. */
 export type Tree = Map<string, TreeEntry>;
-export type Commit = { tree: string; parents: string[]; author: string; at: number; zone: string; committedAt: number; message: string };
+export type Commit = { tree: string; parents: string[]; author: string; email: string; at: number; zone: string; committedAt: number; message: string };
 
 const gitdir = "/.git";
 const isOid = (text: string) => /^[0-9a-f]{40}$/.test(text);
@@ -22,13 +22,13 @@ function commitFrom(bytes: Uint8Array, id: string, isEnd: boolean): Commit {
   let decoder: TextDecoder;
   try { decoder = new TextDecoder(encoding, { ignoreBOM: true }); } catch { decoder = new TextDecoder(); }
   const read = (part: string) => decoder.decode(bytesOfLetters(part));
-  const who = (kind: string) => new RegExp(`^${kind} (.*?) ?<[^>\\n]*> ?(\\d+) ([+-]\\d{4})`, "m").exec(head);
+  const who = (kind: string) => new RegExp(`^${kind} (.*?) ?<([^>\\n]*)> ?(\\d+) ([+-]\\d{4})`, "m").exec(head);
   const [author, committer] = [who("author"), who("committer")];
   const tree = /^tree ([0-9a-f]{40})/.exec(head)?.[1];
   if (!tree) throw new Refusal("unavailable", `The commit ${id} cannot be read.`);
   return {
     tree, parents: isEnd ? [] : Array.from(head.matchAll(/^parent ([0-9a-f]{40})$/gm), ([, parent]) => parent as string),
-    author: read(author?.[1] ?? ""), at: Number(author?.[2] ?? 0), zone: author?.[3] ?? "+0000", committedAt: Number(committer?.[2] ?? 0), message: end < 0 ? "" : read(text.slice(end + 2)),
+    author: read(author?.[1] ?? ""), email: read(author?.[2] ?? ""), at: Number(author?.[3] ?? 0), zone: author?.[4] ?? "+0000", committedAt: Number(committer?.[3] ?? 0), message: end < 0 ? "" : read(text.slice(end + 2)),
   };
 }
 

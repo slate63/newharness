@@ -26,11 +26,11 @@ export const isSafePath = (path: string): boolean => path !== "" && !/[\0\ufffd\
 /** The files of the workspace, named from its folder. What a folder holds is asked for once and kept until this program changes something there. */
 export class GitFiles {
   readonly #asks: Asks;
-  readonly #root: string;
+  readonly root: string;
   readonly #seen = new Map<string, Map<string, EngineStat> | undefined>();
-  constructor(asks: Asks, root: string) { this.#asks = asks; this.#root = root; }
+  constructor(asks: Asks, root: string) { this.#asks = asks; this.root = root; }
 
-  #at(path: string): string { return path ? `${this.#root}/${path}` : this.#root; }
+  #at(path: string): string { return path ? `${this.root}/${path}` : this.root; }
   /** Undefined when it is no folder, or is not there. */
   list(folder: string): Map<string, EngineStat> | undefined {
     if (this.#seen.has(folder)) return this.#seen.get(folder);

@@ -11,8 +11,11 @@ export function der(tag: number, ...parts: (Buffer | string)[]): Buffer {
 const list = (...parts: (Buffer | string)[]) => der(0x30, ...parts);
 const text = (value: string) => Buffer.from(value);
 const extension = (id: string, value: Buffer, critical = false) => list(der(6, id), ...(critical ? [der(1, "ff")] : []), der(4, value));
-/** With a zero in front of a first byte that would make the number negative. */
-const number = (value: Buffer) => der(2, (value[0] ?? 0) & 0x80 ? Buffer.concat([Buffer.from([0]), value]) : value);
+/** In as few bytes as it can be, as DER wants it, and with a zero in front of a first byte that would make the number negative. */
+function number(value: Buffer): Buffer {
+  const first = value.findIndex((byte) => byte !== 0), short = first < 0 ? Buffer.alloc(1) : value.subarray(first);
+  return der(2, short.readUInt8(0) & 0x80 ? Buffer.concat([Buffer.alloc(1), short]) : short);
+}
 const time = (date: Date) => der(0x17, text(`${date.toISOString().replace(/[-:T]/g, "").slice(2, 14)}Z`));
 const ecdsa = list(der(6, "2a8648ce3d040302"));
 const publicDer = (key: KeyObject) => (key.type === "private" ? createPublicKey(key) : key).export({ type: "spki", format: "der" });

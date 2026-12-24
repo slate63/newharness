@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import type { KeyObject } from "node:crypto";
 
-const longest = 30_000, mostOutput = 1024 * 1024;
+const longest = 30_000, mostOutput = 1024 * 1024, mostTries = 3;
 
 /** Whether a certificate can be asked for in this name: small letters, with `*.` at most in front. Nothing in it can mean something to `openssl`. */
 export const isCertifiable = (name: string): boolean => name.length <= 253 && /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(name);
@@ -13,7 +13,15 @@ const said = (text: string) => text.slice(0, 2000).replace(/[A-Za-z0-9+/=_-]{40,
  * Runs `openssl` and gives back what it wrote. A key goes in as `input` and is read with `/dev/stdin` as its file, because arguments and files can be
  * seen by other programs. `cat` stands in between because Node hands a program a socket, and Linux opens `/dev/stdin` only when it is a pipe.
  */
-export function runOpenssl(args: readonly string[], input: string | Buffer): Promise<Buffer> {
+export async function runOpenssl(args: readonly string[], input: string | Buffer): Promise<Buffer> {
+  for (let tries = 1; ; tries++) {
+    try { return await runOnce(args, input); } catch (error) {
+      // About once in a thousand runs under load the system does not let version 3 open its own input. Nothing was read or made then.
+      if (tries === mostTries || !/Could not open .*\/dev\/stdin/.test((error as Error).message)) throw error;
+    }
+  }
+}
+function runOnce(args: readonly string[], input: string | Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const { PATH = "", LD_PRELOAD } = process.env;
     // LD_PRELOAD is how the container keeps other programs from reading the memory of this one. A group of its own, so that all three end together.

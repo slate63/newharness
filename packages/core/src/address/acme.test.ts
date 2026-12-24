@@ -247,6 +247,10 @@ describe("when a certificate is to be renewed", () => {
     expect(shown.replaceAll(":", "").toLowerCase()).toContain(Buffer.from(keyPart!, "base64url").toString("hex"));
   });
 
+  it("can be read whatever its number begins with", () => {
+    for (const [serial, shown] of [["0012345678", "12345678"], ["0087654321", "87654321"], ["0000000001", "01"], ["8765432100", "8765432100"]]) expect(new X509Certificate(made(serial)).serialNumber, serial).toBe(shown);
+  });
+
   it("is left to the caller when the authority says nothing that can be used", async () => {
     expect(await authority.renewal(made())).toBeNull();
     for (const renewalWindow of [{ start: "2027-02-03T04:00:00Z", end: "2027-02-01T04:00:00Z" }, { start: "soon", end: "later" }]) {
@@ -309,6 +313,27 @@ describe("the program openssl", () => {
     await expect(runOpenssl(["x509", "-in", "/dev/stdin"], "nothing")).rejects.toThrow(/^openssl x509 failed: .+/);
     vi.stubEnv("PATH", "/nowhere");
     await expect(runOpenssl(["version"], "")).rejects.toThrow(/^openssl version failed: .+/);
+  });
+  it("is started again when it could not open its input, three times at most, and not for another reason", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "nh-openssl-")), runs = () => readFileSync(join(folder, "runs"), "utf8").length;
+    const standIn = (fails: number, words: string) => {
+      writeFileSync(join(folder, "runs"), "");
+      writeFileSync(join(folder, "openssl"), `#!/bin/sh\nprintf x >> '${folder}/runs'\n[ "$(wc -c < '${folder}/runs')" -gt ${fails} ] && exec cat\necho '${words}' >&2\nexit 1\n`);
+      chmodSync(join(folder, "openssl"), 0o755);
+    };
+    try {
+      vi.stubEnv("PATH", `${folder}:${process.env.PATH}`);
+      const closed = "Could not open file or uri for loading private key from /dev/stdin: Bad file descriptor";
+      standIn(2, closed);
+      expect((await runOpenssl(["req"], "the key")).toString()).toBe("the key");
+      expect(runs()).toBe(3);
+      standIn(9, closed);
+      await expect(runOpenssl(["req"], "the key")).rejects.toThrow("Bad file descriptor");
+      expect(runs()).toBe(3);
+      standIn(9, "Could not read private key from /dev/stdin");
+      await expect(runOpenssl(["req"], "the key")).rejects.toThrow("Could not read");
+      expect(runs()).toBe(1);
+    } finally { rmSync(folder, { recursive: true, force: true }); }
   });
   it("may end without reading everything, and may not write without end", async () => {
     expect((await runOpenssl(["version"], Buffer.alloc(5_000_000))).toString()).toMatch(/SSL/);

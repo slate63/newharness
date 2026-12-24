@@ -47,7 +47,7 @@ describe("a name with a certificate", () => {
     await w.propose({ service: "cloudflare", name: "Home.example.com" });
     await w.later(look);
     await w.later(look);
-    expect(w.proposed()).toMatchObject({ url: "https://home.example.com:8080", step: "check" });
+    expect(w.proposed(), w.h.log.join("\n")).toMatchObject({ url: "https://home.example.com:8080", step: "check", problem: "" });
     expect(w.names.records).toEqual([...theirs, ...["home.example.com", "*.home.example.com"].map((name) => expect.objectContaining({ name, type: "A", content: "192.168.1.20", proxied: false }))]);
     expect(w.hosts()).toEqual(["authority.example:443", "api.cloudflare.com:443"]);
   });
@@ -105,7 +105,7 @@ describe("the proof", () => {
     await w.later(10 * minute);
     expect(w.proposed().work?.looks).toBe(0);
     await w.later(look);
-    expect(w.proposed().step).toBe("check");
+    expect(w.proposed(), w.h.log.join("\n")).toMatchObject({ step: "check", problem: "" });
   });
   it("ends the work when it was never seen", async () => {
     w.names.publishes = false;
@@ -123,7 +123,7 @@ describe("the proof", () => {
     expect(w.proposed().work?.order?.proofs.map(({ status }) => status).toSorted()).toEqual(["pending", "valid"]);
     w.restart();
     await w.later(look);
-    expect(w.proposed().step).toBe("check");
+    expect(w.proposed(), w.h.log.join("\n")).toMatchObject({ step: "check", problem: "" });
     expect(w.names.done).toEqual(["leads to 192.168.1.20", "txt written", "txt written", "txt cleared"]);
     expect(w.authority.requests.filter(({ path }) => path === "/new-order")).toHaveLength(1);
     expect(w.authority.accounts).toBe(1);
@@ -136,7 +136,7 @@ describe("the proof", () => {
     expect(w.proposed()).toMatchObject({ step: "certificate", work: { order: { status: "processing" } } });
     await w.later(5000);
     await w.later(5000);
-    expect(w.proposed().step).toBe("check");
+    expect(w.proposed(), w.h.log.join("\n")).toMatchObject({ step: "check", problem: "" });
   });
 });
 

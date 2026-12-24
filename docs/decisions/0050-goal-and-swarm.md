@@ -52,6 +52,7 @@ What is given up:
 - A long goal can be read in full only by pointing at it.
 - With commands as plain text the wish for helpers is passed on, but cannot be met.
 - A `delegate` call that was closed by a restart counts as not handed on, so the model may hand the same files on twice.
+- A rewind of the conversation goes back to the goal as it stood at that point. A goal that was taken away or reached later can stand again, and one that was set later is gone. The line above the message box shows which.
 
 **Not tried yet:** how well a real model keeps to the two beginnings. Unit tests, types and lint ran on the developer's machine for the first two steps only: the shapes of the messages, and reading a goal and a swarm from the events. Everything after that, the browser tests among it, ran on GitHub alone.
 

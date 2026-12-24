@@ -573,7 +573,7 @@ export class Engine {
   /** After a move to another branch. `shown`: the model that is to answer there. Without one it is that of the branch, or the one chosen for the next message. */
   followBranch(space: UserSpace, id: string, shown: ModelRef = space.conversation(id).nextModel ?? this.modelInUse(space, id) ?? space.conversation(id).model): void {
     this.#moveModels(space, id, shown);
-    // The goal is that of the branch.
+    // The goal may be another one here.
     this.announce(space, id);
     this.sendContext(space, id);
   }
@@ -678,7 +678,8 @@ export class Engine {
     const run = this.#runs.get(id);
     const waiting = run?.notes.at(-1);
     if (goal === null && !(waiting ? waiting.label === "goal" : goalOn(path))) return;
-    if (!path.some((event) => event.kind === "user")) throw new UserError("conflict", "Say what to do first, then set the goal.");
+    // Taking a goal away needs no message: while a first message is being edited the path has none for a moment.
+    if (goal !== null && !path.some((event) => event.kind === "user")) throw new UserError("conflict", "Say what to do first, then set the goal.");
     const note = goal === null ? clearNotice : goalNotice(goal);
     if (run) {
       // A summary under way takes no messages either.

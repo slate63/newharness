@@ -235,7 +235,7 @@ export class Engine {
     const { missedSnapshots: _missed, refusedPictures: _refused, helper: _helper, ...shown } = conversation;
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
     const isJob = conversation.kind === "agent" && space.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ?", conversation.id) !== undefined;
-    return { ...shown, ...(isJob ? { isJob } : {}), skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", commands: this.#hooks.commands(space, conversation) };
+    return { ...shown, ...(isJob ? { isJob } : {}), skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", goal: null, commands: this.#hooks.commands(space, conversation) };
   }
 
   announce(space: UserSpace, id: string): void {

@@ -130,6 +130,8 @@ export const Conversation = z.object({
   nextModel: ModelRef.nullable().default(null),
   /** What it is doing now. */
   activity: z.enum(["idle", "queued", "running", "waiting"]),
+  /** The goal that stands: the condition the work goes on until. Read from the events and never stored. */
+  goal: z.string().nullable(),
   /** Where its commands run. A server from before this was told does not send it. */
   commands: CommandStatus.optional(),
   /** Whether the person lets it use the web. Without a value it does not. It does only as far as the administrator allows, which `web.status` tells. */
@@ -196,6 +198,8 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
     /** A call that the person asks for with this message. The server makes it before the model is asked. */
     start: z.object({ tool: z.enum(["delegate", "activate_skill"]), arguments: z.string().max(100_000) }).optional(),
     about: MessageAbout.optional(),
+    /** The person asked for this task to be handed to helpers. `atOnce`: how many the model connection lets run at the same time. */
+    swarm: z.object({ atOnce: z.number().int().min(1) }).optional(),
   }) }),
   z.object({ ...base, kind: z.literal("assistant"), body: z.object({
     text: z.string(), reasoning: z.string(), toolCalls: z.array(ToolCall), model: z.string(), finish: z.enum(["stop", "tools", "length", "stopped", "failed"]),
@@ -213,7 +217,7 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
     callId: z.string(), name: z.string(), ok: z.boolean(), text: z.string(), summary: z.string(), spill: z.string().optional(), detail: z.unknown().optional(),
   }) }),
   /** Text given to the model outside a user message: a permission change, an offered skill, a new file. */
-  z.object({ ...base, kind: z.literal("notice"), body: z.object({ text: z.string(), label: z.string(), /** Pictures that the model program did not accept, which are left out from here on. */ pictures: z.array(id).optional() }) }),
+  z.object({ ...base, kind: z.literal("notice"), body: z.object({ text: z.string(), label: z.string(), /** Pictures that the model program did not accept, which are left out from here on. */ pictures: z.array(id).optional(), /** The person's condition, only with the label `goal`. */ goal: z.string().max(2000).optional() }) }),
   /** Collapses older tool results to one line each. */
   z.object({ ...base, kind: z.literal("trim"), body: z.object({ collapsed: z.array(z.string()) }) }),
 ]);

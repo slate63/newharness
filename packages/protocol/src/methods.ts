@@ -148,6 +148,8 @@ export const coreMethods = {
   "conversations.regenerate": method(z.object({ id, eventId: id, model: e.ModelRef.optional() }), done),
   "conversations.selectBranch": method(z.object({ id, eventId: id }), z.object({ head: id })),
   "conversations.stop": method(z.object({ id }), done),
+  /** Sets the condition that agent work goes on until, or clears it with null. Only from a browser. */
+  "conversations.setGoal": method(z.object({ id, goal: z.string().trim().min(1).max(2000).nullable() }), done),
   /** What one helper has done so far. Also subscribes this connection to its work until `conversations.closeHelper` or the end of the call. */
   "conversations.openHelper": method(helper, e.HelperWork),
   "conversations.closeHelper": method(helper, done),

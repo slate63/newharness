@@ -33,6 +33,8 @@ export type CoreConfig = {
   firstLimits: Partial<ServerSettings["limits"]>;
   /** Also offers the services on the list that nobody has tried yet. */
   untriedServices?: boolean;
+  /** The parts of the built-in shell, which interprets commands where the sandbox cannot run them. Null: there is none here. */
+  engine?: { deno: string; folder: string; start: string } | null;
   /** How long a conversation is quiet before it is reviewed for things to remember. */
   idleReviewMs?: number;
   /** Makes a model's replies repeatable, for the scripted goals. */

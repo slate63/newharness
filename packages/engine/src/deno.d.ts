@@ -6,4 +6,7 @@ declare const Deno: {
   stdout: { writeSync(from: Uint8Array): number };
   permissions: { revokeSync(which: { name: string }): unknown };
   exit(code: number): never;
+  openSync(path: string): unknown;
+  connect(to: { hostname: string; port: number }): Promise<unknown>;
+  Command: new (program: string) => { outputSync(): unknown };
 };

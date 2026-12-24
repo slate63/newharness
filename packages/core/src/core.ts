@@ -71,6 +71,7 @@ import { type AllowHost, runTool } from "./tools/run.ts";
 import type { StoredConversation } from "./conversation/store.ts";
 import type { Tool } from "./tools/tool.ts";
 import { Workspaces } from "./workspace/registry.ts";
+import { builtInSource } from "./workspace/engines/built-in.ts";
 import { enginesOf } from "./workspace/engines/engines.ts";
 import { sandboxSource } from "./workspace/engines/sandbox.ts";
 import { checkSandbox, type SandboxStatus } from "./workspace/sandbox-status.ts";
@@ -140,6 +141,8 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   // Where commands run is asked for each conversation. Features make other places known.
   const engines = enginesOf({ spaces });
   engines.set("sandbox", sandboxSource(() => sandbox));
+  const shell = config.engine ? builtInSource({ config: config.engine, mayRun: () => settings().builtInEngine, whyNoSandbox: () => (sandbox.available ? "" : sandbox.reason), log: config.log }) : undefined;
+  if (shell) engines.set("built-in", shell);
   const commandsFor = engines.status.bind(engines);
   const workspaces = new Workspaces(engines);
   const skills = new Skills(config.skillsDir, spaces, workspaces);
@@ -336,7 +339,8 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   }
   await network.apply();
   sandbox = await checkSandbox();
-  config.log(sandbox.available ? "Command sandbox: ready" : `Command sandbox: not available, so commands are refused. ${sandbox.reason}`);
+  config.log(sandbox.available ? "Command sandbox: ready" : `Command sandbox: not available${shell ? "" : ", so commands are refused"}. ${sandbox.reason}`);
+  if (!sandbox.available) await shell?.check();
 
   const routes: Route[] = [panelRoutes(services, frames), skillUpload(services), fileUploads(services), connectorRoutes(services), workspaceUpload(services), ...features.routes];
   const handlers: Handlers = { ...ownHandlers, ...features.handlers };

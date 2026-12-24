@@ -217,3 +217,10 @@ it("sends one notification for one question in a job", async () => {
   await wait(200);
   expect(ada.events.filter((event) => event.type === "notification")).toHaveLength(1);
 });
+
+it("a server has the built-in shell only when it is told to try it", () => {
+  const shellOf = (env: NodeJS.ProcessEnv) => { const read = readConfig({ NH_DATABASE: "embedded", ...env }); return read.ok ? read.config.core.engine : read.reason; };
+  expect(shellOf({})).toBeNull();
+  expect(shellOf({ NH_ENGINE_TRIAL: "yes" })).toBeNull();
+  expect(shellOf({ NH_ENGINE_TRIAL: "1" })).toMatchObject({ folder: "/usr/local/lib/newharness/engine", start: "/usr/local/lib/newharness/engine-start" });
+});

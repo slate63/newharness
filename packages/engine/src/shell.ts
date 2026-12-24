@@ -35,6 +35,8 @@ export async function runShell(start: Pick<EngineStart, "folder" | "environment"
   }));
   const steps = limits.steps;
   const bash = new Bash({
+    // Nothing here may wait for the clock of the system: that takes a file which this program can no longer open.
+    sleep: async (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); },
     fs: files, cwd: start.folder, env: { ...start.environment }, commands, customCommands,
     executionLimits: {
       maxCommandCount: steps, maxLoopIterations: steps, maxAwkIterations: steps, maxSedIterations: steps, maxJqIterations: steps, maxExecutionTimeMs: limits.timeMs,
@@ -49,6 +51,7 @@ export async function runShell(start: Pick<EngineStart, "folder" | "environment"
   }
   // The two are not made one inside the shell, because it would then send errors through pipes as well.
   let output = (result.stdout + (result.stdout && result.stderr && !result.stdout.endsWith("\n") ? "\n" : "") + result.stderr).replace(/^(?:bash: (?:line \d+: )?)([^\s:]+): command not found$/gm, (_, name: string) => notThere(name));
+  output = output.replace(/^bash: (\S+): command not available in browser environments\..*$/gm, (_, name: string) => notThere(name));
   output = output.replace(/^.*(?:increase executionLimits\.|iteration limit exceeded|exceeded maximum iterations).*$/gm, tooLong(steps));
   const unsaid = [...files.refusals].filter((sentence) => !output.includes(sentence)).map((sentence) => `[${sentence}]\n`);
   if (unsaid.length && output && !output.endsWith("\n")) output += "\n";

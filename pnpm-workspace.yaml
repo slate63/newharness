@@ -5,10 +5,9 @@ minimumReleaseAgeExclude:
   - '@electric-sql/pglite@0.6.4'
 onlyBuiltDependencies:
   - esbuild
-# Programs in machine code that just-bash can use when it runs in Node. It never does here.
-ignoredOptionalDependencies:
-  - '@mongodb-js/zstd'
-  - node-liblzma
 overrides:
   # Older ones take far too long over deeply nested pages. Not needed once linkedom brings a newer htmlparser2.
   htmlparser2>domutils: ^4.1.2
+  # Programs in machine code that just-bash can use when it runs in Node. It never does here.
+  'just-bash>@mongodb-js/zstd': '-'
+  just-bash>node-liblzma: '-'

@@ -17,7 +17,7 @@ export type EngineCode = z.infer<typeof EngineCode>;
 
 export const ToEngine = z.discriminatedUnion("type", [
   z.object({
-    type: z.literal("start"), role: z.enum(["shell", "python"]), command: z.string().optional(), args: z.array(z.string()).optional(), stdin: z.string().optional(),
+    type: z.literal("start"), role: z.enum(["shell", "python", "check"]), command: z.string().optional(), args: z.array(z.string()).optional(), stdin: z.string().optional(),
     folder: z.string(), environment: Environment, limits: EngineLimits,
   }),
   z.discriminatedUnion("ok", [
@@ -50,7 +50,7 @@ export const FromEngine = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), version: z.string() }),
   /** What a program prints while it runs. */
   z.object({ type: z.literal("live"), text: z.string() }),
-  /** `errors`: what a program that the shell asked for wrote to its error output. */
+  /** `errors`: what a program that the shell asked for wrote to its error output. From a check: the ways out that were open. */
   z.object({ type: z.literal("done"), exitCode: z.number(), output: z.string(), errors: z.string().optional(), folder: z.string(), environment: Environment }),
   EngineAsk,
 ]);

@@ -58,4 +58,6 @@ export type EngineSource = {
   open(place: EnginePlace): CommandEngine;
 };
 
-export const cannotRun = ({ reason }: Pick<CommandStatus, "reason">): UserError => new UserError("unavailable", `Commands cannot run on this server: ${reason}`);
+/** The administrator took the place away. */
+export const switchedOff = "This is switched off now.";
+export const cannotRun = ({ reason }: Pick<CommandStatus, "reason">): UserError => new UserError("unavailable", reason === switchedOff ? reason : `Commands cannot run on this server: ${reason}`);

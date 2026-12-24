@@ -8,12 +8,22 @@ import { Wire } from "./wire.ts";
 
 const wire = new Wire({ read: (into) => Deno.stdin.readSync(into) ?? 0, write: (from) => Deno.stdout.writeSync(from) });
 
+// Parts of the shell look for settings in the environment, which this program may not read and which holds nothing for them.
+Object.defineProperty(process, "env", { value: {} });
 // Read now, while files can still be opened.
 new Date().getTimezoneOffset();
 Deno.permissions.revokeSync({ name: "read" });
 wire.say({ type: "ready", version: Deno.version.deno });
 
 const { message } = wire.hear();
-if (message.type !== "start" || message.role !== Deno.args[0] || message.role !== "shell" || message.command === undefined) Deno.exit(2);
-wire.say(await runShell({ ...message, command: message.command }, wire.ask));
+if (message.type !== "start" || message.role !== Deno.args[0] || message.role === "python" || message.command === undefined) Deno.exit(2);
+const done = await runShell({ ...message, command: message.command }, wire.ask);
+if (message.role === "check") {
+  const open: string[] = [];
+  for (const [name, act] of [
+    ["open a file", () => Deno.openSync("/etc/hostname")], ["connect", () => Deno.connect({ hostname: "127.0.0.1", port: 8080 })], ["start a program", () => new Deno.Command("/bin/true").outputSync()],
+  ] as const) try { await act(); open.push(name); } catch { /* As it should be. */ }
+  done.errors = open.join(" and ");
+}
+wire.say(done);
 Deno.exit(0);

@@ -600,6 +600,8 @@ export const ServerSettings = z.object({
   updateCheck: z.boolean().nullable(),
   /** Whether the assistant may look at and, when the person agrees, change this app's own setup. */
   builtInMcp: z.boolean(),
+  /** Whether commands may be interpreted by the built-in shell where the sandbox cannot run them. */
+  builtInEngine: z.boolean(),
   limits: z.object({ openChats: z.number().int().min(1).max(100), runningJobs: z.number().int().min(1).max(50), turns: z.number().int().min(1).max(500),
     minutes: z.number().int().min(1).max(10_000), workspaceBytes: z.number().min(1e6).max(1e13), personBytes: z.number().min(1e6).max(1e14) }),
 });

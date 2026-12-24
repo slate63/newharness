@@ -15,7 +15,8 @@ import { cannotRun } from "../workspace/engines/engine.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { type Answer, defineTool, notAllowed, notAllowedLine, type Tool, type ToolContext } from "./tool.ts";
 
-const foregroundLimit = 120_000;
+/** What is told when a command took too long, which depends on where it ran. */
+const tooLong = (engine: CommandStatus["engine"]) => (engine === "built-in" ? "[Stopped after 300 seconds.]" : "[Stopped after 120 seconds. Use background for long commands.]");
 
 /** Whether a command of agent work does nothing but look. That of a helper with limits on its files is never taken for one, and git only where its config is known. */
 function onlyLooks(command: string, context: ToolContext, spaces: UserSpaces, engine: CommandStatus["engine"], services?: () => Services): boolean {
@@ -158,11 +159,11 @@ export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: 
       return { text: `Started in the background as ${started.handle}. Its output goes to ${started.outputPath}; read that file to check on it.`, summary: `started ${started.handle}: ${short}`, detail: { command, ...started } };
     }
     const { command: line, environment } = looks && workspace.commands.engine !== "built-in" ? asLook(command) : { command, environment: {} };
-    const result = await workspace.run(line, { timeoutMs: foregroundLimit, signal: context.signal, onOutput: context.stream, environment });
+    const result = await workspace.run(line, { signal: context.signal, onOutput: context.stream, environment });
     if (result.stopped) throw new Error("Stopped.");
     const network = await offerHosts(workspace.refusedHosts(), context, spaces, allowHost);
     const made = await madeBy(context, spaces, services);
-    const status = result.timedOut ? `[Stopped after ${foregroundLimit / 1000} seconds. Use background for long commands.]` : result.exitCode === 0 ? "" : `[Exit code ${result.exitCode}]`;
+    const status = result.timedOut ? tooLong(workspace.commands.engine) : result.exitCode === 0 ? "" : `[Exit code ${result.exitCode}]`;
     return {
       ok: result.exitCode === 0 && !result.timedOut, text: [[result.output.trimEnd(), status, network].filter(Boolean).join("\n") || "(No output. Exit code 0.)", made.text].filter(Boolean).join("\n"),
       summary: `ran ${short} (${result.timedOut ? "timed out" : `exit ${result.exitCode}`})`, detail: { command, exitCode: result.exitCode, ...(result.timedOut ? { timedOut: true } : {}), ...(made.ids.length ? { made: made.ids } : {}) },

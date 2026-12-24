@@ -54,8 +54,17 @@ describe("commands", () => {
     expect(read("/workspace/x")).toBe("a\nb\n");
   });
   it("can be put in a loop", async () => expect((await made().prints("for i in 1 2 3; do echo $i; done | wc -l")).trim()).toBe("3"));
+  it("wait without the clock of the system, which cannot wake them once nothing can be opened", async () => {
+    const { prints } = made();
+    let woken = false;
+    const timer = setTimeout(() => { woken = true; }, 0);
+    expect(await prints("sleep 0.2; echo slept; echo abc | gzip | gunzip")).toBe("slept\nabc\n");
+    expect(woken).toBe(false);
+    clearTimeout(timer);
+  });
   it("that are not there say what is", async () => {
     const { run } = made();
+    expect((await run("yq . x")).output).toContain("yq: not available here. This server");
     const sentence = (name: string) => `${name}: not available here. This server runs commands in a small built-in shell: only shell text commands and python3.`;
     expect(await run("npm test")).toMatchObject({ exitCode: 127, output: `${sentence("npm")}\n` });
     expect((await run("echo one; node -v; curl http://example.com; pip install x")).output).toBe(`one\n${["node", "curl", "pip"].map((name) => `${sentence(name)}\n`).join("")}`);

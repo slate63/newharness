@@ -14,5 +14,8 @@ export function withoutNetwork(command: readonly string[]): string[] {
   return ["/usr/local/lib/newharness/no-network", ...command];
 }
 
-/** Keeps other processes of the same user out of one that can use the network. */
+/** Keeps other processes of the same user out of one: they can then not open its memory, its environment or its files. */
 export const keepOut = { LD_PRELOAD: "/usr/local/lib/newharness/keep-out.so" };
+
+/** A Node program kept closed in this way. It is set for that program alone, because `bwrap` cannot work with it; and no signal opens a debugger. */
+export const keptOut = (args: readonly string[]): string[] => ["env", `LD_PRELOAD=${keepOut.LD_PRELOAD}`, process.execPath, "--disable-sigusr1", ...args];

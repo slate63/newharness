@@ -32,6 +32,23 @@ is_confined() {
     sudo grep -qP "^Uid:\t$1\t$1\t$1\t$1$" "/proc/$process/status" || { echo "process $process is another user"; exit 1; }
   done
 }
+# Nothing in the container can open the memory, the environment or the files of a part of the server
+cannot_be_read() {
+  docker exec -i -u "$1" newharness sh <<'X'
+sleep 60 & own=$!
+cat /proc/$own/environ > /dev/null || { echo "This check sees nothing at all"; exit 1; }
+seen=0
+for process in /proc/[0-9]*; do
+  case ${process#/proc/} in $$|$own) continue ;; esac
+  name=$(tr '\0' ' ' < $process/cmdline 2>/dev/null) || continue
+  for part in environ mem; do if (exec 3< $process/$part) 2>/dev/null; then echo "$part of a process can be opened: $name"; exit 1; fi; done
+  if ls $process/fd > /dev/null 2>&1; then echo "the files of a process can be opened: $name"; exit 1; fi
+  case $name in *core-main.ts*|*nethelper*|*"postgres -D"*) seen=$((seen + 1)) ;; esac
+done
+kill $own
+[ $seen -ge 3 ] || { echo "Only $seen of the server's three parts were found"; exit 1; }
+X
+}
 gone() { docker stop newharness >/dev/null; test "$(docker inspect -f '{{.State.ExitCode}}' newharness)" = 0; docker rm -v newharness >/dev/null; }
 
 sudo sysctl -qw user.max_user_namespaces=0
@@ -43,6 +60,7 @@ logged "Database: ready"
 logged "Setup code"
 logged "kept off the network by a system call filter"
 is_confined 10001
+cannot_be_read 10001:10001
 gone
 
 echo "== no system call filters either, as on some NAS systems"
@@ -63,6 +81,7 @@ address=$(hostname -I | cut -d" " -f1)
 curl -fs "http://$address:8080/api/session" >/dev/null
 test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://$address:8080/")" = 421
 is_confined 1026
+cannot_be_read 1026:100
 gone
 
 echo "== the same with --cap-add SYS_ADMIN"
@@ -73,6 +92,7 @@ logged "Database: ready"
 logged "Setup code"
 if [[ "$(docker logs newharness 2>&1)" == *"cannot keep the part"* ]]; then echo "It says the data part has a network"; exit 1; fi
 is_confined 1026
+cannot_be_read 1026:100
 for name in core-main.ts "postgres -D"; do
   process=$(pgrep -of "$name")
   test -z "$(sudo nsenter -t "$process" -n ip -o link show up)" || { echo "$name has a network"; exit 1; }

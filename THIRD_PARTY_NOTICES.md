@@ -119,13 +119,25 @@ Parts inside pdfjs-dist:
 
 ## Built-in shell
 
-These are put together into the one file `engine.js` when the image is built. The program that would run it is not in the image yet, so nothing uses it.
+What interprets commands on a machine whose kernel cannot confine programs. Nothing starts it yet. Versions and hashes are in `packages/engine/fetch-runtime.ts` and `packages/engine/wheels.json`. The licence texts of Deno, Pyodide and just-bash are in the image under `/usr/share/doc/newharness`, those of the Python packages inside their wheels under `/usr/local/lib/newharness/engine/wheels`.
 
-| Package | Licence |
+| Component | Licence |
 |---|---|
-| just-bash, with the packages it brings along in its own bundle | Apache-2.0, with parts under other permissive licences |
+| Deno | MIT |
+| Pyodide, unchanged; [its source](https://github.com/pyodide/pyodide/tree/314.0.8) | MPL-2.0 |
+| CPython, inside Pyodide | PSF-2.0 |
+| just-bash, with re2js (MIT), ieee754 (BSD-3-Clause) and other packages in its bundle | Apache-2.0 |
 | diff, sprintf-js | BSD-3-Clause |
 | zod | MIT |
+| numpy | BSD-3-Clause, with parts under 0BSD, MIT, Zlib and CC0-1.0 |
+| pandas, contourpy, cycler, kiwisolver, lxml, pypdf, ReportLab | BSD-3-Clause |
+| matplotlib | Matplotlib licence (based on PSF) |
+| fonttools, openpyxl, et_xmlfile, python-docx, python-pptx, pyparsing, pytz, six, charset-normalizer | MIT |
+| Pillow | MIT-CMU |
+| packaging | Apache-2.0 or BSD-2-Clause |
+| python-dateutil | Apache-2.0 and BSD-3-Clause |
+| typing-extensions | PSF-2.0 |
+| XlsxWriter | BSD-2-Clause |
 
 ## Files based on other work
 

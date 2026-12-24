@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { PostgresPlace } from "./config.ts";
+import { keepOut } from "./confine.ts";
 
 type Prepared = { ok: true; command: string[]; env: Record<string, string> } | { ok: false; reason: string };
 type Finished = { status: number | null; output: string; errors: string };
@@ -73,9 +74,11 @@ export async function preparePostgres(place: PostgresPlace, confine: (command: r
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   chmodSync(runDir, 0o700);
   const env: Record<string, string> = { PATH: process.env.PATH ?? "", LC_ALL: "C.UTF-8", TZ: "UTC", ...nameFor(runDir) };
+  // Nobody can look into the database's processes either.
+  env.LD_PRELOAD = [env.LD_PRELOAD, keepOut.LD_PRELOAD].filter(Boolean).join(":");
   try {
     if (!canBePrivate(folder, present ? data : undefined)) {
-      env.LD_PRELOAD = [env.LD_PRELOAD, "/usr/local/lib/newharness/open-folder.so"].filter(Boolean).join(":");
+      env.LD_PRELOAD += ":/usr/local/lib/newharness/open-folder.so";
       env.NH_OPEN_FOLDER = data;
       console.warn(`The storage of ${folder} decides itself who can open files, so the server cannot make the database private. It works, but check on the storage that only the right people can open that folder.`);
     }

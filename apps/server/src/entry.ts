@@ -13,7 +13,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { readConfig } from "./config.ts";
-import { confinedCommand, keepOut, withoutNetwork } from "./confine.ts";
+import { confinedCommand, keepOut, keptOut, withoutNetwork } from "./confine.ts";
 import { createDatabase, preparePostgres, startPostgres, stopPostgres } from "./postgres.ts";
 
 const refuse = (reason: string): never => {
@@ -75,14 +75,14 @@ if (role !== "network" && postgres) {
 }
 if (role !== "core" && !stopping) start([process.execPath, join(import.meta.dirname, "../../../packages/nethelper/src/main.ts")], { ...keepOut, NH_HELPER_CONFIG: JSON.stringify(helper) });
 if (role !== "network" && !stopping) {
-  let command = [process.execPath, "--disable-warning=ExperimentalWarning", join(import.meta.dirname, "core-main.ts")];
+  let command = keptOut(["--disable-warning=ExperimentalWarning", join(import.meta.dirname, "core-main.ts")]);
   if (hasNetwork) {
     if (works(confinedCommand)) command = confinedCommand(command);
     else if (filtered) {
       command = withoutNetwork(command);
       console.log("This host gives the container no network namespace, so the core is kept off the network by a system call filter.");
     } else {
-      // Such a kernel has no command sandbox either, so nothing a model writes is run here.
+      // Such a kernel has no command sandbox either. What a model writes can only be interpreted there, in a process that may open nothing.
       console.warn("This host's kernel cannot keep the part that holds your data off the network. The server works, and still sends everything through its logged way out. For the extra protection add --cap-add SYS_ADMIN; see \"On a NAS\" in README.md.");
     }
   }

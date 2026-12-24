@@ -3,6 +3,9 @@ import { type ChildProcess, fork } from "node:child_process";
 /** So many processes for each kind of work. */
 export const atOnce = 2;
 
+/** In the image a library keeps other processes from looking into the server's. It goes along; nothing else does. */
+const closed = process.env.LD_PRELOAD ? { LD_PRELOAD: process.env.LD_PRELOAD } : {};
+
 /** What became of the work: "late" when its time ran out, "failed" when the process ended without an answer. */
 export type Outcome<Result> = { ended: "answered"; result: Result } | { ended: "late" | "failed" };
 
@@ -22,7 +25,7 @@ export function apart<Input, Result>(worker: string, { megabytes, longestMs }: {
     return new Promise((resolve) => {
       const free = () => { const next = waiting.shift(); if (next) next(); else running--; };
       let child: ChildProcess;
-      try { child = fork(worker, [], { execArgv, env: {}, serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"] }); }
+      try { child = fork(worker, [], { execArgv, env: closed, serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"] }); }
       catch { free(); resolve({ ended: "failed" }); return; }
       const timer = setTimeout(() => finish({ ended: "late" }), longestMs);
       const finish = (outcome: Outcome<Result>) => { clearTimeout(timer); resolve(outcome); child.kill("SIGKILL"); };

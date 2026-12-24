@@ -1,6 +1,6 @@
 /*
- * Loaded into the processes that can use the network. Other processes of the same user can then not read or change their memory, so the
- * core cannot borrow the network from them. The kernel forgets this when a program starts, hence a library and not a setting.
+ * Loaded into the processes that can use the network or that hold people's data. Other processes of the same user can then not read or
+ * change their memory, nor open their environment and files. The kernel forgets this when a program starts, hence a library and not a setting.
  */
 #include <sys/prctl.h>
 

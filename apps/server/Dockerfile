@@ -20,13 +20,21 @@ COPY . .
 RUN pnpm build && rm -rf node_modules apps/*/node_modules packages/*/node_modules \
   && pnpm install --frozen-lockfile --prod >/dev/null
 
+# What the built-in shell runs with. Fetched anew only when one of these two files changes.
+FROM node AS engine
+RUN apt-get update && apt-get install -y --no-install-recommends bzip2 ca-certificates unzip
+WORKDIR /src
+COPY packages/engine/fetch-runtime.ts packages/engine/wheels.json ./
+RUN node fetch-runtime.ts /made && chmod -R a+rX /made
+
 # Small programs of our own; each says at its top what it is for.
 FROM ubuntu:26.04 AS helpers
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
 COPY apps/server/*.c /src/
 RUN mkdir /made && cd /src && gcc -shared -fPIC -O2 -Wall -Werror -o /made/open-folder.so open-folder.c \
   && gcc -shared -fPIC -O2 -Wall -Werror -o /made/keep-out.so keep-out.c && gcc -O2 -Wall -Werror -o /made/no-network no-network.c \
-  && gcc -O2 -Wall -Werror -o /made/launch launch.c
+  && gcc -O2 -Wall -Werror -o /made/launch launch.c \
+  && gcc -O2 -Wall -Wextra -Werror -o /made/engine-start engine-start.c
 
 FROM ubuntu:26.04
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
@@ -41,6 +49,10 @@ COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=helpers /made/ /usr/local/lib/newharness/
+COPY --from=engine /made/bin/deno /usr/local/bin/deno
+COPY --from=engine /made/engine /usr/local/lib/newharness/engine
+# Beside its runtime and outside /app, because Deno may read that one folder and no other.
+COPY --from=build /app/packages/engine/dist/engine.js /usr/local/lib/newharness/engine/engine.js
 COPY --from=build /app /app
 # The licences of the programs copied in above; those of the system packages are under /usr/share/doc.
 COPY --from=node /usr/local/LICENSE /usr/share/doc/node/LICENSE

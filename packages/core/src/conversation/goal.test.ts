@@ -12,7 +12,7 @@ function history() {
     user: () => { add("user", { text: "go", attachments: [] }); return h; },
     notice: (body: object) => { add("notice", body); return h; },
     reply: (text: string, calls: string[] = [], more: object = {}) => { add("assistant", { text, reasoning: "", model: "m", finish: calls.length ? "tools" : "stop", toolCalls: calls.map((name) => ({ id: "call_0", name, arguments: "{}" })), ...more }); return h; },
-    result: (name: string, ok = true) => { add("tool", { callId: "call_0", name, ok, text: "done", summary: "" }); return h; },
+    result: (name: string, ok = true, more: object = {}) => { add("tool", { callId: "call_0", name, ok, text: "done", summary: "", ...more }); return h; },
   };
   return h;
 }
@@ -86,14 +86,23 @@ describe("a goal read from the events", () => {
 
 describe("a swarm is owed", () => {
   const wanted = () => history().user().notice(swarmNotice);
-  it("from its notice until delegate worked", () => {
+  /** What delegate notes when helpers ran. */
+  const ran = { detail: { reports: [{ id: "a", state: "done" }] } };
+  it("from its notice until helpers ran", () => {
     expect(swarmOwed(history().user().path)).toBe(false);
     expect(swarmOwed(wanted().path)).toBe(true);
     expect(swarmOwed(wanted().reply("I will do it myself.").path)).toBe(true);
-    expect(swarmOwed(wanted().reply("", ["delegate"]).result("delegate").path)).toBe(false);
+    expect(swarmOwed(wanted().reply("", ["delegate"]).result("delegate", true, ran).path)).toBe(false);
+  });
+  it.each([
+    ["a list", { reports: [{ id: "a", state: "done" }, { id: "b", state: "failed" }] }],
+    ["one task", { task: "look around", turns: 3, state: "failed" }],
+  ])("helpers that ran count, also when one failed: %s", (_form, detail) => {
+    expect(swarmOwed(wanted().reply("", ["delegate"]).result("delegate", false, { detail }).path)).toBe(false);
   });
   it("still after a delegate that was refused, or another tool that worked", () => {
     expect(swarmOwed(wanted().reply("", ["delegate"]).result("delegate", false).path)).toBe(true);
+    expect(swarmOwed(wanted().reply("", ["delegate"]).result("delegate", false, { detail: { invalid: true } }).path)).toBe(true);
     expect(swarmOwed(wanted().reply("", ["bash"]).result("bash").path)).toBe(true);
   });
   it("only once: not after the model was sent back", () => {
@@ -103,7 +112,7 @@ describe("a swarm is owed", () => {
     expect(swarmOwed(wanted().reply("Done.").user().path)).toBe(false);
   });
   it("again for a newer one, though an older one was handed on", () => {
-    const h = wanted().reply("", ["delegate"]).result("delegate").reply("Done.").user().notice(swarmNotice);
+    const h = wanted().reply("", ["delegate"]).result("delegate", true, ran).reply("Done.").user().notice(swarmNotice);
     expect(swarmOwed(h.path)).toBe(true);
   });
 });

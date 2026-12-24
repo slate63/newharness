@@ -47,10 +47,12 @@ export function goalOn(path: readonly ConversationEvent[]): Goal | undefined {
 export const swarmNotice: EventOf<"notice">["body"] = { label: "swarm", text: "The user wants helpers to do this side by side. Split it into tasks that do not change the same files, hand all of them over in one delegate call, then check and join the reports. If it cannot be split, say why and do it yourself." };
 export const swarmAgain: EventOf<"notice">["body"] = { label: "swarm:again", text: "You have not handed this to helpers. Do it now with one delegate call, or say why it cannot be split." };
 
+/** Whether helpers ran, whatever became of them. A call of `delegate` that was refused has neither their reports nor, in its short form, the task. */
+const helpersRan = ({ name, detail }: EventOf<"tool">["body"]): boolean => name === "delegate" && typeof detail === "object" && detail !== null && ("reports" in detail || "task" in detail);
 /** Whether the person's last message asked for helpers, none got the task, and the model has not been sent back for it yet. */
 export function swarmOwed(path: readonly ConversationEvent[]): boolean {
   const since = path.slice(path.findLastIndex((event) => event.kind === "user") + 1);
   const wanted = since.findIndex((event) => event.kind === "notice" && event.body.label === swarmNotice.label);
   return wanted >= 0 && !since.slice(wanted + 1).some((event) =>
-    (event.kind === "tool" && event.body.name === "delegate" && event.body.ok) || (event.kind === "notice" && event.body.label === swarmAgain.label));
+    (event.kind === "tool" && helpersRan(event.body)) || (event.kind === "notice" && event.body.label === swarmAgain.label));
 }

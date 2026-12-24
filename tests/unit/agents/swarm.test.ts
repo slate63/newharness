@@ -1,21 +1,27 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { swarmNotice } from "../../../packages/core/src/conversation/goal.ts";
+import { defineTool, type ToolOutput } from "../../../packages/core/src/tools/tool.ts";
 import type { ConversationEvent, PermissionMode } from "../../../packages/protocol/src/index.ts";
 import type { TestClient } from "../../fixtures/client.ts";
 import type { FakeReply } from "../../fixtures/fake-model.ts";
+import { createHarness } from "../../fixtures/harness.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
 
-/** Whether the stand-in for `delegate` takes the tasks. */
-let takes = true;
+/** What the real tool returns when every helper did its task, when one failed, and when it refuses the list. */
+const allDone: ToolOutput = { text: "The report.", summary: "1 of 1 helpers done", detail: { reports: [{ id: "look", state: "done" }] } };
+const oneFailed: ToolOutput = { ok: false, text: "The reports.", summary: "1 of 2 helpers done: b failed", detail: { reports: [{ id: "a", state: "done" }, { id: "b", state: "failed" }] } };
+const refusedList: ToolOutput = { ok: false, text: "a needs b, b needs a", summary: "the list of tasks was refused" };
+/** What the stand-in for `delegate` returns. */
+let outcome = allDone;
 /** The real tool as the model sees it, without any helpers. */
 vi.mock(import("../../../packages/core/src/tools/delegate.ts"), async (original) => {
   const real = await original();
   return {
     ...real,
-    delegateTool: (...args: Parameters<typeof real.delegateTool>) => ({
-      ...real.delegateTool(...args), run: async () => (takes ? { text: "The report.", summary: "1 of 1 helpers done" } : { ok: false, text: "a needs b, b needs a", summary: "the list of tasks was refused" }),
-    }),
+    delegateTool: (...args: Parameters<typeof real.delegateTool>) => ({ ...real.delegateTool(...args), run: async () => outcome }),
   };
 });
 
@@ -30,7 +36,7 @@ beforeAll(async () => {
   writeFileSync(join(server.core.services.workspaceManager.folder(space(), workspaceId), "pages.txt"), "one, two and three\n");
 }, 60_000);
 afterAll(async () => { ada.close(); await server.stop(); }, 30_000);
-beforeEach(() => { takes = true; server.model.requests.length = 0; plays(); });
+beforeEach(() => { outcome = allDone; server.model.requests.length = 0; plays(); });
 
 const space = () => server.core.services.spaces.get(server.core.services.accounts.users()[0]?.id as string);
 const agent = async (mode: PermissionMode = "accept-edits", extra: object = {}) => (await ada.call("conversations.create", { kind: "agent", workspaceId, mode, effort: "low", ...extra })).id;
@@ -78,11 +84,32 @@ describe("/swarm", () => {
   });
 
   it("a refused delegate call does not count", async () => {
-    takes = false;
+    outcome = refusedList;
     plays(handsOn, says("I did it myself."), says("It cannot be split."));
     const { events } = await ada.say(await agent(), "/swarm look around");
     expect(course(events)).toEqual(["swarm", "reply", "delegate failed", "reply", "swarm:again", "reply"]);
     expect(server.model.requests).toHaveLength(3);
+  });
+
+  it("helpers that ran count, also when one failed", async () => {
+    outcome = oneFailed;
+    plays(handsOn, says("One part is missing."));
+    const { events } = await ada.say(await agent(), "/swarm look around");
+    expect(course(events)).toEqual(["swarm", "reply", "delegate failed", "reply"]);
+    expect(server.model.requests).toHaveLength(2);
+    expect(lastReply(events)).toMatchObject({ finish: "stop", text: "One part is missing." });
+  });
+
+  it("does not send a model back that writes its commands as plain text", async () => {
+    const tool = (name: string) => defineTool({ name, description: "", kinds: ["agent"], parameters: z.object({}), run: async () => ({ text: "", summary: "" }) });
+    const h = await createHarness(() => says("Done myself."), { tools: () => [tool("delegate"), tool("run")] });
+    h.connections.updateModel("ada", h.ref, { tools: false });
+    const { id } = h.create({ kind: "agent" });
+    await (await h.engine.send(h.ada, id, { text: "/swarm look around", attachments: [] }, { notices: [swarmNotice] })).finished;
+    const path = h.ada.conversations.path(id);
+    expect(path.find((event) => event.kind === "prefix")?.body).toMatchObject({ protocol: "shell" });
+    expect(course(path)).toEqual(["swarm", "reply"]);
+    expect(h.model.requests).toHaveLength(1);
   });
 
   it("is refused in a chat and in plan mode, and without a task", async () => {

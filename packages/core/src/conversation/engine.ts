@@ -913,10 +913,10 @@ export class Engine {
       }
     }
   }
-  /** Whether the work can be handed to helpers now. */
+  /** Whether the work can be handed to helpers now. With commands as plain text there is no way to call `delegate`. */
   #mayHandOn(space: UserSpace, run: Run): boolean {
     const conversation = space.conversation(run.conversationId);
-    return conversation.mode !== "plan" && mayUse(conversation, "delegate");
+    return conversation.mode !== "plan" && mayUse(conversation, "delegate") && this.#prefixOnPath(space, run.conversationId)?.prefix.body.protocol !== "shell";
   }
   /** The list that the model left unfinished with a reply that would end this run. A plan is only a list, and with commands as plain text there is no way to change one. */
   #leftOpen(space: UserSpace, run: Run, path: readonly ConversationEvent[]): OpenList | undefined {

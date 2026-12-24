@@ -1,6 +1,6 @@
 /** Every unit test and every browser test belongs to one group of `tests/groups.ts`, and every group has its job on GitHub. Run by `pnpm lint`. */
 import { globSync, readdirSync, readFileSync } from "node:fs";
-import { browserGroups, filesOf, groups } from "../tests/groups.ts";
+import { browserGroups, filesOf, groups, slow } from "../tests/groups.ts";
 
 const problems: string[] = [];
 const names = Object.keys(groups);
@@ -10,6 +10,7 @@ for (const [file, of] of found) {
   if (of.length === 0) problems.push(`${file}: no group runs this test. Put it into tests/unit/<group>/ (${names.join(", ")}), or name its folder in tests/groups.ts.`);
   if (of.length > 1) problems.push(`${file}: belongs to ${of.join(" and ")}. One group only.`);
 }
+for (const file of slow) if (!found.has(file)) problems.push(`tests/groups.ts: slow names ${file}, which is no test file.`);
 for (const entry of readdirSync("tests/unit")) if (!names.includes(entry)) problems.push(`tests/unit/${entry}: not a group. The groups are in tests/groups.ts.`);
 
 const browserNames = Object.keys(browserGroups), specs = globSync("**/*.spec.ts", { cwd: "tests/e2e" }).map((file) => file.replace(/\.spec\.ts$/, ""));

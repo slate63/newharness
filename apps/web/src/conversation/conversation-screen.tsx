@@ -20,6 +20,7 @@ import { loadPanel, openItem, panel } from "../state/panel.ts";
 import { link } from "../state/session.ts";
 import { useFeature, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
+import { showToast } from "../state/toasts.ts";
 import { useWorkspace } from "../state/workspaces.ts";
 import { closePanel, endPanel, setMenuOpen, showPanel, view, type PanelKind } from "../state/view.ts";
 import { strings } from "../strings.ts";
@@ -35,6 +36,7 @@ import { AboutLine } from "./about-line.tsx";
 import { Composer, useAttachBlock } from "./composer.tsx";
 import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
 import { EffortPicker, ModelPicker } from "./controls.tsx";
+import { GoalLine } from "./goal-line.tsx";
 import { buildItems, isAnswered, type EventOf, type Item } from "./history.ts";
 import { LinkGuard } from "./link-dialog.tsx";
 import { LiveReply, MarkerView, Reply, UserMessage } from "./messages.tsx";
@@ -214,8 +216,9 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         {context && <ContextWarning id={id} context={context} busy={busy} onCompact={jump} />}
         {context && current && <NextModelLine id={id} current={current} context={context} />}
         <ReadingBar scroller={scroller} />
+        <GoalLine id={id} goal={conversation.goal} />
         <Composer
-          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} agent={isAgent} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump)} onStop={busy ? stop : undefined}
+          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} agent={isAgent} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump, showToast)} onStop={busy ? stop : undefined}
           beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} research={!isAgent && !conversation.incognito} onSwitch={(web) => updateConversation({ id, web })} />}
           controls={
             <>

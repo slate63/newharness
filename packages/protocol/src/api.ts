@@ -33,7 +33,7 @@ import { Confirmation, type coreMethods, ErrorCode, type MethodName } from "./me
 
 /**
  * Every method says here what it does. `read` means nothing the person has, and nothing on the server, is different afterwards, and no program or service is started.
- * `browser` is for what could turn a stolen key into a lasting way in: keys, passwords and second factors.
+ * `browser` is for what could turn a stolen key into a lasting way in: keys, passwords and second factors, and for a goal, which keeps work going by itself.
  * These are the core's own methods. An area says it in its file in `areas/`.
  */
 export const coreAccess = {
@@ -43,7 +43,7 @@ export const coreAccess = {
   "settings.get": "read", "settings.update": "change", "account.storage": "read", "server.update": "change", "server.diagnostics": "read", "server.settings": "read", "server.updateSettings": "change", "server.audit": "read", "privacy.log": "read",
   "models.connections": "read", "models.saveConnection": "change", "models.deleteConnection": "change", "models.refresh": "change", "models.checkLengths": "change", "models.probe": "change", "models.updateModel": "change", "models.roles": "read", "models.setRoles": "change",
   "conversations.list": "read", "conversations.create": "change", "conversations.open": "read", "conversations.close": "change", "conversations.update": "change", "conversations.delete": "change", "conversations.send": "change", "conversations.unsend": "change", "conversations.fork": "change", "conversations.regenerate": "change",
-  "conversations.selectBranch": "change", "conversations.stop": "change", "conversations.openHelper": "read", "conversations.closeHelper": "read", "conversations.stopHelper": "change", "conversations.compact": "change", "conversations.answer": "change", "conversations.export": "read", "conversations.performance": "read", "conversations.contextLists": "read", "conversations.dismissSkill": "change",
+  "conversations.selectBranch": "change", "conversations.stop": "change", "conversations.setGoal": "browser", "conversations.openHelper": "read", "conversations.closeHelper": "read", "conversations.stopHelper": "change", "conversations.compact": "change", "conversations.answer": "change", "conversations.export": "read", "conversations.performance": "read", "conversations.contextLists": "read", "conversations.dismissSkill": "change",
   "conversations.stopBackground": "change", "conversations.approvePlan": "change", "conversations.continueAsAgent": "change",
   "projects.list": "read", "projects.create": "change", "projects.update": "change", "projects.delete": "change", "projects.removeFile": "change", "projects.downloadFile": "read", "attachments.remove": "change",
   "panel.list": "read", "panel.content": "read", "panel.frame": "read", "panel.restore": "change", "panel.download": "read",

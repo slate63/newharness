@@ -19,10 +19,10 @@ export const listNotice = ({ left, of }: OpenList): EventOf<"notice">["body"] =>
   text: `${left} of ${of} tasks on your list are not done, and your reply ended the work. Go on with the next one now. Mark what is done with todo. If one cannot be done, take it off the list and say why. If only the user can decide something, call ask_user.`,
 });
 
-/** Whether the last thing that happened is a pause by one of the sentences above. */
+/** Whether the last thing that happened is a pause: one of the sentences above, or `goalLeft` in goal.ts. */
 export function isPaused(path: readonly ConversationEvent[]): boolean {
   const last = path.findLast((event) => event.kind === "assistant" || event.kind === "user" || event.kind === "tool");
-  return last?.kind === "assistant" && last.body.finish === "stopped" && (last.body.problem ?? "").startsWith("Paused after");
+  return last?.kind === "assistant" && last.body.finish === "stopped" && (last.body.problem ?? "").startsWith("Paused ");
 }
 
 /** Where the run began: after the person's last message, or after they last let the work go on. */

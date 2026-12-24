@@ -24,7 +24,7 @@ import { canSpeak } from "../voice/device-voice.ts";
 import { read } from "../voice/player.ts";
 import { AboutLine } from "./about-line.tsx";
 import { madeFiles } from "./describe-call.ts";
-import { commentsWith, type EventOf, type Item, type Marker, type Step, type Versions } from "./history.ts";
+import { commentsWith, offersGoOn, type EventOf, type Item, type Marker, type Step, type Versions } from "./history.ts";
 import { itemTold } from "./item-told.ts";
 import { researchTold } from "../research/research-told.ts";
 import { ModelMenu } from "./model-menu.tsx";
@@ -72,6 +72,7 @@ export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind 
           {attachments.map((file) => <li key={file.id} className="chip" title={file.note}><Icon name="clip" size={14} /><span className="chip-name">{file.name}</span><small>{refused.has(file.id) ? strings.attachments.refused : strings.attachments.delivery[file.delivery]}{file.private && `, ${strings.attachments.makePrivate.toLowerCase()}`}</small></li>)}
         </ul>
       )}
+      {event.body.swarm?.atOnce === 1 && <p className="quiet-note" role="note">{strings.agent.oneAtATime}</p>}
       {!editing && (
         <footer className="message-foot">
           <CopyButton iconOnly small text={text} />
@@ -204,8 +205,7 @@ function OtherNameLine({ name, asked }: OtherName) {
 function Ending({ last, retry, goOn, busy }: { last: EventOf<"assistant">; retry: (() => Promise<unknown>) | null; goOn: (() => Promise<unknown>) | null; busy: boolean }) {
   const { finish, problem } = last.body;
   if (finish === "stop" || finish === "tools") return null;
-  // The server paused the work after a number of steps, and nobody stopped it.
-  if (finish === "stopped" && problem?.startsWith("Paused after")) {
+  if (offersGoOn(finish, problem)) {
     return <Notice tone="warn" action={goOn && <ActionButton small look="primary" blocked={busy ? words.busy : null} action={goOn}>{strings.starts.goOn}</ActionButton>}>{problem}</Notice>;
   }
   const said = finish === "stopped" ? words.stopped : finish === "length" ? words.length : words.failedReply;

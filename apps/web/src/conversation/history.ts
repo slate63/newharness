@@ -115,6 +115,9 @@ export function isAnswered(events: ConversationEvent[], head: string | null): bo
   return newest?.kind === "assistant" && newest.body.finish !== "tools";
 }
 
+/** The server paused the work by itself, so "Go on" is offered. Nobody stopped it. */
+export const offersGoOn = (finish: EventOf<"assistant">["body"]["finish"], problem: string | undefined): boolean => finish === "stopped" && problem?.startsWith("Paused ") === true;
+
 /** The end of what may be spoken now: the last finished sentence or line after `from`, or -1 when there is none. */
 export function speakableEnd(text: string, from: number): number {
   const fresh = text.slice(from);

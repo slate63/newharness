@@ -13,6 +13,7 @@ import { strings } from "../strings.ts";
 import { formatWhen } from "../ui/format.ts";
 import { chatCommand, chatCommands, type ChatCommand } from "./chat-command.ts";
 import { chatsNamed, mentionAt, rankByName, replaceMention, withoutMention } from "./composer-tokens.ts";
+import { earlyGoal } from "./goal-command.ts";
 import { chatLink } from "./past-chats.tsx";
 
 const noSkills: Skill[] = [];
@@ -24,7 +25,7 @@ const noHelpers: OwnHelper[] = [];
 
 /** One line of the menu. `mark` is what was typed to open it. */
 type Entry = { key: string; name: string; description: string; hint: string; choose: () => void };
-export type ComposerMenu = { open: boolean; mark: "/" | "@"; found: Entry[]; index: number; empty: string; onKey: (event: KeyboardEvent) => boolean; pickedHint: string; command: ChatCommand | null };
+export type ComposerMenu = { open: boolean; mark: "/" | "@"; found: Entry[]; index: number; empty: string; onKey: (event: KeyboardEvent) => boolean; pickedHint: string; command: ChatCommand | null; /** Why what is typed cannot be sent. */ refusal: string | null };
 
 /**
  * The list above the message box: `/` at the start of a message for skills, prompts and helpers, `@` anywhere for workspace files, things connectors offer and earlier chats.
@@ -61,10 +62,13 @@ export function useComposerMenu({ draftId, incognito, projectId, workspaceId, te
       })),
       ...helpers.map(({ id, name, description }) => ({ key: `helper ${id}`, name: `helper:${name}`, description, hint: strings.agent.helperTask, choose: write(`helper:${name}`) })),
     ];
+    // Not a command about the conversation: it is sent as a message, and the server reads it.
+    if (agent && !offered.some((entry) => entry.name === "swarm")) offered.push({ key: "swarm", name: "swarm", description: strings.agent.swarmCommand, hint: strings.agent.swarmHint, choose: write("swarm") });
     if (!inConversation) return offered;
-    const about = { compact: { description: strings.context.command, hint: strings.context.commandHint }, context: { description: strings.context.show, hint: "" } };
-    return [...offered, ...chatCommands.filter((name) => !offered.some((entry) => entry.name === name)).map((name) => ({ key: `chat ${name}`, name, ...about[name], choose: write(name) }))];
-  }, [skills, ready, names, helpers, draftId, inConversation]);
+    const about = { compact: { description: strings.context.command, hint: strings.context.commandHint }, context: { description: strings.context.show, hint: "" }, goal: { description: strings.goal.command, hint: strings.goal.commandHint } };
+    // A goal is for agent work, so a chat does not offer it. Typed there all the same, it is answered and not sent.
+    return [...offered, ...chatCommands.filter((name) => (agent || name !== "goal") && !offered.some((entry) => entry.name === name)).map((name) => ({ key: `chat ${name}`, name, ...about[name], choose: write(name) }))];
+  }, [skills, ready, names, helpers, draftId, inConversation, agent]);
 
   let found: Entry[] = [];
   if (command !== null) found = rankByName(commands, command);
@@ -105,9 +109,10 @@ export function useComposerMenu({ draftId, incognito, projectId, workspaceId, te
     event.preventDefault();
     return true;
   };
+  const typed = chatCommand(text, commands.filter((entry) => !entry.key.startsWith("chat ")).map((entry) => entry.name));
   const words = strings.connectors;
   const empty = mark === "/" ? strings.skills.noMatch : !offersResources ? strings.agent.noFile : resources === null ? words.resourcesLoading : attachable.length === 0 ? words.noResources : words.noResourceHits;
-  return { open, mark, found, index, empty, onKey, pickedHint: hintFor(text, skills, commands), command: inConversation ? chatCommand(text, commands.filter((entry) => !entry.key.startsWith("chat ")).map((entry) => entry.name)) : null };
+  return { open, mark, found, index, empty, onKey, pickedHint: hintFor(text, skills, commands), command: inConversation ? typed : null, refusal: inConversation ? null : earlyGoal(typed, agent) };
 }
 
 /** Files of the workspace whose path fits what is being typed. The last answer stays until the next one is there. */

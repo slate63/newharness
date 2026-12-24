@@ -30,4 +30,10 @@ describe("commands about the conversation", () => {
     for (const text of ["/compactor", "please /compact", "compact", "/other"]) expect(chatCommand(text, []), text).toBeNull();
   });
   it("give way to a skill of the same name", () => { expect(chatCommand("/compact", ["compact"])).toBeNull(); });
+  it("include the goal, and leave a swarm to be sent as a message", () => {
+    expect(chatCommand("/goal all tests pass", [])).toEqual({ name: "goal", rest: "all tests pass" });
+    expect(chatCommand("/goal", [])).toEqual({ name: "goal", rest: "" });
+    expect(chatCommand("/swarm x", [])).toBeNull();
+    expect(chatCommand("/goal", ["goal"])).toBeNull();
+  });
 });

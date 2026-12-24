@@ -1,6 +1,6 @@
 import type { ConversationEvent } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { buildItems, commentsWith, isAnswered, mergeEvents, speakableEnd, speakableText, visiblePath, type EventOf } from "./history.ts";
+import { buildItems, commentsWith, isAnswered, mergeEvents, offersGoOn, speakableEnd, speakableText, visiblePath, type EventOf } from "./history.ts";
 
 const model = { connectionId: "c1", model: "m" };
 let seq = 0;
@@ -129,5 +129,14 @@ describe("text for screen readers", () => {
     expect(speakableText(`one ${"<b".repeat(40)}${">".repeat(40)} two`, "")).not.toMatch(/<\/?[a-z][^>]*>/i);
     expect(speakableText(`${"<".repeat(40)}${"b>".repeat(40)}two`, "")).toBe("two");
     expect(speakableText("# Title\n**bold** [link](https://a.b)\n```js\nx()\n```\nend", "Code block.")).toBe("Title\nbold link\nCode block.\nend");
+  });
+});
+
+describe("a reply that the server paused", () => {
+  it("offers to go on, after a number of steps and with a goal not reached", () => {
+    expect(offersGoOn("stopped", 'Paused after 40 steps. Send a message to let it continue, or choose "Go on".')).toBe(true);
+    expect(offersGoOn("stopped", 'Paused with the goal not reached. Say what to do differently, or choose "Go on".')).toBe(true);
+    expect(offersGoOn("stopped", undefined)).toBe(false);
+    expect(offersGoOn("failed", "Paused with the goal not reached.")).toBe(false);
   });
 });

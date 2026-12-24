@@ -11,6 +11,7 @@ import { Popover } from "../ui/popover.tsx";
 import type { ChatCommand } from "./chat-command.ts";
 import { contextRows, type Kind } from "./context-rows.ts";
 import { warning } from "./context-warning.ts";
+import { goalCommand, type Show } from "./goal-command.ts";
 import { type ChatSkills, meterLabel, SkillCount, SkillSection } from "./skill-section.tsx";
 
 const words = strings.context;
@@ -18,9 +19,10 @@ const words = strings.context;
 const meterId = (id: string): string => `context-${id}`;
 const compact = (id: string, keep = ""): Promise<unknown> => attempt(() => call("conversations.compact", { id, ...(keep && { keep }) }));
 
-/** Runs a command that is about the conversation itself, not a message. `/compact` may say what the summary must keep. */
-export function runCommand(id: string, { name, rest }: ChatCommand, onCompact: () => void): void {
+/** Runs a command that is about the conversation itself, not a message. `/compact` may say what the summary must keep; `show` tells the person a line. */
+export function runCommand(id: string, { name, rest }: ChatCommand, onCompact: () => void, show: Show): void {
   if (name === "compact") { onCompact(); void compact(id, rest); }
+  else if (name === "goal") void goalCommand(id, rest, show);
   else document.getElementById(meterId(id))?.click();
 }
 

@@ -4,6 +4,7 @@ import { withComments } from "../comments/send.ts";
 import { contextLists } from "../conversation/context-lists.ts";
 import type { SkillBefore } from "../conversation/engine.ts";
 import { forkConversation } from "../conversation/fork.ts";
+import { swarmNotice } from "../conversation/goal.ts";
 import { asSource } from "../conversation/source.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
@@ -14,6 +15,7 @@ import { todoOn } from "../tools/todo.ts";
 import { helperHint } from "../helpers/offer.ts";
 import { mayUse, modeUnder } from "../helpers/kinds.ts";
 import { helperFor, helperFromMessage, skillsAtFirst } from "../helpers/start.ts";
+import { swarmFromMessage } from "../helpers/swarm.ts";
 import { nobodyThere } from "../starts/present.ts";
 import { toolHint } from "../tools/call-tool.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -145,8 +147,9 @@ export const conversationHandlers: Handlers = {
       const prompt = started ? undefined : /^\/([a-z0-9-]+):([\w./-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
       const prompted = prompt && (await s.connectors.prompt(space.id, prompt[1] as string, prompt[2] as string, prompt[3] ?? "", conversation.workspaceId));
       const start = started?.start ?? (prompted === undefined && !started ? await helperFromMessage(s, space, conversation, text, files) : undefined);
-      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : start ? [] : await hintsFor(s, space, conversation, text));
-      const body = { text, attachments: files, ...(started ? { skill: started.skill } : {}), ...(start ? { start } : {}), ...(about ? { about } : {}) };
+      const swarm = started || prompted ? undefined : swarmFromMessage(s, space, conversation, text);
+      const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : start ? [] : swarm ? [swarmNotice] : await hintsFor(s, space, conversation, text));
+      const body = { text, attachments: files, ...(started ? { skill: started.skill } : {}), ...(start ? { start } : {}), ...(swarm ? { swarm } : {}), ...(about ? { about } : {}) };
       const all = [...planning, ...(await skillsAtFirst(s, space, conversation)), ...notices, ...along.notices];
       // One that runs apart does not become one of the conversation's own, so there is nothing to put back.
       const skill = !started || started.start ? undefined : {
@@ -178,6 +181,7 @@ export const conversationHandlers: Handlers = {
   },
   "conversations.selectBranch": { run: ({ id, eventId }, { space }, s) => ({ head: s.engine.selectBranch(space, id, eventId) }) },
   "conversations.stop": { run: async ({ id }, { space }, s) => { space.conversation(id); await s.engine.stop(id); return {}; } },
+  "conversations.setGoal": { run: ({ id, goal }, { space }, s) => { s.engine.setGoal(space, id, goal); return {}; } },
   "conversations.openHelper": { run: (helper, { space, open }, s) => { space.conversation(helper.id); return s.helperBoards.open(space.id, helper, open); } },
   "conversations.closeHelper": { run: (helper, { open }, s) => { s.helperBoards.close(helper, open); return {}; } },
   "conversations.stopHelper": { run: async (helper, { space }, s) => { space.conversation(helper.id); await s.helperBoards.stop(space.id, helper); return {}; } },

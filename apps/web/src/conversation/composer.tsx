@@ -8,6 +8,7 @@ import { ResearchDialog } from "../research/research-dialog.tsx";
 import { useResearchReady } from "../state/research.ts";
 import { webStatus } from "../state/web.ts";
 import { useWaitingComments } from "../state/comments.ts";
+import { showToast } from "../state/toasts.ts";
 import { addFiles, changeDraft, draftOf, drafts, isUnsent, removeFile, setPrivate, type DraftFile } from "../state/drafts.ts";
 import { useFeature } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
@@ -50,8 +51,8 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
   const webProblem = useStore(webStatus, (status) => status?.problem || null);
   const [researching, setResearching] = useState(false);
   const research = researchReady && !agent && !incognito ? { blocked: blocked ?? webProblem ?? (photoComing ? strings.attachments.photoComing : null), open: () => setResearching(true) } : null;
-  // A command is about the conversation itself, which is at work.
-  const reason = blocked ?? (onStop && menu.command ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty && waiting.length === 0 ? words.empty : null);
+  // A command is about the conversation itself, which is at work. A goal waits for the step under way, like a message.
+  const reason = blocked ?? (onStop && menu.command && menu.command.name !== "goal" ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty && waiting.length === 0 ? words.empty : null);
 
   /** On a phone this would throw the keyboard over the conversation. */
   const focusBox = (): void => { if (matchMedia("(pointer: fine)").matches) box.current?.focus({ preventScroll: true }); };
@@ -76,6 +77,8 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
     <form className="composer" onSubmit={(event) => { 
       event.preventDefault();
       if (reason) return;
+      // The draft stays, for the person to change.
+      if (menu.refusal) return showToast("error", menu.refusal);
       if (!menu.command || !onCommand) return onSend();
       changeDraft(draftId, (current) => ({ ...current, text: "" }));
       onCommand(menu.command);

@@ -143,6 +143,7 @@ describe("API keys", () => {
       ["address.propose", { way: "front", url: "https://nas.example" }], ["address.startCheck", {}], ["address.use", { trustProxy: false }], ["address.setHome", { home: "192.168.1.20" }],
       ["address.renew", {}], ["address.remove", {}], ["address.setPlain", { allowed: true }],
       ["starts.newSecret", { id: "x" }],
+      ["conversations.setGoal", { id: "x", goal: null }],
     ];
     expect(Object.entries(methodAccess).filter(([, access]) => access === "browser").map(([method]) => method).sort()).toEqual(tries.map(([method]) => method).sort());
     for (const [method, params] of tries) expect(await api(key, method, params, { confirm: { password } }), method).toMatchObject({ status: 403, error: { code: "refused", message: expect.stringContaining("API key cannot") } });

@@ -1,6 +1,7 @@
 import type { ConversationEvent } from "@newharness/protocol";
 import { describe, expect, it } from "vitest";
-import { look, lookDue, looking } from "./progress.ts";
+import { goalLeft } from "./goal.ts";
+import { isPaused, look, lookDue, looking } from "./progress.ts";
 
 type Call = { name?: string; args?: string; text?: string; ok?: boolean; detail?: unknown; spill?: string };
 
@@ -114,5 +115,14 @@ describe("when the next look is due", () => {
     const h = history().user().started({}).steps(39, fresh).paused();
     expect(lookDue(h.path)).toBeUndefined();
     expect(lookDue(h.notice("go-on:tests").step(fresh(1)).path)).toBe(every);
+  });
+});
+
+describe("a pause", () => {
+  it("for a goal is a pause", () => {
+    const h = history().user().paused();
+    expect(isPaused(h.path)).toBe(true);
+    (h.path.at(-1)!.body as { problem: string }).problem = goalLeft;
+    expect(isPaused(h.path)).toBe(true);
   });
 });

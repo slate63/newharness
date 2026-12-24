@@ -150,7 +150,7 @@ export function nextStep(path: readonly ConversationEvent[]): NextStep {
   for (const event of path.toReversed()) {
     if (event.kind === "tool") { answered.add(event.body.callId); continue; }
     if (event.kind === "user") return { step: "model" };
-    if (event.kind === "notice" && /^(correction|go-on(:.*)?)$/s.test(event.body.label)) return { step: "model" };
+    if (event.kind === "notice" && /^(correction|go-on(:.*)?|goal:check|swarm:again)$/s.test(event.body.label)) return { step: "model" };
     if (event.kind === "assistant") {
       if (!event.body.toolCalls.length) return { step: "done" };
       const calls = event.body.toolCalls.filter((call) => !answered.has(call.id));

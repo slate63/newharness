@@ -30,6 +30,7 @@ import { errors } from "./strings/en/errors.ts";
 import { files } from "./strings/en/files.ts";
 import { folders } from "./strings/en/folders.ts";
 import { general } from "./strings/en/general.ts";
+import { goal } from "./strings/en/goal.ts";
 import { helpers } from "./strings/en/helpers.ts";
 import { hooks } from "./strings/en/hooks.ts";
 import { host } from "./strings/en/host.ts";
@@ -87,5 +88,5 @@ export const strings = {
   setupOffer, settings, general, models, connectionForm, connectionCustom, account, api, mustAdd, storage, privacy, server, audit,
 
   notices, files, pictures, chats, import: importing, languages, web, research, services, commands, devices, items, shares, address, voice, workfiles,
-  terminals, previews, comments, pulls, reviews, helpers, hooks, plugins, starts, copies, offers, folders, desktop,
+  terminals, previews, comments, pulls, reviews, helpers, hooks, plugins, starts, copies, offers, folders, desktop, goal,
 } as const;

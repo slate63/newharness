@@ -5,7 +5,7 @@ import { type RequestTimes, type Attachment, type CommandStatus, type Connection
 import { type ChatMessage, type ChatRequest, checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, sameModelName, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
-import { modeUnder, writesBlocks } from "../helpers/kinds.ts";
+import { mayUse, modeUnder, writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowOf, windowSizes } from "../models/connections.ts";
 import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { partsOf, toModelOf } from "../pictures/pictures.ts";
@@ -20,7 +20,7 @@ import { Notices } from "../notices/notices.ts";
 import { asked } from "../notices/texts.ts";
 import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
-import { checkNotice, clearNotice, type Goal, goalLeft, goalNotice, goalOn, mostChecks } from "./goal.ts";
+import { checkNotice, clearNotice, type Goal, goalLeft, goalNotice, goalOn, mostChecks, swarmAgain, swarmOwed } from "./goal.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { atLimit, goOnNotice, isPaused, isStep, listLeft, listNotice, look, lookDue, looking, mostSentBack, type OpenList, openList, progressNotice, standsStill } from "./progress.ts";
 import { buildPrefix, instructionsHash, offersWeb, type PrefixPart } from "./prefix.ts";
@@ -835,6 +835,7 @@ export class Engine {
         continue;
       }
       if (next.step === "done") {
+        if (swarmOwed(path) && this.#mayHandOn(space, run)) { this.append(space, id, "notice", swarmAgain); continue; }
         const list = this.#leftOpen(space, run, path);
         if (list) {
           if (list.sentBack >= mostSentBack) { run.limit = run.turns.count; return this.#fail(space, run, listLeft(run.turns.count, list), "stopped"); }
@@ -911,6 +912,11 @@ export class Engine {
         throw error;
       }
     }
+  }
+  /** Whether the work can be handed to helpers now. */
+  #mayHandOn(space: UserSpace, run: Run): boolean {
+    const conversation = space.conversation(run.conversationId);
+    return conversation.mode !== "plan" && mayUse(conversation, "delegate");
   }
   /** The list that the model left unfinished with a reply that would end this run. A plan is only a list, and with commands as plain text there is no way to change one. */
   #leftOpen(space: UserSpace, run: Run, path: readonly ConversationEvent[]): OpenList | undefined {

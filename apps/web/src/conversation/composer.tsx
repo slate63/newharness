@@ -50,8 +50,8 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
   const webProblem = useStore(webStatus, (status) => status?.problem || null);
   const [researching, setResearching] = useState(false);
   const research = researchReady && !agent && !incognito ? { blocked: blocked ?? webProblem ?? (photoComing ? strings.attachments.photoComing : null), open: () => setResearching(true) } : null;
-  // A command is about the conversation itself, which is at work.
-  const reason = blocked ?? (onStop && menu.command ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty && waiting.length === 0 ? words.empty : null);
+  // A command is about the conversation itself, which is at work. A goal waits for the step under way, like a message.
+  const reason = blocked ?? (onStop && menu.command && menu.command.name !== "goal" ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty && waiting.length === 0 ? words.empty : null);
 
   /** On a phone this would throw the keyboard over the conversation. */
   const focusBox = (): void => { if (matchMedia("(pointer: fine)").matches) box.current?.focus({ preventScroll: true }); };

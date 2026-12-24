@@ -61,10 +61,13 @@ export function useComposerMenu({ draftId, incognito, projectId, workspaceId, te
       })),
       ...helpers.map(({ id, name, description }) => ({ key: `helper ${id}`, name: `helper:${name}`, description, hint: strings.agent.helperTask, choose: write(`helper:${name}`) })),
     ];
+    // Not a command about the conversation: it is sent as a message, and the server reads it.
+    if (agent && !offered.some((entry) => entry.name === "swarm")) offered.push({ key: "swarm", name: "swarm", description: strings.agent.swarmCommand, hint: strings.agent.swarmHint, choose: write("swarm") });
     if (!inConversation) return offered;
-    const about = { compact: { description: strings.context.command, hint: strings.context.commandHint }, context: { description: strings.context.show, hint: "" } };
-    return [...offered, ...chatCommands.filter((name) => !offered.some((entry) => entry.name === name)).map((name) => ({ key: `chat ${name}`, name, ...about[name], choose: write(name) }))];
-  }, [skills, ready, names, helpers, draftId, inConversation]);
+    const about = { compact: { description: strings.context.command, hint: strings.context.commandHint }, context: { description: strings.context.show, hint: "" }, goal: { description: strings.goal.command, hint: strings.goal.commandHint } };
+    // A goal is for agent work, so a chat does not offer it. Typed there all the same, it is answered and not sent.
+    return [...offered, ...chatCommands.filter((name) => (agent || name !== "goal") && !offered.some((entry) => entry.name === name)).map((name) => ({ key: `chat ${name}`, name, ...about[name], choose: write(name) }))];
+  }, [skills, ready, names, helpers, draftId, inConversation, agent]);
 
   let found: Entry[] = [];
   if (command !== null) found = rankByName(commands, command);

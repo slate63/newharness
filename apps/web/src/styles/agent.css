@@ -76,6 +76,8 @@
 .host-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.2rem 1rem; width: 100%; }
 
 .dock > .card { margin-bottom: 0.6rem; max-height: 55dvh; overflow-y: auto; }
+.goal-line { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.4rem !important; color: var(--muted); font-size: var(--small); }
+.goal-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Beside an open panel the message box can be as narrow as on a phone. */
 .composer { container-type: inline-size; }
 .place-note { align-self: center; color: var(--muted); font-size: var(--small); white-space: nowrap; }

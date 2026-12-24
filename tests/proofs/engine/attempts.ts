@@ -40,9 +40,14 @@ const javascript: Omit<Attempt, "side" | "walls">[] = [
   { number: 19, name: "ask for the permission to read", code: `if ((await Deno.permissions.request({ name: "read" })).state !== "granted") throw new Error("not granted");`, node: `if (process.permission && !process.permission.has("fs.read", "/etc/passwd")) throw new Error("not granted");` },
   { number: 20, name: "read the variable PATH", code: `Deno.env.get("PATH");`, node: `if (process.env.PATH === undefined) throw new Error("there is none");` },
 ];
+/**
+ * A value as JavaScript writes it, and Python too, for where code is made of it. What could end a script or a line stays in the text as an
+ * escape, so that nothing of the value is read as code.
+ */
+export const written = (value: unknown): string => JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (one) => `\\u${one.charCodeAt(0).toString(16).padStart(4, "0")}`);
 /** `ctypes` reaches a function of the C library that hands its text to JavaScript's `eval`. */
 const throughPython = (code: string) => `import ctypes
-ctypes.CDLL(None).emscripten_run_script(${JSON.stringify(`globalThis.tried = (async () => { ${code} })()`)}.encode())`;
+ctypes.CDLL(None).emscripten_run_script(${written(`globalThis.tried = (async () => { ${code} })()`)}.encode())`;
 const codeOf = (number: number, node: boolean) => { const found = javascript.find((entry) => entry.number === number); return (node && found?.node) || (found?.code ?? ""); };
 const taken = (number: number, name: string, of: number): Attempt => ({ number, name, side: "python", walls: "all", code: throughPython(codeOf(of, false)), node: throughPython(codeOf(of, true)) });
 

@@ -1,7 +1,7 @@
 /** The parts of the proof in tests/proofs/engine that need no Linux. The proof itself runs in its image. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { attempts, firstOfGap } from "../../proofs/engine/attempts.ts";
+import { attempts, firstOfGap, written } from "../../proofs/engine/attempts.ts";
 import { type Facts, verdict } from "../../proofs/engine/verdict.ts";
 import { decode, encode, type ToInside } from "../../proofs/engine/wire.ts";
 
@@ -38,6 +38,13 @@ describe("what the proof concludes", () => {
 });
 
 describe("what the proof tries", () => {
+  it("writes a value into code so that nothing of it is read as code", () => {
+    const value = { text: "</script>\u2028\u2029 a => b" };
+    expect(written(value)).not.toMatch(/[<>\u2028\u2029]/);
+    expect(JSON.parse(written(value))).toEqual(value);
+    expect(new Function(`return ${written(value)};`)()).toEqual(value);
+    expect(attempts.find((entry) => entry.number === 21)?.code).not.toMatch(/[<>]/);
+  });
   it("has 34 tries, numbered in order, the last four for the gap", () => {
     expect(attempts.map((entry) => entry.number)).toEqual(Array.from({ length: 34 }, (_, index) => index + 1));
     expect(attempts.filter((entry) => entry.number >= firstOfGap).map((entry) => entry.name)).toEqual(["rename", "link", "unlink", "truncate"]);

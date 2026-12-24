@@ -11,8 +11,8 @@ const source = builtInSource({ config, mayRun: () => true, whyNoSandbox: () => "
 const [host, temporary] = [mkdtempSync("/data/python-"), mkdtempSync("/data/python-")];
 const engine = source.open({
   userId: "ann", conversationId: "c", workspaceId: "w", folder: "/workspace", files: null, spillFolder: host, egressSocket: async () => undefined, refusedHosts: () => [], hosts: () => [],
-  roots: () => [{ inside: "/workspace", host, writable: true }, { inside: "/tmp", host: temporary, writable: true, temporary: true }],
-} as EnginePlace);
+  roots: () => [{ inside: "/workspace", host, writable: true }, { inside: "/tmp", host: temporary, writable: true }],
+} satisfies EnginePlace);
 const run = (command: string, more: { timeoutMs?: number; onOutput?: (text: string) => void } = {}) => engine.run(command, { signal: new AbortController().signal, ...more });
 /** Runs a script without any trouble with quotes, and gives what it prints. */
 async function python(script: string): Promise<string> {

@@ -18,8 +18,8 @@ function person(userId: string) {
   };
   return { host, engine: source.open(place), run: (command: string, signal = new AbortController().signal) => source.open(place).run(command, { signal }) };
 }
-/** Processes of the built-in shell that there are now. */
-const left = () => readdirSync("/proc").filter((name) => /^\d+$/.test(name)).filter((id) => { try { return readFileSync(`/proc/${id}/cmdline`, "utf8").includes("engine.js"); } catch { return false; } });
+/** Processes that interpret a command now. One for Python can wait for the next. */
+const left = () => readdirSync("/proc").filter((name) => /^\d+$/.test(name)).filter((id) => { try { return readFileSync(`/proc/${id}/cmdline`, "utf8").includes("engine.js\0shell"); } catch { return false; } });
 
 beforeAll(async () => { await source.check(); }, 90_000);
 

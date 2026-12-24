@@ -72,6 +72,8 @@ export interface Workspace {
   list(path: string): Promise<FileEntry[]>;
   search(mode: "names" | "content", pattern: string, path: string | undefined, limit: number, signal: AbortSignal): Promise<SearchHits>;
   run(command: string, options: CommandOptions): Promise<CommandResult>;
+  /** Whether a file parses, as the place for commands sees it without being asked to run something. Undefined: it does, or is not checked. */
+  parses(path: string, text: string, signal: AbortSignal): Promise<string | undefined>;
   /** Starts a command that outlives the call. Its output goes to a file the model can read. */
   runInBackground(command: string): Promise<{ handle: string; outputPath: string }>;
   stopBackground(handle: string, by?: StoppedBy): Promise<boolean>;

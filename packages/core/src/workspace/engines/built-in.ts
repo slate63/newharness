@@ -1,12 +1,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { availableParallelism, tmpdir, totalmem } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { CommandStatus } from "@newharness/protocol";
-import type { EngineDone, EngineLimits } from "@newharness/protocol/engine";
+import type { EngineAnswer, EngineAsk, EngineDone, EngineLimits, EngineStart } from "@newharness/protocol/engine";
 import { UserError } from "../../errors.ts";
-import { FileError } from "../files.ts";
-import type { CommandResult } from "../workspace.ts";
-import { answerFile } from "./answers.ts";
+import type { CommandResult, Root } from "../workspace.ts";
+import { type Answer, answerFile } from "./answers.ts";
 import { type CommandEngine, type CommandOptions, cannotRun, type EnginePlace, type EngineSource, switchedOff } from "./engine.ts";
 import { type EngineConfig, EngineEnded, EngineProcess, type Machine } from "./engine-process.ts";
 
@@ -15,10 +15,70 @@ const longestWait = 60_000;
 const megabyte = 1024 * 1024;
 const limits: EngineLimits = { timeMs: longestMs, outputBytes: 8 * megabyte, fileBytes: 200 * megabyte, steps: 100_000 };
 
+const memory = () => Math.min(totalmem(), process.constrainedMemory() || Infinity);
 /** How much one command may use. A small machine gives half. */
-function sizes(memory = Math.min(totalmem(), process.constrainedMemory() || Infinity)) {
-  const part = memory <= 2048 * megabyte ? 2 : 1;
+function sizes() {
+  const part = memory() <= 2048 * megabyte ? 2 : 1;
   return { megabytes: { wasm: 1024 / part, heap: 512 / part }, mostMemory: (1536 * megabyte) / part };
+}
+
+/** Python can read these to draw letters, whatever the conversation is. */
+const fonts: Root = { inside: "/usr/share/fonts/truetype/dejavu", host: "/usr/share/fonts/truetype/dejavu", writable: false };
+
+/** The Python packages of the image, by the names that Python may ask for. No path is ever made of what it says. */
+class Packages {
+  readonly #files = new Map<string, string>();
+  constructor({ folder }: EngineConfig) {
+    let list: Record<string, { url: string }> = {};
+    // Without the list there is no Python either, which the check at the start finds out.
+    try { list = JSON.parse(readFileSync(join(folder, "wheels.json"), "utf8")) as typeof list; } catch { /* See above. */ }
+    for (const [name, { url }] of Object.entries(list)) this.#files.set(name, join(folder, "wheels", basename(url)));
+  }
+  has = (name: string): boolean => this.#files.has(name);
+  async read(name: string): Promise<Answer> { return { value: null, bytes: await readFile(this.#files.get(name) as string) }; }
+}
+
+const keptFor = 600_000;
+/** Python takes seconds to start. So one that has started and has seen nothing of anybody waits for whoever needs it next. */
+class Pythons {
+  readonly #make: () => EngineProcess;
+  /** Whether the server has the memory for one that only waits. */
+  readonly #keeps: boolean;
+  #waiting: EngineProcess | undefined;
+  #timer: NodeJS.Timeout | undefined;
+  constructor(make: () => EngineProcess, keeps: boolean) { this.#make = make; this.#keeps = keeps; }
+
+  async #started(): Promise<EngineProcess> {
+    const python = this.#make();
+    try { await python.limit({ mostMemory: sizes().mostMemory }); } catch (error) { await python.kill(); throw error; }
+    return python;
+  }
+  /** One that is ready, and the caller's from now on. */
+  async take(): Promise<EngineProcess> { return this.takeWaiting() ?? this.#started(); }
+  takeWaiting(): EngineProcess | undefined {
+    const python = this.#waiting;
+    this.#waiting = undefined;
+    return python?.usable ? python : undefined;
+  }
+  /** After a command: has one wait for the next, until ten minutes have gone by without any. */
+  prepare(): void {
+    if (!this.#keeps) return;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.close(), keptFor);
+    this.#timer.unref();
+    if (this.#waiting?.usable || this.#starting) return;
+    this.#starting = true;
+    this.#started().then((python) => { if (this.#closed) void python.kill(); else this.#waiting = python; }, () => undefined).finally(() => { this.#starting = false; });
+  }
+  #starting = false;
+  #closed = false;
+  async close(forGood = false): Promise<void> {
+    this.#closed ||= forGood;
+    clearTimeout(this.#timer);
+    const python = this.#waiting;
+    this.#waiting = undefined;
+    await python?.kill();
+  }
 }
 
 type Waiting = { userId: string; go: () => void };
@@ -38,6 +98,12 @@ export class Turns {
       next.go();
     }
   }
+  /** A turn for something that is not worth waiting for. */
+  takeNow(userId: string): (() => void) | undefined {
+    if (this.#running.size >= this.#most || this.#running.has(userId)) return undefined;
+    this.#running.add(userId);
+    return () => { this.#running.delete(userId); this.#next(); };
+  }
   /** Resolves with what gives the turn back. */
   take(userId: string, signal: AbortSignal): Promise<() => void> {
     return new Promise((resolve, reject) => {
@@ -54,10 +120,28 @@ export class Turns {
   }
 }
 
-type Shell = { config: EngineConfig; machine?: Machine; turns: Turns; packages: ReadonlySet<string>; log: (line: string) => void };
+type Shell = { config: EngineConfig; machine?: Machine; turns: Turns; packages: Packages; pythons: Pythons; log: (line: string) => void };
 const words: Record<Exclude<EngineEnded["why"], "stopped">, string> = {
   memory: "[Stopped: it needed more than 1 GB of memory. Work on a part of the data at a time.]",
   fault: "The built-in shell stopped because of an internal error.",
+};
+
+/** A place without any folder. */
+const nothing = { folder: "/workspace", files: null, roots: () => [] } as unknown as EnginePlace;
+const check = `import ast, sys
+try:
+    ast.parse(sys.stdin.buffer.read(), sys.argv[1])
+except SyntaxError as error:
+    import traceback
+    print(*traceback.format_exception_only(error), sep="", end="")
+    sys.exit(1)`;
+
+const startOf = ({ name, args, stdin, folder, environment }: Extract<EngineAsk, { what: "program" }>, within: EngineLimits): EngineStart => ({ type: "start", role: "python", args: [name, ...args], stdin, folder, environment, limits: within });
+/** Answers what Python asks for: the files of the place, the letters to draw with, and packages. */
+const forPython = (place: EnginePlace, packages: Packages) => async (ask: EngineAsk, bytes: Uint8Array): Promise<Answer> => {
+  if (ask.what === "program") throw new Error("Python starts no program.");
+  if (ask.what === "package") return packages.read(ask.name);
+  return answerFile(ask, bytes, { ...place, roots: (path) => [...place.roots(path), fonts] }, limits.fileBytes);
 };
 
 class BuiltInEngine implements CommandEngine {
@@ -80,20 +164,32 @@ class BuiltInEngine implements CommandEngine {
     this.#running.add(end);
     try {
       const giveBack = await this.#shell.turns.take(this.#place.userId, signal);
-      try { return await this.#interpret(command, options, signal); } finally { giveBack(); }
+      try { return await this.#interpret(command, options, signal); } finally { giveBack(); this.#shell.pythons.prepare(); }
     } catch (error) {
       if (error instanceof EngineEnded) return { exitCode: null, output: "", timedOut: false, stopped: true };
       throw error;
     } finally { this.#running.delete(end); over.resolve(); }
   }
   async #interpret(command: string, options: CommandOptions, signal: AbortSignal): Promise<CommandResult & { folder?: string; environment?: Record<string, string> }> {
-    const { config, machine, packages, log } = this.#shell;
+    const { config, machine, packages, pythons, log } = this.#shell;
     const { megabytes, mostMemory } = sizes();
     const timeMs = Math.min(options.timeoutMs ?? longestMs, longestMs);
-    const child = new EngineProcess(config, "shell", { ...(machine ? { machine } : {}), megabytes, packages });
+    const child = new EngineProcess(config, "shell", { ...(machine ? { machine } : {}), megabytes });
+    // One serves every Python program of this command and no other.
+    let python: EngineProcess | undefined;
+    let ended: EngineEnded | undefined;
     let shown = "";
     let timedOut = false;
-    const stop = () => void child.kill();
+    const stop = () => { void child.kill(); void python?.kill(); };
+    const live = (text: string) => { if (shown.length < limits.outputBytes) { shown += text; options.onOutput?.(text); } };
+    const program = async (ask: Extract<EngineAsk, { what: "program" }>): Promise<Answer> => {
+      try {
+        python ??= await pythons.take();
+        if (signal.aborted || timedOut) throw new EngineEnded("stopped", "It was stopped.");
+        const done = await python.send(startOf(ask, { ...limits, timeMs }), { ask: forPython(this.#place, packages), live });
+        return { value: { exitCode: done.exitCode, output: done.output, errors: done.errors ?? "" } satisfies EngineAnswer<"program"> };
+      } catch (error) { if (error instanceof EngineEnded) ended = error; throw error; }
+    };
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeMs);
     signal.addEventListener("abort", stop, { once: true });
     if (signal.aborted) stop();
@@ -103,14 +199,16 @@ class BuiltInEngine implements CommandEngine {
         type: "start", role: "shell", command, folder: this.#place.folder, environment: { HOME: "/tmp", LANG: "C.UTF-8", ...options.environment }, limits: { ...limits, timeMs },
       }, {
         ask: async (ask, bytes) => {
-          if (ask.what === "program") throw new FileError("EINVAL", `${ask.name} is not available here yet.`);
+          if (ask.what === "program") return program(ask);
           if (ask.what === "package") throw new Error("The shell needs no package.");
           return answerFile(ask, bytes, this.#place, limits.fileBytes);
         },
-        live: (text) => { if (shown.length < limits.outputBytes) { shown += text; options.onOutput?.(text); } },
+        live,
       });
       return { exitCode: done.exitCode, output: done.output, timedOut: false, stopped: false, folder: done.folder, environment: done.environment };
-    } catch (error) {
+    } catch (caught) {
+      // When Python ended, the shell did only because of it.
+      const error = ended ?? caught;
       if (!(error instanceof EngineEnded)) throw error;
       if (timedOut || error.why === "stopped") return { exitCode: null, output: shown, timedOut, stopped: !timedOut };
       if (error.why === "fault") log(`Built-in shell: a command ended early. ${error.message}`);
@@ -118,7 +216,39 @@ class BuiltInEngine implements CommandEngine {
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", stop);
-      await child.kill();
+      await Promise.all([child.kill(), python?.kill()]);
+    }
+  }
+  /** Python files with the process that waits, if one does, and shell files with the shell itself. Never waits for its turn. */
+  async parses(path: string, text: string, signal: AbortSignal): Promise<string | undefined> {
+    const { config, machine, packages, pythons, turns } = this.#shell;
+    const kind = /\.(py|sh|bash)$/i.exec(path)?.[1]?.toLowerCase();
+    if (!kind || this.status().engine !== "built-in") return undefined;
+    const giveBack = turns.takeNow(this.#place.userId);
+    if (!giveBack) return undefined;
+    const child = kind === "py" ? pythons.takeWaiting() : new EngineProcess(config, "shell", { ...(machine ? { machine } : {}), megabytes: sizes().megabytes });
+    const stop = () => void child?.kill();
+    const timer = setTimeout(stop, 15_000);
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    try {
+      if (!child) return undefined;
+      const place = { folder: "/", environment: {}, limits: { ...limits, timeMs: 15_000 } };
+      if (kind !== "py") await child.limit({ mostMemory: sizes().mostMemory });
+      const done = await child.send(kind === "py" ? { type: "start", role: "python", args: ["python3", "-c", check, path], stdin: Buffer.from(text).toString("latin1"), ...place } : { type: "start", role: "shell", command: `set -n; ${text}`, ...place }, { ask: kind === "py" ? forPython(nothing, packages) : async (ask, bytes) => {
+        if (ask.what === "program" || ask.what === "package") throw new Error("Nothing is run to see whether a file parses.");
+        return answerFile(ask, bytes, nothing, 0);
+      } });
+      return done.exitCode === 0 ? undefined : (done.output + Buffer.from(done.errors ?? "", "latin1").toString()).trim().split("\n").slice(-6).join("\n").slice(0, 800) || undefined;
+    } catch (error) {
+      if (error instanceof EngineEnded) return undefined;
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      await child?.kill();
+      giveBack();
+      if (kind === "py" && child) pythons.prepare();
     }
   }
   async close(): Promise<void> { await Promise.all([...this.#running].map((end) => end())); }
@@ -126,13 +256,14 @@ class BuiltInEngine implements CommandEngine {
 
 type Checked = { ok: true; filtered: boolean } | { ok: false; reason: string };
 /** Starts it, sets its limits, has it interpret something and write a file, and has it try to get out in three ways, which must all fail. A program that is there is no evidence. */
-export async function checkBuiltIn(config: EngineConfig, machine?: Machine): Promise<Checked> {
+async function checkBuiltIn(config: EngineConfig, packages: Packages, pythons: Pythons, machine?: Machine): Promise<Checked> {
   if (process.platform !== "linux" && !machine) return { ok: false, reason: "The built-in shell runs only on Linux, inside the server container." };
   // The limit on processes does not hold for root.
   if (process.getuid?.() === 0) return { ok: false, reason: "The built-in shell does not run where the server runs as root." };
   const folder = mkdtempSync(join(tmpdir(), "nh-shell-"));
   const child = new EngineProcess(config, "check", machine ? { machine } : {});
-  const timer = setTimeout(() => void child.kill(), 90_000);
+  let python: EngineProcess | undefined;
+  const timer = setTimeout(() => { void child.kill(); void python?.kill(); }, 90_000);
   try {
     const host = join(folder, "workspace");
     mkdirSync(host);
@@ -144,18 +275,23 @@ export async function checkBuiltIn(config: EngineConfig, machine?: Machine): Pro
     } });
     if (done.errors) return { ok: false, reason: `The built-in shell could ${done.errors} by itself on this host.` };
     if (done.output !== "42\n" || readFileSync(join(host, "checked"), "utf8") !== "42\n") return { ok: false, reason: `The built-in shell does not work on this host: ${done.output.trim().slice(0, 200) || "no output"}` };
-    return { ok: true, filtered: child.filtered };
+    python = await pythons.take();
+    const calculated = await python.send(startOf({ type: "ask", what: "program", name: "python3", args: ["-c", "print(6*7)"], stdin: "", folder: "/workspace", environment: {} }, limits), { ask: forPython(place, packages) });
+    if (calculated.output !== "42\n") return { ok: false, reason: `Python does not work in the built-in shell on this host: ${(calculated.errors ?? "").trim().split("\n").at(-1)?.slice(0, 200) || "no output"}` };
+    return { ok: true, filtered: child.filtered && python.filtered };
   } catch (error) {
     return { ok: false, reason: `The built-in shell could not start on this host: ${(error as Error).message}` };
-  } finally { clearTimeout(timer); await child.kill(); rmSync(folder, { recursive: true, force: true }); }
+  } finally { clearTimeout(timer); await Promise.all([child.kill(), python?.kill()]); rmSync(folder, { recursive: true, force: true }); }
 }
 
-export type BuiltInSource = EngineSource & { check: () => Promise<void> };
+export type BuiltInSource = EngineSource & { check: () => Promise<void>; close: () => Promise<void> };
 /** The built-in shell of this server, for every conversation. `mayRun` is asked at each command, `whyNoSandbox` says why there is need of it. */
-export function builtInSource(options: { config: EngineConfig; mayRun: () => boolean; whyNoSandbox: () => string; log: (line: string) => void; machine?: Machine; atOnce?: number }): BuiltInSource {
+export function builtInSource(options: { config: EngineConfig; mayRun: () => boolean; whyNoSandbox: () => string; log: (line: string) => void; machine?: Machine; atOnce?: number; keepsPython?: boolean }): BuiltInSource {
   const { config, mayRun, whyNoSandbox, log, machine } = options;
   let checked: Checked = { ok: false, reason: "The built-in shell has not been checked yet." };
-  const shell: Shell = { config, turns: new Turns(options.atOnce ?? (availableParallelism() <= 4 ? 1 : 2)), packages: new Set(), log, ...(machine ? { machine } : {}) };
+  const packages = new Packages(config);
+  const pythons = new Pythons(() => new EngineProcess(config, "python", { ...(machine ? { machine } : {}), megabytes: sizes().megabytes, packages }), options.keepsPython ?? memory() >= 4000 * megabyte);
+  const shell: Shell = { config, turns: new Turns(options.atOnce ?? (availableParallelism() <= 4 ? 1 : 2)), packages, pythons, log, ...(machine ? { machine } : {}) };
   const status = (): CommandStatus => {
     const nothing = { background: false, network: false, device: null };
     if (!mayRun()) return { engine: "none", reason: switchedOff, ...nothing };
@@ -164,8 +300,9 @@ export function builtInSource(options: { config: EngineConfig; mayRun: () => boo
   };
   return {
     status, open: (place) => new BuiltInEngine(shell, place, status),
+    close: () => pythons.close(true),
     check: async () => {
-      checked = await checkBuiltIn(config, machine);
+      checked = await checkBuiltIn(config, packages, pythons, machine);
       log(checked.ok ? `Built-in shell: ready${checked.filtered ? "" : ", without a system call filter"}` : `Built-in shell: not available (${checked.reason})`);
     },
   };

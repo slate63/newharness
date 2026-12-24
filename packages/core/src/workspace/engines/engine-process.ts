@@ -43,24 +43,24 @@ export class EngineEnded extends Error {
 type Work = { ask: (ask: EngineAsk, bytes: Uint8Array) => Promise<Answer>; live?: ((text: string) => void) | undefined };
 
 /**
- * One process that interprets one command. It holds nothing until it has said that it is ready and the kernel's limits are set and read back.
+ * One process that interprets one command, or the Python programs of one command. It holds nothing until it has said that it is ready and the kernel's limits are set and read back.
  * From then on it can only ask, and anything that is not on the list of its role ends it.
  */
 export class EngineProcess {
   readonly #child: ChildProcess;
   readonly #machine: Machine;
   readonly #role: EngineStart["role"];
-  readonly #packages: ReadonlySet<string>;
+  readonly #packages: Pick<ReadonlySet<string>, "has">;
   readonly #stream = new MessageStream(FromEngine);
   readonly #closed: Promise<void>;
   readonly #ready = Promise.withResolvers<void>();
-  readonly #done = Promise.withResolvers<EngineDone>();
+  #done = Promise.withResolvers<EngineDone>();
   #state: "starting" | "ready" | "working" | "answering" | "over" = "starting";
   #work: Work | undefined;
   #errors = "";
   #watch: NodeJS.Timeout | undefined;
 
-  constructor(config: EngineConfig, role: EngineStart["role"], options: { machine?: Machine; megabytes?: { wasm: number; heap: number }; packages?: ReadonlySet<string> } = {}) {
+  constructor(config: EngineConfig, role: EngineStart["role"], options: { machine?: Machine; megabytes?: { wasm: number; heap: number }; packages?: Pick<ReadonlySet<string>, "has"> } = {}) {
     const { machine = thisMachine, megabytes = { wasm: 1024, heap: 512 }, packages = new Set() } = options;
     this.#machine = machine;
     this.#role = role;
@@ -78,6 +78,8 @@ export class EngineProcess {
     this.#child.stdout?.on("data", (part: Buffer) => { this.#take(part); });
     this.#child.stderr?.on("data", (part: Buffer) => { this.#errors = (this.#errors + part.toString()).slice(0, 4000); });
   }
+  /** Whether it can still be told something. */
+  get usable(): boolean { return this.#state === "ready" && this.#watch !== undefined; }
   get pid(): number { return this.#child.pid ?? 0; }
   /** Whether the kernel took the filter for system calls. */
   get filtered(): boolean { return this.#errors.includes("engine-start: filter on"); }
@@ -104,7 +106,12 @@ export class EngineProcess {
     if (type === "ready" && this.#state === "starting") { this.#state = "ready"; this.#ready.resolve(); return; }
     if (this.#state !== "working") throw new Error(`It said "${type}" when it was not its turn.`);
     if (type === "live") this.#work?.live?.(message.text);
-    else if (type === "done") { this.#state = "over"; clearInterval(this.#watch); this.#done.resolve(message); this.#child.kill("SIGKILL"); }
+    else if (type === "done") {
+      this.#done.resolve(message);
+      // Only Python may be told more than one thing.
+      if (this.#role === "python") this.#state = "ready";
+      else { this.#state = "over"; clearInterval(this.#watch); this.#child.kill("SIGKILL"); }
+    }
     else if (type === "ask") {
       const { what } = message;
       if ((what === "program" || what === "package") && !askable[this.#role].includes(what)) throw new Error(`The part "${this.#role}" may not ask for a ${what}.`);
@@ -150,6 +157,8 @@ export class EngineProcess {
   /** Tells it what to do. Only after `limit`. */
   send(start: EngineStart, work: Work): Promise<EngineDone> {
     if (this.#state === "ready" && this.#watch) {
+      this.#done = Promise.withResolvers<EngineDone>();
+      this.#done.promise.catch(() => undefined);
       this.#work = work;
       this.#state = "working";
       this.#child.stdin?.write(encodeMessage(start));

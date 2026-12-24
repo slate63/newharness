@@ -46,23 +46,31 @@ function madeUp(act: (talk: Talk) => Promise<void>, over: Partial<Machine> = {})
   return { log, machine, alive: () => alive };
 }
 /** Passes the check at the start like the real program does; then `act`. */
-const passing = (act: (talk: Talk) => Promise<void>) => async (talk: Talk) => {
-  if (talk.role !== "check") return act(talk);
-  await talk.hear();
-  talk.say({ type: "ask", what: "write", path: "/workspace/checked" }, Buffer.from("42\n"));
-  await talk.hear();
-  talk.say(done("42\n"));
+const passing = (act: (talk: Talk) => Promise<void>) => {
+  let calculated = false;
+  return async (talk: Talk) => {
+    if (talk.role === "python" && !calculated) { calculated = true; await talk.hear(); talk.say(done("42\n")); return; }
+    if (talk.role !== "check") return act(talk);
+    await talk.hear();
+    talk.say({ type: "ask", what: "write", path: "/workspace/checked" }, Buffer.from("42\n"));
+    await talk.hear();
+    talk.say(done("42\n"));
+  };
 };
-const config = { deno: "deno", folder: "/engine", start: "engine-start" };
+const folder = mkdtempSync(join(tmpdir(), "engine-"));
+mkdirSync(join(folder, "wheels"));
+writeFileSync(join(folder, "wheels.json"), JSON.stringify({ numpy: { url: "https://example.org/files/numpy-1.whl", needs: [] } }));
+writeFileSync(join(folder, "wheels/numpy-1.whl"), "a wheel");
+const config = { deno: "deno", folder, start: "engine-start" };
 function placeOf(userId = "u", more: Partial<EnginePlace> = {}, root: Partial<Root> = {}): { place: EnginePlace; host: string } {
   const host = mkdtempSync(join(tmpdir(), "built-in-"));
   const roots: Root[] = [{ inside: "/workspace", host, writable: true, ...root }, { inside: "/skills/one", host, writable: false }];
   return { host, place: { userId, conversationId: "c", workspaceId: "w", folder: "/workspace", roots: () => roots, files: null, spillFolder: host, egressSocket: async () => undefined, refusedHosts: () => [], hosts: () => [], ...more } };
 }
-async function opened(act: (talk: Talk) => Promise<void>, over: Partial<Machine> = {}, options: { atOnce?: number; mayRun?: () => boolean } = {}) {
+async function opened(act: (talk: Talk) => Promise<void>, over: Partial<Machine> = {}, options: { atOnce?: number; mayRun?: () => boolean; keepsPython?: boolean } = {}) {
   const made = madeUp(passing(act), over);
   const said: string[] = [];
-  const source = builtInSource({ config, mayRun: () => true, whyNoSandbox: () => "The kernel is old.", log: (line) => said.push(line), machine: made.machine, atOnce: 2, ...options });
+  const source = builtInSource({ config, mayRun: () => true, whyNoSandbox: () => "The kernel is old.", log: (line) => said.push(line), machine: made.machine, atOnce: 2, keepsPython: false, ...options });
   await source.check();
   made.log.splice(0);
   const run = (command = "ls", { userId = "u", signal = new AbortController().signal, ...more }: { userId?: string; signal?: AbortSignal; onOutput?: (text: string) => void } = {}) => source.open(placeOf(userId).place).run(command, { signal, ...more });
@@ -76,7 +84,7 @@ describe("a command in the built-in shell", () => {
   it("is told only after the limits are set and read back, and leaves nothing running", async () => {
     const { run, log, alive } = await opened(answersWith("hello\n"));
     expect(await run()).toEqual({ exitCode: 0, output: "hello\n", timedOut: false, stopped: false, folder: "/workspace/a", environment: { X: "1" } });
-    expect(log).toEqual(["started shell", "limits --nofile=0:0 --nproc=0:0 --fsize=0:0 --core=0:0", "limits read", "told start", "killed 101"]);
+    expect(log).toEqual(["started shell", "limits --nofile=0:0 --nproc=0:0 --fsize=0:0 --core=0:0", "limits read", "told start", "killed 102"]);
     expect(alive()).toBe(0);
   });
   it("is not told anything when a limit reads back differently, or cannot be set", async () => {
@@ -159,6 +167,79 @@ describe("a command in the built-in shell", () => {
   });
 });
 
+describe("Python for a command", () => {
+  const program = (name: string, args: string[] = []): FromEngine => ({ type: "ask", what: "program", name, args, stdin: "in", folder: "/workspace", environment: { A: "1" } });
+  /** A shell that calls Python twice, and a Python that says what it was told. */
+  const both = async ({ role, hear, say }: Talk) => {
+    if (role === "python") for (;;) { const { message } = await hear(); if (message.type === "start") say({ ...done(`${message.args?.join(" ")} ${message.stdin};`), errors: "e" } as FromEngine); }
+    await hear();
+    const said: string[] = [];
+    for (const name of ["python3", "zip"]) { say(program(name, ["x"])); const { message } = await hear(); said.push(JSON.stringify(message)); }
+    say(done(said.join("\n")));
+  };
+  it("is one process for the whole command, and never one that another has used", async () => {
+    const { run, log, alive, source } = await opened(both, {}, { keepsPython: true });
+    const answer = (text: string) => JSON.stringify({ type: "answer", ok: true, value: { exitCode: 0, output: `${text} x in;`, errors: "e" } });
+    expect((await run()).output).toBe(`${answer("python3")}\n${answer("zip")}`);
+    // Beside the one that was used, one more waits for whoever comes next.
+    await vi.waitFor(() => { expect(log.filter((line) => line === "started python")).toHaveLength(2); expect(alive()).toBe(1); });
+    await new Promise((done) => { setTimeout(done, 50); });
+    await run("ls", { userId: "bob" });
+    await vi.waitFor(() => { expect(log.filter((line) => line === "started python")).toHaveLength(3); });
+    await source.close();
+    await vi.waitFor(() => { expect(alive()).toBe(0); });
+  });
+  it("does not wait for longer than ten minutes, and not at all on a small server", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { run, alive } = await opened(answersWith("x"), {}, { keepsPython: true });
+    await run();
+    await vi.waitFor(() => { expect(alive()).toBe(1); });
+    await vi.advanceTimersByTimeAsync(599_000);
+    expect(alive()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(alive()).toBe(0);
+    const small = await opened(answersWith("x"));
+    await small.run();
+    expect(small.log.filter((line) => line === "started python")).toEqual([]);
+  });
+  it("gets packages from the list alone, and no program", async () => {
+    const asking = (message: FromEngine) => opened(async ({ role, hear, say }) => {
+      await hear();
+      say(role === "python" ? message : program("python3"));
+      const heard = await hear();
+      say(done(role === "python" ? Buffer.from(heard.bytes).toString() : JSON.stringify(heard.message)));
+    });
+    expect((await (await asking({ type: "ask", what: "package", name: "numpy" })).run()).output).toContain('"output":"a wheel"');
+    for (const message of [{ type: "ask", what: "package", name: "../../../data/secrets" }, { type: "ask", what: "package", name: "constructor" }, program("python3")] as FromEngine[]) {
+      const { run, alive } = await asking(message);
+      expect(await run()).toMatchObject({ exitCode: 1, output: internal });
+      expect(alive()).toBe(0);
+    }
+  });
+  it("ends with a stop like the rest of the command, and with too much memory", async () => {
+    let memory = 1;
+    const { run, alive } = await opened(async ({ role, hear, say }) => { await hear(); if (role === "shell") { say(program("python3")); await hear(); } else say({ type: "live", text: "working" }); }, { memoryOf: async (pid) => (pid % 2 ? memory : 1) });
+    const stopper = new AbortController();
+    const running = run("x", { signal: stopper.signal, onOutput: () => stopper.abort() });
+    expect(await running).toMatchObject({ stopped: true, output: "working" });
+    expect(alive()).toBe(0);
+    memory = 1.7e9;
+    expect((await run()).output).toContain("[Stopped: it needed more than 1 GB of memory.");
+    expect(alive()).toBe(0);
+  });
+  it("tells whether a file parses, but only when that costs no wait", async () => {
+    const { source, run, alive } = await opened(async ({ role, hear, say }) => { const { message } = await hear(); say(role === "python" ? { ...done("SyntaxError: no\n"), exitCode: 1 } as FromEngine : done(message.type === "start" ? message.command ?? "" : "")); }, {}, { keepsPython: true });
+    const parses = (path: string) => source.open(placeOf().place).parses?.(path, "text", new AbortController().signal);
+    expect(await parses("a.py")).toBeUndefined();
+    await run();
+    await vi.waitFor(() => { expect(alive()).toBe(1); });
+    await new Promise((done) => { setTimeout(done, 50); });
+    expect(await parses("a.py")).toBe("SyntaxError: no");
+    for (const path of ["a.sh", "a.js", "a"]) expect(await parses(path)).toBeUndefined();
+    await source.close();
+  });
+});
+
 describe("whether there is a built-in shell", () => {
   it("is found out by trying, and said", async () => {
     let may = true;
@@ -179,6 +260,7 @@ describe("whether there is a built-in shell", () => {
       return said[0] ?? "";
     };
     expect(await check(async ({ hear, say }) => { await hear(); say({ ...done("42\n"), errors: "connect" } as FromEngine); })).toBe("Built-in shell: not available (The built-in shell could connect by itself on this host.)");
+    expect(await check(async (talk) => { if (talk.role === "python") { await talk.hear(); talk.say({ ...done(""), errors: "Traceback\nImportError: no\n" } as FromEngine); } else await passing(async () => undefined)(talk); })).toContain("Python does not work in the built-in shell on this host: ImportError: no");
     expect(await check(answersWith("41\n"))).toContain("does not work on this host: 41");
     expect(await check(answersWith("42\n"))).toContain("not available");
     expect(await check(answersWith("42\n"), { limit: async () => { throw new Error("spawn prlimit ENOENT"); } })).toContain("Its limits cannot be set: spawn prlimit ENOENT");

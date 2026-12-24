@@ -404,6 +404,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       for (const timer of quiet.values()) clearTimeout(timer);
       await engine.stopAll();
       await features.close();
+      await shell?.close();
       await workspaces.closeAll();
       await connectors.closeAll();
       egress.closeAll();

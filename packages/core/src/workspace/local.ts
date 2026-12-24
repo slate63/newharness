@@ -208,6 +208,7 @@ export class LocalWorkspace implements Workspace {
     return open.engine;
   }
   async run(command: string, options: CommandOptions): Promise<CommandResult> { return (await this.#engine()).run(command, options); }
+  async parses(path: string, text: string, signal: AbortSignal): Promise<string | undefined> { return this.commands.engine === "none" ? undefined : (await this.#engine()).parses?.(path, text, signal); }
   async runInBackground(command: string): Promise<{ handle: string; outputPath: string }> {
     const engine = await this.#engine();
     if (!engine.runInBackground) throw new UserError("unavailable", `Background commands do not run here. Run it without background; it may take ${engine.longestMs / 1000} seconds.`);

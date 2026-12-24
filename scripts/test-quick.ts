@@ -3,7 +3,7 @@
  * The slow files of `tests/groups.ts` are left out unless they were changed themselves. `pnpm test` runs everything.
  */
 import { spawnSync } from "node:child_process";
-import { closeSync, fstatSync, futimesSync, globSync, mkdirSync, openSync, statSync } from "node:fs";
+import { globSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { slow } from "../tests/groups.ts";
 
@@ -21,7 +21,7 @@ const stamp = "node_modules/.vite/vitest/quick-stamp";
 function main(given: string[]): number {
   const watch = given.includes("--watch"), began = new Date();
   let last: number | undefined;
-  try { const file = openSync(stamp, "r"); try { last = fstatSync(file).mtimeMs; } finally { closeSync(file); } } catch { /* the first quick run */ }
+  try { last = Number(readFileSync(stamp, "utf8")) || undefined; } catch { /* the first quick run */ }
   const changedSince = (file: string) => { try { return last !== undefined && statSync(file).mtimeMs > last; } catch { return false; } };
   if (last === undefined) console.log("First quick run: everything but the slow files runs once, which takes several minutes.");
   const left = leftOut(slow, changedSince);
@@ -30,9 +30,8 @@ function main(given: string[]): number {
   if (watch) return status ?? 1;
   if (status === 0) {
     mkdirSync(dirname(stamp), { recursive: true });
-    // What is changed while the tests run belongs to the next run. One open file for both steps, so that nothing can come between them.
-    const file = openSync(stamp, "w");
-    try { futimesSync(file, began, began); } finally { closeSync(file); }
+    // The stamp holds the time the run began: what is changed while the tests run belongs to the next run.
+    writeFileSync(stamp, String(began.getTime()));
   }
   if (left.length) console.log(`Left out ${left.length} slow file${left.length === 1 ? "" : "s"}. pnpm test runs them.`);
   if (read.length) console.log(`Changed, and read by tests from the disk: ${read.slice(0, 5).join(", ")}${read.length > 5 ? ` and ${read.length - 5} more` : ""}. The quick run cannot tell which tests use them. pnpm test can.`);

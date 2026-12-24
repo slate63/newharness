@@ -310,7 +310,8 @@ for (const [name, repair] of [
     await page.goto(site.at);
     await expect(box(page)).toBeVisible();
     if (name === "a sound one") return ready(page);
-    expect(await workers(page)).toBe(0);
+    // The browser lets go of it only once no page uses it any more.
+    await expect.poll(() => workers(page)).toBe(0);
     expect(await caches(page)).toEqual([]);
   });
 }

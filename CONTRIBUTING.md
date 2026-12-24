@@ -52,6 +52,7 @@ GitHub Actions runs types, lint, unit tests, the build and the security suite on
 - TypeScript, strict, run directly by Node. No default exports, except where a tool requires one.
 - A message that crosses a process or network boundary is defined once, in `packages/protocol`, and checked on receipt.
 - Write the test first for behaviour. Tests of the agent loop use the scripted fake model, so they give the same result every time.
+- Starting a server is the slowest part of most tests. Variations of one check that leave nothing behind share one, with `startForAll` of `tests/fixtures/assistant.ts` or a `beforeAll`. Each stays a test of its own.
 - Only `packages/nethelper` opens or accepts network connections. `pnpm lint` checks this.
 - Every request is checked against the signed-in person.
 - Text that people see is plain English, in sentence case. An error says what happened and what to do. Interface text goes in `apps/web/src/strings/en/`, one file for each part of the interface; `apps/web/src/strings.ts` joins them.

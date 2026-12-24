@@ -4,7 +4,8 @@ import { defineConfig, devices } from "@playwright/test";
 const engines = { chromium: devices["Desktop Chrome"], firefox: devices["Desktop Firefox"], webkit: devices["Desktop Safari"] };
 const engine = (process.env.NH_BROWSER ?? "chromium") as keyof typeof engines;
 const configuration = defineConfig({
-  testDir: ".", reporter: "list", workers: 1, timeout: 45_000, outputDir: "../../test-results/e2e", use: { screenshot: "only-on-failure", actionTimeout: 10_000,
+  // Three files at once: each test has a server and a browser page of its own, and GitHub's machines have four processors.
+  testDir: ".", reporter: "list", workers: 3, timeout: 45_000, outputDir: "../../test-results/e2e", use: { screenshot: "only-on-failure", actionTimeout: 10_000,
     // The service worker answers for the app's files itself, and a test that holds back or changes one would not see it. worker.spec.ts lets it in.
     serviceWorkers: "block" },
   projects: [{ name: engine, use: { ...engines[engine] } }],

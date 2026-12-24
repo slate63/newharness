@@ -1,4 +1,4 @@
-import { afterEach, expect } from "vitest";
+import { afterAll, afterEach, beforeAll, expect } from "vitest";
 import { type ServiceEntry, services } from "../../packages/core/src/connectors/services.ts";
 import type { PendingRequest } from "../../packages/protocol/src/index.ts";
 import { TestClient } from "./client.ts";
@@ -36,6 +36,19 @@ export const plays = (...calls: (Call | FakeReply)[]) => (request: FakeRequest):
 export async function start(options?: Parameters<typeof startTestServer>[0]) {
   const server = await startTestServer(options);
   running.push(server);
+  return signedIn(server);
+}
+/**
+ * One server for all tests of a `describe`, which gives it to them once it runs. For variations of one check that leave nothing behind for
+ * the next: starting a server takes longer than such a check.
+ */
+export function startForAll(): () => Awaited<ReturnType<typeof start>> {
+  let all: Awaited<ReturnType<typeof start>> | undefined;
+  beforeAll(async () => { all = await signedIn(await startTestServer()); });
+  afterAll(() => all?.server.stop());
+  return () => all!;
+}
+async function signedIn(server: TestServer) {
   const ada = await server.administrator();
   const play = (...calls: (Call | FakeReply)[]) => { server.model.script = plays(...calls); };
   return { server, ada, play };

@@ -4,7 +4,7 @@ import { BuiltInServer } from "../../../packages/core/src/built-in/server.ts";
 import { hideSecrets, holdsSecret, splitLine, visible } from "../../../packages/core/src/built-in/words.ts";
 import { totpCode } from "../../../packages/core/src/accounts/second-factor.ts";
 import type { PendingRequest } from "../../../packages/protocol/src/index.ts";
-import { allow, type Call, callsTool, card, chat, keyWay, makeProject, member, offerService, results, start } from "../../fixtures/assistant.ts";
+import { allow, type Call, callsTool, card, chat, keyWay, makeProject, member, offerService, results, start, startForAll } from "../../fixtures/assistant.ts";
 import { TestClient } from "../../fixtures/client.ts";
 import { FakeWeb } from "../../fixtures/fake-web.ts";
 
@@ -283,17 +283,20 @@ describe("passwords and secrets", () => {
     expect(results(await ada.settled(id))[0]?.text).toContain("nothing was changed");
     expect(await ada.call("models.connections", {})).toHaveLength(1);
   });
-  it.each([
-    { tool: "save_model_connection", args: { address: "https://x.example", key: "hello-there" } }, { tool: "save_model_connection", args: { address: "https://me:hunter22@x.example" } },
-    { tool: "add_mcp_server", args: { name: "X", command: "npx", args: ["x", "--api-key", "abc123"] } }, { tool: "add_mcp_server", args: { name: "X", command: "npx", args: "x --api-key abc123" } }, { tool: "add_mcp_server", args: { name: "X", command: "npx x --api-key abc123" } }, { tool: "add_mcp_server", args: { name: "X", address: "https://x.example/mcp?token=abc123" } },
-    { tool: "add_mcp_server", args: { name: "X", address: "https://x.example/mcp", private_values: { Authorization: "Bearer abcdefgh12345" } } }, { tool: "add_mcp_server", args: { name: "X", command: "npx x", environment: { API_KEY: "abc" } } },
-    { tool: "create_project", args: { name: "X", instructions: "Use sk-abcdefghijklmnop1234 to sign in" } }, { tool: "setup_status", args: { password: "correct horse battery" } },
-  ])("refuses a secret the model wrote itself: %j", async (call) => {
-    const { ada, play } = await start();
-    play(call);
-    const view = await ada.say(await chat(ada), "go");
-    expect(results(view)[0]).toMatchObject({ ok: false, text: expect.stringContaining("looks like a password or key") });
-    expect(ada.events.some((event) => event.type === "conversation.pending" && event.pending.length > 0)).toBe(false);
+  describe("a secret in the call", () => {
+    const all = startForAll();
+    it.each([
+      { tool: "save_model_connection", args: { address: "https://x.example", key: "hello-there" } }, { tool: "save_model_connection", args: { address: "https://me:hunter22@x.example" } },
+      { tool: "add_mcp_server", args: { name: "X", command: "npx", args: ["x", "--api-key", "abc123"] } }, { tool: "add_mcp_server", args: { name: "X", command: "npx", args: "x --api-key abc123" } }, { tool: "add_mcp_server", args: { name: "X", command: "npx x --api-key abc123" } }, { tool: "add_mcp_server", args: { name: "X", address: "https://x.example/mcp?token=abc123" } },
+      { tool: "add_mcp_server", args: { name: "X", address: "https://x.example/mcp", private_values: { Authorization: "Bearer abcdefgh12345" } } }, { tool: "add_mcp_server", args: { name: "X", command: "npx x", environment: { API_KEY: "abc" } } },
+      { tool: "create_project", args: { name: "X", instructions: "Use sk-abcdefghijklmnop1234 to sign in" } }, { tool: "setup_status", args: { password: "correct horse battery" } },
+    ])("refuses a secret the model wrote itself: %j", async (call) => {
+      const { ada, play } = all();
+      play(call);
+      const view = await ada.say(await chat(ada), "go");
+      expect(results(view)[0]).toMatchObject({ ok: false, text: expect.stringContaining("looks like a password or key") });
+      expect(ada.events.some((event) => event.type === "conversation.pending" && event.pending.length > 0)).toBe(false);
+    });
   });
   it("knows a secret from an ordinary value", () => {
     for (const plain of [{ main: "Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL.gguf" }, { private_values: ["API_KEY"] }, { needs_key: "yes" }, { instructions: "Keep the token limit at 4000 tokens. max_tokens: 4000" }, { address: "https://x.example/mcp?key=${KEY}" }, { task: "Explain how bearer tokens work." }, { args: ["--key", "$KEY"] },
@@ -303,12 +306,15 @@ describe("passwords and secrets", () => {
     expect(hideSecrets("failed: https://a.example/?api_key=abc123&x=1 with Bearer abcdef0123456789")).toBe("failed: https://a.example/?api_key=[hidden]&x=1 with [hidden]");
     expect(visible("a\nb\u0007")).toBe("a\nb[U+0007]");
   });
-  it.each(["NewHarness-password", "PGPASSWORD", "Sign-in", "one-time-code", "PIN"])("does not ask for %s on the card, which could be the person's own", async (name) => {
-    const { ada, play } = await start();
-    play({ tool: "add_mcp_server", args: { name: "Sync", address: "https://sync.example/mcp", private_values: [name] } }, { tool: "add_mcp_server", args: { name: "Sync", address: `https://sync.example/mcp?x=\${${name.replace(/-/g, "_")}}` } });
-    const said = results(await ada.say(await chat(ada), "go"));
-    expect(said.map((result) => [result.ok, result.text.includes("mistaken for the user's own password")])).toEqual([[false, true], [false, true]]);
-    expect(ada.events.some((event) => event.type === "conversation.pending" && event.pending.length > 0)).toBe(false);
+  describe("a name on the card", () => {
+    const all = startForAll();
+    it.each(["NewHarness-password", "PGPASSWORD", "Sign-in", "one-time-code", "PIN"])("does not ask for %s on the card, which could be the person's own", async (name) => {
+      const { ada, play } = all();
+      play({ tool: "add_mcp_server", args: { name: "Sync", address: "https://sync.example/mcp", private_values: [name] } }, { tool: "add_mcp_server", args: { name: "Sync", address: `https://sync.example/mcp?x=\${${name.replace(/-/g, "_")}}` } });
+      const said = results(await ada.say(await chat(ada), "go"));
+      expect(said.map((result) => [result.ok, result.text.includes("mistaken for the user's own password")])).toEqual([[false, true], [false, true]]);
+      expect(ada.events.some((event) => event.type === "conversation.pending" && event.pending.length > 0)).toBe(false);
+    });
   });
   it("a code from an authenticator app is enough for a change of two steps", async () => {
     const { ada, play } = await start();
@@ -533,18 +539,23 @@ describe("text that travels on", () => {
 });
 
 describe("arguments as small models write them", () => {
-  it.each([
-    [{ command: "npx", args: "-y mcp-server-time" }, ["-y", "mcp-server-time"]], [{ command: "npx", args: '["-y","mcp-server-time"]' }, ["-y", "mcp-server-time"]], [{ command: "npx", args: "-y, mcp-server-time" }, ["-y", "mcp-server-time"]],
-    [{ command: "npx", args: ["-y mcp-server-time"] }, ["-y", "mcp-server-time"]], [{ command: "npx -y mcp-server-time", args: ["--tz", "UTC"] }, ["-y", "mcp-server-time", "--tz", "UTC"]], [{ command: "npx -y mcp-server-time", args: ["-y", "mcp-server-time"] }, ["-y", "mcp-server-time"]],
-    [{ command: 'npx x --name "My clock"' }, ["x", "--name", "My clock"]], [{ command: "npx", args: "--only=a,b" }, ["--only=a,b"]],
-  ])("%j", async (given, args) => {
-    const { ada, play } = await start();
-    play({ tool: "add_mcp_server", args: { name: "Time", ...given } });
-    const id = await chat(ada);
-    await ada.call("conversations.send", { id, text: "go" });
-    await allow(ada, id, await card(ada, id));
-    await ada.settled(id);
-    expect((await ada.call("connectors.list", {})).find((each) => each.name === "Time")?.transport).toMatchObject({ command: "npx", args });
+  describe("are understood", () => {
+    const all = startForAll();
+    let made = 0;
+    it.each([
+      [{ command: "npx", args: "-y mcp-server-time" }, ["-y", "mcp-server-time"]], [{ command: "npx", args: '["-y","mcp-server-time"]' }, ["-y", "mcp-server-time"]], [{ command: "npx", args: "-y, mcp-server-time" }, ["-y", "mcp-server-time"]],
+      [{ command: "npx", args: ["-y mcp-server-time"] }, ["-y", "mcp-server-time"]], [{ command: "npx -y mcp-server-time", args: ["--tz", "UTC"] }, ["-y", "mcp-server-time", "--tz", "UTC"]], [{ command: "npx -y mcp-server-time", args: ["-y", "mcp-server-time"] }, ["-y", "mcp-server-time"]],
+      [{ command: 'npx x --name "My clock"' }, ["x", "--name", "My clock"]], [{ command: "npx", args: "--only=a,b" }, ["--only=a,b"]],
+    ])("%j", async (given, args) => {
+      const { ada, play } = all();
+      const name = `Time ${++made}`;
+      play({ tool: "add_mcp_server", args: { name, ...given } });
+      const id = await chat(ada);
+      await ada.call("conversations.send", { id, text: "go" });
+      await allow(ada, id, await card(ada, id));
+      await ada.settled(id);
+      expect((await ada.call("connectors.list", {})).find((each) => each.name === name)?.transport).toMatchObject({ command: "npx", args });
+    });
   });
   it("a value the server does not take is explained in a sentence, by the name the tool gives it", async () => {
     const { ada, server, play } = await start();

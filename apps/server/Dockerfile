@@ -44,6 +44,11 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     ripgrep socat tini unzip zip \
   && rm -rf /var/lib/apt/lists/*
 RUN pip install --break-system-packages --no-deps --no-cache-dir python-pptx==1.0.2
+# The system's matplotlib wants its settings from /etc, which the command sandbox does not show. The same file is with its other data.
+RUN file="$(python3 -c "import matplotlib; print(matplotlib.__file__)")" \
+  && grep -q "yield '/etc/matplotlibrc'" "$file" && test -f /usr/share/matplotlib/mpl-data/matplotlibrc \
+  && sed -i "s#yield '/etc/matplotlibrc'#yield '/usr/share/matplotlib/mpl-data/matplotlibrc'#" "$file" && python3 -m py_compile "$file" \
+  && python3 -c "import matplotlib; assert matplotlib.matplotlib_fname().startswith('/usr/share/'), matplotlib.matplotlib_fname()"
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx

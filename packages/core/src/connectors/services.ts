@@ -228,10 +228,6 @@ export const services: ServiceEntry[] = [
     ways: [register()], access: [read(["boards:read"]), change(["boards:read", "boards:write"])], reads: ["boards"], changes: ["boards"], sees: sees("Miro"),
   },
   {
-    ...untried, id: "stripe", name: "Stripe", category: "work", summary: "Payments and customers", address: "https://mcp.stripe.com", hosts: ["mcp.stripe.com", "access.stripe.com"],
-    ways: [register({ text: "This reaches real money. Leave the tools that change something at Ask." })], access: [change(["mcp"])], reads: ["customers", "payments", "products"], changes: ["customers", "payments", "products"], sees: sees("Stripe"), manageUrl: "https://dashboard.stripe.com/settings/user",
-  },
-  {
     ...untried, id: "github", name: "GitHub", category: "code", summary: "Repositories, issues and pull requests", address: "https://api.githubcopilot.com/mcp/", hosts: ["api.githubcopilot.com"], key: "bearer",
     ways: [withKey("Personal access token", { text: "Make a fine-grained token. Choose the repositories, and give it only the permissions the assistant needs.", url: "https://github.com/settings/personal-access-tokens/new" })],
     access: [read([], { headers: { "X-MCP-Readonly": "true" } }), change()], reads: ["repositories", "issues", "pull requests"], changes: ["repositories", "issues", "pull requests"], sees: sees("GitHub"), manageUrl: "https://github.com/settings/personal-access-tokens",

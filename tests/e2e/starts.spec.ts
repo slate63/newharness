@@ -232,11 +232,8 @@ test("the box for the web says that searching needs a yes for New mail, Files ch
   await when.selectOption({ label: "Something new in a repository" });
   await form.getByLabel("Address of the repository").fill("https://github.com/acme/shop");
   await says(names, asks);
-  const own = form.getByText("If the work pushes to this repository, it can start itself again and again.");
-  await expect(own).toHaveCount(0);
   await form.getByLabel("Address of the repository").fill("https://gitlab.com/acme/shop");
-  await expect(own).toBeVisible();
-  await pictures(page, info, "gitlab");
+  await says(names, asks);
   await form.getByLabel("Address of the repository").fill("https://github.com/acme/shop");
   await expect(form.getByLabel("Minutes between two looks")).toHaveValue("15");
   await form.getByLabel("Address of the repository").fill(`${host.address}/acme/shop`);

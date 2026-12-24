@@ -1,6 +1,6 @@
-/** Every unit test belongs to one group of `tests/groups.ts`, and every group has its job on GitHub. Run by `pnpm lint`. */
+/** Every unit test and every browser test belongs to one group of `tests/groups.ts`, and every group has its job on GitHub. Run by `pnpm lint`. */
 import { globSync, readdirSync, readFileSync } from "node:fs";
-import { filesOf, groups } from "../tests/groups.ts";
+import { browserGroups, filesOf, groups } from "../tests/groups.ts";
 
 const problems: string[] = [];
 const names = Object.keys(groups);
@@ -12,8 +12,18 @@ for (const [file, of] of found) {
 }
 for (const entry of readdirSync("tests/unit")) if (!names.includes(entry)) problems.push(`tests/unit/${entry}: not a group. The groups are in tests/groups.ts.`);
 
-const jobs = /matrix: \{ group: \[([^\]]*)\] \}/.exec(readFileSync(".github/workflows/test.yml", "utf8"))?.[1]?.split(",").map((name) => name.trim()) ?? [];
-if (jobs.toSorted().join() !== names.toSorted().join()) problems.push(`.github/workflows/test.yml: the unit tests' jobs are [${jobs.join(", ")}], the groups are [${names.join(", ")}].`);
+const browserNames = Object.keys(browserGroups), specs = globSync("**/*.spec.ts", { cwd: "tests/e2e" }).map((file) => file.replace(/\.spec\.ts$/, ""));
+for (const spec of specs) {
+  const of = browserNames.filter((name) => browserGroups[name]?.files.includes(spec));
+  if (of.length !== 1) problems.push(`tests/e2e/${spec}.spec.ts: belongs to ${of.join(" and ") || "no group"}. Name it in one group of browserGroups in tests/groups.ts (${browserNames.join(", ")}).`);
+}
+for (const name of browserNames) for (const file of browserGroups[name]?.files ?? []) if (!specs.includes(file)) problems.push(`tests/groups.ts: ${name} names tests/e2e/${file}.spec.ts, which is not there.`);
+
+const workflow = readFileSync(".github/workflows/test.yml", "utf8");
+for (const [what, key, wanted] of [["unit", "group", names], ["browser", "subject", browserNames]] as const) {
+  const jobs = new RegExp(`matrix: \\{ ${key}: \\[([^\\]]*)\\] \\}`).exec(workflow)?.[1]?.split(",").map((name) => name.trim()) ?? [];
+  if (jobs.toSorted().join() !== wanted.toSorted().join()) problems.push(`.github/workflows/test.yml: the ${what} tests' jobs are [${jobs.join(", ")}], the groups are [${wanted.join(", ")}].`);
+}
 
 for (const problem of problems) console.error(problem);
 if (problems.length) process.exit(1);

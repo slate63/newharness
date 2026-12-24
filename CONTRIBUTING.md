@@ -65,7 +65,7 @@ GitHub Actions runs types, lint, unit tests, the build and the security suite on
 
 1. It tests the functions of one source file: put it beside that file, as `<name>.test.ts`.
 2. It needs a running server, or several parts together: put it into `tests/unit/<group>/`.
-3. It needs a browser: `tests/e2e/`. It attacks the sandbox inside the image: `tests/security/`.
+3. It needs a browser: `tests/e2e/`. Name a new file there in one of the two `browserGroups` of `tests/groups.ts`; each is a job on GitHub, and `pnpm test:e2e --project <group>` runs one. It attacks the sandbox inside the image: `tests/security/`.
 
 | Group | What it covers |
 |---|---|

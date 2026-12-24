@@ -296,7 +296,7 @@ test("an item that is deleted elsewhere can still be copied from the editor", as
   await expect(told).toBeVisible();
   await told.getByRole("button", { name: "Copy your text" }).click();
   await expect(told).toHaveCount(0);
-  if (test.info().project.name === "chromium") expect(await page.evaluate("navigator.clipboard.readText()")).toContain("900 euros. Mine. More.");
+  if (page.context().browser()?.browserType().name() === "chromium") expect(await page.evaluate("navigator.clipboard.readText()")).toContain("900 euros. Mine. More.");
   client.close();
 });
 

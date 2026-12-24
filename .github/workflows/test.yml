@@ -44,10 +44,13 @@ jobs:
       - run: pnpm test --project ${{ matrix.group }}
 
   browser:
-    name: Browser tests
-    # The built interface in a real browser, against the real server and a scripted model.
+    # The built interface in a real browser, against the real server and a scripted model. One job for each subject in tests/groups.ts.
+    name: "Browser tests: ${{ matrix.subject }}"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { subject: [chats-and-agents, files-and-settings] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -59,7 +62,7 @@ jobs:
       - run: pnpm exec playwright install --with-deps --only-shell chromium
         timeout-minutes: 8
       - run: pnpm build
-      - run: pnpm test:e2e
+      - run: pnpm test:e2e --project ${{ matrix.subject }}
 
   sandbox:
     name: Docker image and sandbox

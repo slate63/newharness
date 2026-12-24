@@ -16,3 +16,27 @@ export const groups: Record<string, { about: string; sources: string[] }> = {
 };
 
 export const filesOf = (group: string): string[] => [`tests/unit/${group}`, ...(groups[group]?.sources ?? [])].map((folder) => `${folder}/**/*.test.{ts,tsx}`);
+
+/** The browser tests, by subject: the files of `tests/e2e/` without `.spec.ts`. Each group is a job on GitHub too, and both take about as long. */
+export const browserGroups: Record<string, { about: string; files: string[] }> = {
+  "chats-and-agents": {
+    about: "Conversations, models at work, agent work, helpers, skills, research, and what is attached or shown beside them",
+    files: [
+      "agent", "auto-compact", "background", "change-model", "changes", "chat", "chat-scroll", "code-colours", "comments", "comments-on-plans",
+      "composer", "context-length", "go-on", "helper-command", "helpers-at-work", "helpers-of-ones-own", "instructions-trust", "knowledge", "leaving",
+      "new-workspace-late", "offered-folders", "other-model", "own-default", "panel", "panel-links", "past-chats", "photo", "picked-chat", "pictures",
+      "read-aloud", "read-picture", "requests-at-once", "research", "send-menu", "send-while-working", "skills", "slow-replies", "smaller-picture",
+      "starts", "time-zone", "true-words", "undo", "unread", "upload-workspace", "web-chat", "web-sources", "workfiles", "workspace-archive",
+    ],
+  },
+  "files-and-settings": {
+    about: "Items and files, settings, accounts, connections, notifications and installing the app",
+    files: [
+      "accounts", "address", "api", "api-reference", "appearance", "back-and-return", "built-in-mcp", "connectors", "diff-colours", "endpoints",
+      "export", "file-colours", "file-editor", "files", "git-hosts", "guided-setup", "home-network", "install", "item-editing", "item-pictures",
+      "keep-items", "library", "memory-import", "models", "notice-devices", "notifications", "printing", "safe-address", "services", "session-place",
+      "settings-menu", "share", "sheet", "sheet-export", "slides", "viewer-colours", "web-settings", "worker", "workspace-servers",
+      "workspace-servers-menu",
+    ],
+  },
+};

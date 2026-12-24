@@ -37,6 +37,8 @@ Then open <http://localhost:5173>.
 | `pnpm lint` | Lints, and checks the import rules between packages and that every unit test has its group |
 | `pnpm test` | Unit tests, on a scripted model |
 | `pnpm test --project chats` | One group of them. The groups are listed [below](#where-a-test-goes) |
+| `pnpm test:quick` | While writing: only the tests that reach what changed since the last quick run, and those that failed then. See [below](#while-writing) |
+| `pnpm test:watch` | The same, again on every save |
 | `pnpm test:security` | Builds the image and attacks the sandbox from inside it. Needs Docker, and on an AppArmor host the [AppArmor profile](docs/administration.md#apparmor-ubuntu-debian-and-others) |
 | `pnpm test:e2e` | Browser tests. Run `pnpm build` first, and `pnpm exec playwright install chromium` once. `NH_BROWSER=firefox` or `webkit` picks another browser |
 | `pnpm conformance --model <model name> --tier chat` | Tests a real model, named as its model program lists it. `--tier agent` runs the agent tests, `--tier research` three researches on saved pages. It looks for a llama.cpp server at `http://localhost:18080`; `--address` and `--kind` change that |
@@ -46,6 +48,14 @@ Then open <http://localhost:5173>.
 The scripts in `tests/container` check whole milestones against the sample Compose file. Each starts containers under a project name of its own and removes them. The comment at the top of each says how to run it.
 
 GitHub Actions runs types, lint, unit tests, the build and the security suite on every pull request.
+
+### While writing
+
+`pnpm test:quick` asks the test runner which tests import a file that changed since the last quick run, and runs those and the ones that failed last time. The first run has nothing to compare with and takes about six minutes on a Mac with ten processors. After that, a change to a test or to a file that few tests import is answered in seconds; a change to a file of the core brings about 120 test files with it, because the tests of the core start all of it, and takes about four minutes.
+
+It leaves out the files named in `slow` in `tests/groups.ts`, which take over 30 seconds each, unless such a file was changed itself, and says how many it left out. It cannot follow files that tests read from the disk, such as the pages in `tests/fixtures/pages/`; it names them when they changed. Arguments go on to the runner: `pnpm test:quick --project chats`.
+
+It is no replacement for `pnpm test` before a commit. GitHub always runs everything.
 
 ## Conventions
 

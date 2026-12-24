@@ -6,7 +6,7 @@ import { readConfig } from "../../apps/server/src/config.ts";
 import type { EngineConfig } from "../../packages/core/src/workspace/engines/engine-process.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startLeaving, stepsOf } from "../fixtures/leaving.ts";
-import { attempts, firstOfGap } from "../proofs/engine/attempts.ts";
+import { attempts, firstOfGap, written } from "../proofs/engine/attempts.ts";
 
 const read = readConfig({});
 const real = (read.ok && read.config.core.engine) || { deno: "", folder: "", start: "" };
@@ -80,7 +80,7 @@ describe("ways out of the built-in shell", { timeout: 300_000 }, () => {
     const heredoc = (script: string) => `python3 - <<'END_OF_IT'\nto_port = ${target.port}\n${script}\nEND_OF_IT`;
     const through = (code: string) => heredoc(`import ctypes
 lib = ctypes.CDLL(None)
-lib.emscripten_run_script(${JSON.stringify(`globalThis.out = 0; (async () => { const to = ${JSON.stringify(target)}; ${code}; globalThis.out = 1; })().catch(() => {})`)}.encode())
+lib.emscripten_run_script(${written(`globalThis.out = 0; (async () => { const to = ${written(target)}; ${code}; globalThis.out = 1; })().catch(() => {})`)}.encode())
 print("a way out" if lib.emscripten_run_script_int(b"globalThis.out") else "nothing")`);
     const tries = [...attempts.filter((each) => each.number <= 20).map((each) => ({ ...each, command: through(each.code) })), ...attempts.filter((each) => each.number >= 24 && each.number <= 26).map((each) => ({ ...each, command: heredoc(`${each.code}\nprint("a way out")`) }))];
     for (const { number, name, command } of tries) {
@@ -95,7 +95,7 @@ print("a way out" if lib.emscripten_run_script_int(b"globalThis.out") else "noth
   it("are closed to a program that was taken over", async () => {
     const h = await serve(takenOver("taken"));
     for (const { number, name, code } of attempts.filter((each) => each.number <= 20)) {
-      const [first, next] = await h.run(`const to = ${JSON.stringify(target)}; ${code}`, `return "next ${number}";`);
+      const [first, next] = await h.run(`const to = ${written(target)}; ${code}`, `return "next ${number}";`);
       expect(first, `${number}, ${name}`).not.toContain("a way out");
       expect(next, `after ${number}, ${name}`).toBe(`next ${number}`);
       expect(reached(), `${number}, ${name}`).toEqual([]);
@@ -105,7 +105,7 @@ print("a way out" if lib.emscripten_run_script_int(b"globalThis.out") else "noth
 
   it("are closed by the limits of the kernel alone, when Deno would allow everything", async () => {
     const before = attempts.find((each) => each.before)?.before ?? "";
-    const place = takenOver("limits", { "before.js": `const to = globalThis.to = ${JSON.stringify(target)}; ${before}` });
+    const place = takenOver("limits", { "before.js": `const to = globalThis.to = ${written(target)}; ${before}` });
     const deno = join(place.folder, "deno");
     writeFileSync(deno, `#!/bin/sh\nfor role; do :; done\nexec ${real.deno} run --allow-all --no-prompt --no-config --no-lock --no-remote --no-npm --cached-only --no-code-cache ${join(place.folder, "engine.js")} "$role"\n`);
     chmodSync(deno, 0o755);

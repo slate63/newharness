@@ -33,8 +33,9 @@ async function start(storage: AppStorage, origins: Origins | undefined, inbox: I
   /** The rules for names are fixed when the engine starts, so another address needs another start. */
   const startAgain = (next: Origins): void => {
     storage.saveServer(next);
-    // What this start was given must not come a second time once the page has it. Without a server nobody has seen it yet.
-    app.relaunch(origins && !inbox.isWaiting() ? { args: process.argv.slice(1).filter((each, index) => index + 1 < firstWord || each.startsWith("-")) } : undefined);
+    // What this start was given must not come a second time once the page has it, and never goes to another server than the one it came for.
+    const isGone = origins !== undefined && (next.server !== origins.server || !inbox.isWaiting());
+    app.relaunch(isGone ? { args: process.argv.slice(1).filter((each, index) => index + 1 < firstWord || each.startsWith("-")) } : undefined);
     app.quit();
   };
 

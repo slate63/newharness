@@ -61,6 +61,8 @@ export class Inbox {
   #isAsking = false;
   #noQuestionBefore = 0;
   #links: number[] = [];
+  /** Another one each time it is emptied, so that a file that is being read then is not given any more. */
+  #turn = {};
   /** Bytes given to the page since nothing was waiting. */
   #given = 0;
   #soon: ReturnType<typeof setTimeout> | undefined;
@@ -133,17 +135,24 @@ export class Inbox {
     return this.#waiting.length > 0;
   }
 
+  empty(): void {
+    this.#waiting = [];
+    this.#turn = {};
+  }
+
   /** The next thing for the page, or null when there is nothing more. Whatever becomes of it, it is not given again. */
   async take(): Promise<Opened | null> {
     this.#dropOld();
     const next = this.#waiting.shift();
     if (!next) { this.#given = 0; return null; }
     if ("item" in next) return next.item;
-    const file = await next.file;
+    const turn = this.#turn, file = await next.file;
+    if (turn !== this.#turn) return null;
     if ("note" in file) return { kind: "note", ...file };
     if (this.#given + file.size > largestTogether) return { kind: "note", note: "too-large", name: file.name };
     this.#given += file.size;
     const read = await readChosen(file);
+    if (turn !== this.#turn) return null;
     return "bytes" in read ? { kind: "file", name: file.name, bytes: read.bytes } : { kind: "note", ...read };
   }
 }

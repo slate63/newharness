@@ -26,7 +26,8 @@ export function watchComputer(open: (conversationId: string) => void): void {
   app.onOpened(() => { isWaiting = true; say(); void takeOpened(open); });
   session.subscribe(() => { say(); if (session.get().phase === "signed-in") isWaiting = false; });
   addEventListener("keydown", () => { typedAt = performance.now(); }, { capture: true });
-  onLeft(() => { visit = {}; dropLinkText(); });
+  // What still waits in the app was meant for the person who has just left. Nobody asked for this, so nobody is told when it fails.
+  onLeft(() => { visit = {}; dropLinkText(); if (!isWrong) app.dropOpened().catch(() => undefined); });
   // Nobody asked for this, so nobody is told when it fails.
   void attempt(async () => thisComputer.set(await app.state()), () => undefined);
 }
@@ -70,18 +71,19 @@ function isWriting(): boolean {
   return at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement ? at.value !== "" : at instanceof HTMLElement && at.isContentEditable;
 }
 
-let isTaking = false, isMore = false;
+/** `isWrong`: the app gave an answer that this page cannot use, as an older one does. It is not asked again until the page is loaded anew. */
+let isTaking = false, isMore = false, isWrong = false;
 /** Takes what was opened with the desktop app. The app keeps it until somebody is signed in, because until then nobody can say whose it is. */
 export async function takeOpened(open: (conversationId: string) => void): Promise<void> {
   const app = desktop(), { info } = serverInfo.get();
-  if (!app || session.get().phase !== "signed-in" || !info || info.mustAddSecondFactor) return;
+  if (!app || isWrong || session.get().phase !== "signed-in" || !info || info.mustAddSecondFactor) return;
   isMore = isTaking;
   if (isTaking) return;
   isTaking = true;
   const now = visit;
   try {
     for (let next = await app.take(); next !== null && now === visit; next = await app.take()) show(next, open);
-  } catch { /* An older app cannot do this, and nobody asked for it. */ } finally { isTaking = false; }
+  } catch { isWrong = true; } finally { isTaking = false; }
   if (isMore) await takeOpened(open);
 }
 

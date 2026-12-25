@@ -22,6 +22,8 @@ export type DesktopBridge = {
   reveal(workspaceId: string, path: string): Promise<boolean>;
   /** The next thing that was opened with the app: a file from the person, or what a link named. Null when there is nothing more. Each comes once. */
   take(): Promise<Opened | null>;
+  /** Lets the app forget whatever still waits. */
+  dropOpened(): Promise<void>;
   /** Hears that something waits to be taken. */
   onOpened(listener: () => void): () => void;
   onOpen(listener: (conversationId: string) => void): () => void;
@@ -92,6 +94,7 @@ function read(given: unknown): DesktopBridge | null {
     notify: async ({ title, body, conversationId }) => readBoolean(await ask("notify", { title: title.slice(0, 200), body: body.slice(0, 300), ...(conversationId !== undefined && { conversationId }) })),
     reveal: async (workspaceId, path) => readBoolean(await ask("reveal", { workspaceId, path })),
     take: async () => { const opened = await ask("take"); return opened === null ? null : readOpened(opened); },
+    dropOpened: async () => { await ask("take", "nothing"); },
     onOpened: (listener) => listen("compose", listener),
     onOpen: (listener) => listen("open", (value) => { if (isRecord(value) && isId(value.conversationId)) listener(value.conversationId); }),
     onState: (listener) => listen("state", (value) => listener(readState(value))),

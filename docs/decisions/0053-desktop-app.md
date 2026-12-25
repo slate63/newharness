@@ -26,13 +26,15 @@ The owner wants a small app for the Mac, and later for other systems. It shows t
 - A window takes no key and no click in its first half second, and waits as long again after each that came too early. A key that was held since before does not count.
 - One question is asked at a time. Each is a new window with a wait of its own, and what it shows does not change.
 
-**The page can ask the app for seven things and no more.** It can take what the person opened with the app, of which more below, hear which folders are linked, bring up the app's windows for choosing a folder, for connecting and for the list of folders, have a notification shown, and have a file of a linked folder shown in the file manager. It gets no power by that:
+**The page can ask the app for seven things and no more.** It can hear which folders are linked, bring up the app's windows for choosing a folder, for connecting and for the list of folders, have a notification shown, have a file of a linked folder shown in the file manager, and take what was opened with the app. The first six give it no power and no content:
 
 - Whatever links, allows, changes or connects is decided in a window of the app. The page hears only how it ended, and cannot give such a window any words.
 - The app checks at every call, in its own program, that the window's own page asks and that it is the server's page at that moment. A frame is refused, and so is a page of the server that is shown without its rights.
 - Each call takes exactly its arguments, and each is carried out only a few times a minute. Only one window that asks can be open for the page.
 - The page never learns where a folder is. When something fails it gets one of five words, never the system's own message.
 - A file is only shown in its folder. The app opens none, because that could run it.
+
+The seventh is the only one that gives the page contents. It takes no name and no place, so the page cannot choose: it gets what the person opened with the app, or what a link brought, and otherwise nothing. The person did this so that the page gets it, and dropping the file on the page would give it the same.
 
 What the page gets is checked in the page as well, since app and server can be of different versions.
 
@@ -53,7 +55,9 @@ What the page gets is checked in the page as well, since app and server can be o
 
 **Only the person names a file.** It comes from the icon or from "Open with", never from a link or the page. The app looks at it without opening it and takes regular files only: no folder, no link to a file, no device, no pipe. It reads each file once through one open handle, after it knows the size, and gives nothing when the file is not the one that was chosen or changes meanwhile. The page gets the bytes and the name, and never where the file lies. They go into a new chat and by the page's usual way to the server.
 
-**What was opened waits in the app until the page takes it.** The app only says that something waits. The page takes it once somebody is signed in, one thing at a time. The app checks before and after the reading that the server's page asks. At most 20 files wait, with 100 MB together, for ten minutes.
+**What was opened waits in the app until the page takes it.** The app only says that something waits. The page takes it once somebody is signed in, one thing at a time. Each thing is given once and then forgotten. The app checks at every call that the server's page asks, and again after the reading, right before the bytes go. It answers 120 such calls a minute. At most 20 files wait, with 100 MB together, for ten minutes. What still waits is dropped when the person signs out, and does not go along to another server.
+
+**A signed-out page does not ask.** The page asks only after the server has confirmed who is signed in and that no second factor is missing. An answer that comes after signing out is thrown away.
 
 **A second start hands over what it was given, and nothing else.** On Windows and Linux links and files come as words of a new start. That start reads them itself and hands over one link or a list of paths. No switch goes along. Where anything stands beside a link, the start ends, because the link may have brought it.
 

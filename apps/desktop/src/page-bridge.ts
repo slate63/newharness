@@ -94,7 +94,12 @@ export function openBridge(window: BrowserWindow, origins: Origins, computer: Co
       shell.showItemInFolder(file);
       return true;
     },
-    take: (args) => { nothing(args); return inbox.take(); },
+    // With "nothing" the page says that nobody is there any more to take it.
+    take: (args) => {
+      if (args !== "nothing") { nothing(args); return inbox.take(); }
+      inbox.empty();
+      return null;
+    },
   };
 
   contents.ipc.handle("bridge", async ({ senderFrame }, name: unknown, args: unknown): Promise<Answer> => {

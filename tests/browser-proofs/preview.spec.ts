@@ -131,7 +131,11 @@ for (const host of ["localhost", "nas.local"]) test(`a page in a preview reaches
   await page.evaluate((src) => {
     const view = globalThis as unknown as { said: [string, string][]; document: { createElement(name: string): { src: string; id: string; setAttribute(name: string, value: string): void }; body: { append(element: unknown): void } }; addEventListener(name: string, listen: (event: { data: { proof?: string; value?: string }; origin: string }) => void): void };
     view.said = [];
-    view.addEventListener("message", ({ data, origin: from }) => { if (data.proof) view.said.push([data.proof, data.value ?? ""], ["from", from]); });
+    view.addEventListener("message", ({ data, origin: from }) => {
+      // A page without an origin of its own is all that may speak here. Any other is noted, and what it says is not taken.
+      if (from !== "null") { if (data.proof) view.said.push(["from", from]); return; }
+      if (data.proof) view.said.push([data.proof, data.value ?? ""]);
+    });
     const frame = view.document.createElement("iframe");
     frame.id = "proof";
     // As the interface shows it.

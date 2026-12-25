@@ -282,3 +282,19 @@ it("T13 a cleared copy is used again at once, while rounds of the terminal are o
   }
   console.log(`T13 slow: ${slow.join(", ") || "none"}`);
 }, 400_000);
+
+it("T14 a folder on a computer of the person has neither a terminal nor a preview of a program here", async () => {
+  const s = server.core.services, identity = makeIdentity(), road = new Road(server.port), dir = mkdtempSync("/data/proof-desktop-"), host = join(dir, "folder"), at = new Date().toISOString(); mkdirSync(host);
+  s.db.run("INSERT INTO devices (id, user_id, kind, name, public_key, platform, app_version, abilities, created_at, last_seen_at) VALUES ('desktop-proof', ?, 'desktop', 'Desk of Ada', ?, 'macos', '1', '[\"commands\"]', ?, ?)", adaId, identity.publicKey, at, at);
+  const holder = new Holder({ wire: () => road.wire(), kind: "desktop", identity, server: { key: (await joinText()).key, address: "s" }, joining: undefined, engine: sandboxSource(() => ({ available: true })), doors: new Doors(join(dir, "doors")), dataDir: join(dir, "data"), abilities: ["commands"], platform: "t", appVersion: "1", log: () => undefined,
+    folders: () => [{ host, held: { id: "folder-1", name: "Linked", paused: false, mode: "auto-run", trusted: true, answersFromWeb: true, undo: false, commands: { engine: "sandbox", reason: "", background: true, network: true }, git: null, place: "", move: "", instructionFiles: [] } }] } as any); holders.push(holder); void holder.run();
+  const mine = async () => (await ada.call("workspaces.list", {})).find((w) => w.kind === "held"); await expect.poll(async () => (await mine())?.held?.state, { timeout: 10_000 }).toBe("online");
+  const w = await mine(), id = w?.id as string; console.log(`T14 ${JSON.stringify({ held: w?.held, commands: w?.commands })}`); expect(w?.commands?.device).toBeTruthy();
+  const space = s.spaces.get(adaId), { id: c } = await ada.confirmed("conversations.create", { kind: "agent", workspaceId: id, mode: "auto-run" });
+  const work = s.workspaces.for(space, space.conversation(c)), { handle } = await work.runInBackground("exec python3 -u -m http.server 8000 --bind 127.0.0.1"); await wait(1500);
+  const words = { message: "Do this on Desk of Ada." };
+  await expect(ada.call("terminals.open", { workspaceId: id, cols: 80, rows: 24 })).rejects.toMatchObject(words);
+  await expect(ada.call("previews.open", { workspaceId: id, conversationId: c, handle, port: 8000 })).rejects.toMatchObject(words);
+  await expect(ada.confirmed("workspaces.update", { id, commandsOn: "desktop-proof" })).rejects.toMatchObject({ code: expect.stringMatching(/refused|not-found/) });
+  await work.stopBackground(handle); await expect.poll(() => readdirSync(join(dir, "doors")), { timeout: 5000 }).toEqual([]);
+}, 60_000);

@@ -134,6 +134,10 @@ describe.skipIf(windows)("putting back", () => {
   });
   it("names every file that waits for one yes, and a folder that was made again meanwhile", async () => {
     await f.write("a", "1"); await f.move("a", "b"); await f.write("a", "2"); put("b", "mine"); const { changed } = await f.back("all"); expect(changed.map(({ path }) => path).sort()).toEqual(["a", "b"]); expect(new Set(changed.map(({ yes }) => yes)).size).toBe(1); expect([text("a"), text("b")]).toEqual(["2", "mine"]);
+    expect(changed.find(({ path }) => path === "b")?.why).toBeUndefined(); said("goes with it:", changed.find(({ path }) => path === "a")?.why); expect(changed.find(({ path }) => path === "a")?.why).toContain("b");
+    // One yes is for all of it as it is now. When one of its files changes, that yes counts for none of them.
+    const yes = changed[0]?.yes as string; put("a", "mine as well"); expect((await f.back("all", [yes])).restored).toEqual([]); expect([text("a"), text("b")]).toEqual(["mine as well", "mine"]);
+    const now = (await f.back("all")).changed[0]?.yes as string; expect((await f.back("all", [now])).changed).toEqual([]); expect(existsSync(join(root, "a")) || existsSync(join(root, "b"))).toBe(false);
     const by = { call: "z", ownerId: "u1", conversationId: "c1" }, files = openFiles(root, { caller: "model" });
     await f.undo.change(files, by, { path: "n/m/x", base: null, after: { hash: sha("x"), bytes: 1 }, signal: new AbortController().signal }, async () => { rmSync(join(root, "n"), { recursive: true }); return files.writeBytes("n/m/x", Buffer.from("x"), { base: null }); });
     const last = await f.back({ call: "z" }); expect(last.stay.concat(last.failed.map(({ path }) => path)).sort()).toEqual(expect.arrayContaining(["n", "n/m"]));

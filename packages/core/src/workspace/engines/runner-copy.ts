@@ -23,6 +23,8 @@ const roomAtOnce = 8 * 1024 * 1024;
 /** What one result may bring, over all its parts. No honest copy is larger. */
 const most = { bytes: 2 * 1024 ** 3, entries: 500_000, tries: 5, rounds: 2000 };
 const mostNamed = 20;
+/** Half a second each, so longer than a computer needs to count as away. */
+const mostWaits = 90;
 
 export const words = {
   /** For the model, which cannot start a computer. */
@@ -47,6 +49,8 @@ export class RunnerCopy {
   readonly #unknown = new Set<Promise<void>>();
   /** Something may lie there that was not taken yet. So it is after a start of the server too. */
   #mustTake = true;
+  /** What is still to be told of what was taken. It waits here when what came after it went wrong. */
+  readonly #untold: string[] = [];
   /** What each conversation was given, so that nothing is looked through twice. */
   readonly #given = new Map<string, string>();
   /** Commands in the background that were stopped here while the computer was away. It is told before anything else happens in the copy. */
@@ -81,31 +85,39 @@ export class RunnerCopy {
   /** Brings the copy to the state of the workspace. Gives what there is to tell of what was still to be taken before. */
   async ready(conversationId: string | null, signal: AbortSignal): Promise<string[]> {
     const { name } = this.device();
-    try {
-      if (!(await this.#devices.settleClear(this.#deviceId, this.#workspaceId))) { this.device(); throw new UserError("unavailable", `The old copy on ${name} could not be deleted, so this command did not run.`); }
-      while (this.#unknown.size) {
-        // It can still be running there, or its answer is asked for again after a lost connection.
-        await Promise.race([Promise.all(this.#unknown), wait(500)]);
-        signal.throwIfAborted();
+    for (let tries = 1; ; tries++) {
+      try {
+        await this.#readyOnce(conversationId, signal, name);
+        return this.#untold.splice(0);
+      } catch (error) {
+        if (signal.aborted) throw signal.reason;
+        if (!(error instanceof HolderError)) throw error;
+        if (!["interrupted", "unavailable"].includes(error.problem) || tries > mostWaits) throw new UserError("unavailable", `The copy on ${name} could not be brought up to date, so this command did not run: ${modelName(error.message)}`);
+        // Nothing has run yet, so after a short break it begins again. Once the computer counts as away, this says so.
         this.device();
+        await wait(500);
+        signal.throwIfAborted();
       }
-      await this.#s.workspaceManager.still(this.#workspaceId, signal);
-      return await this.#turn(async () => {
-        for (const handle of this.stopLater) { await this.#stop(handle); this.stopLater.delete(handle); }
-        const notes = await this.#leftOver();
-        try { await this.#bring(conversationId, signal); } catch (error) {
-          if (!isTooLarge(error)) throw error;
-          notes.push(await this.#startAgain(name));
-          await this.#bring(conversationId, signal);
-        }
-        return notes;
-      });
-    } catch (error) {
-      if (signal.aborted) throw signal.reason;
-      if (!(error instanceof HolderError)) throw error;
-      if (error.problem === "interrupted" || error.problem === "unavailable") throw new UserError("unavailable", words.away(name));
-      throw new UserError("unavailable", `The copy on ${name} could not be brought up to date, so this command did not run: ${modelName(error.message)}`);
     }
+  }
+  async #readyOnce(conversationId: string | null, signal: AbortSignal, name: string): Promise<void> {
+    if (!(await this.#devices.settleClear(this.#deviceId, this.#workspaceId))) throw new HolderError("unavailable", "the old copy could not be deleted");
+    while (this.#unknown.size) {
+      // It can still be running there, or its answer is asked for again after a lost connection.
+      await Promise.race([Promise.all(this.#unknown), wait(500)]);
+      signal.throwIfAborted();
+      this.device();
+    }
+    await this.#s.workspaceManager.still(this.#workspaceId, signal);
+    await this.#turn(async () => {
+      for (const handle of this.stopLater) { await this.#stop(handle); this.stopLater.delete(handle); }
+      this.#untold.push(...await this.#leftOver());
+      try { await this.#bring(conversationId, signal); } catch (error) {
+        if (!isTooLarge(error)) throw error;
+        this.#untold.push(await this.#startAgain(name));
+        await this.#bring(conversationId, signal);
+      }
+    });
   }
   async #stop(handle: string): Promise<void> { await this.device().call(this.#workspaceId, this.#space.id, { do: "stop", handle }, { mode }); }
   async #leftOver(): Promise<string[]> {

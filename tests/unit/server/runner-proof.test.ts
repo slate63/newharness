@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import { devicesOf } from "../../../packages/core/src/devices/devices.ts";
 import { snapshotsOf } from "../../../packages/core/src/snapshots/service.ts";
 import { enginesOf } from "../../../packages/core/src/workspace/engines/engines.ts";
 import type { Workspace } from "../../../packages/core/src/workspace/workspace.ts";
@@ -235,7 +234,7 @@ it("P7 a command in the background brings its changes before each next command a
   await wait(6500); p.write("c.txt", "here"); const mid = await run(p.w, "cat c.txt"); console.log(`P7 ${mid.output}`);
   expect(p.read("b.txt")).toBe("two\n"); expect(mid.output).toContain("not taken: c.txt]"); expect(p.read("c.txt")).toBe("here"); expect(mid.output.endsWith("here")).toBe(true);
   await expect.poll(() => p.w.background().find((b) => b.handle === handle)?.running, { timeout: 20_000 }).toBe(false);
-  expect(p.w.background()[0]).toMatchObject({ exitCode: 0 }); expect(await p.w.readText(outputPath)).toBe("first\nlast\n");
+  expect(p.w.background()[0]).toMatchObject({ exitCode: 0 }); expect((await p.w.readText(outputPath)).text).toBe("first\nlast\n");
   const { handle: again } = await p.w.runInBackground("sleep 100"); expect(await p.w.stopBackground?.(again)).toBe(true); expect(p.w.background().every((b) => !b.running)).toBe(true);
   // Stopped while it is away: the workspace is free at once, and the computer hears of it later.
   await p.w.runInBackground("sleep 5; echo x > late.txt; sleep 100"); r.road.open = false; r.road.cut(); await wait(31_000);
@@ -244,7 +243,7 @@ it("P7 a command in the background brings its changes before each next command a
 }, long);
 
 it("P8 no host and no socket with network: false, hosts otherwise, and a commit is there", async () => {
-  const r = await runner(), p = await place(r.deviceId); p.write("x", "0"); execFileSync("git", ["init", "-q"], { cwd: p.host }); await ada.confirmed("workspaces.update", { id: p.id, hosts: ["a.example"] });
+  const r = await runner(), p = await place(r.deviceId); p.write("x", "0"); execFileSync("git", ["init", "-q"], { cwd: p.host }); await ada.confirmed("server.updateSettings", { hostList: ["a.example"] }); await ada.confirmed("workspaces.update", { id: p.id, hosts: ["a.example"] });
   await run(p.w, "true", { network: false }); expect(r.seen.at(-1)).toMatchObject({ network: false, hosts: [], socket: undefined });
   await run(p.w, "true"); expect(r.seen.at(-1)).toMatchObject({ hosts: expect.arrayContaining(["a.example"]) as unknown, socket: "/sock" });
   const { exitCode, output } = await run(p.w, "git add -A && git commit -q -m made-there && git log --format=%s"); expect({ exitCode, output }).toEqual({ exitCode: 0, output: "made-there" });
@@ -255,7 +254,7 @@ it("P8b a check of the person's own runs there and gets what happened", async ()
   const r = await runner(), p = await place(r.deviceId); p.write("x", "0");
   const { runCommand } = await import("../../../packages/core/src/hooks/command.ts");
   const hook = { id: "h", name: "lint", point: "before-tool", action: { kind: "command", command: "cat > seen.json; echo out; echo wrong >&2; exit 2" }, seconds: null } as unknown as Parameters<typeof runCommand>[1];
-  const got = await (runCommand as unknown as (...a: unknown[]) => Promise<unknown>)(p.w, hook, { point: "before-tool", conversation: { id: p.conversation, title: "", workspace: "w" }, tool: "run", state: "asked", content: { arguments: { command: "ls" } } }, { signal: new AbortController().signal, timeoutMs: 20_000 });
+  const got = await (runCommand as unknown as (...a: unknown[]) => Promise<unknown>)(p.w, hook, { root: { id: p.conversation, title: "", incognito: false }, call: { name: "run", args: { command: "ls" } }, state: "asked" }, { signal: new AbortController().signal, timeoutMs: 20_000 });
   console.log(`P8b ${JSON.stringify(got)} ${p.read("seen.json").slice(0, 300)}`);
   expect(p.read("seen.json")).toContain("ls"); expect(JSON.stringify(got)).toContain("wrong");
 }, long);

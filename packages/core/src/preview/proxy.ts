@@ -82,7 +82,7 @@ type Asked = { request: IncomingMessage; response: ServerResponse; shown: ShownP
 
 /** Answers a request below the address of a preview with what the program on its port says. */
 export async function answerFromProgram(asked: Asked): Promise<void> {
-  const { request, response, shown, port, headers } = asked;
+  const { request, response, shown, headers } = asked;
   const say = (status: number, words: string) => { if (!response.headersSent) response.writeHead(status, { ...headers, "content-type": "text/plain; charset=utf-8" }).end(request.method === "HEAD" ? undefined : `${words}\n`); if (!request.complete) discard(request); };
   const method = request.method ?? "GET";
   if (!methods.has(method)) return say(405, "A preview does not do this.");

@@ -53,7 +53,7 @@ export function TalkView({ cards }: { cards: ReactNode }) {
         {/* Read out only while the microphone is off. Otherwise a screen reader's own voice would be heard as the person's. */}
         <p className="visually-hidden" role="status">{isPaused ? now : ""}</p>
         <p className="talk-hint">{isPaused ? "" : problem || hint}</p>
-        {last && <p className="talk-last" dir="auto">{last}</p>}
+        <p className="talk-last" dir="auto">{last}</p>
       </div>
       {cards}
       <div className="talk-actions">

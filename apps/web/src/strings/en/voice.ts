@@ -19,7 +19,7 @@ export const voice = {
   /** Stands in the message where something was said. */
   mark: (number: number) => `[not understood ${number}]`, failed: (count: number) => (count === 1 ? "One part was not understood." : `${count} parts were not understood.`), tryAgain: "Try again",
 
-  settings: "Speaking and listening", settingsHelp: "For \"Read aloud\" under a reply and for the microphone in the message box.",
+  settings: "Speaking and listening", settingsHelp: "For \"Read aloud\" under a reply, for the microphone in the message box, and for talking.",
   readWith: "Read aloud with", device: "The voices of this device", server: "The server's voice", deviceHelp: "The text does not leave this device. Voices that send it to their maker are left out.",
   serverHelp: (machine: string) => `The text goes to ${machine}, which makes the sound. This server keeps none of it.`, serverGone: "The server has no model for speaking at the moment.",
   voice: "Voice", voiceHelp: "Used for replies in its language. Another language gets a voice of its own.", anyVoice: "Chosen by this device", voiceAway: "Your voice from another device", firstVoice: "The first one",

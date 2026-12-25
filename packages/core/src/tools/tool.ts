@@ -25,11 +25,12 @@ export type Ask = WithoutIds<PendingRequest>;
 /** `absent`: nobody was there, and the app answered in place of the person. */
 export type Answer = ({ kind: "question"; text: string } | { kind: "permission"; allow: boolean; always?: boolean | undefined; remember?: boolean | undefined; feedback?: string | undefined }
   | { kind: "form"; accept: boolean; values?: Record<string, string | number | boolean> | undefined } | { kind: "link"; accept: boolean }
-  | { kind: "change"; allow: boolean; values?: Record<string, string> | undefined; feedback?: string | undefined }) & { absent?: true };
+  | { kind: "change"; allow: boolean; values?: Record<string, string> | undefined; feedback?: string | undefined } | { kind: "device"; here: boolean }) & { absent?: true };
 
 /** What may stand for a person who is not there: a no, or words for a question. A yes never does, so then a person is asked. */
 export function withoutPerson(request: Ask, said: Answer | undefined): Answer | undefined {
-  if (!said || said.kind !== request.kind) return undefined;
+  // Waiting for a computer needs nobody, and where commands run is only ever the person's choice.
+  if (!said || said.kind !== request.kind || said.kind === "device") return undefined;
   if (said.kind === "question") return { kind: "question", text: said.text, absent: true };
   if (said.kind === "permission" || said.kind === "change") return said.allow ? undefined : { kind: said.kind, allow: false, absent: true };
   return said.accept ? undefined : { kind: said.kind, accept: false, absent: true };

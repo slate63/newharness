@@ -23,6 +23,7 @@ import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
 import { AddWorkspaceDialog, CredentialFields, type Credential } from "./add-workspace.tsx";
 import { canCopy, CompareButton, CopyRows, MakeCopy } from "./copies.tsx";
+import { CommandsPlace, useChosen } from "./commands-place.tsx";
 import { BranchPicker } from "./place.tsx";
 import { FileBrowser } from "./file-browser.tsx";
 import { HostChoices } from "./host-choices.tsx";
@@ -83,6 +84,7 @@ export function Busy({ workspace: { busy, offered, ...workspace } }: { workspace
 
 function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+  const place = useChosen(workspace);
   const { id, name, kind, origin, bytes, limitBytes, trusted, git, offered } = workspace;
   // While the server is busy with its files it cannot say how git stands. What is being done here stays meanwhile.
   const [lastGit, setLastGit] = useState(git);
@@ -116,9 +118,10 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
       {kind === "clone" && shownGit && <PullList workspace={workspace} />}
       <Part title={words.files}><FileBrowser workspace={workspace} /></Part>
       {!isUntrusted(workspace) && <WorkspaceServers workspace={workspace} />}
+      <CommandsPlace workspace={workspace} />
       <HostChoices workspace={workspace} />
       {dialog === "rename" && <RenameWorkspace workspace={workspace} onClose={() => setDialog(null)} />}
-      {dialog === "delete" && <ConfirmDialog danger title={offered ? strings.folders.removeTitle(name) : words.deleteTitle(name)} text={offered ? strings.folders.removeText : words.deleteText} action={offered ? strings.remove : words.delete} onClose={() => setDialog(null)} onConfirm={() => void remove()} />}
+      {dialog === "delete" && <ConfirmDialog danger title={offered ? strings.folders.removeTitle(name) : words.deleteTitle(name)} text={offered ? strings.folders.removeText : words.deleteText} action={offered ? strings.remove : words.delete} onClose={() => setDialog(null)} onConfirm={() => void remove()}>{place && !place.online && <p>{strings.commands.copyLater(place.name)}</p>}</ConfirmDialog>}
     </>
   );
 }

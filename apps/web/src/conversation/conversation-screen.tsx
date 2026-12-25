@@ -171,7 +171,9 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
   // Stopping a job means pausing it, so that it can go on later.
   const stop = (): void => void (job ? changeJob(call("jobs.pause", { id: job.id })) : attempt(() => call("conversations.stop", { id })));
   const jobBlocks = !busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null;
-  const cards = <PendingCards pending={pending} inShell={conversation.commands?.engine === "built-in"} />;
+  // The workspace is told anew when the place changes, the conversation only when something happens in it.
+  const commands = isAgent ? (workspace?.commands ?? conversation.commands) : conversation.commands;
+  const cards = <PendingCards pending={pending} commands={commands} />;
   return (
     <DropArea draftId={id}>
       <ScreenHead title={conversation.title || strings.menu.untitled} projectId={conversation.projectId} workspaceId={conversation.workspaceId}>
@@ -237,7 +239,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
             <>
               {!isAgent && <TalkButton id={id} blocked={busy ? words.busy : jobBlocks} />}
               <ModelPicker selected={next ?? model} onSelect={(ref) => void updateConversation({ id, model: ref })} />
-              {isAgent && <ModePicker mode={conversation.mode} inShell={conversation.commands?.engine === "built-in"} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
+              {isAgent && <ModePicker mode={conversation.mode} commands={commands} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
               <EffortPicker model={next} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
               {context && <ContextMeter id={id} context={context} most={findModel(connections, current)?.model.contextMaximum ?? null} busy={busy} onCompact={jump} skills={{ active: conversation.skills, projectId: conversation.projectId, last: lastUser }} />}
             </>

@@ -56,6 +56,7 @@ export function ToolView({ conversationId, use, running, waiting }: { conversati
           {facts.handle && <p className="help">{words.backgroundHelp(facts.handle, facts.outputPath)}</p>}
           {delegated ? null : result ? <Block label={isRun ? words.printed : words.result} text={result.body.text} /> : !running && <p className="help">{words.noResult}</p>}
           {facts.inShell && !facts.notAllowed && <p className="help">{strings.commands.ranInShell}</p>}
+          {facts.on && (facts.exitCode !== null || facts.timedOut || facts.handle) && <p className="help" dir="auto">{strings.commands.ranOn(facts.on)}</p>}
           {result?.body.spill && <p className="help">{words.spilled}</p>}
         </div>
       </details>

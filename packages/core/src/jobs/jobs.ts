@@ -9,14 +9,16 @@ import { newId, now } from "../storage/ids.ts";
 import { asked, jobEnded } from "../notices/texts.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 
-type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode" | "workspaceId"> & { /** Null for a chat. */ workspaceId: string | null; /** Written by earlier versions, and no longer read. Never sent. */ modelKey?: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number; /** Never sent. */ startedBy?: StartedBy };
+type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode" | "workspaceId"> & { /** Null for a chat. */ workspaceId: string | null; /** Written by earlier versions, and no longer read. Never sent. */ modelKey?: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number; /** Never sent. */ startedBy?: StartedBy; /** The computer it waits for, and since when. Kept over a restart. Never sent. */ away?: { name: string; since: number } | null };
 /** What came from outside and began a job: the kind of start that brought it, and whether it is the person's own, such as a mail. */
 export type StartedBy = { kind: string; private: boolean };
 /** The time of a job that is at work. `since` is missing once the work has stopped and what it used is still to be written. */
 type Clock = { space: UserSpace; job: Job; spentMs: number; since: number | undefined; writtenAt: number; timer: NodeJS.Timeout | undefined };
-const active: JobState[] = ["queued", "running", "waiting_approval", "waiting_answer", "paused"];
-const underWay: JobState[] = ["running", "waiting_approval", "waiting_answer"];
+const active: JobState[] = ["queued", "running", "waiting_approval", "waiting_answer", "waiting_device", "paused"];
+const underWay: JobState[] = ["running", "waiting_approval", "waiting_answer", "waiting_device"];
 const minute = 60_000;
+/** So long a job waits for a computer before it is paused. */
+const longestAway = { days: 7, ms: 7 * 24 * 60 * minute };
 
 /** The host of a model program, and how many requests of one person it takes at once. */
 export type Place = { host: string; most: number };
@@ -59,7 +61,7 @@ export class Jobs {
   readonly #s: JobServices;
   readonly #clock: () => number;
   readonly #lastServed = new Map<string, number>();
-  /** The jobs at work. One that waits for a person has no entry, so its time stands still. */
+  /** The jobs at work. One that waits for a person or a computer has no entry, so its time stands still. */
   readonly #clocks = new Map<string, Clock>();
   readonly #stopping = new Map<string, JobState>();
   /** People whose account is being deleted: nothing of theirs is started any more. */
@@ -108,7 +110,7 @@ export class Jobs {
   // Reading
 
   #job(space: UserSpace, row: Row, positions?: Map<string, number>): Job {
-    const { modelKey: _key, spentMs: _spent, startedBy: _by, ...stored } = JSON.parse(String(row.body)) as Stored;
+    const { modelKey: _key, spentMs: _spent, startedBy: _by, away: _away, ...stored } = JSON.parse(String(row.body)) as Stored;
     const id = String(row.id);
     const conversationId = String(row.conversation_id);
     const { mode, projectId, workspaceId } = space.conversations.get(conversationId);
@@ -123,7 +125,7 @@ export class Jobs {
   }
   /** The states of the jobs of one start that have not ended and are not paused. */
   goingFor(space: UserSpace, startId: string): JobState[] {
-    return space.db.all("SELECT state, body FROM jobs WHERE state IN ('queued', 'running', 'waiting_approval', 'waiting_answer')").filter((row) => (JSON.parse(String(row.body)) as Stored).scheduleId === startId).map((row) => row.state as JobState);
+    return space.db.all("SELECT state, body FROM jobs WHERE state IN ('queued', 'running', 'waiting_approval', 'waiting_answer', 'waiting_device')").filter((row) => (JSON.parse(String(row.body)) as Stored).scheduleId === startId).map((row) => row.state as JobState);
   }
   forConversation(space: UserSpace, conversationId: string): Job | undefined { const row = space.db.get("SELECT * FROM jobs WHERE conversation_id = ?", conversationId); return row && this.#job(space, row); }
   events(space: UserSpace, id: string, afterSeq: number): JobEvent[] {
@@ -159,7 +161,7 @@ export class Jobs {
     return job;
   }
 
-  // Time: a job's limit counts only while it works, not while it is queued, paused or waits for a person
+  // Time: a job's limit counts only while it works, not while it is queued, paused or waits for a person or a computer
 
   #spent(id: string): number | undefined {
     const clock = this.#clocks.get(id);
@@ -202,6 +204,19 @@ export class Jobs {
       } catch (error) { this.#s.log(`Job ${id}: ${String(error)}`); }
     }
   }
+  /** Pauses what has waited too long for a computer. */
+  #checkAway(): void {
+    for (const space of this.#spaces()) {
+      for (const row of space.db.all("SELECT id FROM jobs WHERE state = 'waiting_device'")) {
+        const id = String(row.id);
+        const { away } = this.#stored(space, id);
+        if (!away || this.#stopping.has(id) || this.#clock() - away.since < longestAway.ms) continue;
+        this.#quietly(space, id, async () => {
+          this.#tellEnd(space, await this.#halt(space, this.get(space, id), "paused", { problem: `${away.name} was not connected for ${longestAway.days} days.`, away: null }), "paused");
+        });
+      }
+    }
+  }
   /** From the engine: everything a job's conversation records becomes part of its event log. */
   recorded(space: UserSpace, conversationId: string, event: ConversationEvent): void {
     const id = space.db.get("SELECT id FROM jobs WHERE conversation_id = ?", conversationId)?.id;
@@ -210,10 +225,16 @@ export class Jobs {
       this.#record(space, id, "message", { eventId: event.id, from: "assistant", text: event.body.text, ...(event.body.problem ? { problem: event.body.problem } : {}) });
       for (const call of event.body.toolCalls) this.#record(space, id, "tool_call", { eventId: event.id, ...call });
     } else if (event.kind === "user") this.#record(space, id, "message", { eventId: event.id, from: "user", text: event.body.text });
-    else if (event.kind === "tool") this.#record(space, id, "tool_result", { eventId: event.id, callId: event.body.callId, name: event.body.name, ok: event.body.ok, summary: event.body.summary });
+    else if (event.kind === "tool") {
+      // A command has run, so the computer was there. A restart leaves a result too, but no exit code.
+      if (typeof (event.body.detail as { exitCode?: unknown } | undefined)?.exitCode === "number") this.#wasThere(space, id);
+      this.#record(space, id, "tool_result", { eventId: event.id, callId: event.body.callId, name: event.body.name, ok: event.body.ok, summary: event.body.summary });
+    }
     // It works on another machine from here on. Later, because this can happen while the queue is being gone through.
     else if (event.kind === "prefix" && event.body.from) queueMicrotask(() => { try { this.#next(); } catch (error) { this.#s.log(`Jobs: ${String(error)}`); } });
   }
+  #stored(space: UserSpace, id: string): Stored { return JSON.parse(String(space.db.get("SELECT body FROM jobs WHERE id = ?", id)?.body)) as Stored; }
+  #wasThere(space: UserSpace, id: string): void { if (this.#stored(space, id).away) this.#change(space, id, undefined, { away: null }); }
   /**
    * Where a job counts: by the model that would answer if it started now, and at work by the one that answers. While a choice is open, that one's machine
    * has to have room as well.
@@ -230,17 +251,20 @@ export class Jobs {
   waiting(space: UserSpace, conversationId: string, pending: PendingRequest[]): boolean {
     const job = this.forConversation(space, conversationId);
     if (!job || !underWay.includes(job.state)) return false;
-    const request = pending[0];
+    // It waits for a computer only when there is nothing that a person has to decide.
+    const request = pending.find((entry) => entry.kind !== "device") ?? pending[0];
     const known = this.#asked.get(job.id) ?? [];
     this.#asked.set(job.id, pending.map((entry) => entry.id));
-    const state: JobState = !request ? "running" : request.kind === "question" ? "waiting_answer" : "waiting_approval";
+    const state: JobState = !request ? "running" : request.kind === "device" ? "waiting_device" : request.kind === "question" ? "waiting_answer" : "waiting_approval";
     for (const entry of pending) if (!known.includes(entry.id)) this.#record(space, job.id, "approval", { requestId: entry.id, kind: entry.kind, asked: entry.kind === "question" ? entry.question : "title" in entry ? entry.title : entry.message });
     if (!request) this.#asked.delete(job.id);
     if (state !== job.state) {
-      this.#change(space, job.id, state);
+      const { away } = this.#stored(space, job.id);
+      const name = request?.kind === "device" ? request.device.name : undefined;
+      this.#change(space, job.id, state, name !== undefined ? { away: { name, since: away?.since ?? this.#clock() } } : state === "running" ? { away: null } : {});
       if (request) this.#s.engine.notices.tell(space, { ...asked(request), conversationId, title: job.title });
     }
-    // A job that waits for a person leaves its place to the next one.
+    // A job that waits leaves its place to the next one.
     if (request) this.#next();
     return request !== undefined;
   }
@@ -292,7 +316,7 @@ export class Jobs {
       if (this.#s.engine.isRunning(job.conversationId)) this.#toNote.add(id);
       else { this.#toNote.delete(id); this.#s.engine.noteGoOn(space, job.conversationId); }
     }
-    const resumed = this.#change(space, id, "queued", { problem: "", endedAt: null, spentMs: 0 });
+    const resumed = this.#change(space, id, "queued", { problem: "", endedAt: null, spentMs: 0, away: null });
     this.#next();
     return resumed;
   }
@@ -391,7 +415,7 @@ export class Jobs {
       } else {
         const mine = Symbol();
         this.#beginnings.set(id, mine);
-        const { startedBy } = JSON.parse(String(space.db.get("SELECT body FROM jobs WHERE id = ?", id)?.body)) as Stored;
+        const { startedBy } = this.#stored(space, id);
         // The one who started it still writes down which job it is, so that is waited for.
         await Promise.resolve();
         const attachments = startedBy && this.starter ? [await this.starter.brings(space, job, startedBy)] : [];
@@ -464,7 +488,7 @@ export class Jobs {
   start(): void {
     if (this.#closed) return;
     for (const space of this.#spaces()) {
-      for (const row of space.db.all("SELECT id FROM jobs WHERE state IN ('running', 'waiting_approval', 'waiting_answer') ORDER BY place")) this.#requeue(space, String(row.id), "The server restarted");
+      for (const row of space.db.all("SELECT id FROM jobs WHERE state IN ('running', 'waiting_approval', 'waiting_answer', 'waiting_device') ORDER BY place")) this.#requeue(space, String(row.id), "The server restarted");
     }
     this.#started = true;
     this.#checkStarts();
@@ -476,7 +500,7 @@ export class Jobs {
   tick(): void {
     if (this.#closed) return;
     this.#checkClocks();
-    try { this.#takeUp(); this.#checkStarts(); this.#next(); } catch (error) { this.#s.log(`Jobs: ${String(error)}`); }
+    try { this.#takeUp(); this.#checkAway(); this.#checkStarts(); this.#next(); } catch (error) { this.#s.log(`Jobs: ${String(error)}`); }
   }
   /** Leaves states as they are, so a restart knows what was running. */
   close(): void { this.#closed = true; clearInterval(this.#interval); for (const id of this.#clocks.keys()) this.#stopWork(id); }

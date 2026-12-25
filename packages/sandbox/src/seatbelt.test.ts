@@ -172,7 +172,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
   it("lets ordinary work be done", async () => {
     repository();
     for (const [name, script] of [
-      ["write", "echo x > new.txt && cat new.txt && echo x > "über – 日本.txt" && mkdir ſub fine && mkdir -p d/e && mv d d2 && rm -r d2 && ls -la"], ["temporary", 'f=$(mktemp) && echo y > "$f" && cat "$f"'],
+      ["write", "echo x > new.txt && cat new.txt && echo x > 'über – 日本.txt' && mkdir ſub fine && mkdir -p d/e && mv d d2 && rm -r d2 && ls -la"], ["temporary", 'f=$(mktemp) && echo y > "$f" && cat "$f"'],
       ["git", "git status --short && echo more >> a.txt && git add a.txt new.txt && git commit -m two && git log --oneline && git checkout -b other && git checkout -q - && git merge -q other && git stash list && git gc -q"],
       ["which", "which -a git python3 node cc make; env | sort; whoami; id -un; pwd; uname -a; sw_vers; date"],
       ["build with cc", `printf '#include <stdio.h>\\nint main(void){puts("built");return 0;}' > h.c && printf 'h: h.c\\n\\tcc -o h h.c\\n' > Makefile && make && ./h`],

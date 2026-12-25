@@ -196,7 +196,8 @@ export const coreMethods = {
   })),
   /** Steps back: an earlier version becomes the newest. */
   "panel.restore": method(z.object({ conversationId: id, id, version: z.number().int() }), e.PanelItem),
-  "panel.download": method(z.object({ conversationId: id, id, version: z.number().int().optional() }), z.object({ ticket: z.string() })),
+  /** `entered`: a page comes with what was entered in it, and puts that back where it is opened. */
+  "panel.download": method(z.object({ conversationId: id, id, version: z.number().int().optional(), entered: z.boolean().optional() }), z.object({ ticket: z.string() })),
 
   /** Bundles go to `POST /api/connector-bundle?name=<file name>` (.mcpb), which returns a `ConnectorDraft`. */
   "connectors.list": method(none, z.array(e.Connector)),

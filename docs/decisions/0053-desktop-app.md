@@ -42,6 +42,10 @@ Electron 45.8.2, with Chromium 156, on GitHub's machines with macOS and Ubuntu. 
 | Does the page work over plain HTTP? | **Yes:** set up, sign in, chat, attach, side panel, download, and still signed in after a restart. Also with the side panel at an address of its own |
 | Do pages of the model run their scripts? | **No.** See record 0003. They show without scripts |
 | Does the engine contact anybody by itself? | **No.** On Linux, ten minutes at the first page and ten signed in, and then the hostile page: every packet went to the server. Plain Electron wrote to many addresses in two minutes. On macOS the same was heard of the app's own processes |
+| Can keys or clicks that were meant for something else allow something? | **No.** Enter twenty times in the first second and later, a key held since before, somebody who goes on typing, a double click on two questions in a row, a question taken back and replaced right before the click: none was a yes. On Linux also with keys from the system itself |
+| Can a page open, read, cover or answer a question? | **No.** It tried to load the window's address in six ways, and to come to the front, to grow and to fill the screen while the question stood there. The question stayed in front and kept the keyboard |
+| Does a text from outside stay a text? | **Yes.** Markup is shown letter for letter. Turned and unseen characters, 5,000 spaces, 400 empty lines and 300 marks on one letter are shown as codes. With 200,000 characters the buttons stay in view |
+| Does a window of the app reach anything? | **No.** Its own script could load, open and connect to nothing, and could not write markup |
 
 ## What is given up
 

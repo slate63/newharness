@@ -50,7 +50,7 @@ type Options = {
   size: [width: number, height: number];
   facts: () => unknown;
   calls: Record<string, (value: unknown) => unknown>;
-  /** It asks for a permission, so it stands above every other window and is careful with keys and clicks. */
+  /** It asks for a permission, so it stands above every other window. */
   isAsking: boolean;
   parent?: BrowserWindow | undefined;
 };
@@ -77,7 +77,7 @@ function makeWindow(name: WindowName, { size: [width, height], facts, calls, isA
   const late = setTimeout(() => window.destroy(), longestStart);
   window.once("closed", () => clearTimeout(late));
   // Whether an answer counts by now, however it was given: a screen reader presses a button without any key or click.
-  const isOpen = isAsking ? guard(window) : () => true;
+  const isOpen = name === "address" ? () => true : guard(window);
 
   const answers = (channel: string, act: (value: unknown) => unknown): void => contents.ipc.handle(channel, ({ senderFrame }, value: unknown) => {
     if (!senderFrame || senderFrame.parent || senderFrame.url !== address) throw new Error("Only the window itself is answered.");
@@ -95,8 +95,12 @@ function guard(window: BrowserWindow): () => boolean {
   const contents = window.webContents, pressed = new Set<string>();
   let keysFrom = Infinity, clicksFrom = Infinity;
   window.on("show", () => { keysFrom = clicksFrom = performance.now() + quiet; });
-  // The keys come to a window without anybody aiming, for example because the one above it closed.
-  window.on("focus", () => { pressed.clear(); keysFrom = Math.max(keysFrom, performance.now() + quiet); });
+  // A window can come to the front without anybody aiming, for example because the one above it closed.
+  window.on("focus", () => {
+    pressed.clear();
+    keysFrom = Math.max(keysFrom, performance.now() + quiet);
+    clicksFrom = Math.max(clicksFrom, performance.now() + quiet);
+  });
   window.on("blur", () => pressed.clear());
   contents.on("before-input-event", (event, { type, code, isAutoRepeat }) => {
     const now = performance.now();

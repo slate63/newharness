@@ -65,6 +65,7 @@ test("lead: an administrator without a computer, then with one, by keyboard", as
   await expect(button).toBeFocused();
   await expect(page.getByRole("dialog", { name: "Add an MCP server" })).toBeVisible();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitemradio", { name: "This server" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(place(page, "tables").getByRole("button", { name: "Where it runs: desk" })).toBeFocused();
@@ -84,6 +85,7 @@ test("lead: an administrator without a computer, then with one, by keyboard", as
   await shots(page, "4-page-computer");
   await own.getByRole("button", { name: "Choose a computer" }).focus();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitemradio", { name: "This server" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(own.getByRole("button", { name: "Where it runs: desk" })).toBeFocused();

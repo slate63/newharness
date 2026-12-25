@@ -87,7 +87,7 @@ describe.skipIf(windows)("putting back", () => {
   });
   it("putting back one's own putting back stays one's own, and theirs stays theirs", async () => {
     put("a", "one"); await f.write("a", "two", { id: "w1" }); await f.write("a", "three", { id: "w2" }); put("a", "mine");
-    const [{ yes }] = (await f.back({ call: "w2" })).changed as [{ yes: string }]; await f.back({ call: "w2" }, [yes]); expect(text("a")).toBe("two"); const p = canPutBack(store, "f1").calls.at(-1) as string;
+    const yes = (await f.back({ call: "w2" })).changed[0]?.yes as string; await f.back({ call: "w2" }, [yes]); expect(text("a")).toBe("two"); const p = canPutBack(store, "f1").calls.at(-1) as string;
     await f.back({ call: p }); expect(text("a")).toBe("mine"); f.again(); expect((await f.back("all")).changed.length).toBe(1); expect(text("a")).toBe("mine");
     const q = canPutBack(store, "f1").calls.at(-1) as string; await f.back({ call: q }); expect(text("a")).toBe("two"); expect((await f.back("all")).changed).toEqual([]); expect(text("a")).toBe("one");
   });

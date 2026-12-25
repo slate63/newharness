@@ -118,6 +118,7 @@ function AddDialog({ invitation: { command, address, before }, onClose }: { invi
           <p>{words.addText}</p>
           <div className="secret computer-command"><span className="card-label">{words.command}</span><code>{command}</code><CopyButton iconOnly small text={command} label={words.copyCommand} data-autofocus /></div>
           <p className="help">{words.valid} {words.patience}</p>
+          <p className="help">{words.armor("--security-opt apparmor=newharness")}</p>
           <p className="help">{words.keepSecret}</p>
           {isOwnMachine(address) ? <Notice tone="warn">{words.onlyHere(address)}</Notice> : <p className="help">{words.reaches(address)}</p>}
           <p className="help">{words.mounts}</p>

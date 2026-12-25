@@ -2,8 +2,8 @@
 #
 #   NH_JOIN=<text> docker compose -f compose.runner.yaml up -d
 #
-# The text comes from the server: Settings, Computers, "Add a runner". It is needed once. This file grants less than a plain
-# `docker run` needs: no extra right, and only the system calls that the sandbox uses. More in "A runner" in docs/administration.md.
+# The text comes from the server: Settings, Computers, "Add a runner". It is needed once. This file grants no extra right,
+# only the system calls that the sandbox needs, and the container is read-only. More in "A runner" in docs/administration.md.
 name: newharness-runner
 services:
   runner:

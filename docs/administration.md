@@ -604,13 +604,25 @@ Each command gets a process of its own that has no permission to open files, to 
 
 A runner is a second copy of the image on another computer. It is no server: it has no database, no accounts and no web page, and it listens nowhere. It connects to your server and carries out commands for it in the command sandbox of that computer. It is meant for a server whose own kernel cannot confine programs, such as a NAS.
 
-It is started with `NH_ROLE=runner` and a join text, which works once:
+**For now it can be added and carries out commands, but chats do not send it any yet.**
+
+It is started with `NH_ROLE=runner` and a join text, which works once. **Settings**, **Computers**, **Add a runner** shows the whole command:
 
 ```bash
-docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=unconfined -v newharness-runner:/data -e NH_ROLE=runner -e NH_JOIN=<text> <image>
+docker run --rm --entrypoint cat <image> /app/apps/server/security/seccomp.json > newharness-seccomp.json && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=newharness-seccomp.json -v newharness-runner:/data -e NH_ROLE=runner -e NH_JOIN=<text> <image>
 ```
 
-`--security-opt seccomp=unconfined` takes Docker's own list of system calls away, because that list forbids one the sandbox cannot do without (`pivot_root`), also with `--cap-add SYS_ADMIN`. Each command still gets the sandbox's own filter, and the runner gives up root and every capability before it does anything else. `compose.runner.yaml` is the stricter way: it keeps a list and adds only the calls that the sandbox needs. Use that file on a host with AppArmor, because Docker's usual profile stops the sandbox there: load the profile [as for the server](#apparmor-ubuntu-debian-and-others), and take the `#` away in front of its line in the file. The one command works there too, with the profile loaded and `--security-opt apparmor=newharness` added.
+The first half takes the list of allowed system calls out of the image, the same one that the Compose file of the server uses. Docker's own list stops the command sandbox. Docker keeps a copy, so the file can be deleted afterwards. The runner gets no extra right.
+
+**On a host with AppArmor**, such as Ubuntu and Debian, Docker's usual profile stops the sandbox too. Load the one from the image, once:
+
+```bash
+docker run --rm --entrypoint cat <image> /app/apps/server/security/newharness.apparmor | sudo tee /etc/apparmor.d/newharness > /dev/null && sudo apparmor_parser -r /etc/apparmor.d/newharness
+```
+
+Then add `--security-opt apparmor=newharness` after `docker run -d` in the command.
+
+`compose.runner.yaml` does the same with Compose, and also makes the container read-only. On a host with AppArmor, load the profile and take the `#` away in front of its line in the file.
 
 | Variable | Meaning | Usual value |
 |---|---|---|

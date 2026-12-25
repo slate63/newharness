@@ -131,7 +131,9 @@ export class Devices {
     const { code, expiresAt } = this.pairing.make({ userId: user.id, sessionId, kind, address });
     const text = writeJoinText({ address, key: this.identity().key, code, kind });
     accounts.audit(user.username, "made a command to add a computer");
-    const command = `docker run -d --name newharness-runner --restart unless-stopped --cap-add SYS_ADMIN -v newharness-runner:/data -e NH_ROLE=runner -e NH_JOIN=${text} ${config.runnerImage}`;
+    // Docker's own list of system calls stops the command sandbox. The image brings the list that lets it start, and nothing else is granted.
+    const profile = "newharness-seccomp.json";
+    const command = `docker run --rm --entrypoint cat ${config.runnerImage} /app/apps/server/security/seccomp.json > ${profile} && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=${profile} -v newharness-runner:/data -e NH_ROLE=runner -e NH_JOIN=${text} ${config.runnerImage}`;
     return { text, command, address, expiresAt };
   }
   #whyNot(user: Pick<User, "id" | "role">): string | undefined {

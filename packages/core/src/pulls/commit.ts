@@ -25,7 +25,7 @@ const tooManyWorkflows = "More than 50 files that run on the host changed, which
 const notInName = /[<>\p{C}]/gu;
 
 /** Paths are kept without the folder of the workspace in front. Both forms are taken. */
-const inside = (path: string): string => (path.startsWith("/workspace/") ? path.slice("/workspace/".length) : path);
+export const inside = (path: string): string => (path.startsWith("/workspace/") ? path.slice("/workspace/".length) : path);
 /** Whether a git host runs this file by itself, with what the repository keeps secret. */
 export const runsOnHost = (path: string): boolean => path === ".gitlab-ci.yml" || path.startsWith(".gitlab/ci/") || /^\.(?:github|forgejo|gitea)\/(?:workflows|actions)\//.test(path);
 
@@ -59,6 +59,9 @@ function defaultBranch(folder: string): string | null {
   } catch { return null; }
 }
 
+/** Where the newest fetched commit of a pull request is kept. */
+export const pullRef = (number: number): string => `refs/newharness/pull-${number}`;
+
 /** Files that stand in the workspace now and that a git host would run. For when nothing tells what the host has already. */
 async function standing(s: Services, space: UserSpace, id: string): Promise<string[]> {
   const files = s.workspaceManager.files(space, id);
@@ -89,7 +92,9 @@ export async function unpushedWorkflows(s: Services, space: UserSpace, id: strin
   const tip = head ?? (await git.commitOf("HEAD"));
   if (!tip) return [];
   const branch = manager.branch(space, id);
-  const own = branch === null ? undefined : await git.commitOf(`refs/remotes/origin/${branch}`);
+  // The branch of a pull request that was checked out has the host's one kept beside it under a name of its own.
+  const [, pull] = /^pull\/(\d+)$/.exec(branch ?? "") ?? [];
+  const own = branch === null ? undefined : await git.commitOf(pull ? pullRef(Number(pull)) : `refs/remotes/origin/${branch}`);
   const tried = own ? [own] : ["refs/remotes/origin/HEAD", ...(await git.branches()).slice(0, mostTried).map(({ name }) => `refs/remotes/origin/${name}`)];
   for (const name of tried) {
     const base = name === own ? own : await git.commitOf(name);

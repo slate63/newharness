@@ -235,6 +235,8 @@ export class WorkspaceManager {
     return root === id || this.#stored(space, root).trusted;
   }
   kind(space: UserSpace, id: string): WorkspaceInfo["kind"] { return this.#stored(space, id).kind; }
+  /** The address it was cloned from, as it was saved then. Null when it was not cloned. */
+  clonedFrom(space: UserSpace, id: string): string | null { const { kind, origin } = this.#stored(space, id); return kind === "clone" ? origin : null; }
   hosts(space: UserSpace, id: string): string[] {
     // A host taken off the administrator's list stops working everywhere at once.
     return this.#stored(space, this.rootOf(space, id)).hosts.filter((host) => this.#s.mayReach(space.id, host));

@@ -11,7 +11,8 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 test("packets", async () => {
   test.setTimeout((2 * minutes + 6) * 60_000);
-  const { port, code, hostile, other, udp } = JSON.parse(readFileSync(process.env.NH_SERVERS ?? "", "utf8")) as Record<"port" | "hostile" | "other" | "udp", number> & { code: string };
+  const read = () => JSON.parse(readFileSync(process.env.NH_SERVERS ?? "", "utf8")) as Record<"port" | "hostile" | "other" | "udp", number> & { code: string };
+  const { port, hostile, other, udp } = read();
   const host = process.env.NH_HOST ?? "", control = process.env.NH_CONTROL === "1";
   const address = `http://${host}:${port}`, folder = mkdtempSync(join(tmpdir(), "nh-app-"));
   say("started, not signed in");
@@ -21,6 +22,10 @@ test("packets", async () => {
   await wait(minutes * 60_000);
   if (!control) {
     say("signing in");
+    // The first code is too old by now. The page asks for a new one.
+    await page.reload();
+    await wait(4000);
+    const { code } = read();
     await signUp(running, page, code);
     await send(page, "Say hello");
     await expect(page.getByRole("article").first()).toBeVisible();

@@ -22,6 +22,7 @@ const ways = {
 type Way = keyof typeof ways;
 const parts: { part: string; kinds: (Way | "all but bluetooth" | "all, with the switch")[]; times: number }[] = [
   { part: "bluetooth", kinds: ["only bluetooth", "only bluetooth", "all but bluetooth", "all, with the switch"], times: 20 },
+  { part: "alone", kinds: ["only bluetooth"], times: 60 },
   { part: "others", kinds: ["only usb", "only hid", "only serial", "only midi", "only gamepad", "only lists"], times: 20 },
 ];
 for (const { part, kinds, times } of parts) for (let time = 1; time <= times; time++) for (const [index, kind] of kinds.entries()) test(`${part}: ${kind}, time ${time}.${index}`, async () => {

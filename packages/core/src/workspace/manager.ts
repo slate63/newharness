@@ -761,7 +761,7 @@ export class WorkspaceManager {
   onComputers(space: UserSpace): { id: string; deviceId: string }[] {
     return space.db.all("SELECT id FROM workspaces").flatMap((row) => { const id = String(row.id), deviceId = this.commandsOn(space, id); return deviceId === null ? [] : [{ id, deviceId }]; });
   }
-  /** Its commands run on this server again, because the computer cannot be used any more. */
+  /** Its commands run on this server again, because the computer cannot be used any more or the person said so. */
   commandsBack(space: UserSpace, id: string): void { this.#write(space, id, { commandsOn: null }); this.#s.changed(space.id); }
   /** Counts it now, or a minute after the last count, so that a busy agent does not keep the disk at work and its last change is still counted. */
   measureAfterWork(space: UserSpace, id: string): void {

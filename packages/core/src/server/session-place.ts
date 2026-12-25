@@ -119,10 +119,10 @@ export function misplaced(s: Services, space: UserSpace, conversationId: string,
 
 const inWorkspace = (space: UserSpace, workspaceId: string) => [...space.conversations.all(), ...space.incognitoConversations()].filter((conversation) => conversation.workspaceId === workspaceId);
 
-/** Why files of a workspace cannot be replaced now, or undefined. `except`: a conversation whose own commands are about to be stopped. */
-export function inUse(s: Services, space: UserSpace, workspaceId: string, except?: string): string | undefined {
+/** Why files of a workspace cannot be replaced now, or undefined. `except`: a conversation whose own commands are about to be stopped. `rests`: whether one that is at work does nothing but wait. */
+export function inUse(s: Services, space: UserSpace, workspaceId: string, except?: string, rests: (conversationId: string) => boolean = () => false): string | undefined {
   const using = inWorkspace(space, workspaceId).filter(({ id }) => id !== except);
-  if (using.some(({ id }) => s.engine.isRunning(id))) return "An agent is working in this workspace. Wait until it is done, or stop it first.";
+  if (using.some(({ id }) => s.engine.isRunning(id) && !rests(id))) return "An agent is working in this workspace. Wait until it is done, or stop it first.";
   if (using.some(({ id }) => s.workspaces.opened(id)?.background().some((command) => command.running))) return "A command is still running in the background in this workspace. Stop it first.";
   if (isTerminalBusy(s, workspaceId)) return "A command is still running in a terminal of this workspace. Stop it first.";
   if (except === undefined && s.workspaces.commandWorks(workspaceId)) return "A command is still running in this workspace. Stop it first.";

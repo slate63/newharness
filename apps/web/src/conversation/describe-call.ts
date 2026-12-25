@@ -5,11 +5,11 @@ const telling = ["command", "path", "query", "handle", "question", "pattern", "t
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 /** What a finished command left behind. The core sends these facts for the interface only, so nothing about them is certain. */
-export type RunFacts = { exitCode: number | null; handle: string; outputPath: string; notAllowed: boolean; timedOut: boolean; /** It ran in the built-in shell. */ inShell: boolean };
+export type RunFacts = { exitCode: number | null; handle: string; outputPath: string; notAllowed: boolean; timedOut: boolean; /** It ran in the built-in shell. */ inShell: boolean; /** The other computer it ran on. */ on: string };
 export function runFacts(detail: unknown): RunFacts {
   const facts = isRecord(detail) ? detail : {};
   const text = (name: string): string => (typeof facts[name] === "string" ? facts[name] : "");
-  return { exitCode: typeof facts["exitCode"] === "number" ? facts["exitCode"] : null, handle: text("handle"), outputPath: text("outputPath"), notAllowed: facts["notAllowed"] === true, timedOut: facts["timedOut"] === true, inShell: facts["engine"] === "built-in" };
+  return { exitCode: typeof facts["exitCode"] === "number" ? facts["exitCode"] : null, handle: text("handle"), outputPath: text("outputPath"), notAllowed: facts["notAllowed"] === true, timedOut: facts["timedOut"] === true, inShell: facts["engine"] === "built-in", on: text("on") };
 }
 
 /** Which side-panel item a call made or changed. Nothing for one that was only read. */

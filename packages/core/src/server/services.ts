@@ -70,7 +70,7 @@ export type Handler<M extends MethodName> = {
 };
 export type Handlers = { [M in MethodName]?: Handler<M> };
 
-const native = "The desktop app will offer this. A browser cannot.";
+const native = "A browser cannot do this.";
 export const hostFunctions: HostFunction[] = [
   { name: "pick-folder", available: true, via: "browser", reason: "" }, { name: "pick-file", available: true, via: "browser", reason: "" },
   { name: "save-file", available: true, via: "browser", reason: "" }, { name: "notify", available: true, via: "browser", reason: "" },

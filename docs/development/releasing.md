@@ -38,7 +38,7 @@ Started by hand from another branch, it only runs the tests.
 | Helpers | Compiles the small C programs of `apps/server` |
 | Last | Ubuntu 26.04 with PostgreSQL 18, bubblewrap, Python, git and the parts from above |
 
-`.dockerignore` keeps out what does not belong in it, such as `node_modules`, local data, `.env` files, certificates and the unfinished desktop app.
+`.dockerignore` keeps out what does not belong in it, such as `node_modules`, local data, `.env` files and certificates.
 
 The README files of the packages are copied along with the code. They change nothing in the image but its size.
 

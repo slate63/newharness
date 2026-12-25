@@ -97,11 +97,9 @@ A job waits as well, also one that began by itself. Its state is then **Waiting 
 
 ## Folders that lie on a computer
 
-> On a runner you give a folder by mounting it: [Work in a folder of that computer](#work-in-a-folder-of-that-computer). An app that links folders in a window is not released yet. What is said below of choices made on the computer holds only for that app.
+A runner can offer folders of its computer. You give it one by [mounting it](#work-in-a-folder-of-that-computer). They belong to whoever added the computer, and nobody else sees or reaches them, administrators included. The files stay where they are: the server asks the computer for each file, and the computer decides and asks its person.
 
-A computer can offer folders of its own. They belong to whoever added the computer, and nobody else sees or reaches them, administrators included. The files stay where they are: the server asks the computer for each file, and the computer decides and asks its person.
-
-- **To work in one,** press **Agent**, then **Location**, and choose the computer with the name of the folder. That works from any browser. Beside the name stands whether it is connected, paused there or no longer linked.
+- **To work in one,** press **Agent**, then **Location**, and choose the computer with the name of the folder. That works from any browser. Beside the name stands whether it is connected or no longer linked.
 - **When the computer is not connected,** a new message there is not sent. Start it and send it again. A job waits. Nothing runs on the server instead.
 - **On the page of the folder** you can look at files and download single ones. Everything else you do on the computer.
 - **Under Changes** you can put back what the assistant wrote with its file tools. The computer keeps how those files were for 30 days. What commands changed is not listed there and cannot be put back.
@@ -141,14 +139,9 @@ docker run --rm --user 0 --entrypoint chown -v newharness-runner:/data ghcr.io/s
 
 ### When the computer asks
 
-Before the assistant changes something in such a folder, the computer can ask you. How often it does is set there, for each folder. The question comes on the computer. Meanwhile a card in the conversation says **Asking on** with the name of the computer, what is to be changed, and since when it waits.
+Before the assistant changes something in such a folder, you can be asked. A runner has no window, so the question comes on a card in the conversation. It says **Asking on** with the name of the computer, what is to be changed, and since when it waits. Only you can answer it.
 
-A runner has no window, so its questions can only be answered on the card, by you.
-
-- **"Answer it there."** Only the computer takes the answer. The card goes away as soon as you gave it.
-- **Allow** and **Do not allow** are on the card if you let questions about this folder be answered in the browser too. You choose that on the computer. Whoever is signed in as you can then allow changes in this folder. The computer can still keep single questions for itself.
-- **A text that is too long to be shown whole** can be answered only on the computer.
-- **When you are not at the computer,** or it is locked, you also get a [notification](notices.md). While you sit there you get none, because you see the question.
+- **When you are not at the page,** you also get a [notification](notices.md).
 - **After 7 days** without an answer nothing is changed, and the assistant is told that nobody answered.
 - **When the connection breaks,** the card goes away. It comes back if the computer is connected again within half a minute. After that the assistant is told that the connection was lost.
 

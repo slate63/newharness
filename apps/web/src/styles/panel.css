@@ -62,6 +62,4 @@
 .about-line > .icon { flex: none; }
 .about-passage { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .composer > .about-line { padding-block: 0.4rem; padding-inline: 0.9rem 0.5rem; border-bottom: 1px solid var(--line); color: var(--text); }
-.composer > .composer-from-link { padding: 0.5rem 0.9rem 0; }
-.link-text { max-height: 10rem; overflow-y: auto; }
 .message > .about-line { margin-bottom: 0.3rem; }

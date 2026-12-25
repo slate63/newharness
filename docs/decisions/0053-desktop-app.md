@@ -2,6 +2,8 @@
 
 Date: 2026-12-25
 
+**Taken out for now on the same day, see [0067](0067-desktop-app-taken-out.md).** This record stays for whoever takes the work up again.
+
 The owner wants a small app for the Mac, and later for other systems. It shows the page of the server the person uses. It runs no model, keeps no copy of the conversations and is not signed. This record covers its window.
 
 **Electron opens the server's own page.** The interface stays one, `apps/web`, and is always the one that fits the server. The app brings an engine that is known, so what holds a page back can be tested once.

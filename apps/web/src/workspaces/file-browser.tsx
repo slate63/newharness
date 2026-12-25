@@ -6,7 +6,6 @@ import { pickFiles, useHostBlock } from "../host.ts";
 import { PictureView } from "../pictures/picture.tsx";
 import { isPage, openPreview } from "../state/previews.ts";
 import { useStore } from "../state/store.ts";
-import { revealLabel, revealFile, useIsHere } from "../state/this-computer.ts";
 import { adding, addFiles, fileClosed, fileLooked, type Place, showEntry, showFolder, useFile, useFileEdit, useFolder, usePlace } from "../state/workfiles.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
@@ -114,7 +113,6 @@ function FileView({ id, path, place, version, blocked, onClose, onHistory }: { i
   const loaded = useFile(id, path, version + asks);
   const { value: file, problem, looked } = loaded;
   const edit = useFileEdit(id, path);
-  const isOnThisComputer = useIsHere(id);
   useEffect(() => { if (loaded.asked > 0) fileLooked(id, path, loaded); }, [id, path, loaded]);
   useEffect(() => () => fileClosed(id, path), [id, path]);
   const isThere = file !== null || problem !== null;
@@ -128,7 +126,6 @@ function FileView({ id, path, place, version, blocked, onClose, onHistory }: { i
         <span className="item-actions">
           {edit && <SaveActions edit={edit} />}
           {file && isPage(path) && <Button small icon="play" needsServer onClick={() => void openPreview(id, path)}>{strings.previews.open}</Button>}
-          {isOnThisComputer && <Button small icon="folder" onClick={() => void revealFile(id, inside(path))}>{revealLabel()}</Button>}
           {(edit || file?.text != null) && <CopyButton iconOnly small text={edit?.text ?? file?.text ?? ""} />}
           {file && <IconButton small icon="down" label={words.download} needsServer blocked={blocked} onClick={() => downloadEntry(id, path)} />}
           <IconButton small icon="close" label={words.closeFile} onClick={onClose} />

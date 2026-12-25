@@ -12,7 +12,7 @@ These need the maintainer's word before you write the code:
 - a new tool for the model: the list is short on purpose, because every tool takes room in a small window. A feature can extend `find` and `read` instead;
 - a change to the sandbox, to the permission rules or to the list of destructive commands;
 - a change to the protocol that breaks open pages or programs;
-- anything in `apps/desktop`, which is on hold.
+- a desktop app, which was [taken out for now](../decisions/0067-desktop-app-taken-out.md).
 
 These are not accepted: telemetry, open registration, sign-in through another company, and commands of a model outside the sandbox or the built-in shell.
 

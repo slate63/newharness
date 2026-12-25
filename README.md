@@ -211,7 +211,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - One model serves one person at a time, so others wait their turn. Helpers and jobs of the same person can run side by side if the model program takes [several requests at once](docs/reference/settings.md#models).
 - Nothing answers without a model program that is running and that the server can reach.
 - Scripts in pages the model writes run only in Chromium-based browsers, version 161 or later. Elsewhere such pages are shown without scripts. The reason is in [decision record 0003](docs/decisions/0003-page-scripts.md).
-- There is no finished desktop app and no offline copy.
+- There is no desktop app and no offline copy.
 - Nobody has tried the listed services and MCP servers with NewHarness yet. Each says so.
 - The ways to a safe address were tested with pretended services only, not yet with a real name service, certificate authority, router, NAS proxy or phone.
 - The four services for searching the web were tested with pretended answers only, not yet with the real ones. What a web page can still bring about is in the [guide](docs/guide/web.md#what-is-protected-and-what-remains).

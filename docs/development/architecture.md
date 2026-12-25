@@ -74,7 +74,7 @@ A runner is a second computer on which the commands of a workspace can run ([gui
 
 ### The desktop app
 
-`apps/desktop` holds an unfinished desktop app. Work on it is on hold, and nothing of it is released or in the image. The idea is a window that shows the page of the person's own server and offers it a few fixed calls, and a holder for folders on that computer. Some shapes in the protocol and in `packages/holder` exist for it. [Record 0053](../decisions/0053-desktop-app.md) has the reasons. Please do not build on it without asking.
+There is none at the moment. An unfinished one was taken out on 2026-12-25 ([record 0067](../decisions/0067-desktop-app-taken-out.md)). Some shapes in the protocol, in `packages/core/src/folders` and in `packages/holder` were made for it and stay, because folders on a runner use much of the same code. Please do not build on the rest without asking.
 
 ## The packages
 

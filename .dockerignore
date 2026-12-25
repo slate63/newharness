@@ -8,6 +8,5 @@ docs/specs
 AGENTS.md
 **/.env
 **/.env.*
-apps/desktop
 apps/server/certificates
 apps/server/database-files

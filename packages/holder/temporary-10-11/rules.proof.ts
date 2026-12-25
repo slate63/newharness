@@ -185,23 +185,24 @@ describe("the calls", () => {
     }
   });
   it.runIf(mac)("hold on a Mac's older kind of disk too, which passes over characters that cannot be seen", async () => {
-    const image = join(base, "old.dmg"), at = join(base, "old");
+    const image = join(base, "old.dmg"), disks = mkdtempSync(join(homedir(), "nh-disks-")), at = join(disks, "old");
     execFileSync("hdiutil", ["create", "-size", "20m", "-fs", "HFS+", "-volname", "old", image]); mkdirSync(at); execFileSync("hdiutil", ["attach", "-nobrowse", "-mountpoint", at, image]);
     try {
       const linked = join(at, "work"); mkdirSync(join(linked, ".git"), { recursive: true }); writeFileSync(join(linked, ".env"), "zebra"); writeFileSync(join(linked, "a.txt"), "a");
       const own = { held: held({ mode: "auto-run" }), host: realpathSync.native(linked) };
-      console.log("HFS+ takes .e<200d>nv for .env:", existsSync(join(linked, ".e\u200dnv")), JSON.stringify(mayLink(linked, [], system)));
+      console.log("HFS+ takes .e<200d>nv for .env:", existsSync(join(linked, ".e\u200dnv")), JSON.stringify(mayLink(linked, [], system))); expect(mayLink(linked, [], system).ok).toBe(true);
       expect(verdict({ do: "readText", path: "/workspace/.e\u200dnv" }, held(), "auto-run")).toBe("ask");
       await expect(carryOut({ do: "writeText", path: "/workspace/.g\u200dit/config", text: "x", base: null }, own, { signal })).rejects.toMatchObject({ problem: "refused" });
       await carryOut({ do: "writeText", path: "/workspace/a.txt", text: "b", base: sha("a") }, own, { signal });
       expect(readFileSync(join(linked, "a.txt"), "utf8")).toBe("b");
     } finally { execFileSync("hdiutil", ["detach", "-force", at]); }
-    const fat = join(base, "fat.dmg"), there = join(base, "fat");
+    const fat = join(base, "fat.dmg"), there = join(disks, "fat");
     execFileSync("hdiutil", ["create", "-size", "40m", "-fs", "ExFAT", "-volname", "FAT", fat]); mkdirSync(there); execFileSync("hdiutil", ["attach", "-nobrowse", "-mountpoint", there, fat]);
     try {
       mkdirSync(join(there, "work")); writeFileSync(join(there, "work", "a.txt"), "a");
       console.log("ExFAT:", JSON.stringify(mayLink(join(there, "work"), [], system)), await carryOut({ do: "readText", path: "/workspace/a.txt" }, { held: held(), host: realpathSync.native(join(there, "work")) }, { signal }).then(JSON.stringify, (error: Error) => error.message));
-    } finally { execFileSync("hdiutil", ["detach", "-force", there]); }
+      expect(mayLink(join(there, "work"), [], system).ok).toBe(false);
+    } finally { execFileSync("hdiutil", ["detach", "-force", there]); rmSync(disks, { recursive: true, force: true }); }
   });
   it.runIf(system === "linux")("hold on a Linux disk that knows no case", async () => {
     const image = join(base, "disk"), at = join(base, "folded"); mkdirSync(at);

@@ -82,9 +82,9 @@ describe.skipIf(windows)("putting back", () => {
     put("a", "mine"); put("made/y", "mine"); put("moved", "mine too"); put("c", "mine again");
     const first = await f.back("all");
     expect(first.restored).toEqual(expect.arrayContaining(["b", "made/x"])); expect(first.stay).toEqual(["made"]); expect(first.failed).toEqual([]);
-    expect(first.changed.map(({ path }) => path).sort()).toEqual(["a", "c", "moved"]); expect([text("a"), text("moved"), text("c"), text("made/y")]).toEqual(["mine", "mine too", "mine again", "mine"]); expect(existsSync(join(root, "m"))).toBe(false);
+    expect(first.changed.map(({ path }) => path).sort()).toEqual(["a", "c", "m", "moved"]); expect(first.changed.filter(({ why }) => why !== undefined).map(({ path }) => path)).toEqual(["m"]); expect([text("a"), text("moved"), text("c"), text("made/y")]).toEqual(["mine", "mine too", "mine again", "mine"]); expect(existsSync(join(root, "m"))).toBe(false);
     const yes = first.changed.find(({ path }) => path === "a")?.yes as string;
-    put("a", "mine, later"); const stale = await f.back("all", [yes, "1", "true", ""]); expect(text("a")).toBe("mine, later"); expect(stale.changed.length).toBe(3);
+    put("a", "mine, later"); const stale = await f.back("all", [yes, "1", "true", ""]); expect(text("a")).toBe("mine, later"); expect(stale.changed.length).toBe(4);
     const now = stale.changed.find(({ path }) => path === "a")?.yes as string; const forced = await f.back({ path: "a" }, [now]);
     expect(forced.restored).toEqual(["a"]); expect(text("a")).toBe("a"); expect([text("moved"), text("c")]).toEqual(["mine too", "mine again"]);
     // Also what was written over with a yes is kept.
@@ -140,7 +140,9 @@ describe.skipIf(windows)("putting back", () => {
     const now = (await f.back("all")).changed[0]?.yes as string; expect((await f.back("all", [now])).changed).toEqual([]); expect(existsSync(join(root, "a")) || existsSync(join(root, "b"))).toBe(false);
     const by = { call: "z", ownerId: "u1", conversationId: "c1" }, files = openFiles(root, { caller: "model" });
     await f.undo.change(files, by, { path: "n/m/x", base: null, after: { hash: sha("x"), bytes: 1 }, signal: new AbortController().signal }, async () => { rmSync(join(root, "n"), { recursive: true }); return files.writeBytes("n/m/x", Buffer.from("x"), { base: null }); });
-    const last = await f.back({ call: "z" }); expect(last.stay.concat(last.failed.map(({ path }) => path)).sort()).toEqual(expect.arrayContaining(["n", "n/m"]));
+    const last = await f.back({ call: "z" }), named = [...last.stay, ...last.failed.map(({ path }) => path)];
+    // A disk can give the new folder the number of the old one. Then it goes. Otherwise it is named.
+    said("made again:", JSON.stringify(last)); for (const path of ["n", "n/m"]) expect(!existsSync(join(root, path)) || named.includes(path)).toBe(true);
   });
   it("what one change costs", async () => {
     for (const depth of [0, 1, 3]) {

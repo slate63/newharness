@@ -18,7 +18,12 @@ Most servers stand at home, at a private address without a certificate. Browsers
 
 **The topic of ntfy is shown once.** Whoever knows it can read along, so the server makes it from 24 random characters and never shows it again, like an API key.
 
-**What is not there is not promised.** "This browser" and the switch for the push services of the browser makers are on the screen, greyed out, with the sentence that they are not available. A way that does not work yet and has no place on the screen is not mentioned.
+**Through the browser itself where there is a safe address.** Browsers and installed apps can be told while their page is closed, through a push service of their maker: Google, Mozilla, Apple or Microsoft. There is no other way to reach them. So it is off until the administrator switches it on, and only those four can be reached, whatever address a page names. The text is encrypted for that one browser, and every message is filled up to the same length.
+
+- *It belongs to a session.* Adding a browser asks for no password, because the page has to repair its push address by itself when the browser changes it. In return it ends with the session: signing out removes it, and a session that ends in another way gets one last sentence that says so and nothing about any chat. A phone that somebody else signs in to must not go on showing the news of the one before.
+- *Every message shows something,* also one that cannot be read, because browsers take the permission away from an app that stays silent.
+- *Safari shows the message without our script* where it can. The text has the form it knows, and other browsers get the same text through the service worker.
+- *Without a new dependency.* The encryption is short, uses what Node has, and was compared byte for byte with the example of its standard.
 
 **What is given up.**
 
@@ -26,6 +31,6 @@ Most servers stand at home, at a private address without a certificate. Browsers
 - The link in a message leads to the address at which the device was added. Away from home that address may not open.
 - ntfy.sh, and Google and Apple behind its apps, can read what a person chose to send that way. The dialog says so before anything is saved.
 
-**Not tried yet:** a real phone, the real ntfy.sh and a real Gotify. The tests use a pretended server that takes the same requests.
+**Not tried yet:** a real phone, the real push services, the real ntfy.sh and a real Gotify. The tests use a pretended server that takes the same requests.
 
-Checked by `tests/e2e/notice-devices.spec.ts`, `tests/unit/server/notice-devices.test.ts`, `tests/unit/server/notice-channels.test.ts`, `tests/unit/server/purposes.test.ts`, and `deliver.test.ts`, `quiet.test.ts` and `words.test.ts` in `packages/core/src/notices/`. Code: `packages/core/src/notices/`, `apps/web/src/notices/`.
+Checked by "a browser whose page is closed" in `tests/unit/server/server.test.ts`. Code: `packages/core/src/notices/`, `apps/web/src/notices/`.

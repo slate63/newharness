@@ -189,12 +189,12 @@ describe("a rule of the person's own", () => {
     const h = await start();
     const id = await h.work("ask");
     await h.ada.call("hooks.save", { hook: { ...rule, name: "No secrets", tools: ["edit", "write"], pattern: "**/.env*", action: { kind: "refuse", reason: "They are not yours." } } });
-    const paths = [{ path: ".env", text: "x" }, { path: "a/../.ENV.local", text: "x" }, { path: "a", move_to: ".env" }];
+    const paths = [{ path: ".env", content: "x" }, { path: "a/../.ENV.local", content: "x" }, { path: "a", move_to: ".env" }];
     const cards = await h.go(id, (request) => { const args = paths[stepsOf(request)]; return args ? { calls: [{ name: "write", args }] } : { text: "Done." }; });
     expect(cards).toEqual([]);
     const said = h.space.storeFor(id).path(id).flatMap((event) => (event.kind === "tool" ? [event.body.text] : []));
     expect(said).toEqual(paths.map(() => 'Refused by the rule "No secrets": They are not yours.'));
-    expect(await h.go(id, (request) => (stepsOf(request) ? { text: "Done." } : { calls: [{ name: "write", args: { path: "b", text: "x" } }] }))).toHaveLength(1);
+    expect(await h.go(id, (request) => (stepsOf(request) ? { text: "Done." } : { calls: [{ name: "write", args: { path: "b", content: "x" } }] }))).toHaveLength(1);
   });
   it("runs a command without any host, and refuses the call when it has to run and cannot", async () => {
     const h = await start();

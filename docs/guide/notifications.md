@@ -2,15 +2,17 @@
 
 NewHarness can tell you on your phone, or in a program of yours, when a reply is ready, when something needs your decision and when a job has ended, although no page of NewHarness is open. This page is about that. What a page itself shows is in [Notifications](notices.md).
 
-It works on a home server without a certificate. There are three ways:
+There are four ways. The first needs a [safe address](address.md), the others work on a home server without a certificate too:
 
+- **This browser**, on a phone or a computer, through the push service of the browser's maker.
 - **ntfy**, a free app for iPhone and Android. Messages go through the public server ntfy.sh or through an ntfy server of your own.
 - **Webhook**, an address of a program that takes messages, such as Gotify.
 - **E-mail**, a mail from one of your own mail accounts to that same account.
 
-Nothing is sent until you have added a device. For ntfy and a webhook an administrator has to allow the host first.
+Nothing is sent until you have added a device. For the browser an administrator has to switch the push services on, and for ntfy and a webhook they have to allow the host first.
 
 - [What you get, and when](#what-you-get-and-when)
+- [In this browser](#in-this-browser)
 - [With ntfy.sh](#with-ntfysh)
 - [With an ntfy server of your own](#with-an-ntfy-server-of-your-own)
 - [With a webhook](#with-a-webhook)
@@ -26,6 +28,22 @@ Nothing is sent until you have added a device. For ntfy and a webhook an adminis
 - A message goes out after 15 seconds, and only if you have not looked or answered by then.
 - Tapping it opens the chat, at the address of NewHarness that you used when you added the device, or at the server's [safe address](address.md) if it has one. Your phone has to be able to reach that address. At home over Wi-Fi it usually can. An address such as `localhost` works only on the computer itself, so add the device while you use the address that your phone uses too.
 - You cannot answer or approve anything from the message. You have to open the chat and see what it is about.
+
+## In this browser
+
+The message comes from the browser, or from NewHarness itself if you installed it on the home screen. No other app is needed. The server needs a [safe address](address.md), one that begins with `https://`, and you have to be using it.
+
+1. An administrator opens **Settings**, **Phone and notifications** and switches on **Push services of browser makers** under **What notifications may use**.
+2. **On an iPhone or iPad,** first [add NewHarness to the home screen](phone.md) and open it from there. Safari allows this only for an app on the home screen, from iOS 16.4.
+3. Open **Settings**, **Phone and notifications**, and press **Add**.
+4. Choose **This browser**, look at the name, choose how much a message says, and press **Add**. The browser asks whether it may show notifications: allow it.
+5. Press **Test** beside the device.
+
+This belongs to your session in this browser:
+
+- Signing out here ends it. If your session ends in another way, this browser gets one last message, "You were signed out on this phone.", and nothing after that. Sign in and add it again.
+- If somebody else signs in here and switches it on, it is theirs from then on.
+- Browsers sometimes change their push address by themselves. NewHarness notices that the next time you open it, and keeps what you chose.
 
 ## With ntfy.sh
 
@@ -122,6 +140,7 @@ You can add up to 10 devices. Each gets at most 30 messages an hour, then one th
 
 | Way | Who reads the text |
 |---|---|
+| **This browser** | Nobody but the browser. Google (Chrome and others), Mozilla (Firefox), Apple (Safari) or Microsoft (Edge) carries the message. They learn when one came, how long it was, which is always the same, that it was urgent, a code that stands for the chat, and this server's address. |
 | **ntfy.sh** | The maker of ntfy runs it. It keeps messages for 12 hours, and the network addresses that contact it for up to 60 days. The ntfy apps from Google Play and the App Store get their messages through Google, and on an iPhone also Apple. They carry the text too. The Android app from F-Droid does without that. |
 | **An ntfy server of your own** | Whoever runs it, and everyone who knows the topic if the server lets everyone read. With `upstream-base-url`, ntfy.sh learns that a message came and a code made from the topic, not what it says. |
 | **A webhook** | Whoever runs the program. |
@@ -137,7 +156,7 @@ You can allow a host while you add a device of your own, or in the part **What n
 - Tick **This is in my home network** for a server at home, also when it has a name that leads to a private address. Without the tick the server refuses to connect there.
 - An entry opens the host for notifications and for nothing else.
 
-**Push services of browser makers** and **This browser** are greyed out, because this version cannot use them.
+**Push services of browser makers** lets the server send to Google, Mozilla, Apple and Microsoft, for people who add **This browser**. It is off at first.
 
 ## When nothing arrives
 
@@ -146,6 +165,8 @@ Press **Test** beside the device. It sends at once, also in quiet hours.
 | What you see | What to do |
 |---|---|
 | "Sent." but nothing on the phone | Compare the topic and the server in the ntfy app. Look whether the phone allows notifications of that app. On an iPhone with your own ntfy server, see [above](#with-an-ntfy-server-of-your-own). |
+| **This browser** is greyed out | The reason stands beside it: the address is not a safe one, an administrator has not switched it on, or on an iPhone the page is not opened from the home screen. |
+| "Turn it on again." | The browser no longer takes messages from this server. Remove the device in this browser and add it again. |
 | "... is not on the administrator's list for notifications." | An administrator has to allow this host, with exactly this port. |
 | "This address leads into your home network." | An administrator ticks **This is in my home network** for this host. |
 | "... answered 401." or "403." | The token or the header is missing or wrong. Remove the device and add it again. |

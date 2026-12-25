@@ -23,8 +23,9 @@ test("a folder on a computer is chosen, worked in, and says when the computer is
   await expect(page.getByRole("article").getByText("Written there.")).toBeVisible();
   expect(mac.files.get("/workspace/b.txt")).toBe("two");
   await mac.leave();
-  await expect(page.getByText(/MacBook is not connected/).first()).toBeVisible();
-  await expect(box(page)).toBeVisible();
+  await send(page, "go on");
+  await expect(page.getByText("MacBook is not connected. Open the app there, then send it again.").first()).toBeVisible();
+  await expect(box(page)).toHaveValue("go on");
   await page.goto(`http://localhost:${server.port}/#/workspaces`);
   await expect(page.getByText("Not connected", { exact: true })).toBeVisible();
 });

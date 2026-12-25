@@ -1,5 +1,5 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, parse, relative, sep } from "node:path";
 
 const pathOnly = process.platform === "linux" ? 0o10000000 : 0; // O_PATH
 const isDescriptor = /^\/proc\/self\/fd\/\d+$/;
@@ -67,12 +67,12 @@ const settledMs = 50;
 const mostTries = 20;
 const wait = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
-/** The folders from `root` down to `folder` as they are now. Undefined when one of them is missing or a link. */
-function standing(root: string, folder: string): { stamp: string; settled: boolean } | undefined {
+/** The folders from the top of the disk down to `folder` as they are now. Undefined when one of them is missing or a link. */
+function standing(folder: string): { stamp: string; settled: boolean } | undefined {
   const stamps: string[] = [];
-  let settled = true, path = root;
+  let settled = true, path = parse(folder).root;
   try {
-    for (const step of ["", ...relative(root, folder).split(sep).filter(Boolean)]) {
+    for (const step of ["", ...relative(path, folder).split(sep).filter(Boolean)]) {
       path = join(path, step);
       const stat = lstatSync(path, { bigint: true });
       if (!stat.isDirectory()) return undefined;
@@ -84,18 +84,18 @@ function standing(root: string, folder: string): { stamp: string; settled: boole
 }
 /**
  * Looks at something in `folder` by its name. Where `foldersHold` is false, a folder on the way could be swapped for a link and back meanwhile. That changes
- * the time of the folder it lies in, so what was seen counts only when no folder from `root` down has changed; otherwise `drop` gets it and it is done again.
+ * the time of the folder it lies in, so what was seen counts only when no folder from the top of the disk down has changed; otherwise `drop` gets it and it is done again.
  * Undefined when a folder on the way is missing or a link. Only for looking: a change that went elsewhere could not be taken back.
  */
-export function steadily<T>(root: string, folder: string, work: () => T, drop?: (seen: T) => void): T | undefined {
+export function steadily<T>(folder: string, work: () => T, drop?: (seen: T) => void): T | undefined {
   if (foldersHold) return work();
   for (let tries = 0; tries < mostTries; tries++) {
-    const before = standing(root, folder);
+    const before = standing(folder);
     if (!before) return undefined;
     if (!before.settled) { wait(settledMs); continue; }
     let seen: { value: T } | { error: unknown };
     try { seen = { value: work() }; } catch (error) { seen = { error }; }
-    if (standing(root, folder)?.stamp === before.stamp) {
+    if (standing(folder)?.stamp === before.stamp) {
       if ("error" in seen) throw seen.error;
       return seen.value;
     }
@@ -106,7 +106,7 @@ export function steadily<T>(root: string, folder: string, work: () => T, drop?: 
 function openByName(root: string, path: string, flags: number): number | undefined {
   if (flags & (constants.O_WRONLY | constants.O_RDWR | constants.O_CREAT)) throw Object.assign(new Error("Nothing is changed by its name here."), { code: "EACCES" });
   try {
-    return steadily(root, path === join(root) ? root : dirname(path), () => {
+    return steadily(path === join(root) ? root : dirname(path), () => {
       // Opened first and judged then, so that nothing can change between a look at the name and its use.
       const descriptor = openSync(path, flags);
       let same = false;

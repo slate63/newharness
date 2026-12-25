@@ -33,10 +33,10 @@ function entries(root: string, folder: string): string[] {
   if (descriptor === undefined) return closed();
   const at = pathOf(descriptor, folder);
   try {
-    const names = (steadily(root, folder, () => readdirSync(at, { withFileTypes: true })) ?? [])
+    const names = (steadily(folder, () => readdirSync(at, { withFileTypes: true })) ?? [])
       .flatMap((entry) => (isTemporary(entry.name) ? [] : entry.isDirectory() ? [`${entry.name}/`] : entry.isFile() ? [entry.name] : [])).sort();
     if (ask.mode === "stamps") for (const name of names) {
-      const stat = name.endsWith("/") ? undefined : steadily(root, folder, () => lstatSync(join(at, name), { throwIfNoEntry: false }));
+      const stat = name.endsWith("/") ? undefined : steadily(folder, () => lstatSync(join(at, name), { throwIfNoEntry: false }));
       if (stat) sizes.set(join(folder, name), `${stat.size} ${stat.mtimeMs}`);
     }
     return names;

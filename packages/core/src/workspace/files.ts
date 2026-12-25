@@ -161,15 +161,15 @@ export async function quiet(root: string): Promise<void> {
   await queues.get(queueName(root));
 }
 
-/** An opened folder, and a path to what was opened, whatever has its name by now. Where the system has no such path, `at` is its name, and `top` the folder from where on the way there is watched. */
+/** An opened folder, and a path to what was opened, whatever has its name by now. Where the system has no such path, `at` is its name, and `top` the root that it was reached from. */
 type Folder = { at: string; descriptor: number; top: string };
 type Name = string | Buffer;
 const pathIn = (folder: Folder, name: Name): Name => (typeof name === "string" ? `${folder.at}/${name}` : Buffer.concat([Buffer.from(`${folder.at}/`), name]));
 const placed = (descriptor: number, path: string, top = path): Folder => ({ descriptor, at: pathOf(descriptor, path), top });
-const look = (folder: Folder, name: Name): Stats | undefined => steadily(folder.top, folder.at, () => lstatSync(pathIn(folder, name), { throwIfNoEntry: false }));
+const look = (folder: Folder, name: Name): Stats | undefined => steadily(folder.at, () => lstatSync(pathIn(folder, name), { throwIfNoEntry: false }));
 /** What tells a file from every other one on this computer. */
 const numberOf = (folder: Folder, name: string): string | undefined => {
-  const stat = steadily(folder.top, folder.at, () => lstatSync(`${folder.at}/${name}`, { bigint: true, throwIfNoEntry: false }));
+  const stat = steadily(folder.at, () => lstatSync(`${folder.at}/${name}`, { bigint: true, throwIfNoEntry: false }));
   return stat && `${stat.dev}:${stat.ino}`;
 };
 const openIn = (folder: Folder, name: string, flags: number, mode?: number) => openInside(foldersHold ? folder.at : folder.top, `${folder.at}/${name}`, flags, mode);
@@ -193,7 +193,7 @@ function enterFound(folder: Folder, name: Buffer): Folder | undefined {
 }
 async function within<T>(folder: Folder, work: (folder: Folder) => T | Promise<T>): Promise<T> { try { return await work(folder); } finally { closeSync(folder.descriptor); } }
 const namesIn = (folder: Folder): Buffer[] => {
-  const names = steadily(folder.top, folder.at, () => readdirSync(folder.at, { encoding: "buffer" }));
+  const names = steadily(folder.at, () => readdirSync(folder.at, { encoding: "buffer" }));
   if (!names) throw Object.assign(new Error("The folder is gone."), { code: "ENOENT" });
   return names;
 };
@@ -542,7 +542,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     }),
     readLink: (path) => reading(path, async () => {
       if (!(await statOf(path))) throw missing(path);
-      const target = path === "" ? undefined : await inFolderOf(path, (folder, name) => (look(folder, name)?.isSymbolicLink() ? steadily(folder.top, folder.at, () => readlinkSync(`${folder.at}/${name}`)) : undefined));
+      const target = path === "" ? undefined : await inFolderOf(path, (folder, name) => (look(folder, name)?.isSymbolicLink() ? steadily(folder.at, () => readlinkSync(`${folder.at}/${name}`)) : undefined));
       if (target === undefined) throw new FileError("EINVAL", `${shown(path)} is not a link.`);
       return target;
     }),

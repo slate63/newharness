@@ -44,7 +44,6 @@ class RunnerEngine implements CommandEngine {
   readonly #copy: RunnerCopy;
   readonly #status: () => CommandStatus;
   readonly #background = new Map<string, Background>();
-  readonly #stopListening: () => void;
   #next = 1;
   /** Told at the start of the next result. */
   #news: string[] = [];
@@ -56,9 +55,6 @@ class RunnerEngine implements CommandEngine {
     this.#deviceId = deviceId;
     this.#copy = copiesOf(s).of(s.spaces.get(place.userId), place.workspaceId, deviceId);
     this.#status = status;
-    this.#stopListening = devicesOf(s).onEnded((device, folder, handle) => {
-      if (device === deviceId && folder === place.workspaceId) for (const entry of this.#background.values()) if (entry.remote === handle) entry.wake();
-    });
   }
   status(): CommandStatus { return this.#status(); }
   #device(): LinkedDevice { return this.#copy.device(); }
@@ -68,6 +64,8 @@ class RunnerEngine implements CommandEngine {
   async run(command: string, options: CommandOptions): Promise<CommandResult> {
     const { userId, conversationId, files } = this.#place;
     const { signal, onOutput } = options;
+    // The protocol has no word for it, and a command that starts somewhere else than it was told to does harm.
+    if (options.folder !== undefined && options.folder !== "/workspace") throw new UserError("invalid", "On another computer a command starts in the workspace folder only.");
     const release = countElsewhere(this.#workspaceId);
     try {
       this.#news.push(...await this.#copy.ready(conversationId, signal));
@@ -154,7 +152,10 @@ class RunnerEngine implements CommandEngine {
     this.#background.set(handle, entry);
     this.#copy.background++;
     const release = countElsewhere(this.#workspaceId);
+    // Heard only while it runs, so that an engine that is opened and never used leaves nothing behind.
+    const stopListening = devicesOf(this.#s).onEnded((deviceId, folderId, ended) => { if (deviceId === this.#deviceId && folderId === this.#workspaceId && ended === remote) wake(); });
     void this.#follow(handle, entry).catch((error: unknown) => { this.#s.config.log(`A background command on another computer: ${String(error)}`); }).finally(() => {
+      stopListening();
       this.#copy.background--;
       release();
       entry.endedAt ??= now();
@@ -217,7 +218,6 @@ class RunnerEngine implements CommandEngine {
   }
   /** What runs there is told to stop, as far as the computer can be reached. What it changed until then is taken before the next command. */
   async close(): Promise<void> {
-    this.#stopListening();
     await Promise.all([...this.#background.values()].filter(({ running }) => running).map(async (entry) => {
       entry.stoppedBy ??= "assistant";
       let isOnline = false;

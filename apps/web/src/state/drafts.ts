@@ -159,7 +159,8 @@ export async function sendSpoken(id: string, text: string, parentId?: string | n
 }
 export const keepSpoken = (id: string, text: string): void => putBack(id, { text, files: [] });
 
-export const startChat = (options: Params<"conversations.create">, from: string = newChat): Promise<void> => sendIn(from, () => call("conversations.create", options));
+/** With a `goal` the condition is the first message, and the work goes on until it holds. */
+export const startChat = (options: Params<"conversations.create">, from: string = newChat, goal?: string): Promise<void> => sendIn(from, () => call("conversations.create", options), goal);
 /** Sends the draft to a copy of the conversation and goes there. The original stays as it is, also when it is at work. */
 export const sendToFork = (id: string, ownCopy = false): Promise<void> => sendIn(id, () => call("conversations.fork", { id, ...(ownCopy && { ownCopy }) }));
 
@@ -172,7 +173,7 @@ export function moveFiles(from: string, to: string): void {
 }
 
 /** Sends a draft to a conversation that does not exist yet. It leaves its box at once, so it cannot be sent twice, and comes back if there will be none. */
-async function sendIn(from: string, make: () => Promise<Conversation>): Promise<void> {
+async function sendIn(from: string, make: () => Promise<Conversation>, goal?: string): Promise<void> {
   const draft = draftOf(drafts.get(), from);
   changeDraft(from, () => emptyDraft);
   await attempt(async () => {
@@ -186,13 +187,16 @@ async function sendIn(from: string, make: () => Promise<Conversation>): Promise<
     const own = new Set(draft.files.map(({ key }) => key));
     const results = await Promise.all(draftOf(drafts.get(), id).files.map((entry) => upload(id, entry)));
     const { about: marked } = draft;
+    const text = goal ?? draft.text;
+    // What waits in the box is a message like any other. The goal can only be set once it was sent.
+    const wait = (rest: Omit<Draft, "text">): void => { putBack(id, { text, ...rest }); if (goal !== undefined) showToast("info", strings.goal.notSet); };
     // Its files are in the box already. Without its passage the message would say something else, so the person decides.
-    const about = marked && await call("panel.list", { conversationId: id }).then((items) => aboutInFork(marked, items)).catch((error: unknown) => { putBack(id, { text: draft.text, files: [] }); throw error; });
+    const about = marked && await call("panel.list", { conversationId: id }).then((items) => aboutInFork(marked, items)).catch((error: unknown) => { wait({ files: [] }); throw error; });
     // The person may have gone on writing here meanwhile, and that stays in the box.
     const files = draftOf(drafts.get(), id).files.filter(({ key }) => own.has(key));
     // When a file was refused, the message waits in the composer so the user can decide what to do.
-    if (results.includes(null) || files.some(({ uploaded }) => !uploaded)) return putBack(id, { text: draft.text, files: [], about });
+    if (results.includes(null) || files.some(({ uploaded }) => !uploaded)) return wait({ files: [], about });
     changeDraft(id, (current) => ({ ...current, files: current.files.filter(({ key }) => !own.has(key)) }));
-    await sendNow(id, { text: draft.text, files, about });
+    if ((await sendNow(id, { text, files, about })) && goal !== undefined) await call("conversations.setGoal", { id, goal });
   });
 }

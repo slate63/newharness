@@ -31,7 +31,7 @@ A command has to stand at the very beginning of the message. What follows the na
 | `/server:name` and values | Uses a prompt that a connected MCP server offers | Chats and agent work, while the MCP server is ready |
 | `/helper:name` and a task | Hands the task to that [helper](../guide/helpers.md#use-a-helper) | Agent work |
 | `/swarm` and a task | Hands the task to several helpers side by side | Chats and agent work, not in **Plan** mode |
-| `/goal` and a condition | Lets the assistant work until the condition holds | In a conversation that has begun |
+| `/goal` and a condition | Lets the assistant work until the condition holds | Chats and agent work |
 | `/goal` | Shows the goal | In a conversation that has begun |
 | `/goal clear` | Takes the goal away | In a conversation that has begun |
 | `/compact` | Compacts earlier messages now to make room. You can add what to keep | In a conversation that has begun |
@@ -46,7 +46,7 @@ The list shows only what works where you are. If a skill or a prompt has the sam
 
 **More about [`/swarm`](../guide/agents.md#several-at-once-swarm).** Say what the helpers are to do, or you read "Say what the helpers are to do." In a chat, helpers only read and look things up. In agent work they can also change files. Helpers work one after another when the model connection takes one request at a time.
 
-**More about [`/goal`](../guide/agents.md#work-until-something-holds-goal).** A goal has at most 2,000 characters. When the assistant ends its work, it is asked whether the goal is reached. If it does not get there, the work pauses, and you read "Paused with the goal not reached. Say what to do differently, or choose "Go on"." In a new chat, write what to do first and set the goal afterwards.
+**More about [`/goal`](../guide/agents.md#work-until-something-holds-goal).** A goal has at most 2,000 characters. When the assistant ends its work, it is asked whether the goal is reached. If it does not get there, the work pauses, and you read "Paused with the goal not reached. Say what to do differently, or choose "Go on"." In a new chat the condition is sent as the first message.
 
 ## The @ character
 

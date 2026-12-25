@@ -9,10 +9,14 @@ import type { ChatCommand } from "./chat-command.ts";
 export type Show = (tone: Toast["tone"], text: string) => void;
 
 const words = strings.goal;
+const mostLetters = 2000;
 
-/** Why a `/goal` cannot go from a screen whose conversation does not exist yet, where it would reach the model as words, or null for any other message. */
-export function earlyGoal(command: ChatCommand | null): string | null {
-  return command?.name === "goal" ? words.sayFirst : null;
+/** The condition of a `/goal` that begins a conversation, or why it cannot be sent. Neither for any other message. */
+export function firstGoal(command: ChatCommand | null): { goal: string | null; refusal: string | null } {
+  if (command?.name !== "goal") return { goal: null, refusal: null };
+  const { rest } = command;
+  if (!rest || rest.toLowerCase() === "clear") return { goal: null, refusal: words.noCondition };
+  return rest.length > mostLetters ? { goal: null, refusal: words.tooLong } : { goal: rest, refusal: null };
 }
 
 /** `/goal` shows the goal, `/goal clear` removes it, and anything else is the new condition. */
@@ -24,7 +28,7 @@ export async function goalCommand(id: string, rest: string, show: Show): Promise
   }
   // The box is empty by now, so what could not be set goes back into it.
   const giveBack = (): void => changeDraft(id, (draft) => (draft.text ? draft : { ...draft, text: `/goal ${rest}` }));
-  if (rest.length > 2000) {
+  if (rest.length > mostLetters) {
     giveBack();
     return show("error", words.tooLong);
   }

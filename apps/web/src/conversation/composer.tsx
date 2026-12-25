@@ -37,7 +37,7 @@ export function useAttachBlock(): string | null {
 
 /** The message box with its controls. `draftId` says whose draft it edits; `controls` are the pickers below the send button. */
 export function Composer({ draftId, incognito, projectId = null, workspaceId = null, agent = false, newChat = null, blocked, onSend, onFork, onCommand, onStop, beside, controls }: {
-  draftId: string; incognito: boolean; projectId?: string | null; workspaceId?: string | null; agent?: boolean; /** How a chat that does not exist yet begins. */ newChat?: Params<"conversations.create"> | null; blocked: string | null; onSend: () => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: Fork; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; /** Stands beside the paperclip. */ beside?: ReactNode; controls: ReactNode;
+  draftId: string; incognito: boolean; projectId?: string | null; workspaceId?: string | null; agent?: boolean; /** How a chat that does not exist yet begins. */ newChat?: Params<"conversations.create"> | null; blocked: string | null; /** With the condition of a `/goal` that begins a conversation. */ onSend: (goal?: string) => void; /** Sends to a copy of the conversation, where there is one. */ onFork?: Fork; /** Takes commands about the conversation, where there is one. */ onCommand?: (command: ChatCommand) => void; onStop?: (() => void) | undefined; /** Stands beside the paperclip. */ beside?: ReactNode; controls: ReactNode;
 }) {
   const draft = useStore(drafts, (all) => draftOf(all, draftId));
   const box = useRef<HTMLTextAreaElement>(null);
@@ -90,7 +90,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
       if (left.text.trim() === "" && left.files.length === 0 && waiting.length === 0) return;
       // The draft stays, for the person to change.
       if (menu.refusal) return showToast("error", menu.refusal);
-      if (!menu.command || !onCommand) return onSend();
+      if (!menu.command || !onCommand) return onSend(menu.goal ?? undefined);
       changeDraft(draftId, (current) => ({ ...current, text: "" }));
       onCommand(menu.command);
     }}>

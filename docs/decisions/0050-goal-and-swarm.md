@@ -10,7 +10,7 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 
 - **The model judges, and gives its reason.** When a reply would end the work, the app asks whether the goal holds. The answer must begin with "Goal reached" or "Goal not reached". The person reads it in the conversation. Every question repeats the condition, so a summary cannot lose it.
 - **Only "Goal reached" at the start of a reply ends it.** Spaces and the marks `*`, `_`, `#`, `>`, `` ` `` and quotation marks (`"` and `'`) before the words are skipped, and capitals do not matter. No other mark is: a reply that begins with the dash of a list counts as not reached. A reply that also calls a tool is no verdict. Anything else counts as not reached, so a wrong reading costs one more round and no more.
-- **It ends by itself.** After two questions in a row without a tool result that worked, the work pauses and offers "Go on". The goal stays. The limits on steps and the look every 40 steps stay as they are.
+- **It ends by itself.** After two questions in a row without a tool result that worked, or ten in a chat, the work pauses and offers "Go on". The goal stays. The limits on steps and the look every 40 steps stay as they are.
 - **The count begins anew** with "Go on", with a message from the person, and with a new goal. A goal that is set on paused work counts as "Go on", or the work would pause again at once.
 - **A goal set while the assistant works** waits for the end of the round of tools, like a message. The line shows it at once, and a goal that is taken away is gone from it at once. On work that rests it starts the assistant.
 - **The rest comes first.** A wish for helpers and an open list are dealt with before the goal is asked about.
@@ -19,7 +19,7 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 - **The goal is read from the conversation's events** and stored nowhere else. A restart changes nothing, and a fork has the goal and a count of its own.
 - **Answering again or editing keeps the goal as it stands now.** With "Regenerate", "Retry" and an edit of an earlier message, a goal that was set later stays, and one that was cleared or reached does not come back. The model is told with a notice after the message. The count begins anew. Switching to another branch shows that branch's goal.
 - **Not for every conversation.** Archived conversations and a helper that was handed its work by another conversation take no goal. Agent work that was begun with a helper of one's own does.
-- **Not before the first message.** There `/goal` is not sent, and the person is told why.
+- **In a new conversation the condition is the first message,** and the goal is set right after it. At first `/goal` was refused there, which only made people type the same thing twice. If a file cannot be sent along, the message waits in the box and the person is told that the goal is not set.
 
 ## `/swarm`
 
@@ -37,7 +37,7 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 
 Added on 2026-12-25 at the owner's wish.
 
-- **`/goal` works as in agent work.** Most replies in a chat use no tool, so there it usually pauses after two checks in a row.
+- **`/goal` works as in agent work, with ten checks in place of two.** In a chat the replies themselves are the work and seldom use a tool. With two checks the work paused after the second one, however well it went. What is given up: a model that is stuck writes up to ten replies before it pauses, unless the person stops it.
 - **Every chat has `delegate` as its ninth tool,** so `/swarm` works there, and the model can start helpers unasked. The other way was to give it to a chat only with its first `/swarm`, which keeps other chats at eight tools. The owner chose every chat.
 - **Helpers of a chat only look.** There are two kinds, scout and reviewer, and they have `read` and `find`. They run no commands, change no files and reach no MCP servers. A chat has no workspace whose files could be shared out, and nobody is asked for a consent on their behalf. The chat itself joins the reports. The person's own helpers and `/helper:` stay with agent work.
 - **They see the chat's files,** its folder and its attachments, read-only, and the web where it is on in that chat. A file that waits in the message box counts as read by them, so that nothing leaves the chat unasked because of it.

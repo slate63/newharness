@@ -148,13 +148,13 @@ This is no backup. Keep a copy elsewhere of what you cannot lose.
 /goal every file in the folder "reports" has a summary at the top
 ```
 
-It works in chats and in agent work, once you have sent a first message. Your condition can have up to 2,000 characters and stands above the message box as **Goal:**.
+It works in chats and in agent work. In a new one your condition is sent as the first message. Your condition can have up to 2,000 characters and stands above the message box as **Goal:**.
 
 When the assistant wants to finish, the app asks it whether the goal is reached. If not, it goes on.
 
 - `/goal` alone shows the goal. `/goal clear` or **Clear** takes it away.
 - **The model judges this itself, and can be wrong.** Choose something it can check with a command, such as "the tests pass", rather than "the text is good".
-- After two checks in a row without a step that worked in between, it pauses and says so. Write what to do differently, or choose **Go on**. In a chat this happens sooner, because there is less it can do there.
+- After two checks in a row without a step that worked in between, it pauses and says so. In a chat it is ten checks, because there the replies themselves are the work. Write what to do differently, or choose **Go on**.
 - In **Plan** the goal is not checked.
 - A goal gives no new rights. You are asked for permission as before, so nothing moves while a card waits.
 

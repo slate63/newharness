@@ -158,16 +158,17 @@ export function drawTerminal(place: HTMLElement, id: string, { cols, rows, label
 
   const fitHere = (): void => {
     const wanted = place.offsetWidth > 0 && place.offsetHeight > 0 ? fit.proposeDimensions() : undefined;
-    if (!wanted || !Number.isFinite(wanted.cols) || !Number.isFinite(wanted.rows) || screen.options.disableStdin) return;
+    if (!wanted || !Number.isFinite(wanted.cols) || !Number.isFinite(wanted.rows)) return;
     const next = { cols: Math.min(mostColumns, Math.max(2, wanted.cols)), rows: Math.min(mostRows, Math.max(1, wanted.rows)) };
-    if (next.cols === size.cols && next.rows === size.rows) return;
+    if (screen.cols !== next.cols || screen.rows !== next.rows) screen.resize(next.cols, next.rows);
+    // With nothing to tell it to, only this page changes. The note below it would cover the last rows otherwise.
+    if (screen.options.disableStdin || (next.cols === size.cols && next.rows === size.rows)) return;
     size = next;
-    screen.resize(next.cols, next.rows);
     // One that has just ended needs no size.
     call("terminals.resize", { id, ...next }).catch(() => undefined);
   };
   let settling: ReturnType<typeof setTimeout> | undefined;
-  const observer = new ResizeObserver(() => { clearTimeout(settling); settling = setTimeout(() => { if (!early) fitHere(); }, 80); });
+  const observer = new ResizeObserver(() => { clearTimeout(settling); settling = setTimeout(() => { if (!early || screen.options.disableStdin) fitHere(); }, 80); });
   observer.observe(place);
   // Of two pages that show it, the one in use gives the size.
   screen.textarea?.addEventListener("focus", () => { if (!early) fitHere(); });

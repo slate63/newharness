@@ -64,7 +64,7 @@ function Terminals({ workspaceId, conversationId }: { workspaceId: string; conve
         {shown && <Button small look="quiet" needsServer aria-label={words.closeNamed(shown.name)} onClick={() => void closeTerminal(shown)}>{words.close}</Button>}
       </div>
       {problem && <Notice tone="error">{problem}</Notice>}
-      {!online && shown && <p className="item-note" role="status">{words.offline}</p>}
+      {!online && shown && shown.state !== "ended" && <p className="item-note" role="status">{words.offline}</p>}
       {shown ? <OneTerminal key={shown.id} terminal={shown} conversationId={conversationId} isOnline={online} isAloud={isAloud} />
         : isOpening || (!list && !problem) ? <Loading label={isOpening ? words.opening : undefined} /> : !problem && <p className="terminal-none">{blocked ?? words.none}</p>}
       {conversationId !== null && <AssistantCommands conversationId={conversationId} />}

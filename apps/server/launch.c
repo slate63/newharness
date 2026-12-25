@@ -27,6 +27,7 @@
 
 #define ENTRY "/app/apps/server/src/entry.ts"
 #define KEEP_OUT "/usr/local/lib/newharness/keep-out.so"
+#define THIS_MACHINE "host.docker.internal"
 
 static void refuse(const char *reason) {
   fprintf(stderr, "The server will not start: %s\n", reason);
@@ -80,7 +81,7 @@ static void hand_over_new_folders(uid_t user, gid_t group) {
 /* The machine that runs Docker is the way out of the container. Docker Desktop, and --add-host, know the name already. */
 static void name_the_host(void) {
   struct addrinfo *known = NULL;
-  if (getaddrinfo("host.docker.internal", NULL, NULL, &known) == 0) { freeaddrinfo(known); return; }
+  if (getaddrinfo(THIS_MACHINE, NULL, NULL, &known) == 0) { freeaddrinfo(known); return; }
   FILE *routes = fopen("/proc/net/route", "r");
   if (!routes) return;
   char line[256];
@@ -89,12 +90,50 @@ static void name_the_host(void) {
     if (sscanf(line, "%*s %x %x %*s %*s %*s %*s %x", &target, &way, &mask) != 3 || target != 0 || mask != 0 || way == 0) continue;
     int hosts = open("/etc/hosts", O_WRONLY | O_APPEND | O_CLOEXEC);
     if (hosts >= 0) {
-      dprintf(hosts, "%u.%u.%u.%u\thost.docker.internal\n", way & 255, (way >> 8) & 255, (way >> 16) & 255, way >> 24);
+      dprintf(hosts, "%u.%u.%u.%u\t" THIS_MACHINE "\n", way & 255, (way >> 8) & 255, (way >> 16) & 255, way >> 24);
       close(hosts);
     }
     break;
   }
   fclose(routes);
+}
+
+/* Whether an address in this text has exactly that name. What follows it is a port, a path or the end. */
+static int leads_to_this_machine(const char *text) {
+  const char *start = "://" THIS_MACHINE;
+  for (const char *at = strstr(text, start); at; at = strstr(at + 1, start)) if (strchr(":/\"", at[strlen(start)])) return 1;
+  return 0;
+}
+
+/* A runner calls its server and nothing else, so it looks this name up only when its server has it: in the join text, or in what it kept from one. */
+static int server_is_this_machine(void) {
+  static const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  char plain[4096];
+  size_t length = 0;
+  const char *join = getenv("NH_JOIN");
+  const char *at = join ? strchr(join, '.') : NULL;
+  unsigned int bits = 0;
+  int held = 0;
+  while (at && *++at && length < sizeof plain - 1) {
+    const char *letter = strchr(letters, *at);
+    if (!letter) break;
+    bits = (bits << 6 | (unsigned int)(letter - letters)) & 0xffff;
+    held += 6;
+    if (held < 8) continue;
+    held -= 8;
+    plain[length++] = (char)(bits >> held & 255);
+  }
+  plain[length] = 0;
+  if (leads_to_this_machine(plain)) return 1;
+  const char *folder = getenv("NH_DATA_DIR");
+  char path[4096];
+  if (snprintf(path, sizeof path, "%s/runner/identity.json", folder && *folder ? folder : "/data") >= (int)sizeof path) return 0;
+  int kept = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+  if (kept < 0) return 0;
+  ssize_t got = read(kept, plain, sizeof plain - 1);
+  close(kept);
+  plain[got > 0 ? got : 0] = 0;
+  return leads_to_this_machine(plain);
 }
 
 /* Whether a namespace can be made, tried in a process of its own. */
@@ -148,8 +187,7 @@ int main(void) {
   const char *role = getenv("NH_ROLE");
   find_user(&user, &group);
   hand_over_new_folders(user, group);
-  /* A runner calls its server and nothing else, so it asks for no other name. */
-  if (!role || strcmp(role, "runner") != 0) name_the_host();
+  if (!role || strcmp(role, "runner") != 0 || server_is_this_machine()) name_the_host();
   if ((role && *role) || !can_separate()) {
     become(user, group);
     setenv("HOME", "/tmp", 1);

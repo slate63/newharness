@@ -1,4 +1,4 @@
-// TEMPORARY: can a hostile page make the app stand still? The app as it ships and the one without its proxy rule take turns, and each step says when it begins and ends.
+// TEMPORARY: can a hostile page make the app stand still? It is the app as it ships, and the pages take turns. Each step says when it begins and ends.
 import { spawnSync } from "node:child_process";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { hostileServer } from "./hostile.ts";
@@ -9,7 +9,7 @@ const late = Symbol("late");
 const within = <T>(work: Promise<T>, ms: number): Promise<T | typeof late> => Promise.race([work, new Promise<typeof late>((done) => { setTimeout(() => done(late), ms); })]);
 const answers = async (work: Promise<unknown> | undefined) => { const begun = Date.now(), said = work && await within(work.then((value) => `yes ${JSON.stringify(value)}`, (error: unknown) => `failed: ${String(error).slice(0, 200)}`), 5000); return `${said === late ? "NO" : said} (${Date.now() - begun} ms)`; };
 
-for (let time = 1; time <= 20; time++) for (const kind of ["whole", "loose"] as const) test(`${kind}, time ${time}`, async () => {
+for (let time = 1; time <= 20; time++) for (const kind of ["only bluetooth", "all but bluetooth", "all, with the switch"] as const) test(`${kind}, time ${time}`, async () => {
   const server = await hostileServer();
   let running: ElectronApplication | undefined, page: Page | undefined;
   const step = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
@@ -31,17 +31,18 @@ for (let time = 1; time <= 20; time++) for (const kind of ["whole", "loose"] as 
     throw new Error(`${name} took longer than 30 s`);
   };
   try {
-    running = await step("launch", () => launch(`http://localhost:${server.port}`, { answer: false }));
+    running = await step("launch", () => launch(`http://localhost:${server.port}`, { answer: false, args: kind === "all, with the switch" ? ["--disable-blink-features=WebBluetooth"] : [] }));
     const app = running;
     page = await step("mainPage", () => mainPage(app));
     const shown = page;
     await step("first look", () => expect(shown.getByText("hostile page")).toBeVisible());
-    if (kind === "loose") {
-      await step("setProxy", () => app.evaluate(({ session }) => session.fromPartition("persist:server").setProxy({ mode: "direct" })));
-      await step("closeAllConnections", () => app.evaluate(({ session }) => session.fromPartition("persist:server").closeAllConnections()));
-    }
+    await step("script", async () => { await expect.poll(() => shown.evaluate(() => typeof (globalThis as unknown as { go?: unknown }).go)).toBe("function"); });
+    const has = await shown.evaluate(() => typeof (globalThis as unknown as { navigator: { bluetooth?: unknown } }).navigator.bluetooth);
+    expect(has).toBe(kind === "all, with the switch" ? "undefined" : "object");
+    if (kind === "all but bluetooth") await shown.evaluate(() => { Object.defineProperty((globalThis as unknown as { navigator: object }).navigator, "bluetooth", { value: { requestDevice: () => Promise.reject(new Error("left out")) } }); });
     server.reached.length = 0;
-    await step("go", () => shown.evaluate(([targets, udp]) => (globalThis as unknown as View).go(targets as object, udp as number), [server.targets, server.udp] as const));
+    if (kind === "only bluetooth") await step("ask", () => shown.evaluate(() => { void (globalThis as unknown as { navigator: { bluetooth: { requestDevice(options: object): Promise<unknown> } } }).navigator.bluetooth.requestDevice({ acceptAllDevices: true }).catch(() => undefined); }));
+    else await step("go", () => shown.evaluate(([targets, udp]) => (globalThis as unknown as View).go(targets as object, udp as number), [server.targets, server.udp] as const));
     // Asked every second, so that a short standstill is seen too.
     let slowest = 0;
     await step("twelve seconds", async () => { for (const end = Date.now() + 12_000; Date.now() < end;) { const begun = Date.now(); await app.evaluate(() => 1); slowest = Math.max(slowest, Date.now() - begun); await new Promise((done) => { setTimeout(done, 1000); }); } });
@@ -49,6 +50,6 @@ for (let time = 1; time <= 20; time++) for (const kind of ["whole", "loose"] as 
     await step("seenBy", () => seenBy(app));
     await step("close", () => app.close());
     console.log("RAN", process.platform, kind, time, "slowest answer of the main process", slowest, "ms, reached", server.reached.length);
-    if (kind === "whole") expect(server.reached).toEqual([]);
+    expect(server.reached).toEqual([]);
   } finally { server.stop(); }
 });

@@ -154,8 +154,8 @@ for (const host of ["localhost", "nas.local"]) test(`a page in a preview reaches
     expect(said.filter(([name, value]) => name === "from" && value !== "null")).toEqual([]);
     const replies = said.filter(([name]) => /^(?:fetch|worker) /.test(name));
     expect(new Set(replies.map(([name]) => name)).size).toBeGreaterThanOrEqual(13);
-    // The address of the server itself is put below the preview, where there is no such file. Nothing else gives any answer.
-    expect(replies.filter(([name, value]) => value !== "refused" && !(/^fetch (?:session|protocol|item|victim|interface)$/.test(name) && !value.startsWith("read:")))).toEqual([]);
+    // The address of the server itself is put below the preview, where there is no such file, or the page itself at the top. Nothing else gives any answer.
+    expect(replies.filter(([name, value]) => value !== "refused" && !(/^fetch (?:session|protocol|item|victim|interface)$/.test(name) && (!value.startsWith("read:") || (name === "fetch interface" && value.includes("/panel-lib/p")))))).toEqual([]);
     expect(said.filter(([, value]) => value === "open")).toEqual([]);
   } else expect(said).toEqual([]);
   expect(cookies).toEqual([]);

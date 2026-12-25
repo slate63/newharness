@@ -6,7 +6,7 @@ The owner wants a small app for the Mac, and later for other systems. It shows t
 
 **Electron opens the server's own page.** The interface stays one, `apps/web`, and is always the one that fits the server. The app brings an engine that is known, so what holds a page back can be tested once.
 
-**The page gets no more than in a browser, and less.** It is sandboxed and separate from the app's own code, without Node. It gets no permission but putting text on the clipboard. It cannot open windows or leave the server's address. An address elsewhere opens in the person's browser, after a question that shows it in full.
+**The page gets no more than in a browser, and less.** It is sandboxed and separate from the app's own code, without Node. It gets no permission but putting text on the clipboard, and from the app only the few calls named below. It cannot open windows or leave the server's address. An address elsewhere opens in the person's browser, after a question that shows it in full.
 
 **Three walls hold the page to the server's address and that of its side panel.** The filter of requests is the first and knows ports and paths. It does not see everything the engine sends, so there are two more:
 
@@ -58,6 +58,10 @@ Electron 45.8.2, with Chromium 156, on GitHub's machines with macOS and Ubuntu. 
 | Can a page open, read, cover or answer a question? | **No.** It tried to load the window's address in six ways, and to come to the front, to grow and to fill the screen while the question stood there. The question stayed in front and kept the keyboard |
 | Does a text from outside stay a text? | **Yes.** Markup is shown letter for letter. Turned and unseen characters, 5,000 spaces, 400 empty lines and 300 marks on one letter are shown as codes. With 200,000 characters the buttons stay in view |
 | Does a window of the app reach anything? | **No.** Its own script could load, open and connect to nothing, and could not write markup |
+| Can a page get more out of the six calls than they give? | **No.** Every call with some fifty missing, huge, wrong and nested arguments: refused, in a build without the checks on the page's side too. Every call 100 times a second: a few were carried out, one window that asks opened, and the app answered within milliseconds. No folder was linked. The part of the app was played by a stand-in, since the app cannot link yet |
+| Who may call? | Only the server's page in the window itself. Frames of the same and of another address, a page of another address in the window, and a page of the server without its rights were refused. Back at the server's page the same calls worked |
+| Can the page change what the app gave it, or see more? | **No.** It is frozen, nothing of Electron or Node is in sight, and with the page's basic functions replaced the answers stayed the same |
+| Does the system show a notification? | **Not shown.** GitHub's machines show none: on both the app noticed and told the page. A click on one was played |
 
 ## What is given up
 

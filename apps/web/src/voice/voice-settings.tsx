@@ -8,7 +8,7 @@ import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { useServerBlock } from "../ui/button.tsx";
 import { useDraft } from "../ui/draft.ts";
-import { SelectField, TextField } from "../ui/field.tsx";
+import { SelectField, Switch, TextField } from "../ui/field.tsx";
 import { canSpeak, languageName, localVoices, onVoices } from "./device-voice.ts";
 import { knowsLocalRecognition } from "./device-listen.ts";
 import { sayAgain } from "./player.ts";
@@ -92,6 +92,7 @@ export function SpeakingAndListening() {
       <SelectField label={words.turnPause} help={words.turnPauseHelp} value={voice.pause} onChange={(pause) => void save({ pause: Number(pause) })}>
         {pausesWith(voice.pause).map((pause) => <option key={pause} value={pause}>{words.seconds(pause / 1000)}</option>)}
       </SelectField>
+      <Switch label={words.interrupt} help={words.interruptHelp} checked={voice.interrupt} onChange={(interrupt) => void save({ interrupt })} />
       <SelectField label={words.language} help={words.languageHelp} value={voice.language ?? ""} onChange={(language) => void save({ language: language || null })}>
         <option value="">{words.anyLanguage}</option>
         {languages.map(([code, name]) => <option key={code} value={code}>{name}</option>)}

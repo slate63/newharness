@@ -58,7 +58,7 @@ function cancel(): void {
 localVoices();
 
 export const deviceVoice: Speaker = {
-  say: ({ text }, { language, voice: chosen, speed }) => new Promise((resolve, reject) => {
+  say: ({ text }, { language, voice: chosen, speed, onStart }) => new Promise((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let again: ReturnType<typeof setTimeout> | undefined;
     let stopListening = (): void => undefined;
@@ -104,6 +104,7 @@ export const deviceVoice: Speaker = {
         hasSpoken = true;
         clearTimeout(timer);
         clearTimeout(again);
+        onStart?.();
       };
       mine.onend = () => { if (utterance === mine) finish(); };
       mine.onerror = ({ error }) => { if (utterance === mine) done(error === "not-allowed" ? words.silent : words.stopped); };

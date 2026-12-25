@@ -20,7 +20,7 @@ People want to dictate and to have replies read aloud. Browsers can do both, but
 
 **A browser's own recognition** is used only when the browser says that it works on the device, and is told to stay there. The usual one is never started. A person has to choose this way, and the browser is asked about it only at the press of the microphone: a Chromium without the parts for speech crashes at the question.
 
-**Talking is made of the same parts.** It listens as dictating does, sends the message, and speaks the answer sentence by sentence as reading aloud does. So it works with every program that can do those two. Turned down: the addresses for live conversation that a few programs have, because then only those would work and no step could be checked by itself. It uses only the server's model for listening. While it speaks, the page throws away what the microphone hears, so that it does not answer its own voice. Nothing can be allowed by voice, because a voice proves nobody's identity and a card has to be read.
+**Talking is made of the same parts.** It listens as dictating does, sends the message, and speaks the answer sentence by sentence as reading aloud does. So it works with every program that can do those two. Turned down: the addresses for live conversation that a few programs have, because then only those would work and no step could be checked by itself. It uses only the server's model for listening. While it speaks, the page throws away what the microphone hears, so that it does not answer its own voice. A person can choose to talk over it (since 2026-12-25, off at first). Then the page measures for the first second how loud the microphone hears the voice, and takes for the person what is at least three times as loud for 300 ms. Nothing is sent to find that out. The trial of how quick talking is with a real model had not been made when this was built. Nothing can be allowed by voice, because a voice proves nobody's identity and a card has to be read.
 
 **What is given up.**
 
@@ -28,4 +28,4 @@ People want to dictate and to have replies read aloud. Browsers can do both, but
 - A program that lists no voices gets the name `alloy`, which the usual interface for speech knows. Where that fails, the person types a name.
 - The server never changes to the device's voice by itself. The person is asked, because it can sound quite different.
 
-**Not tried yet:** real speech programs, how well they understand German and English, recording on a real iPhone or Android phone, and how long an answer takes when talking.
+**Not tried yet:** real speech programs, how well they understand German and English, recording on a real iPhone or Android phone, how long an answer takes when talking, and how often talking over it stops the voice by mistake.

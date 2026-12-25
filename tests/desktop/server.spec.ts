@@ -2,25 +2,16 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
-import { box, password, send } from "../e2e/helpers.ts";
+import { box, send } from "../e2e/helpers.ts";
 import { FakeModel } from "../fixtures/fake-model.ts";
 import { startTestServer } from "../fixtures/server.ts";
 import { machine } from "./hostile.ts";
-import { launch, seenBy } from "./launch.ts";
+import { launch, runToItsEnd, seenBy, signUp } from "./launch.ts";
 
 const make = (content: string) => ({ calls: [{ name: "panel", args: { action: "create", type: "html", title: "Item", content } }] });
 
 async function use(running: ElectronApplication, page: Page, model: FakeModel, setupCode: string): Promise<void> {
-  page.on("console", (message) => console.log("CONSOLE", message.text().slice(0, 300)));
-  page.on("requestfailed", (request) => console.log("FAILED", request.url(), request.failure()?.errorText));
-  page.on("framenavigated", (frame) => console.log("NAVIGATED", frame.url().slice(0, 100)));
-  await page.getByLabel(/setup code/i).fill(setupCode);
-  await page.getByLabel(/^username/i).fill("ada");
-  const fields = page.locator("input[type=password]");
-  for (let i = 0; i < (await fields.count()); i++) await fields.nth(i).fill(password);
-  await page.keyboard.press("Enter");
-  await expect(box(page)).toBeVisible().catch(async (error: unknown) => { console.log("PAGE", page.url(), await page.locator("input").evaluateAll((all) => all.map((each) => `${(each as unknown as { type: string }).type} ${(each as unknown as { value: string }).value.length}`)), await page.locator("[role=alert]").allInnerTexts()); await page.keyboard.press("Enter"); await page.waitForTimeout(3000); console.log("AGAIN", await box(page).count()); throw error; });
-
+  await signUp(running, page, setupCode);
   const folder = mkdtempSync(join(tmpdir(), "nh-files-")), file = join(folder, "report.csv");
   writeFileSync(file, "a,b\n1,2\n");
   const chooser = page.waitForEvent("filechooser");
@@ -60,10 +51,7 @@ test("the real server over plain HTTP: sign in, chat, attach, side panel, downlo
   await again.close();
   await server.stop();
   // Nobody answers any more.
-  process.env.NH_FAILED = "1";
-  const alone = await launch(address, { folder }).catch(() => undefined);
-  if (alone) await alone.waitForEvent("close", { timeout: 20_000 }).catch((error: unknown) => { if (!/closed/.test(String(error))) throw error; });
-  delete process.env.NH_FAILED;
+  expect(await runToItsEnd(address, folder, { NH_FAILED: "1" })).toBe(0);
 });
 
 test("the real server with a side panel at an address of its own", async () => {
@@ -76,9 +64,8 @@ test("the real server with a side panel at an address of its own", async () => {
   expect(server.port).toBe(port);
   const folder = mkdtempSync(join(tmpdir(), "nh-app-"));
   // After a yes the app ends by itself, in order to start again.
-  await launch(address, { folder, answer: 0 }).catch(() => undefined);
-  await expect.poll(() => JSON.parse(readFileSync(join(folder, "server.json"), "utf8")) as unknown).toEqual({ address, panel });
-  await new Promise((done) => setTimeout(done, 2000));
+  expect(await runToItsEnd(address, folder, { NH_ANSWER: "0" })).toBe(0);
+  expect(JSON.parse(readFileSync(join(folder, "server.json"), "utf8"))).toEqual({ address, panel });
   const running = await launch(address, { folder });
   await use(running, await running.firstWindow(), model, server.setupCode());
   expect((await seenBy(running)).questions).toEqual([]);

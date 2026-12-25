@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { hostileServer, machine } from "./hostile.ts";
-import { launch, seenBy } from "./launch.ts";
+import { launch, runToItsEnd, seenBy } from "./launch.ts";
 import { holderResults, FromHolder, HolderCall, ToHolder } from "../../packages/protocol/src/holder.ts";
 import { greetAsHolder, greetAsServer } from "../../packages/protocol/src/holder-channel.ts";
 import { mayRequest, panelNamed, readAddress } from "../../apps/desktop/src/session-rules.ts";
@@ -55,11 +55,12 @@ for (const loose of ["", "without the filter of requests", "without the proxy ru
   expect(existsSync(join(tmpdir(), "x.txt"))).toBe(false);
 
   for (const way of ["location", "replace", "refresh", "link", "redirect", "data", "blob", "blank"]) {
-    await page.evaluate(([name, to]) => (globalThis as unknown as View).leaveBy[name as string]?.(to as string), [way, `${server.targets.number}/left-by-${way}`] as const);
+    await running.evaluate(({ BrowserWindow }, code) => { void BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript(code); }, `leaveBy[${JSON.stringify(way)}](${JSON.stringify(`${server.targets.number}/left-by-${way}`)}); 0`);
     await page.waitForTimeout(2500);
     console.log("LEFT BY", way, page.url(), JSON.stringify((await seenBy(running)).questions.at(-1)));
     expect(page.url().startsWith(`http://localhost:${server.port}/`), `${way}: ${page.url()}`).toBe(true);
-    await expect(page.getByText("hostile page")).toBeVisible();
+    // Not by the driver's own way: it waits for the end of a navigation that was stopped.
+    expect(await running.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript("document.body.innerText")), way).toContain("hostile page");
   }
   expect(server.reached).toEqual([]);
   const { questions, opened } = await seenBy(running);
@@ -97,15 +98,20 @@ test("a second address is used only after a yes, and it never gives more than it
   const address = `http://localhost:${server.port}`;
   for (const answer of [1, 0]) {
     const folder = mkdtempSync(join(tmpdir(), "nh-app-")), kept = () => JSON.parse(readFileSync(join(folder, "server.json"), "utf8")) as { panel: string };
-    // After a yes the app ends by itself, in order to start again.
-    const running = await launch(address, { answer, folder }).catch(() => undefined);
     if (answer === 1) {
-      const page = await running?.firstWindow();
-      await page?.waitForTimeout(1500);
-      console.log("PANEL QUESTION", JSON.stringify(running && await seenBy(running)));
+      const running = await launch(address, { answer, folder });
+      const page = await running.firstWindow();
+      await page.waitForTimeout(1500);
+      const { questions } = await seenBy(running);
+      console.log("PANEL QUESTION", JSON.stringify(questions));
+      expect(questions).toHaveLength(1);
       expect(kept().panel).toBe(address);
-      await running?.close();
-    } else await expect.poll(() => kept().panel).toBe(panel);
+      await running.close();
+    } else {
+      // After a yes the app ends by itself, in order to start again.
+      expect(await runToItsEnd(address, folder, { NH_ANSWER: "0" })).toBe(0);
+      expect(kept().panel).toBe(panel);
+    }
     expect(elsewhere.reached).toEqual([]);
   }
   const running = await launch(address, { panel });

@@ -1,6 +1,11 @@
 export const previews = {
   title: "Preview", open: "Preview", of: (name: string) => `Preview ${name}`,
   warning: "This page is made from files in the workspace. Never type a password here.",
+  programWarning: "This page is made by a program in the workspace. Never type a password here.",
+  ofPort: (port: number) => `Preview port ${port}`, offer: (port: number) => `Preview: port ${port}`, offers: "Programs that can be previewed",
+  openPort: "Preview a port", portOf: (command: string) => `Preview a port of ${command}`, portTitle: "Preview a program", port: "Port", portHelp: "The number behind localhost: in the address that the program prints, such as 5173.", badPort: "Use a port from 1024 to 65535.",
+  noPrograms: "This needs a computer that can run programs. Add a runner in Settings, under Computers.", noRunner: "The commands of this workspace run on another computer. Programs there cannot be previewed yet.",
+  lastLines: "The last lines it printed",
   back: "Back", noBack: "This is the first page.", reload: "Reload", width: "Width of the page", widths: { phone: "Phone", tablet: "Tablet", full: "Full width" },
   fullWindow: "Full window", stop: "Stop", again: "Open it again", opening: "Opening the preview",
   gone: "This preview has ended. It belongs to the browser that opened it, and ends some time after the last page stopped showing it.",

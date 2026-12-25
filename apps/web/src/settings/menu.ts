@@ -27,16 +27,16 @@ const groups: MenuGroup[] = [
   },
   {
     key: "yours",
-    entries: [section("general", "settings"), section("phone", "bell"), section("models", "chip", "models"), section("permissions", "shield", "tools"), section("git-hosts", "branch", "agent"), section("account", "person", "account"), section("privacy", "lock", "privacy"), section("storage", "disk", "account"), section("api", "link", "api")],
+    entries: [section("general", "settings"), section("phone", "bell"), section("models", "chip", "models"), section("permissions", "shield", "tools"), section("git-hosts", "branch", "agent"), section("account", "person", "account"), section("privacy", "lock", "privacy"), section("storage", "disk", "account"), section("computers", "network", "devices"), section("api", "link", "api")],
   },
   { key: "administration", entries: [section("users", "people", "users"), section("server", "server"), section("address", "globe"), section("audit", "list")] },
 ];
 
-/** The groups with something to show this person. */
-export function menuGroups(features: readonly string[], administrator: boolean): MenuGroup[] {
+/** The groups with something to show this person. `computers` says whether there are any for them, or they may add one. */
+export function menuGroups(features: readonly string[], administrator: boolean, computers: boolean): MenuGroup[] {
   return groups
     .filter((group) => group.key !== "administration" || administrator)
-    .map((group) => ({ ...group, entries: group.entries.filter(({ feature }) => feature === undefined || features.includes(feature)) }))
+    .map((group) => ({ ...group, entries: group.entries.filter(({ key, feature }) => (feature === undefined || features.includes(feature)) && (key !== "computers" || computers)) }))
     .filter((group) => group.entries.length > 0);
 }
 

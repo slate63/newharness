@@ -67,9 +67,15 @@ importers:
       '@newharness/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@newharness/holder':
+        specifier: workspace:*
+        version: link:../../packages/holder
       '@newharness/nethelper':
         specifier: workspace:*
         version: link:../../packages/nethelper
+      '@newharness/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
       '@newharness/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
@@ -271,7 +277,29 @@ importers:
         specifier: ^8.4.4
         version: 8.4.4(@types/node@26.6.12)(yaml@2.9.1)
 
-  packages/nethelper: {}
+  packages/holder:
+    dependencies:
+      '@newharness/core':
+        specifier: workspace:*
+        version: link:../core
+      '@newharness/nethelper':
+        specifier: workspace:*
+        version: link:../nethelper
+      '@newharness/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@newharness/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  packages/nethelper:
+    dependencies:
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
 
   packages/protocol:
     dependencies:

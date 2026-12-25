@@ -27,6 +27,8 @@ export type CoreConfig = {
   /** Creates the first shared connection on a new server. */
   firstModel: { kind: string; address: string } | null;
   version: string;
+  /** The image that a computer is told to run when it is added to this server. */
+  runnerImage: string;
   /** The file that names the newest version. Null where the build has none; then there is no update check at all. */
   updateUrl: string | null;
   /** Limits for each person on a new server, until the administrator changes them. */

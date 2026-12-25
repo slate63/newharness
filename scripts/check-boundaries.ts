@@ -11,14 +11,16 @@ const rules: Rule[] = [
   { files: "{apps/web,packages/documents}/src/**/*.{ts,tsx}", forbid: /"@newharness\/protocol\/holder/, why: "what the server says to other computers never reaches the interface" },
   { files: "packages/protocol/src/{index,entities,methods,method,api}.ts", forbid: /"\.\/(holder|holder-channel|key-words)\.ts"/, why: "what the server says to other computers has exports of its own, so that it never reaches the interface" },
   { files: "packages/protocol/src/**/*.ts", except: /\.test\.ts$|\/holder-channel\.ts$/, forbid: /from "node:/, why: "only the channel to other computers needs more than a browser has" },
-  { files: "packages/{core,runtime,sandbox,protocol}/src/**/*.ts", except: /\.test\.ts$/, forbid: /from "node:(net|tls|dgram|dns|https)[/"]/, why: "only the network helper touches the network" },
+  { files: "packages/{core,runtime,sandbox,protocol,holder}/src/**/*.ts", except: /\.test\.ts$/, forbid: /from "node:(net|tls|dgram|dns|https)[/"]/, why: "only the network helper touches the network" },
   { files: "packages/documents/src/**/*.ts", except: /\.test\.ts$/, forbid: /(from |import\(?\s*)"(?!marked"|\.\/)/, why: "the documents package imports only marked and its own files" },
   { files: "packages/engine/src/**/*.ts", except: /\.test\.ts$|\/git[^/]*\.ts$/, forbid: /(from |import\(?\s*)"(?!@newharness\/protocol\/engine"|just-bash\/browser"|\.\/)/, why: "the built-in shell imports only its messages, just-bash and its own files" },
   { files: "packages/engine/src/git*.ts", except: /\.test\.ts$/, forbid: /(from |import\(?\s*)"(?!@newharness\/protocol\/engine"|isomorphic-git"|ignore"|diff"|node:crypto"|node:zlib"|\.\/)/, why: "the built-in git imports only its messages, its libraries and its own files" },
-  { files: "{packages/core,packages/runtime,packages/nethelper,packages/sandbox,packages/documents,apps}/**/*.{ts,tsx}", forbid: /(from |import\(?\s*)"(just-bash|isomorphic-git|@newharness\/engine)/, why: "the built-in shell runs only as a program of its own" },
+  { files: "{packages/core,packages/runtime,packages/nethelper,packages/sandbox,packages/documents,packages/holder,apps}/**/*.{ts,tsx}", forbid: /(from |import\(?\s*)"(just-bash|isomorphic-git|@newharness\/engine)/, why: "the built-in shell runs only as a program of its own" },
   { files: "packages/core/src/**/*.ts", except: /\.test\.ts$|\/workspace\//, forbid: /from "@newharness\/sandbox"/, why: "the core reaches workspaces only through the workspace interface" },
   { files: "{packages,apps,tests}/**/*.{ts,tsx}", except: /^packages\/runtime\/src\/(mail|dav)(\.test)?\.ts$/, forbid: /(from|import|import\(|require\()\s*"(imapflow|nodemailer|tsdav)["/]/, why: "only mail.ts and dav.ts use the mail libraries, on connections they are given" },
   { files: "{packages,apps}/**/*.{ts,tsx}", forbid: /\bfromURL\b/, why: "a calendar is fetched through the network helper, never by the library that reads it" },
+  { files: "packages/holder/src/**/*.ts", except: /\.test\.ts$/, forbid: /\b(fetch|WebSocket|EventSource)\s*\(|(from |import\(?\s*)"(node:(net|tls|dgram|dns|https?|http2)[/"]|ws"|undici)/, why: "the part that carries out calls on a runner opens no connection itself" },
+  { files: "packages/holder/src/**/*.ts", forbid: /"@newharness\/core(?!\/(snapshots|workspace\/files|workspace\/engines\/sandbox|workspace\/egress)")/, why: "a runner uses only these parts of the core, which know nothing of the server" },
   { files: "packages/core/src/**/*.ts", forbid: /from "(react|electron|.*apps\/)/, why: "the core has no window" },
 ];
 // The adapter only wraps sockets the helper gives it, and mail.ts only names their type.

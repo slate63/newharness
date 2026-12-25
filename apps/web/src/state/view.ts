@@ -2,8 +2,8 @@ import { openLayer } from "./layers.ts";
 import { askToLeave, whenLeft } from "./leaving.ts";
 import { createStore } from "./store.ts";
 
-/** What is open around the conversation: the drawer on narrow screens, and the panel beside the conversation. `files` are those the conversation made, `workspace` those of its workspace. */
-export type PanelKind = "performance" | "items" | "changes" | "files" | "workspace";
+/** What is open around the conversation: the drawer on narrow screens, and the panel beside the conversation. `files` are those the conversation made, `workspace` those of its workspace, `pull` a pull request of that. */
+export type PanelKind = "performance" | "items" | "changes" | "files" | "workspace" | "pull";
 export const view = createStore<{ menuOpen: boolean; panel: PanelKind | null; panelWidth: number | null }>({ menuOpen: false, panel: null, panelWidth: readWidth() });
 
 /** Each says that its layer was closed. Null while it is closed. */

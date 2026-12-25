@@ -34,6 +34,11 @@ export class FakeModel {
   listingMs = 0;
   /** Waited for before an embedding request is answered. The signal says that whoever asked has gone. */
   beforeEmbedding: (input: string[], signal: AbortSignal | undefined) => Promise<void> = async () => {};
+  /** What was sent to be written down, and what was sent to be read aloud. It hears the length of the sound. */
+  readonly heard: Buffer[] = [];
+  readonly spoken: { input: string; voice: string; speed: number }[] = [];
+  /** Waited for before it says what it heard. */
+  beforeHearing: () => Promise<void> = async () => {};
   #cached = "";
   #calls = 0;
   constructor(script: Script = () => ({ text: "Hello." })) { this.script = script; }
@@ -54,6 +59,16 @@ export class FakeModel {
       const { input } = JSON.parse(String(init?.body ?? "{}")) as { input: string[] };
       await this.beforeEmbedding(input, init?.signal);
       return Response.json({ data: input.map((text, index) => ({ index, embedding: embedWords(text) })) });
+    }
+    if (pathname === "/v1/audio/transcriptions") {
+      this.heard.push(Buffer.from(init?.body ?? ""));
+      await this.beforeHearing();
+      return Response.json({ text: `quokka ${this.heard.length}` });
+    }
+    if (pathname === "/v1/audio/voices") return Response.json({ voices: ["anna", "ben"] });
+    if (pathname === "/v1/audio/speech") {
+      this.spoken.push(JSON.parse(String(init?.body ?? "{}")) as { input: string; voice: string; speed: number });
+      return new Response(Buffer.from("RIFF....WAVEsound"), { headers: { "content-type": "audio/wav" } });
     }
     if (pathname !== "/v1/chat/completions") return new Response("not found", { status: 404 });
     return this.#chat(JSON.parse(String(init?.body ?? "{}")) as FakeRequest, init?.signal);
@@ -108,12 +123,12 @@ export class FakeModel {
   listen(port = 0, host = "127.0.0.1"): Promise<Server> {
     const server = createServer((request, response) => {
       void (async () => {
-        let body = "";
+        const chunks: Buffer[] = [];
         // Whoever asked may give up before the question has arrived in full.
-        try { for await (const chunk of request) body += chunk; } catch { return; }
+        try { for await (const chunk of request) chunks.push(chunk as Buffer); } catch { return; }
         const abort = new AbortController();
         response.on("close", () => abort.abort());
-        const answer = await this.fetch(`http://fake${request.url}`, { method: request.method ?? "GET", body, signal: abort.signal });
+        const answer = await this.fetch(`http://fake${request.url}`, { method: request.method ?? "GET", body: Buffer.concat(chunks), signal: abort.signal });
         response.writeHead(answer.status, Object.fromEntries(answer.headers));
         try { for await (const chunk of answer.body ?? []) response.write(chunk); } catch { /* aborted */ }
         response.end();

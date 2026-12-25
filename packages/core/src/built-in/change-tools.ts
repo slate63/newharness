@@ -20,7 +20,7 @@ const kinds = ConnectionKind.options;
 /** What the card calls them: the same words as on the screens. */
 const kindWords: Record<string, string> = { llamacpp: "llama.cpp server", ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", openai: "OpenAI-compatible endpoint", anthropic: "Anthropic-compatible endpoint" };
 const themeWords = { system: "Same as the device", light: "Light", dark: "Dark" };
-const roleWords = { main: "Main model", utility: "Utility model", embedding: "Embedding model" };
+const roleWords = { main: "Main model", utility: "Utility model", embedding: "Embedding model", transcription: "Model for listening", speech: "Model for speaking" };
 const usualPorts: Record<string, string> = { "11434": "ollama", "1234": "lmstudio", "8000": "vllm", "8080": "llamacpp" };
 /** Modes a job may be given here. Running everything without asking is something a person turns on themselves. */
 const modes = ["ask", "accept-edits", "plan"] as const;
@@ -41,7 +41,7 @@ function findModel(connections: Connection[], wanted: string, purpose: Connectio
   const shown = (found.length ? found : usable).slice(0, 10);
   const list = shown.map(({ connection, ref }) => quoted(`${connection.name}/${ref.model}`)).join(", ");
   const unsuitable = found.length ? undefined : named[0];
-  const kind = purpose === "chat" ? "model" : "embedding model";
+  const kind = { chat: "model", embedding: "embedding model", transcription: "model that turns speech into text", speech: "model that reads text aloud" }[purpose];
   const there = usable.length ? ` There is: ${list}.` : ` There is no ${kind} that can be used yet. Add a connection with save_model_connection.`;
   const Refusal = [...shown, ...(unsuitable ? [unsuitable] : [])].some(({ ref }) => isForeignName(ref.model)) ? ForeignError : UserError;
   if (found.length) throw new Refusal("invalid", `More than one model fits ${quoted(wanted)}: ${list}. Name one of these in full.`);
@@ -130,16 +130,16 @@ const removeConnection = changeTool({
 });
 
 const setRoles = changeTool({
-  name: "set_model_roles", description: "Chooses the main model, the utility model (titles, small tasks) and the embedding model (search by meaning).", administrator: true,
-  parameters: z.object({ main: z.string().optional().describe("Model name"), utility: z.string().optional().describe("Model name, or none"), embedding: z.string().optional().describe("Model name, or none") }),
+  name: "set_model_roles", description: "Chooses the main model, the utility model (titles, small tasks) the embedding model (search by meaning), and the models for listening (speech to text) and speaking (text to speech).", administrator: true,
+  parameters: z.object({ main: z.string().optional().describe("Model name"), utility: z.string().optional().describe("Model name, or none"), embedding: z.string().optional().describe("Model name, or none"), transcription: z.string().optional().describe("Model name, or none"), speech: z.string().optional().describe("Model name, or none") }),
   plan: async (args, { read }): Promise<Plan | string> => {
     const connections = await read("models.connections");
     const roles = await read("models.roles");
     const shared = connections.filter((each) => each.scope === "shared");
-    const given = (["main", "utility", "embedding"] as const).filter((role) => args[role]?.trim());
+    const given = (["main", "utility", "embedding", "transcription", "speech"] as const).filter((role) => args[role]?.trim());
     const next = Object.fromEntries(given.map((role) => [role, /^none$/i.test((args[role] as string).trim()) ? null : findModel(shared, args[role] as string, purposeOfRole(role)).ref]));
     const lines = changed(given.map((role) => ({ label: roleWords[role], from: modelName(connections, roles[role]), to: modelName(connections, next[role] ?? null) })));
-    if (!lines.length) return given.length ? same : "Say which role to change: main, utility or embedding.";
+    if (!lines.length) return given.length ? same : "Say which role to change: main, utility, embedding, transcription or speech.";
     return { title: "Change which model does what?", lines, everyone: true, calls: [{ method: "models.setRoles", params: next }], done: () => "Changed. Conversations that are already open keep their model." };
   },
 });

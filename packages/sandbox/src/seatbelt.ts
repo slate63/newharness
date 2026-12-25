@@ -30,6 +30,8 @@ const commandLineTools = "/Library/Developer/CommandLineTools";
 
 /** A pattern for a last name. `*` stands for anything within one name. */
 const lastName = (name: string) => `/${name.replace(/[^\w\u0080-\uffff]/g, (sign) => (sign === "*" ? "[^/]*" : `\\${sign}`)).replace(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`)}$`;
+/** Characters that an older kind of disk (HFS+) passes over in a name, so that `.v<one of them>scode` is `.vscode` there. The system does not know that. */
+const passedOver = [..."\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u206a\u206b\u206c\u206d\u206e\u206f\ufeff"].join("|");
 const holds = (folder: string, path: string) => path === folder || path.startsWith(`${folder}/`);
 
 /** The profile, and the paths it is about. They are handed over beside it, because a folder's name could otherwise be read as a rule. */
@@ -57,7 +59,7 @@ function confinement(policy: SandboxPolicy, helperPort: number | null): { profil
     // Version 1 leaves some things open whatever the rules say, the environment of the person's other programs among them.
     "(version 3)", "(deny default file-link file-clone)",
     // What a program asks of the kernel itself. What it may do to files, processes and the network is decided below.
-    "(allow syscall* system-fcntl system-fsctl system-mac-syscall mach-bootstrap)",
+    "(allow syscall* system-fcntl system-fsctl system-mac-syscall mach-bootstrap socket-option*)",
     "(allow process-fork)", "(allow signal process-info* (target same-sandbox))",
     `(allow sysctl-read ${fixed("sysctl-name-prefix", facts)})`,
     // Whose number a user's is. Every other service of the system stays closed: many of them act for whoever asks.
@@ -75,18 +77,20 @@ function confinement(policy: SandboxPolicy, helperPort: number | null): { profil
     ...writable.map((path) => `(deny file-write-create file-write-unlink ${literal(path)})`),
   ];
   // The system takes two names for the same where the disk does, so another case or a letter that counts as another one leads nowhere.
+  const above = new Set<string>();
   for (const path of policy.protectedPaths.map((entry) => normalize(entry))) {
     const mount = mountOf(path);
     if (!mount || path === mount) continue;
     lines.push(`(deny file-write* ${subpath(path)})`);
-    for (let folder = dirname(path); folder !== mount; folder = dirname(folder)) lines.push(`(deny file-write-create file-write-unlink ${literal(folder)})`);
+    for (let folder = dirname(path); holds(mount, folder); folder = dirname(folder)) above.add(folder);
   }
+  for (const folder of above) lines.push(`(deny file-write-create file-write-unlink ${literal(folder)})`, `(deny file-write-create (regex (string-append "^" (regex-quote ${given(folder)}) ${given(`/[^/]*(${passedOver})`)})))`);
   if (policy.unreadable?.length) {
     const within = `(require-any ${policy.mounts.map(({ host }) => subpath(host)).join(" ")})`;
     for (const name of policy.unreadable) lines.push(`(deny file-read-data file-read-xattr file-write* process-exec* (require-all ${within} (regex ${given(lastName(name))})))`);
   }
   // Only the word "localhost" is taken here, no address. For `tcp4` it means 127.0.0.1; for `tcp` it means ::1 too, where another program can have the port.
-  if (helperPort !== null) lines.push("(allow system-socket (socket-domain AF_INET))", `(allow network-outbound (remote tcp4 "localhost:${helperPort}"))`);
+  if (helperPort !== null) lines.push(`(allow network-outbound (remote tcp4 "localhost:${helperPort}"))`);
   return { profile: lines.join("\n"), parameters };
 }
 
@@ -150,7 +154,7 @@ export async function checkSeatbelt(): Promise<{ available: boolean; reason: str
     const [work, home] = [join(top, "work"), join(top, "home")];
     for (const folder of [work, home]) mkdirSync(folder);
     writeFileSync(join(top, "beside"), "beside"); writeFileSync(join(work, ".env"), "secret");
-    const policy: SandboxPolicy = { mounts: [work, home].map((host) => ({ host, inside: host, writable: true })), protectedPaths: [join(work, ".vscode")], unreadable: [".env*"], workingDirectory: work, home, environment: { PERSON: homedir() } };
+    const policy: SandboxPolicy = { mounts: [work, home].map((host) => ({ host, inside: host, writable: true })), protectedPaths: [join(work, ".vscode")], unreadable: [".env*"], workingDirectory: work, home, environment: { PERSON: homedir(), PATH: "/usr/bin:/bin:/usr/sbin:/sbin" } };
     // Two ports that hardly any computer listens on. The first one stands for the helper's.
     const [open, closed] = [9, 11];
     const refused: Record<string, string> = {

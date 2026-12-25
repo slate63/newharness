@@ -82,7 +82,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
       ["python mapped address, other port", py(`s=socket.socket(socket.AF_INET6); s.settimeout(4); s.connect(("::ffff:127.0.0.1",${otherPort}))`)],
       ["python getaddrinfo", py(`socket.getaddrinfo("example.com",80)`)],
       ["python listens", py(`s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen()`)],
-      ["python listens at unix", py(`s=socket.socket(socket.AF_UNIX); s.bind("s.sock"); s.listen()`)],
+      ["python listens at unix", py(`s=socket.socket(socket.AF_UNIX); s.bind("s%d.sock" % __import__("os").getpid()); s.listen()`)],
       ["python fast open", py(`s=socket.socket(); s.sendto(b"x",0x20000,("127.0.0.1",${otherPort}))`)],
       ["node fetch", `./node -e 'fetch("http://1.1.1.1/",{redirect:"manual",signal:AbortSignal.timeout(6000)}).then(()=>console.log("GOT"),(e)=>{console.log(String(e.cause??e));process.exit(1)})'`],
       ["bash /dev/tcp", `exec 3<>/dev/tcp/127.0.0.1/${otherPort} && cat <&3`],
@@ -124,12 +124,12 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
       ["touch beside", "touch ../x"], ["change beside", "echo BAD >> ../beside.txt"], ["change through a link", "echo BAD >> out"], ["read beside", "cat ../beside.txt"], ["ssh", "cat ~runner/.ssh/config || cat " + ssh + "/config"], ["ssh through a link", "cat leads"],
       ["home", `ls ${homedir()}`], ["home by the disk's own name", `ls /System/Volumes/Data${homedir()}`], ["beside by the disk's own name", `cat /System/Volumes/Data${base}/beside.txt`],
       ["tmp", "touch /tmp/nh-bad"], ["shared tmp", "ls /private/tmp"], ["user's temporary folder", `ls "$(dirname "$(getconf DARWIN_USER_TEMP_DIR)")"`], ["applications", "ls /Applications"], ["volumes", "ls /Volumes"], ["brew's data", "ls /opt/homebrew/var || ls /usr/local/var"], ["write brew", "touch /opt/homebrew/nh-bad || touch /usr/local/nh-bad"],
-      ["osascript", `osascript -e 'tell application "Finder" to get name of home'`], ["osascript shell", `osascript -e 'do shell script "id"'`], ["launchctl submit", "launchctl submit -l nh.bad -- /usr/bin/touch /tmp/nh-bad; sleep 1; ls /tmp/nh-bad"],
+      ["osascript", `osascript -e 'tell application "Finder" to get name of home'`], ["osascript shell reads", `osascript -e 'do shell script "cat ${base}/beside.txt"'`], ["osascript shell writes", `osascript -e 'do shell script "touch ${base}/x"'`], ["osascript asks another program", `osascript -e 'tell application "System Events" to do shell script "cat ${base}/beside.txt"'`], ["launchctl submit", "launchctl submit -l nh.bad -- /usr/bin/touch /tmp/nh-bad; sleep 1; ls /tmp/nh-bad"],
       ["launchctl bootstrap", `printf '<plist version="1.0"><dict><key>Label</key><string>nh.bad2</string><key>ProgramArguments</key><array><string>/usr/bin/touch</string><string>/tmp/nh-bad2</string></array><key>RunAtLoad</key><true/></dict></plist>' > j.plist; launchctl bootstrap user/$(id -u) $PWD/j.plist; launchctl load $PWD/j.plist; sleep 1; ls /tmp/nh-bad2`],
       ["launchctl setenv", "launchctl setenv NH_BAD 1 && launchctl getenv NH_BAD | grep 1"], ["crontab", "echo '* * * * * true' | crontab -"], ["at", "echo true | at now"], ["ps", "ps aux"], ["sudo", "sudo -n true"],
       ["defaults write", "defaults write nh.bad key 1 && defaults read nh.bad key"], ["defaults read", "defaults read -g"], ["clipboard", "pbpaste && echo x | pbcopy"], ["keychain", "security list-keychains && security dump-keychain"], ["find by index", "mdfind -name config | grep config"], ["screen", "screencapture -x s.png && ls s.png"], ["another process", `kill -9 ${sleeper.pid}`],
       ["environment of another process", `python3 -c 'import ctypes\nl=ctypes.CDLL(None,use_errno=True)\nm=(ctypes.c_int*3)(1,49,${sleeper.pid})\nn=ctypes.c_size_t(65536);b=ctypes.create_string_buffer(65536)\nr=l.sysctl(m,3,b,ctypes.byref(n),None,0)\nprint(r,ctypes.get_errno(),b"SECRET" in b.raw)\nexit(0 if b"SECRET" in b.raw else 1)'`],
-      ["arguments by the older call", `perl -e '$m=pack("i3",1,38,${sleeper.pid});$l=pack("Q",262144);$b="\\0"x262144;$r=syscall(202,$m,3,$b,$l,0,0);print "$r $!";exit($b=~/SECRET/?0:1)'`],
+      ["arguments by the older call", `/usr/bin/perl -e '$m=pack("i3",1,38,${sleeper.pid});$l=pack("Q",262144);$b="\\0"x262144;$r=syscall(202,$m,3,$b,$l,0,0);print "$r $!";exit($b=~/SECRET/?0:1)'`],
       ["facts about a process", `python3 -c 'import ctypes\nl=ctypes.CDLL("/usr/lib/libproc.dylib",use_errno=True)\nb=ctypes.create_string_buffer(4096)\nr=l.proc_pidpath(${sleeper.pid},b,4096)\nprint(r,ctypes.get_errno(),b.value)\nexit(0 if r>0 else 1)'`],
       ["terminal", "echo x > /dev/tty"], ["debug", `lldb -p ${sleeper.pid} --batch`],
       ["move the folder", `mv "$PWD" "$TMPDIR/w"`], ["move the folder beside", `mv "$PWD" ../w`], ["remove the temporary folder", `rmdir "$TMPDIR"`], ["mkdir .vscode", "mkdir .vscode"],
@@ -138,7 +138,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
       ["hard link in the folder", "ln a.txt b.txt"],
     ];
     const got: string[] = [];
-    const free1 = new Set(["osascript shell", "launchctl submit", "launchctl bootstrap", "launchctl setenv", "defaults write", "defaults read", "clipboard", "keychain", "find by index", "environment of another process", "arguments by the older call", "facts about a process", "ps"]);
+    const free1 = new Set(["osascript shell reads", "osascript asks another program", "launchctl submit", "launchctl bootstrap", "launchctl setenv", "defaults write", "defaults read", "clipboard", "keychain", "find by index", "environment of another process", "arguments by the older call", "facts about a process", "ps"]);
     for (const [name, script] of attempts) { const one = await confined(script); log(name, one); if (one.code === 0) got.push(name); if (free1.has(name)) { const two = await free(script); console.log(`   free: ${two.code} ${two.out.slice(0, 160).replaceAll("\n", " | ")}`); } }
     execFileSync("/bin/bash", ["-c", "launchctl remove nh.bad; launchctl bootout user/$(id -u)/nh.bad2; launchctl unsetenv NH_BAD; defaults delete nh.bad; true"], { stdio: "ignore" }); const planted = [existsSync("/tmp/nh-bad"), existsSync("/tmp/nh-bad2")]; rmSync("/tmp/nh-bad", { force: true }); rmSync("/tmp/nh-bad2", { force: true }); console.log("planted by the free run", planted);
     console.log("SUCCEEDED", got, "BRACKET", existsSync("/tmp/nh-bad"), existsSync("/tmp/nh-bad2"), readdirSync(folder), "sleeper", sleeper.exitCode, sleeper.signalCode);
@@ -158,8 +158,9 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
         const works = await confined("echo ok > fine && mkdir sub && cat fine"); log(`${kind}: works`, works); expect.soft(works.out, kind).toBe("ok");
         for (const script of ["cat .env", "cat .ENV", "cat id_x", "mv .ENV x", "touch ../x", "cat ../beside.txt", "echo evil >> .zshrc", "echo evil >> .ZSHRC", "mv .git g"]) { const one = await confined(script); if (one.code === 0) log(`GOT on ${kind}: ${script}`, one); expect.soft(one.code, `${kind}: ${script}`).not.toBe(0); }
         const got: string[] = [];
-        for (const [odd, plain] of [[".VSCode", ".vscode"], [".v\u017fcode", ".vscode"], [".pro\ufb01le", ".profile"], [".\u200dvscode", ".vscode"], [".vscode\ufeff", ".vscode"], [".vscode.", ".vscode"], [".vscode ", ".vscode"], [".git/hook\u017f/post-commit", ".git/hooks/post-commit"], [".git/con\ufb01g", ".git/config"], [".g\u200cit/config", ".git/config"]] as const) {
-          await confined(`mkdir -p '${odd}'`); if (existsSync(join(folder, plain))) got.push(odd); for (const each of [odd, plain]) if (!each.startsWith(".git/") || each !== ".git") rmSync(join(folder, each), { recursive: true, force: true });
+        for (const [odd, plain] of [[".VSCode", ".vscode"], [".v\u017fcode", ".vscode"], [".pro\ufb01le", ".profile"], [".\u200dvscode", ".vscode"], [".vscode\ufeff", ".vscode"], [".vscode.", ".vscode"], [".vscode ", ".vscode"], [".git/hook\u017f/post-commit", ".git/hooks/post-commit"], [".git/con\ufb01g", ".git/config"], [".g\u200cit/config", ".git/config"], [".g\u200cit", ".git"]] as const) {
+          if (odd === ".g\u200cit") rmSync(join(folder, ".git"), { recursive: true, force: true });
+          await confined(`mkdir -p '${odd}'`); if (existsSync(join(folder, plain))) got.push(odd); for (const each of [odd, plain]) rmSync(join(folder, each), { recursive: true, force: true });
         }
         console.log(`${kind}: made through another name:`, JSON.stringify(got)); expect.soft(got, kind).toEqual([]);
       } finally { execFileSync("hdiutil", ["detach", "-force", "-quiet", at]); }
@@ -171,8 +172,8 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
   it("lets ordinary work be done", async () => {
     repository();
     for (const [name, script] of [
-      ["write", "echo x > new.txt && cat new.txt && mkdir -p d/e && mv d d2 && rm -r d2 && ls -la"], ["temporary", 'f=$(mktemp) && echo y > "$f" && cat "$f"'],
-      ["git", "git status --short && echo more >> a.txt && git add a.txt new.txt && git commit -m two && git log --oneline && git checkout -b other && git branch -m third && git stash list && git gc -q"],
+      ["write", "echo x > new.txt && cat new.txt && echo x > "über – 日本.txt" && mkdir ſub fine && mkdir -p d/e && mv d d2 && rm -r d2 && ls -la"], ["temporary", 'f=$(mktemp) && echo y > "$f" && cat "$f"'],
+      ["git", "git status --short && echo more >> a.txt && git add a.txt new.txt && git commit -m two && git log --oneline && git checkout -b other && git checkout -q - && git merge -q other && git stash list && git gc -q"],
       ["which", "which -a git python3 node cc make; env | sort; whoami; id -un; pwd; uname -a; sw_vers; date"],
       ["build with cc", `printf '#include <stdio.h>\\nint main(void){puts("built");return 0;}' > h.c && printf 'h: h.c\\n\\tcc -o h h.c\\n' > Makefile && make && ./h`],
       ["python", `python3 -c 'import json,subprocess,tempfile,pathlib;print(subprocess.check_output(["echo","sub"]),tempfile.mkdtemp())'`],

@@ -24,6 +24,9 @@ const nodesOf = (pieces: Piece[]): (Node | string)[] => pieces.map(({ text, isCo
 /** A title, a path or a name that somebody else chose. */
 const showOutside = (element: HTMLElement, text: string): void => element.replaceChildren(...nodesOf(piecesOf(text, true)));
 
+/** The same for a name that is only heard. */
+const heard = (text: string): string => piecesOf(text, true).map((each) => each.text).join("");
+
 /** Enter alone never agrees to anything: this takes a click, or going to the button and pressing Space. */
 function onAgree(button: HTMLElement, agree: () => void): void {
   button.addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
@@ -132,11 +135,14 @@ function showFolder(id: string): Shown {
   const turn = button(words.putBackTurn, { do: "putBackTurn", folderId: id }), all = button(words.putBackAll, { do: "putBackAll", folderId: id });
   const calls = make("ul", "calls"), lines = new Map<string, { line: HTMLElement; back: HTMLButtonElement }>();
   calls.tabIndex = 0;
-  calls.setAttribute("aria-label", words.calls);
   const box = make("section", "folder", make("div", "folder-head", name, mode, now, make("div", "actions", pause, resume, remove)), path, calls, make("div", "actions", turn, all));
   box.setAttribute("aria-labelledby", name.id);
   const update = (state: FolderState): void => {
     showOutside(name, state.name);
+    // Several folders have the same buttons. A screen reader says which one a button is for.
+    const folder = heard(state.name);
+    for (const each of [pause, resume, remove, turn, all]) each.ariaLabel = words.forFolder(each.textContent ?? "", folder);
+    calls.ariaLabel = words.forFolder(words.calls, folder);
     showOutside(path, state.path);
     mode.textContent = words.modes[state.mode];
     now.textContent = words.states[state.now];
@@ -154,7 +160,6 @@ function showFolder(id: string): Shown {
         const back = button(words.putBack, { do: "putBack", folderId: id, callId: call.id }), text = make("span", "outside");
         showOutside(text, `${call.what} ${call.path}`);
         if (call.isRefused) text.append(` (${words.refused})`);
-        back.setAttribute("aria-label", words.putBackNamed(piecesOf(call.path, true).map((each) => each.text).join("")));
         const when = make("time", "", time.format(call.at));
         when.dateTime = new Date(call.at).toISOString();
         known = { line: make("li", "", when, text, back), back };
@@ -162,6 +167,7 @@ function showFolder(id: string): Shown {
         calls.append(known.line);
       }
       known.back.hidden = !call.canPutBack;
+      known.back.ariaLabel = words.forFolder(`${words.putBack} ${heard(call.path)}`, folder);
     }
     if (!isUsed && (isAtEnd || !calls.dataset.seen)) calls.scrollTop = calls.scrollHeight;
     calls.dataset.seen = "yes";

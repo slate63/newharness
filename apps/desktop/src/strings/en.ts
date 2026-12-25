@@ -17,7 +17,7 @@ export const strings = {
     folderHelp: "What the assistant reads here goes to your server. Your server can read what this folder holds, and change files as far as you allow it here.", link: "Link",
     badName: "Give a name of 1 to 60 characters, without any that cannot be seen.",
     foldersTitle: "Folders", noFolders: "No folder is linked.", stopAll: "Stop all work", pause: "Pause", resume: "Go on", remove: "Remove", calls: "What was done here",
-    putBack: "Put back", putBackNamed: (path: string) => `Put back ${path}`, putBackTurn: "Put back the last turn", putBackAll: "Put back everything", refused: "refused",
+    putBack: "Put back", forFolder: (what: string, folder: string) => `${what}, ${folder}`, putBackTurn: "Put back the last turn", putBackAll: "Put back everything", refused: "refused",
     modes: { plan: "Only looks", ask: "Ask first", "accept-edits": "Accepts edits", "auto-run": "Runs by itself" }, states: { ready: "Ready", working: "Working", paused: "Paused", gone: "Not there any more" },
     chat: "Chat", subject: "What you are asked about", why: "Say why not (optional)", more: (lines: number, characters: number) => `There is more than fits here: ${lines.toLocaleString("en")} ${lines === 1 ? "line" : "lines"}, ${characters.toLocaleString("en")} characters. Scroll to see all.`,
   },

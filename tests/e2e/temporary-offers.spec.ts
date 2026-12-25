@@ -68,7 +68,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await others.scrollIntoViewIfNeeded();
   await shot("skills");
   await page.getByRole("button", { name: "Look at tidy-tables" }).click();
-  await dialog.getByText("scripts/sum.py").first().click();
+  await dialog.locator("summary").filter({ hasText: "scripts/sum.py" }).click();
   await shot("skill-look");
   const add = async (label: string) => {
     await dialog.getByRole("button", { name: label }).click();
@@ -83,7 +83,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await expect(page.getByText("A newer version is offered")).toBeVisible();
   await shot("skill");
   await page.getByRole("button", { name: "See what differs in tidy-tables" }).click();
-  await dialog.getByText("scripts/sum.py").first().click();
+  await dialog.locator("summary").filter({ hasText: "scripts/sum.py" }).click();
   await shot("skill-differs");
   await add("Take the newer version");
   await expect(page.getByText("A newer version is offered")).toBeHidden();

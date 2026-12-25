@@ -60,13 +60,13 @@ export class FakeHolder {
   async leave(): Promise<void> { this.say({ type: "bye", why: "quit" }); await wait(30); this.#ws?.terminate(); await wait(80); }
   drop(): void { this.#ws?.terminate(); }
   async #take(message: ToHolder): Promise<void> {
-    if (message.type === "cancel") { this.cancels.push(message.n); this.say({ type: "result", folderId: message.folderId, n: message.n, ok: false, problem: "cancelled", message: "Stopped." }); return; }
+    if (message.type === "cancel") { this.cancels.push(message.n); this.say({ type: "result", folderId: message.folderId, n: message.n, ok: false, value: null, problem: "cancelled", message: "Stopped." }); return; }
     if (message.type !== "call") return;
     this.calls.push(message);
     const { call, folderId, n } = message;
     const said = this.answer(call, message) ?? this.#usual(call);
     if ("never" in said) return;
-    if ("problem" in said) return this.say({ type: "result", folderId, n, ok: false, ...said });
+    if ("problem" in said) return this.say({ type: "result", folderId, n, ok: false, value: null, ...said });
     if (!("stream" in said)) return this.say({ type: "result", folderId, n, ok: true, value: said.value });
     const stream = this.#stream; this.#stream += 2;
     this.say({ type: "result", folderId, n, ok: true, value: said.value(stream) });

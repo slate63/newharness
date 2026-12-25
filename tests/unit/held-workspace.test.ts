@@ -218,7 +218,7 @@ describe("a linked folder", () => {
     await until("waiting", async () => (await state()) === "waiting_device");
     expect(server.model.requests).toEqual([]);
     await mac.connect();
-    await until("the end", async () => (await state()) === "done");
+    await until("the end", async () => (await state()) === "finished");
     expect(mac.did("run")).toMatchObject([{ command: "make" }]);
     expect(mac.calls.find(({ call: c }) => c.do === "run")?.jobId).toBe(job.id);
     expect(here).toEqual([]);

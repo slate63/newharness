@@ -561,6 +561,10 @@ it("on a runner that everyone here may use, a program and a terminal answer only
     for (const port of [server.port, 3128, 80]) await expect(ask(adas.userId, adas.workspaceId, adas.mine.id, remote, port), String(port)).rejects.toMatchObject({ problem: "not-found" });
     expect(await ada.http("GET", `${command.path}~${server.port}/`)).toMatchObject({ status: 502 });
 
+    // The folder of an MCP server on a runner is no workspace, not even for the person it belongs to.
+    await expect(devicesOf(server.core.services).usable(adas.userId, deviceId)?.call("mcp-of-ada", adas.userId, { do: "terminal.open", id: "there", hosts: [], cols: 80, rows: 24 }, { mode: "auto-run", conversationId: null })).rejects.toMatchObject({ problem: "not-found" });
+    await expect(ask(adas.userId, "mcp-of-ada", null, terminal, 8123)).rejects.toMatchObject({ problem: "not-found" });
+
     // The switch for previews of programs holds there too.
     const { doors } = workspaces;
     workspaces.doors = undefined;

@@ -13,6 +13,7 @@ import { Terminals } from "../../packages/holder/src/terminals.ts";
 import { readJoinText, ToHolder } from "../../packages/protocol/src/holder.ts";
 import { greetAsHolder, makeIdentity } from "../../packages/protocol/src/holder-channel.ts";
 import { TerminalFrames, writeTerminalFrame, type TerminalFrame } from "../../packages/protocol/src/holder-terminal.ts";
+import { processes } from "./processes-proof.ts";
 import type { TestClient } from "../fixtures/client.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
@@ -271,7 +272,7 @@ it("T12 a preview ends when the runner is not shared any more, and a terminal th
 
 it("T13 a cleared copy is used again at once, while rounds of the terminal are on their way", async () => {
   const r = await runner(), p = await place(r.deviceId); const slow: string[] = [];
-  const within = async <T,>(what: string, work: Promise<T>): Promise<T> => { const at = Date.now(); let timer: NodeJS.Timeout | undefined; try { return await Promise.race([work, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what} hangs`)), 20_000); })]); } finally { clearTimeout(timer); if (Date.now() - at > 3000) slow.push(`${what} ${Date.now() - at}`); } };
+  const within = async <T,>(what: string, work: Promise<T>): Promise<T> => { const at = Date.now(); let timer: NodeJS.Timeout | undefined; try { return await Promise.race([work, new Promise<never>((_, no) => { timer = setTimeout(() => { console.log(`T13 ${what} hangs:\n   ${processes().join("\n   ")}`); no(new Error(`${what} hangs`)); }, 20_000); })]); } finally { clearTimeout(timer); if (Date.now() - at > 3000) slow.push(`${what} ${Date.now() - at}`); } };
   for (let i = 0; i < 25; i++) {
     const t = await within(`${i} open`, terminal(p.id)); await t.type("sleep 60\r"); await expect.poll(async () => (await t.state())?.busy, { timeout: 5000 }).toBe(true);
     for (let k = 0; k < 20; k++) p.write(`f${k}.txt`, `${i} ${k} ${"x".repeat(5000)}\n`);

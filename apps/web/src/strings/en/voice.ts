@@ -29,12 +29,13 @@ export const voice = {
   hears: (machine: string) => `What you say goes to ${machine} and is turned into text there. This server keeps none of it.`, hearsHere: "What you say is turned into text on this device and does not leave it.",
   toAddress: "Set up a safe address", toModels: "Choose a model",
   turnPause: "End of what you say", turnPauseHelp: "For talking. After this much quiet, what you said is sent.", seconds: (seconds: number) => (seconds === 1 ? "1 second" : `${seconds} seconds`),
+  interrupt: "Talk over the voice", interruptHelp: "For talking. When you speak while the assistant does, it stops and listens. Works best with headphones.",
   language: "Language", languageHelp: "The one you speak, and the one replies are read in.", anyLanguage: "Recognised each time",
 
   talk: {
     talk: "Talk", talkHint: "Talk with the assistant without using your hands", end: "End",
     listening: "Listening", thinking: "Thinking", speaking: "Speaking", paused: "Paused. Tap to go on.",
-    tapThinking: "Tap to say something else", tapSpeaking: "Tap to stop it and speak",
+    tapThinking: "Tap to say something else", tapSpeaking: "Tap to stop it and speak", speakOver: "Speak, or tap, to stop it",
     /** Why it cannot be used here. */
     needsServer: "Talking needs the server's model for listening. You chose recognition on this device under Settings, General.",
     noServerVoice: "The server has no model for speaking. Choose the voices of this device under Settings, General.", noDeviceVoice: "This browser has no voice of its own. Choose the server's voice under Settings, General, if there is one.",

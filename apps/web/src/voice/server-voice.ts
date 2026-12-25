@@ -35,7 +35,7 @@ function get(piece: Piece, voice: string): Fetched {
 const problemOf = (error: unknown): Error => new Error(words.serverStopped(error instanceof Error && error.message ? error.message : strings.connection.blocked));
 
 export const serverVoice: Speaker = {
-  async say(piece, { voice }) {
+  async say(piece, { voice, onStart }) {
     const audio = unlocked();
     lastVoice = voice;
     const fetched = ahead?.piece === piece && ahead.voice === voice ? ahead : get(piece, voice);
@@ -58,6 +58,7 @@ export const serverVoice: Speaker = {
         void ended.then(resolve);
         audio.onended = () => resolve();
         audio.onerror = () => reject(new Error(words.serverStopped(words.unplayable)));
+        audio.onplaying = () => { if (current === mine) onStart?.(); };
         audio.src = address;
         audio.play().catch((error: unknown) => { if (current === mine) reject(new Error(error instanceof DOMException && error.name === "NotAllowedError" ? words.silent : words.serverStopped(words.unplayable))); });
       });
@@ -80,7 +81,7 @@ export const serverVoice: Speaker = {
     mine?.abort.abort();
     mine?.end();
     if (element) {
-      element.onended = element.onerror = null;
+      element.onended = element.onerror = element.onplaying = null;
       element.pause();
     }
   },

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { openLayer } from "../state/layers.ts";
+import { preferences } from "../state/preferences.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -17,6 +18,7 @@ const taps: Partial<Record<TalkState, string>> = { thinking: words.tapThinking, 
 /** Lies over the whole screen while somebody talks. `cards` are what waits for a decision, which is made here with a finger and never by voice. */
 export function TalkView({ cards }: { cards: ReactNode }) {
   const { state, starting, last, problem } = useStore(talk);
+  const canInterrupt = useStore(preferences, ({ settings }) => settings?.voice.interrupt ?? false);
   const element = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -35,7 +37,7 @@ export function TalkView({ cards }: { cards: ReactNode }) {
 
   const isPaused = state === "paused" && !starting;
   const now = starting ? strings.voice.starting : isPaused && problem ? problem : says[state];
-  const hint = starting ? "" : (taps[state] ?? "");
+  const hint = starting ? "" : state === "speaking" && canInterrupt ? words.speakOver : (taps[state] ?? "");
   return (
     <dialog
       ref={element} className="talk" aria-label={words.talk} data-state={starting ? "starting" : state}

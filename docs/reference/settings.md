@@ -72,6 +72,7 @@ While something is left to set up, **Finish setting up** stands at the top. **Hi
 | **Speed** | 0.7 to 1.5 | 1 |
 | **Dictate with** | **The server's model**, **Recognition on this device** where the browser can do it, or **Nothing, hide the microphone** | The server's model |
 | **End of what you say** | For talking: after this much quiet, what you said is sent. 0.6 to 2 seconds | 0.9 seconds |
+| **Talk over the voice** | For talking: speaking while the assistant does stops it. Works best with headphones | off |
 | **Language** | The one you speak, and the one replies are read in | Recognised each time |
 
 **Notifications** of the browser while a page is open. [The guide](../guide/notices.md) says when they come.

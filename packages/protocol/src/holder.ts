@@ -7,7 +7,7 @@ import { FileChange, FileEntry } from "./entities.ts";
  *
  * This is not part of the package's main export, because the interface has no use for it.
  */
-export const holderVersion = { major: 1, minor: 0 } as const;
+export const holderVersion = { major: 1, minor: 1 } as const;
 
 const id = z.string().min(1).max(64);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -22,7 +22,8 @@ const count = whole.min(0);
 
 export const DeviceKind = z.enum(["desktop", "runner"]);
 export type DeviceKind = z.infer<typeof DeviceKind>;
-export const Ability = z.enum(["commands", "programs"]);
+/** `browse` came with minor version 1. A server of version 1.0 cannot read it, so it is not said to one. */
+export const Ability = z.enum(["commands", "programs", "browse"]);
 export type Ability = z.infer<typeof Ability>;
 
 const joinStart = "nhj1.";
@@ -110,11 +111,25 @@ export const HolderCall = z.discriminatedUnion("do", [
   /** `handle`: of a command in the background, or the id of a terminal. */
   z.object({ do: z.literal("port.open"), handle: id, port: whole.min(1).max(65535) }),
   z.object({ do: z.literal("terminal.open"), id, hosts, cols: whole.min(1).max(400), rows: whole.min(1).max(200) }),
+
+  // One errand in a browser window of the desktop app, since minor version 1. The call's `folderId` is `browser`.
+  z.object({ do: z.literal("browse.open"), errandId: id, goal: z.string().max(500), start: z.string().max(2000), facts: z.array(z.string().max(200)).max(10) }),
+  /** Another part of the page, or the one that holds `find`. */
+  z.object({ do: z.literal("browse.view"), errandId: id, part: whole, find: z.string().max(200).optional() }),
+  /** `view` is the one the act was chosen from, and `n` the element. For `ask`, `n` is 0 and `text` the question to the person. */
+  z.object({ do: z.literal("browse.act"), errandId: id, view: whole, act: z.enum(["click", "fill", "choose", "back", "ask"]), n: whole, text: z.string().max(1200) }),
+  z.object({ do: z.literal("browse.close"), errandId: id }),
 ]);
 export type HolderCall = z.infer<typeof HolderCall>;
 
 const stream = count;
 const nothing = z.null();
+/** One part of a page. `said` is what the person answered or added. */
+const browseView = z.object({
+  view: whole, address: z.string(), title: z.string(), part: whole, parts: whole,
+  elements: z.array(z.object({ n: whole, kind: z.string(), name: z.string(), value: z.string(), options: z.array(z.string()) })).max(40),
+  text: z.string().max(3000), said: z.string().max(200).optional(),
+});
 /** What each call gives when it went well. */
 export const holderResults = {
   readText: z.object({ text: z.string().max(500_000), bytes: count, lines: count, hash }),
@@ -146,6 +161,7 @@ export const holderResults = {
   "program.stop": nothing,
   "port.open": z.object({ stream }),
   "terminal.open": z.object({ stream }),
+  "browse.open": browseView, "browse.view": browseView, "browse.act": browseView, "browse.close": nothing,
 } as const satisfies Record<HolderCall["do"], z.ZodType>;
 export type HolderResult<Do extends HolderCall["do"]> = z.infer<(typeof holderResults)[Do]>;
 
@@ -183,7 +199,8 @@ export type FromHolder = z.infer<typeof FromHolder>;
 export const ToHolder = z.discriminatedUnion("type", [
   z.object({ type: z.literal("joined"), deviceId: id, server: z.string().max(300), account: z.string().max(200) }),
   z.object({ type: z.literal("refused"), why: z.enum(["code", "removed", "older", "newer", "not-allowed"]), message: z.string().max(1000) }),
-  z.object({ type: z.literal("welcome"), deviceId: id }),
+  /** `desktopApp`: the oldest version of the app that works with this server, the newest there is, and the page to get it from. */
+  z.object({ type: z.literal("welcome"), deviceId: id, desktopApp: z.object({ minimum: z.string().max(40), newest: z.string().max(40), releases: z.url().max(300) }).optional() }),
   z.object({ type: z.literal("call"), n, folderId: id, ownerId: id, conversationId: id.nullable(), jobId: id.nullable(), mode: FolderMode, call: HolderCall }),
   /** Counts only for a folder that takes answers from the browser, and only for exactly this hash. */
   z.object({ type: z.literal("answer"), folderId: id, n, hash, allow: z.boolean(), feedback: z.string().max(2000) }),

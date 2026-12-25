@@ -22,10 +22,11 @@ export type Planned = { path: string; does: "restore" | "make" | "delete" | "mov
  */
 export type PutBackPlan = { mark: string; files: Planned[]; changed: string[]; failed: { path: string; why: string }[]; secret: boolean; deletes: boolean };
 /**
- * `yes`: what `force` has to hold so that this one goes back all the same. It counts only for the file as it is now. `stay`: folders that the assistant made
+ * `yes`: what `force` has to hold so that this one goes back all the same. It counts only for the file as it is now,
+ * and for all that goes back with it. `why`: only for one that nobody changed, and that stays because it goes back with a changed one. `stay`: folders that the assistant made
  * and that somebody else uses by now, or of which it is not certain that they are the same ones.
  */
-export type PutBackDone = { restored: string[]; changed: { path: string; yes: string }[]; failed: { path: string; why: string }[]; stay: string[] };
+export type PutBackDone = { restored: string[]; changed: { path: string; yes: string; why?: string }[]; failed: { path: string; why: string }[]; stay: string[] };
 
 export type UndoLimits = { /** Of all contents kept for one folder. */ bytes: number; days: number; entries: number; /** Of one file. */ file: number };
 export const undoLimits: UndoLimits = { bytes: 2 * 1024 ** 3, days: 30, entries: 20_000, file: 64 * 1024 * 1024 };
@@ -38,6 +39,7 @@ const mostWaste = 2000;
 const words = {
   noRoom: "There is no room on this computer to keep the old text, so nothing was changed.",
   place: "What is kept for an undo cannot lie in the linked folder, nor around it. Nothing was changed.",
+  together: (path: string) => `It goes back only together with ${path}, which was changed since.`,
   notKept: "This computer could not keep the old text, so nothing was changed.",
   tooLarge: (path: string, most: number) => `${path} is larger than ${Math.floor(most / 1048576)} MB, so what it holds cannot be kept for an undo. Nothing was changed.`,
   unreadable: (path: string) => `${path} cannot be read by this computer's app, so what it holds cannot be kept for an undo. Nothing was changed.`,
@@ -129,7 +131,7 @@ type Work = {
   group: Group; /** What stood under each name when it was looked at. */ there: ReadonlyMap<string, Seen>; token: string; steps: Step[]; foreign: boolean;
   /** What stands there now and goes: it is kept first. */
   keep: { path: string; state: FileState }[];
-  state: "nothing" | "ready" | "changed" | "failed"; paths: string[]; why: string;
+  state: "nothing" | "ready" | "changed" | "failed"; paths: string[]; /** Not changed by anybody, but it goes back only with one that is. */ others: string[]; why: string;
 };
 
 type Planning = { works: Work[]; folders: { group: Group; net: Net; now: Now; seen: Seen }[]; plan: PutBackPlan };
@@ -360,7 +362,7 @@ export class FolderUndo {
     const open = nets.filter(({ path, to }) => !same(nowOf(path), to));
     const lost = nets.filter((net) => this.#isLost(book, net, there.get(net.path)));
     const token = sha(JSON.stringify(nets.map((net) => [net.path, nowOf(net.path), net.to, lost.includes(net)]).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1))));
-    const work: Work = { group, there, token, steps: [], foreign: false, keep: [], state: "nothing", paths: open.map(({ path }) => path), why: "" };
+    const work: Work = { group, there, token, steps: [], foreign: false, keep: [], state: "nothing", paths: open.map(({ path }) => path), others: [], why: "" };
     const fails = (path: string, why: string): Work => ({ ...work, steps: [], keep: [], state: "failed", paths: [path], why });
     const unsettled = book.unsettled();
     // Nothing is taken for done, and no folder is made anew, while the folder is only somewhere else.
@@ -407,7 +409,7 @@ export class FolderUndo {
     work.steps.sort((a, b) => order.indexOf(a.do) - order.indexOf(b.do) || (a.do === "remove-folder" ? -1 : 1) * (a.net.path.length - b.net.path.length));
     // Last, so that nobody is asked for a yes that could not be followed. The names that go with a changed one are named too: they stay as well.
     const foreign = [...open.filter(({ path, from, broken }) => broken || !same(nowOf(path), from)), ...lost];
-    return foreign.length && !force.has(token) ? { ...work, steps: [], keep: [], state: "changed", paths: [...new Set([...foreign, ...open].map(({ path }) => path))] } : { ...work, foreign: foreign.length > 0, state: "ready" };
+    return foreign.length && !force.has(token) ? { ...work, steps: [], keep: [], state: "changed", paths: foreign.map(({ path }) => path), others: open.filter((net) => !foreign.includes(net)).map(({ path }) => path) } : { ...work, foreign: foreign.length > 0, state: "ready" };
   }
   async #plan(files: WorkspaceFiles, book: UndoBook, { groups, folders, cut }: Selection, force: ReadonlySet<string>): Promise<Planning> {
     const works: Work[] = [];
@@ -426,7 +428,7 @@ export class FolderUndo {
       works, folders: made,
       plan: {
         mark: sha(JSON.stringify([works.map(({ token, state }) => [token, state]).sort((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : 1)), made.map(({ net, now }) => [net.path, net.to, now])])),
-        files: list, changed: works.flatMap(({ state, paths }) => (state === "changed" ? paths : [])), failed: works.flatMap(({ state, paths, why }) => (state === "failed" ? paths.map((path) => ({ path, why })) : [])),
+        files: list, changed: works.flatMap(({ state, paths, others }) => (state === "changed" ? [...paths, ...others] : [])), failed: works.flatMap(({ state, paths, why }) => (state === "failed" ? paths.map((path) => ({ path, why })) : [])),
         secret: works.some(({ state, group }) => state !== "nothing" && group.nets.some(({ path }) => isSecret(path))), deletes: list.some((each) => each.does === "delete"),
       },
     };
@@ -480,7 +482,7 @@ export class FolderUndo {
     for (const work of works) {
       signal.throwIfAborted();
       if (work.state === "nothing") nothing.push(work);
-      else if (work.state === "changed") done.changed.push(...work.paths.map((path) => ({ path, yes: work.token })));
+      else if (work.state === "changed") done.changed.push(...work.paths.map((path) => ({ path, yes: work.token })), ...work.others.map((path) => ({ path, yes: work.token, why: words.together(work.paths[0] as string) })));
       else if (work.state === "failed") done.failed.push(...work.paths.map((path) => ({ path, why: work.why })));
       else try { done.restored.push(...await this.#carryOut(files, book, call, work)); } catch (error) {
         const why = whyOf(error);

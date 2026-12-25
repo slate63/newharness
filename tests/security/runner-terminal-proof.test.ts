@@ -110,6 +110,12 @@ it("T3 files: an editor, a program that goes on, a save here, and both sides", a
   const got = await p.w.run("cat edited.txt here.txt", { signal: new AbortController().signal }); expect(got.output.trim()).toBe("edited\nfrom here");
   // Nothing runs, and still what the shell itself wrote comes back at the end, when another place is chosen.
   await t.type("echo last > last.txt\r"); await wait(500);
+  // The sign for busy is looked at twice a second, so it can be a second old. It must never stay after the program has ended, and a local terminal shows the same.
+  const lags = async (of: typeof t, workspaceId: string) => { const all: number[] = []; for (let i = 0; i < 15; i++) {
+    await of.type(`sleep ${(0.3 + i * 0.07).toFixed(2)}; echo en''ded${i}.\r`); await expect.poll(of.text, { timeout: 8000, interval: 20 }).toContain(`ended${i}.`); const ended = Date.now();
+    while ((await of.state())?.busy) { if (Date.now() - ended > 8000) throw new Error(`${workspaceId} stays busy`); await wait(20); } all.push(Date.now() - ended); } return all; };
+  const l = await ada.call("workspaces.create", { name: "local", kind: "scratch" }), here = await terminal(l.id);
+  const [there, local] = [await lags(t, p.id), await lags(here, l.id)]; await here.close(); console.log(`T3 busy after the end, there: ${there.join(" ")} ms; here: ${local.join(" ")} ms`); expect(Math.max(...there)).toBeLessThan(2000);
   await ada.confirmed("workspaces.update", { id: p.id, commandsOn: null });
   expect(p.read("last.txt")).toBe("last\n"); expect(await t.state()).toMatchObject({ state: "ended", endedWhy: "The commands of this workspace do not run on that computer any more, so this terminal ended." });
   await expect.poll(() => readdirSync(join(r.folder, "data", "copies")), { timeout: 10_000 }).toEqual([]);
@@ -262,3 +268,16 @@ it("T12 a preview ends when the runner is not shared any more, and a terminal th
   await expect.poll(() => ada.events.some((e) => e.type === "preview.changed" && e.preview.id === v.id && e.preview.state === "ended"), { timeout: 10_000 }).toBe(true);
   await expect.poll(async () => (await ada.call("terminals.list", { workspaceId: p.id })).filter((e) => e.state !== "ended").length, { timeout: 10_000 }).toBe(0);
 }, 60_000);
+
+it("T13 a cleared copy is used again at once, while rounds of the terminal are on their way", async () => {
+  const r = await runner(), p = await place(r.deviceId); const slow: string[] = [];
+  const within = async <T,>(what: string, work: Promise<T>): Promise<T> => { const at = Date.now(); let timer: NodeJS.Timeout | undefined; try { return await Promise.race([work, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what} hangs`)), 20_000); })]); } finally { clearTimeout(timer); if (Date.now() - at > 3000) slow.push(`${what} ${Date.now() - at}`); } };
+  for (let i = 0; i < 25; i++) {
+    const t = await within(`${i} open`, terminal(p.id)); await t.type("sleep 60\r"); await expect.poll(async () => (await t.state())?.busy, { timeout: 5000 }).toBe(true);
+    for (let k = 0; k < 20; k++) p.write(`f${k}.txt`, `${i} ${k} ${"x".repeat(5000)}\n`);
+    await t.type("\u0003"); await expect.poll(async () => (await t.state())?.busy, { timeout: 5000, interval: 10 }).toBe(false); await wait(i * 7);
+    await within(`${i} clear`, ada.confirmed("workspaces.clearCopy", { id: p.id })); await t.state();
+    const { handle } = await within(`${i} start`, p.w.runInBackground("cat f1.txt; sleep 100")); await within(`${i} stop`, p.w.stopBackground(handle));
+  }
+  console.log(`T13 slow: ${slow.join(", ") || "none"}`);
+}, 400_000);

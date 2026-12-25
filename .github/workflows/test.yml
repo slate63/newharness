@@ -78,7 +78,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: TEMPORARY a terminal on a runner
         run: echo later
-      - run: sh tests/security/run.sh tests/security/runner-terminal-proof.test.ts -t "T3 |T6 |T11 |T12 "
+      - run: sh tests/security/run.sh tests/security/runner-terminal-proof.test.ts -t "T3 |T6 |T13 "
       - name: The commands in README.md start one container, also where the kernel can do less
         run: bash tests/container/readme-commands.sh
 

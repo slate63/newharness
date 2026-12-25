@@ -408,7 +408,8 @@ export class WorkspaceManager {
       this.#s.changed(space.id);
     }
   }
-  async gitAction(space: UserSpace, id: string, asked: "fetch" | "fetch-all" | "pull" | "push", credential?: Credential): Promise<WorkspaceInfo> {
+  /** `commit`: for a push, exactly the commit that goes to the host. Without it, the newest. */
+  async gitAction(space: UserSpace, id: string, asked: "fetch" | "fetch-all" | "pull" | "push", credential?: Credential, commit: string | null = null): Promise<WorkspaceInfo> {
     const action = asked === "fetch-all" ? "fetch" : asked;
     const stored = this.#stored(space, id);
     this.#needOwn(space, id);
@@ -419,7 +420,7 @@ export class WorkspaceManager {
     if (credential) this.#s.secrets.set(space.id, `workspace:${this.rootOf(space, id)}:git`, JSON.stringify(credential));
     const branch = this.branch(space, id);
     if (action !== "fetch" && branch === null) throw new UserError("conflict", "The workspace is on no branch, so there is nothing to pull or push. Choose or make a branch first.");
-    await this.git(space, id).remote(action, { branch: branch ?? "", all: asked === "fetch-all", signal: new AbortController().signal });
+    await this.git(space, id).remote(action, { branch: branch ?? "", all: asked === "fetch-all", ...(commit !== null && { commit }), signal: new AbortController().signal });
     if (action !== "push") await this.measure(space, id);
     return this.describe(space, id);
   }

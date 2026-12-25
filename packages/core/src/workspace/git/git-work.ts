@@ -18,8 +18,8 @@ export type GitCommit = { id: string; author: string; at: string; subject: strin
 export interface GitWork {
   /** `depth` null: with the whole history. */
   clone(o: { branch?: string; depth: number | null; progress: (text: string) => void; signal: AbortSignal }): Promise<{ partial: boolean; lfs: boolean; submodules: boolean }>;
-  /** `all`: with the whole history. */
-  remote(action: "fetch" | "pull" | "push", o: { branch: string; all?: boolean; signal: AbortSignal }): Promise<void>;
+  /** `all`: with the whole history. `commit`: for a push, what goes to the host in place of the newest commit. */
+  remote(action: "fetch" | "pull" | "push", o: { branch: string; all?: boolean; commit?: string; signal: AbortSignal }): Promise<void>;
   /** Fetches one ref of the origin, such as `refs/pull/12/head`, and keeps it as `as`, which begins with `refs/newharness/`. Gives the commit. `depth` counts only where the history is not whole anyway. */
   fetchRef(ref: string, as: string, o: { depth: number | null; signal: AbortSignal }): Promise<string>;
   /** Null without a repository, and when git cannot read it. */

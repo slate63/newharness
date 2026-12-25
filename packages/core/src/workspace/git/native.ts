@@ -117,12 +117,12 @@ export class NativeGit implements GitWork {
     await this.#place.guarded("cloning", () => this.#online(`clone --no-recurse-submodules ${depth === null ? "" : `--depth ${depth} --no-tags `}${branch ? `--branch ${quote(branch)}` : ""} -- ${quote(origin.href)} .`, signal, true));
     return cloned(folder);
   }
-  async remote(action: "fetch" | "pull" | "push", { branch, all = false, signal }: Parameters<GitWork["remote"]>[1]): Promise<void> {
+  async remote(action: "fetch" | "pull" | "push", { branch, all = false, commit = "HEAD", signal }: Parameters<GitWork["remote"]>[1]): Promise<void> {
     if (action !== "fetch") needBranchName(branch, false);
     await this.#place.guarded(`${action}ing`, () => {
       const whole = all && this.#isPartial() ? "--unshallow " : "";
       // Each names both sides, so that nothing has to be noted in the config.
-      const command = { fetch: `fetch ${whole}--prune --no-recurse-submodules origin`, pull: `pull ${whole}--ff-only --no-recurse-submodules origin ${quote(`refs/heads/${branch}`)}`, push: `push --no-recurse-submodules origin ${quote(`HEAD:refs/heads/${branch}`)}` }[action];
+      const command = { fetch: `fetch ${whole}--prune --no-recurse-submodules origin`, pull: `pull ${whole}--ff-only --no-recurse-submodules origin ${quote(`refs/heads/${branch}`)}`, push: `push --no-recurse-submodules origin ${quote(`${commit}:refs/heads/${branch}`)}` }[action];
       return this.#online(command, signal);
     });
   }

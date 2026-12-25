@@ -95,14 +95,15 @@ export const workspaceHandlers: Handlers = {
   "workspaces.git": {
     run: async ({ id, action, credential, workflows }, caller, s) => {
       const { space } = caller;
+      let commit: string | null = null;
       if (action === "push") {
         // A push is what a person clicked in a browser.
         refuseKey(caller);
         // First, so that somebody else's workspace is refused as one that is not there.
         s.workspaceManager.folder(space, id);
-        await needWorkflowsShown(s, space, id, workflows);
+        commit = await needWorkflowsShown(s, space, id, workflows);
       }
-      return s.workspaceManager.gitAction(space, id, action, credential);
+      return s.workspaceManager.gitAction(space, id, action, credential, commit);
     },
   },
   "workspaces.branches": { run: ({ id }, { space }, s) => s.workspaceManager.branches(space, id) },

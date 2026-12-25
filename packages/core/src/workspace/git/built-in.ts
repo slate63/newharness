@@ -66,11 +66,11 @@ export class BuiltInGit implements GitWork {
     });
     return cloned(folder);
   }
-  async remote(action: "fetch" | "pull" | "push", { branch, all = false, signal }: Parameters<GitWork["remote"]>[1]): Promise<void> {
+  async remote(action: "fetch" | "pull" | "push", { branch, all = false, commit, signal }: Parameters<GitWork["remote"]>[1]): Promise<void> {
     if (action !== "fetch") needBranchName(branch, false);
     needRepository(this.#place.folder);
     if (action === "pull") needNothingUnfinished(this.#place.folder);
-    await this.#place.guarded(`${action}ing`, () => this.#online(this.#origin(), { do: "remote", action, branch, all }, signal));
+    await this.#place.guarded(`${action}ing`, () => this.#online(this.#origin(), { do: "remote", action, branch, all, ...(commit !== undefined && { commit }) }, signal));
   }
   async fetchRef(ref: string, as: string, { depth, signal }: Parameters<GitWork["fetchRef"]>[2]): Promise<string> {
     if (!isRef(ref) || !isRef(as) || !as.startsWith("refs/newharness/")) throw new UserError("invalid", "That is not a name that can be fetched.");

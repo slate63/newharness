@@ -20,6 +20,7 @@ const mostWorkflows = 50;
 /** Other branches of the host that are tried when the host has none of this name. */
 const mostTried = 20;
 const changesWorkflows = "This changes what runs on the host with the repository's secrets.";
+const tooManyWorkflows = "More than 50 files that run on the host changed, which is more than can be shown. Push fewer commits at a time, or push from another computer.";
 /** What cannot stand in a name or an address of a commit. */
 const notInName = /[<>\p{C}]/gu;
 
@@ -66,7 +67,7 @@ async function standing(s: Services, space: UserSpace, id: string): Promise<stri
     let entries: Awaited<ReturnType<typeof files.list>>;
     try { entries = await files.list(`/workspace/${folder}`); } catch (error) { if (error instanceof UserError) return; throw error; }
     for (const { name, kind } of entries) {
-      if (found.length >= mostWorkflows) return;
+      if (found.length > mostWorkflows) return;
       if (kind === "file") found.push(`${folder}/${name}`);
       else if (kind === "folder" && depth < 4) await look(`${folder}/${name}`, depth + 1);
     }
@@ -79,13 +80,14 @@ async function standing(s: Services, space: UserSpace, id: string): Promise<stri
 /**
  * The files in commits that the host does not have yet, and that it would run with the repository's secrets. Compared with the branch of the same
  * name at the host, as it was when last fetched; a branch that is new there is compared with the host's first branch, or with any other it has.
+ * One more than can be shown means that there are too many. `head`: the commit that would be pushed, when it is known.
  */
-export async function unpushedWorkflows(s: Services, space: UserSpace, id: string): Promise<string[]> {
+export async function unpushedWorkflows(s: Services, space: UserSpace, id: string, head?: string | null): Promise<string[]> {
   const manager = s.workspaceManager;
   if (manager.kind(space, id) !== "clone") return [];
   const git = manager.git(space, id);
-  const head = await git.commitOf("HEAD");
-  if (!head) return [];
+  const tip = head ?? (await git.commitOf("HEAD"));
+  if (!tip) return [];
   const branch = manager.branch(space, id);
   const own = branch === null ? undefined : await git.commitOf(`refs/remotes/origin/${branch}`);
   const tried = own ? [own] : ["refs/remotes/origin/HEAD", ...(await git.branches()).slice(0, mostTried).map(({ name }) => `refs/remotes/origin/${name}`)];
@@ -94,17 +96,24 @@ export async function unpushedWorkflows(s: Services, space: UserSpace, id: strin
     if (!base) continue;
     let changed: FileChange[];
     // Where only the newest commits are here, two branches can have none in common.
-    try { changed = await git.diff(base, head, { fromAncestor: true }); } catch (error) { if (error instanceof UserError) continue; throw error; }
-    return changed.map(({ path }) => path).filter(runsOnHost).sort().slice(0, mostWorkflows);
+    try { changed = await git.diff(base, tip, { fromAncestor: true }); } catch (error) { if (error instanceof UserError) continue; throw error; }
+    return changed.map(({ path }) => path).filter(runsOnHost).sort().slice(0, mostWorkflows + 1);
   }
-  return (await standing(s, space, id)).sort().slice(0, mostWorkflows);
+  return (await standing(s, space, id)).sort().slice(0, mostWorkflows + 1);
 }
 
-/** Before a push: the files that run on the host must be exactly those the person was shown. Looked at anew each time. */
-export async function needWorkflowsShown(s: Services, space: UserSpace, id: string, shown: readonly string[] | undefined): Promise<void> {
-  const now = await unpushedWorkflows(s, space, id);
+/**
+ * Before a push: the files that run on the host must be exactly those the person was shown. Looked at anew each time. Gives the commit that was
+ * looked at. Only that one may be pushed, because an agent can commit while this is going on. Null when there is no commit yet.
+ */
+export async function needWorkflowsShown(s: Services, space: UserSpace, id: string, shown: readonly string[] | undefined): Promise<string | null> {
+  const manager = s.workspaceManager;
+  const head = manager.kind(space, id) === "clone" ? ((await manager.git(space, id).commitOf("HEAD")) ?? null) : null;
+  const now = head ? await unpushedWorkflows(s, space, id, head) : [];
+  if (now.length > mostWorkflows) throw new UserError("refused", tooManyWorkflows);
   const named = [...new Set((shown ?? []).map(inside))].sort();
   if (now.length !== named.length || now.some((path, at) => path !== named[at])) throw new UserError("conflict", changesWorkflows);
+  return head;
 }
 
 /** What a commit and a push would hold. */
@@ -114,7 +123,7 @@ export async function gitFiles(s: Services, space: UserSpace, id: string): Promi
   const git = manager.git(space, id);
   const changed = (await git.status()).slice(0, 5000);
   const state = await git.state();
-  return { changed, unpushed: state?.ahead ?? 0, workflows: await unpushedWorkflows(s, space, id), defaultBranch: manager.kind(space, id) === "clone" ? defaultBranch(manager.folder(space, id)) : null };
+  return { changed, unpushed: state?.ahead ?? 0, workflows: (await unpushedWorkflows(s, space, id)).slice(0, mostWorkflows), defaultBranch: manager.kind(space, id) === "clone" ? defaultBranch(manager.folder(space, id)) : null };
 }
 
 /** One line for each file where git has no lines to show. */

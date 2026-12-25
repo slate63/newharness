@@ -68,6 +68,9 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
   if (Boolean(certFile) !== Boolean(keyFile)) return { ok: false, reason: "Set both NH_CERT_FILE and NH_KEY_FILE, or neither." };
   const address = checkPublicAddress({ publicUrl, hasCertificate: Boolean(certFile), trustedProxies, ...(panelUrl ? { panelUrl } : {}) });
   if (!address.ok) return { ok: false, reason: address.reason };
+  // It becomes part of a command that people copy, so nothing in it may mean something to a shell.
+  const runnerImage = value("NH_RUNNER_IMAGE") ?? "ghcr.io/slate63/newharness-server:edge";
+  if (!/^\w[\w./:@-]{0,299}$/.test(runnerImage)) return { ok: false, reason: "NH_RUNNER_IMAGE must be the name of an image, such as ghcr.io/slate63/newharness-server:edge." };
   // Nothing was said about the address, so the server is open to the home network it is on.
   const homeNetwork = !value("NH_PUBLIC_URL") && !panelUrl && !certFile && trustedProxies.length === 0;
   const firstLimits: Record<string, number> = {};
@@ -102,7 +105,7 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
         untriedServices: value("NH_UNTRIED_SERVICES") === "1",
         // It is used only where the command sandbox does not work, and tries itself out first.
         engine: process.platform === "linux" ? { deno: "/usr/local/bin/deno", folder: `${programs}/engine`, start: `${programs}/engine-start` } : null,
-        version: (JSON.parse(readFileSync(join(root, "apps/server/package.json"), "utf8")) as { version: string }).version,
+        version: (JSON.parse(readFileSync(join(root, "apps/server/package.json"), "utf8")) as { version: string }).version, runnerImage,
       },
       helper: { runDir, port, bind: value("NH_BIND") ?? "0.0.0.0", hosts: address.hosts, homeNetwork, trustedProxies, ...(certFile && keyFile ? { certFile, keyFile } : {}), ...(storage.address ? { database: storage.address } : {}) },
       postgres: storage.postgres,

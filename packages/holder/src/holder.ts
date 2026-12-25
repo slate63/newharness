@@ -1,0 +1,381 @@
+import { createHash } from "node:crypto";
+import { createReadStream, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { ConnectionRecord, FrameWire } from "@newharness/nethelper";
+import { type Ability, type DeviceKind, type FolderMode, type FromHolder, type HeldFolder, type HolderCall, type HolderProblem, holderResults, ToHolder } from "@newharness/protocol/holder";
+import { type Channel, greetAsHolder, type KeyPair, WrongServer } from "@newharness/protocol/holder-channel";
+import { z } from "zod";
+import { type CommandPlace, Commands, type Engine, keyOf, Problem, type WayOut } from "./commands.ts";
+import { type Kept, type Ledger, Ledgers, type Outcome } from "./ledger.ts";
+import { FolderPlaces } from "./places.ts";
+import { Streams } from "./streams.ts";
+import { folderOf } from "./way-out.ts";
+
+/** A folder of this computer that its owner offers. `host` is where it is, and is never sent. */
+export type OwnFolder = { held: HeldFolder; host: string };
+export type HolderOptions = {
+  /** A wire for one connection. It resolves once the server can hear it, and is asked for again when that connection has ended. */
+  wire: () => Promise<FrameWire>;
+  kind: DeviceKind;
+  identity: KeyPair;
+  /** The key that the server has to prove, and its address for the log. */
+  server: { key: string; address: string };
+  /** For a computer that is not added yet: the code from the join text, and who is told when it worked. */
+  joining?: { code: string; name: string; joined: (by: { deviceId: string; server: string; account: string }) => void } | undefined;
+  folders: () => readonly OwnFolder[];
+  engine: Engine;
+  wayOut?: WayOut | undefined;
+  /** For the calls it has seen, the copies of folders, and what commands print. */
+  dataDir: string;
+  abilities: readonly Ability[];
+  platform: string;
+  appVersion: string;
+  log?: (line: string) => void;
+};
+type Call = Extract<ToHolder, { type: "call" }>;
+type Question = Extract<FromHolder, { type: "asking" }>;
+/** One connection. */
+type Link = { say: (message: FromHolder) => void; streams: Streams; close: () => void; welcomed: boolean; refused: boolean };
+/** `link` is the connection on which the server last asked for this call: only there its result is awaited. */
+type Running = {
+  folderId: string; n: number; stop: AbortController; link: Link | undefined; alone?: NodeJS.Timeout | undefined;
+  question?: { asked: Question; answer: (given: { allow: boolean; feedback: string }) => void } | undefined;
+};
+
+const greetingWithin = 10_000;
+const welcomeWithin = 30_000;
+/** How long a command in the foreground goes on without a connection. */
+const aloneFor = 60_000;
+const outputEvery = 250;
+const mostShown = 16_384;
+const mostEntries = 200;
+
+/** From the strictest to the one that asks least. */
+const modes: readonly FolderMode[] = ["plan", "ask", "accept-edits", "auto-run"];
+export const stricter = (a: FolderMode, b: FolderMode): FolderMode => (modes.indexOf(a) <= modes.indexOf(b) ? a : b);
+
+/** Calls that change nothing in the folder. */
+const reads: ReadonlySet<string> = new Set(["readText", "readBytes", "exists", "list", "hash", "search", "changes", "background", "mirror.result", "port.open"] satisfies HolderCall["do"][]);
+/** Calls that wait for nobody, or a command could not be stopped while another one runs. */
+const atOnce: ReadonlySet<string> = new Set(["stop", "program.stop"] satisfies HolderCall["do"][]);
+/** What this version carries out. */
+const known: ReadonlySet<string> = new Set(["run", "start", "stop", "background"] satisfies HolderCall["do"][]);
+
+/** What every version says of a call, also of one that this version does not know. */
+const AnyCall = z.object({ type: z.literal("call"), n: z.number().int().positive(), folderId: z.string().min(1).max(64), call: z.object({ do: z.string() }) });
+/** The codes of the core's errors, as this protocol names them. */
+const problems: Record<string, HolderProblem> = { "not-found": "not-found", refused: "refused", conflict: "changed", invalid: "invalid", unavailable: "unavailable" };
+const words = {
+  lost: "The connection was lost for too long, so this was ended.", cancelled: "This was stopped.", paused: "This folder is paused on the computer.", gone: "This number is older than the last one this computer has seen, so it was not carried out.",
+  unwritten: "This computer could not write the call down, so it was not begun.", unkept: "This was carried out, but its result could not be kept.",
+};
+const refusals = {
+  code: "This join text is used up or older than 60 minutes. Make a new one in Settings, Computers.",
+  removed: "This computer was removed from the server. To add it again, make a new join text in Settings, Computers.",
+  "not-allowed": "This account may not add computers on this server.",
+  newer: "The server is older than this runner. Update the server first.",
+  older: "This runner is older than the server. Get the new version of its image and start it again.",
+};
+
+async function within<T>(ms: number, work: Promise<T>, late: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try { return await Promise.race([work, new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new Error(late)), ms); })]); } finally { clearTimeout(timer); }
+}
+
+/**
+ * The part of a runner that carries out the server's calls. It opens no connection itself: it is given wires, proves its key on each, and accepts a call
+ * only from the server that proves the key it was added with. Each call is carried out once, whatever happens to the connection or to this process.
+ */
+export class Holder {
+  readonly #options: HolderOptions;
+  readonly #ledgers: Ledgers;
+  readonly #commands: Commands;
+  readonly #places = new Map<string, FolderPlaces>();
+  readonly #running = new Map<string, Running>();
+  #joining: HolderOptions["joining"];
+  #link: Link | undefined;
+  #closed = false;
+  #said = "";
+  #entries: ConnectionRecord[] = [];
+  #entriesSoon: NodeJS.Timeout | undefined;
+
+  constructor(options: HolderOptions) {
+    this.#options = options;
+    this.#joining = options.joining;
+    this.#ledgers = new Ledgers(join(options.dataDir, "calls"));
+    this.#commands = new Commands({
+      engine: options.engine, wayOut: options.wayOut, folder: join(options.dataDir, "background"),
+      ended: (folderId, handle, exitCode) => this.#say({ type: "ended", folderId, handle, exitCode }),
+    });
+  }
+
+  /** Whether the server has welcomed this computer on the connection there is now. */
+  get connected(): boolean { return this.#link?.welcomed === true; }
+
+  /** Holds a connection and makes a new one whenever it ends. Resolves when it is closed, or when the server will not have this computer: trying again would not help. */
+  async run(): Promise<"closed" | "refused"> {
+    while (!this.#closed) {
+      const wire = await this.#options.wire();
+      if (this.#closed) { wire.close(); break; }
+      if (await this.#connection(wire) === "refused") return "refused";
+    }
+    return "closed";
+  }
+
+  /** Tells the server, ends every command and connects no more. */
+  async close(why: "quit" | "sleep" | "paused" = "quit"): Promise<void> {
+    this.#closed = true;
+    this.#say({ type: "bye", why });
+    this.#link?.close();
+    clearTimeout(this.#entriesSoon);
+    for (const { stop } of this.#running.values()) stop.abort(new Problem("cancelled", words.cancelled));
+    await this.#commands.close();
+  }
+
+  /** A connection that this computer's network helper made or refused, for the server's log. */
+  logConnection(entry: ConnectionRecord): void {
+    if (this.#entries.push(entry) > 1000) this.#entries.shift();
+    this.#entriesSoon ??= setTimeout(() => this.#sendEntries(), 1000);
+  }
+  #sendEntries(): void {
+    this.#entriesSoon = undefined;
+    if (!this.connected || !this.#entries.length) return;
+    const entries = this.#entries.splice(0, mostEntries).map((entry) => ({
+      at: entry.at.slice(0, 40), purpose: entry.purpose.slice(0, 40), host: entry.host.slice(0, 300), port: entry.port, allowed: entry.allowed, reason: entry.reason.slice(0, 400),
+      bytesUp: entry.bytesUp, bytesDown: entry.bytesDown, folderId: folderOf(entry),
+    }));
+    this.#say({ type: "connections", entries });
+    if (this.#entries.length) this.#entriesSoon = setTimeout(() => this.#sendEntries(), 1000);
+  }
+
+  /** The same line is written once, however often it comes in a row. */
+  #log(line: string): void { if (line !== this.#said) this.#options.log?.(line); this.#said = line; }
+  #say(message: FromHolder): void { if (this.connected) this.#link?.say(message); }
+
+  async #connection(wire: FrameWire): Promise<"over" | "refused"> {
+    const { identity, kind, server } = this.#options;
+    let channel: Channel;
+    try { channel = await within(greetingWithin, greetAsHolder(wire, { identity, kind, joining: this.#joining !== undefined }, server.key), "The server did not greet in time."); } catch (error) {
+      this.#log(error instanceof WrongServer ? `The server at ${server.address} has another key than the one this runner was added to. Nothing was sent.` : `No connection to ${server.address}: ${(error as Error).message}`);
+      wire.close();
+      return "over";
+    }
+    const link: Link = { say: (message) => channel.send(message), streams: new Streams(channel), close: () => wire.close(), welcomed: false, refused: false };
+    this.#link = link;
+    const late = setTimeout(() => { if (!link.welcomed) wire.close(); }, welcomeWithin);
+    try {
+      if (this.#joining) link.say({ type: "join", code: this.#joining.code, name: this.#joining.name, platform: this.#options.platform });
+      else this.#sayHere(link);
+      for (;;) {
+        const frame = await wire.next();
+        if (typeof frame === "string") throw new Error("The server sent something that is not encrypted.");
+        const received = channel.receive(frame);
+        if (!received) continue;
+        if ("bytes" in received) link.streams.data(received.stream, received.bytes);
+        else if (this.#take(received.message, link) === "refused") return "refused";
+      }
+    } catch (error) {
+      if (!this.#closed && !link.refused) this.#log(`The connection to ${server.address} has ended: ${(error as Error).message}`);
+      return "over";
+    } finally {
+      clearTimeout(late);
+      this.#link = undefined;
+      link.streams.close();
+      channel.close();
+      wire.close();
+      this.#lost(link);
+    }
+  }
+  #sayHere(link: Link): void {
+    const { abilities, appVersion, platform, folders } = this.#options;
+    link.say({ type: "here", appVersion, platform, abilities: [...abilities], folders: folders().map(({ held }) => held), last: this.#ledgers.last() });
+  }
+
+  /** What runs for this connection goes on for a while. The server asks for it again when it is back. */
+  #lost(link: Link): void {
+    if (this.#closed) return;
+    for (const running of this.#running.values()) {
+      if (running.link !== link) continue;
+      running.link = undefined;
+      running.alone = setTimeout(() => running.stop.abort(new Problem("cancelled", words.lost)), aloneFor);
+    }
+    this.#commands.alone();
+  }
+
+  #take(raw: unknown, link: Link): "refused" | undefined {
+    const { data: message } = ToHolder.safeParse(raw);
+    if (!message) {
+      const { data: other } = AnyCall.safeParse(raw);
+      if (other && link.welcomed) this.#call(other, undefined, link);
+      // Anything else is from a newer version, which cannot count on an answer.
+      return undefined;
+    }
+    switch (message.type) {
+      case "joined":
+        if (!this.#joining) return undefined;
+        this.#joining.joined(message);
+        this.#joining = undefined;
+        this.#log(`Added to ${message.server} for ${message.account}.`);
+        this.#sayHere(link);
+        return undefined;
+      case "welcome":
+        if (this.#joining) return undefined;
+        link.welcomed = true;
+        this.#commands.notAlone();
+        this.#log(`Connected to ${this.#options.server.address}.`);
+        this.#sendEntries();
+        return undefined;
+      case "refused":
+        this.#log(refusals[message.why]);
+        link.refused = true;
+        if (message.why !== "older" && message.why !== "newer") return "refused";
+        // Another version may be there after an update, so it is tried again.
+        link.close();
+        return undefined;
+      case "call": if (link.welcomed) this.#call(message, message, link); return undefined;
+      case "cancel": this.#running.get(keyOf(message.folderId, String(message.n)))?.stop.abort(new Problem("cancelled", words.cancelled)); return undefined;
+      case "ack": this.#ledgers.known(message.folderId)?.ack(message.n); return undefined;
+      case "answer": {
+        const question = this.#running.get(keyOf(message.folderId, String(message.n)))?.question;
+        if (question?.asked.answerable && question.asked.hash === message.hash) question.answer(message);
+        return undefined;
+      }
+      case "credit": link.streams.credit(message.stream, message.bytes); return undefined;
+      case "end": link.streams.end(message.stream, message.problem); return undefined;
+      // For the desktop app.
+      case "notice": return undefined;
+    }
+  }
+  /** `call` is absent when this version cannot read it. */
+  #call({ folderId, n, call: { do: name } }: z.infer<typeof AnyCall>, call: Call | undefined, link: Link): void {
+    const id = keyOf(folderId, String(n));
+    const answer = (outcome: Kept) => this.#answer(link, folderId, n, outcome);
+    const already = this.#running.get(id);
+    if (already) {
+      // Asked again after a new connection: it goes on, and the answer comes here.
+      clearTimeout(already.alone);
+      already.link = link;
+      if (already.question) link.say(already.question.asked);
+      return;
+    }
+    let ledger: Ledger;
+    try {
+      ledger = this.#ledgers.of(folderId);
+      const found = ledger.find(n);
+      if (found === "gone") return answer({ ok: false, value: null, problem: "refused", message: words.gone });
+      if (found === "begun") return answer({ ok: false, value: null, problem: "interrupted", message: words.unkept });
+      if (found !== "new") return answer(found);
+      ledger.begin(n);
+    } catch (error) {
+      this.#log(`A call could not be written down: ${(error as Error).message}`);
+      return answer({ ok: false, value: null, problem: "unavailable", message: words.unwritten });
+    }
+    const running: Running = { folderId, n, stop: new AbortController(), link };
+    this.#running.set(id, running);
+    void this.#carry(running, name, call).then(({ outcome, whole }) => {
+      let kept: Kept = outcome;
+      try {
+        ledger.finish(n, outcome, whole);
+        const found = ledger.find(n);
+        if (typeof found === "object") kept = found;
+      } catch (error) { this.#log(`A result could not be kept: ${(error as Error).message}`); }
+      clearTimeout(running.alone);
+      this.#running.delete(id);
+      if (running.link) this.#answer(running.link, folderId, n, kept);
+    });
+  }
+
+  async #carry(running: Running, name: string, message: Call | undefined): Promise<{ outcome: Outcome; whole?: string | undefined }> {
+    const { signal } = running.stop;
+    try {
+      if (!known.has(name)) throw new Problem("unknown", "This version does not know that kind of call.");
+      if (!message) throw new Problem("invalid", "This call cannot be read.");
+      const { value, whole } = await this.#do(message, running);
+      if (signal.aborted) throw signal.reason;
+      return { outcome: { ok: true, value: holderResults[message.call.do].parse(value) }, whole };
+    } catch (error) {
+      const reason = signal.aborted ? signal.reason as unknown : error;
+      const code = (reason as { code?: unknown }).code;
+      const problem = reason instanceof Problem ? reason.problem : typeof code === "string" ? problems[code] : undefined;
+      if (problem) return { outcome: { ok: false, value: null, problem, message: (reason as Error).message.slice(0, 4000) } };
+      // The words of an error that nobody foresaw can name places on this computer.
+      this.#log(`A call of the kind ${name} failed: ${String(reason)}`);
+      return { outcome: { ok: false, value: null, problem: "failed", message: "This failed on the computer. Its log says why." } };
+    }
+  }
+
+  async #do(message: Call, running: Running): Promise<{ value: unknown; whole?: string | undefined }> {
+    const { folderId, ownerId, conversationId, n, call } = message;
+    const { signal } = running.stop;
+    const own = this.#options.folders().find(({ held }) => held.id === folderId);
+    // A runner also gets copies of folders that live on the server. The app has nothing but its own.
+    if (!own && this.#options.kind !== "runner") throw new Problem("not-found", "There is no such folder on this computer.");
+    if (own?.held.paused) throw new Problem("paused", words.paused);
+    if (own) await this.#ask(message, own.held, running);
+    const place: CommandPlace = { folderId, ownerId, conversationId, roots: () => [{ inside: "/workspace", host: own?.host ?? this.#copyOf(ownerId, folderId), writable: true }] };
+
+    if (atOnce.has(call.do)) return call.do === "stop" ? { value: await this.#commands.stop(folderId, call.handle) } : { value: null };
+    let places = this.#places.get(folderId);
+    if (!places) this.#places.set(folderId, (places = new FolderPlaces()));
+    const leave = await (reads.has(call.do) ? places.reading : places.changing).take(signal);
+    try {
+      switch (call.do) {
+        case "run": return await this.#showing(running, (onOutput) => this.#commands.run(place, n, call, { signal, onOutput }));
+        case "start": return { value: await this.#commands.start(place, n, call) };
+        case "background": return { value: this.#commands.background(folderId, call.handle) };
+        default: throw new Problem("unknown", "This version does not know that kind of call.");
+      }
+    } finally { leave(); }
+  }
+
+  /** The stricter of the two modes holds. The answer of a person counts only for exactly what was shown. */
+  async #ask({ mode, call, folderId, n }: Call, held: HeldFolder, running: Running): Promise<void> {
+    if (call.do !== "run" && call.do !== "start") return;
+    const holds = stricter(mode, held.mode);
+    if (holds === "auto-run") return;
+    if (holds === "plan") throw new Problem("refused", "No command runs in this folder while it is only looked at.");
+    const title = `Run a command in ${held.name}?`, subject = call.command;
+    const hash = createHash("sha256").update(`${title}\n${subject}`).digest("hex");
+    const asked: Question = { type: "asking", folderId, n, why: "command", title, subject, subjectKind: "command", hash, answerable: held.answersFromWeb };
+    const { signal } = running.stop;
+    const { allow, feedback } = await new Promise<{ allow: boolean; feedback: string }>((answer, fail) => {
+      if (signal.aborted) return void fail(signal.reason as Error);
+      signal.addEventListener("abort", () => fail(signal.reason as Error), { once: true });
+      running.question = { asked, answer };
+      running.link?.say(asked);
+    }).finally(() => { running.question = undefined; });
+    running.link?.say({ type: "asked", folderId, n, allow, feedback, by: "web" });
+    if (!allow) throw new Problem("refused", feedback || "The person did not allow this command.");
+  }
+
+  /** Where the copy of a folder is that lives on the server. Each person has one of their own. */
+  #copyOf(ownerId: string, folderId: string): string {
+    const host = join(this.#options.dataDir, "copies", keyOf(ownerId, folderId), "workspace");
+    mkdirSync(host, { recursive: true, mode: 0o700 });
+    return host;
+  }
+
+  /** What a command prints is shown while it runs, in few messages. When there is more than fits, the last of it counts. */
+  async #showing<T>(running: Running, work: (onOutput: (text: string) => void) => Promise<T>): Promise<T> {
+    let waiting = "";
+    const show = () => {
+      if (!waiting) return;
+      running.link?.say({ type: "output", folderId: running.folderId, n: running.n, text: waiting });
+      waiting = "";
+    };
+    const timer = setInterval(show, outputEvery);
+    try { return await work((text) => { waiting = (waiting + text).slice(-mostShown); }); } finally { clearInterval(timer); }
+  }
+
+  /** The stream of a long output is a new one each time, because it does not outlive a connection. */
+  #answer(link: Link, folderId: string, n: number, { whole, ...outcome }: Kept): void {
+    if (this.#link !== link) return;
+    const stream = whole === undefined ? undefined : link.streams.open();
+    try { link.say({ type: "result", folderId, n, ...outcome, ...(stream === undefined ? {} : { value: { ...(outcome.value as object), stream } }) }); } catch (error) {
+      this.#log(`A result could not be sent: ${(error as Error).message}`);
+      link.close();
+      return;
+    }
+    if (whole !== undefined && stream !== undefined) void link.streams.send(stream, createReadStream(whole));
+  }
+}

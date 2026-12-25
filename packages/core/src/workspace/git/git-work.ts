@@ -77,8 +77,8 @@ export const sameWork = (then: Stand, now: Stand): boolean => then.place === now
 
 /** What is in the folder may have been written by a model, so links are not followed and only a plain file of a sensible size is read. */
 export function readSmall(root: string, path: string, most: number): Uint8Array | undefined {
-  const size = lstatSync(join(root, path), { throwIfNoEntry: false })?.size;
-  return size === undefined || size > most ? undefined : readInside(root, join(root, path));
+  const bytes = readInside(root, join(root, path), most + 1);
+  return bytes && bytes.length <= most ? bytes : undefined;
 }
 export function configHash(root: string): string {
   const config = readSmall(root, ".git/config", 10_000_000);

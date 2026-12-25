@@ -134,8 +134,8 @@ export function problemOf(draft: ConnectorDraft, workspace: Mount): string {
 /** The file in the root of the workspace. Undefined without one; a link, a folder and a pipe are none. */
 export function readServerFile(folder: string): string | undefined {
   const path = join(folder, ".mcp.json");
-  if ((lstatSync(path, { throwIfNoEntry: false })?.size ?? 0) > fileLimits.bytes) throw tooLarge();
-  const bytes = readInside(folder, path);
+  const bytes = readInside(folder, path, fileLimits.bytes + 1);
+  if (bytes && bytes.length > fileLimits.bytes) throw tooLarge();
   return bytes && Buffer.from(bytes).toString("utf8");
 }
 

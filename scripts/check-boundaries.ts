@@ -41,4 +41,12 @@ for (const rule of rules) {
     });
   }
 }
+// The checks of a push run what is not tagged, and have to stay fast.
+const needsMore = /fixtures\/(server|harness|assistant|leaving|helper-with-web)\.ts"|storage\/database\.ts"|\.listen\(/;
+for (const file of globSync("{packages,apps,tests/unit}/**/*.test.{ts,tsx}", { exclude: ["**/node_modules/**"] })) {
+  const text = readFileSync(file, "utf8");
+  if (!needsMore.test(text) || /^ \* @module-tag slow$/m.test(text)) continue;
+  console.error(`${file}: a test with a real server, database or connection begins with a comment that holds "@module-tag slow"`);
+  failures++;
+}
 if (failures) process.exit(1);

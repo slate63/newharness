@@ -97,6 +97,8 @@ A job waits as well, also one that began by itself. Its state is then **Waiting 
 
 ## Folders that lie on a computer
 
+> This needs an app for that computer, and the app is not released yet. A runner cannot link folders. What follows says how the web page behaves once there is one.
+
 A computer can link folders of its own. They belong to whoever added the computer, and nobody else sees or reaches them, administrators included. The files stay where they are: the server asks the computer for each file, and the computer decides and asks its person.
 
 - **To work in one,** press **Agent**, then **Location**, and choose the computer with the name of the folder. That works from any browser. Beside the name stands whether it is connected, paused there or no longer linked.

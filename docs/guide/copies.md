@@ -10,7 +10,11 @@ To go on from a conversation in a copy, rest on the send button and choose **Sen
 
 The copy holds everything the workspace holds, also what git ignores. In a git repository the work gets a branch of its own. The first message waits until the copy is ready.
 
-A workspace can have five copies. They count towards your storage limit. A folder of the server's machine cannot be copied.
+If another agent is working in the workspace, the page says so and suggests a copy. **Make a copy** on the page of the workspace makes one without starting any work.
+
+A workspace can have five copies. They count towards your storage limit. A copy of a copy counts for the first workspace. A folder of the server's machine cannot be copied, and an incognito conversation cannot have a copy.
+
+Which hosts and commands you allowed, and your sign-ins, are those of the workspace. They are not set anew for the copy.
 
 ## See what changed
 
@@ -28,14 +32,14 @@ Files that git ignores are left out.
 ## Bring it back
 
 - **Bring back** writes the changes into the workspace. They are not committed. You can undo them there, in the history of a file.
-- **Take over as a branch** commits everything in the copy under your name and gives the workspace the branch. It does not switch to it. Protected files are part of the branch, and the dialog names them.
+- **Take over as a branch** is there for git repositories. It asks for your name and address for commits, commits everything in the copy under them, and gives the workspace the branch. It does not switch to it. Protected files are part of the branch, and the dialog names them.
 - **Get the newest from** the workspace goes the other way. The agent in the copy is told which files changed in both places.
 
-If something changed since you looked, nothing is written. Look again.
+If something changed since you looked, nothing is written. Look again. If more than 2,000 files changed, only **Take over as a branch** works.
 
 ## When copies go away
 
-A copy with nothing to bring back is deleted with its conversation, or seven days after it was last used. A copy with changes stays until you delete it. If you delete its conversation, you are asked about the copy.
+A copy with nothing to bring back is deleted with its conversation, or seven days after it was last used. A copy with changes stays until you delete it. If you delete its conversation, you choose between **Keep the copy** and **Delete both**.
 
 If you delete the workspace, its copies stay as workspaces of their own.
 

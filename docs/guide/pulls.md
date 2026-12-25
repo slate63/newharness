@@ -55,6 +55,8 @@ A workspace that was cloned from a host you saved shows the open pull requests o
 
 **Open pull request** pushes the branch the workspace stands on and opens a pull request from it. On the first branch of the repository, such as `main`, a new branch is made before that, named after the title. Commit first: files that are not committed do not go along.
 
+Tick **Draft** to show others that it is not finished. A draft cannot be merged yet.
+
 The page of a pull request shows:
 
 - **Checks**: what the host runs for the newest commit, with the end of the log where the host gives it.
@@ -63,9 +65,11 @@ The page of a pull request shows:
 
 **Switch to this branch** brings its newest commits into the workspace. **Commit and push** adds your changes to it. New files that may hold a key, such as `.env` or `id_rsa`, are not ticked there. A pull request from a fork can be looked at and tried out, but not pushed to.
 
-**Merge** names the commit it merges. When somebody has pushed a newer one meanwhile, nothing is merged, and you look at it again first.
+**Look again** asks the host at once, and **Open at the host** leads to the page there.
 
-**Watch** tells you when a check fails, when all have passed, when somebody else remarks on it, and when it is merged or closed. NewHarness asks the host for that: every 20 seconds while you look at the page, every minute while checks run, else every 5 minutes, and every half hour after a day without change. It ends by itself when the pull request is merged or closed, or after 14 days without change. You can watch 20 at a time. Which of your devices are told is set under **Phone and notifications** in the settings.
+**Merge** lets you choose how: **Keep all commits, and add one that joins them**, **Make one commit of all**, or **Put the commits on top, one by one**. The host can refuse a way that the repository does not allow. The dialog names the commit it merges. When somebody has pushed a newer one meanwhile, nothing is merged, and you look at it again first.
+
+**Watch** tells you when a check fails, when all have passed, when somebody else remarks on it, and when it is merged or closed. NewHarness asks the host for that: every 20 seconds while you look at the page, every minute while checks run, else every 5 minutes, and every half hour after a day without change. It ends by itself when the pull request is merged or closed, or after 14 days without change. You can watch 20 at a time. Every phone or program you added under **Phone and notifications** is told; there is no switch for this kind of news.
 
 **Let the agent fix this** gives the failed checks, with the last 150 lines of their logs, to agent work in the workspace. **Send to the agent** does the same with remarks. A remark by somebody who is not a member of the repository goes along only when you send that one. The agent changes files in the workspace, and nothing is pushed: look at the changes, then press **Commit and push**, on the page or in the conversation.
 

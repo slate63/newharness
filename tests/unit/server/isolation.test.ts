@@ -1,3 +1,7 @@
+/**
+ * A real server or core with its database.
+ * @module-tag slow
+ */
 import { zipSync, strToU8 } from "../../../packages/core/node_modules/fflate/esm/browser.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { methods, type MethodName } from "../../../packages/protocol/src/index.ts";

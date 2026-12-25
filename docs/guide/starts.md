@@ -29,7 +29,7 @@ The assistant can begin without you: at a time, when another program calls, or w
 | **When another program calls** | Who calls, and how many runs an hour are allowed. You get an address and a secret. |
 | **Something new in a feed** | The address of an RSS, Atom or JSON feed. It is asked every 15 minutes or less often. |
 | **Something new in a repository** | The whole address of the repository, and what to watch: commits, pull requests, issues, releases or failed runs. |
-| **New mail** | A mail account that you connected under **MCP**, and a folder. You can limit it to a sender or to words in the subject. |
+| **New mail** | A mail account that you connected under **MCP**, and a folder. It is asked every 5 minutes or less often. You can limit it to a sender or to words in the subject. |
 | **Files changed** | A workspace, and which files. It starts once nothing has changed for a while, 30 seconds unless you choose otherwise. |
 
 A time that was missed while the server was off is made up once when it starts again. **Once** is left out when it is more than a day late.
@@ -39,7 +39,7 @@ A repository on a [git host](pulls.md) you saved is read with your account, ever
 ## What it does
 
 - **Agent work** works in a workspace, with files and commands. You choose the permissions, the most steps and the most minutes.
-- **Chat** answers in a new chat, which stands among your other chats. It can belong to a project.
+- **Chat** answers in a new chat, which stands among your other chats. It can belong to a project. The ten newest chats of a start stay in the list and older ones are archived, except those you pinned or wrote in.
 - **Only tell me** sends you a notification and uses no model.
 
 Research cannot start by itself yet. Press **Research** in a chat instead.
@@ -76,7 +76,7 @@ With a header `Idempotency-Key`, a call that is sent twice counts once.
 
 A server at home can be called only from your own network. For a repository on the internet choose **Something new in a repository**: then your server asks there, and nothing has to be opened.
 
-Calls above the number for an hour wait together for the next run.
+You allow 1 to 60 runs an hour. Calls above that number wait together for the next run, at most 50 of them. One call can bring at most 1 MB.
 
 ## What counts as new
 
@@ -89,6 +89,8 @@ In a repository that is read with your account, what that account does starts no
 At GitLab a commit counts as yours when it has an e-mail address of your GitLab account. If work that watches commits also makes some in the same repository, under another address, it could start itself again and again.
 
 A repository and a mail folder are asked once when you save, so that can take a moment. If the host cannot tell what you want to watch, or the folder does not exist, the form says so.
+
+In a workspace or folder at most 20,000 files are watched.
 
 When a feed cannot be read ten times in a row, or is gone, the start is switched off and you are told.
 
@@ -105,6 +107,8 @@ Under **MCP tools it may use unasked** you can name tools that need no yes, with
 ## Seeing what happened
 
 Each start shows its next time, if it has one, how its last run ended, and what is wrong with it, if anything. **History** lists the last 100 runs with the time, the result and the reason, and leads to the conversation. What started a run can be read there for 30 days.
+
+After five failed runs in a row the start is switched off, and you are told.
 
 | It says | It means |
 |---|---|

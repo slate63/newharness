@@ -1,6 +1,6 @@
 # The HTTP API
 
-Everything the interface can do, a program of yours can do too, with an API key. It uses the same requests, the same checks and the same refusals as the interface.
+Most of what the interface can do, a program of yours can do too, with an API key. What needs a person in a browser is [listed below](#what-a-key-can-never-do). It uses the same requests, the same checks and the same refusals as the interface.
 
 - [Make a key](#make-a-key)
 - [Make a request](#make-a-request)
@@ -17,6 +17,7 @@ In **Settings**, **API**, choose **Make a key**. It needs your password.
 
 - **Reading only** can look at everything you can see and changes nothing. **Reading and changing** can do what you can do, including deleting things, starting work and answering permission requests. Some requests only a person can agree to, in a browser: a change to this app that the assistant proposes, handing a file to an MCP server, sending a mail, deleting an event, and moving the commands of a workspace to another computer or back. A key can still decline to hand over a file.
 - An end date is optional.
+- One person can have up to 50 keys.
 - The key is shown once. The server keeps only a hash of it, so a lost key is replaced, not found.
 
 A key acts as you and has your role. It can see nothing that you cannot. Whoever has it can do the same, so keep it like a password: not in a command's arguments on a shared machine, and not in a repository.
@@ -98,11 +99,12 @@ Files go in as the plain body of a `POST` to an address of their own, with the s
 
 | Address | What it takes |
 |---|---|
-| `/api/upload?conversation=<id>&name=<file name>` | A file for a message. Name the `id` it answers with in `attachments` of `conversations.send` |
+| `/api/upload?conversation=<id>&name=<file name>` | A file for a message. With `private=1` it is marked as private. Name the `id` it answers with in `attachments` of `conversations.send` |
 | `/api/picture-view?conversation=<id>&attachment=<id>` | A smaller copy of a picture for the model: PNG or JPEG, up to 3 MB and 1,568 points on its longest side. With `file` in place of `attachment` it is for a file the conversation made |
 | `/api/project-file?project=<id>&name=<file name>` | A reference file for a project |
 | `/api/skill?name=<file name>` | A skill. It is scanned, and `skills.install` installs it |
 | `/api/connector-bundle?name=<file name>` | A `.mcpb` bundle. It is read, and `connectors.save` saves it |
+| `/api/plugin?name=<file name>` | A plugin: `.zip`, `.tar` or `.tar.gz`, up to 50 MB. It answers with what the plugin would bring, and `plugins.install` installs it |
 | `/api/memory-import?name=<file name>` | A list of memories: `.txt`, `.md`, `.json` or `.zip`, up to 5 MB. It answers with up to 500 lines, and nothing is kept before `memory.import`. For the next lines add `skip=<number>` |
 | `/api/workspace?name=<file name>` | A `.zip`, `.tar` or `.tar.gz` that becomes a workspace. The answer comes when everything is unpacked, and `leftOut` in it counts links that lead out, devices and the like, which no workspace gets |
 | `/api/workspace-file?workspace=<id>&path=<path>` | One file for a workspace, up to 200 MB. It answers with `act`, the change that `workspaces.undoFile` takes back. Over a file that is there it needs `replace=1`, and while a helper works on that file `evenIfHelper=1`; without them the answer is 409, and `reason` in it says which one is missing. A key cannot change files that make programs run, such as `.envrc` |
@@ -153,4 +155,19 @@ There are no live events over HTTP. An incognito conversation made this way stay
 
 ## What a key can never do
 
-A key cannot make, list or remove API keys, or change your password or second factor. An administrator's key cannot make password reset codes or remove someone's second factor. Nor can a key add, change or remove a device for notifications, or say which hosts they may go to, or change the address at which the server is reached, or make the secret with which other programs start work, or answer what your own computer asks about a folder on it. Those need a browser, so a stolen key cannot be turned into a new way in to your account or a lasting way out of it. A key can start the sign-in to an MCP server, but not finish it with a pasted address.
+Some things need a person in a browser, so that a stolen key cannot be turned into a new way in to your account or a lasting way out of it. A key cannot:
+
+- make, list or remove API keys, or change your password or second factor. An administrator's key cannot make password reset codes or remove someone's second factor.
+- add, change or remove a device for notifications, or say which hosts they may go to.
+- change the address at which the server is reached.
+- add, change or remove a [computer](guide/computers.md), choose where the commands of a workspace or an MCP server run, or answer what your own computer asks about a folder on it.
+- list or change which [folders of the server's machine](guide/folders.md) are offered to people.
+- save, test or remove a [git host](guide/pulls.md), open, push to, answer, watch or merge a pull request, have the agent repair one, or post a review.
+- share a copy, or offer a helper or a skill to others.
+- use [terminals](guide/terminals.md) or [previews](guide/previews.md).
+- set a goal for a conversation.
+- fetch skills from an address, or keep sources of skills. It can upload a skill.
+- make the secret with which other programs start work.
+- write to files that make programs run, such as `.envrc`.
+- turn speech into text or text into speech.
+- finish the sign-in to an MCP server with a pasted address. It can start one.

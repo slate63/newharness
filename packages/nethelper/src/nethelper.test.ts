@@ -1,3 +1,7 @@
+/**
+ * Opens real connections on this computer.
+ * @module-tag slow
+ */
 import { mkdtempSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";

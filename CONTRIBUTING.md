@@ -1,6 +1,6 @@
 # Contributing
 
-Read the conventions below first, and the [decision records](docs/decisions/) that touch what you are changing.
+Read the conventions below first, and the [decision records](docs/decisions/) that touch what you are changing. How the parts fit together is in [Architecture](docs/development/architecture.md), and the other pages for developers are [listed here](docs/README.md#working-on-the-code).
 
 For a larger change, open an issue before you write code. For a security problem, follow [SECURITY.md](SECURITY.md) instead.
 
@@ -32,10 +32,12 @@ Then open <http://localhost:5173>.
 
 | Command | What it does |
 |---|---|
-| `pnpm build` | Builds the interface |
+| `pnpm build` | Builds the interface and the built-in shell |
 | `pnpm typecheck` | Checks types |
 | `pnpm lint` | Lints, and checks the import rules between packages |
-| `pnpm test` | The core unit tests, on a scripted model |
+| `pnpm test:fast` | Lint, types, and the unit tests that your changes touch, up to the first failure. Run it while you work, and push only once it passes |
+| `pnpm test` | All unit tests, the slow ones too, on a scripted model |
+| `pnpm test:slow` | Only the slow ones: those with a real server, database, connection or many files. `--changed origin/main` leaves out what your changes do not touch |
 | `pnpm test:security` | Builds the image and runs the core security tests inside it. Needs Docker, and on an AppArmor host the [AppArmor profile](docs/administration.md#apparmor-ubuntu-debian-and-others) |
 | `pnpm test:e2e` | The core browser tests. Run `pnpm build` first, and `pnpm exec playwright install chromium` once. `NH_BROWSER=firefox` or `webkit` picks another browser |
 | `pnpm conformance --model <model name> --tier chat` | Tests a real model, named as its model program lists it. `--tier agent` runs the agent tests, `--tier research` three researches on saved pages. It looks for a llama.cpp server at `http://localhost:18080`; `--address` and `--kind` change that |
@@ -44,7 +46,7 @@ Then open <http://localhost:5173>.
 
 The scripts in `tests/container` check whole milestones against the sample Compose file. Each starts containers under a project name of its own and removes them. The comment at the top of each says how to run it.
 
-GitHub Actions runs types, lint, the build and the core tests on every pull request: unit, browser and security. The scripts in `tests/container` and `pnpm conformance` are run by hand.
+GitHub Actions runs types, lint, the build and the unit tests on every push to a pull request. The slow tests, the browser tests and the tests in the image follow once it is no draft, and again on main and every night ([record 0063](docs/decisions/0063-tests-in-tiers.md)). So keep a pull request a draft while you work on it. A failed job lists the tests that failed in its summary, and `gh run view <run>` prints them. The scripts in `tests/container` and `pnpm conformance` are run by hand.
 
 ## Conventions
 
@@ -68,7 +70,9 @@ The tests are a small core: what guards a rule of safety, and one check that eac
 3. It needs a browser: `tests/e2e/`.
 4. It needs the real image and its sandbox: `tests/security/`.
 
-What tests share is in `tests/fixtures/`.
+A test file that uses a real server, database, connection or many files begins with a comment that holds `@module-tag slow`; `pnpm lint` asks for it. A test that fails now and then for no reason in the code gets `{ tags: ["quarantine"] }`, and an issue. It then runs every night only.
+
+What tests share is in `tests/fixtures/`. How the parts work, and how to read a failure, is in [Testing](docs/development/testing.md).
 
 ## Decision records
 
@@ -76,10 +80,10 @@ When a change alters how the product is meant to work, or settles an open questi
 
 ## Pull requests
 
-Before you send one, run:
+Before each push, run:
 
 ```bash
-pnpm typecheck && pnpm lint && pnpm test
+pnpm test:fast
 ```
 
 Say what changed, why, and what you ran to check it, including anything that failed or that you could not test. Contributions are accepted under the project's licence, Apache-2.0.

@@ -15,7 +15,7 @@ Research answers a larger question with a report. The assistant searches the web
 
 Research needs a search service, which an administrator chooses under **The web**, see [The web](web.md#switching-it-on-for-the-server), and a model that is loaded with at least 8,192 tokens. The model need not be able to use tools.
 
-1. Write your question in the message box of a chat, or of a new one.
+1. Write your question in the message box of a chat, or of a new one. It can have up to 4,000 characters.
 2. Press **Research** beside the paperclip. On a phone it is in the menu of the paperclip.
 3. Choose how thorough it should be, and press **Start**.
 
@@ -33,7 +33,7 @@ A new chat begins as you set it up, with its model, its reasoning effort, its in
 
 ## The plan
 
-After a short while a card shows a plan: a title, up to three questions to you, and the parts to look into with the words to search for. Change what you like, and press **Start**. With the tick **Start without showing me the plan** it goes straight to work, also the next time.
+After a short while a card shows a plan: a title, up to three questions to you, and the parts to look into with the words to search for. Change what you like, and press **Start**. A plan has at most eight parts, with one to three searches each. With the tick **Start without showing me the plan** it goes straight to work, also the next time.
 
 ## While it works
 

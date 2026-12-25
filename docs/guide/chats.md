@@ -1,5 +1,7 @@
 # Chats
 
+This guide is about models, earlier chats and what a reply took. How to begin, attach files, change a message and chat incognito is in [First steps](first-steps.md). Everything you can type with `/` and `@` is in [Commands and keys](../reference/commands-and-keys.md).
+
 ## A model of your own for new chats
 
 Under the message box of a new chat you choose which model answers and how much it reasons. If you mostly want the same, choose it once in **Settings, General**:
@@ -47,6 +49,19 @@ Under each finished reply stands how many tokens went to the model, how many it 
 
 The server measures the times itself, for every kind of connection. The tokens come from the model program; if it does not count them, they are left out. Replies from before this was added show only what was recorded then. **Performance**, at the top of a chat, lists every request by itself, and all of them together.
 
+## Writing while it answers
+
+You need not wait for the end of a reply. The box then says "Add to the work under way". What you send waits until the step under way is done, and then the assistant reads it. Until then **Take back** puts it into the box again.
+
+To ask something else without disturbing the work, rest on the send button and choose **Send in a forked session**. It goes on in a copy of the chat, and this one stays as it is.
+
+## Several steps, and several helpers
+
+- `/goal` and a condition keeps the assistant working until the condition is met, such as `/goal every question in the list has an answer with a source`. A line above the message box shows the goal, and **Clear** takes it away. A goal can be set once the chat has begun. The model judges by itself whether it is reached, and it can be wrong. If it is asked twice in a row and no tool has worked in between, the work pauses. In a chat that happens soon, because many replies use no tool.
+- `/swarm` and a task has several [helpers](helpers.md) look into parts of it. In a chat they only read and look things up.
+
+Both work the same way in [agent work](agents.md), where helpers can also change files.
+
 ## Finding what was said in an earlier chat
 
 Ask as you would ask a person: "Which heater did we choose for the greenhouse?" or "What did we talk about last week?" The assistant then searches your earlier chats and reads on where it has to. The step shows which chats it found, and below the reply stands **From earlier chats**. Each name is a link that opens the chat at the right message and marks it for a moment. A result of the search in the menu opens at its message too.
@@ -57,6 +72,7 @@ Ask as you would ask a person: "Which heater did we choose for the greenhouse?" 
 - **It never finds** incognito chats and chats with an attachment marked private. From an incognito chat it searches nothing.
 - **When the model runs outside your network,** a card asks first, because what is found is sent there. You are asked once in each chat, and again if another machine answers.
 - **To switch it off,** open **Settings, Memory** and turn off **Look through earlier chats**.
+- **One search gives up to five chats,** or eight when you only ask about a time.
 
 ### Giving it a chat yourself
 

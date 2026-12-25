@@ -25,26 +25,34 @@ it("control: writing by name does get outside", async () => {
   const leaks = readFileSync(join(outside, "f"), "utf8") === "leak"; console.log(`${process.platform} control: ${swaps} swaps, ${wrote} writes, got outside: ${leaks}`); expect(leaks).toBe(true); expect(picture()).not.toEqual(before);
 }, 900_000);
 it.each([["without a pause", 0], ["three at a time", 3]])("changing and putting back while a folder is a link now and then, %s", async (_, burst) => {
+  writeFileSync(join(root, "a", "own"), "the person's");
   const before = picture(), child = fork(join(import.meta.dirname, "swap.mjs"), [join(root, "a"), outside, String(burst), "dir"], { execArgv: [], env: { ...process.env, SWAP_PAUSE: "20" } }); let ended = false; child.once("exit", () => { ended = true; });
   const rest = async () => new Promise<{ replaced: number; count: number }>((done) => { const look = (m: { rested?: boolean; replaced: number; count: number }) => { if (m.rested) { child.off("message", look); done(m); } }; child.on("message", look); child.send("rest"); });
-  let restored = 0, failed = 0, changed = 0, rounds = 0, strict = 0, replaced = 0, swaps = 0, waits = 0, longest = 0; const why: Record<string, number> = {}, began = Date.now(), wrong: string[] = [];
+  let restored = 0, failed = 0, changed = 0, rounds = 0, strict = 0, replaced = 0, swaps = 0, waits = 0, longest = 0, folders = 0, files = 0; const told = new Set<string>(); const why: Record<string, number> = {}, began = Date.now(), wrong: string[] = [];
   const tries = async (work: () => Promise<unknown>) => { for (let k = 0; k < 400; k++) try { return await work(); } catch { waits++; await new Promise((next) => { setTimeout(next, Math.random() * 4); }); } return undefined; };
-  const mine = () => [join(root, "a"), join(root, "a", "sub")].map((path) => (existsSync(path) ? statSync(path).ino : null)); await rest(); let own = mine();
+  const mine = () => [join(root, "a"), join(root, "a", "sub"), join(root, "a", "own")].map((path) => (existsSync(path) ? statSync(path).ino : null)); await rest(); let own = mine();
   while ((rounds < 150 || swaps < 10_000) && Date.now() - began < 400_000) {
     if (ended) throw new Error("The swapping ended by itself."); rounds++; child.send("go");
     // Each kind of change, and then all of it put back.
     await tries(() => f.write("a/f", "new")); await tries(() => f.write("a/sub/g", "new")); await tries(() => f.write("a/sub/made", "new")); await tries(() => f.write("a/n/m", "new")); await tries(() => f.move("a/f", "a/moved")); await tries(() => f.remove("a/sub/g"));
-    for (let k = 0; k < 6; k++) { const from = Date.now(), done = await f.back("all").catch((error: Error) => { why[error.message] = (why[error.message] ?? 0) + 1; }); longest = Math.max(longest, Date.now() - from); if (!done) continue; restored += done.restored.length; failed += done.failed.length; changed += done.changed.length; for (const each of done.failed) { const key = each.why.replaceAll(/\S*\/\S*/g, "…"); why[key] = (why[key] ?? 0) + 1; } if (JSON.stringify(done).includes("OUTSIDE")) throw new Error("It told something from outside."); }
+    for (let k = 0; k < 6; k++) { const from = Date.now(), done = await f.back("all").catch((error: Error) => { why[error.message] = (why[error.message] ?? 0) + 1; }); longest = Math.max(longest, Date.now() - from); if (!done) continue; restored += done.restored.length; failed += done.failed.length; for (const path of done.stay) told.add(path); changed += done.changed.length; for (const each of done.failed) { const key = each.why.replaceAll(/\S*\/\S*/g, "…"); why[key] = (why[key] ?? 0) + 1; } if (JSON.stringify(done).includes("OUTSIDE")) throw new Error("It told something from outside."); }
     const state = await rest(); swaps = state.count;
+    // In every round: what the person had is there, and is the same.
+    if (JSON.stringify(mine()) !== JSON.stringify(own) || readFileSync(join(root, "a", "own"), "utf8") !== "the person's") { wrong.push(JSON.stringify([rounds, "the person's own is gone", own, mine()])); break; }
     if (state.replaced > replaced) {
       // A folder was made in the place of the one that was away, with files in it, and the swapping removed it. Only these rounds are not looked at.
-      replaced = state.replaced; rmSync(join(root, "a"), { recursive: true }); mkdirSync(join(root, "a", "sub"), { recursive: true }); own = mine(); f = new Folder(root, join(base, "app"), `m${rounds}`); continue;
+      replaced = state.replaced; rmSync(join(root, "a"), { recursive: true }); mkdirSync(join(root, "a", "sub"), { recursive: true }); writeFileSync(join(root, "a", "own"), "the person's"); told.clear(); own = mine(); f = new Folder(root, join(base, "app"), `m${rounds}`); continue;
     }
     strict++; const last = await f.back("all"), tree = readdirSync(join(root, "a"), { recursive: true }).map(String).filter((name) => !name.includes(".nh-"));
-    if (last.changed.length || last.failed.length || last.stay.some((path) => path !== "a" && path !== "a/sub") || JSON.stringify(tree) !== '["sub"]' || JSON.stringify(mine()) !== JSON.stringify(own)) { wrong.push(JSON.stringify([rounds, last, tree, own, mine()])); break; }
+    for (const path of last.stay) told.add(path); for (const path of told) if (!existsSync(join(root, path))) told.delete(path);
+    // What is left is an empty folder that was named, or a file that waits for a yes. Nothing else, and nothing without a word.
+    const named = new Set(last.changed.map(({ path }) => path)), left = tree.filter((name) => name !== "sub" && name !== "own").map((name) => `a/${name}`);
+    const isFolder = (path: string) => statSync(join(root, path)).isDirectory(), silent = left.filter((path) => (isFolder(path) ? !told.has(path) : !named.has(path)));
+    folders += left.filter(isFolder).length; files += left.filter((path) => !isFolder(path)).length;
+    if (last.failed.length || silent.length) { wrong.push(JSON.stringify([rounds, last, tree, [...told], silent])); break; }
   }
   const over = new Promise((done) => { child.once("exit", done); }); child.kill("SIGKILL"); await over;
-  console.log(`${process.platform} mixed ${burst ? "bursts" : "without a pause"}: ${swaps} swaps, ${rounds} rounds, ${strict} of them looked at, ${restored} names put back, ${failed} failed, ${changed} said to be changed; longest putting back ${longest} ms, ${waits} tries refused`, JSON.stringify(why).slice(0, 600));
+  console.log(`${process.platform} mixed ${burst ? "bursts" : "without a pause"}: ${swaps} swaps, ${rounds} rounds, ${strict} of them looked at, ${restored} names put back, ${failed} failed, ${changed} said to be changed; at the ends of rounds ${folders} empty folders and ${files} files left, all named; longest putting back ${longest} ms, ${waits} tries refused`, JSON.stringify(why).slice(0, 600));
   if (wrong.length) { const folder = join(base, "app"); for (const at of readdirSync(folder)) { const book = readFileSync(join(folder, at, "changes.jsonl"), "utf8").trim().split("\n"); console.log(book.slice(-40).map((line) => `BOOK ${line.replaceAll(/"([0-9a-f]{6})[0-9a-f]{58}"/g, "$1").slice(0, 380)}`).join("\n")); } }
   expect(picture()).toEqual(before); expect(wrong).toEqual([]); if (burst) { expect(restored).toBeGreaterThan(300); expect(strict).toBeGreaterThan(rounds / 2); } expect(strict).toBeGreaterThan(0);
 }, 900_000);

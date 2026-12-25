@@ -125,6 +125,13 @@ describe.skipIf(windows)("putting back", () => {
     mkdirSync(join(root, "d", "n"), { recursive: true }); await new Promise((next) => { setTimeout(next, 200); }); renameSync(join(root, "d"), join(root, "b")); await killed("killed.ts", [root, store, "1", "m-made"], undefined); expect(existsSync(join(root, "d", "n"))).toBe(true);
     rmSync(join(root, "d"), { recursive: true }); renameSync(join(root, "b"), join(root, "d")); f.again(); expect((await f.back("all")).restored).toEqual([]); expect(picture(root)).toEqual(["folder d", "folder d/n"]);
   });
+  it("what was made in a folder is not taken for gone while another one has its name", async () => {
+    mkdirSync(join(root, "d")); await f.write("d/x", "x"); await f.write("d/n/y", "y"); renameSync(join(root, "d"), join(root, "b")); await f.write("d/z", "z"); const during = await f.back("all"); said("another folder of the name:", JSON.stringify(during));
+    expect(during.failed.map(({ path }) => path).sort()).toEqual(["d/n", "d/n/y", "d/x"]); expect(during.changed).toEqual([]); expect(existsSync(join(root, "d", "z"))).toBe(false);
+    // The other one is gone by now, and still nothing is taken for done.
+    expect(existsSync(join(root, "d"))).toBe(false); expect((await f.back("all")).failed.map(({ path }) => path).sort()).toEqual(["d/n", "d/n/y", "d/x"]);
+    renameSync(join(root, "b"), join(root, "d")); const last = await f.back("all"); expect([last.changed, last.failed, last.stay]).toEqual([[], [], []]); expect(picture(root)).toEqual(["folder d"]);
+  });
   it("what stands in the way is never touched, also with a yes", async () => {
     mkdirSync(join(base, "outside")); writeFileSync(join(base, "outside", "f"), "outside"); put("a", "a"); put("d/f", "f"); await f.write("a", "2"); await f.write("d/f", "2");
     rmSync(join(root, "a")); symlinkSync(join(base, "outside", "f"), join(root, "a")); renameSync(join(root, "d"), join(root, "was")); symlinkSync(join(base, "outside"), join(root, "d"));

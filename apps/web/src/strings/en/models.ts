@@ -6,7 +6,7 @@ export const models = {
   test: "Test connection", testing: "Testing", testOk: (count: number) => (count === 1 ? "The connection works and lists 1 model." : `The connection works and lists ${count} models.`),
   delete: "Delete", deleteTitle: "Delete this connection?", deleteText: (name: string) => `Conversations that used "${name}" stay, but cannot be continued with its models.`,
   list: (name: string) => `Models on ${name}`, noModels: "This connection lists no models. Load one in the model program, then test the connection.", show: "Show in the picker", showModel: (name: string) => `Show ${name} in the picker`,
-  probe: "Check abilities", probing: "Checking", tools: "Tools", reasoning: "Reasoning", vision: "Images", unknown: "not checked", supports: "yes", lacks: "no", embedding: "Embedding",
+  probe: "Check abilities", probing: "Checking", tools: "Tools", reasoning: "Reasoning", vision: "Images", unknown: "not checked", supports: "yes", lacks: "no", purposes: { embedding: "For search by meaning", transcription: "Turns speech into text", speech: "Reads text aloud" },
   length: {
     byHand: (size: string) => `Context length ${size}, set by hand`, reported: (size: string) => `Context length ${size}, reported by the program`,
     most: (size: string) => `Model maximum ${size}`, listedAs: (name: string) => `The program calls it ${name}`, enter: "You can enter a length yourself: for one model under Adjust, or for all models of this connection under Edit, Custom settings, Window.",
@@ -20,4 +20,9 @@ export const models = {
   samplingNames: { temperature: "Temperature", top_p: "Top P", top_k: "Top K", min_p: "Min P", presence_penalty: "Presence penalty" }, visionFlag: "This model can see images",
   roles: "Which model does what", rolesHelp: "The main model answers unless you pick another one for a chat.", main: "Main", mainHelp: "Answers in conversations", utility: "Utility", utilityHelp: "Writes titles and summaries", embeddingRole: "Search",
   embeddingHelp: "Finds related passages in files", unassigned: "None",
+  speech: "Speech", noSpeech: "None of the connections has a model for speech. LM Studio offers no speech. Add a second program, such as Ollama.",
+  listening: "Listening", listeningHelp: "Writes down what people say", speaking: "Speaking", speakingHelp: "Reads replies aloud", testSpeech: "Test speech",
+  speechResult: ({ spoken, heard, speakMs, listenMs }: { spoken: boolean; heard: string; speakMs: number; listenMs: number }) => [
+    spoken ? `It spoke after ${(speakMs / 1000).toFixed(1)} seconds.` : "", listenMs === 0 ? "" : spoken ? (heard ? `It heard “${heard}” after ${(listenMs / 1000).toFixed(1)} seconds.` : "It heard nothing in that.") : `It answers after ${(listenMs / 1000).toFixed(1)} seconds.`,
+  ].filter(Boolean).join(" "),
 } as const;

@@ -22,8 +22,8 @@ import { formatTokens, formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, CopyButton, Notice } from "../ui/parts.tsx";
 import { Popover } from "../ui/popover.tsx";
-import { canSpeak } from "../voice/device-voice.ts";
 import { read } from "../voice/player.ts";
+import { useCanRead } from "../voice/voice-settings.tsx";
 import { AboutLine } from "./about-line.tsx";
 import { inside, nameOf } from "../workspaces/names.ts";
 import { changeFacts, madeFiles } from "./describe-call.ts";
@@ -136,6 +136,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
   const webSources = steps.flatMap((step) => (step.type === "assistant" ? (step.event.body.webSources ?? []) : []));
   const blocked = busy ? words.busy : null;
   const label = useStore(models, () => answeredLabel(last?.body.answeredBy ?? last?.body.model ?? ""));
+  const canRead = useCanRead();
   return (
     <article className="message message-reply" aria-label={words.assistant}>
       <header className="message-head"><strong>{label || words.assistant}</strong>{last && <time dateTime={last.at}>{formatWhen(last.at)}</time>}</header>
@@ -146,7 +147,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
           <PagesChanged id={id} steps={steps} />
           <footer className="message-foot">
             {text && <CopyButton iconOnly small text={withSources(text, webSources)} label={words.copyReply} />}
-            {text && canSpeak() && <IconButton small icon="speaker" label={strings.voice.read} onClick={() => read(texts)} />}
+            {text && canRead && <IconButton small icon="speaker" label={strings.voice.read} onClick={() => read(texts)} />}
             {userEventId && (
               <>
                 <IconButton small icon="retry" label={words.regenerate} needsServer blocked={blocked} onClick={() => void regenerate(id, userEventId)} />

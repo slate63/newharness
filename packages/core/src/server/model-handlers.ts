@@ -18,11 +18,14 @@ const changed = (s: Services, caller: Caller, shared: boolean) => {
 };
 
 /** What a model with this role has to do. */
-export const purposeOfRole = (role: string): ConnectionModel["purpose"] => (role === "embedding" ? "embedding" : "chat");
+export const purposeOfRole = (role: string): ConnectionModel["purpose"] => (role === "embedding" || role === "transcription" || role === "speech" ? role : "chat");
+const kindsOfModel: Record<ConnectionModel["purpose"], [is: string, needs: string]> = {
+  chat: ["is a chat model", "one that can chat"], embedding: ["is an embedding model", "an embedding model"], transcription: ["turns speech into text", "one that turns speech into text"], speech: ["reads text aloud", "one that reads text aloud"],
+};
 /** Why a model cannot be used for this, to follow its name. Nothing when it can, or when it is not on the connection's list. */
 export function unfit(connection: Connection, model: string, purpose: ConnectionModel["purpose"]): string | undefined {
   const known = connection.models.find((each) => each.id === model);
-  if (known && known.purpose !== purpose) return purpose === "chat" ? "is an embedding model, and this needs one that can chat" : "is a chat model, and this needs an embedding model";
+  if (known && known.purpose !== purpose) return `${kindsOfModel[known.purpose][0]}, and this needs ${kindsOfModel[purpose][1]}`;
   return connection.enabled ? undefined : `is on the connection "${connection.name}", which is switched off`;
 }
 
@@ -120,8 +123,8 @@ export const modelHandlers: Handlers = {
         if (!ref) continue;
         const connection = s.connections.get(caller.user.id, ref.connectionId);
         if (connection.scope !== "shared") throw new UserError("invalid", "Roles are for everyone, so they need a shared connection.");
-        // What a model is for is guessed from its name, so a program that uses the API may give the embedding role to one with an unusual name.
-        const problem = role === "embedding" ? undefined : unfit(connection, ref.model, "chat");
+        // What a model is for is guessed from its name, so a program that uses the API may give the other roles to one with an unusual name.
+        const problem = purposeOfRole(role) === "chat" ? unfit(connection, ref.model, "chat") : undefined;
         if (problem) throw new UserError("invalid", `"${ref.model}" ${problem}.`);
       }
       const roles = s.connections.setRoles(change);

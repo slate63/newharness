@@ -44,7 +44,8 @@ A runner is chosen for a workspace. The commands of every agent in it then run o
 - **The files stay on the server.** Before each command the runner gets a copy of the workspace as it is now, and afterwards what the command changed is brought back. Only what differs is sent.
 - **What git ignores stays there.** `node_modules` and the like are made on the runner and are there for the next command. They are not on the server.
 - **When both sides changed a file**, the one on the server stays. The agent is told which files were not taken.
-- **Protected files are not brought back**, such as `.git/config`, `.git/hooks`, `.envrc` and `.npmrc`. The agent is told that too.
+- **Protected files are not brought back**, such as `.envrc` and `.npmrc`. The agent is told that too.
+- **Git's own settings and hooks are not part of the copy**, so `.git/config` and `.git/hooks` go neither way. Commits and branches do. A `git remote add` there changes nothing on the server, and the agent is not told.
 - **`/tmp` is not the same.** What a command writes there stays on the runner, where the agent's file tools do not see it. Files that MCP servers handed over and those of plugins are not there either.
 - **Up to 2 GB or 200,000 files.** A larger workspace cannot run commands on a runner. A single file over 512 MB is not brought back.
 - **When the connection breaks** while a command runs, the agent is told that nobody knows how it ended. Once the runner is back, what the command changed is taken before the next one begins.

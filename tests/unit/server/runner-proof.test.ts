@@ -46,7 +46,7 @@ type Seen = { command: string; network: unknown; hosts: string[]; socket: unknow
 function shell(seen: Seen[]): HolderOptions["engine"] {
   return { open: (place: { roots: () => { inside: string; host: string }[]; hosts: () => string[]; egressSocket: () => Promise<unknown>; spillFolder: string; ended?: () => void }) => {
     const host = (inside: string) => place.roots().find((r) => r.inside === inside)?.host ?? "";
-    const go = (command: string, environment: Record<string, string> = {}) => spawn("sh", ["-c", command], { cwd: host("/workspace"), detached: true, env: { PATH: process.env.PATH, HOME: "/nonexistent", ...environment, TMPDIR: host("/tmp"), SPILL: host("/spill"), ATTACHMENTS: host("/attachments") } });
+    const go = (command: string, environment: Record<string, string> = {}) => spawn("sh", ["-c", command], { cwd: host("/workspace"), detached: true, env: { PATH: process.env.PATH, HOME: "/nonexistent", GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@localhost", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@localhost", ...environment, TMPDIR: host("/tmp"), SPILL: host("/spill"), ATTACHMENTS: host("/attachments") } });
     const kill = (child: ChildProcess) => { try { process.kill(-(child.pid ?? 0), "SIGKILL"); } catch { /* it has ended */ } };
     const states: { handle: string; command: string; running: boolean; exitCode: number | null; outputPath: string; startedAt: string; endedAt: string | null; child: ChildProcess; over: Promise<void> }[] = [];
     return {

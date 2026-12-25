@@ -6,7 +6,7 @@ export const notices = {
   unread: "Not read yet", otherDevices: "Phones and other devices",
   devices: {
     title: "Where notifications go", lead: "Tells you on a phone or in another program when you are not using a page of NewHarness. What has been seen or answered within 15 seconds is not sent.",
-    add: "Add", none: "Nothing is added yet.", kinds: { push: "This browser", ntfy: "ntfy", webhook: "Webhook", email: "E-mail" },
+    add: "Add", none: "Nothing is added yet.", otherBrowser: "Another browser", kinds: { push: "This browser", ntfy: "ntfy", webhook: "Webhook", email: "E-mail" },
     last: (when: string) => `last sent ${when}`, never: "nothing sent yet", says: { nothing: "Says: nothing", title: "Says: the title", text: "Says: the title and the beginning" },
     quiet: (from: string, to: string) => `Quiet: ${from} to ${to}`, paused: "Paused", pausedHelp: "Nothing is sent here until a test works.", offline: "Offline mode is on.",
     test: "Test", testing: "Testing", testLabel: (name: string) => `Test ${name}`, change: "Change", changeLabel: (name: string) => `Change ${name}`, removeLabel: (name: string) => `Remove ${name}`,
@@ -16,11 +16,11 @@ export const notices = {
     quietHours: "Quiet hours", quietHelp: "What comes then waits. At the end one message says how much it was.", from: "From", to: "To", zone: "Time zone", needsTimes: "Enter both times.", sameTimes: "Choose two different times.",
   },
   add: {
-    title: "Add a device", way: "How it is told", ntfy: "An app for iPhone and Android that shows messages.", webhook: "A program of yours that takes messages, such as Gotify.", email: "A mail from one of your mail accounts to that same account.",
+    title: "Add a device", way: "How it is told", push: "The browser shows a message, also when no page is open.", toAddress: "Address", ntfy: "An app for iPhone and Android that shows messages.", webhook: "A program of yours that takes messages, such as Gotify.", email: "A mail from one of your mail accounts to that same account.",
     name: "Name", nameExample: "My phone", address: "Address", ntfyHelp: "The ntfy server alone, without a topic. Either https://ntfy.sh or your own.", webhookHelp: "The whole address that takes the message.",
     says: "How much it says", levels: { nothing: "Nothing", title: "The title", text: "The title and the beginning" }, locked: "This also shows on the locked screen.",
     examples: { nothing: ["NewHarness", "Something is waiting for you."], title: ["Kitchen plan", "It has a question for you."], text: ["Kitchen plan", "The reply is ready. I compared three"] },
-    reads: { ntfy: (host: string) => `The ntfy server at ${host} reads the text.`, webhook: (host: string) => `Whoever runs ${host} reads the text.`, email: "Your mail provider reads the text." },
+    reads: { push: "The maker of this browser or phone carries the message. It learns when something came, how long it was and this server's address. The text is encrypted.", ntfy: (host: string) => `The ntfy server at ${host} reads the text.`, webhook: (host: string) => `Whoever runs ${host} reads the text.`, email: "Your mail provider reads the text." },
     public: "ntfy.sh is run by its maker. It keeps messages for 12 hours and your address for up to 60 days, and takes 250 messages a day without payment. To the ntfy apps from the app stores, Google or Apple carries the text too.",
     ownBefore: "An iPhone gets messages from your own ntfy server at once only if that server has ", ownAfter: ". ntfy.sh then learns that a message came, not what it says.",
     ntfyMore: "Access token or a topic of your own", token: "Access token (optional)", tokenHelp: "Only if your ntfy server asks for one. Kept encrypted, never shown again.", topic: "Topic (optional)", topicHelp: "Left empty, the server makes one that nobody can guess.",
@@ -31,6 +31,10 @@ export const notices = {
       name: "Give this device a name.", address: "Enter an address that begins with http:// or https://.", topic: "A topic has at most 64 letters, digits, - and _.", header: "Enter the name of the header too.", value: "Enter the value of the header too.", account: "Choose a mail account.",
       allow: (place: string) => `${place} is not on the list for notifications. Tick the box above to add it.`, home: (place: string) => `${place} is a private address. Tick "This is in my home network" to let the server reach it.`,
     },
+  },
+  push: {
+    needsSafe: "Browsers allow this only at a safe address.", installFirst: "Add the app to the home screen first. Then switch this on inside it.", cannot: "This browser cannot do this here.", already: "This browser is on the list already.",
+    noService: "This browser could not reach the push service of its maker. Look whether it is switched off in the browser's settings, and try again.", names: { iphone: "iPhone", ipad: "iPad", android: "Android device", computer: "Browser on a computer" },
   },
   topic: {
     title: "Subscribe in the ntfy app", text: "Subscribe to this topic in the ntfy app. Whoever knows it can read your notifications.", server: "Server", topic: "Topic", copyServer: "Copy the server's address", copyTopic: "Copy the topic", once: "This is the only time the topic is shown.", haveIt: "I have it",

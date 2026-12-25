@@ -2,7 +2,7 @@ import type { NoticeHost } from "@newharness/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Part } from "../settings/part.tsx";
 import { attempt, explain } from "../state/calls.ts";
-import { changeNoticeServer, loadNoticeServer, noticeDevices, noticeServer } from "../state/notice-devices.ts";
+import { changeNoticeServer, loadNoticeServer, noticeServer } from "../state/notice-devices.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -17,7 +17,6 @@ const mostHosts = 20;
 /** For administrators: where notifications may go. Every change asks for the password. */
 export function AllowedHosts() {
   const server = useStore(noticeServer);
-  const noPush = useStore(noticeDevices, (found) => found?.blocked || strings.loading);
   const [problem, setProblem] = useState<string | null>(null);
   const [host, setHost] = useState("");
   const [home, setHome] = useState(false);
@@ -40,7 +39,7 @@ export function AllowedHosts() {
   };
   return (
     <Part title={words.title} help={words.lead}>
-      <Switch label={words.push} help={<>{words.pushHelp}{!server.push && ` ${noPush}`}</>} blocked={server.push ? null : noPush} checked={server.push} onChange={(push) => change((now) => ({ ...now, push }))} />
+      <Switch label={words.push} help={words.pushHelp} checked={server.push} onChange={(push) => change((now) => ({ ...now, push }))} />
       {server.hosts.length === 0 && <p className="empty">{words.none}</p>}
       <ul className="rows">{server.hosts.map((each) => <HostRow key={each.host} entry={each} onChange={replace} onRemove={remove} />)}</ul>
       <div ref={field} className="notice-host">

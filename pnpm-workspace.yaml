@@ -11,3 +11,5 @@ overrides:
   # Programs in machine code that just-bash can use when it runs in Node. It never does here.
   'just-bash>@mongodb-js/zstd': '-'
   just-bash>node-liblzma: '-'
+  # One set of types for Node in the whole repository. Electron would bring a second.
+  electron>@types/node: ^26.6.12

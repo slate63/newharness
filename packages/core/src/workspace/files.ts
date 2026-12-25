@@ -37,12 +37,11 @@ export interface WorkspaceFiles {
   hash(path: string): Promise<string | null>;
   /**
    * Makes the folders above it. `base` is the hash the file must still have, or null when there may be none; left out, any regular file is replaced.
-   * EISDIR for a folder, EINVAL for a link or a special file. `executable` left out: as it was. `mode`: all of the file's rights, for one that is put back.
+   * EISDIR for a folder, EINVAL for a link or a special file. `executable` left out: as it was. `mode`: all of the file's rights, for one that is put back. `made`: as for `makeFolder`.
    */
-  writeBytes(path: string, content: Content, options?: { base?: string | null; executable?: boolean; mode?: number }): Promise<{ created: boolean; hash: string }>;
-  /** Makes the folders above it too. One that is there already is fine. */
-  /** Also those above it. Gives the ones that were not there. */
-  makeFolder(path: string): Promise<MadeFolder[]>;
+  writeBytes(path: string, content: Content, options?: { base?: string | null; executable?: boolean; mode?: number; made?: MadeFolder[] }): Promise<{ created: boolean; hash: string }>;
+  /** Makes the folders above it too. One that is there already is fine. `made`: gets each folder at once when it is made, so that it is known also when this fails. */
+  makeFolder(path: string, made?: MadeFolder[]): Promise<void>;
   /**
    * A folder that holds something only with `everything`; ENOTEMPTY otherwise. A link is removed, not followed. Refused when it holds a name protected for this caller.
    * With `expected`, everything is first shown to it, and ECHANGED when it does not know one of them. Should one turn up while others are being removed, it stays, and so does what was not removed yet.
@@ -489,11 +488,10 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       return { created: false, hash };
     } catch (error) { await fill(descriptor, old).catch(() => undefined); throw error; }
   });
-  const writeAndRename = async (path: string, content: Content, base: string | null | undefined, rights: Rights) => {
+  const writeAndRename = async (path: string, content: Content, base: string | null | undefined, rights: Rights, made: MadeFolder[] = []) => {
     const before = await statOf(path);
     if (before) mustBeFile(before, path);
     if (base !== undefined && base !== (before ? await hashAt(path) : null)) throw changedSince(path);
-    const made: MadeFolder[] = [];
     try {
       return await inFolderOf(path, async (folder, name) => {
         const mode = rightsFrom(before ? before.mode & 0o777 : 0o644, rights);
@@ -540,15 +538,11 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       return readAt(descriptor, from, Math.max(0, Math.min(length, size - from)));
     })),
     hash: (path) => reading(path, () => hashAt(path)),
-    writeBytes: (path, content, { base, ...rights } = {}) => changing([path], async () => {
+    writeBytes: (path, content, { base, made, ...rights } = {}) => changing([path], async () => {
       permitNoFolder(path);
-      return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, content, base, rights) : writeAndRename(path, content, base, rights);
+      return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, content, base, rights) : writeAndRename(path, content, base, rights, made);
     }),
-    makeFolder: (path) => changing([path], async () => {
-      const made: MadeFolder[] = [];
-      await within(reach(path === "" ? [] : path.split("/"), path, made), () => undefined);
-      return made;
-    }),
+    makeFolder: (path, made = []) => changing([path], async () => { await within(reach(path === "" ? [] : path.split("/"), path, made), () => undefined); }),
     remove: (path, { everything = false, expected } = {}) => changing([path], () => {
       const check: Visit = (below, stat, name) => { if (expected && !isLeftOver(name, stat) && !expected(below, describe(stat))) throw changedSince(below); };
       if (options.keepsAll) throw new FileError("EACCES", options.keepsAll);

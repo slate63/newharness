@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserError } from "../errors.ts";
 import type { UserSpace } from "../users/space.ts";
-import { FileError, type FilesCaller, type FilesOptions, isTemporary, openFiles, refusalFor, type WorkspaceFiles } from "./files.ts";
+import { FileError, type FilesCaller, type FilesOptions, isTemporary, type MadeFolder, openFiles, refusalFor, type WorkspaceFiles } from "./files.ts";
 import { sandboxSource } from "./engines/sandbox.ts";
 import { LocalWorkspace } from "./local.ts";
 import { searchInWorker } from "./search.ts";
@@ -277,9 +277,9 @@ describe("folders, moving and removing", () => {
   });
   it("makes folders, links and the right to run", async () => {
     const files = open();
-    const made = await files.makeFolder("a/b"), stats = [await files.stat("a"), await files.stat("a/b")];
+    const made: MadeFolder[] = []; await files.makeFolder("a/b", made); const stats = [await files.stat("a"), await files.stat("a/b")];
     expect(made).toEqual([{ path: "a", inode: stats[0]?.inode }, { path: "a/b", inode: stats[1]?.inode }]);
-    expect(await files.makeFolder("a/b")).toEqual([]);
+    await files.makeFolder("a/b", made); expect(made).toHaveLength(2);
     await files.makeFolder("");
     await files.link("a/link", "../x");
     expect(readlinkSync(at("a/link"))).toBe("../x");

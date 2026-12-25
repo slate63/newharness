@@ -227,8 +227,8 @@ export class FolderUndo {
       const onlyRights = isFile(change.before) && isFile(change.after) && change.before.hash === change.after.hash;
       const isAfter = isFile(now) && isFile(change.after) && !onlyRights ? now.hash === change.after.hash : same(now, change.after);
       if (!isAfter) whole = false;
-      // Another folder by now, which nobody made here.
-      if (now === "folder" && change.after === "folder" && change.inode !== undefined && change.inode !== stat?.inode) continue;
+      // Another folder by now. The one that was made can be anywhere, so it is named when it is to be put back.
+      if (now === "folder" && change.after === "folder" && change.inode !== undefined && change.inode !== stat?.inode) { done.push(change); continue; }
       if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...(now === "folder" && stat && bornSince(stat, entry) && { inode: stat.inode }), ...within });
       // A file takes the place of a folder in two steps, and the other way round. It ended between them.
       else if (now === null && change.before !== null && change.after !== null && isFile(change.before) !== isFile(change.after)) done.push({ ...change, after: null });
@@ -272,13 +272,12 @@ export class FolderUndo {
 
   /**
    * Makes a change of the assistant with `work`, once what it replaces is kept. `base`: the hash of the file as it must be, or null where there may be none.
-   * `after`: what `path` is to be; left out when it is moved to `to`. When the old content cannot be kept, or this cannot be written down, nothing is changed.
+   * `after`: what `path` is to be; left out when it is moved to `to`. `work` adds the folders that it makes to what it is given. When the old content cannot be kept, or this cannot be written down, nothing is changed.
    */
-  change<T>(files: WorkspaceFiles, by: By, { path, base, after, to, signal }: { path: string; base?: string | null; after?: { hash: string; bytes: number } | "folder" | null; to?: string; signal: AbortSignal }, work: () => Promise<T>): Promise<T> {
+  change<T>(files: WorkspaceFiles, by: By, { path, base, after, to, signal }: { path: string; base?: string | null; after?: { hash: string; bytes: number } | "folder" | null; to?: string; signal: AbortSignal }, work: (made: MadeFolder[]) => Promise<T>): Promise<T> {
     return this.#inTurn(async () => {
       const book = await this.#ready(files);
       const changes: Change[] = [];
-      const numbers = new Map<string, number | undefined>();
       let old: FileState | null = null;
       const within = new Map<string, number | undefined>();
       if (after !== "folder") {
@@ -298,8 +297,7 @@ export class FolderUndo {
       for (const each of [path, to]) if (each !== undefined && open.has(each)) throw new Problem("unavailable", words.unknown(each));
       const made = to ?? (after === null ? undefined : path);
       for (const step of made === undefined ? [] : [...above(made), ...(after === "folder" ? [made] : [])]) {
-        const { now, stat } = await nowAt(files, step);
-        numbers.set(step, stat?.inode);
+        const { now } = await nowAt(files, step);
         // It could be made below without being written down.
         if (now === "other") throw new FileError("ENOTDIR", `${made} goes through something that is not a folder.`);
         if (now === null) changes.push({ path: step, before: null, after: "folder" });
@@ -313,37 +311,39 @@ export class FolderUndo {
       for (const { path: each } of real) if (!within.has(each)) within.set(each, await numberAround(files, each));
       const placed = (change: Change): Change => { const number = within.get(change.path); return number === undefined ? change : { ...change, within: number }; };
       signal.throwIfAborted();
-      if (!real.length) return work();
+      if (!real.length) return work([]);
       const entry: Entry = { id: randomUUID(), at: Date.now(), call: by.call, who: whoOf(by), turn: book.currentTurn(whoOf(by)), changes: real.map(placed) };
       try { this.#note(book, { entry }, true); } catch (error) { throw unkept(error); }
       await this.#shrink(book, entry.id);
-      // A folder can come back after it was found missing. Only one that was really made here goes again when this is put back.
-      let own = real, ownFolders: MadeFolder[] = [], result: T;
+      // Only a folder that was really made here goes again when this is put back. Each says so itself, also where one that was there went away meanwhile.
+      const ownFolders: MadeFolder[] = [];
+      const aroundOf = async (each: string) => (each.includes("/") ? await numberAround(files, each) ?? 0 : undefined);
+      const come = async (): Promise<Change[]> => {
+        const folders = [...new Map(ownFolders.map(({ path: each, inode }) => [each, inode]))].map(([each, inode]): Change => ({ path: each, before: null, after: "folder", inode }));
+        for (const { path: each } of folders) within.set(each, await aroundOf(each));
+        return [...folders, ...real.filter((change) => change.after !== "folder")];
+      };
+      let own = real, result: T;
       try {
         const folder = made === undefined ? "." : after === "folder" ? made : posix.dirname(made);
         // Also where all of them were there, because one can be gone by now.
-        if (folder !== ".") {
-          ownFolders = await files.makeFolder(folder);
-          own = [...ownFolders.map(({ path: each, inode }): Change => ({ path: each, before: null, after: "folder", inode })), ...real.filter((change) => change.after !== "folder")];
-          for (const { path: each } of own) if (each.includes("/") && within.get(each) === undefined) within.set(each, await numberAround(files, each) ?? 0);
-        }
-        result = await work();
+        if (folder !== ".") await files.makeFolder(folder, ownFolders);
+        own = await come();
+        for (const { path: each } of own) if (within.get(each) === undefined) within.set(each, await aroundOf(each));
+        result = await work(ownFolders);
       } catch (error) {
+        if (ownFolders.length || real.some((change) => change.after === "folder")) this.#note(book, { made: entry.id, changes: (await come()).map(placed) });
         for (const { path: each, inode } of ownFolders.toReversed()) await removeFolder(files, each, inode).catch(() => undefined);
-        await this.#settle(files, book, { ...entry, changes: own.map(placed) });
+        for (const still of book.pending) if (still.id === entry.id) await this.#settle(files, book, still);
         throw error;
       }
       const mode = after && after !== "folder" ? (await files.stat(path).catch(() => undefined))?.mode : undefined;
       // Whether they still lie where they were made. If not, nobody knows which folder has them.
-      for (const { path: each, after: left } of own) if (left !== null && each.includes("/")) {
+      own = await come();
+      for (const { path: each, after: left, inode } of own) if (left !== null && each.includes("/")) {
         const number = await numberAround(files, each), there = await files.stat(each).catch(() => undefined);
-        if (number === undefined || !there || number !== within.get(each) || number !== await numberAround(files, each)) within.set(each, 0);
-      }
-      // `work` makes a folder again that went away in between. It has no number here, so it stays, and is named. The outer ones are not newer than the inner ones.
-      for (const step of made === undefined ? [] : above(made).toSorted((a, b) => b.length - a.length)) {
-        const stat = await files.stat(step).catch(() => undefined);
-        if (stat?.kind !== "folder" || stat.inode === numbers.get(step) || !bornSince(stat, entry)) break;
-        if (!own.some((change) => change.path === step)) own = [{ path: step, before: null, after: "folder" }, ...own];
+        const isKnown = number !== undefined && (number === within.get(each) || ownFolders.some((folder) => folder.inode === number));
+        within.set(each, isKnown && there && (inode === undefined || inode === there.inode) && number === await numberAround(files, each) ? number : 0);
       }
       this.#note(book, { done: entry.id, undo: false, changes: own.map(placed).map((change) => (mode !== undefined && change.path === path && isFile(change.after) ? { ...change, after: { ...change.after, mode } } : change)) });
       return result;

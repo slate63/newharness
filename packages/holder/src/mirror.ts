@@ -340,7 +340,7 @@ async function bring(files: WorkspaceFiles, store: Snapshots, found: Awaited<Ret
     await clear(path);
   }
   const put = async (path: string, before: Entry, after: TreeEntry): Promise<void> => {
-    if (after.kind === "folder") { await files.makeFolder(path); return; }
+    if (after.kind === "folder") return files.makeFolder(path);
     if (before && isFile(before) && isFile(after) && before.hash === after.hash) return files.setExecutable(path, after.kind === "run");
     const bytes = await store.read(after.hash);
     if (!bytes) throw new Problem("failed", "A content of this state is not there any more.");

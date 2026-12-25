@@ -23,12 +23,13 @@ const Entry = z.object({ id: z.string(), at: z.number(), call: z.string(), who: 
 export type Entry = z.infer<typeof Entry>;
 const Cut = z.object({ path: z.string(), who: z.string(), at: z.number() });
 type Cut = z.infer<typeof Cut>;
-/** An `entry` is written before its change, and `done` or `failed` after it. */
+/** An `entry` is written before its change, and `done` or `failed` after it. `made`: what a change that failed had come to, before it is known what is left of it. */
 const Line = z.union([
   z.object({ turn: z.string(), who: z.string(), at: z.number() }),
   z.object({ entry: Entry, settled: z.literal(true).optional() }),
   z.object({ done: z.string(), changes: z.array(Change), undo: z.boolean() }),
   z.object({ failed: z.string() }),
+  z.object({ made: z.string(), changes: z.array(Change) }),
   z.object({ undone: z.array(Undone) }),
   z.object({ dropped: z.array(z.string()), at: z.number() }),
   z.object({ cuts: z.array(Cut) }),
@@ -81,6 +82,7 @@ export class UndoBook {
       delete entry.undoes;
       this.#clear();
     } else if ("failed" in line) this.#entries = this.#entries.filter(({ id }) => id !== line.failed);
+    else if ("made" in line) { const entry = this.pending.find(({ id }) => id === line.made); if (entry) entry.changes = structuredClone(line.changes); }
     else if ("undone" in line) { this.#undo(line.undone); this.#clear(); }
     else if ("dropped" in line) {
       const gone = new Set(line.dropped);

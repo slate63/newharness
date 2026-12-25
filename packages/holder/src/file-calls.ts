@@ -83,15 +83,15 @@ async function does(call: HolderCall, held: HeldFolder, root: string, host: stri
     }
     case "writeText": {
       const bytes = Buffer.from(call.text);
-      const { created } = await undo.change(files, by, { path: at, base: call.base, after: { hash: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length }, signal }, () => files.writeBytes(at, bytes, { base: call.base }));
+      const { created } = await undo.change(files, by, { path: at, base: call.base, after: { hash: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length }, signal }, (made) => files.writeBytes(at, bytes, { base: call.base, made }));
       return { created } satisfies HolderResult<"writeText">;
     }
-    case "makeFolder": await undo.change(files, by, { path: at, after: "folder", signal }, () => files.makeFolder(at)); return null;
+    case "makeFolder": await undo.change(files, by, { path: at, after: "folder", signal }, (made) => files.makeFolder(at, made)); return null;
     case "move": {
-      await undo.change(files, by, { path: at, base: call.base, to, signal }, async () => {
+      await undo.change(files, by, { path: at, base: call.base, to, signal }, async (made) => {
         await still(files, at, call.base);
         if (await files.stat(to)) throw new FileError("EEXIST", `${to} exists already.`);
-        if (posix.dirname(to) !== ".") await files.makeFolder(posix.dirname(to));
+        if (posix.dirname(to) !== ".") await files.makeFolder(posix.dirname(to), made);
         await files.move(at, to);
       });
       return null;

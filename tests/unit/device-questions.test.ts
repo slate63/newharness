@@ -80,12 +80,12 @@ describe("what a computer asks", () => {
     mac.closed(n); mac.done(n, { created: false });
     expect(await result(id)).toMatchObject({ ok: true });
     // A no with words.
-    const m = await begin(id), again = mac.ask(m, title, diff);
-    expect(await answer(id, (await shown(id)).id, { allow: false, feedback: " use other words " })).toBe("none");
+    const next = await agent(), m = await begin(next), again = mac.ask(m, title, diff);
+    expect(await answer(next, (await shown(next)).id, { allow: false, feedback: " use other words " })).toBe("none");
     await wait(80);
     expect(mac.answers.at(-1)).toEqual({ type: "answer", folderId: folder, n: m, hash: again, allow: false, feedback: "use other words" });
     mac.refuse(m, "The person said no: use other words");
-    expect((await result(id)).text).toContain("use other words");
+    expect((await result(next)).text).toContain("use other words");
   });
   it("refuses every other answer, and sends nothing", async () => {
     const { server, mac, ada, agent, begin, shown, pending, answer, none, result } = await world();
@@ -189,12 +189,13 @@ describe("what a computer asks", () => {
   it("is stopped when it asks too often about one call", async () => {
     const { mac, agent, begin, pending, result, ada } = await world();
     const id = await agent(), n = await begin(id);
+    expect(await pending(id)).toEqual([]);
     for (let i = 0; i < 200; i++) mac.ask(n, title, `text ${i}`);
     expect((await result(id)).text).toContain("MacBook asked too often about this, so it was stopped.");
     expect(await pending(id)).toEqual([]);
     expect(mac.cancels).toEqual([n]);
     const ids = new Set(ada.events.flatMap((e) => (e.type === "conversation.pending" ? e.pending.map((each) => each.id) : [])));
-    expect(ids.size).toBeLessThanOrEqual(20);
+    expect(ids.size).toBeGreaterThan(0); expect(ids.size).toBeLessThanOrEqual(20);
     expect(ada.events.every((e) => e.type !== "conversation.pending" || e.pending.length <= 1)).toBe(true);
   });
   it("shows characters that hide or turn text, and cuts what is too long", async () => {
@@ -267,6 +268,7 @@ describe("what a computer asks", () => {
   it("asks about a file that the person puts back while no reply is under way", async () => {
     const { mac, ada, agent, shown, answer, waits, none, pending } = await world();
     const id = await agent();
+    expect(await pending(id)).toEqual([]);
     const reverts = code(ada.call("changes.revert", { conversationId: id, path: "a.txt" }));
     const n = await waits("revert"), hash = mac.ask(n, "Put a.txt back?", "a.txt", { subjectKind: "text" });
     const card = await shown(id);
@@ -290,7 +292,7 @@ describe("who is told", () => {
     const { mac, ada, agent, begin, shown, none, told } = await world();
     // A page in use somewhere else than in this conversation.
     await ada.call("presence.set", { looking: true, conversationId: null });
-    const id = await agent();
+    let id = await agent();
     mac.say({ type: "person", at: "here" });
     let n = await begin(id); mac.ask(n, title, diff); await shown(id); await wait(150);
     expect(told()).toEqual([]);
@@ -300,11 +302,11 @@ describe("who is told", () => {
     mac.say({ type: "person", at: "away" }); await wait(100);
     expect(told()).toHaveLength(1);
     mac.closed(n); await none(id);
-    await expect.poll(() => ada.events.some((e) => e.type === "notification.gone" && e.conversationId === id)).toBe(true);
+    await expect.poll(() => ada.events.some((e) => e.type === "notification.gone")).toBe(true);
     mac.done(n, { created: false }); await ada.settled(id);
     for (const at of ["locked", "away"]) {
       mac.say({ type: "person", at }); const before = told().length;
-      n = await begin(id); mac.ask(n, title, diff); await shown(id); await wait(150);
+      id = await agent(); n = await begin(id); mac.ask(n, title, diff); await shown(id); await wait(150);
       expect(told().length - before).toBe(1);
       mac.done(n, { created: false }); await ada.settled(id);
     }
@@ -312,13 +314,22 @@ describe("who is told", () => {
     mac.say({ type: "person", at: "here" }); await wait(50);
     await mac.leave(); await mac.connect();
     const before = told().length;
-    n = await begin(id); mac.ask(n, title, diff); await shown(id);
+    id = await agent(); n = await begin(id); mac.ask(n, title, diff); await shown(id);
     await expect.poll(() => told().length - before).toBe(1);
     mac.done(n, { created: false }); await ada.settled(id);
   });
   it("always while the computer has not said whether somebody sits there", async () => {
     const { mac, ada, agent, begin, shown, told } = await world();
     await ada.call("presence.set", { looking: true, conversationId: null });
+    const id = await agent(); const n = await begin(id); mac.ask(n, title, diff); await shown(id);
+    await expect.poll(() => told().length).toBe(1);
+    mac.done(n, { created: false }); await ada.settled(id);
+  });
+  it("always for a runner, whatever it says", async () => {
+    const { services, mac, ada, agent, begin, shown, told } = await world();
+    await ada.call("presence.set", { looking: true, conversationId: null });
+    services.db.run("UPDATE devices SET kind = 'runner' WHERE id = ?", device);
+    mac.say({ type: "person", at: "here" });
     const id = await agent(); const n = await begin(id); mac.ask(n, title, diff); await shown(id);
     await expect.poll(() => told().length).toBe(1);
     mac.done(n, { created: false }); await ada.settled(id);

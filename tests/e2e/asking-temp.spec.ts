@@ -20,8 +20,8 @@ for (const [width, height, scheme] of [[1280, 800, "light"], [390, 780, "dark"]]
     await expect.poll(() => mac.did("writeText").length).toBe(1);
     const { n } = mac.calls.at(-1)!;
     const card = page.getByRole("group", { name: "Asking on MacBook" });
-    const picture = async (name: string) => { await card.scrollIntoViewIfNeeded(); await test.info().attach(`${name}-${width}-${scheme}`, { body: await page.screenshot(), contentType: "image/png" }); };
-    const fits = async () => { expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true); };
+    const picture = async (name: string) => { await card.scrollIntoViewIfNeeded(); await page.screenshot({ path: `/tmp/screens/${name}-${width}-${scheme}.png` }); };
+    const fits = async () => { expect(await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")).toBe(true); };
     // Only there.
     mac.ask(n, "Change a.txt?", "@@ -1,2 +1,2 @@\n one\n-two\n+three\n", { answerable: false });
     await expect(card.getByText("Answer it there.")).toBeVisible();

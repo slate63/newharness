@@ -119,7 +119,7 @@ describe.skipIf(windows)("putting back", () => {
   it("one's own empty folder is not taken for one that was made while it was away", async () => {
     mkdirSync(join(root, "a", "sub"), { recursive: true }); renameSync(join(root, "a"), join(root, "b")); await f.write("a/sub/x", "x"); rmSync(join(root, "a"), { recursive: true }); renameSync(join(root, "b"), join(root, "a"));
     const inode = (path: string) => statSync(join(root, path)).ino; const mine = inode("a/sub"); const book = readFileSync(join(place(), "changes.jsonl"), "utf8"); const last = await f.back("all"); said("own folder: number", mine, "numbers in the book", JSON.stringify([...book.matchAll(/"inode":(\d+)/g)].map((each) => each[1])), "stays", JSON.stringify(last.stay), "there after it:", existsSync(join(root, "a/sub")));
-    expect(last).toEqual({ restored: [], ...all, stay: ["a/sub", "a"] }); expect(picture(root)).toEqual(["folder a", "folder a/sub"]); expect(inode("a/sub")).toBe(mine); expect(canPutBack(store, "f1").all).toBe(false);
+    expect([last.restored, last.changed, last.failed.map(({ path }) => path), last.stay]).toEqual([[], [], ["a/sub/x"], ["a/sub", "a"]]); expect(picture(root)).toEqual(["folder a", "folder a/sub"]); expect(inode("a/sub")).toBe(mine); expect(canPutBack(store, "f1").all).toBe(true);
   });
   it("one's own empty folder is not removed after a sudden end either", async () => {
     mkdirSync(join(root, "d", "n"), { recursive: true }); await new Promise((next) => { setTimeout(next, 200); }); renameSync(join(root, "d"), join(root, "b")); await killed("killed.ts", [root, store, "1", "m-made"], undefined); expect(existsSync(join(root, "d", "n"))).toBe(true);

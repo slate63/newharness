@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -37,6 +38,15 @@ export async function launch(address: string | undefined, options: Options = {})
   asked.length = 0;
   if (options.answer !== undefined) answering(running, options.answer);
   return running;
+}
+/** Without a driver, for a start that ends by itself. Gives how it ended. */
+export function runToItsEnd(address: string, folder: string, more: Record<string, string>): Promise<number | null> {
+  writeFileSync(join(folder, "server.json"), JSON.stringify({ address, panel: address }));
+  const child = spawn(executablePath, ["-r", join(import.meta.dirname, "stub.cjs"), ...(process.platform === "linux" ? ["--password-store=basic"] : ["--use-mock-keychain"]), `--user-data-dir=${folder}`, join(root, "apps/desktop")], { env: { ...process.env, ...more }, stdio: "ignore" });
+  return new Promise((done, fail) => {
+    const late = setTimeout(() => { child.kill("SIGKILL"); fail(new Error("The app did not end by itself.")); }, 30_000);
+    child.once("exit", (code) => { clearTimeout(late); done(code); });
+  });
 }
 export const mainPage = async (running: ElectronApplication): Promise<Page> => {
   await expect.poll(() => running.windows().some((page) => page.url().startsWith("http"))).toBe(true);

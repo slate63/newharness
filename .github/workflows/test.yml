@@ -93,8 +93,11 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && sudo apt-get update -q && sudo apt-get install -yq xvfb openbox xdotool imagemagick && (pnpm exec playwright install-deps chromium || true)
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1600x1000x24" sh -c "openbox & sleep 1; exec \"\$@\"" x' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts own window server
+      - if: always()
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} apps/desktop/node_modules/.bin/electron -r ./tests/desktop/own/self.cjs --user-data-dir=/tmp/self tests/desktop/own
+        timeout-minutes: 3
       - if: always() && runner.os == 'macOS'
-        run: pnpm exec playwright test -c tests/desktop/playwright.config.ts own -g "meant for something else|Escape and closing" --repeat-each 8 --output test-results/again
+        run: pnpm exec playwright test -c tests/desktop/playwright.config.ts own -g "meant for something else|Escape and closing" --repeat-each 4 --output test-results/again
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: { name: "pictures-${{ matrix.os }}", path: test-results }

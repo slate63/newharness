@@ -38,7 +38,10 @@ const inputs = (events: Event[], pause = 0) => running.evaluate(async ({ Browser
 }, [events, pause] as const);
 const press = (keyCode: string, more: object = {}) => inputs([{ type: "keyDown", keyCode, ...more }, ...(keyCode === "Tab" ? [] : [{ type: "char", keyCode: keyCode === "Space" ? " " : keyCode === "Enter" ? "\r" : keyCode }]), { type: "keyUp", keyCode, ...more }]);
 const focused = (page: Page) => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } } }).document.activeElement.id);
-const question = async () => { const page = await ownPage(running, "question"); await expect(page.locator("#yes")).not.toBeEmpty(); return page; };
+const question = async () => { const page = await ownPage(running, "question"); try { await expect(page.locator("#yes")).not.toBeEmpty(); } catch (error) {
+  console.log("EMPTY", page.isClosed(), JSON.stringify(await running.evaluate(async ({ BrowserWindow }) => Promise.all(BrowserWindow.getAllWindows().map(async (each) => [each.id, each.webContents.getURL(), each.isVisible(), each.webContents.isLoading(), await Promise.race([each.webContents.executeJavaScript("[document.readyState, document.visibilityState, typeof own, document.getElementById('yes')?.textContent].join()"), new Promise((done) => setTimeout(() => done("no answer"), 2000))])])))), running.windows().map((each) => each.url()));
+  throw error;
+} return page; };
 const middle = async (page: Page, id: string) => { const box = await page.locator(id).boundingBox(); if (!box) throw new Error("not there"); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }; };
 const click = async (at: { x: number; y: number }) => inputs([{ type: "mouseDown", button: "left", clickCount: 1, ...at }, { type: "mouseUp", button: "left", clickCount: 1, ...at }]);
 
@@ -272,8 +275,8 @@ test("each window has only its calls, and nothing leads out of it", async () => 
   }, server.targets.same);
   console.log("OUT OF A WINDOW", process.platform, JSON.stringify(tried, null, 1), JSON.stringify(server.reached));
   expect(server.reached).toEqual([]);
-  expect(tried).toMatchObject({ node: "undefined,undefined,undefined,undefined", eval: "undefined", open: "null", at: "newharness-window://own/question.html", image: "refused" });
-  for (const name of ["html", "fetch", "fetch own", "clipboard"]) expect(tried[name], name).toMatch(/^refused/);
+  expect(tried).toMatchObject({ node: "undefined,undefined,undefined,undefined", open: "null", at: "newharness-window://own/question.html", image: "refused" });
+  for (const name of ["html", "eval", "fetch", "fetch own", "clipboard"]) expect(tried[name], name).toMatch(/^refused/);
   const preferences = await running.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((each) => each.webContents.getURL().startsWith("newharness-window:")).map((each) => (each.webContents as unknown as { getLastWebPreferences(): object }).getLastWebPreferences()));
   for (const each of preferences) expect(each).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false });
   await expect(page.locator("#title")).toBeVisible();

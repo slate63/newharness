@@ -199,6 +199,21 @@ These are not in the image.
 | @types/express, @types/node, @types/react, @types/react-dom, @types/ws | MIT |
 | tcpdump (test image and the recipe in `docs/privacy.md`) | BSD-3-Clause |
 
+## Desktop app
+
+`apps/desktop` is not in the image, and nothing of this section is fetched for a server. The app runs on Electron, which is fetched for its development and would be part of a packed app.
+
+| Component | Licence |
+|---|---|
+| Electron | MIT |
+| Chromium, in Electron | BSD-3-Clause, with parts under other licences listed in the `LICENSES.chromium.html` that comes with Electron |
+| Node.js, in Electron | MIT, with parts under other licences listed in its own licence file |
+| FFmpeg, in Electron | LGPL-2.1-or-later |
+| @electron/get, @electron-internal/extract-zip, env-paths, progress (fetch Electron) | MIT |
+| graceful-fs (fetches Electron) | BlueOak-1.0.0 |
+| semver (fetches Electron) | ISC |
+| sumchecker (fetches Electron) | Apache-2.0 |
+
 ## Models
 
 Models are not part of NewHarness. You get them through your model program, and each has a licence of its own.

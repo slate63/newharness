@@ -19,6 +19,8 @@ export class FileError extends UserError {
 }
 /** What a file is to hold. What comes in parts has to come quickly, because every other change to the workspace waits until it is written. */
 export type Content = Uint8Array | AsyncIterable<Uint8Array>;
+/** `inode`: its number, read where it was made, so that another folder that takes its name cannot be meant. */
+export type MadeFolder = { path: string; inode: number };
 export type FileStat = { kind: "file" | "folder" | "link" | "other"; bytes: number; modifiedMs: number; changedMs: number; /** When it was made, where the disk knows it. */ bornMs: number; inode: number; executable: boolean; /** Who may read, write and run it, as the disk has it: nine bits. */ mode: number };
 
 /** Paths are relative to the root, with `/`. "" is the root itself. Every function answers EINVAL for a path that is not plain, and ENOTDIR for one that leads through a link. */
@@ -40,7 +42,7 @@ export interface WorkspaceFiles {
   writeBytes(path: string, content: Content, options?: { base?: string | null; executable?: boolean; mode?: number }): Promise<{ created: boolean; hash: string }>;
   /** Makes the folders above it too. One that is there already is fine. */
   /** Also those above it. Gives the ones that were not there. */
-  makeFolder(path: string): Promise<string[]>;
+  makeFolder(path: string): Promise<MadeFolder[]>;
   /**
    * A folder that holds something only with `everything`; ENOTEMPTY otherwise. A link is removed, not followed. Refused when it holds a name protected for this caller.
    * With `expected`, everything is first shown to it, and ECHANGED when it does not know one of them. Should one turn up while others are being removed, it stays, and so does what was not removed yet.
@@ -398,13 +400,13 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     return placed(descriptor, root);
   };
   /** Opens a folder step by step. With `made`, those that are missing are made and named there. */
-  const reach = (steps: readonly string[], path: string, made?: string[]): Folder => {
+  const reach = (steps: readonly string[], path: string, made?: MadeFolder[]): Folder => {
     let folder = top();
     for (const [index, step] of steps.entries()) {
       try {
         let next = enter(folder, step);
         if (!next && made && !look(folder, step)) {
-          try { inFolder(folder.at, (at) => mkdirSync(`${at}/${step}`)); made.push(steps.slice(0, index + 1).join("/")); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+          try { made.push({ path: steps.slice(0, index + 1).join("/"), inode: inFolder(folder.at, (at) => { mkdirSync(`${at}/${step}`); return lstatSync(`${at}/${step}`).ino; }) }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
           next = enter(folder, step);
         }
         if (!next) throw look(folder, step) ? notThrough(path) : missing(path);
@@ -415,7 +417,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     return folder;
   };
   const split = (path: string) => { const steps = path.split("/"); return { above: steps.slice(0, -1), name: steps.at(-1) as string }; };
-  const inFolderOf = async <T>(path: string, work: (folder: Folder, name: string) => T | Promise<T>, made?: string[]): Promise<T> => {
+  const inFolderOf = async <T>(path: string, work: (folder: Folder, name: string) => T | Promise<T>, made?: MadeFolder[]): Promise<T> => {
     const { above, name } = split(path);
     return within(reach(above, path, made), (folder) => work(folder, name));
   };
@@ -491,7 +493,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     const before = await statOf(path);
     if (before) mustBeFile(before, path);
     if (base !== undefined && base !== (before ? await hashAt(path) : null)) throw changedSince(path);
-    const made: string[] = [];
+    const made: MadeFolder[] = [];
     try {
       return await inFolderOf(path, async (folder, name) => {
         const mode = rightsFrom(before ? before.mode & 0o777 : 0o644, rights);
@@ -514,7 +516,8 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
         } catch (error) { try { unlinkIn(folder, own); isThere(false); } catch { /* The first failure is the one to tell. */ } throw error; }
       }, made);
     } catch (error) {
-      for (const folder of made.toReversed()) await inFolderOf(folder, (above, name) => rmdirIn(above, name)).catch(() => undefined);
+      // Another folder can have the name by now, and that one is not ours.
+      for (const { path: folder, inode } of made.toReversed()) await inFolderOf(folder, (above, name) => { if (look(above, name)?.ino === inode) rmdirIn(above, name); }).catch(() => undefined);
       throw error;
     }
   };
@@ -542,7 +545,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, content, base, rights) : writeAndRename(path, content, base, rights);
     }),
     makeFolder: (path) => changing([path], async () => {
-      const made: string[] = [];
+      const made: MadeFolder[] = [];
       await within(reach(path === "" ? [] : path.split("/"), path, made), () => undefined);
       return made;
     }),

@@ -318,6 +318,20 @@ describe("through the holder", () => {
     expect(await call({ do: "writeText", path: "/workspace/free.txt", text: "x", base: null })).toMatchObject({ ok: true, value: { created: true } });
     expect([asked.length, readdirSync(root).sort(), readFileSync(join(root, ".env"), "utf8")]).toEqual([5, [".env", "free.txt"], "new"]);
   });
+  it("lets no call for an MCP server or for a copy reach a linked folder, in no mode, with neither a question nor the folder's process seeing it", async () => {
+    put("a.txt", "a"); const saw: string[] = [], hash = sha("x");
+    const program = { start: () => { saw.push("start"); throw new Error("started"); }, install: () => { saw.push("install"); throw new Error("installed"); } } as unknown as HolderOptions["programs"];
+    const calls = [{ do: "program.install", from: "npm", name: "x" }, { do: "program.start", command: ["x"], environment: {}, hosts: [] }, { do: "program.stop" }, ...["workspace", "attachments", "skills", "spill", "bundle"].map((place) => ({ do: "mirror.offer", place, root: hash })), { do: "mirror.objects", stream: 1, count: 1 }, { do: "mirror.result", of: 1, from: 0 }, { do: "mirror.clear" }, { do: "terminal.open", id: "t", hosts: [], cols: 80, rows: 24 }];
+    for (const kind of ["desktop", "runner"] as const) for (const mode of ["plan", "ask", "accept-edits", "auto-run"] as const) {
+      const { call, side } = await start([{ held: held({ mode }), host: root }], { kind, dataDir: join(base, `${kind}-${mode}`), programs: program, ask: async () => { saw.push("asked"); return agree(); }, carry: async (_, { do: what }) => { saw.push(what); return null; } });
+      for (const what of calls) for (const conversationId of ["c1", null]) {
+        const result = await call(what, { mode, conversationId });
+        expect(result, `${kind} ${mode} ${what.do}`).toMatchObject({ ok: false, problem: what.do.startsWith("program.") || what.do === "terminal.open" ? "unknown" : "refused" });
+      }
+      expect(side.got.filter((m) => m.type === "asking")).toEqual([]);
+    }
+    expect([saw, readdirSync(root), readFileSync(join(root, "a.txt"), "utf8")]).toEqual([[], ["a.txt"], "a"]);
+  });
   it("hands calls to the process of the folder where there is one", async () => {
     put("a.txt", "a"); const got: string[] = [];
     const { call } = await start([{ held: held(), host: root }], { carry: async (id, what, { mode, signal: ends }) => { got.push(`${id} ${what.do} ${mode}`); return what.do === "readBytes" ? new Uint8Array([1, 2]) : carryOut(what, { held: held(), host: root }, { signal: ends }); } });

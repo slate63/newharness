@@ -107,13 +107,15 @@ function openByName(root: string, path: string, flags: number): number | undefin
   if (flags & (constants.O_WRONLY | constants.O_RDWR | constants.O_CREAT)) throw Object.assign(new Error("Nothing is changed by its name here."), { code: "EACCES" });
   try {
     return steadily(root, path === join(root) ? root : dirname(path), () => {
-      const there = lstatSync(path, { bigint: true });
-      if (there.isSymbolicLink()) return undefined;
+      // Opened first and judged then, so that nothing can change between a look at the name and its use.
       const descriptor = openSync(path, flags);
-      const opened = fstatSync(descriptor, { bigint: true });
-      if (opened.dev === there.dev && opened.ino === there.ino) return descriptor;
-      closeSync(descriptor);
-      return undefined;
+      let same = false;
+      try {
+        const opened = fstatSync(descriptor, { bigint: true });
+        const named = lstatSync(path, { bigint: true });
+        same = !named.isSymbolicLink() && named.dev === opened.dev && named.ino === opened.ino;
+      } finally { if (!same) closeSync(descriptor); }
+      return same ? descriptor : undefined;
     }, (descriptor) => { if (descriptor !== undefined) closeSync(descriptor); });
   } catch (error) {
     if (["ENOENT", "ELOOP", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;

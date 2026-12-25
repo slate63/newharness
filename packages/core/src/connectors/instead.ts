@@ -11,13 +11,11 @@ const byService: Record<string, string> = {
 };
 const web = "NewHarness can open and search web pages itself. Ask the administrator to switch it on.";
 const notNeeded = "This is not needed here.";
-const elsewhere = "It can run on another computer and be added here by its address.";
 const bySentence: Record<string, string> = {
   "@modelcontextprotocol/server-filesystem": "Use a workspace for files on the server, or connect an account with files.",
   "mcp-server-fetch": web, "@modelcontextprotocol/server-brave-search": web,
   "mcp-server-git": "Agent work can use git in a workspace.", "@modelcontextprotocol/server-memory": "NewHarness has a memory of its own.",
   "mcp-server-time": notNeeded, "@modelcontextprotocol/server-sequential-thinking": notNeeded,
-  "@playwright/mcp": elsewhere, "chrome-devtools-mcp": elsewhere, "@modelcontextprotocol/server-postgres": elsewhere,
 };
 
 /** The name of a package without the version or the extras that can follow it. */

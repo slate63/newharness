@@ -86,7 +86,7 @@ A computer can link folders of its own. They belong to whoever added the compute
 
 ## MCP servers on a runner
 
-Open the page of an MCP server that is a program. Under **Where it runs**, choose the computer. Then press **Review and agree**: the first line of what you agree to is now the place. Another place asks you again, and so does another name for the computer.
+Open the page of an MCP server that is a program. Under **Where it runs**, choose the computer. Where the server cannot run programs, you can also choose it while you add the MCP server. Then press **Review and agree**: the first line of what you agree to is now the place. Another place asks you again, and so does another name for the computer.
 
 - **It is yours alone there.** It has a process, a folder and keys of its own, also when the runner or the MCP server is open to everyone.
 - **Its keys are sent at each start.** The runner keeps them in memory only. Whoever runs that computer can still read them.

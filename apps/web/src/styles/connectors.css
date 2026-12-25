@@ -35,6 +35,9 @@
 .one-line { max-width: 24rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-search { margin: 0.6rem 0; }
 .full-address { overflow-wrap: anywhere; }
+.runs-on { display: grid; justify-items: start; gap: 0.6rem; }
+.runs-on > .group-title { margin-bottom: 0; }
+.runs-on > .notice { width: 100%; }
 .connector-form { display: grid; gap: 0.7rem; }
 @media (max-width: 800px) {
   .pair { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 0.8rem; border-bottom: 1px solid var(--line); }

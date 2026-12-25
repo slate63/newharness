@@ -203,7 +203,7 @@ export class WorkspaceManager {
   async describe(space: UserSpace, id: string, isListed = false): Promise<WorkspaceInfo> {
     const row = this.#row(space, id);
     const stored = JSON.parse(String(row.body)) as Stored;
-    const { configHash: _hash, checkedStand: _checked, ...shown } = stored;
+    const { configHash: _hash, checkedStand: _checked, copy: _copy, ...shown } = stored;
     const busy = this.#busy.get(id) ?? "";
     const offered = stored.kind === "offered" ? this.#describeOffered(space, stored.origin) : undefined;
     // What counts for a copy is shown with it. How many files changed in it is counted by whoever compares.

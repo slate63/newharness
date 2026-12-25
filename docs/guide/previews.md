@@ -41,7 +41,7 @@ While nothing answers on the port, the preview says so and looks again every two
 
 - The program has to listen on `localhost`, on a port from 1024 to 65535. Port 3128 is taken.
 - The preview ends when the program stops, and then shows the last lines that it printed. For a program in a terminal that is when the terminal ends.
-- A server that cannot run programs safely, such as many a NAS, shows the button switched off. It needs a [runner](computers.md): another computer that you add in **Settings**, **Computers**. For now programs on a runner cannot be previewed yet.
+- A server that cannot run programs safely, such as many a NAS, shows the button switched off. It needs a [runner](computers.md): another computer that you add in **Settings**, **Computers**.
 - WebSockets work, so a page can be loaded anew by the development server itself.
 - To another port of the same program lead addresses that begin with `/~` and its number, such as `/~8080/api`. One written out, such as `http://localhost:8080/api`, is refused. Many development servers can pass requests on to another port themselves, and that works too.
 

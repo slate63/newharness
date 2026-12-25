@@ -83,7 +83,6 @@ export async function openProgram(place: ProgramPlace, port: number, opened?: ()
 export function programBlock({ commands }: Workspace): string | null {
   switch (commands?.engine) {
     case "none": case "built-in": return strings.previews.noPrograms;
-    case "runner": return strings.previews.noRunner;
     // Where nothing is said, the server answers when one is opened.
     default: return null;
   }

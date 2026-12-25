@@ -66,7 +66,6 @@ export async function closeTerminal({ id, workspaceId }: Terminal): Promise<void
 export function terminalBlock({ commands }: Workspace): string | null {
   switch (commands?.engine) {
     case "none": return strings.terminals.noCommands;
-    case "runner": return strings.terminals.noRunner;
     // Where nothing is said, the server answers when one is opened.
     default: return null;
   }

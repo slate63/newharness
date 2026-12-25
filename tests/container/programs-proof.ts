@@ -13,7 +13,7 @@ const say = (ok: unknown, what: string, more: unknown = "") => { console.log(`${
 const until = async <T>(what: string, get: () => T | Promise<T>, ms = 60_000, last: () => unknown = () => ""): Promise<NonNullable<T>> => { const over = Date.now() + ms; for (;;) { const v = await get(); if (v) return v as NonNullable<T>; if (Date.now() > over) { console.log(`FAIL never: ${what}`, short(await last())); end(1); } await sleep(200); } };
 const host = sh("hostname -I").stdout.split(" ")[0] as string;
 (await import("node:http")).createServer((_q, a) => { a.setHeader("content-type", "application/json"); a.end(JSON.stringify({ object: "list", data: [{ id: "m", object: "model" }] })); }).listen(8099, "0.0.0.0");
-docker("run", "-d", "--name", "newharness", "-e", `NH_MODEL_ADDRESS=http://${host}:8099`, "-p", "8080:8080", "-v", "nd:/data", "-v", "ndb:/database", "-v", "nw:/workspaces", "-e", "NH_DATABASE=internal", "-e", "NH_RUNNER_IMAGE=newharness-server", "newharness-server");
+docker("run", "-d", "--name", "newharness", "--security-opt", "seccomp=apps/server/security/seccomp.json", "--security-opt", "apparmor=newharness", "-e", `NH_MODEL_ADDRESS=http://${host}:8099`, "-p", "8080:8080", "-v", "nd:/data", "-v", "ndb:/database", "-v", "nw:/workspaces", "-e", "NH_DATABASE=internal", "-e", "NH_RUNNER_IMAGE=newharness-server", "newharness-server");
 const code = await until("setup code", () => /Setup code: (\S+)/.exec(logs("newharness"))?.[1]);
 const origin = `http://${host}:8080`;
 const ada = new TestClient(8080, origin, `${host}:8080`);

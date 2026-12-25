@@ -148,6 +148,17 @@ async function sendNow(id: string, draft: Draft, comments: string[] = []): Promi
   }
 }
 
+/** Sends what the person said aloud, and nothing of what they were writing. If it cannot be sent, it waits in the message box. With `parentId` a message that is there already is sent again. */
+export async function sendSpoken(id: string, text: string, parentId?: string | null): Promise<string> {
+  try {
+    return (await call("conversations.send", { id, text, spoken: true, ...(parentId !== undefined && { parentId }) })).eventId;
+  } catch (error) {
+    if (parentId === undefined) keepSpoken(id, text);
+    throw error;
+  }
+}
+export const keepSpoken = (id: string, text: string): void => putBack(id, { text, files: [] });
+
 export const startChat = (options: Params<"conversations.create">, from: string = newChat): Promise<void> => sendIn(from, () => call("conversations.create", options));
 /** Sends the draft to a copy of the conversation and goes there. The original stays as it is, also when it is at work. */
 export const sendToFork = (id: string, ownCopy = false): Promise<void> => sendIn(id, () => call("conversations.fork", { id, ...(ownCopy && { ownCopy }) }));

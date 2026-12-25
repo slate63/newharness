@@ -121,6 +121,12 @@ export const deviceVoice: Speaker = {
       else done(words.noVoice(languageName(language)));
     }, longestWaitForVoices);
   }),
+  unlock() {
+    if (hasSpoken || !canSpeak()) return;
+    const nothing = new SpeechSynthesisUtterance(" ");
+    nothing.volume = 0;
+    speechSynthesis.speak(nothing);
+  },
   stop() {
     current?.();
     if (canSpeak() && (speechSynthesis.speaking || speechSynthesis.pending)) cancel();

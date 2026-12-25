@@ -35,6 +35,9 @@ function useVoice(): { voice: Voice | undefined; save: (change: Partial<Voice>) 
   return { voice, save };
 }
 
+const usualPauses = [600, 900, 1200, 1500, 2000];
+const pausesWith = (pause: number): number[] => [...new Set([...usualPauses, pause])].toSorted((a, b) => a - b);
+
 const speedOptions = (speed: number) => speedsWith(speed).map((each) => <option key={each} value={each}>{words.times(each)}</option>);
 
 /** The speed in the bar. What is being said begins again with it. */
@@ -86,6 +89,9 @@ export function SpeakingAndListening() {
       {fromServer ? <ServerVoice names={speak?.voices ?? []} chosen={voice.voice} save={save} /> : canSpeak() ? <DeviceVoice chosen={voice.voice} save={save} /> : <p className="help">{words.cannot}</p>}
       {(fromServer || canSpeak()) && <SelectField label={words.speed} help={words.speedHelp} value={voice.speed} onChange={(speed) => void save({ speed: Number(speed) })}>{speedOptions(voice.speed)}</SelectField>}
       <DictateWith chosen={voice.dictateWith} save={save} />
+      <SelectField label={words.turnPause} help={words.turnPauseHelp} value={voice.pause} onChange={(pause) => void save({ pause: Number(pause) })}>
+        {pausesWith(voice.pause).map((pause) => <option key={pause} value={pause}>{words.seconds(pause / 1000)}</option>)}
+      </SelectField>
       <SelectField label={words.language} help={words.languageHelp} value={voice.language ?? ""} onChange={(language) => void save({ language: language || null })}>
         <option value="">{words.anyLanguage}</option>
         {languages.map(([code, name]) => <option key={code} value={code}>{name}</option>)}

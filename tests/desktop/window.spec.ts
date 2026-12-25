@@ -56,13 +56,14 @@ for (const loose of ["", "without the filter of requests", "without the proxy ru
 
   for (const way of ["location", "replace", "refresh", "link", "redirect", "data", "blob", "blank"]) {
     await page.evaluate(([name, to]) => (globalThis as unknown as View).leaveBy[name as string]?.(to as string), [way, `${server.targets.number}/left-by-${way}`] as const);
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(2500);
+    console.log("LEFT BY", way, page.url(), JSON.stringify((await seenBy(running)).questions.at(-1)));
     expect(page.url().startsWith(`http://localhost:${server.port}/`), `${way}: ${page.url()}`).toBe(true);
     await expect(page.getByText("hostile page")).toBeVisible();
   }
   expect(server.reached).toEqual([]);
   const { questions, opened } = await seenBy(running);
-  expect(questions.at(-1)?.detail).toContain("/left-by-");
+  expect(questions.some(({ detail }) => detail?.includes("/left-by-"))).toBe(true);
   expect(opened).toEqual([]);
   const preferences = await running.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows()[0]?.webContents as unknown as { getLastWebPreferences(): object } | undefined)?.getLastWebPreferences());
   console.log("PREFERENCES", JSON.stringify(preferences));

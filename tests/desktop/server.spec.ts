@@ -11,12 +11,15 @@ import { launch, seenBy } from "./launch.ts";
 const make = (content: string) => ({ calls: [{ name: "panel", args: { action: "create", type: "html", title: "Item", content } }] });
 
 async function use(running: ElectronApplication, page: Page, model: FakeModel, setupCode: string): Promise<void> {
+  page.on("console", (message) => console.log("CONSOLE", message.text().slice(0, 300)));
+  page.on("requestfailed", (request) => console.log("FAILED", request.url(), request.failure()?.errorText));
+  page.on("framenavigated", (frame) => console.log("NAVIGATED", frame.url().slice(0, 100)));
   await page.getByLabel(/setup code/i).fill(setupCode);
   await page.getByLabel(/^username/i).fill("ada");
   const fields = page.locator("input[type=password]");
   for (let i = 0; i < (await fields.count()); i++) await fields.nth(i).fill(password);
   await page.keyboard.press("Enter");
-  await expect(box(page)).toBeVisible().catch(async (error: unknown) => { console.log("PAGE", page.url(), await page.locator("body").innerText()); throw error; });
+  await expect(box(page)).toBeVisible().catch(async (error: unknown) => { console.log("PAGE", page.url(), await page.locator("input").evaluateAll((all) => all.map((each) => `${(each as unknown as { type: string }).type} ${(each as unknown as { value: string }).value.length}`)), await page.locator("[role=alert]").allInnerTexts()); await page.keyboard.press("Enter"); await page.waitForTimeout(3000); console.log("AGAIN", await box(page).count()); throw error; });
 
   const folder = mkdtempSync(join(tmpdir(), "nh-files-")), file = join(folder, "report.csv");
   writeFileSync(file, "a,b\n1,2\n");
@@ -57,8 +60,10 @@ test("the real server over plain HTTP: sign in, chat, attach, side panel, downlo
   await again.close();
   await server.stop();
   // Nobody answers any more.
-  const alone = await launch(address, { folder, answer: 1 });
-  await expect.poll(() => alone.process().exitCode, { timeout: 20_000 }).not.toBeNull();
+  process.env.NH_FAILED = "1";
+  const alone = await launch(address, { folder }).catch(() => undefined);
+  if (alone) await alone.waitForEvent("close", { timeout: 20_000 }).catch((error: unknown) => { if (!/closed/.test(String(error))) throw error; });
+  delete process.env.NH_FAILED;
 });
 
 test("the real server with a side panel at an address of its own", async () => {

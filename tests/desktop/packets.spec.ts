@@ -21,6 +21,7 @@ test("packets", async () => {
   await wait(minutes * 60_000);
   if (!control) {
     say("signing in");
+    // The code of the setup may be old by now. The server then writes a new one.
     await page.getByLabel(/setup code/i).fill(code);
     await page.getByLabel(/^username/i).fill("ada");
     const fields = page.locator("input[type=password]");

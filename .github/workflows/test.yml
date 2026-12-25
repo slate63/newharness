@@ -95,13 +95,14 @@ jobs:
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts window server
       - name: Pages of a model in this engine, with their scripts on
         if: always()
-        run: export NH_SHOW=1; sed -i.bak 's/firstProvenChromium = 161/firstProvenChromium = 156/' packages/core/src/web/policies.ts && ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts frame preview
-      - name: The same without WebRTC, and in the browser that is proven
+        run: export NH_WEBRTC=1; sed -i.bak 's/firstProvenChromium = 161/firstProvenChromium = 156/' packages/core/src/web/policies.ts && ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts frame preview
+      - name: The plain browser of the same engine, and the one that is proven
         if: always()
         run: |
-          sed -i.bak -e 's/^rtc(window);.*$//' -e '/^const blank = /d' -e '/^const doc = /d' tests/desktop/frame.spec.ts; git diff --stat
-          NH_SHOW=1 ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts frame || true
-          pnpm exec playwright install chromium --only-shell && pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts --project chromium || true
+          npx --yes @puppeteer/browsers install chrome@156 --path /tmp/browsers | tee /tmp/where; export NH_CHROME="$(tail -1 /tmp/where | cut -d' ' -f2-)"; "$NH_CHROME" --version
+          pnpm exec playwright install chromium --only-shell
+          sed -i.bak "s#launchOptions: {#launchOptions: { ...(process.env.NH_CHROME ? { executablePath: process.env.NH_CHROME } : {}),#" tests/browser-proofs/playwright.config.ts
+          pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts --project chromium
   packets:
     name: Packets ${{ matrix.name }}
     strategy:

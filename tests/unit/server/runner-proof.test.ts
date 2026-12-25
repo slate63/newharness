@@ -113,7 +113,7 @@ async function place(commandsOn: string | null, client = ada, userId = adaId) {
   const host = s.workspaceManager.rootFor(space, id).host;
   return { id, host, space, talk, conversation: first.id, w: first.w, write: (p: string, t: string | Buffer) => { mkdirSync(join(host, p, ".."), { recursive: true }); writeFileSync(join(host, p), t); }, read: (p: string) => readFileSync(join(host, p), "utf8") };
 }
-const run = (w: Workspace, command: string, more: object = {}) => w.run(command, { signal: new AbortController().signal, ...more });
+const run = (w: Workspace, command: string, more: object = {}) => w.run(command, { signal: new AbortController().signal, ...more }).then((v) => ({ ...v, output: v.output.trimEnd() }));
 const treeOf = (host: string) => execFileSync("sh", ["-c", "find . -path ./.git -prune -o -path ./node_modules -prune -o -type f -printf '%p %m ' -exec sha256sum {} \\; -o -type l -printf '%p %l\\n' -o -type d -print | sort"], { cwd: host, encoding: "utf8" }).replace(/ (\d)\d\d /g, " $1 ");
 
 it("P1 brings the copy there and the changes back, sends nothing twice, keeps what git ignores there", async () => {

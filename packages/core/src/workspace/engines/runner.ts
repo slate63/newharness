@@ -91,7 +91,7 @@ class RunnerEngine implements CommandEngine {
         });
         if (options.quiet) { this.#news.push(...notes); return { exitCode, timedOut, stopped: false, output }; }
         const news = this.#news.splice(0);
-        return { exitCode, timedOut, stopped: false, output: [...news, output.trimEnd(), ...notes].filter(Boolean).join("\n") };
+        return { exitCode, timedOut, stopped: false, output: [...news, notes.length ? output.trimEnd() : output, ...notes].filter(Boolean).join("\n") };
       } catch (error) {
         const isUnknown = error instanceof HolderError && error.problem === "interrupted";
         // In both cases the answer is still to come, and what it brings is told with the next command.

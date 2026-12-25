@@ -2,6 +2,8 @@
 
 A runner is a second copy of NewHarness on another computer. It is meant for a server that cannot confine programs, such as many a NAS: a Linux machine or a PC with Docker then does what the server cannot. It is optional, and everything else works without it.
 
+The commands of agents can run there, and so can [MCP servers that are programs](#mcp-servers-on-a-runner).
+
 ## Add a runner
 
 Administrators can add one. Under **Settings**, **Server settings**, **Computers**, an administrator can also allow it for everyone, or for nobody.
@@ -33,7 +35,7 @@ Without this step the log of the runner says `This computer cannot confine comma
 
 A runner is yours alone at first. An administrator can open their own with **Everyone here**. The others then see its name, whether it is connected, and its words. Nobody sees a computer that somebody else added and did not open.
 
-Whoever runs that computer can read the files that commands use. Mount only folders there that this server may change.
+Whoever runs that computer can read the files that commands use, and the keys of MCP servers that run there. Mount only folders there that this server may change.
 
 ## Choose it for a workspace
 
@@ -81,6 +83,21 @@ A computer can link folders of its own. They belong to whoever added the compute
 - **Under Changes** you can put files back, if the computer keeps how they were.
 - **Remove** takes away only the entry. The files stay as they are, and the entry comes back when you link the folder there again.
 - **An answer of the assistant cannot carry text from the folder elsewhere by itself.** Before it goes to a web address or an MCP server, you are asked.
+
+## MCP servers on a runner
+
+Open the page of an MCP server that is a program. Under **Where it runs**, choose the computer. Then press **Review and agree**: the first line of what you agree to is now the place. Another place asks you again, and so does another name for the computer.
+
+- **It is yours alone there.** It has a process, a folder and keys of its own, also when the runner or the MCP server is open to everyone.
+- **Its keys are sent at each start.** The runner keeps them in memory only. Whoever runs that computer can still read them.
+- **A key must not stand in the command.** Others on that computer could see it. Give it in an environment variable.
+- **A package is installed there once,** and only the registry can be reached meanwhile.
+- **Hosts are allowed as on the server.** When it wants one that you have not allowed, its page shows **Review the host**. It starts anew once you allow it.
+- **"The computer that runs this is not connected."** It starts again by itself when the computer is back. It never moves to the server by itself.
+- **When the runner is removed, or is no longer open to you**, the program ends and its files there are deleted. The MCP server belongs on the server again, and asks before it starts there.
+- **When all your sessions are ended**, your programs on runners end too, and their files there are deleted.
+
+These run on the server only: an MCP server from a workspace's file or from a plugin, and for members one that uses a key of the administrator. On a runner an MCP server cannot be given workspaces.
 
 ## When it is not connected
 

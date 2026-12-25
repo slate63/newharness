@@ -29,6 +29,8 @@ export type GoneListener = (deviceId: string, kept: string | null) => void;
 /** A computer that one person may use now. Whether they still may is asked again at every call. */
 export type LinkedDevice = {
   readonly id: string; readonly name: string; readonly abilities: Ability[]; readonly online: boolean;
+  /** Whether there is a connection at this moment. `online` also counts a short break. */
+  readonly connected: boolean;
   /** `ownerId` is who the folder belongs to. A folder stays with the person it was first used for. Fails with a `HolderError`, or with the reason of the signal. */
   call<Call extends HolderCall>(folderId: string, ownerId: string, call: Call, options: CallOptions): Promise<HolderResult<Call["do"]>>;
   /** A stream to the computer. Open it first, name it in a call, and then write. */
@@ -72,6 +74,10 @@ export class Devices {
   readonly #linked: ((deviceId: string, folders: readonly HeldFolder[]) => void)[] = [];
   /** Told when a computer came or went. */
   readonly #moved: ((deviceId: string) => void)[] = [];
+  /** Told when a computer has connected. */
+  readonly #here: ((deviceId: string) => void)[] = [];
+  /** Told when a computer says that something which runs there wanted a host it was not given. */
+  readonly #refused: ((deviceId: string, folderId: string, host: string) => void)[] = [];
   /** Why a computer that is there cannot be used, by its id. */
   readonly #problems = new Map<string, string>();
   #closed = false;
@@ -147,7 +153,7 @@ export class Devices {
     const calls = this.#callsOf(deviceId);
     return {
       id: deviceId, name, abilities: JSON.parse(String(row.abilities)) as Ability[],
-      get online() { return calls.online; },
+      get online() { return calls.online; }, get connected() { return calls.isConnected; },
       call: async (folderId, ownerId, call, options) => {
         if (this.#leaving.has(deviceId) || !rowFor(ownerId)) throw new HolderError("unavailable", `${name} cannot be used any more, so this did not run.`);
         return calls.call(folderId, ownerId, call, options);
@@ -168,6 +174,8 @@ export class Devices {
   #each<Listener>(listeners: readonly Listener[], tell: (listener: Listener) => void): void {
     for (const listener of listeners) try { tell(listener); } catch (error) { this.#parts.config.log(`Folders of a computer: ${String(error)}`); }
   }
+  onHere(listener: (deviceId: string) => void): void { this.#here.push(listener); }
+  onRefused(listener: (deviceId: string, folderId: string, host: string) => void): void { this.#refused.push(listener); }
   #tellGone(deviceId: string, kept: string | null): void {
     for (const listener of this.#gone) try { listener(deviceId, kept); } catch (error) { this.#parts.config.log(`A computer that is gone: ${String(error)}`); }
   }
@@ -183,6 +191,7 @@ export class Devices {
         ...entry, at: Number.isNaN(at.getTime()) || at.getTime() > Date.now() ? now() : at.toISOString(), purpose: purposes.find((each) => each === entry.purpose) ?? "sandbox", user: String((folder ?? row).user_id),
         host: oneLine(entry.host, 300), reason: oneLine(`on ${String(row.name)}${entry.reason ? `: ${entry.reason}` : ""}`, 400),
       });
+      if (folder && folderId !== null && !entry.allowed && entry.purpose === "sandbox") for (const listener of this.#refused) listener(deviceId, folderId, entry.host);
     }
   }
 
@@ -366,6 +375,7 @@ export class Devices {
     calls.connected(line, () => {
       for (const row of this.#parts.db.all("SELECT folder_id FROM device_folders WHERE device_id = ? AND to_clear <> ''", id)) void this.settleClear(id, String(row.folder_id)).catch((error: unknown) => { this.#parts.config.log(`Copies on another computer: ${String(error)}`); });
     });
+    for (const listener of this.#here) try { listener(id); } catch (error) { this.#parts.config.log(`A computer that is back: ${String(error)}`); }
     return calls;
   }
   disconnected(id: string, line: Line, isAway: boolean): void {

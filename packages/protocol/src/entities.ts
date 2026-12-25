@@ -416,7 +416,9 @@ export const Connector = z.object({
   pictures: z.boolean().optional(),
   state: z.enum(["off", "needs-values", "needs-consent", "installing", "starting", "ready", "needs-sign-in", "needs-host", "failed"]),
   problem: z.string(),
-  /** What the person is being asked to agree to: the exact command, or the host. */
+  /** Of a program: `server`, or the id of the person's computer that it runs on. */
+  runsOn: z.string().optional(),
+  /** What the person is being asked to agree to: the exact command, or the host. On another computer its first line says which. */
   consent: z.string(),
   missingValues: z.array(z.string()), hosts: z.array(z.string()), workspaces: z.array(id), wantsHost: z.string(), signedIn: z.boolean(),
   /** The permission, or several with spaces between them, for lack of which the service refused something. Empty when it did not say which. */

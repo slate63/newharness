@@ -33,7 +33,7 @@ import { FileSecretStore, SERVER_OWNER } from "./storage/secrets.ts";
 import { readServerSettings, today, writeServerSettings } from "./storage/settings.ts";
 import { askUser } from "./tools/ask-user.ts";
 import { Attachments } from "./attachments/attachments.ts";
-import { Connectors, packageHosts } from "./connectors/manager.ts";
+import { Connectors } from "./connectors/manager.ts";
 import { connectorHandlers, connectorRoutes } from "./server/connector-handlers.ts";
 import { alwaysLoaded, callTool, connectedServices, toolSource } from "./tools/call-tool.ts";
 import { SandboxEgress } from "./workspace/egress.ts";
@@ -48,6 +48,7 @@ import { copyWork } from "./workspace/copy-work.ts";
 import { workspaceHandlers, workspaceUpload } from "./server/workspace-handlers.ts";
 import { writeInstructions } from "./workspace/instruction-files.ts";
 import { WorkspaceManager } from "./workspace/manager.ts";
+import { packageHosts } from "./workspace/programs.ts";
 import { Jobs, placeOn } from "./jobs/jobs.ts";
 import { jobHandlers } from "./server/job-handlers.ts";
 import { userHandlers } from "./server/user-handlers.ts";
@@ -177,7 +178,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
   const activeUsers = () => accounts.users().filter((user) => !user.disabled).map((user) => user.id);
   network.addSource("connector", () => connectors.remoteHosts(activeUsers()));
   network.addSource("package", () => (connectors.installing ? packageHosts : []));
-  network.addSource("sandbox", () => activeUsers().flatMap((id) => connectors.list(id).filter((entry) => entry.enabled && entry.transport.type === "program").flatMap((entry) => entry.hosts)));
+  network.addSource("sandbox", () => activeUsers().flatMap((id) => connectors.list(id).filter((entry) => entry.enabled && entry.runsOn === "server").flatMap((entry) => entry.hosts)));
   const workspaceManager: WorkspaceManager = new WorkspaceManager({
     root: config.workspacesDir, secrets, egress, sandbox: () => services.sandbox(), applyNetwork: () => network.apply(), limitBytes: () => settings().limits.workspaceBytes, gitFetch: (userId) => fetchFor("git", userId), version: config.version, mayReach, hostList: () => settings().hostList,
     commands: (space, id) => commandsFor(space, { kind: "agent", workspaceId: id }),

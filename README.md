@@ -4,6 +4,8 @@ NewHarness is an assistant for open-weight models that you run yourself. It is a
 
 There is no hosted service, no third-party account and no telemetry. NewHarness is a working title; the final name is not chosen yet.
 
+**[Documentation](docs/README.md)** · [First steps](docs/guide/first-steps.md) · [Administration](docs/administration.md) · [Troubleshooting](docs/troubleshooting.md)
+
 **Status:** version 0.1.0, with no numbered release yet. The newest build is published as `ghcr.io/slate63/newharness-server:edge`, or you can build it yourself.
 
 ## What it runs on
@@ -105,7 +107,7 @@ docker run -d \
   -v /volume1/papers:/offered/papers \
 ```
 
-On many NAS systems the kernel cannot confine programs, and the log says `Command sandbox: not available`. MCP servers that are programs do not run there. Commands and skill scripts run in a small [built-in shell](docs/administration.md#the-built-in-shell) with Python instead. Everything else works. A PC or another Linux machine with Docker can do the rest for it, as a [runner](docs/guide/computers.md).
+On many NAS systems the kernel cannot confine programs, and the log says `Command sandbox: not available`. MCP servers that are programs do not run on the NAS itself. Commands and skill scripts run in a small [built-in shell](docs/administration.md#the-built-in-shell) with Python instead. Everything else works. A PC or another Linux machine with Docker can do the rest for it, as a [runner](docs/guide/computers.md).
 
 **An extra protection, if the log mentions it.** The server sends everything through one logged way out. Normally the kernel enforces that as well, so that even a flaw in the server could not get round it. Many NAS kernels let only root set that up. Add `--cap-add SYS_ADMIN` to the command, and a [small program](apps/server/launch.c) uses that right once, to put the part that holds your data where there is no network. It gives up root and every right before the server starts.
 
@@ -128,7 +130,7 @@ docker logs newharness | grep "Setup code"
 | Get the newest image | `docker pull ghcr.io/slate63/newharness-server:edge`, then the next line |
 | Change a setting or the image | `docker stop newharness && docker rm newharness`, then `docker run` again. Your data stays in the volumes or folders |
 
-All settings are in the [administration guide](docs/administration.md#settings-from-the-environment).
+Everything that can be set there is in [Environment, ports and files](docs/reference/environment.md). If something does not work, see [Troubleshooting](docs/troubleshooting.md).
 
 ## Connect a model
 
@@ -170,29 +172,30 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Memories you can [bring over from another assistant](docs/guide/import.md), take back, and download as plain text.
 - A meter for the model's window, with a warning before it fills. Auto-compact replaces earlier messages with a summary for the model at a level you choose in the meter, and `/compact` does it at once.
 - `/goal` and a condition keeps the assistant at work until it says that the condition holds, and `/swarm` and a task hands the parts to helpers. Both work in chats and in agent work. The helpers of a chat only read and search.
-- Projects with their own instructions, notes and reference files.
+- [Projects](docs/guide/projects.md) with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame. You can [write in them yourself](docs/guide/items.md), and it saves as you type.
 - [Skills](docs/guide/skills.md) in the open Agent Skills format (`SKILL.md`). A short list of good ones is in the app, and any repository of skills can be added by its address. You read a skill before you add it.
-- MCP servers, which give the assistant tools through the open Model Context Protocol.
+- [MCP servers](docs/guide/services.md), which give the assistant tools through the open Model Context Protocol.
+- [Plugins](docs/guide/plugins.md), which bring several of these at once, and [fixed points](docs/guide/hooks.md) at which a check or a reminder happens each time.
 - [Web search and web pages](docs/guide/web.md), off until the administrator chooses a service and you press the globe. Answers name the pages they come from. Pages that try to give the assistant orders were the main concern in building it.
 - [Research](docs/guide/research.md): a report on a larger question, made from up to 50 web pages while you do something else. You see the plan first, and statements that the pages do not support are taken out.
 - Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time. The assistant has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.
-- Agent work: the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set. When it splits work up between helpers, you can watch each of them and stop one without the others.
+- [Agent work](docs/guide/agents.md): the model reads and edits files and runs commands in a workspace on the server, inside a sandbox, with permissions you set. When it splits work up between helpers, you can watch each of them and stop one without the others.
 - Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
 - [Commands](docs/guide/commands.md), with Python for tables, charts and documents, also on a NAS whose kernel cannot confine programs.
 - The [files of a workspace](docs/guide/workfiles.md), which you can write in, add, rename, move and delete yourself. What you delete can be brought back for 30 days, unless it was too large to keep.
 - [Work in a copy](docs/guide/copies.md) of a workspace, so that several agents do not disturb each other. You compare it, and bring back what you want.
-- A token for a [git host](docs/guide/pulls.md) saved once, for all repositories there. Neither the assistant nor its commands see it.
+- A token for a [git host](docs/guide/pulls.md) saved once, for all repositories there. Neither the assistant nor its commands see it. You push, open and merge pull requests with it.
 - [The terminal](docs/guide/terminals.md): a shell of your own in a workspace, in the browser and inside the command sandbox.
 - [Previews](docs/guide/previews.md) of the pages in a workspace, beside the conversation that writes them. They are shown in a frame that reaches nothing but their own files.
 - [Reviews](docs/guide/reviews.md) of what agent work changed. The model is asked about one small piece at a time, and the server checks whether what it names is really there.
 - Jobs that go on when the browser is closed. You begin them by hand, or they [start by themselves](docs/guide/starts.md): at a time, when another program calls, or when something is new in a feed, a repository, a mail folder or a workspace.
-- [Notifications on a phone](docs/guide/notifications.md) when no page is open: in the browser itself at a safe address, through ntfy, or in a program of yours through a webhook. Off until the administrator allows it.
+- [Notifications on a phone](docs/guide/notifications.md) when no page is open: in the browser itself at a safe address, through ntfy, by e-mail, or in a program of yours through a webhook. All but e-mail are off until the administrator allows them.
 - An icon on the [home screen of a phone](docs/guide/phone.md). An iPhone opens it as an app of its own. Android installs it only from an address with https, and otherwise keeps a shortcut.
 - A [safe address](docs/guide/address.md) with https for a server at home, set up in the settings and checked on your phone. The server can get and renew the certificate itself. Nothing is opened to the internet.
 - Replies [read aloud](docs/guide/voice.md) with the voices of your own phone or computer, for which the text does not leave the device, or with a model for speech that your group runs.
-- [Dictating](docs/guide/voice.md#dictating) into the message box, with a model for speech that your group runs. The sound is never kept.
-- Memory across conversations, kept only with your agreement unless you change that.
+- [Dictating](docs/guide/voice.md#dictating) into the message box, with a model for speech that your group runs or, in some browsers, on the device itself. You can also [talk](docs/guide/voice.md#talking) with the assistant. The sound is never kept.
+- [Memory](docs/guide/memory.md) across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
 - [Helpers](docs/guide/helpers.md#offer-a-helper-to-others) and [skills](docs/guide/skills.md#offer-a-skill-to-others) that people offer to each other, once the administrator allows sharing.
 
@@ -204,36 +207,25 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - In folders you already have, only single files can be put back, for 30 days, and commands can only read. The [guide](docs/guide/folders.md) says what else to know.
 - The command sandbox and the built-in shell are strong guard rails, not a guarantee against a determined attack.
 - There has been no outside security review. A private network is a better choice than the open internet.
-- One model serves one person at a time, so others wait their turn.
+- One model serves one person at a time, so others wait their turn. Helpers and jobs of the same person can run side by side if the model program takes [several requests at once](docs/reference/settings.md#models).
 - Nothing answers without a model program that is running and that the server can reach.
 - Scripts in pages the model writes run only in Chromium-based browsers, version 161 or later. Elsewhere such pages are shown without scripts. The reason is in [decision record 0003](docs/decisions/0003-page-scripts.md).
-- There is no dictation, spoken conversation, desktop app or offline copy.
+- There is no finished desktop app and no offline copy.
+- The list of ready-made services to connect is empty until somebody has tried them. MCP servers can be added by their address.
 - The ways to a safe address were tested with pretended services only, not yet with a real name service, certificate authority, router, NAS proxy or phone.
 - The four services for searching the web were tested with pretended answers only, not yet with the real ones. What a web page can still bring about is in the [guide](docs/guide/web.md#what-is-protected-and-what-remains).
 - Research was tested with a scripted model and pretended sites only. How good its reports are with a real model, and how long they take, is not measured yet.
 
 ## Documentation
 
-- [Administration](docs/administration.md): installing, reaching the server, accounts, backup, upgrading.
-- [Chats](docs/guide/chats.md): choosing a model of your own for new chats, and what happens when it is not there.
-- [Connecting mail, calendar, contacts and files](docs/guide/accounts.md): app passwords, Nextcloud, servers at home, and what the assistant may do. Not tried with a real provider yet, so it is hidden at first.
-- [Sharing a copy](docs/guide/shares.md): showing an item or a chat to others on the same server.
-- [Documents, pages and code in the side panel](docs/guide/items.md): writing in them, and what happens when something cannot be saved.
-- [Folders you already have](docs/guide/folders.md): letting the assistant work in a folder of your NAS, step by step.
-- [Notifications](docs/guide/notices.md): what you are told, and where. [On a phone](docs/guide/notifications.md): setting up ntfy or a webhook, and who reads the text.
-- [On the home screen of a phone](docs/guide/phone.md): iPhone, Android, and what needs an address with https.
-- [Pictures](docs/guide/pictures.md): where they are shown, and what to do when one is not.
-- [Speaking and listening](docs/guide/voice.md): reading aloud, dictating, and which programs have models for speech.
-- [A safe address](docs/guide/address.md): four ways to https at home, who learns what, and what to do when a phone finds nothing.
-- [Research](docs/guide/research.md): starting it, the plan, reading the report, and what leaves the server.
-- [Work that starts by itself](docs/guide/starts.md): times, calls from other programs, feeds, repositories, mail and files, and what happens when nobody is there.
-- [Computers](docs/guide/computers.md): adding a second computer to the server, for the commands of agents and for MCP servers that are programs.
-- [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
-- [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
-- [The HTTP API](docs/api.md): using the server from your own programs.
-- [Security](SECURITY.md): how to report a problem.
-- [Contributing](CONTRIBUTING.md).
-- [Decision records](docs/decisions/): why things are built the way they are.
+The [documentation](docs/README.md) has a page for everything above. The ones to begin with:
+
+- **Using it:** [First steps](docs/guide/first-steps.md), then [Agent work](docs/guide/agents.md), [Projects](docs/guide/projects.md) and [Memory](docs/guide/memory.md).
+- **Running a server:** [Administration](docs/administration.md), [A safe address](docs/guide/address.md) and [Privacy](docs/privacy.md).
+- **Looking something up:** [Troubleshooting](docs/troubleshooting.md), [All settings](docs/reference/settings.md), [Commands and keys](docs/reference/commands-and-keys.md), [Limits](docs/reference/limits.md), and [Environment, ports and files](docs/reference/environment.md).
+- **Using it from your own programs:** [The HTTP API](docs/api.md).
+- **Working on the code:** [Contributing](CONTRIBUTING.md), [Architecture](docs/development/architecture.md) and the [decision records](docs/decisions/).
+- **Reporting a security problem:** [Security](SECURITY.md).
 
 ## Licence
 

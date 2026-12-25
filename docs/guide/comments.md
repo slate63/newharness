@@ -24,6 +24,10 @@ If you have changed the file, save it first, so that the assistant finds the sam
 
 When the assistant has made a plan, each part of it, such as a paragraph, a list or a table, has a button with a speech bubble beside it: **Comment on this part**. The assistant goes on planning when you send your comments, and changes nothing before you press **Approve plan**. You can comment only on the plan that waits for your answer.
 
+## Sending what a review found
+
+**Send to the agent** beside a finding of a [review](reviews.md) puts it among the comments that wait.
+
 ## How long one can be
 
 A comment can have 2,000 characters, and its lines 4,000. If you choose more lines than that, the box says which of them the comment is about.
@@ -38,7 +42,7 @@ Above the message box stands how many comments wait:
 
 They also go along when you send a message in the usual way. A copy of the conversation begins without them.
 
-The comments wait on your server, so they are still there after you reload the page, and on your other devices. Up to 50 can wait in one conversation. If there is more than fits into one message, the rest follows in a second one.
+The comments wait on your server, so they are still there after you reload the page, and on your other devices. Up to 50 can wait in one conversation. One message takes 40,000 characters of lines and comments. If there is more, the rest follows in a second one.
 
 When you send them, the server looks for the lines again, because the file may have changed since. The assistant is told their new numbers, or that they are no longer in the file. It gets the lines as you saw them either way.
 

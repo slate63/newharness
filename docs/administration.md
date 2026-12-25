@@ -5,11 +5,15 @@ For the person who runs the server. All `docker compose` commands here are run i
 - [Install](#install)
 - [AppArmor](#apparmor-ubuntu-debian-and-others)
 - [Settings from the environment](#settings-from-the-environment)
+- [The database](#the-database)
+- [Folders and network storage](#folders-and-network-storage)
 - [Folders of the server's machine](#folders-of-the-servers-machine)
 - [Reaching the server](#reaching-the-server)
 - [Wrong passwords and the proxy](#wrong-passwords-and-the-proxy)
 - [Accounts](#accounts)
+- [Letting the assistant help with setup](#letting-the-assistant-help-with-setup)
 - [Model connections and the network](#model-connections-and-the-network)
+- [Notifications to phones and programs](#notifications-to-phones-and-programs)
 - [The web](#the-web)
 - [Limits](#limits)
 - [Backup and restore](#backup-and-restore)
@@ -18,6 +22,7 @@ For the person who runs the server. All `docker compose` commands here are run i
 - [Diagnostics and logs](#diagnostics-and-logs)
 - [Disk encryption](#disk-encryption)
 - [The command sandbox](#the-command-sandbox)
+- [The built-in shell](#the-built-in-shell)
 - [A runner](#a-runner)
 - [Publishing the image](#publishing-the-image)
 
@@ -104,6 +109,7 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_JOB_MINUTES` | Minutes in one task, 1 to 10000 | `240` |
 | `NH_RUNNING_JOBS` | Jobs one person can have running, 1 to 50 | `2` |
 | `NH_UNTRIED_SERVICES` | `1`: the list of ready-made services also shows those that nobody has signed in to and tried yet | only tried ones |
+| `NH_RUNNER_IMAGE` | The image named in the command that **Add a runner** shows | `ghcr.io/slate63/newharness-server:edge` |
 | `NH_UPDATE_URL` | The file that names the newest version. See [Update check](#update-check) | none |
 | `NH_DATABASE` | `internal`: PostgreSQL runs inside the container. `external`: it is a server of yours. See [The database](#the-database) | `internal` |
 | `NH_DATABASE_HOST`, `NH_DATABASE_PORT` | Where your PostgreSQL server is | none, `5432` |
@@ -116,6 +122,17 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_USER` | The user and group number everything runs as | `10001:10001`. With `docker run`, whoever owns the `data` folder |
 | `NH_OFFERED_DIR` | Where the container finds the [folders you can offer to people](#folders-of-the-servers-machine). Only for `docker run`, and seldom needed | `/offered` |
 | `NH_SEED` | A number that makes a model's replies repeatable. For tests | none |
+
+The sample `compose.yaml` does not pass on `NH_UNTRIED_SERVICES`, `NH_RUNNER_IMAGE` and `NH_OFFERED_DIR`, so a line in `.env` does nothing for them. With `docker run` use `-e`. With Compose, add them in a file `compose.override.yaml` beside `compose.yaml`:
+
+```yaml
+services:
+  server:
+    environment:
+      NH_UNTRIED_SERVICES: "1"
+```
+
+If you start with `-f` or `COMPOSE_FILE`, name that file there too.
 
 The three limits apply only when a new server starts for the first time. After that, change them in Server settings.
 
@@ -384,7 +401,7 @@ docker compose exec server node apps/server/src/reset-password.ts <username>
 
 **Second factor.** Each person can add one under **Account and sessions**, with an authenticator app. **Require a second factor** in Server settings makes everyone do it: until they have, they can do nothing else.
 
-**A lost second factor.** An administrator can remove someone else's under **Accounts**, in the menu beside their name. They are signed out everywhere and sign in with their password alone until they add a new one, so be sure who is asking. A password reset code does not remove it. If you are the only administrator and have lost your own, run this beside the server. It removes the factor and prints a password reset code:
+**A lost second factor.** An administrator can remove someone else's under **Users**, in the menu beside their name. They are signed out everywhere and sign in with their password alone until they add a new one, so be sure who is asking. A password reset code does not remove it. If you are the only administrator and have lost your own, run this beside the server. It removes the factor and prints a password reset code:
 
 ```bash
 docker compose exec server node apps/server/src/reset-password.ts <username> --remove-second-factor
@@ -417,7 +434,7 @@ The server contacts another machine only by the routes in [privacy.md](privacy.m
 - **Hosts that can be offered.** The hosts that members may use for their own model connections, MCP servers, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one. An MCP server that the `.mcp.json` of a workspace names follows the same list: a member can add it only when its host is on it. See [MCP servers that a workspace names](guide/files.md#mcp-servers-that-a-workspace-names).
   Accounts for [mail, calendar, contacts and files](guide/accounts.md) follow both lists: a member needs each server of the provider among the hosts that can be offered, and a server at home among the allowed private addresses too. The page where you connect an account adds them when you tick it, each with its port, such as `imap.example.com:993`.
 - **What notifications may use.** The hosts for notifications to phones and programs. This list has a place of its own, under **Phone and notifications**, see [below](#notifications-to-phones-and-programs).
-- **Offline mode.** Stops every route except connections to models at listed private addresses. A model program on your own network therefore keeps working.
+- **Offline mode.** Stops every route of the server except connections to models at listed private addresses, and to a [database of your own](#on-your-own-postgresql-server). A model program on your own network therefore keeps working. It does not reach a [runner](#a-runner): commands and MCP servers there can still use the hosts they were allowed.
 
 Everything the server sent, or refused to send, is in the connection log under **Privacy**. Members see their own entries, administrators all of them.
 
@@ -433,7 +450,7 @@ Whichever machine runs the model receives the text of the conversations that use
 
 ## Notifications to phones and programs
 
-People can be told through an ntfy server or a webhook when they are not at a page of NewHarness. Nothing is sent until you allow a host. The [guide](guide/notifications.md) has the steps for them and for you.
+People can be told in their browser, through an ntfy server, a webhook or by e-mail when they are not at a page of NewHarness. For ntfy and a webhook you have to allow the host first. For the browser you switch on **Push services of browser makers**, which is off at first. For e-mail there is nothing to allow: it goes through a mail account that the person connected. The [guide](guide/notifications.md) has the steps for them and for you.
 
 - The list stands in **Settings**, **Phone and notifications**, under **What notifications may use**. An entry is one host with one port, such as `192.168.1.20:8090`. Without a port it is 443. There are no entries for a whole domain.
 - **This is in my home network** lets the server reach a private address there. A host in this list is open for notifications alone: nobody can use it for a model connection or an MCP server. The other way round, a host under **Allowed private addresses** is not open for notifications.
@@ -459,8 +476,8 @@ Under **Limits for each person** in Server settings:
 
 | Limit | At first |
 |---|---|
-| Conversations working at the same time | 3 |
-| Jobs running at the same time | 2 |
+| **Open chats**: conversations working at the same time | 3 |
+| **Running jobs**: jobs running at the same time | 2 |
 | Steps in one task | 200 |
 | Minutes in one task | 240 |
 | Size of one workspace | 5 GB |
@@ -603,6 +620,8 @@ Each command gets a process of its own that has no permission to open files, to 
 ## A runner
 
 A runner is a second copy of the image on another computer. It is no server: it has no database, no accounts and no web page, and it listens nowhere. It connects to your server and carries out commands for it in the command sandbox of that computer. It is meant for a server whose own kernel cannot confine programs, such as a NAS.
+
+**Who may add computers** under **Server settings**, **Computers** is **Nobody**, **Administrators** or **Everyone**. At first it is **Administrators**. Computers that are there already stay.
 
 A person chooses it for a workspace. The commands of agents in that workspace then run there, on a copy of its files, and so do the person's terminals. The person chooses it on the page of the workspace, in a browser. A program with a key cannot. While the runner is away, commands wait for it, and a job is paused after 7 days. Chats never use a runner. An MCP server that is a program can run there too, which each person chooses on its page ([guide](guide/computers.md#mcp-servers-on-a-runner)).
 

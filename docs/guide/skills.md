@@ -2,6 +2,8 @@
 
 A skill holds instructions for one kind of task. The assistant loads one when it fits, or you start it by typing `/` and its name.
 
+**Your skills** lists what you have, in groups: **Yours**, **From projects**, **From plugins** and **Included with NewHarness**.
+
 ## Finding skills
 
 **Skills**, **Discover** lists skills that other people wrote. The list ships with the app, so opening it asks nobody. The skills themselves belong to their authors and come from their repositories. Being listed is no guarantee.
@@ -29,6 +31,30 @@ If the skill has no licence of its own, that of its repository is added to it. I
 **Look for newer versions** on **Your skills** asks the git hosts about every skill you fetched, those of your projects too. Nothing looks by itself. A skill with a newer version gets a badge, and **See the newer version** on its page shows what is new, changed or removed, with both texts. Your copy stays as it is until you press **Update**.
 
 A skill from our list follows the list. **Follow the author's newest version instead** changes that, and then you read the author's changes yourself. Uploading a skill of the same name ends it: the app forgets where the old one came from.
+
+## Adding one of your own
+
+On **Your skills**, or on the page of a project for that project alone:
+
+- **Write a new skill** asks for a name, for what it does and when to use it, and for the instructions. The assistant decides from the description when to load it. If you leave the instructions empty, you begin with a template.
+- **Upload a file** takes a `.zip` or `.skill` archive, or a single `SKILL.md`.
+- **Upload a folder** takes a folder with a `SKILL.md` in it.
+
+A name has up to 64 lowercase letters, digits and single dashes. A skill can have at most 50 MB and 2,000 files. You see everything it holds before you press **Install**, which needs your password.
+
+The assistant can write a skill too. Its draft stands in the chat with a button **Install skill**, and nothing is installed before you press it.
+
+## The page of a skill
+
+- The switch turns it on and off. **Pin** lists it for the model first.
+- **Warnings** names what to look at, such as tools it asks for that this app does not have.
+- **Commands it runs while loading** shows commands that run each time the skill loads. Until you press **Let these commands run**, it loads without them.
+- When two skills have the same name, only one is used. The other says which one hides it.
+- **Uninstall** deletes its files. Conversations that used it keep what they already loaded.
+
+## Skills in a chat
+
+**Skills in this chat**, in the meter for the model's window, shows which ones the assistant follows. **Stop following** ends one at once, and its room is freed at the next compact. **Switch** sends your last message again with another skill. When the assistant follows none and up to three may fit your last message, their names are offered as buttons.
 
 ## Skills that run apart
 

@@ -62,18 +62,18 @@ export function read(reply: HostReply, what: News["what"], name = "GitHub"): Hos
   });
 }
 
-const mostChecks = 200, mostThreads = 500, mostFiles = 3000, eachPage = 100;
+export const mostChecks = 200, mostThreads = 500, mostFiles = 3000, eachPage = 100;
 /** Workflows whose jobs are asked for, each with a request of its own. */
 const mostWorkflows = 20;
 /** Pages of remarks of one kind, 100 on each. */
 const mostRemarkPages = 5;
-const longestTitle = 300, longestName = 200, longestRemark = 65_536, longestReason = 300;
+export const longestTitle = 300, longestName = 200, longestRemark = 65_536, longestReason = 300;
 /** Of all remarks of a pull request together, so that it fits into one message to a page. */
-const mostRemarkText = 2_000_000;
+export const mostRemarkText = 2_000_000;
 /** Of all files together, and of a log. */
-const largestDiff = 5_000_000, largestLog = 10_000_000;
+export const largestDiff = 5_000_000, largestLog = 10_000_000;
 /** The thread of the remarks on the whole pull request. */
-const wholeThread = "whole";
+export const wholeThread = "whole";
 /** Who may write to the repository. */
 const writers = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
@@ -95,10 +95,10 @@ const Reviews = z.array(Remark.extend({ submitted_at: z.string().nullish() }));
 const Files = z.array(z.object({ filename: z.string(), previous_filename: z.string().nullish(), status: z.string(), additions: z.number().int(), deletions: z.number().int(), patch: z.string().nullish() }));
 const Refusal = z.object({ message: z.string().nullish(), errors: z.array(z.union([z.string(), z.object({ field: z.string().nullish(), message: z.string().nullish() })])).nullish() });
 
-const movedOn = () => new UserError("conflict", "Someone added commits since you looked.");
+export const movedOn = () => new UserError("conflict", "Someone added commits since you looked.");
 /** Only an address of the web is passed on as one. */
-const linkOf = (address: string | null | undefined): string => { const url = URL.parse(address ?? ""); return url && /^https?:$/.test(url.protocol) ? url.href : ""; };
-const numberOf = (number: number): number => { if (!Number.isSafeInteger(number) || number < 1) throw new UserError("invalid", "That is not the number of a pull request."); return number; };
+export const linkOf = (address: string | null | undefined): string => { const url = URL.parse(address ?? ""); return url && /^https?:$/.test(url.protocol) ? url.href : ""; };
+export const numberOf = (number: number): number => { if (!Number.isSafeInteger(number) || number < 1) throw new UserError("invalid", "That is not the number of a pull request."); return number; };
 /** What GitHub says against a request, and the fields it names. */
 function refusalOf({ body }: HostReply): { said: string; fields: string[] } {
   let answer: unknown;
@@ -118,7 +118,7 @@ function taken<Shape extends z.ZodType>(reply: HostReply, shape: Shape, refused:
   return answerOf({ ...reply, status: reply.status === 201 ? 200 : reply.status }, shape);
 }
 /** All pages of a list, up to `mostPages`. */
-async function pagesOf<T>(ask: HostRequest, path: string, read: (reply: HostReply) => T[], mostPages: number): Promise<T[]> {
+export async function pagesOf<T>(ask: HostRequest, path: string, read: (reply: HostReply) => T[], mostPages: number): Promise<T[]> {
   const all: T[] = [];
   for (let page = 1; page <= mostPages; page++) {
     const reply = await ask(`${path}?per_page=${eachPage}&page=${page}`);
@@ -225,7 +225,7 @@ function factsOf(pull: z.infer<typeof PullAnswer>, checks: PullCheck[], threads:
 }
 
 /** The lines GitHub gives for a file, with the beginning git has for them. */
-function diffOf(path: string, before: string, status: PullFile["status"], patch: string): string {
+export function diffOf(path: string, before: string, status: PullFile["status"], patch: string): string {
   // A name with a line end in it would look like the next line.
   const name = (side: string, file: string) => (/[\p{Cc}"\\]/u.test(file) ? JSON.stringify(`${side}/${file}`) : `${side}/${file}`);
   return `${[`diff --git ${name("a", before)} ${name("b", path)}`, `--- ${status === "added" ? "/dev/null" : name("a", before)}`, `+++ ${status === "deleted" ? "/dev/null" : name("b", path)}`, patch].join("\n")}\n`;

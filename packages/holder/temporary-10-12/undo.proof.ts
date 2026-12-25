@@ -132,6 +132,21 @@ describe.skipIf(windows)("putting back", () => {
     expect(existsSync(join(root, "d"))).toBe(false); expect((await f.back("all")).failed.map(({ path }) => path).sort()).toEqual(["d/n", "d/n/y", "d/x"]);
     renameSync(join(root, "b"), join(root, "d")); const last = await f.back("all"); expect([last.changed, last.failed, last.stay]).toEqual([[], [], []]); expect(picture(root)).toEqual(["folder d"]);
   });
+  it("names every file that waits for one yes, and a folder that was made again meanwhile", async () => {
+    await f.write("a", "1"); await f.move("a", "b"); await f.write("a", "2"); put("b", "mine"); const { changed } = await f.back("all"); expect(changed.map(({ path }) => path).sort()).toEqual(["a", "b"]); expect(new Set(changed.map(({ yes }) => yes)).size).toBe(1); expect([text("a"), text("b")]).toEqual(["2", "mine"]);
+    const by = { call: "z", ownerId: "u1", conversationId: "c1" }, files = openFiles(root, { caller: "model" });
+    await f.undo.change(files, by, { path: "n/m/x", base: null, after: { hash: sha("x"), bytes: 1 }, signal: new AbortController().signal }, async () => { rmSync(join(root, "n"), { recursive: true }); return files.writeBytes("n/m/x", Buffer.from("x"), { base: null }); });
+    const last = await f.back({ call: "z" }); expect(last.stay.concat(last.failed.map(({ path }) => path)).sort()).toEqual(expect.arrayContaining(["n", "n/m"]));
+  });
+  it("what one change costs", async () => {
+    for (const depth of [0, 1, 3]) {
+      const folder = Array.from({ length: depth }, (_, i) => `p${i}`).join("/"), at = folder ? `${folder}/x` : "x"; mkdirSync(join(root, folder), { recursive: true }); put(at, "old");
+      const inner = openFiles(root, { caller: "model" }), counts: Record<string, number> = {}; const files = new Proxy(inner, { get: (target, name) => { const value = Reflect.get(target, name) as unknown; return typeof value === "function" ? (...given: unknown[]) => { counts[String(name)] = (counts[String(name)] ?? 0) + 1; return (value as (...all: unknown[]) => unknown).apply(target, given); } : value; } });
+      const write = (text: string, old: string, through: typeof inner) => through.writeBytes(at, Buffer.from(text), { base: sha(old) }); const kept = (text: string, old: string, through: typeof inner) => f.undo.change(through, { call: "c", ownerId: "u1", conversationId: "c1" }, { path: at, base: sha(old), after: { hash: sha(text), bytes: text.length }, signal: new AbortController().signal }, () => write(text, old, through));
+      await kept("t0", "old", files); const first = JSON.stringify(counts), total = Object.values(counts).reduce((a, b) => a + b, 0); let from = performance.now(); for (let i = 1; i <= 50; i++) await kept(`t${i}`, `t${i - 1}`, inner); const with50 = performance.now() - from;
+      from = performance.now(); for (let i = 51; i <= 100; i++) await write(`t${i}`, `t${i - 1}`, inner); said("cost, folders above it", depth, "calls", total, first, "ms each with the undo", (with50 / 50).toFixed(2), "without", ((performance.now() - from) / 50).toFixed(2));
+    }
+  });
   it("what stands in the way is never touched, also with a yes", async () => {
     mkdirSync(join(base, "outside")); writeFileSync(join(base, "outside", "f"), "outside"); put("a", "a"); put("d/f", "f"); await f.write("a", "2"); await f.write("d/f", "2");
     rmSync(join(root, "a")); symlinkSync(join(base, "outside", "f"), join(root, "a")); renameSync(join(root, "d"), join(root, "was")); symlinkSync(join(base, "outside"), join(root, "d"));

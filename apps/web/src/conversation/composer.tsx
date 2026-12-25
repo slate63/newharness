@@ -23,6 +23,8 @@ import { ComposerMenuList, menuAttributes, useComposerMenu } from "./composer-me
 import { formatBytes } from "../ui/format.ts";
 import { MenuItem, Popover } from "../ui/popover.tsx";
 import { useTouch } from "../ui/touch.ts";
+import { DictateBar, DictateButton, useDictating } from "../voice/dictate-button.tsx";
+import { dropMarks, finishAll, moveCaret } from "../voice/dictate.ts";
 
 const words = strings.chat;
 
@@ -43,6 +45,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
   const [caret, setCaret] = useState(0);
   const noFiles = useAttachBlock();
   const menu = useComposerMenu({ draftId, incognito, projectId, workspaceId, agent, text: draft.text, caret, mayAttach: useFeature("attachments"), inConversation: onCommand !== undefined });
+  const isDictating = useDictating(draftId);
   const isEmpty = draft.text.trim() === "" && draft.files.length === 0;
   const uploading = !isUnsent(draftId) && draft.files.some((entry) => !entry.uploaded);
   const waiting = useWaitingComments(draftId);
@@ -52,7 +55,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
   const [researching, setResearching] = useState(false);
   const research = researchReady && !agent && !incognito ? { blocked: blocked ?? webProblem ?? (photoComing ? strings.attachments.photoComing : null), open: () => setResearching(true) } : null;
   // A command is about the conversation itself, which is at work. A goal waits for the step under way, like a message.
-  const reason = blocked ?? (onStop && menu.command && menu.command.name !== "goal" ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty && waiting.length === 0 ? words.empty : null);
+  const reason = blocked ?? (onStop && menu.command && menu.command.name !== "goal" ? words.busy : null) ?? (photoComing ? strings.attachments.photoComing : uploading ? strings.attachments.uploading : isEmpty && !isDictating && waiting.length === 0 ? words.empty : null);
 
   /** On a phone this would throw the keyboard over the conversation. */
   const focusBox = (): void => { if (matchMedia("(pointer: fine)").matches) box.current?.focus({ preventScroll: true }); };
@@ -74,9 +77,17 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
   }, [draftId, about]);
 
   return (
-    <form className="composer" onSubmit={(event) => { 
+    <form className="composer" onSubmit={(event) => {
       event.preventDefault();
       if (reason) return;
+      if (isDictating) {
+        const form = event.currentTarget;
+        // Whoever presses Send while speaking means what was said too, so it goes once that is written.
+        return void finishAll().then((isWhole) => { if (isWhole) setTimeout(() => { if (form.isConnected) form.requestSubmit(); }); });
+      }
+      dropMarks(draftId);
+      const left = draftOf(drafts.get(), draftId);
+      if (left.text.trim() === "" && left.files.length === 0 && waiting.length === 0) return;
       // The draft stays, for the person to change.
       if (menu.refusal) return showToast("error", menu.refusal);
       if (!menu.command || !onCommand) return onSend();
@@ -93,13 +104,14 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
         </ul>
       )}
       {photoComing && <p className="help" role="status">{strings.attachments.photoComing}</p>}
+      <DictateBar draftId={draftId} />
       <ComposerMenuList id={menuId} menu={menu} />
       <div className="composer-line">
         <textarea
           {...menuAttributes(menuId, menu)}
           ref={box} dir="auto" rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={onStop && !blocked ? words.placeholderBusy : words.placeholder} aria-description={words.sendHint}
-          onChange={(event) => { setCaret(event.target.selectionStart); changeDraft(draftId, (current) => ({ ...current, text: event.target.value })); }}
-          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+          onChange={(event) => { setCaret(event.target.selectionStart); moveCaret(draftId, event.target.selectionStart); changeDraft(draftId, (current) => ({ ...current, text: event.target.value })); }}
+          onSelect={(event) => { setCaret(event.currentTarget.selectionStart); moveCaret(draftId, event.currentTarget.selectionStart); }}
           onKeyDown={(event) => {
             if (menu.onKey(event)) return;
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -114,6 +126,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
             addFiles(draftId, files);
           }}
         />
+        <DictateButton draftId={draftId} box={box} />
         {onStop && <Button look={isEmpty ? "primary" : "plain"} icon="stop" needsServer onClick={onStop} {...(isEmpty ? { children: words.stop } : { "aria-label": words.stop, hint: words.stop })} />}
         {(!onStop || !isEmpty) && <SendButton blocked={reason} busy={onStop !== undefined} forkBlocked={isEmpty ? words.empty : null} onFork={menu.command ? undefined : onFork} />}
       </div>

@@ -79,7 +79,7 @@ export const readTools: BuiltInTool[] = [
         return [`- ${quoted(each.name)}, ${each.kind}, ${quoted(each.address)}, ${each.scope}, ${onOff(each.enabled)}, ${each.hasKey ? "key saved" : "no key"}, ${each.custom.requestsAtOnce ?? 1} at once${each.offeredAtOnce ? ` of ${each.offeredAtOnce} it offers` : ""}, id ${each.id}${each.problem ? `. Problem it reported: ${quoted(each.problem, 300)}` : ""}`, ...models.slice(0, most)].join("\n");
       });
       return {
-        text: `Main model: ${name(roles.main)}\nUtility model, for titles and small tasks: ${name(roles.utility)}\nEmbedding model, for searching by meaning: ${name(roles.embedding)}\n${connections.length ? `Connections:\n${describe.join("\n")}\n${problemNote}` : "There is no model connection yet."}`,
+        text: `Main model: ${name(roles.main)}\nUtility model, for titles and small tasks: ${name(roles.utility)}\nEmbedding model, for searching by meaning: ${name(roles.embedding)}\nModel for listening, speech to text: ${name(roles.transcription)}\nModel for speaking, text to speech: ${name(roles.speech)}\n${connections.length ? `Connections:\n${describe.join("\n")}\n${problemNote}` : "There is no model connection yet."}`,
         foreign: connections.some((each) => each.problem !== null || each.models.some((model) => isForeignName(model.id))),
       };
     },

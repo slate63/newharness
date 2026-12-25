@@ -184,7 +184,7 @@ class RunnerTerminal implements TerminalSource, Screen {
     this.#round = "goes";
     void this.#parts.copy.round(this.#n, this.#stop.signal).then(() => { this.#problem = ""; }, (error: unknown) => {
       // The next round tries again. The same reason is not told each time.
-      if (!(error instanceof UserError) || this.#problem === error.message || !this.#parts.device()?.online) return;
+      if (!(error instanceof UserError) || this.#stop.signal.aborted || this.#problem === error.message || !this.#parts.device()?.online) return;
       this.#problem = error.message;
       this.#say(`[${error.message}]`);
     }).finally(() => {

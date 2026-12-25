@@ -76,6 +76,8 @@ export class RunnerCopy {
   get #store(): Snapshots { return snapshotsOf(this.#s).of(this.#space); }
   /** The computer, or why there is no command there now. Asked again at each step, because the right to it can end. */
   device(): LinkedDevice {
+    // A round that comes late would make the copy there once more, right after it was deleted.
+    if (this.isLeft) throw new UserError("conflict", movedAway);
     const device = this.#devices.usable(this.#space.id, this.#deviceId);
     if (!device) throw new UserError("unavailable", "The computer that commands ran on cannot be used any more, so this command did not run.");
     if (!device.online) throw new UserError("unavailable", words.away(device.name));
@@ -161,6 +163,7 @@ export class RunnerCopy {
     }
     await this.#s.workspaceManager.still(this.#workspaceId, signal);
     await this.#turn(async () => {
+      signal.throwIfAborted();
       for (const handle of this.stopLater) { await this.#stop(handle); this.stopLater.delete(handle); }
       const left = await this.#leftOver();
       if (isRound) this.#keep(left); else this.#untold.push(...left);

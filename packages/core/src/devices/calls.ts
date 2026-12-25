@@ -54,6 +54,8 @@ export class Calls {
   #line: Line | undefined;
   #away: NodeJS.Timeout | undefined;
   #last: Readonly<Record<string, number>> = {};
+  /** The last number that was used here for each folder. Once a copy is deleted nobody else remembers it, and an answer to an older call must never be taken for that of a new one. */
+  readonly #used = new Map<string, number>();
   /** What the computer could not be told, because the connection was gone when the answer had been dealt with. */
   #unsaid: { folderId: string; n: number }[] = [];
 
@@ -75,8 +77,9 @@ export class Calls {
     if (!this.online) throw this.#notConnected();
     const checked = HolderCall.safeParse(call);
     if (!checked.success) throw new HolderError("invalid", "This cannot be asked of another computer.");
-    const n = this.#nextNumber(folderId, ownerId, Object.hasOwn(this.#last, folderId) ? (this.#last[folderId] ?? 0) : 0);
+    const n = this.#nextNumber(folderId, ownerId, Math.max(this.#used.get(folderId) ?? 0, Object.hasOwn(this.#last, folderId) ? (this.#last[folderId] ?? 0) : 0));
     if (n === undefined) throw new HolderError("refused", "This folder belongs to somebody else.");
+    this.#used.set(folderId, n);
     return new Promise<HolderResult<Call["do"]>>((resolve, reject) => {
       const open: Open = { message: { type: "call", n, folderId, ownerId, conversationId, jobId, mode, call: checked.data }, onOutput, onAnswer, sent: false, cancelled: false, arrived: false, settle: undefined };
       const abort = () => { this.#cancel(open, signal?.reason); };

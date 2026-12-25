@@ -1,0 +1,73 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { _electron, type ElectronApplication, expect, type Page, test as base } from "@playwright/test";
+
+const root = join(import.meta.dirname, "../..");
+const executablePath = createRequire(join(root, "apps/desktop/package.json"))("electron") as string;
+
+const own = "newharness-window://own/";
+export type Asked = { title: string; subject: string; note: string };
+export const asked: Asked[] = [];
+/** Answers each question of the app as a person would, and notes it. */
+function answering(running: ElectronApplication, allow: boolean): void {
+  const answer = async (page: Page): Promise<void> => {
+    if (page.url() !== `${own}question.html`) await page.waitForURL(`${own}question.html`, { timeout: 5000 });
+    const text = (id: string) => page.locator(id).innerText();
+    await expect(page.locator("#title")).not.toBeEmpty();
+    asked.push({ title: await text("#title"), subject: await text("#subject"), note: await page.locator("#note").textContent() ?? "" });
+    await page.waitForTimeout(700);
+    await page.locator(allow ? "#yes" : "#no").click();
+  };
+  const each = (page: Page) => void answer(page).catch(() => undefined);
+  running.on("window", each);
+  for (const page of running.windows()) each(page);
+}
+type Options = { panel?: string; control?: boolean; answer?: boolean; folder?: string; args?: string[]; main?: string };
+/** Without an address the app does not know its server yet. */
+export async function launch(address: string | undefined, options: Options = {}): Promise<ElectronApplication> {
+  const folder = options.folder ?? mkdtempSync(join(tmpdir(), "nh-app-"));
+  if (address && !options.control) writeFileSync(join(folder, "server.json"), JSON.stringify({ address, panel: options.panel ?? address }));
+  const running = await _electron.launch({
+    executablePath, chromiumSandbox: true, env: process.env as Record<string, string>,
+    args: ["-r", join(import.meta.dirname, "stub.cjs"), ...(options.args ?? []), ...(process.platform === "linux" ? ["--password-store=basic"] : ["--use-mock-keychain"]), `--user-data-dir=${folder}`, ...(options.control ? [`--server=${address}`] : []), options.main ?? (options.control ? join(import.meta.dirname, "control") : join(root, "apps/desktop"))],
+  });
+  asked.length = 0;
+  if (options.answer !== undefined) answering(running, options.answer);
+  return running;
+}
+export const mainPage = async (running: ElectronApplication): Promise<Page> => {
+  await expect.poll(() => running.windows().some((page) => page.url().startsWith("http"))).toBe(true);
+  return running.windows().find((page) => page.url().startsWith("http")) as Page;
+};
+export const ownPage = async (running: ElectronApplication, name: string): Promise<Page> => {
+  await expect.poll(() => running.windows().some((page) => page.url() === `${own}${name}.html`), { timeout: 15_000 }).toBe(true);
+  const page = running.windows().find((each) => each.url() === `${own}${name}.html`) as Page;
+  await expect.poll(() => running.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows().some((each) => each.webContents.getURL() === url && each.isVisible()), `${own}${name}.html`)).toBe(true);
+  return page;
+};
+export async function signUp(running: ElectronApplication, page: Page, code: string): Promise<void> {
+  // The virtual display has no window manager that would give the window the keyboard.
+  await running.evaluate(({ BrowserWindow }) => { const [window] = BrowserWindow.getAllWindows(); window?.focus(); window?.webContents.focus(); });
+  await page.getByLabel(/setup code/i).fill(code);
+  await page.getByLabel(/^username/i).fill("ada");
+  const fields = page.locator("input[type=password]");
+  for (let i = 0; i < (await fields.count()); i++) await fields.nth(i).fill("correct horse battery");
+  await page.getByRole("button", { name: "Create the administrator account" }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible({ timeout: 20_000 });
+}
+export type Seen = { opened: string[]; relaunched: number };
+export const seenBy = (running: ElectronApplication): Promise<Seen> => running.evaluate(() => (globalThis as unknown as { seen: Seen }).seen);
+
+/** The proofs written for browsers, run in Electron's engine without any rule of the app, so that only the server's headers hold. */
+export const test = base.extend<{ running: ElectronApplication }>({
+  // oxlint-disable-next-line no-empty-pattern
+  running: async ({}, use) => {
+    const running = await launch("about:blank", { control: true, args: ["--host-resolver-rules=MAP nas.local localhost"] });
+    await use(running);
+    await running.close();
+  },
+  context: async ({ running }, use) => { await use(running.context()); },
+  page: async ({ running }, use) => { await use(await running.firstWindow()); },
+});

@@ -1,6 +1,6 @@
 /* oxlint-disable typescript/no-explicit-any */
 /** TEMPORARY. A runner from joining to removing, with all that goes over the wire recorded. */
-import { addRunner, copies, devices, end, guideBlock, host, inNewFolder, isOnline, loadProfile, logs, must, note, onRunner, person, answers, run, say, sh, sleep, startServer, until, withProfile, workspace } from "./lib.ts";
+import { addRunner, copies, devices, end, guideBlock, host, inNewFolder, isOnline, loadProfile, logs, must, nextImage, note, onRunner, person, answers, run, say, sh, sleep, startServer, until, withProfile, workspace } from "./lib.ts";
 void addRunner;
 const word = "zanzibarquokka";
 must("docker build -q -t nh-tcpdump -f tests/container/tcpdump.Dockerfile tests/container");
@@ -44,7 +44,7 @@ must("docker stop newharness-runner"); await isOnline(ada, false); say(sh("docke
 must("docker start newharness-runner"); await isOnline(ada); await test("after the runner was stopped and started");
 
 // A new image, and the volume kept, as the guide says.
-must(`printf 'FROM newharness-server\\nRUN sed -i "s/\\"version\\": *\\"[^\\"]*\\"/\\"version\\":\\"0.1.99\\"/" /app/apps/server/package.json\\n' | docker build -q -t newharness-server:next -`);
+nextImage("newharness-server:next");
 const words = (await devices(ada))[0].keyWords, before = (await devices(ada))[0].appVersion;
 const update = guideBlock("## Update it").replaceAll("newharness-server", "newharness-server:next").replace(/docker pull \S+( &&)?/, "true$1"); note("the guide says:", update);
 started = inNewFolder(withProfile(update)); say(started.ok, "the commands for updating run", started.output);

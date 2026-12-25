@@ -28,7 +28,7 @@ let why = ""; try { await bob.call("connectors.runOn", { id: ours, device: desk.
 await ada.call("connectors.runOn", { id: ours, device: desk.id }); await ada.confirmed("connectors.consent", { id: ours, consent: (await see(ada, ours)).consent } as any); await ready(ada, ours); say((await see(bob, ours)).runsOn === "server", "the administrator can, and only for themselves");
 await ada.confirmed("connectors.delete", { id: ours });
 
-// Accounts with programs and copies there. Carol's goes while the runner is away.
+await run(ada, w.conversation, "true"); // Accounts with programs and copies there. Carol's goes while the runner is away.
 await until("Ada's three folders", () => copies() === 3, 20_000, copies);
 for (const c of [bob, carol]) { const id = await add(c, "Time", uvx); await ready(c, id); const mine = await workspace(c, desk.id); r = await run(c, mine.conversation, "echo secret > mine.txt; npm --version"); say(r.ok && r.detail.on === desk.name, "a member's command and program run there", r); }
 say(copies() === 7, "seven folders lie there", copies()); const idOf = async (c: TestClient) => (await c.call("server.info", {}) as any).user.id as string; const carolId = await idOf(carol); await idOf(bob);

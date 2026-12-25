@@ -61,6 +61,12 @@ export async function invite(ada: TestClient, username: string): Promise<TestCli
   await client.connect();
   return client;
 }
+/** The same image with another version in it, as the next one would have. */
+export const nextImage = (tag: string) => {
+  writeFileSync("/tmp/next.mjs", 'import { readFileSync, writeFileSync } from "node:fs"; const f = "/app/apps/server/package.json"; writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, "utf8")), version: "0.1.99" }));');
+  writeFileSync("/tmp/next.Dockerfile", "FROM newharness-server\nCOPY next.mjs /tmp/next.mjs\nRUN node /tmp/next.mjs && rm /tmp/next.mjs\n");
+  must(`mkdir -p /tmp/next && cp /tmp/next.mjs /tmp/next/ && docker build -q -t ${tag} -f /tmp/next.Dockerfile /tmp/next`);
+};
 /** As the guide says for a host with AppArmor. */
 export const guideBlock = (after: string): string => /```(?:bash)?\n([\s\S]*?)```/.exec(readFileSync("docs/guide/computers.md", "utf8").split(after)[1] as string)?.[1]?.replace(/^ {3}/gm, "").replaceAll("ghcr.io/slate63/newharness-server:edge", "newharness-server") as string;
 export const loadProfile = () => { must(guideBlock("Load the profile from the image")); };

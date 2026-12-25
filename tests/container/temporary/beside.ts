@@ -13,7 +13,10 @@ await ada.confirmed("connectors.enable", { id, enabled: true }); await ada.call(
 
 must("docker stop -t 30 newharness"); say(sh("docker ps --format '{{.Names}}'").out.split("\n").every((n) => n !== "newharness"), "the server is stopped");
 // The command that ends every session of a person, run beside the server.
-const reset = sh(`docker run --rm --volumes-from newharness -e NH_DATABASE=external -e NH_DATABASE_HOST=${host} -e NH_DATABASE_PORT=5432 -e NH_DATABASE_NAME=newharness -e NH_DATABASE_USER=newharness -e NH_DATABASE_PASSWORD=choose-a-password -e NH_DATABASE_TLS=off --user 10001:10001 --entrypoint node newharness-server apps/server/src/reset-password.ts ada --remove-second-factor`);
+const database = `-v beside:/run/newharness -e NH_DATABASE=external -e NH_DATABASE_HOST=${host} -e NH_DATABASE_PORT=5432 -e NH_DATABASE_NAME=newharness -e NH_DATABASE_USER=newharness -e NH_DATABASE_PASSWORD=choose-a-password -e NH_DATABASE_TLS=off --user 10001:10001`;
+// The command reaches the database through a network helper, as in the two containers of the Compose file, of which only the server is stopped.
+must(`docker run -d --name helper -e NH_ROLE=network ${database} newharness-server`); await sleep(3000);
+const reset = sh(`docker run --rm --volumes-from newharness ${database} --entrypoint node newharness-server apps/server/src/reset-password.ts ada --remove-second-factor`); must("docker rm -f helper");
 say(reset.ok && /every session was ended/.test(reset.output), "the runner is removed while the server is off", reset.output);
 must("docker start newharness"); await answers();
 await until("the runner is told", () => /does not belong to the server any more/.test(logs("newharness-runner")), 60_000, () => logs("newharness-runner")); note("the log of the runner ends:", logs("newharness-runner").trim().split("\n").slice(-3));

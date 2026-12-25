@@ -10,7 +10,7 @@ await run(ada, other.conversation, "true"); say(copies() === 2, "two workspaces 
 must("docker stop newharness-runner"); await isOnline(ada, false);
 await send(ada, w.conversation, "run", { command: "npm --version > version.txt; cat one.txt" });
 let card = await waits(ada, w.conversation); note("the card:", card); say(card.here === "built-in" && card.device.name === desk.name, "a command waits while the runner is away");
-await sleep(6000); say((await view(ada, w.conversation)).pending.length === 1 && /not-found|No such|no longer|There is no/i.test(await w.file("version.txt")) , "and goes on waiting, and nothing ran on the server", await w.file("version.txt"));
+await sleep(6000); const still = await view(ada, w.conversation); say(still.pending.length === 1 && still.pending[0].id === card.id && still.conversation.activity !== "idle" && still.events.at(-1).kind !== "tool", "the same card goes on waiting, and the step has not ended", still.events.slice(-2)); say(/does not exist/.test(await w.file("version.txt")), "and nothing ran on the server");
 let from = Date.now(); must("docker start newharness-runner"); r = await result(ada, w.conversation); say(r.ok && r.text.trim() === "one" && r.detail.on === desk.name && /^\d+\./.test(await w.file("version.txt")), `it goes on by itself once the runner is back (${Date.now() - from} ms after docker start)`, r);
 say((await w.chosen()) === desk.id, "nothing was moved");
 

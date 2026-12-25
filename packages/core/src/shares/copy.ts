@@ -61,11 +61,13 @@ export function packed(copy: SharedCopy): string {
   return text;
 }
 
+/** Every text that others read in a copy. */
+export const textsOf = (copy: SharedCopy): string[] => [copy.title, ...copy.messages.map((message) => message.text), ...copy.items.flatMap((item) => [item.title, item.content])];
+
 /** The lines of a copy that look like a password or key, shortened, at most twenty. */
 export function secretsIn(copy: SharedCopy): string[] {
   const found = new Set<string>();
-  const texts = [copy.title, ...copy.messages.map((message) => message.text), ...copy.items.flatMap((item) => [item.title, item.content])];
-  for (const text of texts) {
+  for (const text of textsOf(copy)) {
     for (const line of text.split("\n")) {
       if (!looksSecret(line)) continue;
       found.add(line.trim().slice(0, 200));

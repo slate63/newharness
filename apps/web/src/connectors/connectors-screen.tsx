@@ -76,9 +76,10 @@ function ConnectorRow({ connector }: { connector: AddedConnector }) {
   );
 }
 
-/** The workspace whose file named a server. It is changed there and not here. */
-export function WorkspaceLink({ connector: { workspaceId } }: { connector: Connector }) {
+/** The workspace whose file named a server, or the plugin that brought it. It is changed there and not here. */
+export function WorkspaceLink({ connector: { workspaceId, plugin } }: { connector: Connector }) {
   const workspace = useWorkspace(workspaceId);
+  if (plugin) return <a href={routeAddress({ screen: "settings", section: "plugins" })}>{strings.plugins.belongs(plugin.name)}</a>;
   return workspace && <a href={routeAddress({ screen: "workspaces", id: workspace.id })}>{strings.workspaces.in(workspace.name)}</a>;
 }
 
@@ -89,10 +90,10 @@ export function ConnectorMark({ state }: { state: Connector["state"] }) {
 }
 
 export function EnableSwitch({ connector, hideLabel = false, label = words.enabled }: { connector: Connector; hideLabel?: boolean; label?: string }) {
-  const { id, name, enabled, problem, workspaceId } = connector;
+  const { id, name, enabled, problem, workspaceId, plugin } = connector;
   // The built-in server gives a reason while it is off only when the administrator switched it off for everyone.
-  // One of a workspace gives a reason while it is off only when it must not be used now.
-  const blocked = (connector.transport.type === "built-in" || workspaceId) && !enabled && problem ? problem : null;
+  // One of a workspace or a plugin gives a reason while it is off only when it must not be used now.
+  const blocked = (connector.transport.type === "built-in" || workspaceId || plugin) && !enabled && problem ? problem : null;
   return <Switch hideLabel={hideLabel} label={hideLabel ? words.enable(name) : label} checked={enabled} blocked={blocked} onChange={(on) => change(call("connectors.enable", { id, enabled: on }))} />;
 }
 

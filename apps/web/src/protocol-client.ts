@@ -1,5 +1,5 @@
 import {
-  AddressCheckAnswer, Attachment, ConnectorDraft, MadeFile, MemoryDrafts, methods, PROTOCOL_VERSION, ProjectFile, SavedFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
+  AddressCheckAnswer, Attachment, ConnectorDraft, MadeFile, MemoryDrafts, methods, PluginScan, PROTOCOL_VERSION, ProjectFile, SavedFile, ServerMessage, SignInState, SkillScan, UploadedWorkspace,
   type AddressCheck, type AddressCheckRequest, type ErrorCode, type MethodName, type Params, type PushedEvent, type RequestMessage, type Result,
 } from "@newharness/protocol";
 import { soonOr } from "./worker/keep.ts";
@@ -119,6 +119,9 @@ export const uploadProjectFile = (projectId: string, file: File, progress: Progr
   sendFile(`/api/project-file?project=${encodeURIComponent(projectId)}&name=${encodeURIComponent(file.name)}`, file, ProjectFile, progress);
 /** Sends a skill to be checked. Nothing is installed until the check is confirmed. */
 export const uploadSkill = (file: File): Promise<SkillScan> => sendFile(`/api/skill?name=${encodeURIComponent(file.name)}`, file, SkillScan, () => undefined);
+
+/** Shows what a plugin would bring. Nothing is installed until the person agreed. */
+export const uploadPlugin = (file: File): Promise<PluginScan> => sendFile(`/api/plugin?name=${encodeURIComponent(file.name)}`, file, PluginScan, () => undefined);
 
 /** Reads a file with a list of memories. Nothing is kept until the person chooses to. */
 export const uploadMemories = (file: File, skip: number): Promise<MemoryDrafts> =>

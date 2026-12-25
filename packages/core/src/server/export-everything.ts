@@ -28,7 +28,7 @@ Files that could not be packed, such as those that the server cannot read, are l
 `;
 
 /** Folders of the app's own at the top of a person's folder, and in the folder of each conversation. */
-const ownFolders = new Set(["tmp", "snapshots", "connectors"]);
+const ownFolders = new Set(["tmp", "snapshots", "connectors", "plugins"]);
 const ownInConversation = new Set(["tmp", "checkpoints"]);
 
 /** Whether a file or folder stays out of the export. `path` is relative to the person's folder. Only the app's own places count, so a person's file may have any name. */

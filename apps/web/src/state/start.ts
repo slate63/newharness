@@ -12,6 +12,7 @@ import { pageUsed, reportPresence, watchPresence } from "./presence.ts";
 import { followBack } from "./layers.ts";
 import { followAddress, go, parseRoute, route, routeAddress } from "./route.ts";
 import { loadFolders } from "./folders.ts";
+import { watchComputer } from "./this-computer.ts";
 import { loadWorkspaces } from "./workspaces.ts";
 import "./users.ts";
 import { loadJobs } from "./jobs.ts";
@@ -127,6 +128,7 @@ export function startInterface(): void {
   for (const kind of ["click", "keydown"]) addEventListener(kind, () => { if (preferences.get().settings?.sound) unlockSound(); }, { capture: true });
   followAddress();
   watchWorker();
+  watchComputer((id) => openAt(routeAddress({ screen: "conversation", id })));
   watchShared();
   followBack();
   watchReturn();

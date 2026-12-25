@@ -6,11 +6,13 @@ import { PullList } from "../pulls/pull-list.tsx";
 import { ReviewsOfWorkspace } from "../reviews/reviews-beside.tsx";
 import { WorkflowQuestion } from "../pulls/workflow-question.tsx";
 import { Part } from "../settings/part.tsx";
+import { useHostBlock } from "../host.ts";
 import { useGitProblem } from "../skills/facts.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
 import { aboutFolder, heldBlock, heldName } from "../state/folders.ts";
 import { go, routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
+import { showFoldersHere } from "../state/this-computer.ts";
 import { forgetWorkspace } from "../state/workfiles.ts";
 import { changeWorkspace, loadWorkspaces, workspaces } from "../state/workspaces.ts";
 import { programBlock } from "../state/previews.ts";
@@ -51,11 +53,12 @@ export function WorkspacesScreen({ id }: { id: string | null }) {
 function WorkspaceList({ list }: { list: Workspace[] }) {
   const [adding, setAdding] = useState(false);
   const gitProblem = useGitProblem();
+  const linksHere = useHostBlock("link-folder") === null;
   return (
     <>
       <p>{list.some((each) => each.held) ? strings.folders.heldLead : list.some((each) => each.offered) ? strings.folders.workspacesLead : words.lead}</p>
       {gitProblem && <p className="help">{gitProblem}</p>}
-      <p><Button look="primary" icon="plus" needsServer onClick={() => setAdding(true)}>{words.add}</Button></p>
+      <p><Button look="primary" icon="plus" needsServer onClick={() => setAdding(true)}>{words.add}</Button>{linksHere && <> <Button icon="folder" onClick={() => void attempt(showFoldersHere)}>{strings.desktop.list}</Button></>}</p>
       {list.length === 0 && <p className="empty">{words.none}</p>}
       <ul className="rows">
         {list.filter(({ copyOf }) => !copyOf || !list.some(({ id }) => id === copyOf)).toSorted((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt)).map((workspace) => (

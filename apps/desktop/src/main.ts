@@ -1,5 +1,7 @@
 import { join } from "node:path";
 import { app, type BrowserWindow, Menu, type MenuItemConstructorOptions } from "electron";
+import { computer } from "./computer.ts";
+import { openBridge } from "./page-bridge.ts";
 import { makePageWindow, openPage } from "./page-window.ts";
 import { type Origins, resolverRules } from "./session-rules.ts";
 import { AppStorage } from "./storage.ts";
@@ -64,6 +66,7 @@ async function start(storage: AppStorage, origins: Origins | undefined): Promise
     if (allow) startAgain({ server: origins.server, panel });
   };
   const window = await makePageWindow(origins, (panel) => void offerPanel(panel), (problem) => askServer(window, problem));
+  openBridge(window, origins, computer);
   makeMenu(() => void askServer(window));
   // The page came after all, for example because the person loaded it again from the menu.
   window.webContents.on("did-navigate", () => { lost = ""; });

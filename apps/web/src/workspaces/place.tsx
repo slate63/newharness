@@ -7,6 +7,7 @@ import { attempt, call } from "../state/calls.ts";
 import { heldBlock, heldName, loadFolders, myFolders } from "../state/folders.ts";
 import { projects, useProject } from "../state/projects.ts";
 import { useStore } from "../state/store.ts";
+import { chooseFolderHere } from "../state/this-computer.ts";
 import { changeWorkspace, useWorkspace, workspaces } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import type { ButtonProps } from "../ui/button.tsx";
@@ -55,7 +56,13 @@ export function ProjectPicker({ value, onChange }: { value: string | null; onCha
  * computer of the person can be chosen by its workspace, also in a browser elsewhere; `held` is the one chosen.
  */
 export function LocationPicker({ value = null, held, onChange, onHeld }: { value?: string | null; held?: Workspace | undefined; onChange?: (folder: string | null) => void; onHeld?: (workspaceId: string) => void }) {
-  const noComputer = useHostBlock("link-folder");
+  const noComputer = useHostBlock("link-folder") ?? (onHeld ? null : strings.desktop.onlyAgent);
+  const isHere = useStillHere();
+  /** The app asks which folder and how, in windows of its own. */
+  const chooseHere = async (): Promise<void> => {
+    const id = await attempt(chooseFolderHere);
+    if (id && isHere()) onHeld?.(id);
+  };
   const choose = (close: () => void, folder: string | null) => (): void => { close(); onChange?.(folder); };
   return (
     <Popover menu label={words.location} button={chip("server", words.location, held ? heldName(held) : value === null ? words.server : strings.folders.onServer(value))}>
@@ -64,7 +71,7 @@ export function LocationPicker({ value = null, held, onChange, onHeld }: { value
           <MenuItem checked={value === null && !held} onSelect={choose(close, null)}>{words.server}<small>{words.serverHelp}</small></MenuItem>
           {onChange && <FolderItems value={value} choose={(folder) => choose(close, folder)} />}
           {onHeld && <HeldItems value={held?.id} choose={(id) => () => { close(); onHeld(id); }} />}
-          <MenuItem checked={false} blocked={noComputer ?? strings.host.notYet} onSelect={close}>{words.computer}<small>{noComputer ?? strings.host.notYet}</small></MenuItem>
+          <MenuItem checked={false} blocked={noComputer} onSelect={() => { close(); void chooseHere(); }}>{words.computer}<small>{noComputer ?? strings.desktop.choose}</small></MenuItem>
         </>
       )}
     </Popover>

@@ -62,6 +62,15 @@ function guard(window: BrowserWindow, origins: Origins): void {
     const { href } = new URL(url);
     if (await ask({ type: "question", message: strings.outside, detail: href, buttons: [strings.open, strings.cancel], defaultId: 1, cancelId: 1 }) === 0) await shell.openExternal(href);
   };
+  /** There is no page to go on with. */
+  const askAgain = (words: { message: string; detail?: string }): void => {
+    if (isFailed || window.isDestroyed()) return;
+    isFailed = true;
+    void dialog.showMessageBox(window, { type: "warning", noLink: true, ...words, buttons: [strings.again, strings.quit], defaultId: 0, cancelId: 1 }).then(({ response }) => {
+      isFailed = false;
+      if (response === 0) void openPage(window, origins.server); else app.quit();
+    });
+  };
 
   contents.setWindowOpenHandler(({ url }) => {
     void offer(url);
@@ -72,7 +81,14 @@ function guard(window: BrowserWindow, origins: Origins): void {
     event.preventDefault();
     void offer(event.url);
   });
-  contents.on("will-redirect", (event) => { if (event.isMainFrame && !isServer(origins, event.url)) event.preventDefault(); });
+  contents.on("will-redirect", (event) => {
+    if (!event.isMainFrame || isServer(origins, event.url)) return;
+    event.preventDefault();
+    // A page that is there stays. Without one the window would be empty.
+    if (!isServer(origins, contents.getURL())) askAgain({ message: strings.sentAway(new URL(origins.server).host) });
+  });
+  // The one address that a page can go to without anybody being asked. It is empty and reaches nothing, so the server's page comes back.
+  contents.on("did-navigate", (_event, url) => { if (url.startsWith("about:")) void openPage(window, origins.server); });
   contents.on("will-attach-webview", (event) => event.preventDefault());
   contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   // Without an answer of ours the engine takes the first one it finds.
@@ -85,14 +101,7 @@ function guard(window: BrowserWindow, origins: Origins): void {
     if (leaves) event.preventDefault();
   });
   contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
-    // -3: the page is still there, because leaving it was stopped or something else was opened. -20: the server led elsewhere, and our own filter ended it.
-    if (!isMainFrame || code === -3 || isFailed) return;
-    isFailed = true;
-    const { host } = new URL(origins.server);
-    const words = code === -20 ? { message: strings.sentAway(host) } : { message: strings.away(host), detail: [...(isMac ? [strings.awayMac] : []), description].join("\n\n") };
-    void dialog.showMessageBox(window, { type: "warning", noLink: true, ...words, buttons: [strings.again, strings.quit], defaultId: 0, cancelId: 1 }).then(({ response }) => {
-      isFailed = false;
-      if (response === 0) void openPage(window, origins.server); else app.quit();
-    });
+    // -3: it was stopped, or something else was opened meanwhile.
+    if (isMainFrame && code !== -3) askAgain({ message: strings.away(new URL(origins.server).host), detail: [...(isMac ? [strings.awayMac] : []), description].join("\n\n") });
   });
 }

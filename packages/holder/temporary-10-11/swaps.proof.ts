@@ -28,9 +28,9 @@ const signal = new AbortController().signal;
 const does = (call: HolderCall) => carryOut(call, own, { signal });
 
 /** Runs these calls again and again while a folder is swapped, and counts how they ended. */
-async function during(calls: (i: number) => (() => Promise<unknown>)[], { burst = 0, atLeast = 200, look = (_: unknown) => {}, place = join(root, "a"), to = outside, kind = "dir" } = {}) {
+async function during(calls: (i: number) => (() => Promise<unknown>)[], { burst = 0, atLeast = 200, look = (_: unknown) => {}, place = join(root, "a"), to = outside, kind = "dir", rest = 0 } = {}) {
   const child: ChildProcess = fork(join(import.meta.dirname, "swap.mjs"), [place, to, String(burst), kind], { execArgv: [] });
-  let count = 0, failed = 0, exit: number | null | undefined;
+  const began = Date.now(); let count = 0, failed = 0, exit: number | null | undefined;
   child.on("message", (m: { count?: number; done?: number; failed: number }) => { count = m.count ?? m.done ?? count; failed = m.failed; });
   child.on("exit", (code) => { exit = code; });
   let went = 0, refused = 0; const reasons: Record<string, number> = {};
@@ -42,7 +42,8 @@ async function during(calls: (i: number) => (() => Promise<unknown>)[], { burst 
         const key = (error as Error).message.replace(/\d+/g, "N").slice(0, 90); reasons[key] = (reasons[key] ?? 0) + 1;
       }
     }
-    await new Promise((next) => { setImmediate(next); });
+    if (rest) await new Promise((next) => { setTimeout(next, Math.random() * rest); }); else await new Promise((next) => { setImmediate(next); });
+    if (Date.now() - began > 780_000) throw new Error(`Only ${count} swaps, ${failed} failed, ${went} went, ${refused} refused ${JSON.stringify(reasons)}`);
   }
   const over = new Promise((done) => { child.once("exit", done); });
   child.send("stop"); await over;
@@ -84,7 +85,7 @@ it.each(["the linked folder itself", "the folder above it", "the file"])("readin
   } else if (what === "the folder above it") {
     mkdirSync(join(base, "up")); renameSync(root, join(base, "up", "linked")); own = { ...own, host: join(base, "up", "linked") };
     mkdirSync(join(base, "o3", "linked", "a", "sub"), { recursive: true }); for (const name of ["f.txt", "sub/g.txt"]) writeFileSync(join(base, "o3", "linked", "a", name), "OUTSIDE\n");
-    await during(reading, { burst: windows ? 10 : 0, look, place: join(base, "up"), to: join(base, "o3"), atLeast: 500 });
+    await during(reading, { burst: windows ? 10 : 0, look, place: join(base, "up"), to: join(base, "o3"), atLeast: 500, rest: windows ? 30 : 0 });
   } else await during(() => reading().filter((_, i) => i === 0 || i === 4), { burst: windows ? 10 : 0, look, place: join(root, "a", "f.txt"), to: join(outside, "f.txt"), kind: "file", atLeast: 500 });
   expect(leaks).toEqual([]);
 }, 900_000);

@@ -141,6 +141,23 @@ describe("the calls", () => {
     await expect(does({ do: "readText", path: "/workspace/s.txt" })).rejects.toThrow("The folder is not there any more. Choose it again in Folders.");
     rmSync(root);
   });
+  it.runIf(windows)("notice a swap in and back again during one look, of the folder and of those above it", async () => {
+    const { steadily } = await import("@newharness/sandbox");
+    mkdirSync(join(base, "one", "two", "work"), { recursive: true }); writeFileSync(join(base, "one", "two", "work", "f"), "INSIDE");
+    mkdirSync(join(base, "bad", "two", "work"), { recursive: true }); writeFileSync(join(base, "bad", "two", "work", "f"), "OUTSIDE");
+    const work = join(base, "one", "two", "work");
+    for (const [place, to] of [["one", "bad"], ["one/two", "bad/two"], ["one/two/work", "bad/two/work"]] as const) {
+      const at = join(base, place), seen: string[] = [];
+      const result = steadily(work, () => {
+        const first = seen.length === 0;
+        if (first) { renameSync(at, `${at}-away`); symlinkSync(join(base, to), at, "junction"); }
+        const text = readFileSync(join(work, "f"), "utf8"); seen.push(text);
+        if (first) { rmSync(at); renameSync(`${at}-away`, at); }
+        return text;
+      });
+      console.log(`win32 one look, ${place} swapped: saw ${seen.join(", ")}, gave ${result}`); expect([seen[0], result]).toEqual(["OUTSIDE", "INSIDE"]);
+    }
+  });
   it.runIf(windows)("do not even touch what a link leads to", async () => {
     // A pipe stands for another computer: opening it is noticed on the other side.
     const pipe = `\\\\.\\pipe\\nh-${process.pid}`; let came = 0;

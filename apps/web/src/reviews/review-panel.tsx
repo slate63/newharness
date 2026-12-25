@@ -43,7 +43,7 @@ export function ReviewLinks({ lines }: { lines: readonly ReviewLine[] }) {
   if (!lines.length) return null;
   return (
     <ul className="review-links" aria-label={words.earlier}>
-      {lines.map((line) => <li key={line.id}><Button small look="quiet" icon="research" onClick={() => openReview(line)}><bdi>{titleOf(line)}</bdi>, {formatWhen(line.createdAt)}: {stateOf(line)}</Button></li>)}
+      {lines.map((line) => <li key={line.id}><Button small look="quiet" icon="research" onClick={() => openReview(line)}><span><bdi>{titleOf(line)}</bdi>, {formatWhen(line.createdAt)}: {stateOf(line)}</span></Button></li>)}
     </ul>
   );
 }

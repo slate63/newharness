@@ -93,6 +93,8 @@ export const previewRoute = (s: Pick<Services, "config" | "spaces">, all: Previe
   const steps = stepsOf(below.join("/"));
   const found = steps && (await fileAt(s, all, held, steps));
   if (!found) return say(404, gone);
+  // Unread, its links could open connections, and only a browser that may run scripts can be told to stop those.
+  if (!scripts && /\.html?$/i.test(found.path) && found.bytes > largestRewritten) return say(413, "This page is too large to show in this browser.");
   await send(request, response, found, { headers, scripts, prefix: `/preview/${token}`, rewriters });
   return true;
 };

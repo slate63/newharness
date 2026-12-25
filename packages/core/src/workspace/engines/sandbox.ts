@@ -162,6 +162,15 @@ class SandboxEngine implements CommandEngine {
     return { key, doors, policy: await doors.make(key, group) };
   }
 
+  /** The same for a terminal. It is a group of its own and shares no port, so no command of the assistant is ever offered what a person started there. */
+  async #terminalDoor(id: string): Promise<OwnDoor | undefined> {
+    const { userId, workspaceId } = this.#place;
+    const doors = this.#place.doors?.();
+    if (!doors || workspaceId === null) return undefined;
+    const key = newId();
+    return { key, doors, policy: await doors.make(key, JSON.stringify([userId, workspaceId, "terminal", id])) };
+  }
+
   async run(command: string, options: CommandOptions): Promise<CommandResult> {
     this.#refuseWithoutSandbox();
     const { files } = this.#place;
@@ -237,14 +246,24 @@ class SandboxEngine implements CommandEngine {
     const door = this.#background.get(handle)?.door;
     return door?.doors.connect(door.key, port);
   }
-  async openTerminal(_id: string, cols: number, rows: number): Promise<TerminalSource> {
+  async openTerminal(id: string, cols: number, rows: number): Promise<TerminalSource> {
     this.#refuseWithoutSandbox();
     const { policy, root, release } = await this.#prepare(screen, true, shells);
-    let removeNew: () => Promise<string[]>;
-    try { removeNew = await this.#watch(root, { who: "person", conversationId: null }); } catch (error) { release(); throw error; }
-    return openSandboxed(policy, { cols, rows }, async () => {
-      try { const removed = await removeNew(); return removed.length ? removedLine(removed) : ""; } finally { release(); }
-    });
+    let removeNew: () => Promise<string[]> = async () => [];
+    let door: OwnDoor | undefined;
+    try {
+      door = await this.#terminalDoor(id);
+      removeNew = await this.#watch(root, { who: "person", conversationId: null });
+    } catch (error) { door?.doors.close(door.key); release(); throw error; }
+    if (!door) return openSandboxed(policy, { cols, rows }, async () => this.#afterTerminal(removeNew, release));
+    const { key, doors } = door;
+    // Only ports that were printed here are tried. A person can also name one.
+    const watch = watchPorts(async (port) => { const socket = await doors.connect(key, port); socket?.destroy(); return socket !== undefined; }, (port) => this.#place.port?.(id, port), []);
+    const source = await openSandboxed({ ...policy, door: door.policy }, { cols, rows }, async () => { watch.end(); doors.close(key); return this.#afterTerminal(removeNew, release); }, (bytes) => watch.heard(Buffer.from(bytes).toString("latin1")));
+    return { ...source, openPort: (port) => doors.connect(key, port) };
+  }
+  async #afterTerminal(removeNew: () => Promise<string[]>, release: () => void): Promise<string> {
+    try { const removed = await removeNew(); return removed.length ? removedLine(removed) : ""; } finally { release(); }
   }
   background(): BackgroundState[] { return [...this.#background].map(([handle, { child: _child, over: _over, door: _door, ...entry }]) => ({ handle, ...entry })); }
   async close(): Promise<void> { await Promise.all([...this.#background.keys()].map((handle) => this.stopBackground(handle))); }

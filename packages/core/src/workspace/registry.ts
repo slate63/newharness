@@ -40,9 +40,11 @@ export class Workspaces {
   beforeChange: <T>(space: UserSpace, conversation: StoredConversation, action: FileAction, work: (before: BeforeChange) => Promise<T>) => Promise<T> = (_space, _conversation, _action, work) => work({ undoable: false, why: "", done: () => {} });
   /** Told when a command that a conversation runs in the background has ended. */
   backgroundEnded: (space: UserSpace, conversationId: string) => void = () => {};
+  /** Told at the same moment, for the previews that such a command is shown in. */
+  programEnded: (userId: string) => void = () => {};
   /**
-   * The way in to ports that commands of agent work open. Nothing in the server sets it, and no setting does: a preview of running programs has to be
-   * shown to be safe against a hostile page first. Without it no command gets a door.
+   * The way in to ports that commands of agent work and programs in terminals open. The feature for previews sets it, when programs may be shown at all.
+   * Without it no command gets a door.
    */
   doors: Doors | undefined;
   /** Told when a command in the background has opened a port that its door leads to. */
@@ -80,7 +82,7 @@ export class Workspaces {
     const workspace = new LocalWorkspace({
       files: writableFiles(conversation), spillFolder: parts.spill, refusedHosts: () => this.refusedHosts(conversation.id),
       egressSocket: () => this.egressSocket(space, conversation), hosts: () => this.hosts(space, conversation),
-      ended: () => this.backgroundEnded(space, conversation.id), doors: () => this.doors, port: (handle, port) => this.portOpened(space, conversation.id, handle, port), author: () => this.authorFor(space),
+      ended: () => { this.programEnded(space.id); this.backgroundEnded(space, conversation.id); }, doors: () => this.doors, port: (handle, port) => this.portOpened(space, conversation.id, handle, port), author: () => this.authorFor(space),
       guard: () => (conversation.kind === "agent" && conversation.workspaceId ? this.guardFor(space, conversation.workspaceId) : noGuard()),
       takeTurn: (signal, say) => this.takeTurn(space, conversation, signal, say),
       of: { userId: space.id, conversationId: conversation.id, workspaceId: conversation.kind === "agent" ? conversation.workspaceId : null },

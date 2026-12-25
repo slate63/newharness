@@ -19,6 +19,7 @@ import type { SandboxEgress } from "../workspace/egress.ts";
 import { installPackage, type ProgramFolders, programHome, startProgram } from "../workspace/programs.ts";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import { expand, hostAndPort, namesWorkspace, packageRunner, portOf } from "./config.ts";
+import { pluginRoots } from "./plugin-roots.ts";
 import { ConnectorSignIn, documentAddress, returnAddress, scopeNames, sendsCodeInTheClear, type SignInStart, type WayBack, wayBack } from "./sign-in.ts";
 import { limited } from "./answer-size.ts";
 import type { GivingPlace } from "./give-files.ts";
@@ -49,7 +50,9 @@ export const appSecret = "client_secret";
 export const packageHosts = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"];
 
 /** What named a server, when the person did not add it themselves. `shown` is what they read when they agreed to it. */
-export type ConnectorSource = { kind: "workspace"; id: string; key: string; shown: string };
+export type ConnectorSource = { kind: "workspace" | "plugin"; id: string; key: string; shown: string; /** Of the entry that it was saved from, where that is kept. */ hash?: string };
+/** A plugin that brought a server: what it is called, and where programs see its files. */
+export type PluginPlace = { name: string; host: string; inside: string };
 /** Saved once, by whoever added it. `wanted` names the values each user must give. */
 type Stored = { name: string; transport: ConnectorTransport; sharedCredential: boolean; bundleId: string | null; wanted: { name: string; required: boolean }[]; source?: ConnectorSource | null; /** The entry of the list of services it was added from. */ serviceId?: string };
 /** One person's choices. */
@@ -125,6 +128,11 @@ const shownTransport = ({ source, transport }: Stored): ConnectorTransport => (s
 /** The workspace a server belongs to, if it does. */
 const workspaceOf = ({ source }: Stored): string | null => (source?.kind === "workspace" ? source.id : null);
 
+/** The plugin that brought a server, if one did. */
+const pluginOf = ({ source }: Stored): string | null => (source?.kind === "plugin" ? source.id : null);
+/** Names that a place fills at each start, so nobody is asked for them. */
+const isFilled = (source: Stored["source"], name: string): boolean => (source?.kind === "workspace" ? namesWorkspace(name) : source?.kind === "plugin" && pluginRoots.includes(name));
+
 const passwordName = "password", linkName = "calendar_link";
 /** The secrets of an account: its password, and the address of a calendar that is only a link. */
 const accountSecrets = (transport: AccountTransport): string[] => [...(needsPassword(transport) ? [passwordName] : []), ...(transport.calendar?.link ? [linkName] : [])];
@@ -191,6 +199,12 @@ export class Connectors {
    * none is used.
    */
   sourceProblem: (userId: string, source: ConnectorSource) => string | undefined = () => "It cannot be checked yet.";
+  /** Whether all that speaks against a server of a plugin is that this person has not agreed to it as it is now. */
+  sourceAwaits: (userId: string, source: ConnectorSource) => boolean = () => false;
+  /** Told when a person agrees on the page of a server that something else named. Asked before it starts, and throws to refuse. */
+  sourceAgreed: (userId: string, source: ConnectorSource) => void = () => {};
+  /** A plugin of this person, while it is installed. Set by the feature for plugins. */
+  pluginPlace: (userId: string, pluginId: string) => PluginPlace | undefined = () => undefined;
   constructor(services: ConnectorServices) { this.#s = services; }
   equip(parts: Partial<ConnectorParts>): void { Object.assign(this.#parts, parts); }
 
@@ -262,7 +276,7 @@ export class Connectors {
   }
   /** What the servers are called that a conversation of this workspace has. */
   #names(userId: string, defined: readonly Defined[], workspaceId: string | null | undefined): Map<string, string> {
-    return serverNames([...defined.map(({ id, stored }) => ({ id, name: stored.name, workspaceId: workspaceOf(stored) })), ...(this.#s.builtIn ? [{ id: builtInId, name: builtInName }] : [])], workspaceId);
+    return serverNames([...defined.map(({ id, stored }) => ({ id, name: stored.name, workspaceId: workspaceOf(stored), plugin: pluginOf(stored) === null ? undefined : { id: pluginOf(stored) as string } })), ...(this.#s.builtIn ? [{ id: builtInId, name: builtInName }] : [])], workspaceId);
   }
   /** A shared credential is the server's; every other value is the person's own. */
   #owner(userId: string, connector: Definition): string { return connector.scope === "shared" && connector.stored.sharedCredential ? SERVER_OWNER : userId; }
@@ -279,7 +293,7 @@ export class Connectors {
     const named = stored.transport.type === "program" ? stored.transport.secretEnvironment : stored.transport.secretHeaders;
     const own = [...new Set([...named, ...(this.#hasAppSecret(stored) ? [appSecret] : [])])];
     // The path of its workspace is filled in at each start, so nobody is asked for it.
-    return [...own.map((name) => ({ name, required: true })), ...stored.wanted.filter((entry) => !own.includes(entry.name))].filter(({ name }) => workspaceOf(stored) === null || !namesWorkspace(name));
+    return [...own.map((name) => ({ name, required: true })), ...stored.wanted.filter((entry) => !own.includes(entry.name))].filter(({ name }) => !isFilled(stored.source, name));
   }
   #missing(userId: string, connector: Defined): string[] {
     const values = this.#values(userId, connector);
@@ -290,6 +304,7 @@ export class Connectors {
   /** The exact thing agreed to. Any change to it means asking again. */
   #consentText({ stored }: Defined): string {
     const transport = shownTransport(stored);
+    if (stored.source?.kind === "plugin") return stored.source.shown;
     // The person did not write this address, so all of it counts.
     if (transport.type === "remote") return stored.source ? transport.url : new URL(transport.url).host;
     if (transport.type === "account") return accountHosts(transport).join("\n");
@@ -323,14 +338,16 @@ export class Connectors {
     const missing = this.#missing(userId, connector);
     const consent = this.#consentText(connector);
     const held = this.#held(userId, connector);
-    const enabled = choices.enabled && held === undefined;
+    const awaits = held !== undefined && connector.stored.source?.kind === "plugin" && this.sourceAwaits(userId, connector.stored.source);
+    const enabled = choices.enabled && (held === undefined || awaits);
+    const pluginId = pluginOf(connector.stored);
     const workspaceId = workspaceOf(connector.stored);
     const service = services.find(({ id }) => id === connector.stored.serviceId);
     const quiet = service?.quietTools ?? [];
-    const state = !enabled ? "off" : missing.length ? "needs-values" : choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
+    const state = !enabled ? "off" : missing.length ? "needs-values" : awaits || choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
-      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, pictures: choices.pictures, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }), ...(service && { serviceName: service.name, ...(service.manageUrl && { manageUrl: service.manageUrl }) }),
-      state, problem: held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
+      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, pictures: choices.pictures, ...(workspaceId !== null && { workspaceId }), ...(pluginId !== null && { plugin: { id: pluginId, name: this.pluginPlace(userId, pluginId)?.name ?? "" } }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }), ...(service && { serviceName: service.name, ...(service.manageUrl && { manageUrl: service.manageUrl }) }),
+      state, problem: awaits ? "" : held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
       ...(choices.signedIn && { ...(choices.signedInAt !== undefined && { signedInAt: choices.signedInAt }), grantedScopes: this.#scopesInUse(userId, connector) }),
       tools: held === undefined ? live.tools.map((tool) => {
         const { setting, changed, alwaysAsks } = this.#settingOf(userId, connector, choices, tool);
@@ -365,14 +382,14 @@ export class Connectors {
     // `/helper:` starts a helper. One that has the name already keeps it.
     if (slug(input.name) === "helper" && (!existing || slug(existing.stored.name) !== "helper")) throw new UserError("conflict", "The name helper is taken by the app. Choose another one.");
     const source = input.source ?? existing?.stored.source ?? null;
-    if (source && input.scope === "shared") throw new UserError("invalid", "An MCP server from a workspace's file belongs to one person.");
+    if (source && input.scope === "shared") throw new UserError("invalid", "An MCP server that a workspace's file or a plugin brings belongs to one person.");
     // One that something else named gives way to a name of the person's own, so only its siblings count.
     const isSibling = ({ stored }: Defined) => stored.source?.kind === source?.kind && stored.source?.id === source?.id;
     if (this.#defined(userId).some((entry) => entry.id !== input.id && isSibling(entry) && slug(entry.stored.name) === slug(input.name))) throw new UserError("conflict", "Another MCP server has that name.");
     if (input.transport.type === "remote" && (!URL.canParse(input.transport.url) || !/^https?:$/.test(new URL(input.transport.url).protocol))) throw new UserError("invalid", "That address is not valid. Use something like https://example.com/mcp.");
     // Nothing in an account stands for a value, whatever its user name looks like.
     const text = input.transport.type === "account" ? "" : JSON.stringify(input.transport);
-    const named = [...text.matchAll(/\$\{([A-Za-z_]\w*)(:-[^}]*)?\}/g)].map((match) => ({ name: match[1] as string, required: match[2] === undefined })).filter(({ name }) => source?.kind !== "workspace" || !namesWorkspace(name));
+    const named = [...text.matchAll(/\$\{([A-Za-z_]\w*)(:-[^}]*)?\}/g)].map((match) => ({ name: match[1] as string, required: match[2] === undefined })).filter(({ name }) => !isFilled(source, name));
     const wanted = [...(existing?.stored.wanted ?? []).filter((entry) => named.some((other) => other.name === entry.name)), ...named].filter((entry, index, all) => all.findIndex((other) => other.name === entry.name) === index);
     const stored: Stored = { name: input.name, transport: input.transport, sharedCredential: input.scope === "shared" && input.sharedCredential === true, bundleId: input.bundleId ?? existing?.stored.bundleId ?? null, wanted, ...(source && { source }) };
     // At another address it is no longer that service.
@@ -497,8 +514,10 @@ export class Connectors {
     this.#s.changed(connector.scope === "shared" ? null : userId);
   }
   /** The servers that the file of this workspace named, with what the person agreed to. */
-  ofWorkspace(userId: string, workspaceId: string): { id: string; source: ConnectorSource }[] {
-    return this.#defined(userId).flatMap(({ id, stored: { source } }) => (source?.kind === "workspace" && source.id === workspaceId ? [{ id, source }] : []));
+  ofWorkspace(userId: string, workspaceId: string): { id: string; source: ConnectorSource }[] { return this.ofSource(userId, "workspace").filter(({ source }) => source.id === workspaceId); }
+  /** All that something of this kind named, with what the person agrees to. */
+  ofSource(userId: string, kind: ConnectorSource["kind"]): { id: string; name: string; source: ConnectorSource }[] {
+    return this.#defined(userId).flatMap(({ id, stored: { name, source } }) => (source?.kind === kind ? [{ id, name, source }] : []));
   }
   /** Stops the servers of a workspace. They start again when nothing speaks against them. */
   async stopOfWorkspace(userId: string, workspaceId: string): Promise<void> {
@@ -527,6 +546,7 @@ export class Connectors {
     const own = transport.type === "remote" ? new URL(transport.url) : undefined;
     if (transport.type === "account") checkFurtherHosts(hosts);
     for (const [host, port] of [...[...(transport.type === "account" ? accountHosts(transport) : []), ...hosts].map(hostAndPort), ...(own ? [[own.hostname, portOf(own)] as const] : [])]) if (!this.#s.mayReach(userId, host, port)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
+    if (connector.stored.source) this.sourceAgreed(userId, connector.stored.source);
     // Another address is another service, where the permissions of the old one mean nothing.
     this.#choose(userId, id, { consent, hosts, workspaces, ...(consent !== this.#choices(userId, id).consent && { scopes: [], added: [] }) });
     return this.restart(userId, id);
@@ -796,12 +816,14 @@ export class Connectors {
     // One of a workspace works in that folder and in no other.
     const mounts = (own === null ? choices.workspaces : [own]).flatMap((id) => this.#s.workspaceMount(userId, id) ?? []);
     if (own !== null && !mounts[0]) throw new UserError("unavailable", "The workspace of this MCP server no longer exists.");
+    const pluginId = pluginOf(connector.stored), plugin = pluginId === null ? undefined : this.pluginPlace(userId, pluginId);
+    if (pluginId !== null && !plugin) throw new UserError("unavailable", "The plugin of this MCP server is no longer installed.");
     const texts = [transport.command, ...transport.args, ...Object.values(transport.environment)].join("\n");
     const paths = own === null ? [] : [...transport.secretEnvironment, ...[...texts.matchAll(placeholder)].map((match) => match[1] as string)].filter(namesWorkspace);
-    const values = { ...this.#values(userId, connector), ...Object.fromEntries(paths.map((name) => [name, mounts[0]?.inside ?? ""])) };
+    const values = { ...this.#values(userId, connector), ...Object.fromEntries(paths.map((name) => [name, mounts[0]?.inside ?? ""])), ...(plugin && Object.fromEntries(pluginRoots.map((name) => [name, plugin.inside]))) };
     const base = this.#programFolder(userId, connector.id);
     const bundle = join(this.#s.dataDir, "bundles", connector.id);
-    const extra = mounts.map((mount) => ({ ...mount, writable: true }));
+    const extra = [...mounts.map((mount) => ({ ...mount, writable: true })), ...(plugin ? [{ host: plugin.host, inside: plugin.inside, writable: false }] : [])];
     const folders: ProgramFolders = { home: join(base, "home"), install: join(base, "install"), bundle: existsSync(bundle) ? bundle : null, extra };
     const environment = Object.fromEntries([...Object.entries(transport.environment).map(([name, value]) => [name, expand(value, values)]), ...transport.secretEnvironment.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
     let command = [transport.command, ...transport.args].map((part) => expand(part, values));

@@ -7,6 +7,7 @@ import { basename, join, relative } from "node:path";
 import type { ConnectorDraft, PluginPart, PluginPartType } from "@newharness/protocol";
 import { shownEntry } from "../agreements/workspace-servers.ts";
 import { type FileEntry, readEntries } from "../connectors/config.ts";
+import { pluginRoots } from "../connectors/plugin-roots.ts";
 import { UserError } from "../errors.ts";
 import { parseHelper } from "../helpers/file.ts";
 import { holdsHidden, mostInPlace } from "../helpers/own.ts";
@@ -35,7 +36,6 @@ const noPlaceForIt = "This app has no place for it.";
 const largestShown = 1024 * 1024;
 /** What stands for the folder of the plugin. */
 const ownFolder = /\$\{(?:CLAUDE_)?PLUGIN_ROOT(?::-[^}]*)?\}/g;
-export const pluginRoots: readonly string[] = ["PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT"];
 /** Where commands and programs see the files of a plugin. */
 export const placeOf = (name: string): string => `/plugins/${name}`;
 

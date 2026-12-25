@@ -37,7 +37,7 @@ export type CatalogueEntry = z.infer<typeof CatalogueEntry>;
 export const pluginsMethods = {
   "plugins.list": method(z.object({}), z.array(Plugin)),
   /** Fetches and unpacks one. Nothing of it is used before `plugins.install`. */
-  "plugins.stage": method(z.object({ url: z.string().trim().min(1).max(2000), catalogueId: id.optional() }), PluginScan),
+  "plugins.stage": method(z.object({ url: z.string().trim().min(1).max(2000) }), PluginScan),
   /** The whole text of a part, of a plugin that was shown or of one that is installed. `before` is that of the installed one, when they differ. */
   "plugins.part": method(z.object({ stagingId: z.string().max(64).optional(), id: id.optional(), part: z.string().max(300) }), z.object({ text: z.string(), before: z.string().nullable() })),
   /** Installs exactly what was shown. */

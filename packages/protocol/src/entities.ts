@@ -300,7 +300,7 @@ const skillFacts = {
   missingTools: z.array(z.string()), unsupported: z.array(z.string()), tokens: z.number(), warnings: z.array(z.string()),
 };
 export const Skill = z.object({
-  ...skillFacts, id: z.string(), source: z.enum(["bundled", "user", "project"]), projectId: id.nullable(), enabled: z.boolean(), pinned: z.boolean(), shadowedBy: z.string().nullable(),
+  ...skillFacts, id: z.string(), source: z.enum(["bundled", "user", "project", "plugin"]), projectId: id.nullable(), enabled: z.boolean(), pinned: z.boolean(), shadowedBy: z.string().nullable(),
   compatibility: z.string(), argumentHint: z.string(), pathTriggers: z.array(z.string()), modelMayActivate: z.boolean(), userMayActivate: z.boolean(), separateContext: z.boolean(), loadConsent: z.boolean(),
 });
 export type Skill = z.infer<typeof Skill>;
@@ -415,6 +415,8 @@ export const Connector = z.object({
   protocol: z.string(), log: z.array(z.string()),
   /** The workspace whose file named it. Only conversations of that workspace have it. */
   workspaceId: id.nullable().optional(),
+  /** The plugin that brought it. It is agreed to as the plugin says it, and changed only with the plugin. */
+  plugin: z.object({ id, name: z.string() }).optional(),
   /** The entry of the list of services it was added from. */
   serviceId: z.string().optional(),
   /** What that service is called, and where access is taken back there, when that is known. */

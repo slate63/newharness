@@ -18,8 +18,12 @@ People want a second look at what agent work changed. Asking the assistant "revi
 
 **One at a time for each person, behind the chats.** On one graphics card a full review of a large change would hold up everything else.
 
+**A pull request is read from its host,** at the commit that was the newest then, so the workspace need not stand on it. A branch is held against another from where the two parted, with what is not committed yet. For both, a repair is offered only while the workspace holds exactly the reviewed file.
+
+**Only a person posts.** The dialog shows every word that goes out. A key cannot do it, and neither can the assistant. The review never approves or refuses. If the pull request has new commits, nothing is posted. Before posting, the server looks at what the host has already, so a try that was cut off does not post a remark twice.
+
 **Given up.** Mistakes that show only across several files, apart from up to five places that use a changed name. A finding about code that is missing altogether.
 
 **Not measured yet.** `pnpm conformance --tier agent --only review` plants 30 mistakes and gives 30 clean changes. The aim is 12 found at least, and at most one wrong finding for each clean change. It needs the model of the server it is meant for. If a model does not reach that, reviews should be marked as experimental and offer only the quick kind.
 
-Code: `packages/core/src/review/`, `apps/web/src/reviews/`. Checked by `tests/unit/agents/file-tools.test.ts` and `tests/unit/server/isolation.test.ts`.
+Code: `packages/core/src/review/`, `apps/web/src/reviews/`. Checked by `tests/unit/agents/file-tools.test.ts`, `tests/security/saved-git-hosts.test.ts` and `tests/unit/server/isolation.test.ts`.

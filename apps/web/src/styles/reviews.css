@@ -17,3 +17,5 @@
 .review-links { display: grid; justify-items: start; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
 .review-links .button { white-space: normal; text-align: start; }
 .review-depths { display: grid; gap: 0.5rem; margin-bottom: 0.9rem; }
+.review-post { display: grid; gap: 0.5rem; max-height: 40vh; margin: 0 0 0.9rem; padding: 0; overflow: auto; list-style: none; }
+.review-post .radio span { min-width: 0; overflow-wrap: anywhere; }

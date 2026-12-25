@@ -17,6 +17,9 @@ export const reviews = {
   setAside: (count: number) => `Set aside (${count})`, setAsideHelp: "A second look did not agree with these, or there were more serious ones.", dismissed: (count: number) => `Dismissed (${count})`, done: (count: number) => `Done with (${count})`,
   notReviewed: (count: number) => `Not reviewed (${count})`, notReviewedHelp: "The model gave no usable answer about these, or they were too long.", leftOut: (count: number) => `Left out (${count})`,
   nothing: (read: number, total: number) => `Found nothing in ${read} of ${pieces(total)}. That is no proof.`, nothingYet: "Nothing found so far.",
-  workGone: "The conversation of this review is gone.", noWorkspace: "Only work in a workspace can be reviewed.", nothingChanged: "Nothing has changed yet.", incognito: "A review is kept, so it cannot start from an incognito conversation.",
-  command: "Review what this work changed", commandHint: "what to look especially for", earlier: "Reviews", missing: "This review is gone. Reviews are kept for 90 days.",
+  noWorkspace: "Only work in a workspace can be reviewed.", nothingChanged: "Nothing has changed yet.", incognito: "A review is kept, so it cannot start from an incognito conversation.",
+  ofBranch: "Review this branch", base: "Against", baseHelp: "Everything is reviewed that is new since this branch, with what is not committed yet.", oneBranch: "There is no other branch to hold this one against.",
+  elsewhere: { pull: "This workspace has another version of the file. Check out the pull request to repair it here.", branch: "This workspace has another version of the file. Switch to the reviewed branch, or review it again." },
+  post: "Post to the pull request", postTitle: (count: number) => (count === 1 ? "Post 1 finding as a review?" : `Post ${count} findings as a review?`), postText: "Everyone who can see the pull request will read them. They stand there in your name, and neither approve nor refuse it.", postAction: "Post", postNone: "Choose at least one finding.", postList: "Findings to post",
+  command: "Review what this work changed", commandHint: "what to look especially for", earlier: "Reviews",
 } as const;

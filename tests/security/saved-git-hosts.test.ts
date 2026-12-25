@@ -73,7 +73,7 @@ it("gives the token to no other port, not even one the host leads to", async () 
   } finally { host.instead = api; }
 });
 
-type Theirs = { title: string; body: string; draft: boolean; merged: boolean; fork: boolean; remarks: string[] };
+type Theirs = { title: string; body: string; draft: boolean; merged: boolean; fork: boolean; remarks: string[]; reviews: Record<string, unknown>[] };
 /** What GitHub says of one repository with one pull request, over the commits that really lie in it. */
 function gitHub(name: string) {
   const bare = host.repository(`${name}.git`), before = host.instead;
@@ -96,11 +96,14 @@ function gitHub(name: string) {
     if (path === "/actions/runs") return json({ workflow_runs: now.log ? [{ id: 7, name: "CI", workflow_id: 1, status: "completed", conclusion: "failure" }] : [] });
     if (path === "/actions/runs/7/jobs") return json({ jobs: [{ id: 71, name: "unit", status: "completed", conclusion: "failure" }] });
     if (path === "/actions/jobs/71/logs") return { body: now.log };
-    if (path === "/pulls" && request.method === "POST") { now.opened++; now.pull = { title: String(body.title), body: String(body.body), draft: body.draft === true, merged: false, fork: false, remarks: [] }; return json(shown(now.pull), 201); }
+    if (path === "/pulls" && request.method === "POST") { now.opened++; now.pull = { title: String(body.title), body: String(body.body), draft: body.draft === true, merged: false, fork: false, remarks: [], reviews: [] }; return json(shown(now.pull), 201); }
     if (path === "/pulls") return json(now.pull && !now.pull.merged ? [shown(now.pull)] : []);
     if (!now.pull) return json({ message: "Not Found" }, 404);
     if (path === "/pulls/1") { git(bare, "update-ref", "refs/pull/1/head", head()); return json(shown(now.pull)); }
     if (path === "/pulls/1/merge") { if (body.sha !== head()) return json({ message: "Head branch was modified" }, 409); now.pull.merged = true; return json({ merged: true }); }
+    if (path === "/pulls/1/files") return json(read(bare, "diff", "--name-only", "main...count").split("\n").map((filename) => ({ filename, status: "added", additions: 2, deletions: 0, patch: read(bare, "diff", "main...count", "--", filename).replace(/^[\s\S]*?(?=^@@)/m, "") })));
+    if (path?.startsWith("/contents/")) return { body: execFileSync("git", ["show", `${new URLSearchParams(request.path.split("?")[1]).get("ref")}:${path.slice("/contents/".length)}`], { cwd: bare, encoding: "utf8" }) };
+    if (path === "/pulls/1/reviews" && request.method === "POST") { now.pull.reviews.push(body); return json({ id: now.pull.reviews.length }); }
     if (path === "/issues/1/comments") {
       if (request.method === "POST") { now.pull.remarks.push(String(body.body)); return json({ id: now.pull.remarks.length }, 201); }
       return json(now.pull.remarks.map((text, at) => ({ id: at + 1, user: { login: "mallory" }, author_association: "NONE", created_at: "2026-12-24T00:00:00Z", body: text })));
@@ -214,3 +217,50 @@ it("lets the agent push by itself only after the password, and only what it made
     expect(head()).toBe(last);
   } finally { server.model.script = script; end(); }
 }, 90_000);
+
+it("posts a review once, only what the person chose, and only about the commits that were read", async () => {
+  const { bare, now, end } = gitHub("team/read"), { script } = server.model;
+  server.model.script = ({ messages }) => {
+    const text = String(messages.at(-1)?.content);
+    if (text.includes("Repair only this")) return { text: JSON.stringify({ old_text: "two", new_text: "2" }) };
+    if (text.includes("Try to show")) return { text: JSON.stringify({ verdict: "right" }) };
+    return { text: JSON.stringify({ findings: [{ line: 1, quote: "one", problem: "The first is wrong.", seriousness: "high" }, { line: 5, quote: "two", problem: "The second is wrong.", seriousness: "low" }] }) };
+  };
+  try {
+    const { id: workspaceId } = await clone(host.address("team/read.git"));
+    await ada.call("workspaces.switchBranch", { id: workspaceId, branch: "count", create: true });
+    await ada.call("workspaces.saveFile", { id: workspaceId, path: "b.txt", text: "one\n\n\n\ntwo\n", base: null });
+    await ada.call("workspaces.commit", { id: workspaceId, message: "Count", paths: ["b.txt"], name: "Ada", email: "ada@mail.example" });
+    const { id: pullId } = await ada.call("pulls.open", { workspaceId, base: "main", head: "count", title: "Count", body: "", draft: false });
+    await ada.call("workspaces.switchBranch", { id: workspaceId, branch: "main" });
+    const review = async (of: { kind: "pull"; pullId: string } | { kind: "branch"; base: string }) => {
+      const { id } = await ada.call("reviews.start", { workspaceId, of, depth: "quick" });
+      await expect.poll(async () => (await ada.call("reviews.get", { id })).state, { timeout: 20_000 }).toBe("done");
+      return ada.call("reviews.get", { id });
+    };
+    expect(await ada.call("reviews.files", { workspaceId, of: { kind: "pull", pullId } })).toEqual([{ path: "b.txt", lines: 2 }]);
+    const { id, findings: [first, second] } = await review({ kind: "pull", pullId });
+    const post = (...found: (typeof first)[]) => ada.call("reviews.post", { id, findingIds: found.map((each) => each?.id ?? "") });
+
+    // Nothing is written while the workspace holds something else.
+    await expect(ada.call("reviews.propose", { id, findingId: second?.id ?? "" })).rejects.toThrow("Check out this pull request first.");
+    await ada.call("workspaces.switchBranch", { id: workspaceId, branch: "count" });
+    expect((await ada.call("reviews.propose", { id, findingId: second?.id ?? "" })).findings[1]?.proposal).toMatchObject({ old: "two", new: "2" });
+
+    const { key } = await ada.confirmed("apiKeys.create", { name: "k", access: "change" });
+    const byKey = await fetch(`http://localhost:${server.port}/api/v1/reviews.post`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ params: { id, findingIds: [first?.id] } }) });
+    expect(byKey.ok).toBe(false);
+    expect(now.pull?.reviews).toEqual([]);
+    expect((await post(first)).findings.map(({ state }) => state)).toEqual(["posted", "open"]);
+    await post(first);
+    expect(now.pull?.reviews).toMatchObject([{ event: "COMMENT", comments: [{ path: "b.txt", line: 1, body: "The first is wrong." }] }]);
+
+    // The same lines, held against the other branch.
+    expect((await review({ kind: "branch", base: "main" })).findings.map(({ path, line }) => `${path}:${line}`)).toEqual(["b.txt:1", "b.txt:5"]);
+
+    git(work, "fetch", "-q", bare, "count"); git(work, "checkout", "-q", "FETCH_HEAD");
+    git(work, "commit", "-q", "--allow-empty", "-m", "theirs"); git(work, "push", "-q", bare, "HEAD:refs/heads/count");
+    await expect(post(second)).rejects.toThrow("Someone added commits since this review.");
+    expect(now.pull?.reviews).toHaveLength(1);
+  } finally { server.model.script = script; end(); }
+}, 60_000);

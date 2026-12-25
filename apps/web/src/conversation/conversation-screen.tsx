@@ -8,7 +8,6 @@ import { PushOffer } from "../pulls/fix-buttons.tsx";
 import { JobBar } from "../jobs/job-bar.tsx";
 import { isOpen } from "../jobs/states.ts";
 import { changeJob, useJob } from "../state/jobs.ts";
-import { StartReview } from "../reviews/start-review.tsx";
 import { attempt, call } from "../state/calls.ts";
 import { changes, loadChanges } from "../state/changes.ts";
 import { loadComments } from "../state/comments.ts";
@@ -206,7 +205,6 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
       <div className="dock">
         {!following && <Button small icon="down" className="jump" onClick={jump}>{words.jump}</Button>}
         {eventId !== undefined && elsewhere && <OtherVersion id={id} eventId={eventId} busy={busy} onClose={dismiss} />}
-        <StartReview />
         <PendingCards pending={pending} inShell={conversation.commands?.engine === "built-in"} />
         {isPlan && <PlanCard id={id} />}
         <WorkStrip id={id} todo={opened.todo} background={opened.background} saving={opened.saving ?? false} />

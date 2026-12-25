@@ -66,7 +66,8 @@ export interface Workspace {
   /** SHA-256 over all bytes of a file; null when there is none. */
   hash(path: string): Promise<string | null>;
   /** Moves one file or link, never over something that exists, and only within the workspace folder or within /tmp. Makes the folders above its new place. */
-  move(from: string, to: string): Promise<void>;
+  /** `base` counts only for a folder that asks itself: the file has to hold that still. */
+  move(from: string, to: string, options?: { base?: string }): Promise<void>;
   /** Removes one file or link for good, and no folder. Whoever calls this keeps what it held before. Throws ECHANGED when it is not the one that `base` names. */
   remove(path: string, options?: { base?: string }): Promise<void>;
   /** Waits until this conversation may change files in the workspace folder, and tells `say` that it waits. Throws a UserError when it may not. Without it, nobody waits. */

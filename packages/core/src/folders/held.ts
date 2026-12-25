@@ -73,6 +73,8 @@ export async function collect(device: LinkedDevice, stream: number, most: number
 /** Waits for something that others wait for too, so that only this one stops waiting. */
 function until<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return work;
+  // Whoever stops waiting does not hear how it ended, and nobody else has to.
+  work.catch(() => undefined);
   signal.throwIfAborted();
   return new Promise<T>((resolve, reject) => {
     const abort = () => { reject(signal.reason as Error); };
@@ -244,7 +246,10 @@ export class HeldFolders {
     const key = `${workspaceId} ${root}`;
     const known = this.#turns.get(key);
     if (known?.eventId === eventId) return known.told;
-    const told = (async () => {
+    const entry = { eventId, told: Promise.resolve() };
+    this.#turns.delete(key);
+    this.#turns.set(key, entry);
+    entry.told = (async () => {
       try {
         const { place, move } = await device.call(held.folderId, space.id, { do: "turn", eventId }, about);
         const now = this.of(space, workspaceId);
@@ -252,14 +257,12 @@ export class HeldFolders {
       } catch (error) {
         // An app that cannot keep how the files were says so with `undo`, and the work goes on.
         if (error instanceof HolderError && error.problem === "unknown") return;
-        if (this.#turns.get(key)?.told === told) this.#turns.delete(key);
+        if (this.#turns.get(key) === entry) this.#turns.delete(key);
         throw error;
       }
     })();
-    this.#turns.delete(key);
-    this.#turns.set(key, { eventId, told });
     for (const oldest of this.#turns.keys()) if (this.#turns.size > mostTurns) this.#turns.delete(oldest); else break;
-    return told;
+    return entry.told;
   }
   forget(conversationId: string): void { for (const key of this.#turns.keys()) if (key.endsWith(` ${conversationId}`)) this.#turns.delete(key); }
 
@@ -271,7 +274,7 @@ export class HeldFolders {
   /** The folder for a person who looks at files. Nothing can be changed or run through it. */
   forPerson(space: UserSpace, workspaceId: string): Workspace {
     return new HeldWorkspace({
-      own: undefined, helper: {}, call: (call, about) => this.call(space, workspaceId, call, { conversationId: null, ...about }), commands: () => this.status(space, { kind: "agent", workspaceId }), name: () => { const held = this.of(space, workspaceId); return held ? this.where(space, held).name : ""; },
+      own: undefined, helper: { helper: undefined }, call: (call, about) => this.call(space, workspaceId, call, { conversationId: null, ...about }), commands: () => this.status(space, { kind: "agent", workspaceId }), name: () => { const held = this.of(space, workspaceId); return held ? this.where(space, held).name : ""; },
     });
   }
 

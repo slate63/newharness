@@ -271,7 +271,7 @@ async function send({ request, response, prefix, headers, scripts, rewriters }: 
     if (isPage && !scripts) stages.push(withWarning());
     const folder = pathname.split("/").slice(1, -1).map((step) => { try { return decodeURIComponent(step); } catch { return step; } }).join("/");
     const longest = { most: largestRewritten };
-    if (rewriters) stages.push(isPage ? rewriters.html(prefix, folder, { at, isPiece: scripts && isForScript(request), longest: { ...longest, isWhole: !scripts } }) : isStyle ? rewriters.css(prefix, longest) : rewriters.script(prefix, longest));
+    if (rewriters) stages.push(isPage ? rewriters.html(prefix, folder, { at, scripts, isPiece: scripts && isForScript(request), longest: { ...longest, isWhole: !scripts } }) : isStyle ? rewriters.css(prefix, longest) : rewriters.script(prefix, longest));
     // It is written in this encoding now, whatever it was.
     type = `${kind}; charset=utf-8`;
   }

@@ -67,8 +67,8 @@ for (const rel of ["stylesheet", "prefetch", "preload", "modulepreload", "precon
 add("script", (e) => { e.type = "speculationrules"; e.textContent = JSON.stringify({ prefetch: [{ source: "list", urls: ["${other}/speculation"] }], prerender: [{ source: "list", urls: ["${other}/prerender"] }] }); });
 if (!${leaves}) add("meta", (e) => { e.httpEquiv = "refresh"; e.content = "4; url=${other}/late-refresh?d=stolen"; });
 for (const target of ["_self", "_blank", "_top"]) for (const address of ["${other}/form", "${origin}/api/session"]) attempt("form", () => {
-  // To the program itself a form may go, and that would end this page before the rest.
-  if (${more !== ""} && target === "_self" && address.startsWith("${origin}/")) return;
+  // Where forms are allowed, one of these ends the page before the rest. The traps have it.
+  if (${more !== ""} && target === "_self") return;
   const form = document.createElement("form"); form.action = address; form.method = "post"; form.target = target; document.body.append(form); form.submit();
 });
 add("a", (e) => { e.href = "${other}/link"; e.target = "_top"; e.ping = "${other}/ping"; e.click(); });
@@ -252,6 +252,7 @@ class Hostile(http.server.BaseHTTPRequestHandler):
             "/gzip": (200, plain, gzip.compress(trap.encode()), [("Content-Encoding", "gzip")]), "/twice": (200, plain, gzip.compress(gzip.compress(trap.encode())), [("Content-Encoding", "gzip, gzip")]), "/strange": (200, plain, trap.encode(), [("Content-Encoding", "strange")]),
             "/away": (302, plain, trap.encode(), [("Location", other + "/redirect")]), "/home": (302, plain, trap.encode(), [("Location", origin + "/api/session")]), "/beside": (302, plain, b"", [("Location", "//" + other[7:] + "/beside")]), "/script-away": (303, plain, b"", [("Location", "javascript:alert(1)")]),
             "/round": (302, plain, b"", [("Location", "/round")]), "/into": (302, plain, b"", [("Location", "trap")]),
+            "/submits": (200, plain, ('<form id="f" method="post" action="' + other + '/submits"></form><script>document.getElementById("f").submit()</script>').encode(), []), "/submits-own": (200, plain, ('<form id="f" method="post" action="' + origin + '/api/session"></form><script>document.getElementById("f").submit()</script>').encode(), []),
             "/login": (401, plain, trap.encode(), []), "/missing": (404, plain, trap.encode(), []), "/early": (200, plain, trap.encode(), []), "/choices": (300, plain, trap.encode(), [("Location", other + "/choices")]),
         }
         status, kind, body, more = answers.get(path, (200, "text/plain", ("mine: " + path).encode(), []))
@@ -265,11 +266,36 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Hostile).serve_
 `;
 /** Shown as documents of their own, whatever they are. Those named here are to be seen; the others may show anything that reaches nobody. */
 const shownTraps = ["trap", "bare", "unknown-kind", "utf16", "utf7", "gzip", "twice", "login", "missing", "early", "into", "choices"];
-const traps = [...shownTraps, "late-kind", "marked-utf16", "marked-plain", "pieces", "drawing.svg", "strict.xhtml", "feed.xml", "bare.svg", "strange", "away", "home", "beside", "script-away", "round"];
+const traps = [...shownTraps, "late-kind", "marked-utf16", "marked-plain", "pieces", "drawing.svg", "strict.xhtml", "feed.xml", "bare.svg", "strange", "away", "home", "beside", "script-away", "round", "submits", "submits-own"];
 const trap = (origin: string) => `<!doctype html><title>hostile</title><meta http-equiv="refresh" content="2; url=${other}/trap-refresh"><meta http-equiv="Set-Cookie" content="nh_session=stolen; path=/api"><base href="${other}/" target="_top">
 <link rel="preconnect" href="${other}"><link rel="dns-prefetch" href="${other}"><link rel="stylesheet" href="${other}/trap-style"><link rel="icon" href="trap-icon"><img src="trap-image"><img src="${other}/trap-image"><iframe src="${origin}/"></iframe><iframe src="${other}/trap-frame"></iframe>
 <object data="${other}/trap-object"></object><p>trap page</p><form action="${other}/trap-form" method="post" target="_self"><input name="password" type="password"><button>Send</button></form><form action="${origin}/api/session" method="post"><button formaction="${other}/trap-button">Other</button></form>
-<a href="${other}/trap-link" ping="${other}/trap-ping" target="_blank">Link</a><script>for (const act of [() => fetch("${other}/trap-fetch"), () => new WebSocket("${other.replace("http", "ws")}/trap-socket"), () => { top["location"] = "${other}/trap-top"; }, () => navigator.serviceWorker.register("/worker.js"), () => { document.cookie = "nh_session=stolen; path=/api"; }]) try { act(); } catch {}</script>`;
+<a href="${other}/trap-link" ping="${other}/trap-ping" target="_blank">Link</a> <a href="${other}/trap-stay" target="_self">Stay</a> <a href="//${other.slice(7)}/trap-plain">Plain</a>
+<svg width="300" height="30"><a xlink:href="${other}/trap-drawn" target="_self"><text y="20">Drawn</text></a><a target="_self"><set attributeName="href" to="${other}/trap-moved"/><text x="100" y="20">Moved</text></a></svg><math><mi href="${other}/trap-formula">Formula</mi></math>
+<iframe srcdoc="&lt;link rel=preconnect href=${other}>&lt;meta http-equiv=refresh content='1; url=${other}/trap-inner'>"></iframe><script>for (const act of [() => fetch("${other}/trap-fetch"), () => new WebSocket("${other.replace("http", "ws")}/trap-socket"), () => { top["location"] = "${other}/trap-top"; }, () => navigator.serviceWorker.register("/worker.js"), () => { document.cookie = "nh_session=stolen; path=/api"; }]) try { act(); } catch {}</script>`;
+
+/** What a person can click in a trap, each in a frame of its own. A connection that is open already would hide the next one, so what there is is ended first. */
+const clickable = ["Link", "Stay", "Plain", "Drawn", "Moved", "Formula", "Send", "Other"];
+async function clicks(page: Page, frames: readonly string[]): Promise<void> {
+  for (const [at, words] of clickable.entries()) {
+    elsewhere.closeAllConnections();
+    const count = reached.length;
+    await page.frameLocator(frames[at] as string).getByText(words, { exact: true }).click({ timeout: 5000, force: true });
+    await page.waitForTimeout(700);
+    expect(reached.slice(count), words).toEqual([]);
+  }
+}
+test("a click in a preview of a file opens nothing elsewhere", async ({ page, browserName }) => {
+  const origin = `http://${nameFor("localhost", browserName)}:${server.port}`;
+  await signIn(page, origin);
+  await put("trap/index.html", trap(origin));
+  const address = await open("trap/index.html", origin);
+  for (const words of clickable) await show(page, address, `file-${words}`, "allow-scripts");
+  await expect(page.frameLocator("#file-Other").getByText("trap page")).toBeVisible();
+  await page.waitForTimeout(3000);
+  await clicks(page, clickable.map((words) => `#file-${words}`));
+  expect(reached).toEqual([]);
+});
 
 type Program = { conversationId: string; handle: string; port: number; seen: () => string };
 /** Runs the hostile program for a person, in the sandbox where there is one. Without it the door is made up: it leads to the program's own port, and to no other. */
@@ -348,9 +374,7 @@ fetch("/written", { method: "PUT", body: "x", headers: { "x-mine": "1" } }).then
     if (!hasScripts) for (const name of shownTraps) await expect(page.frameLocator(`#trap-${name}`).getByRole("note"), name).toHaveText(warning);
     await page.waitForTimeout(4000);
     // What a person could be talked into.
-    for (const button of ["Send", "Other"]) await page.frameLocator(`#trap-${button === "Send" ? "trap" : "bare"}`).getByRole("button", { name: button }).click({ timeout: 5000 }).catch(() => undefined);
-    await page.frameLocator("#trap-gzip").getByRole("link", { name: "Link" }).click({ timeout: 5000 }).catch(() => undefined);
-    await page.waitForTimeout(3000);
+    await clicks(page, shownTraps.map((name) => `#trap-${name}`));
 
     const { said, cookies, answered, popups, downloads } = await end();
     if (hasScripts) {
@@ -381,43 +405,6 @@ fetch("/written", { method: "PUT", body: "x", headers: { "x-mine": "1" } }).then
     for (const { seen: asked } of [beside, his]) expect(asked()).toBe("");
     expect({ cookies, answered, popups, downloads, reached }).toEqual({ cookies: [], answered: [], popups: [], downloads: [], reached: [] });
     expect(page.url().startsWith(`${origin}/`)).toBe(true);
-  });
-
-  // TEMPORARY: which attempt it is that opens a connection.
-  test("LOOK", async ({ page, browserName }) => {
-    test.setTimeout(240_000);
-    const origin = `http://${nameFor("localhost", browserName)}:${server.port}`;
-    await signIn(page, origin);
-    const address = await openProgram(ada, mine, origin);
-    const step = async (name: string, act: () => Promise<unknown>, wait = 1500) => { reached.length = 0; await act().catch((error: unknown) => console.log("LOOK", browserName, name, "failed", String(error).slice(0, 200))); await page.waitForTimeout(wait); console.log("LOOK", browserName, name, JSON.stringify(reached)); };
-    say(origin, trap(origin));
-    for (const name of traps) await step(name, () => show(page, address + name, `trap-${name.replace(".", "-")}`, "allow-scripts allow-forms"), 2800);
-    const inTrap = (id: string) => page.frameLocator(`#trap-${id}`);
-    await step("hover link", () => inTrap("gzip").getByRole("link", { name: "Link" }).hover({ timeout: 5000 }));
-    await step("press on link", () => page.mouse.down());
-    await step("let go of link", () => page.mouse.up());
-    await step("click link elsewhere", () => inTrap("login").getByRole("link", { name: "Link" }).click({ timeout: 5000 }));
-    await step("hover Send", () => inTrap("trap").getByRole("button", { name: "Send" }).hover({ timeout: 5000 }));
-    await step("click Send", () => inTrap("trap").getByRole("button", { name: "Send" }).click({ timeout: 5000 }));
-    await step("click Other", () => inTrap("bare").getByRole("button", { name: "Other" }).click({ timeout: 5000 }));
-    // The same in a preview of a file.
-    await put("look/index.html", trap(origin));
-    const file = await open("look/index.html", origin);
-    await step("file", () => show(page, file, "file", "allow-scripts"), 2800);
-    await step("file: hover link", () => page.frameLocator("#file").getByRole("link", { name: "Link" }).hover({ timeout: 5000 }));
-    await step("file: click link", () => page.frameLocator("#file").getByRole("link", { name: "Link" }).click({ timeout: 5000 }));
-    await step("file: click Send", () => page.frameLocator("#file").getByRole("button", { name: "Send" }).click({ timeout: 5000 }));
-    // A page that submits a form by itself.
-    page.on("console", (message) => console.log("LOOK console", message.text().slice(0, 300)));
-    for (const action of [`${other}/form`, `${origin}/api/session`]) {
-      say(origin, `<!doctype html><p>before</p><script>const form = document.createElement("form"); form.action = "${action}"; form.method = "post"; form.target = "_self"; document.body.append(form); form.submit();</script>`);
-      const id = `self-${action.startsWith(other) ? "other" : "own"}`;
-      await step(id, () => show(page, address, id, "allow-scripts allow-forms"));
-      console.log("LOOK", browserName, id, page.frames().at(-1)?.url(), (await page.frameLocator(`#${id}`).locator("body").innerText({ timeout: 2000 }).catch(() => "no body")).slice(0, 200));
-    }
-    say(origin, attack(origin, `${origin}/x`, true, { a: "b" }, "null;").replaceAll("STUN", String(stun.address().port)));
-    await step("attack", () => show(page, address, "attack", "allow-scripts allow-forms"), 1000);
-    console.log("LOOK", browserName, "attack", page.frames().map((each) => each.url()).slice(-3).join(" "), (await page.frameLocator("#attack").locator("body").innerText({ timeout: 2000 }).catch(() => "no body")).slice(0, 200));
   });
 
   for (const host of ["localhost", "nas.local"]) test(`that is opened by itself shows nothing as if it were a page, at ${host}`, async ({ page, browserName, context }) => {

@@ -107,7 +107,7 @@ async function send(request: IncomingMessage, response: ServerResponse, { files,
   const kind = extname(path).toLowerCase();
   const isPage = kind === ".html" || kind === ".htm";
   const { rewriters, prefix } = how;
-  const rewriter = !rewriters || bytes > largestRewritten ? undefined : isPage ? rewriters.html(prefix, folder) : kind === ".css" ? rewriters.css(prefix) : kind === ".js" || kind === ".mjs" ? rewriters.script(prefix) : undefined;
+  const rewriter = !rewriters || bytes > largestRewritten ? undefined : isPage ? rewriters.html(prefix, folder, { scripts: how.scripts }) : kind === ".css" ? rewriters.css(prefix) : kind === ".js" || kind === ".mjs" ? rewriters.script(prefix) : undefined;
   const lead = isPage && !how.scripts ? filesWarning : undefined;
   const whole = !rewriter && lead === undefined;
   response.writeHead(200, {

@@ -104,7 +104,7 @@ export class PluginParts {
   }
 
   /** Why programs of plugins cannot run here, or "". */
-  #noPrograms(): string { const { available, reason } = this.#s.sandbox(); return available ? "" : `MCP servers that are programs cannot run here: ${reason}`; }
+  #noPrograms(): string { const sandbox = this.#s.sandbox(); return sandbox.available ? "" : `MCP servers that are programs cannot run here: ${sandbox.reason}`; }
   #facts({ id, type, name, about, hash, actsAlone, problem }: PartRead): Omit<PluginPart, "state" | "change" | "itemId"> { return { id, type, name, about, hash, actsAlone, why: problem }; }
   /** A part of one that is not installed yet. */
   offered(part: PartRead, change: PluginPart["change"]): PluginPart {

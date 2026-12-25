@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { closeSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { HolderProblem } from "@newharness/protocol/holder";
+import { append, syncFolder } from "./lines.ts";
 
 export type Outcome = { ok: boolean; value: unknown; problem?: HolderProblem; message?: string };
 /** `whole`: a file with all that a command printed or a file holds, when that is more than its result carries. */
@@ -13,20 +14,6 @@ const mostBytes = 64 * 1024 * 1024;
 /** Lines of results that are gone make the file no longer than this before it is written anew. */
 const mostWaste = 8 * 1024 * 1024;
 const interrupted: Outcome = { ok: false, value: null, problem: "interrupted", message: "This was begun, and the computer stopped before it had ended. What it did is unknown." };
-
-/** Writes all of it, and has it on the disk before it returns. */
-function append(file: number, content: string | Uint8Array): number {
-  const bytes = typeof content === "string" ? Buffer.from(content) : content;
-  for (let done = 0; done < bytes.length;) done += writeSync(file, bytes, done);
-  fsyncSync(file);
-  return bytes.length;
-}
-function syncFolder(folder: string): void {
-  // Windows refuses this for a folder.
-  if (process.platform === "win32") return;
-  const opened = openSync(folder, "r");
-  try { fsyncSync(opened); } finally { closeSync(opened); }
-}
 
 /**
  * The numbers of the calls for one folder, and their results until the server has them. A number is written down before its call begins, so that no

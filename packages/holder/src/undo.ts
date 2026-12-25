@@ -1,0 +1,483 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, realpathSync, rmSync } from "node:fs";
+import { isAbsolute, join, posix, relative, sep } from "node:path";
+import { DamagedContent, describer, Snapshots } from "@newharness/core/snapshots";
+import { changedSince, FileError, type FileStat, missing, type WorkspaceFiles } from "@newharness/core/workspace/files";
+import type { HolderResult } from "@newharness/protocol/holder";
+import { Problem } from "./commands.ts";
+import { LineFile, readLines } from "./lines.ts";
+import { isSecret } from "./names.ts";
+import { type Change, type Entry, type FileState, type Group, isFile, type Line, type Net, same, type Selection, type State, UndoBook } from "./undo-book.ts";
+
+/** Whose work a call is. `call`: its id in the log. */
+export type By = { call: string; ownerId: string; conversationId: string | null };
+/** What a person at this computer can put back: a file, what one call and everything after it did to its files, the last turn, or everything since the folder was linked. */
+export type What = { path: string } | { call: string } | "turn" | "all";
+/** What the server can ask for: a file as it was before a conversation, or all of the folder as it was at one of its messages. Paths begin at the linked folder. */
+type Asked = { path: string } | { eventId: string };
+export type Planned = { path: string; does: "restore" | "make" | "delete" | "move" | "make-folder" | "delete-folder"; /** Where it lies now. */ from?: string };
+/**
+ * What putting something back would do. `mark` stands for exactly this, with the files as they are now. `changed` was changed by somebody else since, and
+ * `failed` cannot be put back.
+ */
+export type PutBackPlan = { mark: string; files: Planned[]; changed: string[]; failed: { path: string; why: string }[]; secret: boolean; deletes: boolean };
+/**
+ * `yes`: what `force` has to hold so that this one goes back all the same. It counts only for the file as it is now. `stay`: folders that the assistant made
+ * and that somebody else uses by now.
+ */
+export type PutBackDone = { restored: string[]; changed: { path: string; yes: string }[]; failed: { path: string; why: string }[]; stay: string[] };
+
+export type UndoLimits = { /** Of all contents kept for one folder. */ bytes: number; days: number; entries: number; /** Of one file. */ file: number };
+export const undoLimits: UndoLimits = { bytes: 2 * 1024 ** 3, days: 30, entries: 20_000, file: 64 * 1024 * 1024 };
+const mostChanges = 5000;
+/** Leaves room for what stands around the differences in a message. */
+const mostDifferences = 3 * 1024 * 1024;
+/** Lines that count no more, before the file is written anew. */
+const mostWaste = 2000;
+
+const words = {
+  noRoom: "There is no room on this computer to keep the old text, so nothing was changed.",
+  notKept: "This computer could not keep the old text, so nothing was changed.",
+  tooLarge: (path: string, most: number) => `${path} is larger than ${Math.floor(most / 1048576)} MB, so what it holds cannot be kept for an undo. Nothing was changed.`,
+  unreadable: (path: string) => `${path} cannot be read by this computer's app, so what it holds cannot be kept for an undo. Nothing was changed.`,
+  gone: "What this was before is not kept any more.", damaged: "What was kept of this is damaged.", failed: "This failed on the computer.", other: "Something else stands there now, such as a folder or a link.", holds: "The folder holds other files now.",
+};
+
+const sha = (text: string | Uint8Array) => createHash("sha256").update(text).digest("hex");
+const whoOf = ({ ownerId, conversationId }: By) => JSON.stringify([ownerId, conversationId]);
+/** The folder in which all that belongs to one linked folder lies. `folder` is the app's own for all of them. */
+const placeOf = (folder: string, folderId: string) => join(folder, sha(folderId));
+const linesIn = (place: string) => join(place, "changes.jsonl");
+const sameStat = (a: FileStat, b: FileStat) => a.kind === b.kind && a.inode === b.inode && a.bytes === b.bytes && a.modifiedMs === b.modifiedMs && a.changedMs === b.changedMs;
+const above = (path: string): string[] => path.split("/").slice(0, -1).map((_, index, steps) => steps.slice(0, index + 1).join("/"));
+
+type Now = State | "other";
+/** What stands under a name now. "other": a link, something that cannot be looked at, or a name below one of these. */
+async function nowAt(files: WorkspaceFiles, path: string): Promise<{ now: Now; stat?: FileStat }> {
+  try {
+    const stat = await files.stat(path);
+    if (!stat) return { now: null };
+    if (stat.kind === "folder") return { now: "folder", stat };
+    if (stat.kind !== "file") return { now: "other", stat };
+    const hash = await files.hash(path);
+    if (hash === null) return { now: "other", stat };
+    return { now: { hash, mode: stat.mode, bytes: stat.bytes }, stat };
+  } catch (error) {
+    if (!(error instanceof FileError)) throw error;
+    // Nothing is below a file. What is below a link belongs to somebody else.
+    if (error.fileCode === "ENOTDIR") for (const step of above(path)) {
+      const kind = (await files.stat(step))?.kind;
+      if (kind === "file" || kind === undefined) return { now: null };
+      if (kind !== "folder") break;
+    }
+    return { now: "other" };
+  }
+}
+/** The sentences of the core speak of the server, which has no part in this. */
+export const asApp = (message: string): string => message.replace(/^The server (has|may)/, "This computer's app $1");
+const whyOf = (error: unknown): string => (error instanceof DamagedContent ? words.damaged : error instanceof Problem || error instanceof FileError ? asApp(error.message) : words.failed);
+/** Keeping something failed: in words that say that nothing was changed. */
+function unkept(error: unknown): unknown {
+  if (error instanceof Problem || error instanceof FileError) return error;
+  const { code } = error as { code?: unknown };
+  return new Problem("unavailable", code === "ENOSPC" || code === "EDQUOT" || (code === "unavailable" && /no room/.test((error as Error).message)) ? words.noRoom : words.notKept);
+}
+
+/** What is to be done for one group of names. */
+type Step =
+  | { do: "remove"; net: Net; stat: FileStat } | { do: "remove-folder"; net: Net } | { do: "make-folder"; net: Net }
+  | { do: "move"; net: Net; from: Net; now: FileState } | { do: "write"; net: Net; to: FileState; now: FileState | null };
+type Work = {
+  group: Group; token: string; steps: Step[];
+  /** What stands there now and goes: it is kept first. */
+  keep: { path: string; state: FileState }[];
+  state: "nothing" | "ready" | "changed" | "failed"; paths: string[]; why: string;
+};
+
+type Planning = { works: Work[]; folders: { group: Group; net: Net; now: Now }[]; plan: PutBackPlan };
+
+/**
+ * The undo for one linked folder. What a change replaces lies in a store of this folder alone, and a line about it is written, both on the disk, before the
+ * change is made. One process may use it for one folder at a time. `files` are always those of the linked folder, opened for the length of a call.
+ */
+export class FolderUndo {
+  readonly #place: string;
+  readonly #lines: LineFile;
+  readonly #store: Snapshots;
+  readonly #limits: UndoLimits;
+  #book: UndoBook | undefined;
+  #written = 0;
+  #last: Promise<unknown> = Promise.resolve();
+
+  /** `folder` is the app's own for the undo of all folders, and `host` the linked folder. */
+  constructor({ folder, folderId, host, limits = {} }: { folder: string; folderId: string; host: string; limits?: Partial<UndoLimits> }) {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const real = realpathSync.native(folder);
+    const isIn = (path: string, other: string) => { const way = relative(other, path); return !(way === ".." || way.startsWith(`..${sep}`) || isAbsolute(way)); };
+    // The assistant could read there what was kept, and change it.
+    if (isIn(real, host) || isIn(host, real)) throw new Error("What is kept for an undo cannot lie in the linked folder, nor around it.");
+    this.#place = placeOf(real, folderId);
+    mkdirSync(this.#place, { recursive: true, mode: 0o700 });
+    this.#lines = new LineFile(linesIn(this.#place));
+    this.#store = new Snapshots(join(this.#place, "kept"));
+    this.#limits = { ...undoLimits, ...limits };
+  }
+  /** One after the other: whoever looks sees no change half done. */
+  #inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.#last.then(work);
+    this.#last = next.catch(() => undefined);
+    return next;
+  }
+
+  /** The book, with everything settled that was cut short when the process ended. */
+  async #ready(files: WorkspaceFiles): Promise<UndoBook> {
+    if (this.#book) return this.#book;
+    const lines = this.#lines.read();
+    this.#written = lines.length;
+    const book = UndoBook.from(lines);
+    for (const entry of book.pending) await this.#settle(files, book, entry);
+    this.#book = book;
+    await this.#shrink(book);
+    // What was kept for a change that was never written down.
+    await this.#store.keepOnly(new Set(book.contents().keys()));
+    return book;
+  }
+  /** `must`: nothing goes on without this line. Otherwise what it says is found out again at the next start. */
+  #note(book: UndoBook, line: Line, must = false): void {
+    try {
+      this.#lines.add(line, { lasting: must });
+      this.#written++;
+    } catch (error) { if (must) throw error; }
+    book.apply(line);
+  }
+  /** After a change that failed, or that nobody saw the end of: what of it was done is seen by the files. */
+  async #settle(files: WorkspaceFiles, book: UndoBook, entry: Entry): Promise<void> {
+    const done: Change[] = [];
+    let whole = true;
+    for (const change of entry.changes) {
+      const { now } = await nowAt(files, change.path);
+      // The rights of a new file are only known now, but where nothing else was to change they are what counts.
+      const onlyRights = isFile(change.before) && isFile(change.after) && change.before.hash === change.after.hash;
+      const isAfter = isFile(now) && isFile(change.after) && !onlyRights ? now.hash === change.after.hash : same(now, change.after);
+      if (!isAfter) whole = false;
+      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after });
+      // Neither what it was nor what it should be: somebody else was there. What was kept stays, and it is named when it is put back.
+      else if (!same(now, change.before)) done.push(change);
+    }
+    this.#note(book, done.length ? { done: entry.id, changes: done, undo: whole } : { failed: entry.id });
+  }
+  /** The oldest go first, and never the entry `spared` nor one after it. */
+  async #shrink(book: UndoBook, spared?: string): Promise<void> {
+    const now = Date.now();
+    const gone = book.tooMany(this.#limits, now, spared);
+    if (gone.length) {
+      this.#note(book, { dropped: gone, at: now });
+      await this.#store.keepOnly(new Set(book.contents().keys()));
+    }
+    book.forgetOld(this.#limits.days, now);
+    if (this.#written <= 2 * book.size + mostWaste) return;
+    try { const lines = book.lines(); this.#lines.replace(lines); this.#written = lines.length; } catch { /* The longer file says the same. */ }
+  }
+  /** Reads what a file holds, makes sure that it is what is meant, and keeps it. */
+  async #keep(files: WorkspaceFiles, path: string, hash: string): Promise<void> {
+    const most = Math.min(this.#limits.file, this.#limits.bytes);
+    let bytes: Buffer;
+    try { bytes = await files.readBytes(path, most); } catch (error) {
+      if (error instanceof FileError && error.fileCode === "EFBIG") throw new Problem("refused", words.tooLarge(path, most));
+      if (error instanceof FileError && error.fileCode === "EACCES") throw new Problem("refused", words.unreadable(path));
+      throw error;
+    }
+    if (sha(bytes) !== hash) throw changedSince(path);
+    try { await this.#store.put(bytes, { lasting: true }); } catch (error) { throw unkept(error); }
+  }
+
+  /** Before the first call of a turn. Where it cannot be written down, the changes of the turn still name it. */
+  turn(files: WorkspaceFiles, by: By, eventId: string): Promise<void> {
+    return this.#inTurn(async () => {
+      const book = await this.#ready(files);
+      if (by.conversationId !== null && book.currentTurn(whoOf(by)) !== eventId) this.#note(book, { turn: eventId, who: whoOf(by), at: Date.now() });
+    });
+  }
+
+  /**
+   * Makes a change of the assistant with `work`, once what it replaces is kept. `base`: the hash of the file as it must be, or null where there may be none.
+   * `after`: what `path` is to be; left out when it is moved to `to`. When the old content cannot be kept, or this cannot be written down, nothing is changed.
+   */
+  change<T>(files: WorkspaceFiles, by: By, { path, base, after, to, signal }: { path: string; base?: string | null; after?: { hash: string; bytes: number } | "folder" | null; to?: string; signal: AbortSignal }, work: () => Promise<T>): Promise<T> {
+    return this.#inTurn(async () => {
+      const book = await this.#ready(files);
+      const changes: Change[] = [];
+      let old: FileState | null = null;
+      if (after !== "folder") {
+        const stat = await files.stat(path);
+        if (base === null) { if (stat) throw changedSince(path); } else {
+          if (!stat) throw after === undefined || after === null ? missing(path) : changedSince(path);
+          if (stat.kind === "folder") throw new FileError("EISDIR", `${path} is a folder.`);
+          if (stat.kind !== "file") throw new FileError("EINVAL", `${path} is not a regular file.`);
+          const hash = await files.hash(path);
+          if (hash === null || hash !== base) throw changedSince(path);
+          old = { hash, mode: stat.mode, bytes: stat.bytes };
+        }
+      }
+      if (to !== undefined && await files.stat(to)) throw new FileError("EEXIST", `${to} exists already.`);
+      const made = to ?? (after === null ? undefined : path);
+      for (const step of made === undefined ? [] : [...above(made), ...(after === "folder" ? [made] : [])]) if ((await nowAt(files, step)).now === null) changes.push({ path: step, before: null, after: "folder" });
+      // A move loses nothing, so it goes on without this. It helps when the file is changed under its new name.
+      if (to !== undefined && old && await this.#keep(files, path, old.hash).then(() => true, (error: unknown) => { if (error instanceof Problem) return false; throw error; })) old = { ...old, kept: true };
+      if (to !== undefined) changes.push({ path, before: old, after: null }, { path: to, before: null, after: old && { hash: old.hash, mode: old.mode, bytes: old.bytes } });
+      else if (after !== "folder") changes.push({ path, before: old && { ...old, kept: true }, after: after ? { ...after, mode: old?.mode ?? 0o644 } : null });
+      if (to === undefined && old) await this.#keep(files, path, old.hash);
+      const real = changes.filter((change) => !same(change.before, change.after));
+      signal.throwIfAborted();
+      if (!real.length) return work();
+      const entry: Entry = { id: randomUUID(), at: Date.now(), call: by.call, who: whoOf(by), turn: book.currentTurn(whoOf(by)), changes: real };
+      try { this.#note(book, { entry }, true); } catch (error) { throw unkept(error); }
+      await this.#shrink(book, entry.id);
+      let result: T;
+      try { result = await work(); } catch (error) { await this.#settle(files, book, entry); throw error; }
+      const mode = after && after !== "folder" ? (await files.stat(path).catch(() => undefined))?.mode : undefined;
+      this.#note(book, { done: entry.id, undo: false, changes: real.map((change) => (mode !== undefined && change.path === path && isFile(change.after) ? { ...change, after: { ...change.after, mode } } : change)) });
+      return result;
+    });
+  }
+
+  /** What is to be done for a group, with the files as they are. `force`: groups that go back although somebody else changed them. */
+  async #workOf(files: WorkspaceFiles, group: Group, cut: ReadonlySet<string>, force: ReadonlySet<string>): Promise<Work> {
+    const { nets } = group;
+    const there = new Map<string, { now: Now; stat?: FileStat }>();
+    for (const { path } of nets) there.set(path, await nowAt(files, path));
+    const nowOf = (path: string) => there.get(path)?.now ?? null;
+    const open = nets.filter(({ path, to }) => !same(nowOf(path), to));
+    const token = sha(JSON.stringify(nets.map(({ path, to }) => [path, nowOf(path), to]).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1))));
+    const work: Work = { group, token, steps: [], keep: [], state: "nothing", paths: open.map(({ path }) => path), why: "" };
+    if (!open.length) return work;
+    const fails = (path: string, why: string): Work => ({ ...work, steps: [], keep: [], state: "failed", paths: [path], why });
+
+    for (const { path, to, from } of open) {
+      const now = nowOf(path);
+      if (now === "other" || (now === "folder" && from !== "folder") || (isFile(now) && to === "folder" && !isFile(from))) return fails(path, words.other);
+      if (cut.has(path)) return fails(path, words.gone);
+    }
+    // A folder in the place of a file goes only when nothing is in it but what goes too.
+    for (const { path, to } of open) {
+      if (nowOf(path) !== "folder" || !isFile(to)) continue;
+      let others = false;
+      await files.below(path, ({ path: below, named }) => { if (!named || nets.find((each) => each.path === below)?.to !== null) others = true; });
+      if (others) return fails(path, words.holds);
+    }
+    const lying = open.flatMap((net) => { const now = nowOf(net.path); return isFile(now) ? [{ net, now }] : []; });
+    const moved = new Set<string>();
+    const most = Math.min(this.#limits.file, this.#limits.bytes);
+    for (const net of open) {
+      const { path, to } = net, now = nowOf(path);
+      if (!isFile(to)) continue;
+      const source = now === null ? lying.find((each) => each.net.to === null && !moved.has(each.net.path) && same(each.now, to)) : undefined;
+      if (source) { moved.add(source.net.path); work.steps.push({ do: "move", net, from: source.net, now: source.now }); continue; }
+      // It is in the store, or lies under one of these names and is put there first.
+      if (!lying.some((each) => each.now.hash === to.hash && each.now.bytes <= most) && (await this.#store.missing([to.hash])).length) return fails(path, words.gone);
+      work.steps.push({ do: "write", net, to, now: isFile(now) ? now : null });
+    }
+    for (const { net, now } of lying) {
+      if (moved.has(net.path)) continue;
+      if (now.bytes > most) return fails(net.path, words.tooLarge(net.path, most));
+      work.keep.push({ path: net.path, state: now });
+      if (!isFile(net.to)) work.steps.push({ do: "remove", net, stat: there.get(net.path)?.stat as FileStat });
+    }
+    for (const net of open) {
+      if (nowOf(net.path) === "folder") work.steps.push({ do: "remove-folder", net });
+      if (net.to === "folder") work.steps.push({ do: "make-folder", net });
+    }
+    // Names are made free first. Of two folders the inner one goes first and is made last.
+    const order = ["remove", "remove-folder", "make-folder", "move", "write"];
+    work.steps.sort((a, b) => order.indexOf(a.do) - order.indexOf(b.do) || (a.do === "remove-folder" ? -1 : 1) * (a.net.path.length - b.net.path.length));
+    // Last, so that nobody is asked for a yes that could not be followed.
+    const foreign = open.filter(({ path, from, broken }) => broken || !same(nowOf(path), from));
+    return foreign.length && !force.has(token) ? { ...work, steps: [], keep: [], state: "changed", paths: foreign.map(({ path }) => path) } : { ...work, state: "ready" };
+  }
+  async #plan(files: WorkspaceFiles, { groups, folders, cut }: Selection, force: ReadonlySet<string>): Promise<Planning> {
+    const works: Work[] = [];
+    for (const group of groups) works.push(await this.#workOf(files, group, cut, force));
+    const made: { group: Group; net: Net; now: Now }[] = [];
+    for (const group of folders) for (const net of group.nets) made.push({ group, net, now: (await nowAt(files, net.path)).now });
+    // The inner one goes before the one around it.
+    made.sort((a, b) => b.net.path.length - a.net.path.length);
+    const does: Record<Step["do"], (step: Step) => Planned[]> = {
+      remove: ({ net }) => [{ path: net.path, does: "delete" }], "remove-folder": ({ net }) => [{ path: net.path, does: "delete-folder" }], "make-folder": ({ net }) => [{ path: net.path, does: "make-folder" }],
+      move: (step) => (step.do === "move" ? [{ path: step.net.path, does: "move", from: step.from.path }] : []), write: (step) => [{ path: step.net.path, does: step.do === "write" && step.now ? "restore" : "make" }],
+    };
+    const ready = works.filter(({ state }) => state === "ready");
+    const list = [...ready.flatMap(({ steps }) => steps.flatMap((step) => does[step.do](step))), ...made.flatMap(({ net, now }): Planned[] => (net.to === null && now === "folder" ? [{ path: net.path, does: "delete-folder" }] : net.to === "folder" && now === null ? [{ path: net.path, does: "make-folder" }] : []))];
+    return {
+      works, folders: made,
+      plan: {
+        mark: sha(JSON.stringify([works.map(({ token, state }) => [token, state]).sort((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : 1)), made.map(({ net, now }) => [net.path, net.to, now])])),
+        files: list, changed: works.flatMap(({ state, paths }) => (state === "changed" ? paths : [])), failed: works.flatMap(({ state, paths, why }) => (state === "failed" ? paths.map((path) => ({ path, why })) : [])),
+        secret: works.some(({ state, group }) => state !== "nothing" && group.nets.some(({ path }) => isSecret(path))), deletes: list.some((each) => each.does === "delete"),
+      },
+    };
+  }
+
+  /** What one group needs is kept and written down first, and then done. Gives what went back. */
+  async #carryOut(files: WorkspaceFiles, book: UndoBook, call: string, { group, steps, keep }: Work): Promise<string[]> {
+    for (const { path, state } of keep) await this.#keep(files, path, state.hash);
+    const kept = new Map(keep.map(({ path, state }) => [path, state]));
+    const change = (net: Net, before: State, after: State): Change => ({ path: net.path, before, after });
+    const changes = steps.flatMap((step): Change[] => {
+      const before = kept.get(step.net.path);
+      switch (step.do) {
+        case "move": return [change(step.net, null, step.now), change(step.from, step.now, null)];
+        case "write": return [change(step.net, before ? { ...before, kept: true } : steps.some((each) => each.do === "remove-folder" && each.net === step.net) ? "folder" : null, { hash: step.to.hash, mode: step.to.mode, bytes: step.to.bytes })];
+        case "remove": return [change(step.net, before ? { ...before, kept: true } : null, step.net.to)];
+        case "remove-folder": return isFile(step.net.to) ? [] : [change(step.net, "folder", step.net.to)];
+        case "make-folder": return steps.some((each) => each.do === "remove" && each.net === step.net) ? [] : [change(step.net, null, "folder")];
+      }
+    });
+    const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes, undoes: group.undone };
+    try { this.#note(book, { entry }, true); } catch (error) { throw unkept(error); }
+    try {
+      for (const step of steps) {
+        const { path } = step.net;
+        switch (step.do) {
+          case "remove": await files.remove(path, { expected: (_, now) => sameStat(step.stat, now) }); break;
+          case "remove-folder": await files.remove(path); break;
+          case "make-folder": await files.makeFolder(path); break;
+          case "move": {
+            if (await files.hash(step.from.path) !== step.now.hash) throw changedSince(step.from.path);
+            if (path.includes("/")) await files.makeFolder(posix.dirname(path));
+            await files.move(step.from.path, path);
+            break;
+          }
+          case "write": {
+            const bytes = await this.#store.read(step.to.hash);
+            if (!bytes) throw new Problem("unavailable", words.gone);
+            await files.writeBytes(path, bytes, { base: step.now?.hash ?? null, mode: step.to.mode });
+          }
+        }
+      }
+    } finally { await this.#settle(files, book, entry); }
+    return changes.map(({ path }) => path);
+  }
+  async #putBack(files: WorkspaceFiles, book: UndoBook, call: string, { works, folders }: Planning, signal: AbortSignal): Promise<PutBackDone> {
+    const done: PutBackDone = { restored: [], changed: [], failed: [], stay: [] };
+    const nothing: Work[] = [];
+    for (const work of works) {
+      signal.throwIfAborted();
+      if (work.state === "nothing") nothing.push(work);
+      else if (work.state === "changed") done.changed.push(...work.paths.map((path) => ({ path, yes: work.token })));
+      else if (work.state === "failed") done.failed.push(...work.paths.map((path) => ({ path, why: work.why })));
+      else try { done.restored.push(...await this.#carryOut(files, book, call, work)); } catch (error) {
+        const why = whyOf(error);
+        done.failed.push(...work.paths.map((path) => ({ path, why })));
+      }
+    }
+    if (nothing.length) this.#note(book, { undone: nothing.flatMap(({ group }) => group.undone) });
+    for (const { group, net: { path, to } } of folders) {
+      const { now } = await nowAt(files, path);
+      if (same(now, to)) { this.#note(book, { undone: group.undone }); continue; }
+      // What somebody else put in its place is theirs.
+      if (!same(now, to === null ? "folder" : null)) { this.#note(book, { undone: group.undone }); continue; }
+      const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes: [{ path, before: now as State, after: to }], undoes: group.undone };
+      try {
+        this.#note(book, { entry }, true);
+        try { if (to === null) await files.remove(path); else await files.makeFolder(path); } finally { await this.#settle(files, book, entry); }
+        done.restored.push(path);
+      } catch (error) {
+        if (error instanceof FileError && error.fileCode === "ENOTEMPTY") done.stay.push(path); else done.failed.push({ path, why: whyOf(error) });
+      }
+    }
+    await this.#shrink(book);
+    return done;
+  }
+
+  /** For the person at this computer. What somebody else changed since is named and left as it is, but for those that `force` names. */
+  putBack(files: WorkspaceFiles, what: What, { call, force = [], signal }: { call: string; force?: readonly string[]; signal: AbortSignal }): Promise<PutBackDone> {
+    return this.#inTurn(async () => {
+      const book = await this.#ready(files);
+      await this.#shrink(book);
+      const selection = what === "all" ? book.all() : what === "turn" ? book.lastTurn() : "path" in what ? book.file(what.path) : book.call(what.call);
+      return this.#putBack(files, book, call, await this.#plan(files, selection, new Set(force)), signal);
+    });
+  }
+  /** For the server: only what one conversation did. Nothing goes back over somebody else's changes. */
+  #asked(book: UndoBook, by: By, what: Asked): Selection {
+    if (by.conversationId === null) throw new Problem("refused", "Only what a conversation changed can be put back.");
+    if ("path" in what) {
+      const its = book.file(what.path, whoOf(by));
+      if (!its.groups.length && !its.folders.length) throw new Problem("not-found", "That file has not changed.");
+      return its;
+    }
+    const its = book.since(whoOf(by), what.eventId);
+    if (!its) throw new Problem("not-found", "This computer kept nothing for that message, so the folder cannot go back to it. Choose another message, or put single files back.");
+    return its;
+  }
+  plan(files: WorkspaceFiles, by: By, what: Asked): Promise<PutBackPlan> {
+    return this.#inTurn(async () => {
+      const book = await this.#ready(files);
+      await this.#shrink(book);
+      return (await this.#plan(files, this.#asked(book, by, what), new Set())).plan;
+    });
+  }
+  /** Does what a plan said, when it is still the same. All of it, or nothing where somebody else changed a file. */
+  putBackAsked(files: WorkspaceFiles, by: By, what: Asked, { agreed, signal }: { agreed: string | undefined; signal: AbortSignal }): Promise<PutBackDone> {
+    return this.#inTurn(async () => {
+      const book = await this.#ready(files);
+      const all = await this.#plan(files, this.#asked(book, by, what), new Set());
+      refuseLeft(all.plan);
+      if (all.plan.mark !== agreed) throw new Problem("changed", "The files have changed since. Nothing was put back. Look at the changes again.");
+      return this.#putBack(files, book, by.call, all, signal);
+    });
+  }
+
+  /** What a conversation changed and what is left of it, each file against what it was before. Nothing is shown of what a file with secrets held or holds. */
+  changes(files: WorkspaceFiles, by: By): Promise<HolderResult<"changes">> {
+    return this.#inTurn(async () => {
+      if (by.conversationId === null) throw new Problem("refused", "Only a conversation has changes.");
+      const book = await this.#ready(files);
+      await this.#shrink(book);
+      const describe = describer(200);
+      const changes: HolderResult<"changes"> = [];
+      let left = mostDifferences;
+      for (const { nets } of book.all(whoOf(by)).groups) {
+        const secret = nets.some(({ path }) => isSecret(path));
+        const there = new Map<string, Now>();
+        for (const { path } of nets) there.set(path, (await nowAt(files, path)).now);
+        const read = async ({ hash }: FileState, path: string): Promise<Buffer | undefined> => {
+          try {
+            const at = [path, ...there.keys()].find((each) => { const now = there.get(each); return now !== undefined && isFile(now) && now.hash === hash; });
+            const bytes = at === undefined ? await this.#store.read(hash) : await files.readBytes(at, this.#limits.file);
+            return bytes && sha(bytes) === hash ? bytes : undefined;
+          } catch { return undefined; }
+        };
+        for (const { path, to } of nets) {
+          const now = there.get(path) ?? null;
+          if (same(now, to) || (!isFile(to) && !isFile(now)) || changes.length === mostChanges) continue;
+          const plain = { path, status: !isFile(to) ? "added" as const : isFile(now) ? "modified" as const : "deleted" as const, added: 0, removed: 0, binary: false, diff: "" };
+          const side = (state: Now) => (isFile(state) ? { kind: state.mode & 0o100 ? "run" as const : "file" as const, size: state.bytes, read: () => read(state, path) } : undefined);
+          const change = secret ? plain : await describe(path, side(to), side(now));
+          left -= Buffer.byteLength(JSON.stringify(change.diff));
+          changes.push(left < 0 ? { ...change, diff: "" } : change);
+        }
+      }
+      return changes.sort((a, b) => (a.path < b.path ? -1 : 1));
+    });
+  }
+}
+
+/** The server gets all or nothing, because it can only tell the person that it went well or not. */
+export function refuseLeft({ changed, failed }: PutBackPlan): void {
+  const named = (paths: readonly string[]) => (paths.length > 10 ? `${paths.slice(0, 10).join(", ")} and ${paths.length - 10} more` : paths.join(", "));
+  if (changed.length) throw new Problem("changed", `Somebody else changed this since: ${named(changed)}. Nothing was put back. It can be put back on the computer itself.`);
+  if (failed.length) throw new Problem("refused", `This cannot be put back: ${named(failed.map(({ path }) => path))}. ${failed[0]?.why ?? ""} Nothing was put back.`);
+}
+
+/** What can be put back in a folder, for the list of its calls. Only reads, so that any process of the app can ask, also while another one makes changes. */
+export function canPutBack(folder: string, folderId: string): { calls: string[]; turn: boolean; all: boolean } {
+  if (process.platform === "win32") return { calls: [], turn: false, all: false };
+  const { lines } = readLines(linesIn(placeOf(folder, folderId)));
+  const book = UndoBook.from(lines);
+  const old = book.tooMany(undoLimits, Date.now());
+  if (old.length) book.apply({ dropped: old, at: Date.now() });
+  return book.can();
+}
+/** Removes everything that was kept for a folder, when it is not linked any more. No process may use it then. */
+export function forgetUndo(folder: string, folderId: string): void { rmSync(placeOf(folder, folderId), { recursive: true, force: true }); }

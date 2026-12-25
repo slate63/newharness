@@ -26,7 +26,7 @@ const fronts = (running: ElectronApplication) => running.evaluate(() => (globalT
 const sayHash = (page: Page, to: string) => page.evaluate((hash) => { (globalThis as unknown as { location: { hash: string } }).location.hash = hash; }, to);
 const take = (page: Page) => page.evaluate(async () => {
   const { newharnessDesktop: app } = globalThis as unknown as { newharnessDesktop: { call(name: string): Promise<Record<string, unknown> | null> } };
-  try { const got = await app.call("take"); return got && <Record<string, unknown>> { ...got, ...(got.bytes ? { bytes: (got.bytes as Uint8Array).length, sort: Object.prototype.toString.call(got.bytes) } : {}) }; } catch (error) { return String((error as Error).message); }
+  try { const got = await app.call("take"); return got && ({ ...got, ...(got.bytes ? { bytes: (got.bytes as Uint8Array).length, sort: Object.prototype.toString.call(got.bytes) } : {}) } as Record<string, unknown>); } catch (error) { return String((error as Error).message); }
 });
 async function begin(words: string[] = []) {
   const model = new FakeModel(() => ({ text: "Hello from the model." }));
@@ -67,6 +67,18 @@ test("a start with a file, before anybody is signed in, and further starts besid
   expect(JSON.stringify(uploads)).not.toContain("secret-place");
   expect(JSON.stringify(model.requests.at(-1)?.messages)).toContain("1,2");
   await stop();
+});
+
+test("several starts in the same moment, one for each file", async () => {
+  const place = folder(), files = ["a", "b", "c", "d"].map((name) => join(place, `${name}.txt`));
+  for (const each of files) writeFileSync(each, each);
+  const server = await startTestServer({ model: new FakeModel(() => ({ text: "x" })) });
+  const running = await launch(`http://localhost:${server.port}`, { words: files.slice(0, 1) });
+  await Promise.all(files.slice(1).map((each) => startAgain(running, [each])));
+  const page = await mainPage(running);
+  await signUp(running, page, server.setupCode());
+  await expect(chips(page).getByRole("listitem")).toHaveCount(4);
+  await quit(running); await server.stop();
 });
 
 test("what the page gets of a file, and that every byte is right", async () => {
@@ -172,8 +184,9 @@ test("a link does not move the person away from what they write, and a flood of 
   await expect(box(page)).toHaveValue("half a sentence");
   await page.getByRole("button", { name: "Show", exact: true }).click();
   await expect(box(page)).toHaveValue("from outside");
-  await page.waitForTimeout(2200);
+  // The driver empties the box with a key, which counts as writing.
   await box(page).fill("");
+  await page.waitForTimeout(2200);
   await openLink(running, `newharness://conversation/${id}`);
   await expect.poll(() => page.url()).toBe(at);
   await expect(box(page)).toHaveValue("half a sentence");

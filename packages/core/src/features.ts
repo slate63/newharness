@@ -152,6 +152,24 @@ export function buildFeatures(modules: readonly FeatureModule[], services: Servi
       waiting: (...given) => { for (const { name, feature } of built) void attempt(name, "waiting", () => feature.hooks?.waiting?.(...given)); return false; },
       // One that fails has not answered, so the person is asked.
       unattended: (...given) => built.reduce<ReturnType<EngineHooks["unattended"]>>((said, { name, feature }) => said ?? attemptNow(name, "unattended", () => feature.hooks?.unattended?.(...given), undefined), undefined),
+      atMessage: (...given) => inTurn("atMessage", (hooks) => hooks.atMessage?.(...given)),
+      beforeTool: async (...given) => {
+        for (const { name, feature } of built) {
+          if (!feature.hooks?.beforeTool) continue;
+          const said = await attempt(name, "beforeTool", () => feature.hooks?.beforeTool?.(...given));
+          if (!said) return { refuse: { text: "Something that is asked before each call failed inside the server, so this was not done. Tell the user.", outside: false } };
+          if (said.refuse) return said;
+        }
+        return {};
+      },
+      afterTool: async (...given) => ({ add: await lists("afterTool", async (hooks) => (await hooks.afterTool?.(...given))?.add ?? []) }),
+      atEnd: async (...given) => {
+        for (const { name, feature } of built) {
+          const said = await attempt(name, "atEnd", () => feature.hooks?.atEnd?.(...given));
+          if (said?.goOn) return said;
+        }
+        return {};
+      },
       settled: (...given) => { for (const { name, feature } of built) void attempt(name, "settled", () => feature.hooks?.settled?.(...given)); },
     },
     outsideText: (space, id) => built.some(({ name, feature }) => attemptNow(name, "outsideText", () => feature.outsideText?.(space, id) ?? false, true)),

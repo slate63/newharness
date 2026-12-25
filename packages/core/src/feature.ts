@@ -24,9 +24,10 @@ export type ReadAddress = {
 };
 /**
  * Hooks of a feature run after the core's own. A list is added to theirs, and what `describeReply` returns is joined, so each feature gives fields
- * of its own. `waiting` only listens: its answer is not used. Only the feature `starts` may give `unattended`. An error is logged and stops neither the reply nor the other features.
+ * of its own. Of several the first refusal of `beforeTool` and the first `goOn` of `atEnd` count, and all that `afterTool` adds. `waiting` only listens: its answer is not used. Only the feature `starts` may give `unattended`. An error is logged and stops
+ * neither the reply nor the other features, except in `beforeTool`: there it refuses the call, because a lock that breaks must not open.
  */
-export type FeatureHooks = Partial<Pick<EngineHooks, "prefixParts" | "background" | "afterTools" | "describeReply" | "beforeTurn" | "atTurn" | "recorded" | "waiting" | "settled" | "unattended">>;
+export type FeatureHooks = Partial<Pick<EngineHooks, "prefixParts" | "background" | "afterTools" | "describeReply" | "beforeTurn" | "atTurn" | "recorded" | "waiting" | "settled" | "unattended" | "atMessage" | "beforeTool" | "afterTool" | "atEnd">>;
 
 /** Takes a WebSocket upgrade below a path of its own. Returns false when the path is not its own. Nothing was checked before: neither the session nor where the page came from. */
 export type Upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => boolean;

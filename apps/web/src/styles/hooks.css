@@ -1,0 +1,13 @@
+.hook-form, .agree-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+.hook-form .radio-card { padding: 0.4rem 0.7rem; }
+.hook-form .code-input { font-family: var(--mono); font-size: 0.8125rem; }
+.hook-form .helper-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.1rem 0.9rem; }
+.hook-try { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0.6rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+.hook-try > .field, .hook-try > [role="status"], .hook-try > [role="alert"] { width: 100%; }
+.hook-try > [role="status"]:empty { display: none; }
+.hook-said { max-height: 12rem; margin: 0.2rem 0 0; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
+.agree-card { margin: 0.9rem 0; }
+.agree-card h3 { margin-bottom: 0.4rem; font-size: 1rem; }
+.agree-card h4 { margin: 0.5rem 0 0.3rem; font-family: var(--mono); font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
+.agree-card .subject { max-height: 24rem; }
+.hook-report { white-space: pre-wrap; overflow-wrap: anywhere; }

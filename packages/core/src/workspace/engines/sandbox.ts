@@ -58,8 +58,8 @@ function authorOf(place: EnginePlace): Record<string, string> {
 }
 /** A folder where commands only read is opened once and mounted by what was opened, because others can put a link in its place. */
 const mountOf = ({ host, inside, writable, commands }: Root, limited: boolean): Mount => (commands === "read" ? { host, inside, writable: false, noLink: true } : { host, inside, writable: writable && !limited });
-async function policyFor(place: EnginePlace, environment?: Record<string, string>, changing = true): Promise<SandboxPolicy> {
-  const egressSocket = await place.egressSocket();
+async function policyFor(place: EnginePlace, environment?: Record<string, string>, changing = true, network = true): Promise<SandboxPolicy> {
+  const egressSocket = network ? await place.egressSocket() : undefined;
   const roots = place.roots();
   const root = rootIn(place, roots);
   const own = root?.commands === "read" || !place.files ? undefined : changing ? ownPaths(place, root, place.files) : [];
@@ -91,7 +91,7 @@ class SandboxEngine implements CommandEngine {
    * Until `release` is called, the workspace counts as one in which a command runs, and the files the command has mounted by name are written
    * in place: a new file in their place would not be the one it sees. `before` are the protected files that were there already.
    */
-  async #prepare(environment?: Record<string, string>): Promise<{ policy: SandboxPolicy; root: Root | undefined; before: Set<string>; release: () => void }> {
+  async #prepare(environment?: Record<string, string>, network = true): Promise<{ policy: SandboxPolicy; root: Root | undefined; before: Set<string>; release: () => void }> {
     const root = rootIn(this.#place, this.#place.roots());
     const held: (() => void)[] = [];
     const hold = (what: Held, name: string) => { what.add(name); held.push(() => what.drop(name)); };
@@ -102,7 +102,7 @@ class SandboxEngine implements CommandEngine {
       if (root) await quiet(root.host);
       const before = this.#protectedNow(root);
       const given = { ...authorOf(this.#place), ...environment };
-      const policy = await policyFor(this.#place, Object.keys(given).length ? given : undefined);
+      const policy = await policyFor(this.#place, Object.keys(given).length ? given : undefined, true, network);
       if (root) for (const path of policy.writablePaths ?? []) hold(mounted, join(root.host, posix.relative(this.#place.folder, path)));
       return { policy, root, before, release };
     } catch (error) { release(); throw error; }
@@ -123,7 +123,7 @@ class SandboxEngine implements CommandEngine {
   async run(command: string, options: CommandOptions): Promise<CommandResult> {
     this.#refuseWithoutSandbox();
     const { files } = this.#place;
-    const { policy, root, before, release } = await this.#prepare(options.environment);
+    const { policy, root, before, release } = await this.#prepare(options.environment, options.network !== false);
     try {
       const result = await runSandboxed(policy, ["/bin/bash", "-c", command], { timeoutMs: options.timeoutMs ?? this.longestMs, signal: options.signal, ...(options.onOutput ? { onOutput: options.onOutput } : {}) });
       // A limited helper cannot have made any, and must not remove what someone else just did.

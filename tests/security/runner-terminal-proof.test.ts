@@ -205,3 +205,17 @@ it("T9 a runner that lies gains nothing and stops nobody", async () => {
   // It never ends when it is told to: closing does not wait for it.
   const began = Date.now(); await open.close(); console.log(`T9 closed after ${Date.now() - began} ms`); expect(Date.now() - began).toBeLessThan(12_000); wire.close();
 }, 180_000);
+
+it("T10 a command in the background gets what is saved here, without another command, and what it changed stays its own", async () => {
+  const r = await runner(), p = await place(r.deviceId); p.write("a.txt", "one\n");
+  const { handle } = await p.w.runInBackground("while true; do cat a.txt > seen.txt; echo $(cat a.txt); sleep 0.2; done"); await wait(1500);
+  const s = server.core.services, files = s.workspaceManager.filesFor(s.spaces.get(adaId), p.id, "person");
+  for (const word of ["two", "three", "four"]) { const began = Date.now(); await files.writeBytes("a.txt", Buffer.from(`${word}\n`)); await expect.poll(() => { const [copy] = readdirSync(join(r.folder, "data", "copies")); return readFileSync(join(r.folder, "data", "copies", copy as string, "workspace", "a.txt"), "utf8"); }, { timeout: 8000, interval: 50 }).toBe(`${word}\n`); console.log(`T10 there after ${Date.now() - began} ms`); }
+  // Cut off, it comes once the computer is back. Beneath a command nothing new comes, and it comes after it.
+  r.road.open = false; r.road.cut(); await files.writeBytes("a.txt", Buffer.from("five\n")); await wait(3000); r.road.open = true;
+  const there = () => { const [copy] = readdirSync(join(r.folder, "data", "copies")); return readFileSync(join(r.folder, "data", "copies", copy as string, "workspace", "a.txt"), "utf8"); };
+  await expect.poll(there, { timeout: 20_000 }).toBe("five\n");
+  const work = p.w.run("cat a.txt; sleep 4; cat a.txt", { signal: new AbortController().signal }); await wait(1000); await files.writeBytes("a.txt", Buffer.from("six\n")); expect((await work).output).toMatch(/five\nfive/); await expect.poll(there, { timeout: 8000 }).toBe("six\n");
+  // Nothing is brought any more once it has stopped, and the rounds do not feed themselves.
+  await p.w.stopBackground(handle); await wait(1500); await files.writeBytes("a.txt", Buffer.from("seven\n")); await wait(2500); expect(there()).toBe("six\n"); expect(p.read("a.txt")).toBe("seven\n");
+}, 90_000);

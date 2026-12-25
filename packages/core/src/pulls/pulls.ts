@@ -170,6 +170,16 @@ export class Pulls {
     const files = await adapter.changes(ask, path, pull.number);
     return { files, more: files.length >= mostFiles };
   }
+  /** A file of one of its commits, or nothing when it is not there. */
+  async fileAt(space: UserSpace, id: string, commit: string, path: string, mostBytes: number): Promise<Uint8Array | undefined> {
+    const { workspaceId, hostId } = this.kept(space, id), address = this.#s.workspaceManager.clonedFrom(space, workspaceId), hosts = gitHosts(this.#s), repository = address === null ? undefined : hosts.parse(address)?.repository;
+    return repository && hosts.file(space, repository, commit, path, { purpose: "git", signal: AbortSignal.timeout(longestAsk), hostId, mostBytes });
+  }
+  /** Remarks on lines of one commit, as one review that neither approves nor refuses. */
+  async review(space: UserSpace, id: string, input: Parameters<FullAdapter["review"]>[3]): Promise<void> {
+    const pull = this.kept(space, id), { adapter, ask, path } = await this.#of(space, pull);
+    await adapter.review(ask, path, pull.number, input);
+  }
   async log(space: UserSpace, id: string, checkId: string): Promise<string | null> {
     const { adapter, ask, path } = await this.#of(space, this.kept(space, id));
     const log = await adapter.log(ask, path, checkId);

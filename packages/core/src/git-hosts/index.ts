@@ -74,7 +74,7 @@ export class GitHosts {
   }
 
   /** One file of a commit, or undefined when it is not there. Ends with an error above `mostBytes`. */
-  async file(space: UserSpace, repository: Repository, commit: string, path: string, { mostBytes, ...options }: Options & { mostBytes: number }): Promise<Uint8Array | undefined> {
+  async file(space: UserSpace, repository: Repository, commit: string, path: string, { mostBytes, ...options }: Options & { mostBytes: number; hostId?: string }): Promise<Uint8Array | undefined> {
     needCommit(commit);
     if (!isPath(path)) throw new UserError("invalid", "That is not the path of a file.");
     const { adapter, ask } = await this.connect(space, repository, options);

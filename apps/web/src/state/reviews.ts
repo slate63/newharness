@@ -62,8 +62,8 @@ export function openReview({ id, workspaceId }: Pick<Review, "id" | "workspaceId
   showPanel("review");
 }
 
-/** What the choice of a review begins with. `files` are those that can be ticked when there are too many lines. */
-export type Starting = { workspaceId: string; conversationId: string | null; of: ReviewSubject; files: { path: string; lines: number }[]; wish: string };
+/** What the choice of a review begins with. `bases`: the branches it can be held against, with the usual one first. */
+export type Starting = { workspaceId: string; conversationId: string | null; of: ReviewSubject; bases?: string[]; wish: string };
 export const starting = createStore<Starting | null>(null);
 export async function startReview({ workspaceId, conversationId, of, wish }: Starting, depth: Review["depth"], only?: string[]): Promise<void> {
   const review = await call("reviews.start", { workspaceId, of, depth, ...(conversationId && { conversationId }), ...(only && { only }), ...(wish.trim() && { wish: wish.trim() }) });

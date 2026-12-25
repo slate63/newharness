@@ -12,7 +12,7 @@ export const area: IsolationArea = {
   },
   attacks: ({ workspace, conversation, review: id, finding: findingId }) => ({
     "reviews.start": { workspaceId: workspace, of: { kind: "changes", conversationId: conversation }, depth: "quick" }, "reviews.stop": { id }, "reviews.goOn": { id }, "reviews.decide": { id, findingId, state: "dismissed" },
-    "reviews.propose": { id, findingId }, "reviews.apply": { id, findingId },
+    "reviews.propose": { id, findingId }, "reviews.apply": { id, findingId }, "reviews.post": { id, findingIds: [findingId] }, "reviews.files": { workspaceId: workspace, of: { kind: "changes", conversationId: conversation } },
     "reviews.list": { workspaceId: workspace }, "reviews.get": { id },
   }),
   ownOnly: [],

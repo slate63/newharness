@@ -12,6 +12,7 @@ import { LibraryScreen } from "./library/library-screen.tsx";
 import { SidePanel } from "./panel/side-panel.tsx";
 import { PullScreen } from "./pulls/pull-panel.tsx";
 import { ReviewScreen } from "./reviews/review-panel.tsx";
+import { StartReview } from "./reviews/start-review.tsx";
 import { MemoryScreen } from "./memory/memory-screen.tsx";
 import { ProjectScreen } from "./projects/project-screen.tsx";
 import { entryOf } from "./settings/menu.ts";
@@ -129,6 +130,7 @@ function Shell() {
       {side && <SidePanel kind={side.kind} conversationId={side.id} sheet={isNarrow} inert={drawer} />}
       {/* Out here, because on a phone the page behind the side panel is inert. */}
       {current.screen === "conversation" && <CommentBox key={current.id} conversationId={current.id} />}
+      <StartReview />
       <ScanDialog />
       <FileQuestion />
       <PasswordDialog />

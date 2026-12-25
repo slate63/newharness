@@ -8,6 +8,7 @@ import { useStore } from "../state/store.ts";
 import { openFile } from "../state/workfiles.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
+import { ConfirmDialog } from "../ui/dialog.tsx";
 import { DiffView } from "../ui/diff-view.tsx";
 import { formatWhen } from "../ui/format.ts";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
@@ -50,6 +51,7 @@ export function ReviewLinks({ lines }: { lines: readonly ReviewLine[] }) {
 function ReviewView({ id }: { id: string }) {
   const review = useReview(id);
   const [problem, setProblem] = useState<string | null>(null);
+  const [posting, setPosting] = useState(false);
   useEffect(() => {
     let wanted = true;
     // Asked each time it is opened: the files may have changed since.
@@ -71,7 +73,11 @@ function ReviewView({ id }: { id: string }) {
       </div>
       {why && <Notice tone={state === "failed" ? "error" : "info"}>{why}</Notice>}
       {!findings.length && <p>{state === "done" ? words.nothing(total - notReviewed.length, total) : words.nothingYet}</p>}
-      {open.length > 1 && <div className="row-actions"><ActionButton small needsServer icon="agent" action={() => sendFindings(review, open)}>{words.allToAgent(open.length)}</ActionButton></div>}
+      <div className="row-actions">
+        {open.length > 1 && <ActionButton small needsServer icon="agent" action={() => sendFindings(review, open)}>{words.allToAgent(open.length)}</ActionButton>}
+        {review.of.kind === "pull" && open.length > 0 && <Button small needsServer onClick={() => setPosting(true)}>{words.post}</Button>}
+      </div>
+      {posting && <PostDialog review={review} findings={open} onClose={() => setPosting(false)} />}
       <Findings review={review} list={open} />
       <Folded title={words.setAside} help={words.setAsideHelp} review={review} list={aside} />
       <Folded title={words.done} review={review} list={over} />
@@ -79,6 +85,30 @@ function ReviewView({ id }: { id: string }) {
       <Names title={words.notReviewed} help={words.notReviewedHelp} list={notReviewed} />
       <Names title={words.leftOut} list={leftOut} />
     </>
+  );
+}
+
+/** Shows every word that goes out. */
+function PostDialog({ review: { id }, findings, onClose }: { review: Review; findings: readonly Finding[]; onClose: () => void }) {
+  const [shown] = useState(findings);
+  const [ticked, setTicked] = useState<readonly string[]>(() => findings.map((finding) => finding.id));
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const post = async (): Promise<void> => {
+    setBusy(true);
+    setProblem(null);
+    await attempt(async () => { putReview(await call("reviews.post", { id, findingIds: [...ticked] })); onClose(); }, setProblem);
+    setBusy(false);
+  };
+  return (
+    <ConfirmDialog title={words.postTitle(ticked.length)} text={words.postText} action={words.postAction} busy={busy} onClose={onClose} onConfirm={() => { if (ticked.length) void post(); else setProblem(words.postNone); }}>
+      <ul className="review-post" aria-label={words.postList}>
+        {shown.map(({ id: each, path, line, problem: text }) => (
+          <li key={each}><label className="radio"><input type="checkbox" checked={ticked.includes(each)} onChange={(event) => setTicked(event.target.checked ? [...ticked, each] : ticked.filter((other) => other !== each))} /><span><code>{words.place(path, line)}</code><br /><bdi>{text}</bdi></span></label></li>
+        ))}
+      </ul>
+      <div role="alert">{problem && <Notice tone="error">{problem}</Notice>}</div>
+    </ConfirmDialog>
   );
 }
 
@@ -101,7 +131,7 @@ function FindingRow({ review, finding }: { review: Review; finding: Finding }) {
   const { id: findingId, path, line, quote, problem, seriousness, state, proposal, stale } = finding, { id, workspaceId } = review;
   const place = words.place(path, line), label = (action: string): string => words.label(action, place);
   const diff = useMemo(() => (proposal ? asDiff(proposal) : null), [proposal]);
-  const isOver = state === "applied" || state === "posted";
+  const isOver = state === "applied" || state === "posted", { kind } = review.of;
   const ask = (method: "reviews.propose" | "reviews.apply") => (): Promise<unknown> => attempt(async () => putReview(await call(method, { id, findingId })));
   const decide = (next: "open" | "dismissed") => (): Promise<unknown> => attempt(async () => putReview(await call("reviews.decide", { id, findingId, state: next })));
   return (
@@ -109,7 +139,7 @@ function FindingRow({ review, finding }: { review: Review; finding: Finding }) {
       <p className="review-place"><Badge tone={tones[seriousness]}>{words.seriousness[seriousness]}</Badge> <code>{place}</code>{state === "applied" && <Badge tone="ok">{words.applied}</Badge>}{state === "posted" && <Badge tone="ok">{words.posted}</Badge>}</p>
       <pre className="review-quote"><code>{quote}</code></pre>
       <p className="review-problem" dir="auto">{problem}</p>
-      {stale && <p className="help">{words.stale}</p>}
+      {stale && <p className="help">{kind === "pull" || kind === "branch" ? words.elsewhere[kind] : words.stale}</p>}
       {diff !== null && !isOver && <div className="review-change"><h4>{words.proposal}</h4><DiffView diff={diff} label={path} /></div>}
       <div className="row-actions">
         <Button small look="quiet" aria-label={label(words.show)} onClick={() => openFile(workspaceId, path, line)}>{words.show}</Button>

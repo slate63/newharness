@@ -1,12 +1,12 @@
-import type { Review } from "@newharness/protocol";
-import { useId, useState } from "react";
-import { attempt, explain } from "../state/calls.ts";
+import type { Result, Review, ReviewSubject } from "@newharness/protocol";
+import { useEffect, useId, useMemo, useState } from "react";
+import { attempt, call, explain } from "../state/calls.ts";
 import { startReview, type Starting, starting } from "../state/reviews.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
-import { TextField } from "../ui/field.tsx";
+import { SelectField, TextField } from "../ui/field.tsx";
 import { ActionButton } from "../ui/parts.tsx";
 import "../styles/reviews.css";
 
@@ -28,12 +28,15 @@ function StartDialog({ asked, onClose }: { asked: Starting; onClose: () => void 
   const [wish, setWish] = useState(asked.wish);
   const [problem, setProblem] = useState<string | null>(null);
   const [ticked, setTicked] = useState<readonly string[]>([]);
-  const all = asked.files.reduce((sum, { lines }) => sum + lines, 0), isLarge = all > mostLines;
-  const chosen = asked.files.filter(({ path }) => ticked.includes(path)).reduce((sum, { lines }) => sum + lines, 0);
+  const [base, setBase] = useState(asked.of.kind === "branch" ? asked.of.base : "");
+  const of = useMemo((): ReviewSubject => (asked.of.kind === "branch" ? { kind: "branch", base } : asked.of), [asked, base]);
+  const { workspaceId } = asked, { files, isAsked } = useFiles(workspaceId, of, setProblem);
+  const all = files.reduce((sum, { lines }) => sum + lines, 0), isLarge = all > mostLines;
+  const chosen = files.filter(({ path }) => ticked.includes(path)).reduce((sum, { lines }) => sum + lines, 0);
   const isTooLong = wish.trim().length > longestWish;
   const start = (): Promise<unknown> => attempt(async () => {
     setProblem(null);
-    await startReview({ ...asked, wish }, depth, isLarge ? [...ticked] : undefined);
+    await startReview({ ...asked, of, wish }, depth, isLarge ? [...ticked] : undefined);
     onClose();
   }, (text) => setProblem(text));
   return (
@@ -47,12 +50,13 @@ function StartDialog({ asked, onClose }: { asked: Starting; onClose: () => void 
           </label>
         ))}
       </div>
+      {asked.bases && <SelectField label={words.base} help={words.baseHelp} value={base} onChange={(value) => { setBase(value); setTicked([]); setProblem(null); }}>{asked.bases.map((each) => <option key={each} value={each}>{each}</option>)}</SelectField>}
       <TextField label={words.wish} help={words.wishHelp} value={wish} problem={isTooLong ? words.wishTooLong : null} onChange={setWish} />
       {isLarge && (
         <fieldset className="commit-files">
           <legend>{words.tooMany(count(all))} <span className="help" role="status">{words.chosen(count(chosen))}</span></legend>
           <ul>
-            {asked.files.map(({ path, lines }) => (
+            {files.map(({ path, lines }) => (
               <li key={path}><label className="radio"><input type="checkbox" checked={ticked.includes(path)} onChange={(event) => setTicked(event.target.checked ? [...ticked, path] : ticked.filter((each) => each !== path))} /><span><code>{path}</code> <small>{words.changedLines(count(lines))}</small></span></label></li>
             ))}
           </ul>
@@ -61,10 +65,22 @@ function StartDialog({ asked, onClose }: { asked: Starting; onClose: () => void 
       {problem && <p className="problem" role="alert">{problem}</p>}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
-        <ActionButton look="primary" needsServer busyLabel={words.starting} blocked={isTooLong ? words.wishTooLong : isLarge && !ticked.length ? words.noFiles : null} action={start}>{words.start}</ActionButton>
+        <ActionButton look="primary" needsServer busyLabel={words.starting} blocked={isTooLong ? words.wishTooLong : !isAsked ? strings.loading : isLarge && !ticked.length ? words.noFiles : null} action={start}>{words.start}</ActionButton>
       </div>
     </Dialog>
   );
+}
+
+/** The files that can be ticked. Without them, because the host does not answer or there are none, the start says what is wrong. */
+function useFiles(workspaceId: string, of: ReviewSubject, tell: (problem: string) => void): { files: Result<"reviews.files">; isAsked: boolean } {
+  const [found, setFound] = useState<{ of: ReviewSubject; files: Result<"reviews.files"> } | null>(null);
+  useEffect(() => {
+    let wanted = true;
+    const take = (files: Result<"reviews.files">): void => { if (wanted) setFound({ of, files }); };
+    call("reviews.files", { workspaceId, of }).then(take, (error: unknown) => { if (wanted) tell(explain(error)); take([]); });
+    return () => { wanted = false; };
+  }, [workspaceId, of, tell]);
+  return found?.of === of ? { files: found.files, isAsked: true } : { files: [], isAsked: false };
 }
 
 /** `/review`, with what to look for especially. With such words it starts at once; without them the person chooses. */

@@ -15,6 +15,8 @@ export type SandboxPolicy = {
   protectedPaths: string[];
   /** Paths, as seen inside, that can be written although their mount is read-only. A protected path stays protected. */
   writablePaths?: string[];
+  /** Names of files, such as `.env*`, that a command can neither read nor change, in any case of letters. Kept on a Mac only, see `seatbelt.ts`. */
+  unreadable?: string[];
   workingDirectory: string;
   /** Must be inside a writable mount. */
   home: string;

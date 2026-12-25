@@ -604,7 +604,7 @@ Each command gets a process of its own that has no permission to open files, to 
 
 A runner is a second copy of the image on another computer. It is no server: it has no database, no accounts and no web page, and it listens nowhere. It connects to your server and carries out commands for it in the command sandbox of that computer. It is meant for a server whose own kernel cannot confine programs, such as a NAS.
 
-**For now it can be added and carries out commands, but chats do not send it any yet.**
+A person chooses it for a workspace. The commands of agents in that workspace then run there, on a copy of its files. For now this can be chosen only by a program that is signed in as that person, not on a page. Chats never use a runner.
 
 It is started with `NH_ROLE=runner` and a join text, which works once. **Settings**, **Computers**, **Add a runner** shows the whole command:
 
@@ -634,10 +634,12 @@ Then add `--security-opt apparmor=newharness` after `docker run -d` in the comma
 - **What it reaches.** Its own network helper is its only way out. That opens the server's address for this connection alone, and for a command the hosts it was allowed. It refuses private addresses whatever the server says, unless they are in `NH_RUNNER_PRIVATE`.
 - **Without a working sandbox** it does not connect. The log then says `This computer cannot confine commands:` and the reason.
 - **No command runs twice.** The runner writes each call down before it begins. If it is stopped in the middle, it says afterwards that the result is unknown.
+- **What lies there.** For each workspace a copy of its files and what its commands made, such as `node_modules`, and for each conversation its attachments, its skills, its saved long output and its `/tmp`. A copy is deleted when its workspace or account is deleted, when another place is chosen for the commands, when the runner is no longer open to everyone (all but those of its owner), and when the runner is removed. If the runner is away then, it is told as soon as it is back, before anything else. A runner that was removed while it was away keeps its copies: delete its volume.
+- **What it can change on the server.** Only files of the workspace that a command ran for, and only those that nobody changed on the server meanwhile. It cannot change protected files, such as `.git/hooks`, `.envrc` or `.npmrc`. The connections of its commands stand in the connection log with `on` and its name.
 - **Without a connection** it tries again after 1, 2, 4, 8 and 16 seconds, and then every 30. A command that runs goes on for 60 seconds, and one in the background for 10 minutes.
 - **`docker ps` calls it healthy** while it is connected.
 - **When the join text is refused** the log says so. The container keeps running and tries nothing more, so that it does not count as somebody who guesses. Remove it, and start it with a new text.
-- **Whoever runs that computer** can read the files that commands use there. To take the runner away, remove the container and its volume.
+- **Whoever runs that computer** can read the files that commands use there. To take the runner away, remove it in the settings while it is connected, and then the container and its volume.
 
 ## Publishing the image
 

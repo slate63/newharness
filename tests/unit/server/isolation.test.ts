@@ -88,6 +88,10 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     for (const method of ownOnly.filter((name) => /list$|^search$|proposals|rules|connections|privacy|sessions|exportSizes/.test(name))) {
       expect(JSON.stringify(await bob.raw(method, method === "search" ? { query: "zanzibar" } : {})), method).not.toMatch(/zanzibar/i);
     }
+    // Bob's own workspace does not run its commands on a computer that Ada did not open.
+    const own = await bob.call("workspaces.create", { name: "Mine", kind: "scratch" });
+    await expect(bob.call("workspaces.update", { id: own.id, commandsOn: made.device })).rejects.toMatchObject({ code: "not-found" });
+    expect((await bob.call("workspaces.list", {}))[0]?.commandsOn ?? null).toBeNull();
     // The same with an API key of Bob's.
     const { key } = await bob.confirmed("apiKeys.create", { name: "k", access: "change" });
     for (const [method, params] of Object.entries(attacks)) {

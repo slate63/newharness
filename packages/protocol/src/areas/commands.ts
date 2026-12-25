@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type AccessOf, id, method } from "../method.ts";
+import { type AccessOf, done, id, method } from "../method.ts";
 
 /** Where the commands of a conversation run. */
 export const CommandStatus = z.object({
@@ -18,8 +18,10 @@ export type CommandStatus = z.infer<typeof CommandStatus>;
 export const commandsMethods = {
   /** What a command in the background has printed: the last 200,000 characters. `more`: it printed more before them. */
   "background.output": method(z.object({ conversationId: id, handle: z.string().max(20) }), z.object({ text: z.string().max(200_000), more: z.boolean() })),
+  /** Deletes the copy of a workspace on the computer that its commands run on, with all that lies only there. The next command makes a new one. */
+  "workspaces.clearCopy": method(z.object({ id }), done),
 };
-export const commandsAccess = { "background.output": "read" } as const satisfies AccessOf<typeof commandsMethods>;
+export const commandsAccess = { "background.output": "read", "workspaces.clearCopy": "browser" } as const satisfies AccessOf<typeof commandsMethods>;
 export const commandsEvents = [
   /** To connections that opened the conversation: its work waits until the state of the files is saved. Only when that takes more than a moment. */
   z.object({ type: z.literal("snapshots.saving"), conversationId: id, on: z.boolean() }),

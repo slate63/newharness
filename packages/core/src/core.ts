@@ -310,7 +310,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
     },
   });
   const services: Services = {
-    config, db, secrets, accounts, spaces, bus, engine, connections, network, tickets: new Tickets(), sandbox: () => sandbox, workspaces, skills, projects, memories, attachments, panel, connectors, workspaceManager, helperBoards, frames, fetchFor, mayReach, sendWork, jobs, settings, disk, updates, logLines, writeLog,
+    config, db, secrets, accounts, spaces, bus, engine, connections, network, tickets: new Tickets(), sandbox: () => sandbox, workspaces, skills, projects, memories, attachments, panel, connectors, workspaceManager, helperBoards, frames, fetchFor, mayReach, sendWork, jobs, settings, disk, updates, logLines, writeLog, logConnection: record,
     outsideText: (space, id) => features.outsideText(space, id), privateText: (space, id) => features.privateText(space, id),
     workspaceExists, workspaceName: (space, id) => { if (id === null) return "Chats"; try { return workspaceManager.name(space, id); } catch { return "A deleted workspace"; } }, features: new Set(["chat", "models", "account", "privacy", "skills", "tools", "projects", "attachments", "memory", "panel", "connectors", "agent", "jobs", "users", "personal-connections", "personal-connectors", "storage", "api", ...(config.updateUrl ? ["update-check"] : [])]), removers: [(userId) => skills.forget(userId), (userId) => connectors.closeAll(userId), (userId) => workspaceManager.removeAll(userId), (userId) => connectors.dropStaged(userId), (userId) => disk.forget(userId)],
   };

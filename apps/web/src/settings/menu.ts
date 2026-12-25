@@ -18,6 +18,7 @@ const groups: MenuGroup[] = [
       { key: "skills", icon: "skill", label: strings.menu.skills, to: { screen: "skills", id: null }, feature: "skills" },
       section("helpers", "agent", "agent"),
       section("hooks", "pin", "agent"),
+      section("plugins", "box", "skills"),
       { key: "connectors", icon: "connector", label: strings.connectors.title, to: { screen: "connectors", id: null }, feature: "connectors" },
       { key: "memory", icon: "memory", label: strings.memory.title, to: { screen: "memory" }, feature: "memory" },
       { key: "workspaces", icon: "box", label: strings.workspaces.title, to: { screen: "workspaces", id: null }, feature: "agent" },

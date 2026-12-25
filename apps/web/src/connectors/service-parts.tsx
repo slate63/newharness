@@ -9,8 +9,8 @@ import { CopyButton } from "../ui/parts.tsx";
 
 const words = strings.services;
 
-/** A server that a workspace's file named gives way to a name of the person's own, so it takes none. */
-export const takenNames = (): string[] => (connectors.get().list ?? []).filter((each) => !each.workspaceId).map((each) => each.name);
+/** A server that a workspace's file named, or that a plugin brought, gives way to a name of the person's own, so it takes none. */
+export const takenNames = (): string[] => (connectors.get().list ?? []).filter((each) => !each.workspaceId && !each.plugin).map((each) => each.name);
 
 /** What the administrator allowed already, so that nothing is asked twice. Null for others, and until it is known. */
 export function useAdministratorLists(administrator: boolean): Pick<ServerSettings, "allowedPrivate" | "hostList"> | null {

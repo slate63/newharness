@@ -1,5 +1,5 @@
-import { createWriteStream, rmSync } from "node:fs";
-import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { constants, createWriteStream, rmSync } from "node:fs";
+import { lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -123,6 +123,11 @@ async function placeIn({ files }: Copy, folder: string): Promise<string | undefi
   }
   return at;
 }
+/** A file of the copy, or undefined when it is larger than `most`. Measured and read through one handle, so both are of the same file. A link is not followed. */
+async function readUpTo(path: string, most: number): Promise<Buffer | undefined> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try { return (await file.stat()).size > most ? undefined : await file.readFile(); } finally { await file.close(); }
+}
 const isManifest = (name: string) => name === "SKILL.md" || name === "skill.md";
 
 /**
@@ -145,9 +150,10 @@ export async function skillsIn(copy: Copy, base: string): Promise<FoundSkill[]> 
 }
 async function describe(file: string, folder: string, name: string): Promise<FoundSkill> {
   const broken = (problem: string): FoundSkill => ({ folder, name: name.slice(0, 64), description: "", licence: "", tokens: 0, problem });
-  if ((await lstat(file)).size > largestManifest) return broken("Its SKILL.md is too large.");
+  const text = await readUpTo(file, largestManifest);
+  if (!text) return broken("Its SKILL.md is too large.");
   try {
-    const { header, instructions } = parseSkill(await readFile(file, "utf8"), name);
+    const { header, instructions } = parseSkill(text.toString("utf8"), name);
     return { folder, name: header.name.slice(0, 64), description: header.description.slice(0, 1024), licence: header.license.slice(0, 100), tokens: estimateTokens(instructions), problem: "" };
   } catch (error) { return broken((error as Error).message.slice(0, 300)); }
 }
@@ -168,9 +174,10 @@ export async function filesOf(copy: Copy, folder: string): Promise<SkillFiles | 
       if (isUpkeep(path)) continue;
       if (entry.isDirectory()) { waiting.push(path); continue; }
       if (!entry.isFile()) throw holdsLink();
-      bytes += (await lstat(join(start, path))).size;
-      if (++count > mostFiles || bytes > largestSkill) throw new UserError("invalid", "This is too large for a skill: at most 50 MB and 2,000 files.");
-      files[path] = await readFile(join(start, path));
+      const content = ++count > mostFiles ? undefined : await readUpTo(join(start, path), largestSkill - bytes);
+      if (!content) throw new UserError("invalid", "This is too large for a skill: at most 50 MB and 2,000 files.");
+      bytes += content.length;
+      files[path] = content;
     }
   }
   return files;
@@ -181,5 +188,6 @@ const isLicence = (name: string) => /^(licen[cs]e|copying)([.-][^/]*)?$/i.test(n
 export async function licenceOf(copy: Copy, files: SkillFiles): Promise<{ own: boolean; text?: Uint8Array }> {
   if (Object.keys(files).some(isLicence)) return { own: true };
   const top = (await readdir(copy.files, { withFileTypes: true })).filter((entry) => entry.isFile() && isLicence(entry.name)).map((entry) => join(copy.files, entry.name)).sort()[0];
-  return top !== undefined && (await lstat(top)).size <= largestManifest ? { own: false, text: await readFile(top) } : { own: false };
+  const text = top === undefined ? undefined : await readUpTo(top, largestManifest);
+  return text ? { own: false, text } : { own: false };
 }

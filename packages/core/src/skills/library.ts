@@ -31,13 +31,14 @@ export const filesHash = (entries: Record<string, Uint8Array>): string => sha256
 const shownText = (bytes: Buffer): string | null => (bytes.length > 200_000 || bytes.subarray(0, 4000).includes(0) ? null : bytes.toString("utf8"));
 const isScript = (file: string) => /\.(py|js|mjs|cjs|ts|sh|bash|zsh|rb|pl|php|ps1|bat|cmd|exe|bin|so|dylib)$/i.test(file);
 
+type FileChange = { path: string; state: "new" | "changed" | "removed" };
 /** What a skill in `after` changes about the one in `before`. */
-function changesOf(before: string, after: string): { path: string; state: "new" | "changed" | "removed" }[] {
+function changesOf(before: string, after: string): FileChange[] {
   const [old, now] = [new Set(files(before)), new Set(files(after))];
-  return [...new Set([...old, ...now])].sort().flatMap((path) => {
-    if (!old.has(path)) return [{ path, state: "new" as const }];
-    if (!now.has(path)) return [{ path, state: "removed" as const }];
-    return readFileSync(join(before, path)).equals(readFileSync(join(after, path))) ? [] : [{ path, state: "changed" as const }];
+  return [...new Set([...old, ...now])].sort().flatMap((path): FileChange[] => {
+    if (!old.has(path)) return [{ path, state: "new" }];
+    if (!now.has(path)) return [{ path, state: "removed" }];
+    return readFileSync(join(before, path)).equals(readFileSync(join(after, path))) ? [] : [{ path, state: "changed" }];
   });
 }
 

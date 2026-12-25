@@ -1,7 +1,6 @@
-import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import { dropSecondFactor } from "../../../packages/core/src/index.ts";
 import { HolderError } from "../../../packages/core/src/devices/calls.ts";
 import { devicesOf } from "../../../packages/core/src/devices/devices.ts";
 import { holderVersion, readJoinText, ToHolder } from "../../../packages/protocol/src/holder.ts";
@@ -19,7 +18,7 @@ class Fake {
   channel!: Channel;
   closed = false;
   status = 0;
-  async open(port: number, identity: KeyPair, serverKey: string, joining: boolean, { headers = {}, version }: { headers?: Record<string, string>; version?: number } = {}): Promise<this> {
+  async open(port: number, identity: KeyPair, serverKey: string, joining: boolean, { headers = {}, version, wrongProof = false }: { headers?: Record<string, string>; version?: number; wrongProof?: boolean } = {}): Promise<this> {
     const ws = (this.ws = new WebSocket(`ws://127.0.0.1:${port}/api/holder`, { headers: { host: `localhost:${port}`, ...headers } }));
     const frames: (string | Uint8Array)[] = [];
     let next: ((frame: string | Uint8Array) => void) | undefined;
@@ -27,13 +26,17 @@ class Fake {
     ws.on("close", () => { this.closed = true; });
     ws.on("unexpected-response", (_request, response) => { this.status = response.statusCode ?? 0; });
     await new Promise<void>((resolve, reject) => { ws.once("open", () => resolve()); ws.on("error", reject); ws.once("unexpected-response", () => reject(new Error("refused"))); });
-    let first = true;
+    let sent = 0;
     const wire: Wire = {
-      send: (frame) => { ws.send(first && version !== undefined ? String(frame).replace(`"major":${holderVersion.major}`, `"major":${version}`) : frame); first = false; },
+      send: (frame) => { ws.send(++sent === 2 && wrongProof ? JSON.stringify({ type: "proof", signature: randomBytes(64).toString("base64url") }) : frame); },
       next: () => { const frame = frames.shift(); return frame === undefined ? new Promise((resolve) => { next = resolve; }) : Promise.resolve(frame); },
     };
-    if (version !== undefined) { await greetAsHolder(wire, { identity, kind: "runner", joining }, serverKey).catch(() => undefined); return this; }
-    this.channel = await greetAsHolder(wire, { identity, kind: "runner", joining }, serverKey);
+    // The greeting is written before anything is waited for, so the server in this process never sees the other number as its own.
+    const { major } = holderVersion;
+    if (version !== undefined) Object.assign(holderVersion, { major: version });
+    const greeted = greetAsHolder(wire, { identity, kind: "runner", joining }, serverKey);
+    Object.assign(holderVersion, { major });
+    this.channel = await greeted;
     void (async () => {
       for (;;) {
         const read = this.channel.receive(await wire.next() as Uint8Array);
@@ -102,12 +105,11 @@ it("joins with the right code once, and with nothing else", async () => {
   expect((await stranger.first("refused")).why).toBe("removed");
   await expect(new Fake().open(server.port, identity, makeIdentity().key, false)).rejects.toThrow(/another key/);
   // The one that belongs here, but somebody else's proof: it says the key of the first and signs with its own.
-  const thief = await new Fake().open(server.port, { ...makeIdentity(), key: identity.key }, key, false);
-  try { thief.here(); } catch { /* it may be closed already */ }
+  const thief = await new Fake().open(server.port, identity, key, false, { wrongProof: true });
   await expect.poll(() => thief.closed).toBe(true);
   expect(thief.got).toEqual([]);
   const newer = await new Fake().open(server.port, makeIdentity(), key, false, { version: 2 });
-  await expect.poll(() => newer.closed).toBe(true);
+  expect((await newer.first("refused")).why).toBe("newer");
   fake.ws.close();
   await ada.call("devices.remove", { id: deviceId });
 }, 60_000);
@@ -157,8 +159,8 @@ it("gives a result once across a cut connection, or says that it is not known", 
   await expect.poll(() => again.data.get(out.number)?.length).toBe(512 * 1024);
   again.channel.send({ type: "credit", stream: out.number, bytes: 256 * 1024 });
   await written;
+  await expect.poll(() => again.of("end").some(({ stream }) => stream === out.number)).toBe(true);
   expect(again.data.get(out.number)?.equals(big)).toBe(true);
-  expect(again.of("end").some(({ stream }) => stream === out.number)).toBe(true);
   again.channel.sendData(1, big.subarray(0, 200_000));
   const read = (async () => { let length = 0; for await (const chunk of device.streamAt(1).read()) length += chunk.length; return length; })();
   await expect.poll(() => again.of("credit").some(({ stream }) => stream === 1)).toBe(true);
@@ -204,7 +206,7 @@ it("keeps a computer from others until it is shared, and removes it with all ses
 
   // The same computer of an older or newer kind.
   const newer = await new Fake().open(server.port, identity, key, false, { version: 0 });
-  await expect.poll(() => newer.closed).toBe(true);
+  expect((await newer.first("refused")).why).toBe("older");
   expect((await ada.call("devices.list", {}))[0]?.problem).toMatch(/older version/);
 
   const waiting = await invite();
@@ -249,9 +251,7 @@ it("goes on counting after a restart, and notices what the command beside it rem
     expect(await ask(after, second, "w1", 1)).toBe(3);
     // The computer has seen more than the server remembers, as after a backup was put back.
     expect(await ask(after, second, "w2", 2)).toBe(8);
-    expect(existsSync(after.dir)).toBe(true);
     after.core.services.db.run("DELETE FROM devices WHERE user_id = ?", owner);
     await expect.poll(() => second.of("refused")[0]?.why, { timeout: 20_000 }).toBe("removed");
-    expect(typeof dropSecondFactor).toBe("function");
   } finally { await after.stop(); }
 }, 90_000);

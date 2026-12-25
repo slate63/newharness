@@ -3,6 +3,7 @@ import type { FileChange } from "@newharness/protocol";
 import { Objects } from "./objects.ts";
 import { snapshotsIn } from "./workspace.ts";
 
+export { describer } from "./differences.ts";
 export { DamagedContent } from "./objects.ts";
 export { contentsIn, differences, isSameEntry, missingOf, type TreeEntry } from "./trees.ts";
 

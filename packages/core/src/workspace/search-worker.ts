@@ -1,15 +1,18 @@
 /** Runs in its own thread, which is ended from outside when a pattern takes too long. Follows no link. */
-import { closeSync, constants, fstatSync, lstatSync, readdirSync, readSync } from "node:fs";
-import { join, relative } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, readdirSync, readSync, realpathSync } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
-import { openInside } from "@newharness/sandbox";
-import { isTemporary } from "./files.ts";
+import { foldersHold, openInside, pathOf, steadily } from "@newharness/sandbox";
+import { foldedName, isTemporary } from "./files.ts";
 import { type FileStamp, nameTest, type SearchAsk, type SearchCut, type SearchMessage } from "./search.ts";
 
 const mostFiles = 50_000;
 const largestFile = 2 * 1024 * 1024;
 
-const ask = workerData as SearchAsk;
+const given = workerData as SearchAsk;
+/** Where folders are watched by their names, no name on the way to the root may be a link, as `/var` is on a Mac. The root itself is not followed. */
+function named(root: string): string { try { return join(realpathSync.native(dirname(root)), basename(root)); } catch { return root; } }
+const ask: SearchAsk = foldersHold || !("root" in given) ? given : { ...given, root: named(given.root) };
 const send = (message: SearchMessage) => parentPort?.postMessage(message);
 let found = 0;
 /** Sent at once, so that it is not lost when the next line is the one that never ends. */
@@ -31,12 +34,12 @@ function entries(root: string, folder: string): string[] {
   const descriptor = open(root, folder, constants.O_RDONLY | constants.O_DIRECTORY);
   const closed = () => { if (ask.mode === "stamps") stamp(relative(root, folder), null); return []; };
   if (descriptor === undefined) return closed();
-  const at = process.platform === "linux" ? `/proc/self/fd/${descriptor}` : folder;
+  const at = pathOf(descriptor, folder);
   try {
-    const names = readdirSync(at, { withFileTypes: true })
+    const names = (steadily(folder, () => readdirSync(at, { withFileTypes: true })) ?? [])
       .flatMap((entry) => (isTemporary(entry.name) ? [] : entry.isDirectory() ? [`${entry.name}/`] : entry.isFile() ? [entry.name] : [])).sort();
     if (ask.mode === "stamps") for (const name of names) {
-      const stat = name.endsWith("/") ? undefined : lstatSync(join(at, name), { throwIfNoEntry: false });
+      const stat = name.endsWith("/") ? undefined : steadily(folder, () => lstatSync(join(at, name), { throwIfNoEntry: false }));
       if (stat) sizes.set(join(folder, name), `${stat.size} ${stat.mtimeMs}`);
     }
     return names;
@@ -58,6 +61,8 @@ function textOf(root: string, path: string): string | undefined {
 
 /** Calls `each` for every file, in the order of the names, until it has had enough. */
 function walk(top: string, root: string, each: (name: string, path: string) => void): SearchCut {
+  if ("file" in ask && ask.file) { each(basename(top), top); return ""; }
+  const leftOut = "leftOut" in ask && ask.leftOut !== undefined ? new RegExp(ask.leftOut) : undefined;
   let files = 0;
   const passedOver = new Set([".git", "node_modules", ...("passedOver" in ask ? (ask.passedOver ?? []) : [])].map((name) => `${name}/`));
   // A stack of its own, because folders can lie deeper than calls may.
@@ -69,6 +74,7 @@ function walk(top: string, root: string, each: (name: string, path: string) => v
     const path = join(folder.path, name);
     if (name.endsWith("/")) { left.push({ path, prefix: folder.prefix + name, names: entries(root, path), at: 0 }); continue; }
     if (++files > mostFiles) return "files";
+    if (leftOut?.test(foldedName(name))) { send({ leftOut: name }); continue; }
     each(folder.prefix + name, path);
     if (enough()) break;
   }

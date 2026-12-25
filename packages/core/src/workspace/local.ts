@@ -9,7 +9,7 @@ import { isSame, stateAt } from "../workfiles/kept.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type EnginePlace, type StoppedBy } from "./engines/engine.ts";
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
 import { changedSince, FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob, type WorkspaceFiles } from "./files.ts";
-import { isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
+import { cutInWords, isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
 import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, largestText, type Root, type SearchHits, textIn, type Workspace } from "./workspace.ts";
 
 /** A person's own folder can hold files that the server has no right to, which is nothing that went wrong in it. */
@@ -188,7 +188,7 @@ export class LocalWorkspace implements Workspace {
     return { hits: placed(wanted.slice(0, limit)), more: wanted.length > limit };
   }
   #withNote({ cut, ...found }: SearchHits & { cut: SearchCut }, signal: AbortSignal): SearchHits {
-    const note = cut === "time" ? "[Stopped after 10 seconds. Give a path or a simpler pattern.]" : cut === "files" ? "[Only the first 50,000 files were searched. Give a path.]" : signal.aborted ? "[Stopped before everything was searched.]" : "";
+    const note = cutInWords(cut, signal.aborted);
     return note ? { ...found, note } : found;
   }
 
@@ -245,17 +245,17 @@ export function sizeInside(root: string, path: string, most = 0): { bytes: numbe
 
 /**
  * A regular file's bytes, or undefined for anything else. Commands can write below `root`, so links are
- * not followed, and a named pipe cannot hang the server. With `most`, no more than that is read, however large the file is.
+ * not followed, and a named pipe cannot hang the server. No more than `most` bytes are read, however large the file is or becomes.
  */
-export function readInside(root: string, path: string, most?: number): Uint8Array | undefined {
+export function readInside(root: string, path: string, most: number): Uint8Array | undefined {
   const descriptor = openInside(root, path, constants.O_RDONLY | constants.O_NONBLOCK);
   if (descriptor === undefined) return undefined;
   try {
-    if (!fstatSync(descriptor).isFile()) return undefined;
-    if (most === undefined) return new Uint8Array(readFileSync(descriptor));
-    const bytes = new Uint8Array(most);
+    const stat = fstatSync(descriptor);
+    if (!stat.isFile()) return undefined;
+    const bytes = new Uint8Array(Math.min(most, stat.size));
     let length = 0;
-    while (length < most) { const count = readSync(descriptor, bytes, length, most - length, length); if (!count) break; length += count; }
+    while (length < bytes.length) { const count = readSync(descriptor, bytes, length, bytes.length - length, length); if (!count) break; length += count; }
     return bytes.slice(0, length);
   }
   finally { closeSync(descriptor); }

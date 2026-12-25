@@ -92,7 +92,7 @@ test("without that choice nothing said over the voice is heard", async ({ page, 
 });
 
 test("the switch is there, off at first, and is kept", async ({ page, admin }) => {
-  await admin.goto(`${new URL(admin.url()).origin}/settings/general`);
+  await admin.goto(`${new URL(admin.url()).origin}/#/settings/general`);
   const choice = page.getByRole("switch", { name: "Talk over the voice" });
   await expect(choice).toHaveAttribute("aria-checked", "false");
   await choice.click();

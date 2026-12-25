@@ -23,6 +23,12 @@ const place = (id = "f1") => join(store, sha(id));
 const said = (...words: unknown[]) => console.log(`${process.platform}:`, ...words);
 const all = { changed: [], failed: [], stay: [] };
 
+const killed = async (file: string, args: string[], after: number | undefined) => {
+  const child = fork(join(import.meta.dirname, file), args, { execArgv: [], stdio: ["ignore", "ignore", "pipe", "ipc"] }); let wrong = "", done = false; child.stderr?.on("data", (d) => { wrong += String(d); });
+  const over = new Promise<NodeJS.Signals | null>((end) => { child.once("exit", (_, signal) => { end(signal); }); }); child.on("message", (m) => { if (m === "done") done = true; if (m === "go" && after !== undefined) setTimeout(() => child.kill("SIGKILL"), after); });
+  const signal = await over; if (signal !== "SIGKILL" && !done) throw new Error(`It ended by itself: ${wrong}`); return done;
+};
+
 describe.skipIf(windows)("putting back", () => {
   it("50 random changes and then all, 60 times", async () => {
     const kinds: Record<string, number> = {}; let changes = 0;
@@ -92,6 +98,18 @@ describe.skipIf(windows)("putting back", () => {
     await f.back({ call: p }); expect(text("a")).toBe("mine"); f.again(); expect((await f.back("all")).changed.length).toBe(1); expect(text("a")).toBe("mine");
     const q = canPutBack(store, "f1").calls.at(-1) as string; await f.back({ call: q }); expect(text("a")).toBe("two"); expect((await f.back("all")).changed).toEqual([]); expect(text("a")).toBe("one");
   });
+  it("a folder that is away for a moment loses nothing", async () => {
+    put("d/f", "old"); put("d/sub/g", "g"); await turn("e1"); await f.write("d/f", "new"); await f.write("d/n/m", "made"); await f.write("d/x", "made"); await f.remove("d/sub/g"); await f.write("top", "made");
+    renameSync(join(root, "d"), join(root, "elsewhere")); const plan = await f.does({ do: "rewind", eventId: "e1" }, { onlyPlan: true }) as PutBackPlan; expect(plan.failed.map(({ path }) => path).sort()).toEqual(["d/f", "d/n/m", "d/sub/g", "d/x"]);
+    const away = await f.back("all"); expect(away.restored).toEqual(["top"]); expect(away.changed).toEqual([]); expect(away.failed.map(({ path }) => path).sort()).toEqual(["d/f", "d/n", "d/n/m", "d/sub/g", "d/x"]); expect(existsSync(join(root, "d"))).toBe(false); said("away:", away.failed[0]?.why);
+    f.again(); await f.back("all"); symlinkSync(join(root, "elsewhere"), join(root, "d")); expect((await f.back("all")).restored).toEqual([]); rmSync(join(root, "d")); put("d", "a file"); expect((await f.back("all")).restored).toEqual([]); expect(text("d")).toBe("a file"); rmSync(join(root, "d"));
+    renameSync(join(root, "elsewhere"), join(root, "d")); f.again(); expect(await f.back("all")).toMatchObject(all); expect(picture(root).map((line) => line.split(" ")[1])).toEqual(["d", "d/f", "d/sub", "d/sub/g"]); expect([text("d/f"), text("d/sub/g")]).toEqual(["old", "g"]);
+  });
+  it.each(["before", "after"])("a folder that is away at the first start after a crash, %s the write", async (when) => {
+    put("d/a", "old"); await killed("killed.ts", [root, store, "1", when === "before" ? "d-before" : "d-after"], undefined); expect(text("d/a")).toBe(when === "before" ? "old" : "new");
+    renameSync(join(root, "d"), join(root, "gone")); f.again(); await turn("e"); const done = await f.back("all"); expect(done.restored).toEqual([]); expect(done.failed.map(({ path }) => path)).toEqual(["d/a"]); f.again(); await f.back("all"); expect(readFileSync(join(root, "gone", "a"), "utf8")).toBe(when === "before" ? "old" : "new");
+    renameSync(join(root, "gone"), join(root, "d")); if (when === "after") f.again(); expect(await f.back("all")).toEqual({ restored: when === "before" ? [] : ["d/a"], ...all }); expect(text("d/a")).toBe("old");
+  });
   it("what stands in the way is never touched, also with a yes", async () => {
     mkdirSync(join(base, "outside")); writeFileSync(join(base, "outside", "f"), "outside"); put("a", "a"); put("d/f", "f"); await f.write("a", "2"); await f.write("d/f", "2");
     rmSync(join(root, "a")); symlinkSync(join(base, "outside", "f"), join(root, "a")); renameSync(join(root, "d"), join(root, "was")); symlinkSync(join(base, "outside"), join(root, "d"));
@@ -129,11 +147,6 @@ describe.skipIf(windows)("when the old content cannot be kept, nothing changes",
 });
 
 describe.skipIf(windows)("a sudden end", () => {
-  const killed = async (file: string, args: string[], after: number | undefined) => {
-    const child = fork(join(import.meta.dirname, file), args, { execArgv: [], stdio: ["ignore", "ignore", "pipe", "ipc"] }); let wrong = "", done = false; child.stderr?.on("data", (d) => { wrong += String(d); });
-    const over = new Promise<NodeJS.Signals | null>((end) => { child.once("exit", (_, signal) => { end(signal); }); }); child.on("message", (m) => { if (m === "done") done = true; if (m === "go" && after !== undefined) setTimeout(() => child.kill("SIGKILL"), after); });
-    const signal = await over; if (signal !== "SIGKILL" && !done) throw new Error(`It ended by itself: ${wrong}`); return done;
-  };
   it("between keeping and writing leaves the old file whole, and what was kept", async () => {
     put("a", "old"); await killed("killed.ts", [root, store, "1", "between"], undefined); expect(text("a")).toBe("old");
     const lines = readFileSync(join(place(), "changes.jsonl"), "utf8"); expect(lines).toContain(sha("old")); expect(readdirSync(join(place(), "kept"), { recursive: true }).some((name) => String(name).endsWith(sha("old").slice(2)))).toBe(true);

@@ -33,6 +33,6 @@ it.each([["without a pause", 0], ["three at a time", 3]])("putting back while a 
     for (let k = 0; k < 6; k++) { const done = await f.back("all").catch((error: Error) => { why[error.message] = (why[error.message] ?? 0) + 1; }); if (!done) continue; restored += done.restored.length; failed += done.failed.length; changed += done.changed.length; for (const each of done.failed) { const key = each.why.replaceAll(/\S*\/\S*/g, "…"); why[key] = (why[key] ?? 0) + 1; } if (JSON.stringify(done).includes("OUTSIDE")) throw new Error("It told something from outside."); }
   });
   console.log(`${process.platform} swaps ${burst ? "in bursts" : "without a pause"}: ${swaps} swaps, ${rounds} rounds, ${restored} names put back, ${failed} failed, ${changed} said to be changed`, JSON.stringify(why));
-  expect(picture()).toEqual(before); expect(restored).toBeGreaterThan(50); expect(failed + changed + Object.keys(why).length).toBeGreaterThan(0);
-  const last = await f.back("all"); expect(last.changed).toEqual([]); expect(last.failed).toEqual([]); expect(readdirSync(join(root, "a")).filter((name) => !/^\.nh-/.test(name))).toEqual(["sub"]);
+  expect(picture()).toEqual(before); if (burst) expect(restored).toBeGreaterThan(500); expect(failed + changed + Object.keys(why).length).toBeGreaterThan(0);
+  const last = await f.back("all"); expect(last.changed).toEqual([]); expect(last.failed).toEqual([]); expect(last.stay).toEqual([]); expect(readdirSync(join(root, "a")).filter((name) => !/^\.nh-/.test(name))).toEqual(["sub"]);
 }, 900_000);

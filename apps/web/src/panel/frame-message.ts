@@ -74,6 +74,26 @@ export function readFrameRequest(data: unknown): FrameRequest | null {
   return what ? { type: "make", request: data.request, what } : null;
 }
 
+/**
+ * What a page in a preview says of itself: what went wrong in it, the words that can be seen, and where it stands. Whatever it says is only shown
+ * and passed on. Nothing here is believed, because the page can send the same without our script.
+ */
+export type PreviewMessage = { entries?: { level: "error" | "warning" | "info"; text: string }[]; text?: string; path?: string };
+const levels = ["error", "warning", "info"] as const;
+export function readPreviewMessage(data: unknown): PreviewMessage | null {
+  if (typeof data !== "object" || data === null || !("nh" in data) || data.nh !== "preview") return null;
+  const entries = "entries" in data && Array.isArray(data.entries) ? (data.entries as unknown[]).slice(0, 50).flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null || !("level" in entry && "text" in entry) || typeof entry.text !== "string") return [];
+    const level = levels.find((each) => each === entry.level);
+    return level ? [{ level, text: entry.text.slice(0, 2000) }] : [];
+  }) : [];
+  return {
+    ...(entries.length > 0 && { entries }),
+    ...("text" in data && typeof data.text === "string" && { text: data.text.slice(-20_000) }),
+    ...("path" in data && typeof data.path === "string" && { path: data.path.slice(0, 2000) }),
+  };
+}
+
 /** Only a page of the web. The frame is not believed, whatever drew the link in it. */
 function readLink(sent: unknown): FrameMessage | null {
   const address = typeof sent === "string" && sent.length <= longestAddress ? safeLink(sent) : null;

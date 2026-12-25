@@ -11,6 +11,9 @@ export const Preview = z.object({
   scripts: z.boolean(), errors: z.number().int(), lastLines: z.string(),
 });
 export type Preview = z.infer<typeof Preview>;
+/** Something a page said of itself. It is the page's word, and nothing more. */
+export const PreviewEntry = z.object({ level: z.enum(["error", "warning", "info"]), text: z.string().max(2000) });
+export type PreviewEntry = z.infer<typeof PreviewEntry>;
 
 export const previewsMethods = {
   /**
@@ -23,8 +26,10 @@ export const previewsMethods = {
   /** Said every minute by the page that shows it. */
   "previews.renew": method(z.object({ id }), Preview),
   "previews.close": method(z.object({ id }), done),
+  /** What the page that is shown reported, for the model of the conversation it was opened from. `text` is what can be seen on it now. */
+  "previews.report": method(z.object({ id, entries: z.array(PreviewEntry).max(50), text: z.string().max(20_000).optional() }), done),
 };
-export const previewsAccess = { "previews.open": "browser", "previews.list": "browser", "previews.renew": "browser", "previews.close": "browser" } as const satisfies AccessOf<typeof previewsMethods>;
+export const previewsAccess = { "previews.open": "browser", "previews.list": "browser", "previews.renew": "browser", "previews.close": "browser", "previews.report": "browser" } as const satisfies AccessOf<typeof previewsMethods>;
 export const previewsEvents = [
   /** A preview was opened or has ended. Its address is left out here. */
   z.object({ type: z.literal("preview.changed"), preview: Preview }),

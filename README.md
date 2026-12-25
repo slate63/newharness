@@ -180,6 +180,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Commands](docs/guide/commands.md), with Python for tables, charts and documents, also on a NAS whose kernel cannot confine programs.
 - The [files of a workspace](docs/guide/workfiles.md), which you can write in, add, rename, move and delete yourself. What you delete can be brought back for 30 days, unless it was too large to keep.
 - A token for a [git host](docs/guide/pulls.md) saved once, for all repositories there. Neither the assistant nor its commands see it.
+- [Previews](docs/guide/previews.md) of the pages in a workspace, beside the conversation that writes them. They are shown in a frame that reaches nothing but their own files.
 - [Reviews](docs/guide/reviews.md) of what agent work changed. The model is asked about one small piece at a time, and the server checks whether what it names is really there.
 - Jobs that go on when the browser is closed. You begin them by hand, or they [start by themselves](docs/guide/starts.md): at a time, when another program calls, or when something is new in a feed, a repository, a mail folder or a workspace.
 - [Notifications on a phone](docs/guide/notifications.md) through ntfy, or in a program of yours through a webhook, when no page is open. Off until the administrator allows a server for them.

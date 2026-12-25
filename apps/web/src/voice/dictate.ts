@@ -190,7 +190,13 @@ export async function tryAgain(draftId: string): Promise<void> {
     if (draftOf(drafts.get(), draftId).text.includes(mark)) {
       try {
         const text = await hear(wav);
+        const at = draftOf(drafts.get(), draftId).text.indexOf(mark);
         changeDraft(draftId, (draft) => ({ ...draft, text: draft.text.replace(mark, () => text) }));
+        // The cursor stays where it was among the words, so that the next ones go there too.
+        if (at >= 0) dictation.set((now) => {
+          const caret = now.draftId !== draftId ? at + text.length : now.caret >= at + mark.length ? now.caret + text.length - mark.length : now.caret;
+          return { ...now, draftId, caret, written: now.written + 1 };
+        });
       } catch (error) {
         return dictation.set((now) => ({ ...now, draftId, problem: words.keptSoFar(error instanceof Error && error.message ? error.message : strings.connection.blocked) }));
       }

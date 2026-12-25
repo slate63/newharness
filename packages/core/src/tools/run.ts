@@ -11,6 +11,7 @@ import type { StoredConversation } from "../conversation/store.ts";
 import { modelName } from "../files/made.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
+import { rulesPlace } from "../workspace/copies.ts";
 import { cannotRun } from "../workspace/engines/engine.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { type Answer, defineTool, notAllowed, notAllowedLine, type Tool, type ToolContext } from "./tool.ts";
@@ -80,12 +81,14 @@ async function permit(command: string, looks: boolean, reason: string, engine: C
   }
   if (verdictNow() === "allow") return undefined;
   const rules = new ApprovalRules(space.db);
-  if (ruleAllows(rules.for(conversation.workspaceId), command)) return undefined;
+  // A copy has the rules of the workspace it was made of, and a rule made in it is one of those.
+  const rulesOf = rulesPlace({ spaces }, space, conversation.workspaceId);
+  if (ruleAllows(rules.for(rulesOf), command)) return undefined;
   const destructive = destructiveReason(command);
   const rule = ruleFor(command);
   const answer = await context.ask({ kind: "permission", tool: "run", title: titleOf(destructive), subject: command, subjectKind: "command", reason, rule, destructive: destructive !== undefined });
   if (answer.kind !== "permission" || !answer.allow) return refused(answer);
-  if (answer.always && rule) rules.add(conversation.workspaceId, rule);
+  if (answer.always && rule) rules.add(rulesOf, rule);
   return undefined;
 }
 

@@ -62,10 +62,14 @@ describe("a linked folder", () => {
   });
   it("sends no broken JSON and no broken YAML", async () => {
     const { mac, agent, go } = await world();
-    mac.files.set("/workspace/a.json", '{"a": 1}');
-    const results = await go(await agent(), call("edit", { path: "a.json", old_text: "1}", new_text: "1" }), call("write", { path: "new.json", content: "{" }), call("write", { path: "x.yaml", content: "a: [1" }));
+    mac.files.set("/workspace/a.json", '{"a": 1}'); mac.files.set("/workspace/a.yaml", "a: [1]\n---\nb: 2\n");
+    const results = await go(await agent(), call("edit", { path: "a.json", old_text: "1}", new_text: "1" }), call("write", { path: "new.json", content: "{" }), call("edit", { path: "a.yaml", old_text: "1]", new_text: "1" }));
     for (const each of results) { expect(each.ok).toBe(false); expect(each.text).toContain("would not parse"); }
     expect(mac.did("writeText")).toEqual([]);
+    const [template, two] = await go(await agent(), call("write", { path: "t.yaml", content: "a: [1" }), call("edit", { path: "a.yaml", old_text: "b: 2", new_text: "b: 3" }));
+    expect(template).toMatchObject({ ok: true }); expect(template?.text).toContain("does not parse");
+    expect(two).toMatchObject({ ok: true }); expect(two?.text).not.toContain("does not parse");
+    expect(mac.did("writeText")).toHaveLength(2);
   });
   it("sends nothing in plan mode that changes or runs", async () => {
     const { mac, agent, go } = await world({ more: { commands: canRun } });
@@ -241,6 +245,7 @@ describe("whoever is not its owner", () => {
       find: bob.call("workspaces.findFiles", { id: workspaceId, query: "a" }), download: bob.call("workspaces.download", { id: workspaceId, path: "a.txt" }), all: bob.call("workspaces.download", { id: workspaceId }), git: bob.call("workspaces.git", { id: workspaceId, action: "fetch" }), remove: bob.call("workspaces.delete", { id: workspaceId }),
       send: bob.call("conversations.send", { id, text: "x" }), overview: bob.call("changes.overview", { conversationId: id }), list: bob.call("changes.list", { conversationId: id }), revert: bob.call("changes.revert", { conversationId: id, path: "a.txt" }), rename: bob.call("devices.update", { id: device, name: "Mine" }),
     };
+    for (const work of Object.values(tries)) work.catch(() => undefined);
     for (const [name, work] of Object.entries(tries)) expect(`${name} ${(await code(work)).split(":")[0]}`).toBe(`${name} not-found`);
     expect((await bob.http("GET", `/api/picture?workspace=${workspaceId}&path=a.txt`)).status).toBe(404);
     // A workspace of bob's own that is moved to that computer by hand gets nowhere either.

@@ -1,9 +1,12 @@
-import type { ConversationEvent } from "@newharness/protocol";
+import type { Conversation, ConversationEvent } from "@newharness/protocol";
 import { goOnNotice, isStep } from "./progress.ts";
 import type { EventOf } from "./store.ts";
 
 /** So often in a row the model is asked whether the goal holds, without a tool result that worked, before the work pauses. */
-export const mostChecks = 2;
+const mostChecks = 2;
+/** In a chat the replies themselves are the work and seldom use a tool, so nothing but the number of questions says when to pause. */
+const mostChecksInChat = 10;
+export const checksAllowed = (kind: Conversation["kind"]): number => (kind === "chat" ? mostChecksInChat : mostChecks);
 
 export const goalNotice = (goal: string): EventOf<"notice">["body"] => ({ label: "goal", goal, text: `The user set a goal for this work: ${goal}\nWork until it holds. When you think you are done you will be asked whether it does.` });
 export const clearNotice: EventOf<"notice">["body"] = { label: "goal:clear", text: "The user took the goal away. Finish what you are doing and report." };

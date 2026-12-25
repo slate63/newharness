@@ -47,10 +47,10 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
   const [starting, setStarting] = useState(false);
 
   const options: Params<"conversations.create"> = { kind: "chat", ...(model && { model }), effort, ...(project && { projectId: project.id }), ...(incognito && { incognito }), ...web.params, ...(instructions.trim() && { instructions: instructions.trim() }) };
-  const start = async (): Promise<void> => {
+  const start = async (goal?: string): Promise<void> => {
     if (!model) return;
     setStarting(true);
-    await startChat(options);
+    await startChat(options, newChat, goal);
     setStarting(false);
   };
   return (
@@ -63,7 +63,7 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
           {!picked && <OwnModelAway />}
           <TextFromLink />
           <Composer
-            draftId={newChat} incognito={incognito} projectId={projectId} newChat={options} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
+            draftId={newChat} incognito={incognito} projectId={projectId} newChat={options} blocked={starting ? words.sending : model ? null : words.noModel} onSend={(goal) => void start(goal)}
             beside={<WebSwitch on={web.on} model={model} research={!incognito} onSwitch={web.choose} />}
             controls={<><ModelPicker selected={model} onSelect={pickModel} /><EffortPicker model={model} value={effort} onSelect={pickEffort} /></>}
           />

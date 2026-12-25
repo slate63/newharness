@@ -20,7 +20,7 @@ import { Notices } from "../notices/notices.ts";
 import { asked } from "../notices/texts.ts";
 import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
-import { checkNotice, clearNotice, type Goal, goalLeft, goalNotice, goalOn, mostChecks, swarmAgain, swarmOwed } from "./goal.ts";
+import { checkNotice, checksAllowed, clearNotice, type Goal, goalLeft, goalNotice, goalOn, swarmAgain, swarmOwed } from "./goal.ts";
 import { isElsewhere, placeOf } from "../workspace/engines/engine.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { atLimit, goOnNotice, isPaused, isStep, listLeft, listNotice, look, lookDue, looking, mostSentBack, type OpenList, openList, progressNotice, standsStill } from "./progress.ts";
@@ -906,7 +906,7 @@ export class Engine {
           this.append(space, id, "notice", goOn);
           continue;
         }
-        if (goal.checks >= mostChecks) { run.limit = run.turns.count; return this.#fail(space, run, goalLeft, "stopped"); }
+        if (goal.checks >= checksAllowed(store.get(id).kind)) { run.limit = run.turns.count; return this.#fail(space, run, goalLeft, "stopped"); }
         this.append(space, id, "notice", checkNotice(goal.text));
         continue;
       }

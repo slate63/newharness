@@ -57,7 +57,7 @@ To ask something else without disturbing the work, rest on the send button and c
 
 ## Several steps, and several helpers
 
-- `/goal` and a condition keeps the assistant working until the condition is met, such as `/goal every question in the list has an answer with a source`. A line above the message box shows the goal, and **Clear** takes it away. A goal can be set once the chat has begun. The model judges by itself whether it is reached, and it can be wrong. If it is asked twice in a row and no tool has worked in between, the work pauses. In a chat that happens soon, because many replies use no tool.
+- `/goal` and a condition keeps the assistant working until the condition is met, such as `/goal every question in the list has an answer with a source`. A line above the message box shows the goal, and **Clear** takes it away. In a new chat the condition is sent as your first message. The model judges by itself whether it is reached, and it can be wrong. After ten checks in a row without a tool that worked in between, the work pauses.
 - `/swarm` and a task has several [helpers](helpers.md) look into parts of it. In a chat they only read and look things up.
 
 Both work the same way in [agent work](agents.md), where helpers can also change files.

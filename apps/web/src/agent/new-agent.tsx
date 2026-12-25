@@ -86,12 +86,12 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
   const helper = useStore(trying);
   const [starting, setStarting] = useState(false);
   const noCommands = useCommandsProblem();
-  const start = async (): Promise<void> => {
+  const start = async (goal?: string): Promise<void> => {
     setStarting(true);
     await attempt(async () => {
       const workspaceId = await resolveWorkspace(workspace);
       setWorkspace(workspaceId);
-      await startChat({ kind: "agent", workspaceId, mode, ...(ownCopy && !incognito && canCopy(chosen) && { ownCopy: true }), ...(helper ? { helper: helper.helper } : { model, effort }), ...(project && { projectId: project }), ...(incognito && { incognito }), ...web.params }, newAgent);
+      await startChat({ kind: "agent", workspaceId, mode, ...(ownCopy && !incognito && canCopy(chosen) && { ownCopy: true }), ...(helper ? { helper: helper.helper } : { model, effort }), ...(project && { projectId: project }), ...(incognito && { incognito }), ...web.params }, newAgent, goal);
     });
     setStarting(false);
   };
@@ -104,7 +104,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
           {helper ? <Notice action={<Button small onClick={() => trying.set(null)}>{strings.helpers.notTrying}</Button>}>{strings.helpers.trying(helper.name)}</Notice> : <><ModelTrouble model={model} />{!picked && <OwnModelAway />}</>}
           {noCommands && <p className="help">{noCommands}</p>}
           <Composer
-            agent draftId={newAgent} incognito={incognito} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : heldBlock(held)} onSend={() => void start()}
+            agent draftId={newAgent} incognito={incognito} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : heldBlock(held)} onSend={(goal) => void start(goal)}
             beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
             controls={!helper && <><ModelPicker selected={model} onSelect={pickModel} /><EffortPicker model={model} value={effort} onSelect={pickEffort} /></>}
           />

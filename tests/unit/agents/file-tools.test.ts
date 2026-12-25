@@ -324,11 +324,16 @@ describe("a chat", () => {
   it("works on until its goal is reached", async () => {
     const { id } = await ada.call("conversations.create", { kind: "chat" });
     let checks = 0;
-    server.model.script = (request) => (JSON.stringify(request.messages.at(-1)?.content).includes("Does it hold now?") ? { text: checks++ ? "Goal reached: there are two." : "Goal not reached: one is missing." } : { text: "One line." });
-    await ada.say(id, "write two lines");
-    await ada.call("conversations.setGoal", { id, goal: "there are two lines" });
+    server.model.script = (request) => (JSON.stringify(request.messages.at(-1)?.content).includes("Does it hold now?") ? { text: ++checks === 5 ? "Goal reached: there are six." : "Goal not reached: some are missing. Another line." } : { text: "One line." });
+    await ada.say(id, "write six lines");
+    await ada.call("conversations.setGoal", { id, goal: "there are six lines" });
     const view = await ada.settled(id);
-    expect([checks, view.conversation.goal]).toEqual([2, null]);
+    expect([checks, view.conversation.goal]).toEqual([5, null]);
+    // One that never says so is not asked for ever.
+    checks = -100;
+    await ada.call("conversations.setGoal", { id, goal: "there are seven lines" });
+    expect((await ada.settled(id)).conversation.goal).toBe("there are seven lines");
+    expect(checks).toBe(-90);
   });
 });
 

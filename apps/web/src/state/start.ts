@@ -3,13 +3,14 @@ import { closeNotice, notify } from "../host.ts";
 import { attempt } from "./calls.ts";
 import { loadConversations } from "./conversations.ts";
 import { loadModels } from "./models.ts";
+import { clearBadge, comparePush } from "./push.ts";
 import { leaveConversation, reopen } from "./open-conversation.ts";
 import { loadPreferences, preferences, updatePreferences } from "./preferences.ts";
 import { watchHiding } from "./item-edits.ts";
 import { watchInstall } from "./install.ts";
 import { pageUsed, reportPresence, watchPresence } from "./presence.ts";
 import { followBack } from "./layers.ts";
-import { followAddress, go, route } from "./route.ts";
+import { followAddress, go, parseRoute, route, routeAddress } from "./route.ts";
 import { loadFolders } from "./folders.ts";
 import { loadWorkspaces } from "./workspaces.ts";
 import "./users.ts";
@@ -51,6 +52,8 @@ export async function catchUp(): Promise<void> {
   void attempt(loadConversations);
   void attempt(async () => { await loadPreferences(); await keepTimeZone(); });
   void attempt(loadModels);
+  // Nobody asked for this, so nobody is told when it fails. It is tried again at the next start.
+  void attempt(comparePush, () => undefined);
   has("skills", loadSkills);
   has("projects", loadProjects);
   has("memory", loadProposals);
@@ -62,17 +65,27 @@ export async function catchUp(): Promise<void> {
   has("research", loadResearch);
 }
 
+/** Where a click on a notification leads. */
+function openAt(address: string): void {
+  pageUsed();
+  if (address.startsWith("#/")) go(parseRoute(address));
+}
+/** The service worker took the click and brought this page to the front. */
+function watchWorker(): void {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.addEventListener("message", ({ data }: MessageEvent<{ open?: unknown } | null>) => { if (typeof data?.open === "string") openAt(data.open); });
+  navigator.serviceWorker.startMessages();
+}
+
 /** Shows what the server decided this page should tell: as a notification of the browser, or in the page where that is not wanted or not possible. */
 function tell({ id, show, title, body, conversationId }: Extract<PushedEvent, { type: "notification" }>): void {
   const settings = preferences.get().settings;
   if (settings?.sound) void playSound();
   // A newer one of the same conversation takes the place of the older.
   const tag = conversationId ?? id;
-  const open = (): void => {
-    pageUsed();
-    if (conversationId !== undefined) go({ screen: "conversation", id: conversationId });
-  };
-  if (show !== "toast" && settings?.notifications && notify(title, body, open, tag)) return;
+  const address = conversationId === undefined ? "" : routeAddress({ screen: "conversation", id: conversationId });
+  const open = (): void => openAt(address);
+  if (show !== "toast" && settings?.notifications && notify(title, body, address, open, tag)) return;
   showToast("info", body ? `${title}: ${body}` : title, conversationId !== undefined ? { label: strings.open, run: open } : undefined, tag);
 }
 /** Without a conversation, everything this page told is taken back. */
@@ -87,6 +100,7 @@ function watchReturn(): void {
   const hidden = (): void => { hiddenAt ??= Date.now(); };
   const shown = (): void => {
     if (document.visibilityState !== "visible") return;
+    clearBadge();
     client.returned(hiddenAt === null ? 0 : Date.now() - hiddenAt);
     hiddenAt = null;
   };
@@ -94,6 +108,7 @@ function watchReturn(): void {
   addEventListener("pagehide", hidden);
   addEventListener("pageshow", shown);
   addEventListener("online", shown);
+  if (document.visibilityState === "visible") clearBadge();
 }
 
 /** Wires the state modules together. After every (re)connection everything is asked for again, so the page catches up. */
@@ -109,6 +124,7 @@ export function startInterface(): void {
   watchPresence();
   for (const kind of ["click", "keydown"]) addEventListener(kind, () => { if (preferences.get().settings?.sound) unlockSound(); }, { capture: true });
   followAddress();
+  watchWorker();
   watchShared();
   followBack();
   watchReturn();

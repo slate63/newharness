@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { CommitDialog } from "../pulls/commit-dialog.tsx";
 import { PullList } from "../pulls/pull-list.tsx";
+import { ReviewsOfWorkspace } from "../reviews/reviews-beside.tsx";
 import { WorkflowQuestion } from "../pulls/workflow-question.tsx";
 import { Part } from "../settings/part.tsx";
 import { useGitProblem } from "../skills/facts.tsx";
@@ -178,6 +179,7 @@ function GitPart({ workspace }: { workspace: Workspace }) {
       <div className="place"><BranchPicker workspace={workspace} /></div>
       {workspace.offered && <p className="help">{strings.folders.gitThere}</p>}
       {!workspace.offered && git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={busy ? words.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}
+      {git.branch && <ReviewsOfWorkspace workspace={workspace} />}
       {committing && <CommitDialog workspaceId={id} onClose={() => setCommitting(false)} />}
       {workflows && <WorkflowQuestion files={workflows} onClose={() => setWorkflows(null)} onConfirm={() => { setWorkflows(null); void run("push", workflows)(); }} />}
       {kind === "clone" && (

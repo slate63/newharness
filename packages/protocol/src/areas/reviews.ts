@@ -26,15 +26,23 @@ export const reviewsMethods = {
   "reviews.start": method(z.object({
     workspaceId: id, conversationId: id.optional(), of: ReviewSubject, depth: z.enum(["quick", "full"]), only: z.array(z.string().max(1000)).max(500).optional(), wish: z.string().trim().max(500).optional(),
   }), Review),
+  /** The changed files to choose from, without those that are never reviewed. */
+  "reviews.files": method(z.object({ workspaceId: id, of: ReviewSubject }), z.array(z.object({ path: z.string(), lines: z.number().int() }))),
   "reviews.stop": method(z.object({ id }), Review),
   /** Asks about the pieces that are not done. */
   "reviews.goOn": method(z.object({ id }), Review),
   "reviews.decide": method(z.object({ id, findingId: id, state: z.enum(["open", "dismissed"]) }), Review),
+  /** Asks for a repair of one finding. It is only shown, as its `proposal`. */
+  "reviews.propose": method(z.object({ id, findingId: id }), Review),
+  /** Writes the proposed repair into the file, as a change of the person's own. */
+  "reviews.apply": method(z.object({ id, findingId: id }), Review),
+  /** Writes findings about a pull request to its host, in the name of the person, as one review that neither approves nor refuses. */
+  "reviews.post": method(z.object({ id, findingIds: z.array(id).min(1).max(20) }), Review),
   "reviews.list": method(z.object({ workspaceId: id }), z.array(Review.omit({ findings: true }))),
   "reviews.get": method(z.object({ id }), Review),
 };
 export const reviewsAccess = {
-  "reviews.start": "change", "reviews.stop": "change", "reviews.goOn": "change", "reviews.decide": "change", "reviews.list": "read", "reviews.get": "read",
+  "reviews.start": "change", "reviews.stop": "change", "reviews.goOn": "change", "reviews.decide": "change", "reviews.propose": "change", "reviews.apply": "change", "reviews.files": "change", "reviews.post": "browser", "reviews.list": "read", "reviews.get": "read",
 } as const satisfies AccessOf<typeof reviewsMethods>;
 export const reviewsEvents = [
   /** It went on, ended, or something of its findings changed. */

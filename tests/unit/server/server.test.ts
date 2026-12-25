@@ -1,11 +1,20 @@
+<<<<<<< HEAD
 import { mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+=======
+import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+>>>>>>> origin/main
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readConfig } from "../../../apps/server/src/config.ts";
 import { TestClient } from "../../fixtures/client.ts";
+<<<<<<< HEAD
 import { checkWav, quietWav } from "../../../packages/core/src/voice/wav.ts";
+=======
+import { addressOf } from "../../../packages/core/src/address/address.ts";
+>>>>>>> origin/main
 import { originsOf } from "../../../packages/core/src/web/origin.ts";
 import { interfaceHeaders, panelHeaders } from "../../../packages/core/src/web/policies.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
@@ -176,6 +185,63 @@ describe("the network", () => {
     await client.confirmed("server.updateSettings", { offline: true });
     const { id } = await client.call("conversations.create", { kind: "chat" });
     expect((await client.say(id, "hi")).events.at(-1)).toMatchObject({ body: { text: "still here" } });
+  });
+});
+
+describe("a browser whose page is closed", () => {
+  /** What a browser keeps for its push address, and how it reads what comes there (RFC 8291). */
+  const browser = () => {
+    const keys = createECDH("prime256v1"), own = keys.generateKeys(), auth = randomBytes(16);
+    const hkdf = (secret: Buffer, salt: Buffer, info: Buffer | string, length: number) => Buffer.from(hkdfSync("sha256", secret, salt, info, length));
+    const read = (body: Buffer) => {
+      const salt = body.subarray(0, 16), sender = body.subarray(21, 86), sealed = body.subarray(86);
+      const material = hkdf(keys.computeSecret(sender), auth, Buffer.concat([Buffer.from("WebPush: info\0"), own, sender]), 32);
+      const open = createDecipheriv("aes-128-gcm", hkdf(material, salt, "Content-Encoding: aes128gcm\0", 16), hkdf(material, salt, "Content-Encoding: nonce\0", 12)).setAuthTag(sealed.subarray(-16));
+      const text = Buffer.concat([open.update(sealed.subarray(0, -16)), open.final()]).toString("utf8");
+      return (JSON.parse(text.slice(0, text.lastIndexOf("\u0002"))) as { notification: Record<string, string> }).notification;
+    };
+    return { read, keys: { p256dh: own.toString("base64url"), auth: auth.toString("base64url") } };
+  };
+  it("is told so that only it can read it, belongs to one person, and hears nothing after the sign-out but that", async () => {
+    const server = await start(), ada = await server.administrator(), { services } = server.core;
+    const phone = browser(), endpoint = "https://fcm.googleapis.com/fcm/send/abc", sent: { headers: Headers; news: Record<string, string> }[] = [];
+    let status = 201;
+    services.fetchFor = (purpose, userId) => async (address, init) => {
+      expect([purpose, String(address), userId !== ""]).toEqual(["notify", endpoint, true]);
+      sent.push({ headers: new Headers(init?.headers), news: phone.read(Buffer.from(init?.body as Uint8Array)) });
+      return new Response(null, { status });
+    };
+    const add = (who: TestClient, address = endpoint) => who.call("notices.addDevice", { kind: "push", name: "Phone", endpoint: address, ...phone.keys });
+    await expect(add(ada)).rejects.toThrow("safe address");
+    vi.spyOn(addressOf(services), "origin").mockReturnValue("https://nas.example");
+    await expect(add(ada)).rejects.toThrow("has not switched this on");
+    await ada.confirmed("notices.setServer", { push: true, hosts: [] });
+    await expect(add(ada, "https://evil.example/push")).rejects.toThrow("does not know the push service");
+    const { device } = await add(ada);
+    expect(await ada.call("notices.test", { id: device.id })).toEqual({ sent: true, problem: "" });
+    expect(sent[0]?.news).toMatchObject({ title: "NewHarness", body: "This is a test.", navigate: "https://nas.example/" });
+    expect(Object.fromEntries(sent[0]?.headers ?? [])).toMatchObject({ ttl: "60", urgency: "high", "content-encoding": "aes128gcm", topic: expect.stringMatching(/^[0-9a-f]{32}$/), authorization: expect.stringMatching(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/) });
+
+    // The browser got another push address: what was chosen for the device stays.
+    await ada.call("notices.updateDevice", { id: device.id, kinds: ["question"] });
+    await add(ada, `${endpoint}d`);
+    expect((await ada.call("notices.devices", {})).devices).toMatchObject([{ id: device.id, here: true, kinds: ["question"] }]);
+    await add(ada);
+
+    const bob = new TestClient(server.port);
+    await bob.signIn("invitation", { code: (await ada.confirmed("users.invite", { role: "member" })).code, username: "bob", password: bob.password });
+    await bob.connect();
+    await add(bob);
+    expect((await ada.call("notices.devices", {})).devices).toEqual([]);
+    sent.length = 0;
+    await bob.http("POST", "/api/signout");
+    await expect.poll(() => sent.map(({ news }) => news.body)).toEqual(["You were signed out on this phone."]);
+    expect(services.db.all("SELECT id FROM notice_devices")).toEqual([]);
+
+    const again = await add(ada);
+    status = 410;
+    expect(await ada.call("notices.test", { id: again.device.id })).toMatchObject({ sent: false, problem: expect.stringContaining("Turn it on again.") });
+    expect((await ada.call("notices.devices", {})).devices).toEqual([]);
   });
 });
 

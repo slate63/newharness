@@ -7,10 +7,12 @@ import { withSources } from "../markdown/page-numbers.ts";
 import { PictureView } from "../pictures/picture.tsx";
 import { attempt, call } from "../state/calls.ts";
 import { partsOfPlan } from "../state/comments.ts";
+import { conversations } from "../state/conversations.ts";
 import { fileNamed, files, showFile } from "../state/files.ts";
 import { answeredLabel, modelLabel, models, sameModel } from "../state/models.ts";
 import { aboutAgain } from "../state/about.ts";
 import { panel } from "../state/panel.ts";
+import { isPage, openPreview } from "../state/previews.ts";
 import { useStore } from "../state/store.ts";
 import { routeAddress } from "../state/route.ts";
 import { openConversation, type Partial } from "../state/open-conversation.ts";
@@ -23,7 +25,8 @@ import { Popover } from "../ui/popover.tsx";
 import { read } from "../voice/player.ts";
 import { useCanRead } from "../voice/voice-settings.tsx";
 import { AboutLine } from "./about-line.tsx";
-import { madeFiles } from "./describe-call.ts";
+import { inside, nameOf } from "../workspaces/names.ts";
+import { changeFacts, madeFiles } from "./describe-call.ts";
 import { commentsWith, offersGoOn, type EventOf, type Item, type Marker, type Step, type Versions } from "./history.ts";
 import { itemTold } from "./item-told.ts";
 import { researchTold } from "../research/research-told.ts";
@@ -141,6 +144,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
       {!live && last && (
         <>
           <Ending last={last} retry={userEventId ? () => regenerate(id, userEventId) : null} goOn={newest ? () => attempt(() => call("conversations.goOn", { id })) : null} busy={busy} />
+          <PagesChanged id={id} steps={steps} />
           <footer className="message-foot">
             {text && <CopyButton iconOnly small text={withSources(text, webSources)} label={words.copyReply} />}
             {text && canRead && <IconButton small icon="speaker" label={strings.voice.read} onClick={() => read(texts)} />}
@@ -163,6 +167,16 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
     </article>
   );
 });
+
+/** The pages of the workspace that a reply wrote, to look at them. */
+function PagesChanged({ id, steps }: { id: string; steps: Step[] }) {
+  const workspaceId = useStore(conversations, ({ byId }) => byId[id]?.workspaceId ?? null);
+  const changed = steps.flatMap((step) => (step.type === "assistant" ? step.tools : [])).flatMap(({ result }) => (result?.body.ok ? (changeFacts(result.body.detail)?.path ?? []) : []));
+  const pages = [...new Set(changed.map(inside).filter(isPage))].slice(0, mostPages);
+  if (workspaceId === null || pages.length === 0) return null;
+  return <div className="row-actions" role="group" aria-label={strings.previews.below}>{pages.map((path) => <Button key={path} small icon="play" needsServer hint={path} onClick={() => void openPreview(workspaceId, path)}>{strings.previews.of(nameOf(path))}</Button>)}</div>;
+}
+const mostPages = 4;
 
 /** Lets a text open the files of its conversation that it names. */
 function useOnFile(conversationId: string): OnFile | undefined {

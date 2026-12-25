@@ -15,7 +15,7 @@ export const voice = {
   noListenerAdministrator: "Choose a model for listening under Settings, Models. LM Studio has none. Ollama or whisper.cpp do, as a second connection.", noListener: "Your administrator has not chosen a model for listening.",
   microphoneBlocked: "The browser blocks the microphone for this address. Allow it in the browser's settings.", noMicrophone: "This device has no microphone.", microphoneFailed: "The microphone stopped. Try again.",
   tooSlow: "The speech program cannot keep up. What you said so far is being written.", quiet: "Nobody spoke for a minute, so the microphone is off.", longest: "The microphone is off after 30 minutes. Press it again to go on.",
-  keptSoFar: (reason: string) => `${reason} Your text so far is kept.`,
+  keptSoFar: (reason: string) => `${/[.!?]$/.test(reason) ? reason : `${reason}.`} Your text so far is kept.`,
   /** Stands in the message where something was said. */
   mark: (number: number) => `[not understood ${number}]`, failed: (count: number) => (count === 1 ? "One part was not understood." : `${count} parts were not understood.`), tryAgain: "Try again",
 

@@ -5,6 +5,7 @@ import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { Markdown } from "../markdown/markdown.tsx";
 import { PanelHead } from "../panel/side-panel.tsx";
 import { useCommandsProblem } from "../skills/facts.tsx";
+import { ReviewsOfPull } from "../reviews/reviews-beside.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
 import { gitHosts, loadGitHosts } from "../state/git-hosts.ts";
 import { loadPulls, lookAgain, openPull, pulls, putPull, refreshPull, standsOn, usePull, usePullsOf } from "../state/pulls.ts";
@@ -92,6 +93,7 @@ function PullView({ id }: { id: string }) {
       {!isAsked ? <Loading label={words.asking} /> : <div className="row-actions"><ActionButton small look="quiet" icon="retry" action={refresh}>{words.refresh}</ActionButton><span className="help">{formatWhen(checkedAt)}</span></div>}
       <Steps pull={pull} />
       {body.trim() && <div className="pull-text"><Markdown text={body} /></div>}
+      <ReviewsOfPull pull={pull} />
       <Checks pull={pull} />
       <Remarks pull={pull} />
       <Changes key={pull.headCommit} id={id} />

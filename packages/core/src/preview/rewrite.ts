@@ -3,8 +3,8 @@ import { RewritingStream } from "parse5-html-rewriting-stream";
 
 /**
  * Makes the addresses of a previewed page fit. A page asks for `/src/main.js`, but its files are answered below the preview's own address,
- * `/preview/<token>` (or `/preview/<token>/~<port>` for another port). None of this is a guard: what a page may reach is decided by the headers of the answer alone.
- * It only lets an honest page find its own files. All text is read as UTF-8.
+ * `/preview/<token>` (or `/preview/<token>/~<port>` for another port). With one exception none of this is a guard: what a page may reach is decided by the headers of the answer.
+ * It only lets an honest page find its own files. The exception is a link that only opens a connection, which no header stops in WebKit. All text is read as UTF-8.
  */
 
 type Fit = (address: string) => string;
@@ -261,6 +261,11 @@ function reading(prefix: string, home: string, isPiece: boolean): { read: (text:
   page.on("text", (_token: unknown, raw: string) => {
     if (held && held.text.length + raw.length > longestHeld) {
       const { kind, open, text } = held;
+      // Passed on unread, it could hold the links that are left out below. The end of so long a text is still read.
+      if (kind === "noscript") {
+        held.text = raw;
+        return;
+      }
       held = null;
       if (kind === "map") map();
       page.emitRaw(open + text + raw);
@@ -285,6 +290,8 @@ function reading(prefix: string, home: string, isPiece: boolean): { read: (text:
     release();
     const name = tag.tagName;
     const named = (wanted: string): Attribute | undefined => tag.attrs.find((attribute) => attribute.name === wanted);
+    // It would open a connection to another host, or have its name looked up. Without scripts, as in WebKit, a page has no other way to make one.
+    if (name === "link" && /(?:^|\s)(?:preconnect|dns-prefetch)(?:\s|$)/i.test(named("rel")?.value ?? "")) return;
     let isChanged = false;
     const set = (attribute: Attribute, next: string): void => {
       if (next === attribute.value) return;

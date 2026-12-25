@@ -4,11 +4,12 @@ import { estimateTokens } from "../conversation/tokens.ts";
 import { notFound, UserError } from "../errors.ts";
 import { windowOf, windowSizes } from "../models/connections.ts";
 import { priority } from "../models/queue.ts";
+import { pulls } from "../pulls/pulls.ts";
 import type { Services } from "../server/services.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { type Claim, joinClaims, lower, placeOf } from "./check.ts";
-import { collect } from "./collect.ts";
+import { collect, tooMany } from "./collect.ts";
 import { type AtModel, claimsOn, questionsOf, secondLook } from "./passes.ts";
 import { leftOut, type Piece, piecesOf } from "./pieces.ts";
 
@@ -25,6 +26,10 @@ type StoredReview = {
   done: number;
   /** Of each reviewed file, when it was reviewed. */
   hashes: Record<string, string>;
+  /** The branch the workspace stood on, for a review of a branch. */
+  branch?: string;
+  /** The commit whose files were read, for a pull request. */
+  commit?: string;
 };
 export type KeptReview = StoredReview & { id: string; version: number; workspaceId: string; conversationId: string | null; state: Review["state"]; createdAt: string };
 type Run = { id: string; abort: AbortController };
@@ -34,7 +39,6 @@ const pieceTokens = 3000, leastTokens = 500;
 const mostPlaces = 5, linesOfPlace = 10, mostHits = 40;
 const rank = { high: 0, medium: 1, low: 2 };
 const noAnswer = "The model did not answer. Go on when it is back.";
-const plural = (count: number, one: string): string => `${count.toLocaleString("en")} ${one}${count === 1 ? "" : "s"}`;
 const isOver = (state: Review["state"]): boolean => state !== "waiting" && state !== "running";
 
 /**
@@ -149,7 +153,7 @@ export class Reviews {
     const tokens = Math.min(pieceTokens, Math.floor(windowOf(windowSizes.chat, { size, maximum: connections.lengthOf(space.id, model.ref)?.maximum }) / 4));
     if (tokens < leastTokens) throw new UserError("invalid", "This model's window is too small for a review.");
 
-    const all = await collect(this.#s, space, workspaceId, of), files = only ? all.filter(({ path }) => only.includes(path)) : all;
+    const { files: all, ...from } = await collect(this.#s, space, workspaceId, of, { only, mostLines }), files = only ? all.filter(({ path }) => only.includes(path)) : all;
     const out: string[] = [], pieces: Piece[] = [], notReviewed: string[] = [], hashes: Record<string, string> = {};
     let lines = 0;
     const read = files.filter((file) => {
@@ -157,14 +161,14 @@ export class Reviews {
       if (why) out.push(`${file.path} (${why})`); else lines += file.lines;
       return !why;
     });
-    if (lines > mostLines) throw new UserError("invalid", `This change has ${plural(lines, "line")}. Choose the files that matter.`);
+    if (lines > mostLines) throw tooMany(lines);
     for (const file of read) {
       const found = piecesOf(file, { tokens });
       if (found.length && file.hash !== null) hashes[file.path] = file.hash;
       pieces.push(...found);
     }
     if (!pieces.length) throw new UserError("invalid", "There are no changes to review.");
-    const id = newId(), at = now(), body = JSON.stringify({ of, depth, wish, why: "", leftOut: out, notReviewed, pieces, done: 0, hashes } satisfies StoredReview);
+    const id = newId(), at = now(), body = JSON.stringify({ of, depth, wish, why: "", leftOut: out, notReviewed, pieces, done: 0, hashes, ...from } satisfies StoredReview);
     space.db.run(
       "INSERT INTO reviews (id, version, hash, updated_at, created_at, workspace_id, conversation_id, state, body) VALUES (?, 1, ?, ?, ?, ?, ?, 'waiting', ?)", id, sha256(body), at, at, workspaceId, conversationId, body,
     );
@@ -193,6 +197,24 @@ export class Reviews {
   }
 
   // ----- the work -----
+
+  /** Requests to the model of the conversation, or else to the main one. */
+  atModel(space: UserSpace, conversationId: string | null, signal: AbortSignal): AtModel {
+    return async (work) => {
+      const model = await this.#s.connections.resolve(space.id, this.#modelFor(space, conversationId)), result: { value?: Awaited<ReturnType<typeof work>> } = {};
+      await this.#s.engine.withModel(model, space, signal, async () => { result.value = await work(model, signal); }, priority.job);
+      signal.throwIfAborted();
+      return result.value as Awaited<ReturnType<typeof work>>;
+    };
+  }
+  /** Refuses when the workspace does not hold what was reviewed. What was reviewed as it lay here may have changed: then a repair is made for the file as it is. */
+  async needSame(space: UserSpace, id: string, path: string): Promise<void> {
+    const { of, workspaceId, hashes, branch } = this.kept(space, id);
+    if (of.kind === "changes" || of.kind === "files" || (await this.hashNow(space, workspaceId, path)) === hashes[path]) return;
+    if (of.kind === "branch" && this.#s.workspaceManager.branch(space, workspaceId) !== branch) throw new UserError("conflict", "Switch to this branch first.");
+    if (of.kind === "pull" && !pulls(this.#s).standsOn(space, pulls(this.#s).kept(space, of.pullId))) throw new UserError("conflict", "Check out this pull request first.");
+    throw new UserError("conflict", "This file has changed since it was reviewed.");
+  }
 
   /** After a start of the server nothing goes on by itself. */
   begin(): void {
@@ -224,12 +246,7 @@ export class Reviews {
   }
   async #work(space: UserSpace, { id, abort: { signal } }: Run): Promise<void> {
     const { pieces, depth, wish, workspaceId, conversationId } = this.#write(space, id, { state: "running" });
-    const atModel: AtModel = async (work) => {
-      const model = await this.#s.connections.resolve(space.id, this.#modelFor(space, conversationId)), result: { value?: Awaited<ReturnType<typeof work>> } = {};
-      await this.#s.engine.withModel(model, space, signal, async () => { result.value = await work(model, signal); }, priority.job);
-      signal.throwIfAborted();
-      return result.value as Awaited<ReturnType<typeof work>>;
-    };
+    const atModel = this.atModel(space, conversationId, signal);
     for (let at = this.kept(space, id).done; at < pieces.length; at++) {
       const piece = pieces[at] as Piece;
       const { claims, isWhole } = await this.#ask(space, workspaceId, piece, { depth, wish, atModel, signal });

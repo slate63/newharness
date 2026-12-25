@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Preview } from "@newharness/protocol";
+import type { Preview, PreviewEntry } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
 import { scriptsOffReason } from "../panel/frames.ts";
 import type { Caller, Services } from "../server/services.ts";
@@ -7,12 +7,14 @@ import { newId } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { pageScriptsAllowed } from "../web/policies.ts";
 import { FileError, openFiles, type WorkspaceFiles } from "../workspace/files.ts";
+import { PreviewReports } from "./reports.ts";
 
 /**
- * Whether a preview may be opened at all. It stays false until it was shown in real browsers that a hostile page in a preview reaches
- * neither the person's account nor another host. Until then nothing has an address, so the route below `/preview/` answers nothing either.
+ * Whether a preview may be opened at all. `tests/browser-proofs/preview.spec.ts` shows in real browsers that a hostile page in a preview reaches
+ * neither the person's account nor another host. Should a browser ever let one out, this is the switch: without it nothing has an address,
+ * so the route below `/preview/` answers nothing either.
  */
-export const previewsReady: boolean = false;
+export const previewsReady: boolean = true;
 export const notReady = "Previews are not ready yet.";
 /** What an address answers that leads to no preview. It names no reason: whoever asks may be anybody. */
 export const ended = "This preview has ended.";
@@ -47,6 +49,7 @@ export class Previews {
   readonly #s: PreviewServices;
   /** By token, the oldest first. */
   readonly #open = new Map<string, HeldPreview>();
+  readonly reports = new PreviewReports();
   constructor(services: PreviewServices) { this.#s = services; }
 
   /** The files of a preview's workspace, for reading. Asked anew at every request, because the right to a folder of the server's machine can end; it throws then. */
@@ -95,6 +98,8 @@ export class Previews {
     held.shownAt = Date.now();
     return this.#describe(held, "ready", viewer);
   }
+  /** What the page said of itself, passed on by the browser that shows it. */
+  report(viewer: Viewer, id: string, entries: readonly PreviewEntry[], text: string | undefined): void { this.reports.add(this.#mine(viewer, id), entries, text); }
   close(viewer: Viewer, id: string): void { this.#end(this.#mine(viewer, id)); }
 
   /**
@@ -109,9 +114,9 @@ export class Previews {
   }
   endSessions(sessionIds: readonly string[]): void { this.#endWhere((held) => sessionIds.includes(held.sessionId)); }
   endWorkspace(userId: string, workspaceId: string): void { this.#endWhere((held) => held.userId === userId && held.workspaceId === workspaceId); }
-  endPerson(userId: string): void { this.#endWhere((held) => held.userId === userId); }
+  endPerson(userId: string): void { this.#endWhere((held) => held.userId === userId); this.reports.endPerson(userId); }
   /** At the end of the server. Nobody is told. */
-  clear(): void { this.#open.clear(); }
+  clear(): void { this.#open.clear(); this.reports.clear(); }
 
   #isOf(held: HeldPreview, { space, sessionId }: Viewer): boolean { return held.userId === space.id && held.sessionId === sessionId; }
   #mine(viewer: Viewer, id: string): HeldPreview {

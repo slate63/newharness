@@ -105,6 +105,8 @@ async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
 const isSameFolder = (net: Net, seen: Seen | undefined): boolean => seen?.now !== "folder" || (net.inode !== undefined && net.inode === seen.stat?.inode);
 /** Nothing is there, but in another folder than the one it was in. That one can still have it, wherever it is now. */
 const isElsewhere = (change: { within?: number | undefined }, { now, away, within }: Seen): boolean => now === null && away === undefined && change.within !== undefined && change.within !== within;
+/** After a sudden end nobody knows whether a folder was made here, or came back meanwhile. One that is older was not. The disk's clock can be a little late. */
+const bornSince = ({ bornMs }: FileStat, { at }: Entry): boolean => bornMs >= at - 50;
 /** Only the folder that is meant is removed, and only when it is empty. A link or a file that has its name by now belongs to somebody else. */
 const removeFolder = (files: WorkspaceFiles, path: string, inode: number | undefined): Promise<void> =>
   files.remove(path, { expected: (below, now) => below !== path || (now.kind === "folder" && now.inode === inode) });
@@ -201,8 +203,6 @@ export class FolderUndo {
   async #settle(files: WorkspaceFiles, book: UndoBook, entry: Entry): Promise<void> {
     const done: Change[] = [];
     let whole = true;
-    // After a sudden end nobody knows whether a folder was made here, or came back meanwhile. One that is older was not. The disk's clock can be a little late.
-    const bornSince = ({ bornMs }: FileStat) => bornMs >= entry.at - 50;
     for (const change of entry.changes) {
       const seen = await nowAt(files, change.path), { now, away, stat } = seen;
       if (away !== undefined && !entry.changes.some(({ path }) => path === away) && !book.isGone(away)) return;
@@ -221,7 +221,7 @@ export class FolderUndo {
       if (!isAfter) whole = false;
       // Another folder by now, which nobody made here.
       if (now === "folder" && change.after === "folder" && change.inode !== undefined && change.inode !== stat?.inode) continue;
-      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...(now === "folder" && stat && bornSince(stat) && { inode: stat.inode }), ...within });
+      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...(now === "folder" && stat && bornSince(stat, entry) && { inode: stat.inode }), ...within });
       // A file takes the place of a folder in two steps, and the other way round. It ended between them.
       else if (now === null && change.before !== null && change.after !== null && isFile(change.before) !== isFile(change.after)) done.push({ ...change, after: null });
       // Neither what it was nor what it should be: somebody else was there. What was kept stays, and it is named when it is put back.
@@ -270,6 +270,7 @@ export class FolderUndo {
     return this.#inTurn(async () => {
       const book = await this.#ready(files);
       const changes: Change[] = [];
+      const numbers = new Map<string, number | undefined>();
       let old: FileState | null = null;
       const within = new Map<string, number | undefined>();
       if (after !== "folder") {
@@ -289,7 +290,8 @@ export class FolderUndo {
       for (const each of [path, to]) if (each !== undefined && open.has(each)) throw new Problem("unavailable", words.unknown(each));
       const made = to ?? (after === null ? undefined : path);
       for (const step of made === undefined ? [] : [...above(made), ...(after === "folder" ? [made] : [])]) {
-        const { now } = await nowAt(files, step);
+        const { now, stat } = await nowAt(files, step);
+        numbers.set(step, stat?.inode);
         // It could be made below without being written down.
         if (now === "other") throw new FileError("ENOTDIR", `${made} goes through something that is not a folder.`);
         if (now === null) changes.push({ path: step, before: null, after: "folder" });
@@ -328,6 +330,12 @@ export class FolderUndo {
       for (const { path: each, after: left } of own) if (left !== null && each.includes("/")) {
         const number = await numberAround(files, each), there = await files.stat(each).catch(() => undefined);
         if (number === undefined || !there || number !== within.get(each) || number !== await numberAround(files, each)) within.set(each, 0);
+      }
+      // `work` makes a folder again that went away in between. It has no number here, so it stays, and is named. The outer ones are not newer than the inner ones.
+      for (const step of made === undefined ? [] : above(made).toSorted((a, b) => b.length - a.length)) {
+        const stat = await files.stat(step).catch(() => undefined);
+        if (stat?.kind !== "folder" || stat.inode === numbers.get(step) || !bornSince(stat, entry)) break;
+        if (!own.some((change) => change.path === step)) own = [{ path: step, before: null, after: "folder" }, ...own];
       }
       this.#note(book, { done: entry.id, undo: false, changes: own.map(placed).map((change) => (mode !== undefined && change.path === path && isFile(change.after) ? { ...change, after: { ...change.after, mode } } : change)) });
       return result;
@@ -397,9 +405,9 @@ export class FolderUndo {
     // Names are made free first. Of two folders the inner one goes first and is made last.
     const order = ["remove", "remove-folder", "make-folder", "move", "write"];
     work.steps.sort((a, b) => order.indexOf(a.do) - order.indexOf(b.do) || (a.do === "remove-folder" ? -1 : 1) * (a.net.path.length - b.net.path.length));
-    // Last, so that nobody is asked for a yes that could not be followed.
+    // Last, so that nobody is asked for a yes that could not be followed. The names that go with a changed one are named too: they stay as well.
     const foreign = [...open.filter(({ path, from, broken }) => broken || !same(nowOf(path), from)), ...lost];
-    return foreign.length && !force.has(token) ? { ...work, steps: [], keep: [], state: "changed", paths: foreign.map(({ path }) => path) } : { ...work, foreign: foreign.length > 0, state: "ready" };
+    return foreign.length && !force.has(token) ? { ...work, steps: [], keep: [], state: "changed", paths: [...new Set([...foreign, ...open].map(({ path }) => path))] } : { ...work, foreign: foreign.length > 0, state: "ready" };
   }
   async #plan(files: WorkspaceFiles, book: UndoBook, { groups, folders, cut }: Selection, force: ReadonlySet<string>): Promise<Planning> {
     const works: Work[] = [];

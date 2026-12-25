@@ -8,6 +8,8 @@ People want to see the page that the assistant writes, with its scripts, before 
 
 **The headers keep it in, not our script.** The content policy and the connection allowlist name the preview's own address and nothing else. `preview.js` only makes paths fit, gives the page a storage in memory, and says what went wrong. A page can undo all of that and gains nothing.
 
+**Where no scripts run, what connects elsewhere is taken out of the page.** No header stops a bare connection to another host in WebKit, which tells that host that somebody is there. A `preconnect` link opens one by itself, and any link opens one when it is clicked, before the browser refuses to follow it. So for browsers without scripts the server leaves out links, forms and pages in a page that lead elsewhere. They lead nowhere in a preview anyway. In Chromium the connection allowlist does this.
+
 **Shown by itself, a page is nothing.** In the interface a line above the page says never to type a password. A page opened by itself would stand without that line and could look like our sign-in. So the server refuses to open it outside a frame, and where a browser does not say how a page is opened, the script stops it. A browser that runs no scripts gets the line as the first element of the page.
 
 **Scripts run only where it was shown that they cannot get out,** as record 0003 says for items. `tests/browser-proofs/preview.spec.ts` holds a page that tries every way out that is known, against the real server, in Chromium, Firefox and WebKit. It is run by hand before a release and when a browser changes. If a way out is found, the constant `previewsReady` in `packages/core/src/preview/previews.ts` switches previews off.
@@ -16,7 +18,15 @@ People want to see the page that the assistant writes, with its scripts, before 
 
 **The model hears of errors, not of the page.** With the next message it gets one line that says how many new errors there are and where to read them. The reports are given as text from outside, are kept in memory for the last ten previews of a person, and lose the preview's address before they are kept. Turned down: a picture of the page for the model, which needs a browser on the server.
 
-**Files only, for now.** A preview of a running program needs a way from the server into the command sandbox, which changes the sandbox. The way is built, see [0002](0002-command-sandbox.md), and is closed until such a preview was shown to hold against a hostile page.
+**A program is shown through the same address.** A preview can also show what a program answers on a port: one that the assistant runs in the background, or one that the person started in a terminal. The server asks it over the door of its sandbox, see [0002](0002-command-sandbox.md), so nothing is dialled and no port of the sandbox is opened to anybody. It names a command by its conversation, because the handles are the same in every one, and a terminal by its own id. Turned down: passing a port through to the browser, where the program would set every header itself.
+
+**What a program says is not passed on as it is.** Its page is as hostile as any, and a program also sets headers. So the headers of the preview stand over its own, and of its own only those pass that are on a list, and those that begin with `x-` and mean nothing to a browser. This is stricter than leaving out the bad ones, because browsers learn new headers. Its cookies stay in the server's memory and go back to it alone; in the browser they would lie beside the person's session. A redirect is followed by the server, at most five times and only on the same port. A kind of file that it does not name is guessed by the server and never by the browser. Kinds that a browser would show as a page without our script and our line, such as SVG and XML, are given as a download when they are opened as a page. Text is always given as UTF-8, so that what was read here is what the browser reads.
+
+**What a program is told is only what is its own.** Not the session, not an `Authorization` header, not where the person sits or what the address of the preview is. It believes that it is asked at `localhost`, because servers for development refuse others.
+
+**A program's preview ends with it,** and with what ends any preview. What is open then is cut at once. A session that only runs out is noticed within 20 seconds. One preview has 64 connections at a time, and an answer in which nothing moves for 60 seconds is given up, but for event streams and WebSockets.
+
+**Programs have a switch of their own.** `programsReady` in `packages/core/src/preview/programs.ts` closes all doors of the server when it is false. `tests/browser-proofs/preview.spec.ts` runs a hostile program that sets every header we know of a use for, in the command sandbox where the machine has one, and says which of the two it did.
 
 ## The terminal
 
@@ -36,7 +46,7 @@ People who work on code want to start a program, watch it and answer it, without
 
 **Protected files are looked at too.** A shell could write settings that other tools obey later, such as `.vscode` or `.mcp.json`. Saving over one that exists is refused. New ones are taken away when the terminal ends, are kept in the history of the files, and the terminal says so. Files that the server itself brought with a pull or a switch of the branch stay. The same now holds for commands that the assistant leaves running in the background.
 
-**The assistant has no part in it.** It neither sees a terminal nor types into one. A person can add a selection to a message. API keys and apps cannot open one either: a browser session is needed. The audit log says that a terminal was opened, never what was typed.
+**The assistant has no part in it.** It neither sees a terminal nor types into one, and none of its commands is offered a port that was opened there. Ports are found only in what the terminal prints, because trying the usual ones would disturb a program that somebody watches; a person can also name one. A person can add a selection to a message. API keys and apps cannot open one either: a browser session is needed. The audit log says that a terminal was opened, never what was typed.
 
 **Limits.** Four running for a person and twelve on the server. One that nobody used for twelve hours ends, and so do all when the person is signed out everywhere or the server restarts.
 

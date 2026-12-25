@@ -184,7 +184,8 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Notifications on a phone](docs/guide/notifications.md) through ntfy, or in a program of yours through a webhook, when no page is open. Off until the administrator allows a server for them.
 - An icon on the [home screen of a phone](docs/guide/phone.md). An iPhone opens it as an app of its own. Android installs it only from an address with https, and otherwise keeps a shortcut.
 - A [safe address](docs/guide/address.md) with https for a server at home, set up in the settings and checked on your phone. The server can get and renew the certificate itself. Nothing is opened to the internet.
-- Replies [read aloud](docs/guide/voice.md) with the voices of your own phone or computer. The text does not leave the device for it.
+- Replies [read aloud](docs/guide/voice.md) with the voices of your own phone or computer, for which the text does not leave the device, or with a model for speech that your group runs.
+- [Dictating](docs/guide/voice.md#dictating) into the message box, with a model for speech that your group runs. The sound is never kept.
 - Memory across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
 
@@ -215,7 +216,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Notifications](docs/guide/notices.md): what you are told, and where. [On a phone](docs/guide/notifications.md): setting up ntfy or a webhook, and who reads the text.
 - [On the home screen of a phone](docs/guide/phone.md): iPhone, Android, and what needs an address with https.
 - [Pictures](docs/guide/pictures.md): where they are shown, and what to do when one is not.
-- [Reading aloud](docs/guide/voice.md): what is read, choosing a voice, and what to do when nothing is heard.
+- [Speaking and listening](docs/guide/voice.md): reading aloud, dictating, and which programs have models for speech.
 - [A safe address](docs/guide/address.md): four ways to https at home, who learns what, and what to do when a phone finds nothing.
 - [Research](docs/guide/research.md): starting it, the plan, reading the report, and what leaves the server.
 - [Work that starts by itself](docs/guide/starts.md): times, calls from other programs, feeds, repositories, mail and files, and what happens when nobody is there.

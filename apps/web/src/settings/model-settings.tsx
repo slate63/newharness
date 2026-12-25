@@ -1,4 +1,4 @@
-import type { Connection, ConnectionModel, ModelRef, ModelRoles, Params } from "@newharness/protocol";
+import type { Connection, ConnectionModel, ModelRef, ModelRoles, Params, Result } from "@newharness/protocol";
 import { useState } from "react";
 import { attempt, call } from "../state/calls.ts";
 import { dropConnection, findModel, models, nameAmong, putConnection, putModel } from "../state/models.ts";
@@ -99,7 +99,7 @@ function ModelRow({ connectionId, byHand, model, editable }: { connectionId: str
       <div className="row-main">
         <p className="download-name">{name}</p>
         <p className="facts">
-          {model.purpose === "embedding" ? <span>{words.embedding}</span> : (
+          {model.purpose !== "chat" ? <span>{words.purposes[model.purpose]}</span> : (
             <>
               <span>{ability(words.tools, model.tools)}</span><span>{ability(words.reasoning, model.reasoning)}</span><span>{ability(words.vision, model.vision)}</span>
               <span title={words.cacheHelp}>{words.cache[model.cache]}</span>
@@ -196,11 +196,36 @@ function Roles({ connections, roles }: { connections: Connection[]; roles: Model
       })}
     </>
   );
+  const canSpeech = shared.some((connection) => connection.models.some(({ purpose }) => purpose === "transcription" || purpose === "speech"));
   return (
-    <div className="grid-three">
-      <SelectField label={words.main} help={words.mainHelp} value={encode(roles.main)} onChange={(value) => choose({ main: decode(value) })}>{options("chat", roles.main)}</SelectField>
-      <SelectField label={words.utility} help={words.utilityHelp} value={encode(roles.utility)} onChange={(value) => choose({ utility: decode(value) })}>{options("chat", roles.utility)}</SelectField>
-      <SelectField label={words.embeddingRole} help={words.embeddingHelp} value={encode(roles.embedding)} onChange={(value) => choose({ embedding: decode(value) })}>{options("embedding", roles.embedding)}</SelectField>
-    </div>
+    <>
+      <div className="grid-three">
+        <SelectField label={words.main} help={words.mainHelp} value={encode(roles.main)} onChange={(value) => choose({ main: decode(value) })}>{options("chat", roles.main)}</SelectField>
+        <SelectField label={words.utility} help={words.utilityHelp} value={encode(roles.utility)} onChange={(value) => choose({ utility: decode(value) })}>{options("chat", roles.utility)}</SelectField>
+        <SelectField label={words.embeddingRole} help={words.embeddingHelp} value={encode(roles.embedding)} onChange={(value) => choose({ embedding: decode(value) })}>{options("embedding", roles.embedding)}</SelectField>
+      </div>
+      <h3>{words.speech}</h3>
+      {!canSpeech && <p className="help">{words.noSpeech}</p>}
+      <div className="grid-two">
+        <SelectField label={words.listening} help={words.listeningHelp} value={encode(roles.transcription)} onChange={(value) => choose({ transcription: decode(value) })}>{options("transcription", roles.transcription)}</SelectField>
+        <SelectField label={words.speaking} help={words.speakingHelp} value={encode(roles.speech)} onChange={(value) => choose({ speech: decode(value) })}>{options("speech", roles.speech)}</SelectField>
+      </div>
+      {(roles.transcription ?? roles.speech) && <SpeechTest key={encode(roles.transcription) + encode(roles.speech)} />}
+    </>
+  );
+}
+
+/** Tries the chosen models with a sentence of the server's own. */
+function SpeechTest() {
+  const [result, setResult] = useState<Result<"voice.test"> | null>(null);
+  const test = (): Promise<unknown> => attempt(async () => {
+    setResult(null);
+    setResult(await call("voice.test", {}));
+  });
+  return (
+    <>
+      <div className="row-actions"><ActionButton small busyLabel={words.testing} action={test}>{words.testSpeech}</ActionButton></div>
+      <div role="status">{result && (result.problem ? <Notice tone="error">{result.problem}</Notice> : <Notice tone="info">{words.speechResult(result)}</Notice>)}</div>
+    </>
   );
 }

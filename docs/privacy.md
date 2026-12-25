@@ -75,7 +75,9 @@ Pages come only from your server. The interface loads nothing from other hosts, 
 
 **Installing the app on Android** is done by the browser. Chrome sends the name, the icons and the address of your NewHarness server to Google for it, and other browsers may send them to their makers. The page says so beside the button **Install**. Putting it on the home screen of an iPhone, or only a shortcut on Android, needs none of that. The [guide](guide/phone.md) says more.
 
-**Read aloud** uses only voices that the browser says work on your device, so the text of the reply is sent to nobody. Voices that a browser marks as its maker's online ones are never used. The [guide](guide/voice.md#voices) says more.
+**Read aloud** uses only voices that the browser says work on your device, so the text of the reply is sent to nobody. Only if you choose the server's voice does the text go to the model for speaking that the administrator chose. Voices that a browser marks as its maker's online ones are never used. The [guide](guide/voice.md#voices) says more.
+
+**Dictate** sends what you say to the model for listening that the administrator chose, or to nobody when the browser recognises speech on the device itself. The settings name the machine. The server keeps neither the sound nor a record of it. What the program with the model keeps is up to that program.
 
 ## What comes in
 

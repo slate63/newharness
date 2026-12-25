@@ -44,6 +44,7 @@ type Heard = {
 type Stored = { name: string; kind: ConnectionKind; address: string; enabled: boolean; models: ConnectionModel[]; problem: string | null; offeredAtOnce: number | null; custom: ConnectionCustom };
 export type SaveConnection = { id?: string | undefined; name: string; kind: ConnectionKind; address: string; key?: string | undefined; enabled: boolean; custom?: ConnectionCustom | undefined; headers?: Record<string, string> | undefined };
 const usual: ConnectionCustom = { apiPath: "", modelNames: [], contextSize: null, extraBody: {} };
+const noRoles: ModelRoles = { main: null, utility: null, embedding: null, transcription: null, speech: null };
 /** What the core itself decides about a request; an endpoint's extra fields may not replace it. */
 const ownFields = ["model", "messages", "system", "stream", "stream_options", "tools", "tool_choice"];
 
@@ -540,7 +541,7 @@ export class Connections {
     this.#lengthChanged(userId, connection.scope === "shared");
   }
 
-  roles(): ModelRoles { return readServerValue<ModelRoles>(this.#server, "roles", { main: null, utility: null, embedding: null }); }
+  roles(): ModelRoles { return { ...noRoles, ...readServerValue<Partial<ModelRoles>>(this.#server, "roles", {}) }; }
   setRoles(change: { [K in keyof ModelRoles]?: ModelRoles[K] | undefined }): ModelRoles {
     const next = { ...this.roles(), ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)) } as ModelRoles;
     writeServerValue(this.#server, "roles", next);

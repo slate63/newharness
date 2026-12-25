@@ -32,7 +32,10 @@ const ticketPath = /^\/api\/download\/([\w-]+)$/;
 export const loggedPath = (url: string | undefined): string => (url ?? "").split("?")[0]?.replace(/^\/(panel|preview)\/.*$/s, "/$1/…") ?? "";
 
 /** A route another feature adds: uploads, side-panel items, connector sign-in. Returns false when the path is not its own. */
-export type Route = (request: IncomingMessage, response: ServerResponse, url: URL, signedIn: () => Caller | undefined) => Promise<boolean>;
+export type Route = ((request: IncomingMessage, response: ServerResponse, url: URL, signedIn: () => Caller | undefined) => Promise<boolean>) & {
+  /** Its paths where what is sent is never kept, so that neither its size nor room on the disk is asked for. */
+  keepsNothing?: readonly string[];
+};
 
 /**
  * For what a feature answers at a host of its own below the server's name. Whatever it does, the answer can neither plant a cookie nor clear any,
@@ -118,6 +121,7 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
     createReadStream(file).pipe(response);
   }
 
+  const keptNowhere = new Set(routes.flatMap(({ keepsNothing = [] }) => keepsNothing));
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", config.origin);
     const path = url.pathname;
@@ -143,7 +147,7 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
       const caller = signedIn();
       if (caller && mustAddFactor(caller.user.id)) return void json(response, 403, { problem: factorProblem });
       // Every upload is a POST to a route of its own; a person at their limit is refused before anything is read.
-      if (caller && request.method === "POST") {
+      if (caller && request.method === "POST" && !keptNowhere.has(path)) {
         const size = Number(request.headers["content-length"] ?? Number.NaN);
         if (!Number.isSafeInteger(size)) return void json(response, 411, { problem: "The upload did not say how large it is." });
         const release = await services.disk.ensureRoom(caller.user.id, size);

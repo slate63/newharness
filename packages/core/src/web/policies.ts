@@ -1,3 +1,5 @@
+import { keepsSecureCookies } from "./origin.ts";
+
 /** Headers for the interface itself. It never runs model-written script and loads nothing from elsewhere. */
 export function interfaceHeaders(input: { origin: string; panelOrigin: string }): Record<string, string> {
   const socket = input.origin.replace(/^http/, "ws");
@@ -11,7 +13,8 @@ export function interfaceHeaders(input: { origin: string; panelOrigin: string })
     "referrer-policy": "no-referrer",
     "cross-origin-opener-policy": "same-origin",
     "x-dns-prefetch-control": "off",
-    "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()",
+    // For dictating. Browsers give the microphone only to a safe address. The side panel's frames never get it.
+    "permissions-policy": `camera=(), ${keepsSecureCookies(input.origin) ? "microphone=(self), on-device-speech-recognition=(self)" : "microphone=()"}, geolocation=(), payment=(), usb=(), serial=(), bluetooth=()`,
   };
 }
 

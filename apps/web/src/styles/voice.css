@@ -8,3 +8,11 @@
 [data-reading] { border-radius: 4px; background-color: var(--accent-soft); box-shadow: 0 0 0 0.35rem var(--accent-soft); }
 .code[data-reading] { border-radius: var(--radius); }
 @media (forced-colors: active) { [data-reading] { outline: 2px solid Highlight; outline-offset: 0.3rem; } }
+.composer-line > .dictate { flex: none; margin-block: 0.45rem 0; margin-inline: 0 0.35rem; }
+.dictate-on { background: var(--accent-soft); color: var(--accent); }
+.dictate-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.55rem 0.95rem 0; color: var(--muted); font-size: var(--small); }
+.dictate-bar[hidden] { display: none; }
+.dictate-problem { padding: 0.55rem 0.6rem 0; }
+.dictate-level { inline-size: 6rem; block-size: 0.35rem; overflow: hidden; border-radius: 1rem; background: var(--line); }
+.dictate-level > span { display: block; block-size: 100%; border-radius: inherit; background: var(--accent); }
+.dictate-time { font-variant-numeric: tabular-nums; }

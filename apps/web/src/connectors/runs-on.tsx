@@ -46,7 +46,7 @@ function Place({ runsOn, onChoose, isNew = false, replaced = false }: { runsOn: 
   // The menu keeps its place among these, so that the focus is still on its button once something was chosen.
   return (
     <section className="runs-on" aria-label={words.title}>
-      {!isNew && <h2 className="group-title">{words.title}</h2>}
+      {isNew ? !leads && <p className="field-label">{words.title}</p> : <h2 className="group-title">{words.title}</h2>}
       {leads && <Notice>{!replaced && <><strong>{lead.noPrograms}</strong> </>}{lead.elsewhere}{none && !mayAdd && ` ${strings.devices.notYours}`}</Notice>}
       {leads && none && mayAdd && <a className="button button-plain button-small" href={routeAddress({ screen: "settings", section: "computers" })}>{lead.setUpComputer}</a>}
       {(list.length > 0 || !isHere) && (

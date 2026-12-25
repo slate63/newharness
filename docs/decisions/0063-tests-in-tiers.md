@@ -28,3 +28,4 @@ What is given up:
 
 - A draft does not show that a slow test fails. Whoever works on what those tests cover runs `pnpm test:slow --changed origin/main`, or marks the pull request as ready.
 - `pnpm test:fast` finds the tests by what they import. What they read from the disk is named in `vitest.config.ts`; a change there runs all of them.
+

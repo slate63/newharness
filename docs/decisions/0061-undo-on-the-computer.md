@@ -33,6 +33,7 @@ Before the assistant changes a file in a folder that a person linked from their 
 
 ## What is given up
 
+- When the app ends in the middle of a write, an unfinished file named `.nh-….tmp` can stay beside the file. The assistant never sees it, and the file itself is whole.
 - Before each change the old content is read and written once more, and the disk is waited for twice.
 - Two linked folders with the same large file keep it twice.
 - Going back to a message works only for messages in which the assistant used the folder. For another one the computer says that it kept nothing for it.

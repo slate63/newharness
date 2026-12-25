@@ -142,6 +142,8 @@ export class Holder {
   async putBack(folderId: string, what: What, { force = [] }: { force?: readonly string[] } = {}): Promise<PutBackDone> {
     const own = this.#own(folderId);
     if (!own) throw new Problem("not-found", words.unlinked);
+    // The folder's process alone uses what is kept for it.
+    if (this.#options.carry && !this.#options.carryBack) throw new Problem("unavailable", "Nothing can be put back here.");
     const { signal } = new AbortController();
     const leave = await this.#placesOf(folderId).changing.take(signal);
     const call = this.#noted(() => this.#calls.begin(folderId, "putBack", typeof what === "object" && "path" in what ? what.path : ""));

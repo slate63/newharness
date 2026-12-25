@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, rmSync } from "node:fs";
-import { isAbsolute, join, posix, relative, sep } from "node:path";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { DamagedContent, describer, Snapshots } from "@newharness/core/snapshots";
 import { changedSince, FileError, type FileStat, missing, type WorkspaceFiles } from "@newharness/core/workspace/files";
 import type { HolderResult } from "@newharness/protocol/holder";
@@ -37,6 +37,7 @@ const mostWaste = 2000;
 
 const words = {
   noRoom: "There is no room on this computer to keep the old text, so nothing was changed.",
+  place: "What is kept for an undo cannot lie in the linked folder, nor around it. Nothing was changed.",
   notKept: "This computer could not keep the old text, so nothing was changed.",
   tooLarge: (path: string, most: number) => `${path} is larger than ${Math.floor(most / 1048576)} MB, so what it holds cannot be kept for an undo. Nothing was changed.`,
   unreadable: (path: string) => `${path} cannot be read by this computer's app, so what it holds cannot be kept for an undo. Nothing was changed.`,
@@ -52,26 +53,34 @@ const sameStat = (a: FileStat, b: FileStat) => a.kind === b.kind && a.inode === 
 const above = (path: string): string[] => path.split("/").slice(0, -1).map((_, index, steps) => steps.slice(0, index + 1).join("/"));
 
 type Now = State | "other";
-/** What stands under a name now. "other": a link, something that cannot be looked at, or a name below one of these. */
-async function nowAt(files: WorkspaceFiles, path: string): Promise<{ now: Now; stat?: FileStat }> {
-  try {
-    const stat = await files.stat(path);
-    if (!stat) return { now: null };
-    if (stat.kind === "folder") return { now: "folder", stat };
-    if (stat.kind !== "file") return { now: "other", stat };
-    const hash = await files.hash(path);
-    if (hash === null) return { now: "other", stat };
-    return { now: { hash, mode: stat.mode, bytes: stat.bytes }, stat };
-  } catch (error) {
-    if (!(error instanceof FileError)) throw error;
-    // Nothing is below a file. What is below a link belongs to somebody else.
-    if (error.fileCode === "ENOTDIR") for (const step of above(path)) {
-      const kind = (await files.stat(step))?.kind;
-      if (kind === "file" || kind === undefined) return { now: null };
-      if (kind !== "folder") break;
+/** `away`: the name of a folder above it that is not there now, or is no folder. Then nobody knows what became of the file. */
+type Seen = { now: Now; stat?: FileStat; away?: string };
+/** What stands under a name now. "other": a link, or something that cannot be looked at. That nothing is there is only said of a folder that was opened and read. */
+async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
+  let last: Seen = { now: "other" };
+  // While folders are renamed, one look can contradict the next.
+  for (let tries = 0; tries < 3; tries++) {
+    try {
+      const stat = await files.stat(path);
+      if (stat?.kind === "folder") return { now: "folder", stat };
+      if (stat) {
+        const hash = stat.kind === "file" ? await files.hash(path) : null;
+        return hash === null ? { now: "other", stat } : { now: { hash, mode: stat.mode, bytes: stat.bytes }, stat };
+      }
+      const folder = posix.dirname(path), name = foldedName(posix.basename(path));
+      if (!(await files.list(folder === "." ? "" : folder)).some((each) => foldedName(each.name) === name)) return { now: null };
+    } catch (error) {
+      if (!(error instanceof FileError)) throw error;
+      last = { now: "other" };
     }
-    return { now: "other" };
+    for (const step of above(path)) {
+      const kind = (await files.stat(step).catch(() => undefined))?.kind;
+      if (kind === "folder") continue;
+      last = { now: kind === undefined || kind === "file" ? null : "other", away: step };
+      break;
+    }
   }
+  return last;
 }
 /** The sentences of the core speak of the server, which has no part in this. */
 export const asApp = (message: string): string => message.replace(/^The server (has|may)/, "This computer's app $1");
@@ -101,27 +110,33 @@ type Planning = { works: Work[]; folders: { group: Group; net: Net; now: Now }[]
  * change is made. One process may use it for one folder at a time. `files` are always those of the linked folder, opened for the length of a call.
  */
 export class FolderUndo {
-  readonly #place: string;
-  readonly #lines: LineFile;
-  readonly #store: Snapshots;
+  readonly #where: { folder: string; folderId: string; host: string };
   readonly #limits: UndoLimits;
+  #opened: { lines: LineFile; store: Snapshots } | undefined;
   #book: UndoBook | undefined;
   #written = 0;
   #last: Promise<unknown> = Promise.resolve();
 
-  /** `folder` is the app's own for the undo of all folders, and `host` the linked folder. */
-  constructor({ folder, folderId, host, limits = {} }: { folder: string; folderId: string; host: string; limits?: Partial<UndoLimits> }) {
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const real = realpathSync.native(folder);
-    const isIn = (path: string, other: string) => { const way = relative(other, path); return !(way === ".." || way.startsWith(`..${sep}`) || isAbsolute(way)); };
-    // The assistant could read there what was kept, and change it.
-    if (isIn(real, host) || isIn(host, real)) throw new Error("What is kept for an undo cannot lie in the linked folder, nor around it.");
-    this.#place = placeOf(real, folderId);
-    mkdirSync(this.#place, { recursive: true, mode: 0o700 });
-    this.#lines = new LineFile(linesIn(this.#place));
-    this.#store = new Snapshots(join(this.#place, "kept"));
+  /** `folder` is the app's own for the undo of all folders, and `host` the linked folder. Nothing is opened before something is to be kept or put back. */
+  constructor({ limits = {}, ...where }: { folder: string; folderId: string; host: string; limits?: Partial<UndoLimits> }) {
+    this.#where = where;
     this.#limits = { ...undoLimits, ...limits };
   }
+  #open(): { lines: LineFile; store: Snapshots } {
+    const { folder, folderId, host } = this.#where;
+    // Looked at before anything is made there.
+    let there = resolve(folder);
+    while (!existsSync(there)) there = dirname(there);
+    const real = join(realpathSync.native(there), relative(there, resolve(folder)));
+    const isIn = (path: string, other: string) => { const way = relative(other, path); return !(way === ".." || way.startsWith(`..${sep}`) || isAbsolute(way)); };
+    // The assistant could read there what was kept, and change it.
+    if (isIn(real, host) || isIn(host, real)) throw new Problem("unavailable", words.place);
+    const place = placeOf(real, folderId);
+    mkdirSync(place, { recursive: true, mode: 0o700 });
+    return { lines: new LineFile(linesIn(place)), store: new Snapshots(join(place, "kept")) };
+  }
+  get #lines(): LineFile { return (this.#opened ??= this.#open()).lines; }
+  get #store(): Snapshots { return (this.#opened ??= this.#open()).store; }
   /** One after the other: whoever looks sees no change half done. */
   #inTurn<T>(work: () => Promise<T>): Promise<T> {
     const next = this.#last.then(work);
@@ -132,7 +147,8 @@ export class FolderUndo {
   /** The book, with everything settled that was cut short when the process ended. */
   async #ready(files: WorkspaceFiles): Promise<UndoBook> {
     if (this.#book) return this.#book;
-    const lines = this.#lines.read();
+    let lines: unknown[];
+    try { lines = this.#lines.read(); } catch (error) { throw unkept(error); }
     this.#written = lines.length;
     const book = UndoBook.from(lines);
     for (const entry of book.pending) await this.#settle(files, book, entry);
@@ -191,12 +207,12 @@ export class FolderUndo {
     try { await this.#store.put(bytes, { lasting: true }); } catch (error) { throw unkept(error); }
   }
 
-  /** Before the first call of a turn. Where it cannot be written down, the changes of the turn still name it. */
+  /** Before the first call of a turn. Where nothing can be kept, looking goes on, and each change says why it is not made. */
   turn(files: WorkspaceFiles, by: By, eventId: string): Promise<void> {
     return this.#inTurn(async () => {
       const book = await this.#ready(files);
       if (by.conversationId !== null && book.currentTurn(whoOf(by)) !== eventId) this.#note(book, { turn: eventId, who: whoOf(by), at: Date.now() });
-    });
+    }).catch(() => undefined);
   }
 
   /**

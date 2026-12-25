@@ -64,6 +64,8 @@ export class Skills {
   ranker: Ranker = lexicalRanker;
   /** The skills that what this person has installed brings. Asked again at every use. */
   brought: (space: UserSpace) => BroughtSkill[] = () => [];
+  /** The hash of what is offered to a person now under this id. Undefined when it is not. */
+  offered: (space: UserSpace, offerId: string) => string | undefined = () => undefined;
   /** The way to have a helper do a skill. Without it every skill runs in the conversation. */
   apart: RunOne | undefined;
   /** Finds the model that a skill which runs apart names. */
@@ -76,7 +78,7 @@ export class Skills {
 
   library(space: UserSpace): SkillLibrary {
     let library = this.#libraries.get(space.id);
-    if (!library) this.#libraries.set(space.id, (library = new SkillLibrary(space.db, space.folder, this.#bundled, () => this.brought(space))));
+    if (!library) this.#libraries.set(space.id, (library = new SkillLibrary(space.db, space.folder, this.#bundled, () => this.brought(space), (offerId) => this.offered(space, offerId))));
     return library;
   }
   forget(userId: string): void { this.#libraries.delete(userId); }

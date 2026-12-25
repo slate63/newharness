@@ -86,7 +86,7 @@ export const accountHandlers: Handlers = {
       if (change.updateCheck) void s.updates.check();
       if (change.builtInMcp !== undefined) s.bus.toEveryone({ type: "connectors.changed" });
       // Every page shows or hides what there is to share.
-      if (change.sharing !== undefined) s.bus.toEveryone({ type: "shares.changed" });
+      if (change.sharing !== undefined) for (const type of ["shares.changed", "offers.changed"] as const) s.bus.toEveryone({ type });
       s.accounts.audit(user.username, "changed server settings", Object.keys(change).join(", "));
       s.bus.toEveryone({ type: "server.changed", offline: next.offline, modelReady: s.connections.defaultModel(user.id) !== undefined });
       return next;

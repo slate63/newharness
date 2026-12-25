@@ -14,6 +14,10 @@ export class Agreements {
   }
   /** Whether there is one whose subject begins with this. */
   anyBelow(kind: string, start: string): boolean { return this.#db.get("SELECT 1 AS one FROM agreements WHERE kind = ? AND starts_with(subject, ?) LIMIT 1", kind, start) !== undefined; }
+  /** Agrees to the same for other subjects: each that begins with `from`, with `to` in its place. */
+  copyBelow(kind: string, from: string, to: string): void {
+    this.#db.run("INSERT INTO agreements (kind, subject, hash, at) SELECT kind, ? || substr(subject, length(?) + 1), hash, at FROM agreements WHERE kind = ? AND starts_with(subject, ?) ON CONFLICT (kind, subject) DO NOTHING", to, from, kind, from);
+  }
   forget(kind: string, subject: string): void { this.#db.run("DELETE FROM agreements WHERE kind = ? AND subject = ?", kind, subject); }
   /** All whose subject begins with this. */
   forgetBelow(kind: string, start: string): void { this.#db.run("DELETE FROM agreements WHERE kind = ? AND starts_with(subject, ?)", kind, start); }

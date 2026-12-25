@@ -18,6 +18,7 @@ import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
 import { TextField } from "../ui/field.tsx";
 import { formatWhen } from "../ui/format.ts";
 import { MenuItem, Popover } from "../ui/popover.tsx";
+import { DeleteCopyToo, useCopyToKeep } from "../workspaces/copies.tsx";
 import { exportConversation } from "./export.ts";
 
 const words = strings.menu;
@@ -106,11 +107,14 @@ function DeleteDialog({ conversation, title, onClose }: { conversation: Conversa
   const { id, incognito } = conversation;
   const [busy, setBusy] = useState(false);
   const [keepItems, setKeepItems] = useState(false);
+  const copy = useCopyToKeep(id);
+  const [both, setBoth] = useState(false);
   const count = useItemCount(!incognito, () => itemsOfChat(id), onClose);
   const remove = async (): Promise<void> => {
     setBusy(true);
     await attempt(async () => {
       await call("conversations.delete", { id, keepItems });
+      if (copy && both) await call("workspaces.delete", { id: copy.id });
       const current = route.get();
       if (current.screen === "conversation" && current.id === id) go({ screen: "new" });
       dropConversation(id);
@@ -120,6 +124,7 @@ function DeleteDialog({ conversation, title, onClose }: { conversation: Conversa
   return (
     <ConfirmDialog danger busy={busy || (!incognito && count === null)} onClose={onClose} onConfirm={() => void remove()} title={incognito ? words.closeIncognitoTitle : words.deleteTitle}
       text={incognito ? words.closeIncognitoText : words.deleteText(title)} action={incognito ? words.closeIncognito : words.delete}>
+      {copy && <DeleteCopyToo copy={copy} checked={both} onChange={setBoth} />}
       <KeepItems count={count} checked={keepItems} onChange={setKeepItems} />
     </ConfirmDialog>
   );

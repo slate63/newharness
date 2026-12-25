@@ -8,6 +8,7 @@ import type { Services } from "../server/services.ts";
 import { DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
+import { copyWork, type StartCopy } from "../workspace/copy-work.ts";
 import { checkCopy, checkDraft } from "./check.ts";
 import { attachContent, betweenArrivals } from "./content.ts";
 import type { NamedTool } from "./unattended.ts";
@@ -15,6 +16,12 @@ import type { NamedTool } from "./unattended.ts";
 export type StartServices = {
   jobs: Pick<Jobs, "create" | "get" | "goingFor">; engine: Pick<Engine, "notices" | "announce">; settings: () => ServerSettings; push: (userId: string, event: PushedEvent) => void;
   workspaceExists: (space: UserSpace, id: string) => boolean; projectExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
+  /** Why no copy can be made of a workspace, or undefined. */
+  copyRefusal: (space: UserSpace, workspaceId: string) => string | undefined;
+  /** The copy that the next run works in, brought up to date. `kept` is the one of the runs before. */
+  copyFor: (space: UserSpace, workspaceId: string, kept: string | undefined) => Promise<StartCopy>;
+  /** The start is gone. Its copy goes too, unless it holds something to bring back. */
+  dropCopy: (space: UserSpace, copyId: string) => void;
   /** Attaches what came from outside to the conversation it began. */
   attach: (space: UserSpace, conversationId: string, content: string | null, startedBy: StartedBy) => Promise<Attachment>;
 };
@@ -23,7 +30,7 @@ export type ScheduleInput = {
   enabled: boolean; cron: string; timeZone: string; web?: boolean | undefined;
 };
 
-type Kept = Pick<Schedule, "nextRunAt" | "lastRunAt" | "lastJobId"> & { problem?: string; /** The tools of `tools`, as they were when the person named them. */ named?: NamedTool[] };
+type Kept = Pick<Schedule, "nextRunAt" | "lastRunAt" | "lastJobId"> & { problem?: string; /** The tools of `tools`, as they were when the person named them. */ named?: NamedTool[]; /** The copy of the workspace that its runs work in. */ copyId?: string };
 /** As schedules were always written, and as `schedules.save` still writes them. */
 type OldBody = Omit<Schedule, "id" | "version"> & Kept;
 type NewBody = StartDraft & Kept;
@@ -56,6 +63,8 @@ const isNothing = (answer: string): boolean => /^nothing\.?$/i.test(answer.trim(
 export class Starts implements Starter {
   readonly #s: StartServices;
   readonly #clock: () => number;
+  /** Runs whose copy is being made or brought up to date, by the id of the run. */
+  readonly #preparing = new Map<string, { startId: string; done: Promise<void> }>();
   /** Called at every look at the clock, for the starts that watch something. */
   watch: (spaces: readonly UserSpace[], at: number) => void = () => {};
   constructor(services: StartServices) { this.#s = services; this.#clock = services.clock ?? Date.now; }
@@ -132,9 +141,13 @@ export class Starts implements Starter {
     checkDraft(start);
     if (start.does.kind === "agent" && !this.#s.workspaceExists(space, start.does.workspaceId)) throw notFound("workspace");
     if (start.does.kind === "chat" && start.does.projectId !== null && !this.#s.projectExists(space, start.does.projectId)) throw notFound("project");
+    if (start.does.kind === "agent" && start.does.ownCopy) {
+      const refusal = this.#s.copyRefusal(space, start.does.workspaceId);
+      if (refusal) throw new UserError("refused", refusal);
+    }
     const when = start.when.kind === "repeat" ? { ...start.when, cron: start.when.cron.trim() } : start.when;
     const startId = id ?? newId();
-    this.#save(space, startId, { ...start, when, nextRunAt: this.#next({ ...start, when }), lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null, ...(named.length ? { named } : {}) });
+    this.#save(space, startId, { ...start, when, nextRunAt: this.#next({ ...start, when }), lastRunAt: existing?.lastRunAt ?? null, lastJobId: existing?.lastJobId ?? null, ...(named.length ? { named } : {}), ...(existing?.copyId === undefined ? {} : { copyId: existing.copyId }) });
     return this.get(space, startId);
   }
   /** What the person agreed to when they named the tools. One that is not among them asks as usual. */
@@ -143,7 +156,13 @@ export class Starts implements Starter {
     const { tools } = draftOf(body as Body);
     return named.filter(({ full }) => tools.includes(full));
   }
-  delete(space: UserSpace, id: string): void { if (!space.db.run("DELETE FROM schedules WHERE id = ?", id)) throw notFound("start"); this.#tellPages(space); }
+  delete(space: UserSpace, id: string): void {
+    const row = space.db.get("SELECT * FROM schedules WHERE id = ?", id);
+    if (!row || !space.db.run("DELETE FROM schedules WHERE id = ?", id)) throw notFound("start");
+    const { copyId } = this.#body(row);
+    if (copyId !== undefined) this.#s.dropCopy(space, copyId);
+    this.#tellPages(space);
+  }
 
   // Schedules: the repeating agent work among the starts, in the shape it has always had
 
@@ -190,11 +209,14 @@ export class Starts implements Starter {
     }
   }
   /** Begins one now and returns its job. What keeps it from beginning is an error, as for a job that is started by hand. */
-  runSchedule(space: UserSpace, id: string): Job {
+  async runSchedule(space: UserSpace, id: string): Promise<Job> {
     this.schedule(space, id);
     const { run, problem } = this.#launch(space, this.get(space, id), { byHand: true });
     if (problem) throw problem;
-    return this.#s.jobs.get(space, run.jobId as string);
+    await this.#preparing.get(run.id)?.done;
+    const { jobId, reason } = this.#readRun(space, run.id);
+    if (!jobId) throw new UserError("conflict", reason || "It did not begin.");
+    return this.#s.jobs.get(space, jobId);
   }
 
   // Keys of what came in, so that nothing starts work twice
@@ -283,8 +305,9 @@ export class Starts implements Starter {
   }
   runNow(space: UserSpace, id: string): StartRun { return this.begin(space, this.get(space, id), { by: "hand" }); }
 
-  #launch(space: UserSpace, start: Start, { byHand, runId, content, isPrivate = true }: { byHand: boolean; runId?: string; content?: string | undefined; isPrivate?: boolean }): { run: StartRun; problem?: UserError } {
+  #launch(space: UserSpace, start: Start, { byHand, runId, content, isPrivate = true, copyId }: { byHand: boolean; runId?: string; content?: string | undefined; isPrivate?: boolean; /** The copy it works in is ready. */ copyId?: string }): { run: StartRun; problem?: UserError } {
     const { does, name, prompt } = start;
+    if (does.kind === "agent" && does.ownCopy && copyId === undefined) return this.#prepare(space, start, { byHand, runId, content, isPrivate });
     const id = runId ?? this.#record(space, start.id, "started", "", content ?? null);
     const lastRunAt = new Date(this.#clock()).toISOString();
     try {
@@ -298,21 +321,57 @@ export class Starts implements Starter {
       checkCopy(start, content !== undefined);
       if (does.kind === "agent" && !this.#s.workspaceExists(space, does.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
       if (does.kind === "chat" && does.projectId !== null && !this.#s.projectExists(space, does.projectId)) throw new UserError("not-found", "Its project was deleted.");
-      const place = does.kind === "agent" ? { kind: "agent" as const, workspaceId: does.workspaceId, mode: does.mode, limits: does.limits, hostsClosed: !does.hosts } : { kind: "chat" as const, workspaceId: null, projectId: does.projectId, mode: "ask" as const };
+      const place = does.kind === "agent" ? { kind: "agent" as const, workspaceId: copyId ?? does.workspaceId, mode: does.mode, limits: does.limits, hostsClosed: !does.hosts } : { kind: "chat" as const, workspaceId: null, projectId: does.projectId, mode: "ask" as const };
       const job = this.#s.jobs.create(space, { ...place, prompt, title: name, model: start.model ?? undefined, scheduleId: start.id, web: does.web || undefined, ...(content === undefined ? {} : { searchesAsk: isPrivate, startedBy: { kind: start.when.kind, private: isPrivate } }) });
       space.db.run("UPDATE start_runs SET state = 'started', reason = '', conversation_id = ?, job_id = ? WHERE id = ?", job.conversationId, job.id, id);
       this.#change(space, start.id, { lastRunAt, lastJobId: job.id });
       if (does.kind === "chat") this.#archiveOlder(space, start.id);
       return { run: this.#readRun(space, id) };
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      if (!(error instanceof UserError)) this.#s.log(`Start ${start.id}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
-      const problem = error instanceof UserError ? error : new UserError("internal", "Something went wrong inside the server.");
-      this.#setRun(space, id, "failed", problem.message);
-      // Whoever began it by hand is told by the page.
-      if (!this.#failed(space, start) && !byHand) this.#s.engine.notices.tell(space, { kind: "schedule", title: name, ...notStarted(problem.message) });
-      return { run: this.#readRun(space, id), problem };
+      return { run: this.#readRun(space, id), problem: this.#notBegun(space, start, id, error, byHand) };
     }
+  }
+  #notBegun(space: UserSpace, start: Start, id: string, error: unknown, byHand: boolean): UserError {
+    if (error instanceof DatabaseError) throw error;
+    if (!(error instanceof UserError)) this.#s.log(`Start ${start.id}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    const problem = error instanceof UserError ? error : new UserError("internal", "Something went wrong inside the server.");
+    this.#setRun(space, id, "failed", problem.message);
+    // Whoever began it by hand is told by the page.
+    if (!this.#failed(space, start) && !byHand) this.#s.engine.notices.tell(space, { kind: "schedule", title: start.name, ...notStarted(problem.message) });
+    return problem;
+  }
+  /** Gets the copy ready that a run works in, and then begins it. The run stands there as waiting meanwhile, so a restart in between loses nothing. */
+  #prepare(space: UserSpace, start: Start, { byHand, runId, content, isPrivate }: { byHand: boolean; runId: string | undefined; content: string | undefined; isPrivate: boolean }): { run: StartRun } {
+    if (runId === undefined && [...this.#preparing.values()].some(({ startId }) => startId === start.id)) throw new UserError("conflict", "It is just beginning.");
+    const id = runId ?? this.#record(space, start.id, "waiting", "Its copy is being prepared.", content ?? null);
+    if (!this.#preparing.has(id)) {
+      const done = this.#begunInCopy(space, start, id, { byHand, content, isPrivate })
+        .catch((error: unknown) => { this.#s.log(`Start ${start.id}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`); })
+        .finally(() => this.#preparing.delete(id));
+      this.#preparing.set(id, { startId: start.id, done });
+    }
+    return { run: this.#readRun(space, id) };
+  }
+  async #begunInCopy(space: UserSpace, start: Start, id: string, { byHand, content, isPrivate }: { byHand: boolean; content: string | undefined; isPrivate: boolean }): Promise<void> {
+    // Whoever begins it still writes something down.
+    await Promise.resolve();
+    const { does } = start;
+    if (does.kind !== "agent") return;
+    const waits = () => space.db.get("SELECT 1 AS one FROM start_runs WHERE id = ? AND state = 'waiting'", id) !== undefined;
+    let copy: StartCopy;
+    try {
+      checkCopy(start, content !== undefined);
+      if (!this.#s.workspaceExists(space, does.workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
+      copy = await this.#s.copyFor(space, does.workspaceId, this.#body(this.#row(space, start.id)).copyId);
+    } catch (error) { if (waits()) this.#notBegun(space, start, id, error, byHand); return; }
+    if ("workspaceId" in copy && space.db.get("SELECT 1 AS one FROM schedules WHERE id = ?", start.id)) this.#change(space, start.id, { copyId: copy.workspaceId });
+    // Deleted or switched off meanwhile.
+    if (!waits()) return;
+    if ("workspaceId" in copy) { this.#launch(space, start, { byHand, runId: id, content, isPrivate, copyId: copy.workspaceId }); return; }
+    const last = space.db.get("SELECT reason FROM start_runs WHERE start_id = ? AND id <> ? ORDER BY at DESC LIMIT 1", start.id, id)?.reason;
+    this.#setRun(space, id, "skipped", copy.skipped);
+    // Only the first time in a row.
+    if (last !== copy.skipped && !byHand) this.#s.engine.notices.tell(space, { kind: "schedule", title: start.name, state: copy.skipped, text: "" });
   }
 
   // Calls of other programs. One is written down before it is answered, and begins a run as soon as the hour has room for one.
@@ -479,6 +538,7 @@ export function provideStarts(services: Services): Starts {
   const { bus, config, engine, jobs, projects, settings, spaces, workspaceExists } = services;
   const starts = new Starts({
     jobs, engine, settings, workspaceExists, log: config.log, push: (userId, event) => bus.toUser(userId, event), attach: (...given) => attachContent(services, ...given),
+    copyRefusal: (space, id) => services.workspaceManager.copyRefusal(space, id), copyFor: (...given) => copyWork(services).forStart(...given), dropCopy: (...given) => copyWork(services).drop(...given),
     projectExists: (space, id) => { try { projects.get(space, id); return true; } catch (error) { if (error instanceof UserError) return false; throw error; } },
   });
   known.set(spaces, starts);

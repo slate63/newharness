@@ -35,7 +35,7 @@ const mostRemembered = 300;
 const order = ["workspace", "plugin", "everyone"] as const;
 
 /** `raw` is what the person set, whether or not it counts now. */
-type Entry = { shown: OwnHelper; file: HelperFile | undefined; text: string; raw: { enabled: boolean; notesFrom: string } };
+type Entry = { shown: OwnHelper; file: HelperFile | undefined; text: string; raw: { enabled: boolean; notesFrom: string; /** The person added it from an offer. */ taken: boolean } };
 
 /** Emoji are put together with characters that show nothing by themselves. */
 const emoji = /\p{RGI_Emoji}/gv;
@@ -94,6 +94,8 @@ export class OwnHelpers {
   readonly #s: Pick<Services, "projects" | "workspaceManager" | "memories">;
   /** A feature adds one for what it brings. */
   readonly sources: HelperSource[];
+  /** The hash of what is offered to a person now under this id. Undefined when it is not. */
+  offered: (space: UserSpace, offerId: string) => string | undefined = () => undefined;
   /** By who wrote it and the hash of its text, the one used last at the end. */
   readonly #parsed = new Map<string, Parsed>();
   constructor(services: Pick<Services, "projects" | "workspaceManager" | "memories">) {
@@ -112,7 +114,7 @@ export class OwnHelpers {
   #row(space: UserSpace, id: string): Row | undefined { return space.db.get("SELECT * FROM helpers WHERE id = ?", id); }
   #entry(row: Row | undefined, now: { id: string; source: OwnHelper["source"]; placeId: string | null; name: string; hash: string; text: string; file: HelperFile | undefined; problem: string; agreed: boolean; warnings?: string[] }): Entry {
     const { id, source, placeId, name, hash, text, file, problem, agreed, warnings = [] } = now;
-    const raw = { enabled: row?.enabled === 1, notesFrom: String(row?.notes_from ?? "") };
+    const raw = { enabled: row?.enabled === 1, notesFrom: String(row?.notes_from ?? ""), taken: typeof row?.offer_id === "string" };
     return {
       file, text, raw,
       shown: {
@@ -124,15 +126,18 @@ export class OwnHelpers {
     };
   }
   /** One that the person wrote. */
-  #written(row: Row): Entry {
+  #written(space: UserSpace, row: Row): Entry {
     const source = row.source as "user" | "project";
     const text = String(row.text);
     const { value: file, problem } = this.#parse(text, source, String(row.hash));
-    return this.#entry(row, { id: String(row.id), source, placeId: row.place_id === null ? null : String(row.place_id), name: String(row.name), hash: String(row.hash), text, file, problem, agreed: true });
+    const entry = this.#entry(row, { id: String(row.id), source, placeId: row.place_id === null ? null : String(row.place_id), name: String(row.name), hash: String(row.hash), text, file, problem, agreed: true });
+    const offeredNow = typeof row.offer_id === "string" ? this.offered(space, row.offer_id) : undefined;
+    if (offeredNow !== undefined) entry.shown.offer = { id: String(row.offer_id), newer: offeredNow !== row.offer_hash };
+    return entry;
   }
   #ofPlace(space: UserSpace, projectId: string | null): Entry[] {
     return space.db.all("SELECT * FROM helpers WHERE source = ? AND coalesce(place_id, '') = ? AND text IS NOT NULL", projectId ? "project" : "user", projectId ?? "")
-      .map((row) => this.#written(row)).sort((a, b) => (a.shown.name < b.shown.name ? -1 : 1));
+      .map((row) => this.#written(space, row)).sort((a, b) => (a.shown.name < b.shown.name ? -1 : 1));
   }
   #strange(space: UserSpace, place: HelperPlace, { source, list, prefix }: HelperSource): Entry[] {
     const agreements = new Agreements(space.db);
@@ -169,7 +174,7 @@ export class OwnHelpers {
   }
   #get(space: UserSpace, id: string): Entry {
     const row = this.#row(space, id);
-    if (row && row.text !== null) return this.#written(row);
+    if (row && row.text !== null) return this.#written(space, row);
     const [placeId, rest] = id.split(":");
     const entry = placeId && rest ? this.sources.flatMap((source) => this.#strange(space, { workspaceId: placeId }, source)).find(({ shown }) => shown.id === id) : undefined;
     if (!entry) throw notFound("helper");
@@ -201,7 +206,7 @@ export class OwnHelpers {
     return this.#all(space, conversation).filter(({ shown }) => shown.enabled && !shown.shadowedBy).sort((a, b) => Number(b.shown.pinned) - Number(a.shown.pinned)).slice(0, mostAtOnce)
       .flatMap(({ shown, file, raw }) => (file ? [structuredClone({
         id: shown.id, name: shown.name, description: file.description, pinned: shown.pinned, hash: shown.hash, brief: file.instructions, tools: file.tools, writes: file.writes, mode: file.mode, skills: file.skills, servers: file.servers, maxTurns: file.steps,
-        notes: remembers ? shown.notes : "", ...(remembers && raw.notesFrom ? { notesFrom: raw.notesFrom as NotesFrom } : {}), keepsNotes: remembers && file.keepsNotes, outside: shown.source !== "user" && shown.source !== "project", model: file.model, effort: file.effort,
+        notes: remembers ? shown.notes : "", ...(remembers && raw.notesFrom ? { notesFrom: raw.notesFrom as NotesFrom } : {}), keepsNotes: remembers && file.keepsNotes, outside: raw.taken || (shown.source !== "user" && shown.source !== "project"), model: file.model, effort: file.effort,
       })] : []));
   }
   find(space: UserSpace, conversation: HelperPlace, name: string): FoundHelper | undefined { return this.usable(space, conversation).find((each) => each.name === name); }
@@ -224,6 +229,25 @@ export class OwnHelpers {
     if (before) space.db.run("UPDATE helpers SET version = version + 1, hash = ?, updated_at = ?, source = ?, place_id = ?, name = ?, text = ? WHERE id = ?", sha256(text), now(), source, placeId, name, text, id);
     else space.db.run("INSERT INTO helpers (id, version, hash, updated_at, created_at, source, place_id, name, enabled, pinned, text) VALUES (?, 1, ?, ?, ?, ?, ?, ?, 1, 0, ?)", id, sha256(text), now(), now(), source, placeId, name, text);
     return this.#get(space, id).shown;
+  }
+  /** What is offered of a helper that the person has: its file, without its notes. */
+  offerable(space: UserSpace, id: string): { name: string; description: string; hash: string; text: string } {
+    const { shown, text } = this.#get(space, id);
+    if (shown.source !== "user" && shown.source !== "project") throw new UserError("refused", "You did not write this helper, so you cannot offer it.");
+    if (shown.problem) throw new UserError("refused", shown.problem);
+    return { name: shown.name, description: shown.description, hash: shown.hash, text };
+  }
+  /** The person's copy of an offer. */
+  copyOf(space: UserSpace, offerId: string): { id: string; text: string } | undefined {
+    const row = space.db.get("SELECT id, text FROM helpers WHERE offer_id = ? AND text IS NOT NULL LIMIT 1", offerId);
+    return row && { id: String(row.id), text: String(row.text) };
+  }
+  /** Adds a copy of what is offered, or puts it in place of the copy that is there, which keeps its notes and stays where it is. */
+  takeOffer(space: UserSpace, offer: { id: string; hash: string }, text: string): void {
+    space.db.transaction(() => {
+      const { id } = this.save(space, { id: this.copyOf(space, offer.id)?.id, text });
+      space.db.run("UPDATE helpers SET offer_id = ?, offer_hash = ? WHERE id = ?", offer.id, offer.hash, id);
+    });
   }
   update(space: UserSpace, { id, ...change }: { id: string; enabled?: boolean | undefined; hash?: string | undefined; pinned?: boolean | undefined; notes?: string | undefined }): OwnHelper {
     const { shown, file, raw } = this.#get(space, id);

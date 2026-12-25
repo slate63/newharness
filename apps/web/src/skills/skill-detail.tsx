@@ -1,8 +1,10 @@
 import type { Result, Skill } from "@newharness/protocol";
 import { useEffect, useState } from "react";
+import { LookAtOffer, OfferDialog, useMayOffer, useMyOffer } from "../helpers/offers.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
 import { go, routeAddress } from "../state/route.ts";
 import { loadSkills, reviewFetched, updateSkill } from "../state/skills.ts";
+import { useLoadedOffers } from "../state/offers.ts";
 import { useStore } from "../state/store.ts";
 import { link } from "../state/session.ts";
 import { strings } from "../strings.ts";
@@ -19,6 +21,10 @@ type Contents = Result<"skills.contents">;
 
 export function SkillDetail({ skill }: { skill: Skill }) {
   const [removing, setRemoving] = useState(false);
+  const [offering, setOffering] = useState(false);
+  useLoadedOffers();
+  const mayOffer = useMayOffer();
+  const offered = useMyOffer({ kind: "skill", id: skill.id, name: skill.name });
   const noCommands = useCommandsProblem();
   const { id, name, source, enabled, pinned, shadowedBy, modelMayActivate, userMayActivate } = skill;
   const starters = [modelMayActivate && words.model, userMayActivate && words.person].filter(Boolean).join(", ");
@@ -34,6 +40,7 @@ export function SkillDetail({ skill }: { skill: Skill }) {
       <p>{skill.description}</p>
       {shadowedBy && <Notice tone="warn">{words.shadowed(words.groups[shadowedBy as Skill["source"]] ?? shadowedBy)}</Notice>}
       {skill.newer && <Notice action={<ActionButton small busyLabel={strings.skillSources.looking} action={() => attempt(() => reviewFetched({ from: "installed", skillId: id, newest: false }, skill.projectId))}>{strings.skillSources.seeNewer}</ActionButton>}>{strings.skillSources.newer}</Notice>}
+      {skill.offer?.newer && <Notice tone="warn" action={<LookAtOffer newer offer={{ id: skill.offer.id, kind: "skill", name }} />}>{strings.offers.newer}</Notice>}
       <div className="skill-switches">
         <Switch label={words.enabled} checked={enabled} onChange={(on) => attempt(() => updateSkill(id, { enabled: on }))} />
         <Switch label={words.pinned} help={words.pinHelp} checked={pinned} onChange={(on) => attempt(() => updateSkill(id, { pinned: on }))} />
@@ -57,7 +64,13 @@ export function SkillDetail({ skill }: { skill: Skill }) {
       </section>
       <SkillFiles id={id} />
       {source === "plugin" && <p className="help">{strings.plugins.goes} <a href={routeAddress({ screen: "settings", section: "plugins" })}>{strings.plugins.toPlugins}</a></p>}
-      {source !== "bundled" && source !== "plugin" && <p><Button look="danger" needsServer onClick={() => setRemoving(true)}>{words.uninstall}</Button></p>}
+      {source !== "bundled" && source !== "plugin" && (
+        <p className="row-actions">
+          {mayOffer && <Button icon="people" needsServer onClick={() => setOffering(true)}>{offered ? strings.offers.renew : strings.offers.offer}</Button>}
+          <Button look="danger" needsServer onClick={() => setRemoving(true)}>{words.uninstall}</Button>
+        </p>
+      )}
+      {offering && <OfferDialog what={{ kind: "skill", id, name }} before={offered} onClose={() => setOffering(false)} />}
       {removing && <ConfirmDialog danger title={words.uninstallTitle(name)} text={words.uninstallText} action={words.uninstall} onClose={() => setRemoving(false)} onConfirm={() => void uninstall()} />}
     </>
   );

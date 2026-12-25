@@ -315,6 +315,7 @@ export const Skill = z.object({
   ...skillFacts, id: z.string(), source: z.enum(["bundled", "user", "project", "plugin"]), projectId: id.nullable(), enabled: z.boolean(), pinned: z.boolean(), shadowedBy: z.string().nullable(),
   compatibility: z.string(), argumentHint: z.string(), pathTriggers: z.array(z.string()), modelMayActivate: z.boolean(), userMayActivate: z.boolean(), separateContext: z.boolean(), loadConsent: z.boolean(),
   /** Null for a skill that was not fetched. */ origin: SkillOrigin.nullable(), /** Whether a newer version was there when the person last asked. */ newer: z.boolean(),
+  /** The offer it was added from, while that lasts. `newer`: something else is offered there now. */ offer: z.object({ id, newer: z.boolean() }).nullable(),
 });
 export type Skill = z.infer<typeof Skill>;
 /** What an upload or a fetched skill contains, shown before anything is installed. */

@@ -21,6 +21,7 @@ import { formatBytes, formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
 import { AddWorkspaceDialog, CredentialFields, type Credential } from "./add-workspace.tsx";
+import { canCopy, CompareButton, CopyRows, MakeCopy } from "./copies.tsx";
 import { BranchPicker } from "./place.tsx";
 import { FileBrowser } from "./file-browser.tsx";
 import { HostChoices } from "./host-choices.tsx";
@@ -54,12 +55,13 @@ function WorkspaceList({ list }: { list: Workspace[] }) {
       <p><Button look="primary" icon="plus" needsServer onClick={() => setAdding(true)}>{words.add}</Button></p>
       {list.length === 0 && <p className="empty">{words.none}</p>}
       <ul className="rows">
-        {list.toSorted((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt)).map((workspace) => (
+        {list.filter(({ copyOf }) => !copyOf || !list.some(({ id }) => id === copyOf)).toSorted((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt)).map((workspace) => (
           <li key={workspace.id} className="row-card">
             <div className="row-main">
               <h2 className="row-title-link"><a href={routeAddress({ screen: "workspaces", id: workspace.id })}>{workspace.name}</a> {isUntrusted(workspace) && <Badge tone="warn">{words.needsTrust}</Badge>}</h2>
               <p className="facts"><span>{words.kinds[workspace.kind]}</span>{workspace.git && <span>{words.branchState(workspace.git.branch, workspace.git.changed)}</span>}<span>{workspace.offered ? rightsIn(workspace.offered) : formatBytes(workspace.bytes)}</span><span>{formatWhen(workspace.lastUsedAt)}</span></p>
               <Busy workspace={workspace} />
+              <CopyRows of={workspace} />
             </div>
           </li>
         ))}
@@ -102,10 +104,12 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
         {offered ? !offered.problem && <p>{aboutFolder(offered)}</p> : <div className="space"><meter value={bytes} max={limitBytes} high={limitBytes * 0.85} aria-label={words.sizeLabel} /><span className="help">{words.size(formatBytes(bytes), formatBytes(limitBytes))}</span></div>}
         {!offered && <p className="help">{strings.commands.kept}</p>}
         <div className="row-actions">
+          <CompareButton workspace={workspace} />
           <Button small needsServer onClick={() => setDialog("rename")}>{words.rename}</Button>
           <Button small needsServer onClick={() => setDialog("delete")}>{offered ? strings.remove : words.delete}</Button>
         </div>
       </Part>
+      {!workspace.copyOf && canCopy(workspace) && <Part title={strings.copies.part}><p className="help">{strings.copies.lead(name)}</p><CopyRows of={workspace} /><MakeCopy workspace={workspace} /></Part>}
       {shownGit && <GitPart workspace={{ ...workspace, git: shownGit }} />}
       {kind === "clone" && shownGit && <PullList workspace={workspace} />}
       <Part title={words.files}><FileBrowser workspace={workspace} /></Part>

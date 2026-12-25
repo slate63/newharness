@@ -180,6 +180,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Work in [folders you already have](docs/guide/folders.md) on your NAS or the server's machine, which the administrator offers to the people they choose.
 - [Commands](docs/guide/commands.md), with Python for tables, charts and documents, also on a NAS whose kernel cannot confine programs.
 - The [files of a workspace](docs/guide/workfiles.md), which you can write in, add, rename, move and delete yourself. What you delete can be brought back for 30 days, unless it was too large to keep.
+- [Work in a copy](docs/guide/copies.md) of a workspace, so that several agents do not disturb each other. You compare it, and bring back what you want.
 - A token for a [git host](docs/guide/pulls.md) saved once, for all repositories there. Neither the assistant nor its commands see it.
 - [Previews](docs/guide/previews.md) of the pages in a workspace, beside the conversation that writes them. They are shown in a frame that reaches nothing but their own files.
 - [Reviews](docs/guide/reviews.md) of what agent work changed. The model is asked about one small piece at a time, and the server checks whether what it names is really there.
@@ -191,6 +192,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Dictating](docs/guide/voice.md#dictating) into the message box, with a model for speech that your group runs. The sound is never kept.
 - Memory across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
+- [Helpers](docs/guide/helpers.md#offer-a-helper-to-others) and [skills](docs/guide/skills.md#offer-a-skill-to-others) that people offer to each other, once the administrator allows sharing.
 
 ## Limits to know about
 

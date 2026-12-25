@@ -1,5 +1,6 @@
 import type { Skill } from "@newharness/protocol";
 import { useState } from "react";
+import { LookAtOffer, OfferLists } from "../helpers/offers.tsx";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { attempt } from "../state/calls.ts";
@@ -72,6 +73,7 @@ function SkillList({ list }: { list: Skill[] }) {
           </section>
         );
       })}
+      {!wanted && <OfferLists kind="skill" have={list.filter(({ source }) => source === "user" || source === "project").map(({ id, name }) => ({ kind: "skill", id, name }))} />}
     </>
   );
 }
@@ -109,12 +111,14 @@ export function SkillRow({ skill }: { skill: Skill }) {
         <p className="badges">
           {newer && <Badge tone="accent">{more.newer}</Badge>}
           {pinned && <Badge tone="accent">{words.pinned}</Badge>}
+          {skill.offer?.newer && <Badge tone="warn">{strings.offers.newer}</Badge>}
           {shadowedBy && <Badge tone="warn">{words.shadowed(groupName(shadowedBy))}</Badge>}
           {warnings.length > 0 && <Badge tone="warn">{words.warningCount(warnings.length)}</Badge>}
           {missingTools.length > 0 && <Badge>{words.lacks(missingTools.join(", "))}</Badge>}
         </p>
       </div>
       <div className="row-actions">
+        {skill.offer?.newer && <LookAtOffer newer offer={{ id: skill.offer.id, kind: "skill", name }} />}
         <PinButton id={id} pinned={pinned} name={name} />
         <Switch hideLabel label={words.enable(name)} checked={enabled} onChange={(on) => attempt(() => updateSkill(id, { enabled: on }))} />
       </div>

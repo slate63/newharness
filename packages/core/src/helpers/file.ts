@@ -30,6 +30,7 @@ const mostSkills = 3;
 const mostSteps = 200;
 const usualSteps = 40;
 const reaching = ["find", "call_tool"];
+const noConnection = "This helper cannot choose a connection, because it did not come from you.";
 
 const oneLine = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
 /** Words of the file inside a sentence of ours. */
@@ -160,7 +161,7 @@ export function parseHelper(text: string, origin: HelperOrigin): HelperFile {
     const wanted = plain(value("model"));
     const word = wanted.toLowerCase();
     if (word === "inherit" || word === "main" || word === "utility") model = word;
-    else if (origin === "workspace" || origin === "plugin") warnings.push("This helper cannot choose a connection, because it did not come from you.");
+    else if (origin === "workspace" || origin === "plugin") warnings.push(noConnection);
     else if (wanted) model = wanted;
     else warnings.push("The model could not be read. The helper takes that of the work.");
   }
@@ -203,6 +204,21 @@ export function parseHelper(text: string, origin: HelperOrigin): HelperFile {
   }
 
   return { name, description, instructions, tools, writes: tools.some((tool) => tool === "edit" || tool === "write" || tool === "run"), model, effort, steps, mode, skills, servers, keepsNotes, unused, warnings };
+}
+
+/** The file for somebody else, who may have another connection of the same name. A model that names one becomes `inherit`; all else stays as it was written. */
+export function withoutConnection(text: string): { text: string; warnings: string[] } {
+  const file = parseHelper(text, "user");
+  if (["inherit", "main", "utility"].includes(file.model)) return { text, warnings: file.warnings };
+  const warnings = [...file.warnings, noConnection];
+  const parts = splitHeader(text);
+  const document = parseDocument(parts?.header ?? "", { logLevel: "error", uniqueKeys: false });
+  if (parts && !document.errors.length && isMap(document.contents)) {
+    for (const { key } of document.contents.items) if (isScalar(key) && settings.get(squeezed(String(key.value))) === "model") document.set(key, "inherit");
+    const changed = `---\n${document.toString({ lineWidth: 0 }).trimEnd()}\n---\n${parts.body}`;
+    if (parseHelper(changed, "user").model === "inherit") return { text: changed, warnings };
+  }
+  return { text: writeHelper({ ...file, model: "inherit" }), warnings };
 }
 
 /** The file of a helper, so that reading it gives the same. Keys that are not used here are left out. */

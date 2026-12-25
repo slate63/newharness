@@ -17,6 +17,7 @@ import { MenuItem, Popover } from "../ui/popover.tsx";
 import { HelperForm } from "./helper-form.tsx";
 import { modelOf, rightsOf } from "./helper-facts.tsx";
 import { LookDialog } from "./look-dialog.tsx";
+import { LookAtOffer, type Offerable, OfferDialog, OfferLists, useMayOffer, useMyOffer } from "./offers.tsx";
 import "../styles/helpers.css";
 
 const words = strings.helpers;
@@ -60,6 +61,7 @@ export function HelpersScreen() {
           </section>
         );
       })}
+      {list && <OfferLists className="part" kind="helper" have={list.filter(isOwn).map(offerableOf)} />}
       <section className="part" aria-label={words.included}>
         <div className="part-head"><h2>{words.included}</h2></div>
         <ul className="rows">{included.map((name) => <li key={name} className="row-card"><div className="row-main"><h3>{name}</h3><p className="skill-text">{words.about[name]}</p></div></li>)}</ul>
@@ -71,6 +73,7 @@ export function HelpersScreen() {
 }
 
 const isOwn = ({ source }: OwnHelper): boolean => source === "user" || source === "project";
+const offerableOf = ({ id, name, hash }: OwnHelper): Offerable => ({ kind: "helper", id, name, hash });
 /** Where a helper lies, in words. Empty for the person's own. */
 function usePlaces(): (helper: OwnHelper) => string {
   const inProjects = useStore(projects, ({ list }) => list);
@@ -90,6 +93,9 @@ function usePlaces(): (helper: OwnHelper) => string {
 function HelperRow({ helper, onOpen }: { helper: OwnHelper; onOpen: (read: ReadHelper) => void }) {
   const { id, name, description, enabled, pinned, shadowedBy, changed, problem, warnings, unused, tokens, tools } = helper;
   const [removing, setRemoving] = useState(false);
+  const [offering, setOffering] = useState(false);
+  const mayOffer = useMayOffer();
+  const offered = useMyOffer(offerableOf(helper));
   const place = usePlaces()(helper);
   const own = isOwn(helper);
   const look = (): Promise<unknown> => attempt(async () => onOpen(await readHelper(helper)));
@@ -105,12 +111,14 @@ function HelperRow({ helper, onOpen }: { helper: OwnHelper; onOpen: (read: ReadH
         {unused.length > 0 && <p className="help">{words.unused(unused.join(", "))}</p>}
         <p className="badges">
           {changed && <Badge tone="warn">{words.changed}</Badge>}
+          {helper.offer?.newer && <Badge tone="warn">{strings.offers.newer}</Badge>}
           {pinned && <Badge tone="accent">{strings.skills.pinned}</Badge>}
           {shadowedBy && <Badge tone="warn">{strings.skills.shadowed(words.groups[shadowedBy as OwnHelper["source"]] ?? shadowedBy)}</Badge>}
           {warnings.length > 0 && <Badge tone="warn">{strings.skills.warningCount(warnings.length)}</Badge>}
         </p>
       </div>
       <div className="row-actions">
+        {helper.offer?.newer && <LookAtOffer newer offer={{ id: helper.offer.id, kind: "helper", name }} />}
         {!own && <ActionButton small look="quiet" aria-label={words.lookAt(name)} action={look}>{words.look}</ActionButton>}
         <ActionButton small look="quiet" icon="pin" aria-pressed={pinned} aria-label={`${strings.skills.pin} ${name}`} blocked={problem || null} action={() => attempt(() => updateHelper({ id, pinned: !pinned }))}>{pinned ? strings.skills.unpin : strings.skills.pin}</ActionButton>
         <Switch hideLabel label={strings.skills.enable(name)} checked={enabled} blocked={problem || null} onChange={turn} />
@@ -119,12 +127,14 @@ function HelperRow({ helper, onOpen }: { helper: OwnHelper; onOpen: (read: ReadH
             {(close) => (
               <>
                 <MenuItem icon="edit" onSelect={() => { close(); void look(); }}>{strings.edit}</MenuItem>
+                {mayOffer && <MenuItem icon="people" blocked={problem || null} onSelect={() => { close(); setOffering(true); }}>{offered ? strings.offers.renew : strings.offers.offer}</MenuItem>}
                 <MenuItem icon="close" danger onSelect={() => { close(); setRemoving(true); }}>{words.delete}</MenuItem>
               </>
             )}
           </Popover>
         )}
       </div>
+      {offering && <OfferDialog what={offerableOf(helper)} before={offered} onClose={() => setOffering(false)} />}
       {removing && <ConfirmDialog danger title={words.deleteTitle(name)} text={words.deleteText} action={words.delete} onClose={() => setRemoving(false)} onConfirm={() => void remove()} />}
     </li>
   );

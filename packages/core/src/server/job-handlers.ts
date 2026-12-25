@@ -1,7 +1,8 @@
 import { webChosen } from "../online/switch.ts";
 import { startsOf } from "../starts/starts.ts";
-import { modeNotice } from "./conversation-handlers.ts";
+import { modeNotice, needCopy } from "./conversation-handlers.ts";
 import type { UserSpace } from "../users/space.ts";
+import { copyWork } from "../workspace/copy-work.ts";
 import type { Handlers, Services } from "./services.ts";
 
 /** Whether it uses MCP tools without asking. The person agreed to them for one task in one workspace, and both can be changed here. */
@@ -9,7 +10,12 @@ const namesTools = (s: Services, space: UserSpace, id: string): boolean => start
 
 export const jobHandlers: Handlers = {
   "jobs.list": { run: (_p, { space }, s) => s.jobs.list(space) },
-  "jobs.create": { sensitive: ({ mode }) => mode === "auto-run", run: (input, { user, space }, s) => { if (input.model) s.connections.get(user.id, input.model.connectionId); webChosen(s, input.web); return s.jobs.create(space, { ...input, kind: "agent" }); } },
+  "jobs.create": { sensitive: ({ mode }) => mode === "auto-run", run: (input, { user, space }, s) => { if (input.model) s.connections.get(user.id, input.model.connectionId); webChosen(s, input.web);
+    if (input.ownCopy) needCopy(s, space, "agent", input.workspaceId);
+    const job = s.jobs.create(space, { ...input, kind: "agent" });
+    if (input.ownCopy) copyWork(s).begin(space, job.conversationId);
+    return job;
+  } },
   "jobs.pause": { run: ({ id }, { space }, s) => s.jobs.pause(space, id) },
   "jobs.resume": { run: ({ id }, { space }, s) => s.jobs.resume(space, id) },
   "jobs.cancel": { run: ({ id }, { space }, s) => s.jobs.cancel(space, id) },

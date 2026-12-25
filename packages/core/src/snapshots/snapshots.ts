@@ -4,6 +4,7 @@ import { Objects } from "./objects.ts";
 import { snapshotsIn } from "./workspace.ts";
 
 export { DamagedContent } from "./objects.ts";
+export { contentsIn, differences, isSameEntry, missingOf, type TreeEntry } from "./trees.ts";
 
 export type Taken = { snapshot: string; files: number; bytes: number; leftOut: number } | { missed: "too-large" | "failed"; reason: string };
 /** The states of one workspace. */

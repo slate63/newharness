@@ -1,3 +1,4 @@
+import { purposes } from "@newharness/nethelper";
 import type { Device, Params, User } from "@newharness/protocol";
 import { type Ability, type FromHolder, type HolderCall, type HolderHello, type HolderResult, writeJoinText } from "@newharness/protocol/holder";
 import { type KeyPair, keyWords, makeIdentity } from "@newharness/protocol/holder-channel";
@@ -15,7 +16,15 @@ import type { HolderStream } from "./streams.ts";
 
 const mostDevices = 20;
 const identityName = "holder:identity";
-type Parts = Pick<Services, "spaces" | "config" | "db" | "secrets" | "network" | "accounts" | "bus">;
+/** How long the removal of a computer waits until the copies there are deleted. */
+const clearWithin = 30_000;
+type Parts = Pick<Services, "spaces" | "config" | "db" | "secrets" | "network" | "accounts" | "bus" | "logConnection">;
+/** What the server remembers of a copy of a folder: the states the computer may have been given, and the conversations of which something lies there. */
+export type CopyState = { roots: string[]; conversations: string[] };
+/** What is to be deleted of a copy: all of it, or only what belongs to one conversation. */
+export type ToClear = "all" | { conversationId: string };
+/** `kept`: who may still use it, or null when nobody may. */
+export type GoneListener = (deviceId: string, kept: string | null) => void;
 
 /** A computer that one person may use now. Whether they still may is asked again at every call. */
 export type LinkedDevice = {
@@ -31,6 +40,11 @@ export type LinkedDevice = {
 /** One connection, as far as this file has to know it. */
 export type Connection = { /** Says why and ends it. */ refuse(why: "removed", message: string): void; drop(): void };
 
+function stateIn(row: Row): CopyState {
+  const { roots = [], conversations = [] } = JSON.parse(String(row.body)) as Partial<CopyState>;
+  return { roots, conversations };
+}
+
 /** Removes the computers a person added. Works beside a running server, which looks for them at every ping. Gives how many there were. */
 export const dropDevices = (db: Database, userId: string): number => db.run("DELETE FROM devices WHERE user_id = ?", userId);
 
@@ -43,6 +57,14 @@ export class Devices {
   /** Of each computer that was connected or asked for since the server started. */
   readonly #calls = new Map<string, Calls>();
   readonly #connections = new Map<string, { connection: Connection; line: Line }>();
+  /** Copies that are being deleted now, by computer and folder. */
+  readonly #clearing = new Map<string, Promise<boolean>>();
+  /** Computers that are being removed. Nothing more begins there. */
+  readonly #leaving = new Set<string>();
+  /** Told when people may not use a computer any more. */
+  readonly #gone: GoneListener[] = [];
+  /** Told when a command in the background has ended there. */
+  readonly #ended = new Set<(deviceId: string, folderId: string, handle: string) => void>();
   /** Why a computer that is there cannot be used, by its id. */
   readonly #problems = new Map<string, string>();
   #closed = false;
@@ -106,7 +128,7 @@ export class Devices {
     return calls;
   }
   usable(userId: string, deviceId: string): LinkedDevice | undefined {
-    const row = this.#usable(userId, deviceId);
+    const row = this.#leaving.has(deviceId) ? undefined : this.#usable(userId, deviceId);
     if (!row) return undefined;
     const name = String(row.name);
     const calls = this.#callsOf(deviceId);
@@ -114,11 +136,127 @@ export class Devices {
       id: deviceId, name, abilities: JSON.parse(String(row.abilities)) as Ability[],
       get online() { return calls.online; },
       call: async (folderId, ownerId, call, options) => {
-        if (!this.#usable(ownerId, deviceId)) throw new HolderError("unavailable", `${name} cannot be used any more, so this did not run.`);
+        if (this.#leaving.has(deviceId) || !this.#usable(ownerId, deviceId)) throw new HolderError("unavailable", `${name} cannot be used any more, so this did not run.`);
         return calls.call(folderId, ownerId, call, options);
       },
       openStream: () => calls.openStream(), streamAt: (number) => calls.streamAt(number),
     };
+  }
+
+  onGone(listener: GoneListener): void { this.#gone.push(listener); }
+  /** Gives what ends the listening. */
+  onEnded(listener: (deviceId: string, folderId: string, handle: string) => void): () => void { this.#ended.add(listener); return () => { this.#ended.delete(listener); }; }
+  ended(deviceId: string, { folderId, handle }: Extract<FromHolder, { type: "ended" }>): void { for (const listener of this.#ended) listener(deviceId, folderId, handle); }
+  #tellGone(deviceId: string, kept: string | null): void {
+    for (const listener of this.#gone) try { listener(deviceId, kept); } catch (error) { this.#parts.config.log(`A computer that is gone: ${String(error)}`); }
+  }
+
+  /** Connections that commands made there or were refused, for the server's own log. Whose they are is known here, whatever the computer says. */
+  log(deviceId: string, { entries }: Extract<FromHolder, { type: "connections" }>): void {
+    const row = this.#row(deviceId);
+    if (!row) return;
+    for (const { folderId, ...entry } of entries) {
+      const folder = folderId === null ? undefined : this.#parts.db.get("SELECT user_id FROM device_folders WHERE device_id = ? AND folder_id = ?", deviceId, folderId);
+      const at = new Date(entry.at);
+      this.#parts.logConnection({
+        ...entry, at: Number.isNaN(at.getTime()) || at.getTime() > Date.now() ? now() : at.toISOString(), purpose: purposes.find((each) => each === entry.purpose) ?? "sandbox", user: String((folder ?? row).user_id),
+        host: oneLine(entry.host, 300), reason: oneLine(`on ${String(row.name)}${entry.reason ? `: ${entry.reason}` : ""}`, 400),
+      });
+    }
+  }
+
+  // Copies of folders that live on the server.
+
+  /** Undefined when nothing of the folder was ever sent there. */
+  copyState(deviceId: string, folderId: string): CopyState | undefined {
+    const row = this.#parts.db.get("SELECT body FROM device_folders WHERE device_id = ? AND folder_id = ?", deviceId, folderId);
+    return row && stateIn(row);
+  }
+  /** Written before anything is sent, so that what may lie there is always known. */
+  rememberCopy(deviceId: string, folderId: string, ownerId: string, state: CopyState): void {
+    this.#parts.db.run(`INSERT INTO device_folders (device_id, folder_id, user_id, body) VALUES (?, ?, ?, ?)
+      ON CONFLICT (device_id, folder_id) DO UPDATE SET body = excluded.body WHERE device_folders.user_id = excluded.user_id`, deviceId, folderId, ownerId, JSON.stringify(state));
+  }
+  /**
+   * Deletes a copy, or what belongs to a conversation in it. It is written down first, so a computer that is away is told when it is back, before
+   * anything else. Gives whether it is gone now.
+   */
+  async clearCopies(deviceId: string, folderId: string, what: ToClear): Promise<boolean> {
+    if (!this.#noteClear(deviceId, folderId, what)) return true;
+    return this.settleClear(deviceId, folderId);
+  }
+  /** False when there is nothing to delete. */
+  #noteClear(deviceId: string, folderId: string, what: ToClear): boolean {
+    const { db } = this.#parts;
+    const row = db.get("SELECT body, to_clear FROM device_folders WHERE device_id = ? AND folder_id = ?", deviceId, folderId);
+    if (!row) return false;
+    const before = String(row.to_clear);
+    if (what !== "all" && !stateIn(row).conversations.includes(what.conversationId)) return before !== "";
+    const toClear = what === "all" || before === "all" ? "all" : [...new Set([...before.split(",").filter(Boolean), what.conversationId])].join(",");
+    db.run("UPDATE device_folders SET to_clear = ? WHERE device_id = ? AND folder_id = ?", toClear, deviceId, folderId);
+    return true;
+  }
+  /** Waits until nothing is left to delete there. False when the computer is away or could not do it, and it is tried again later. */
+  settleClear(deviceId: string, folderId: string): Promise<boolean> {
+    const key = `${deviceId} ${folderId}`;
+    const running = this.#clearing.get(key);
+    // More can have been written down when that one was about to end.
+    if (running) return running.then((isGone) => (isGone && this.#owed(deviceId, folderId) ? this.settleClear(deviceId, folderId) : isGone));
+    const work = this.#clear(deviceId, folderId).finally(() => { this.#clearing.delete(key); });
+    this.#clearing.set(key, work);
+    return work;
+  }
+  #owed(deviceId: string, folderId: string): Row | undefined {
+    return this.#parts.db.get("SELECT user_id, body, to_clear FROM device_folders WHERE device_id = ? AND folder_id = ? AND to_clear <> ''", deviceId, folderId);
+  }
+  /** What is owed at first goes out before this returns, so that at a new connection it comes before all other calls. */
+  async #clear(deviceId: string, folderId: string): Promise<boolean> {
+    const { db, config } = this.#parts;
+    for (let row = this.#owed(deviceId, folderId); row; row = this.#owed(deviceId, folderId)) {
+      const calls = this.#calls.get(deviceId);
+      if (!calls?.online) return false;
+      const ownerId = String(row.user_id);
+      const all = row.to_clear === "all";
+      const ids: (string | null)[] = all ? [null] : String(row.to_clear).split(",");
+      if (all) calls.abandon(folderId);
+      // Directly, because it must also work for somebody who may not use the computer any more.
+      try { await Promise.all(ids.map((conversationId) => calls.call(folderId, ownerId, { do: "mirror.clear" }, { mode: "auto-run", conversationId }))); } catch (error) {
+        if (!(error instanceof HolderError)) throw error;
+        if (!["unavailable", "interrupted", "cancelled"].includes(error.problem)) config.log(`A copy could not be deleted on another computer: ${error.problem}`);
+        return false;
+      }
+      if (all) { db.run("DELETE FROM device_folders WHERE device_id = ? AND folder_id = ?", deviceId, folderId); return true; }
+      const now = this.#owed(deviceId, folderId);
+      if (!now) return true;
+      const state = stateIn(now);
+      const left = now.to_clear === "all" ? "all" : String(now.to_clear).split(",").filter((id) => !ids.includes(id)).join(",");
+      db.run("UPDATE device_folders SET to_clear = ?, body = ? WHERE device_id = ? AND folder_id = ?", left, JSON.stringify({ ...state, conversations: state.conversations.filter((id) => !ids.includes(id)) }), deviceId, folderId);
+    }
+    return true;
+  }
+  /** Deletes the copies in these rows, and waits no longer than `ms`. */
+  async #clearRows(rows: readonly Row[], ms = clearWithin): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const cleared = Promise.all(rows.map(({ device_id: device, folder_id: folder }) => this.clearCopies(String(device), String(folder), "all").catch((error: unknown) => { this.#parts.config.log(`Copies on another computer: ${String(error)}`); })));
+    try { await Promise.race([cleared, new Promise<void>((done) => { timer = setTimeout(done, ms); })]); } finally { clearTimeout(timer); }
+  }
+  /** Deletes the copies of a workspace on every computer. */
+  clearWorkspace(folderId: string): Promise<void> { return this.#clearRows(this.#parts.db.all("SELECT device_id, folder_id FROM device_folders WHERE folder_id = ?", folderId)); }
+  /** What a deleted conversation had on other computers. Nobody waits for it. */
+  clearConversation(userId: string, conversationId: string): void {
+    for (const row of this.#parts.db.all("SELECT device_id, folder_id, body FROM device_folders WHERE user_id = ?", userId)) {
+      if (!stateIn(row).conversations.includes(conversationId)) continue;
+      void this.clearCopies(String(row.device_id), String(row.folder_id), { conversationId }).catch((error: unknown) => { this.#parts.config.log(`Copies of a deleted conversation: ${String(error)}`); });
+    }
+  }
+  /** For somebody who deletes everything: their copies everywhere, and then the computers they added. */
+  async forgetPerson(userId: string): Promise<void> {
+    const { db } = this.#parts;
+    const own = db.all("SELECT id FROM devices WHERE user_id = ?", userId).map((row) => String(row.id));
+    for (const id of own) this.#leaving.add(id);
+    try { await this.#clearRows(db.all("SELECT device_id, folder_id FROM device_folders WHERE user_id = ? OR device_id IN (SELECT id FROM devices WHERE user_id = ?)", userId, userId)); }
+    finally { for (const id of own) this.#leaving.delete(id); }
+    this.dropAll(userId);
   }
 
   /** What a person runs on another computer to add it. */
@@ -185,7 +323,10 @@ export class Devices {
     this.#problems.delete(id);
     const calls = this.#callsOf(id);
     if (before) { calls.disconnected(before.line, false); before.connection.drop(); }
-    calls.connected(line);
+    // What was deleted here while the computer was away goes first.
+    calls.connected(line, () => {
+      for (const row of this.#parts.db.all("SELECT folder_id FROM device_folders WHERE device_id = ? AND to_clear <> ''", id)) void this.settleClear(id, String(row.folder_id)).catch((error: unknown) => { this.#parts.config.log(`Copies on another computer: ${String(error)}`); });
+    });
     return calls;
   }
   disconnected(id: string, line: Line, isAway: boolean): void {
@@ -205,6 +346,7 @@ export class Devices {
       this.#connections.delete(id);
       open?.connection.refuse("removed", removedWords);
       calls.close();
+      this.#tellGone(id, null);
     }
   }
 
@@ -218,16 +360,26 @@ export class Devices {
     if (!called) throw new UserError("invalid", "Give the computer a name.");
     db.run("UPDATE devices SET name = ?, shared = ? WHERE id = ?", called, isShared ? 1 : 0, id);
     if (isShared !== wasShared) accounts.audit(user.username, isShared ? "opened a computer to everyone here" : "closed a computer to the others here", called);
-    if (wasShared && !isShared) this.#calls.get(id)?.endFor((ownerId) => ownerId !== user.id);
+    if (wasShared && !isShared) {
+      this.#calls.get(id)?.endFor((ownerId) => ownerId !== user.id);
+      this.#tellGone(id, user.id);
+      void this.#clearRows(db.all("SELECT device_id, folder_id FROM device_folders WHERE device_id = ? AND user_id <> ?", id, user.id));
+    }
     this.#tell(user.id, wasShared || isShared);
     return this.#describe(this.#own(user.id, id), user.id);
   }
-  remove({ user }: Pick<Caller, "user">, id: string): void {
+  /** The copies there are deleted first, if it is connected. The computer itself deletes nothing when it learns that it was removed. */
+  async remove({ user }: Pick<Caller, "user">, id: string): Promise<void> {
     const { accounts, db } = this.#parts;
     const row = this.#own(user.id, id);
-    db.run("DELETE FROM devices WHERE id = ?", id);
+    this.#leaving.add(id);
+    try {
+      if (this.#connections.has(id)) await this.#clearRows(db.all("SELECT device_id, folder_id FROM device_folders WHERE device_id = ?", id));
+      if (!db.run("DELETE FROM devices WHERE id = ? AND user_id = ?", id, user.id)) return;
+    } finally { this.#leaving.delete(id); }
     accounts.audit(user.username, "removed a computer", String(row.name));
     this.lookAgain();
+    this.#tellGone(id, null);
     this.#tell(user.id, row.shared === 1);
   }
   /** All sessions of a person ended, so whoever is to be kept out must not come back by a computer they added. */
@@ -235,10 +387,16 @@ export class Devices {
     const { accounts, db } = this.#parts;
     this.pairing.forget(userId);
     const wasShared = db.get("SELECT 1 AS one FROM devices WHERE user_id = ? AND shared = 1", userId) !== undefined;
+    const ids = db.all("SELECT id FROM devices WHERE user_id = ?", userId).map((row) => String(row.id));
+    // Asked of those that are connected, but not waited for: nothing may delay this. They finish what they were asked before they learn that they were removed.
+    for (const row of db.all("SELECT device_id, folder_id FROM device_folders WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?)", userId)) {
+      if (this.#connections.has(String(row.device_id))) void this.clearCopies(String(row.device_id), String(row.folder_id), "all").catch(() => undefined);
+    }
     const count = dropDevices(db, userId);
     if (!count) return;
     accounts.audit(accounts.user(userId)?.username ?? userId, "computers removed with all sessions", String(count));
     this.lookAgain();
+    for (const id of ids) this.#tellGone(id, null);
     this.#tell(userId, wasShared);
   }
   close(): void {

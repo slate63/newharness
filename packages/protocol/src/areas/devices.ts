@@ -7,7 +7,7 @@ export const Device = z.object({
   /** Six words that stand for its key. The computer shows the same ones. */ keyWords: z.string(),
   online: z.boolean(), lastSeenAt: z.string(), createdAt: z.string(),
   /** Everyone who has an account here may use it. */ shared: z.boolean(), mine: z.boolean(),
-  abilities: z.array(z.enum(["commands", "programs"])), /** Why it cannot be used although it is there. Empty without a problem. */ problem: z.string(),
+  abilities: z.array(z.enum(["commands", "programs", "browse"])), /** Why it cannot be used although it is there. Empty without a problem. */ problem: z.string(),
 });
 export type Device = z.infer<typeof Device>;
 

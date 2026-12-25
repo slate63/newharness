@@ -2,7 +2,7 @@ export const devices = {
   title: "Computers", lead: "A runner is an optional second copy of this app on a computer that can run programs safely, such as a Linux machine or a PC with Docker. Everything else works without it.",
   add: "Add a runner", none: "No computer has been added.", notYours: "You cannot add computers on this server. The administrator decides who may.",
   kinds: { runner: "Runner", desktop: "Desktop app" }, connected: (kind: string) => `${kind}, connected`, away: (kind: string, when: string) => `${kind}, not connected. Last seen: ${when}`,
-  abilities: { commands: "Commands", programs: "MCP servers that are programs" }, runs: (what: string) => `Runs: ${what}`, runsNothing: "Runs nothing at the moment.", version: (version: string) => `Version ${version}`, words: "Its words",
+  abilities: { commands: "Commands", programs: "MCP servers that are programs", browse: "Browser window" }, runs: (what: string) => `Runs: ${what}`, runsNothing: "Runs nothing at the moment.", version: (version: string) => `Version ${version}`, words: "Its words",
   everyone: "Everyone here", everyoneHelp: "Everyone with an account may use it. Their files are copied to it when they do.", everyoneOff: "Only you may use it.", fromOthers: "Open to everyone here",
   rename: "Rename", renameLabel: (name: string) => `Rename ${name}`, renameTitle: (name: string) => `Rename ${name}`, name: "Name",
   removeLabel: (name: string) => `Remove ${name}`, removeTitle: (name: string) => `Remove ${name}?`, removeText: "Workspaces that run commands there go back to this server. Its copies are deleted now if it is connected; otherwise they stay there until you delete its volume.", removed: (name: string) => `${name} was removed.`,

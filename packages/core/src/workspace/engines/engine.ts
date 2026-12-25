@@ -45,6 +45,8 @@ export type CommandOptions = {
   folder?: string;
   /** With false it reaches no host, whatever the workspace allows. */
   network?: false;
+  /** Its output is read by a program: what there is to tell the model about files or earlier commands waits for the next command without this. */
+  quiet?: true;
 };
 /** Who stopped a command before it ended by itself. */
 export type StoppedBy = "person" | "assistant";

@@ -7,7 +7,7 @@ import { FileChange, FileEntry } from "./entities.ts";
  *
  * This is not part of the package's main export, because the interface has no use for it.
  */
-export const holderVersion = { major: 1, minor: 0 } as const;
+export const holderVersion = { major: 1, minor: 1 } as const;
 
 const id = z.string().min(1).max(64);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -22,7 +22,8 @@ const count = whole.min(0);
 
 export const DeviceKind = z.enum(["desktop", "runner"]);
 export type DeviceKind = z.infer<typeof DeviceKind>;
-export const Ability = z.enum(["commands", "programs"]);
+/** `browse` came with minor version 1. A server of version 1.0 cannot read it, so it is not said to one. */
+export const Ability = z.enum(["commands", "programs", "browse"]);
 export type Ability = z.infer<typeof Ability>;
 
 const joinStart = "nhj1.";
@@ -88,6 +89,7 @@ export const HolderCall = z.discriminatedUnion("do", [
   // Copies of folders that live on the server. All but the workspace belong to a conversation and are only read.
   /** Names the state the copy shall have. The answer names the contents that are missing; when none is, the copy has that state, but for files that changed there since the last result. */
   z.object({ do: z.literal("mirror.offer"), place: z.enum(["workspace", "attachments", "skills", "spill", "bundle"]), root: hash }),
+  /** The contents come in the stream as `writeContent` makes them. In a call that names a conversation they are for its places, otherwise for the workspace. */
   z.object({ do: z.literal("mirror.objects"), stream: count, count }),
   /** What the command with the number `of` changed, from this entry on. Asked again while there is more, and from 0 again while a command goes on. */
   z.object({ do: z.literal("mirror.result"), of: count, from: count }),
@@ -110,11 +112,25 @@ export const HolderCall = z.discriminatedUnion("do", [
   /** `handle`: of a command in the background, or the id of a terminal. */
   z.object({ do: z.literal("port.open"), handle: id, port: whole.min(1).max(65535) }),
   z.object({ do: z.literal("terminal.open"), id, hosts, cols: whole.min(1).max(400), rows: whole.min(1).max(200) }),
+
+  // One errand in a browser window of the desktop app, since minor version 1. The call's `folderId` is `browser`.
+  z.object({ do: z.literal("browse.open"), errandId: id, goal: z.string().max(500), start: z.string().max(2000), facts: z.array(z.string().max(200)).max(10) }),
+  /** Another part of the page, or the one that holds `find`. */
+  z.object({ do: z.literal("browse.view"), errandId: id, part: whole, find: z.string().max(200).optional() }),
+  /** `view` is the one the act was chosen from, and `n` the element. For `ask`, `n` is 0 and `text` the question to the person. */
+  z.object({ do: z.literal("browse.act"), errandId: id, view: whole, act: z.enum(["click", "fill", "choose", "back", "ask"]), n: whole, text: z.string().max(1200) }),
+  z.object({ do: z.literal("browse.close"), errandId: id }),
 ]);
 export type HolderCall = z.infer<typeof HolderCall>;
 
 const stream = count;
 const nothing = z.null();
+/** One part of a page. `said` is what the person answered or added. */
+const browseView = z.object({
+  view: whole, address: z.string(), title: z.string(), part: whole, parts: whole,
+  elements: z.array(z.object({ n: whole, kind: z.string(), name: z.string(), value: z.string(), options: z.array(z.string()) })).max(40),
+  text: z.string().max(3000), said: z.string().max(200).optional(),
+});
 /** What each call gives when it went well. */
 export const holderResults = {
   readText: z.object({ text: z.string().max(500_000), bytes: count, lines: count, hash }),
@@ -130,10 +146,14 @@ export const holderResults = {
   revert: nothing, rewind: nothing,
   "mirror.offer": z.object({ missing: z.array(hash).max(5000), more: z.boolean() }),
   "mirror.objects": nothing,
-  /** `root` is the state after the command. `stream` brings the contents of just these entries. */
+  /**
+   * `root` is the state after the command. `stream` brings the contents of just these entries, but for those that the copy was given with the last offer.
+   * The path begins with `/workspace/` and is otherwise any text: whoever takes the entry judges it, so that one bad name does not hide the others.
+   * `before` is what both sides agreed on last. A folder has `folderHash` in the place of a hash.
+   */
   "mirror.result": z.object({
     root: hash, more: z.boolean(), stream,
-    changed: z.array(z.object({ path, kind: z.enum(["file", "run", "link", "folder"]), before: hash.nullable(), after: hash.nullable() })).max(5000),
+    changed: z.array(z.object({ path: z.string().min(1).max(4000), kind: z.enum(["file", "run", "link", "folder"]), before: hash.nullable(), after: hash.nullable() })).max(5000),
   }),
   "mirror.clear": nothing,
   /** `stream` brings the whole output when it is longer than `output`. */
@@ -146,8 +166,50 @@ export const holderResults = {
   "program.stop": nothing,
   "port.open": z.object({ stream }),
   "terminal.open": z.object({ stream }),
+  "browse.open": browseView, "browse.view": browseView, "browse.act": browseView, "browse.close": nothing,
 } as const satisfies Record<HolderCall["do"], z.ZodType>;
 export type HolderResult<Do extends HolderCall["do"]> = z.infer<(typeof holderResults)[Do]>;
+
+/** Stands for a folder in `mirror.result`, whatever is in it. */
+export const folderHash = "0".repeat(64);
+/** What a `mirror.offer` or `mirror.result` is refused with when no state can be taken of the copy. The server then begins with a new copy. */
+export const copyTooLarge = "The copy is larger than 2 GB or 200,000 files.";
+/** A larger file is not sent back from a copy. */
+export const largestContent = 512 * 1024 * 1024;
+const headBytes = 6;
+/** Contents follow each other in a stream, each after six bytes with its length. What it is named by is not sent: the other side works it out. */
+export function writeContent(bytes: Uint8Array): Buffer[] {
+  const head = Buffer.alloc(headBytes);
+  head.writeUIntBE(bytes.length, 0, headBytes);
+  return [head, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length)];
+}
+/** The contents of a stream. Throws when one is larger than `most`, and when the stream ends within one. */
+export async function* readContents(stream: AsyncIterable<Uint8Array>, most: number): AsyncGenerator<Buffer, void, undefined> {
+  const head = Buffer.alloc(headBytes);
+  let headed = 0, missing = 0;
+  let pieces: Uint8Array[] = [];
+  for await (const chunk of stream) {
+    for (let at = 0; at < chunk.length;) {
+      if (headed < headBytes) {
+        head[headed++] = chunk[at++] as number;
+        if (headed < headBytes) continue;
+        missing = head.readUIntBE(0, headBytes);
+        if (missing > most) throw new Error("A content is larger than it may be.");
+      } else {
+        const piece = chunk.subarray(at, at + missing);
+        // Copied, because the piece can be a part of something larger that is used again.
+        pieces.push(Uint8Array.from(piece));
+        at += piece.length;
+        missing -= piece.length;
+      }
+      if (missing > 0) continue;
+      yield Buffer.concat(pieces);
+      pieces = [];
+      headed = 0;
+    }
+  }
+  if (headed > 0) throw new Error("A content was cut short.");
+}
 
 export const HolderProblem = z.enum(["not-found", "refused", "changed", "invalid", "interrupted", "cancelled", "paused", "unknown", "unavailable", "failed"]);
 export type HolderProblem = z.infer<typeof HolderProblem>;
@@ -183,7 +245,8 @@ export type FromHolder = z.infer<typeof FromHolder>;
 export const ToHolder = z.discriminatedUnion("type", [
   z.object({ type: z.literal("joined"), deviceId: id, server: z.string().max(300), account: z.string().max(200) }),
   z.object({ type: z.literal("refused"), why: z.enum(["code", "removed", "older", "newer", "not-allowed"]), message: z.string().max(1000) }),
-  z.object({ type: z.literal("welcome"), deviceId: id }),
+  /** `desktopApp`: the oldest version of the app that works with this server, the newest there is, and the page to get it from. */
+  z.object({ type: z.literal("welcome"), deviceId: id, desktopApp: z.object({ minimum: z.string().max(40), newest: z.string().max(40), releases: z.url().max(300) }).optional() }),
   z.object({ type: z.literal("call"), n, folderId: id, ownerId: id, conversationId: id.nullable(), jobId: id.nullable(), mode: FolderMode, call: HolderCall }),
   /** Counts only for a folder that takes answers from the browser, and only for exactly this hash. */
   z.object({ type: z.literal("answer"), folderId: id, n, hash, allow: z.boolean(), feedback: z.string().max(2000) }),

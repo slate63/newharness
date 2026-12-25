@@ -43,6 +43,8 @@ type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trust
   copyOf?: string;
   /** For a copy: the conversation it was made for, when, and the branch that was made in it. */
   copy?: { conversationId: string | null; madeAt: string; branch: string | null };
+  /** The computer that somebody chose for its commands. Null or absent: this server. */
+  commandsOn?: string | null;
 };
 /** The kinds whose folder the server made for the workspace. Only these are ever removed, copied or given to a program. */
 const ownKinds: readonly WorkspaceInfo["kind"][] = ["clone", "upload", "scratch"];
@@ -345,11 +347,13 @@ export class WorkspaceManager {
       await copyInside(source, half);
       await filled(id, half);
       // Read now: trust can have been taken back while the files were copied.
-      const { name, kind, origin, bytes, configHash: config, notes: before = [], checkedStand } = this.#stored(space, from);
+      const { name, kind, origin, bytes, configHash: config, notes: before = [], checkedStand, commandsOn } = this.#stored(space, from);
       const body: Stored = {
         name: `Copy of ${name}`.slice(0, 120), kind, origin, trusted: this.trusted(space, from), bytes, hosts: [], problem: "", configHash: config, notes: [...before, ...notes],
         // Never absent: only a workspace from before contents were noted is taken at its word.
         checkedStand: checkedStand ?? null, copyOf: root, copy: { conversationId, madeAt: now(), branch: null },
+        // Its commands run where those of the original do, on a copy of its own there.
+        ...(commandsOn ? { commandsOn } : {}),
       };
       const text = JSON.stringify(body);
       last();
@@ -751,6 +755,14 @@ export class WorkspaceManager {
     this.#write(space, id, { bytes, problem });
     return bytes;
   }
+  /** The computer that was chosen for its commands, whether it can be used now or not. Null: this server, also for a workspace that is not there. */
+  commandsOn(space: UserSpace, id: string): string | null { return this.has(space, id) ? (this.#stored(space, id).commandsOn ?? null) : null; }
+  /** The workspaces for whose commands a computer was chosen. */
+  onComputers(space: UserSpace): { id: string; deviceId: string }[] {
+    return space.db.all("SELECT id FROM workspaces").flatMap((row) => { const id = String(row.id), deviceId = this.commandsOn(space, id); return deviceId === null ? [] : [{ id, deviceId }]; });
+  }
+  /** Its commands run on this server again, because the computer cannot be used any more. */
+  commandsBack(space: UserSpace, id: string): void { this.#write(space, id, { commandsOn: null }); this.#s.changed(space.id); }
   /** Counts it now, or a minute after the last count, so that a busy agent does not keep the disk at work and its last change is still counted. */
   measureAfterWork(space: UserSpace, id: string): void {
     this.#touched(id);
@@ -769,7 +781,7 @@ export class WorkspaceManager {
       this.#counting.delete(id);
     })();
   }
-  async update(space: UserSpace, id: string, change: { name?: string | undefined; trusted?: boolean | undefined; hosts?: string[] | undefined; instructionsHash?: string | undefined }): Promise<WorkspaceInfo> {
+  async update(space: UserSpace, id: string, change: { name?: string | undefined; trusted?: boolean | undefined; hosts?: string[] | undefined; instructionsHash?: string | undefined; commandsOn?: string | null | undefined }): Promise<WorkspaceInfo> {
     const { instructionsHash: shown, hosts, ...stored } = change;
     for (const host of hosts ?? []) if (!this.#s.mayReach(space.id, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts.`);
     const root = this.rootOf(space, id);

@@ -11,9 +11,9 @@
     },
     "nonce": "Lks4aepKYvH3vg58Iu0jPfbtLxIIMXcSHwHFO3ezH5U",
     "frames": [
-      "F1OSxdcmXEh7z711fsv8X2-XNiDEceApfzMkJz90vjvf",
-      "BifCpsDHzoUx4KSiTauB-ZGGyz28tOdjOj_tMroMRJd42U7Lc5KHdOH4ShFXf_OYCa_CDg",
-      "DhLijgS-ei-bwAR_5kQokzLb55RFW3lt"
+      "LO8vuhriZtNQAklKLz3o2JAP9UEcyX7sCKLScTRsW8W_",
+      "xjrZ5WU23prW__7aeBMBaTbGVOnOI-c4LQ5Yr44KSOTjqXmDZsuENYSjMCO5Q3J1LJRgZg",
+      "69Qg-MCVfukeL0hdDczvZqSuUsqDc8hj"
     ]
   },
   "server": {
@@ -27,15 +27,15 @@
     },
     "nonce": "fsUTnGO6LZtYFvtUwE8E5sE2bXKFKnXhPnVtdhVtyNA",
     "frames": [
-      "rLeERc_MwXCqlPDhhLVibBhQMzDUkJfuQTJOPe9j5VNd",
-      "nPPpf_NaW03oXevKO-cerOC3EJe_qnAvS8hJGUzoSHb56ycgHiMHL0e6Ua-299zexQC3MA",
-      "HyNwBPXqjLA1--4QTLBsm2EGRgA4EYv4"
+      "56VtT9GitRNKpwJ6XOKm7LNNtRgaWwis5Z5hF05xkuZ0",
+      "LxlL6aBvBjn2CSnLD1yQiFLSsIBa5bVvESvGf11l6lV5jpq-17uQlJnUua-qkg4tk1FvJQ",
+      "qKKwbgP_M1D8KaghzBMQYuXirOD2_EQc"
     ]
   },
   "greetings": [
-    "{\"type\":\"hello\",\"version\":{\"major\":1,\"minor\":0},\"kind\":\"runner\",\"key\":\"IyNMNdlJH0kjB4ng-ZPiP3-9BA1HC-MNkZZs14tABbY\",\"ephemeral\":\"QWgtr1Sqg5Mp9e4bGVOUX7D9oEbPkIxlFjzl5aHGWWQ\",\"nonce\":\"Lks4aepKYvH3vg58Iu0jPfbtLxIIMXcSHwHFO3ezH5U\",\"joining\":true}",
-    "{\"type\":\"hello\",\"version\":{\"major\":1,\"minor\":0},\"key\":\"chFwTmEG485wzQAjhDaMgDvyeHJDosGn1PPkduSDZJo\",\"ephemeral\":\"pYWoN6long_Sw6YH4OEA-iW6PTpvvzKVpC2WcD-_HW0\",\"nonce\":\"fsUTnGO6LZtYFvtUwE8E5sE2bXKFKnXhPnVtdhVtyNA\",\"signature\":\"PrkHrxzTJl31Qur9sml3kgfCD8ASl3FavZAU6uLX8FApWGcOTNb4T-oeCiDXJE84jLcoJXAuMFK0tmvHaZ2bAg\"}",
-    "{\"type\":\"proof\",\"signature\":\"7dwRHZhj2SoN9Sfk935JFX5_-kvPDIlRU5At4LHHbZQcIXmDFhUZr48x_1BQvodEJckb_k31T7VH_QO9hchgBg\"}"
+    "{\"type\":\"hello\",\"version\":{\"major\":1,\"minor\":1},\"kind\":\"runner\",\"key\":\"IyNMNdlJH0kjB4ng-ZPiP3-9BA1HC-MNkZZs14tABbY\",\"ephemeral\":\"QWgtr1Sqg5Mp9e4bGVOUX7D9oEbPkIxlFjzl5aHGWWQ\",\"nonce\":\"Lks4aepKYvH3vg58Iu0jPfbtLxIIMXcSHwHFO3ezH5U\",\"joining\":true}",
+    "{\"type\":\"hello\",\"version\":{\"major\":1,\"minor\":1},\"key\":\"chFwTmEG485wzQAjhDaMgDvyeHJDosGn1PPkduSDZJo\",\"ephemeral\":\"pYWoN6long_Sw6YH4OEA-iW6PTpvvzKVpC2WcD-_HW0\",\"nonce\":\"fsUTnGO6LZtYFvtUwE8E5sE2bXKFKnXhPnVtdhVtyNA\",\"signature\":\"9L2UZ4FDxUgBDxsK9zsAmoG41EsNnllSADYmzw6Xm34Plch_ktEdkL84D3sJKNIQzoXr4pkMisVNk_XV391SCw\"}",
+    "{\"type\":\"proof\",\"signature\":\"PxS-visRn9Ks0YdA1aicoE8RSyLrtJ2-EHcySEYe82Qrz-nStsAAiFeN_RCQ2TOC8M_I_myJkA_2Cur4QPe1Dg\"}"
   ],
   "messages": [
     {

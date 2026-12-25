@@ -24,6 +24,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm build
+      # Only bundles the app's own code. Electron itself is not fetched.
+      - run: pnpm --filter @newharness/desktop build
 
   unit:
     # The core tests only. docs/decisions/0051-a-small-core-of-tests.md says what belongs to them.

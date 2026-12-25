@@ -15,7 +15,7 @@ afterEach(async () => { for (const stop of cleanup.splice(0)) await stop(); });
 const runs = (command: string, background = false): FakeReply => ({ calls: [{ name: "run", args: { command, reason: "to see", ...(background ? { background } : {}) } }] });
 
 /** A server whose commands go to a place that only notes them. */
-async function start(engine: "runner" | "built-in" = "runner") {
+async function start(engine: "sandbox" | "built-in" = "sandbox") {
   const h = await startLeaving(cleanup);
   const { ada, space, services } = h;
   const ran: { command: string; environment: Record<string, string> }[] = [];
@@ -68,7 +68,7 @@ describe("a command that only looks", () => {
     const helper = (files: string[] | null) => h.space.createConversation({ ...h.space.conversation(id), parentId: id, helper: { kind: "builder", files, taskId: "t" } } as never).id;
     const asked: string[] = [];
     const { runTool } = await import("../../../packages/core/src/tools/run.ts");
-    const tool = runTool(h.services.spaces, h.services.workspaces, undefined, () => h.services)({ engine: "runner", reason: "", background: true, network: true, device: null });
+    const tool = runTool(h.services.spaces, h.services.workspaces, undefined, () => h.services)({ engine: "sandbox", reason: "", background: true, network: true, device: null });
     for (const files of [["src/a.ts"], [], null]) {
       const conversation = h.space.conversation(helper(files));
       await tool.run({ command: "ls" } as never, { userId: h.space.id, conversation, signal: new AbortController().signal, stream: () => {}, ask: async () => { asked.push(JSON.stringify(files)); return { kind: "permission", allow: true }; } } as never);

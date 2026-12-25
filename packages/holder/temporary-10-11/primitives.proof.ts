@@ -67,6 +67,30 @@ it.runIf(mac).each(Object.keys(attempts))("%s", async (what) => {
   expect(product.leaks).toBe(0); expect(product.tries).toBeGreaterThan(20_000);
   void control;
 }, 300_000);
+it.runIf(mac)("stepping up and down, as a move does", async () => {
+  // As in a move: the folder is swapped for a link, and the thing goes from the folder to the one above it and back.
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "nh-step-"))), linked = join(base, "linked"), a = join(linked, "a"), outside = join(base, "outside");
+  mkdirSync(join(a, "deep"), { recursive: true }); mkdirSync(join(outside, "deep"), { recursive: true }); mkdirSync(join(linked, "stay"));
+  writeFileSync(join(outside, "f"), "OUTSIDE"); writeFileSync(join(outside, "deep", "f"), "OUTSIDE");
+  const { openFiles } = await import("@newharness/core/workspace/files"), files = openFiles(linked, { caller: "person" });
+  const child = fork(join(import.meta.dirname, "swap.mjs"), [a, outside, "0", "dir"], { execArgv: [] });
+  let swaps = 0; child.on("message", (m: { count?: number }) => { swaps = m.count ?? swaps; }); await new Promise((done) => { child.once("message", done); });
+  const seen = () => JSON.stringify([readdirSync(base).sort(), readdirSync(outside).sort(), readdirSync(join(outside, "deep")).sort(), readFileSync(join(outside, "f"), "utf8")]), before = seen();
+  writeFileSync(join(linked, "stay", "f"), "INSIDE");
+  let went = 0, refused = 0; const reasons: Record<string, number> = {};
+  const all = ["stay/f", "a/f", "a/deep/f"];
+  for (const end = Date.now() + 150_000; Date.now() < end;) {
+    for (const from of all) for (const to of all) if (from !== to) try { await files.move(from, to); went++; } catch (error) { refused++; const key = (error as Error).message.replace(/nh-[0-9a-f]+/, "nh-N").slice(0, 70); reasons[key] = (reasons[key] ?? 0) + 1; }
+    await new Promise((next) => { setImmediate(next); });
+  }
+  const over = new Promise((done) => { child.once("exit", done); }); child.send("stop"); await over;
+  console.log(`darwin ${release()} moves through folders: ${went} went, ${refused} refused, ${swaps} swaps ${JSON.stringify(reasons)}`);
+  expect(seen()).toBe(before); expect(went).toBeGreaterThan(100);
+  const everything = readdirSync(linked, { recursive: true, withFileTypes: true }).filter((each) => each.isFile());
+  console.log("left inside:", everything.map((each) => join(each.parentPath, each.name).slice(linked.length)).join(" "));
+  expect(everything.map((each) => readFileSync(join(each.parentPath, each.name), "utf8"))).toEqual(["INSIDE"]);
+  rmSync(base, { recursive: true, force: true });
+}, 300_000);
 it.runIf(mac)("the control did find the hole", () => {
   console.log(JSON.stringify(found, null, 1));
   expect(Object.values(found).filter((each) => (each["/.vol (the old way)"]?.leaks ?? 0) > 0).length).toBeGreaterThan(5);

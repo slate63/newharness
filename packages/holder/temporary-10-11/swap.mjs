@@ -17,6 +17,6 @@ const turn = () => {
   for (let i = 0; i < (Number(burst) || 50) && !stop; i++) once();
   if (stop) { process.send({ done: count, failed }, () => process.exit(0)); return; }
   process.send({ count, failed });
-  if (Number(burst)) setTimeout(turn, 130); else setImmediate(turn);
+  if (Number(burst)) setTimeout(turn, Number(process.env.SWAP_PAUSE) || 130); else setImmediate(turn);
 };
 turn();

@@ -86,7 +86,6 @@ jobs:
           - { os: macos-26, parts: rules swaps }
           - { os: macos-26, parts: primitives }
           - { os: macos-15, parts: rules primitives }
-          - { os: macos-14, parts: rules primitives }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

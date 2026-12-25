@@ -2,6 +2,7 @@ import { type ChildProcess, fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { Worker } from "node:worker_threads";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { HolderCall } from "@newharness/protocol/holder";
@@ -28,8 +29,9 @@ const signal = new AbortController().signal;
 const does = (call: HolderCall) => carryOut(call, own, { signal });
 
 /** Runs these calls again and again while a folder is swapped, and counts how they ended. */
-async function during(calls: (i: number) => (() => Promise<unknown>)[], { burst = 0, atLeast = 200, look = (_: unknown) => {}, place = join(root, "a"), to = outside, kind = "dir", rest = 0, wanted = mac && !burst ? 200_000 : 10_000 } = {}) {
+async function during(calls: (i: number) => (() => Promise<unknown>)[], { burst = 0, atLeast = 200, look = (_: unknown) => {}, place = join(root, "a"), to = outside, kind = "dir", rest = 0, wanted: given = 0 } = {}) {
   const child: ChildProcess = fork(join(import.meta.dirname, "swap.mjs"), [place, to, String(burst), kind], { execArgv: [] });
+  const wanted = given || (mac && !burst ? 200_000 : 10_000);
   const began = Date.now(); let count = 0, failed = 0, exit: number | null | undefined;
   child.on("message", (m: { count?: number; done?: number; failed: number }) => { count = m.count ?? m.done ?? count; failed = m.failed; });
   child.on("exit", (code) => { exit = code; });
@@ -62,6 +64,19 @@ it("control: plain reading by name does get outside", async () => {
   console.log(`${process.platform} control: ${leaks} times something from outside`);
   expect(leaks).toBeGreaterThan(0);
 });
+it.skipIf(windows)("looking as the thread of a search does, beside plain looking", async () => {
+  const counts = async (watched: boolean, seconds: number) => {
+    const child = fork(join(import.meta.dirname, "swap.mjs"), [join(root, "a"), outside, "2", "dir"], { execArgv: [], env: { ...process.env, SWAP_PAUSE: "70" } });
+    let swaps = 0; child.on("message", (m: { count?: number }) => { swaps = m.count ?? swaps; }); await new Promise((done) => { child.once("message", done); });
+    const worker = new Worker(new URL("./look-worker.ts", import.meta.url), { workerData: { root, watched, seconds } });
+    const told = await new Promise<{ tries: number; leaks: number; went: number }>((done, fail) => { worker.once("message", done); worker.once("error", fail); });
+    const over = new Promise((done) => { child.once("exit", done); }); child.send("stop"); await over;
+    console.log(`${process.platform} thread of a search, ${watched ? "watched (the product)" : "by its name (control)"}: ${told.leaks} leaks in ${told.tries} tries, ${told.went} saw something, ${swaps} swaps`);
+    return told;
+  };
+  expect((await counts(false, 20)).leaks).toBeGreaterThan(0);
+  const told = await counts(true, 120); expect(told.leaks).toBe(0); expect(told.went).toBeGreaterThan(1000);
+}, 300_000);
 it.each([["without a pause", 0], ["ten at a time", 10]])("reading, swaps %s", async (_, burst) => {
   const leaks: string[] = [];
   const { went } = await during(reading, { burst, look: (seen) => { try { nothingOutside(seen); } catch (error) { leaks.push((error as Error).message); } } });
@@ -73,7 +88,7 @@ it("a name that is only outside does not exist, and searching finds nothing ther
   const result = await during(() => [
     () => does({ do: "search", mode: "content", pattern: "SIDE|bait", limit: 100 }), () => does({ do: "search", mode: "names", pattern: "*", path: "/workspace/a", limit: 100 }),
     async () => { if (await does({ do: "exists", path: "/workspace/a/OUTSIDE-only.txt" })) leaks.push("exists"); }, async () => { if (await does({ do: "hash", path: "/workspace/a/OUTSIDE-only.txt" }) !== null) leaks.push("hash"); },
-  ], { burst: windows ? 10 : 0, atLeast: 100, look: (seen) => { if (seen) try { nothingOutside(seen); } catch (error) { leaks.push((error as Error).message); } } });
+  ], { burst: windows || mac ? 10 : 0, atLeast: mac ? 3000 : 100, look: (seen) => { if (seen) try { nothingOutside(seen); } catch (error) { leaks.push((error as Error).message); } } });
   expect(leaks).toEqual([]); expect(result.went).toBeGreaterThan(0);
 }, 900_000);
 

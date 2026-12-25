@@ -176,11 +176,23 @@ describe("the calls", () => {
   it.skipIf(windows)("move a folder with all that is in it to another folder, and leave the process where it stood", async () => {
     const { openFiles } = await import("@newharness/core/workspace/files");
     put("one/deep/a.sh", "run"); chmodSync(join(root, "one/deep/a.sh"), 0o755); put("one/b.bin", "x".repeat(3_000_000)); mkdirSync(join(root, "one/empty")); mkdirSync(join(root, "two")); symlinkSync("../nowhere", join(root, "one/l"));
+    if (mac) execFileSync("xattr", ["-w", "com.apple.quarantine", "0081;0;x;", join(root, "one/b.bin")]);
     const before = lstatSync(join(root, "one/b.bin")), stood = process.cwd(), files = openFiles(root, { caller: "person" });
     await files.move("one", "two/three");
     const after = lstatSync(join(root, "two/three/b.bin"));
     expect([readdirSync(root), readdirSync(join(root, "two/three")).sort(), readFileSync(join(root, "two/three/deep/a.sh"), "utf8"), lstatSync(join(root, "two/three/deep/a.sh")).mode & 0o777, after.size, Math.abs(after.mtimeMs - before.mtimeMs) < 1000, readlinkSync(join(root, "two/three/l"))]).toEqual([["two"], ["b.bin", "deep", "empty", "l"], "run", 0o755, 3_000_000, true, "../nowhere"]);
-    expect(process.cwd()).toBe(stood);
+    expect(process.cwd()).toBe(stood); expect(after.ino).toBe(before.ino);
+    if (mac) expect(execFileSync("xattr", [join(root, "two/three/b.bin")], { encoding: "utf8" })).toContain("com.apple.quarantine");
+    // Up and down between folders that share none, some or all of the way; and what is there already stays.
+    put("p/q/r/f", "f"); mkdirSync(join(root, "p/s/t"), { recursive: true });
+    for (const [from, to] of [["p/q/r/f", "p/s/t/g"], ["p/s/t/g", "g"], ["g", "p/q/r/h"], ["p/q/r/h", "p/q/i"], ["p/q/i", "p/q/j"], ["p/q", "two/q"], ["two/q", "p/s/t/q"]] as const) { await files.move(from, to); expect([existsSync(join(root, from)), existsSync(join(root, to))], `${from} ${to}`).toEqual([false, true]); }
+    put("there", "old"); await expect(files.move("p/s/t/q/j", "there")).rejects.toMatchObject({ fileCode: "EEXIST" });
+    // A step that fails on the way brings it back whole.
+    if (mac) { chmodSync(join(root, "p/s"), 0o555); await expect(files.move("p/s/t/q/j", "k")).rejects.toThrow(); chmodSync(join(root, "p/s"), 0o755); }
+    expect([readFileSync(join(root, "p/s/t/q/j"), "utf8"), readFileSync(join(root, "there"), "utf8"), readdirSync(root, { recursive: true }).map(String).filter((name) => name.includes(".nh-"))]).toEqual(["f", "old", []]);
+    // Where the folder it stood in is gone, the process ends up at the top and never in the linked folder.
+    const lost = join(base, "lost"); mkdirSync(lost); process.chdir(lost); rmSync(lost, { recursive: true });
+    try { expect((await files.stat("there"))?.bytes).toBe(3); if (mac) expect(process.cwd()).toBe("/"); } finally { process.chdir(stood); }
   });
   it.skipIf(windows)("change files, and nothing that is another by now", async () => {
     put("a.txt", "one");

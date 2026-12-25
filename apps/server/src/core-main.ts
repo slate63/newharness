@@ -25,20 +25,3 @@ const close = () => {
 };
 process.on("SIGTERM", close);
 process.on("SIGINT", close);
-// TEMPORARY: carries out one call on a computer that was added, for whoever can write into the data folder.
-{
-  const { existsSync, readFileSync, renameSync, writeFileSync } = await import("node:fs");
-  const { devicesOf } = await import("../../../packages/core/src/devices/devices.ts");
-  const place = "/data/proof-in.json";
-  setInterval(() => {
-    if (!existsSync(place)) return;
-    renameSync(place, "/data/proof-taken.json");
-    const { userId, deviceId, folderId, command, cancelAfter, more } = JSON.parse(readFileSync("/data/proof-taken.json", "utf8"));
-    const shown: string[] = [];
-    const answer = (value: object) => { writeFileSync("/data/proof-tmp.json", JSON.stringify({ ...value, shown: shown.join("").slice(0, 1000) })); renameSync("/data/proof-tmp.json", "/data/proof-out.json"); };
-    const device = devicesOf(core.services).usable(userId, deviceId);
-    if (!device) { answer({ problem: "not usable" }); return; }
-    device.call(folderId, userId, { do: "run", command, environment: {}, timeoutMs: 60_000, hosts: [], files: null, ...more }, { mode: "auto-run", onOutput: (text) => shown.push(text), ...(cancelAfter ? { signal: AbortSignal.timeout(cancelAfter) } : {}) })
-      .then((value) => answer({ value: { ...value, output: value.output.slice(0, 1000), length: value.output.length } }), (error) => answer({ problem: error.problem ?? error.name, message: error.message }));
-  }, 100);
-}

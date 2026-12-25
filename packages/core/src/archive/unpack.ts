@@ -14,8 +14,8 @@ export function archiveKind(fileName: string): ArchiveKind | "tar.bz2" | "tar.xz
 }
 /** `entries`: entries and the folders made for them, together. `bytes`: what is written, counted while it is written. */
 export type UnpackLimits = { entries: number; bytes: number; ms: number };
-/** `files` and `bytes` are what was written. `leftOut` counts devices, hard links, links that lead out and the like. `only`: the one folder that gave way to its contents. */
-export type Unpacked = { files: number; bytes: number; leftOut: number; only?: string };
+/** `files` and `bytes` are what was written. `leftOut` counts devices, hard links, links that lead out and the like; `names` are their paths as the archive has them. `only`: the one folder that gave way to its contents. */
+export type Unpacked = { files: number; bytes: number; leftOut: number; names: string[]; only?: string };
 
 export type UnpackAsk = { archive: string; kind: ArchiveKind; into: string; entries: number; bytes: number };
 /** What the thread sends. It waits for an answer after `room`. */

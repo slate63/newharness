@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addressAccess } from "./areas/address.ts";
+import { skillSourcesAccess } from "./areas/skill-sources.ts";
 import { chatsAccess } from "./areas/chats.ts";
 import { commandsAccess } from "./areas/commands.ts";
 import { commentsAccess } from "./areas/comments.ts";
@@ -55,7 +56,7 @@ export const coreAccess = {
   "schedules.list": "read", "schedules.save": "change", "schedules.delete": "change", "schedules.runNow": "change",
   "users.list": "read", "users.create": "change", "users.invite": "change", "users.invitations": "read", "users.withdrawInvitation": "change", "users.update": "change", "users.resetCode": "browser", "users.removeSecondFactor": "browser", "users.endSessions": "change", "users.delete": "change",
   "memory.list": "read", "memory.add": "change", "memory.edit": "change", "memory.delete": "change", "memory.forgetEverything": "change", "memory.proposals": "read", "memory.decide": "change",
-  "skills.list": "read", "skills.contents": "read", "skills.create": "change", "skills.stageDraft": "change", "skills.install": "change", "skills.discard": "change", "skills.update": "change", "skills.uninstall": "change",
+  "skills.list": "read", "skills.contents": "read", "skills.stagedFile": "read", "skills.create": "change", "skills.stageDraft": "change", "skills.install": "change", "skills.discard": "change", "skills.update": "change", "skills.uninstall": "change",
   "permissions.rules": "read", "permissions.removeRule": "change", "search": "read",
 } as const satisfies AccessOf<typeof coreMethods>;
 
@@ -65,7 +66,7 @@ const declared = {
   ...webAccess, ...researchAccess, ...servicesAccess, ...commandsAccess, ...devicesAccess, ...itemsAccess,
   ...sharesAccess, ...addressAccess, ...voiceAccess, ...workfilesAccess, ...terminalsAccess, ...previewsAccess,
   ...commentsAccess, ...pullsAccess, ...reviewsAccess, ...helpersAccess, ...hooksAccess, ...pluginsAccess,
-  ...startsAccess, ...copiesAccess, ...offersAccess, ...foldersAccess, ...desktopAccess,
+  ...startsAccess, ...copiesAccess, ...offersAccess, ...foldersAccess, ...desktopAccess, ...skillSourcesAccess,
 } as const;
 /** A method without an entry above is a type error here. */
 export const methodAccess: Readonly<Record<MethodName, MethodAccess>> = declared;

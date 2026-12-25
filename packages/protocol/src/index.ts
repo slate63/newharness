@@ -1,6 +1,7 @@
 export * from "./addresses.ts";
 export * from "./api.ts";
 export * from "./areas/address.ts";
+export * from "./areas/skill-sources.ts";
 export * from "./areas/chats.ts";
 export * from "./areas/commands.ts";
 export * from "./areas/comments.ts";

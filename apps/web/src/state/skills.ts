@@ -1,4 +1,4 @@
-import type { Skill, SkillScan } from "@newharness/protocol";
+import type { Params, Skill, SkillScan } from "@newharness/protocol";
 import { useEffect } from "react";
 import { uploadSkill } from "../protocol-client.ts";
 import { zipFolder } from "../skills/files.ts";
@@ -55,6 +55,9 @@ export function discardScan(): void {
 export const reviewFile = (file: File, projectId: string | null): Promise<boolean | undefined> => attempt(async () => { review(await uploadSkill(file), projectId); return true; });
 export const reviewTemplate = (name: string, description: string, projectId: string | null): Promise<boolean | undefined> => attempt(async () => { review(await call("skills.create", { name, description }), projectId); return true; });
 export const reviewDraft = (conversationId: string, path: string): Promise<boolean | undefined> => attempt(async () => { review(await call("skills.stageDraft", { conversationId, path }), null); return true; });
+
+/** Shows a skill from a repository. The caller says what went wrong. */
+export async function reviewFetched(wanted: Params<"skillSources.stage">, projectId: string | null): Promise<void> { review(await call("skillSources.stage", wanted), projectId); }
 
 const largest = 50 * 1024 * 1024;
 export async function reviewFolder(files: File[], projectId: string | null): Promise<void> {

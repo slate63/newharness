@@ -13,6 +13,7 @@ const visible = ({ folder: _folder, parsed: _parsed, brought: _brought, ...skill
 export const skillHandlers: Handlers = {
   "skills.list": { run: ({ projectId }, { space }, s) => s.skills.library(space).list(projectId ?? null).map(visible) },
   "skills.contents": { run: ({ id }, { space }, s) => s.skills.library(space).contents(id) },
+  "skills.stagedFile": { run: ({ stagingId, path }, { space }, s) => s.skills.library(space).stagedFile(stagingId, path) },
   "skills.create": { run: ({ name, description }, { space }, s) => s.skills.library(space).createFromTemplate(name, description) },
   "skills.stageDraft": {
     run: async ({ conversationId, path }, { space }, s) => {
@@ -35,7 +36,12 @@ export const skillHandlers: Handlers = {
   },
   "skills.install": {
     sensitive: true,
-    run: ({ stagingId, projectId }, { user, space }, s) => { const skill = s.skills.library(space).install(stagingId, projectId ?? null); s.bus.toUser(user.id, { type: "skills.changed" }); return visible(skill); },
+    run: ({ stagingId, projectId }, { user, space }, s) => {
+      const library = s.skills.library(space), updates = library.fetched(stagingId)?.updates, skill = library.install(stagingId, projectId ?? null);
+      if (skill.origin) s.accounts.audit(user.username, updates ? "updated a skill" : "added a skill", `${skill.name} from ${skill.origin.address}/${skill.origin.repository} at ${skill.origin.commit}`);
+      s.bus.toUser(user.id, { type: "skills.changed" });
+      return visible(skill);
+    },
   },
   "skills.discard": { run: ({ stagingId }, { space }, s) => { s.skills.library(space).discard(stagingId); return {}; } },
   "skills.update": {

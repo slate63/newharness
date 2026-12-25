@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { LookAtOffer, OfferDialog, useMayOffer, useMyOffer } from "../helpers/offers.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
 import { go, routeAddress } from "../state/route.ts";
-import { loadSkills, updateSkill } from "../state/skills.ts";
+import { loadSkills, reviewFetched, updateSkill } from "../state/skills.ts";
 import { useLoadedOffers } from "../state/offers.ts";
 import { useStore } from "../state/store.ts";
 import { link } from "../state/session.ts";
@@ -12,8 +12,9 @@ import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/dialog.tsx";
 import { Switch } from "../ui/field.tsx";
 import { formatTokens } from "../ui/format.ts";
-import { Badge, CopyButton, Loading, Notice } from "../ui/parts.tsx";
+import { ActionButton, Badge, CopyButton, Loading, Notice } from "../ui/parts.tsx";
 import { Cautions, Fact, Names, useCommandsProblem } from "./facts.tsx";
+import { OriginFacts } from "./scan-dialog.tsx";
 
 const words = strings.skills;
 type Contents = Result<"skills.contents">;
@@ -38,6 +39,7 @@ export function SkillDetail({ skill }: { skill: Skill }) {
     <>
       <p>{skill.description}</p>
       {shadowedBy && <Notice tone="warn">{words.shadowed(words.groups[shadowedBy as Skill["source"]] ?? shadowedBy)}</Notice>}
+      {skill.newer && <Notice action={<ActionButton small busyLabel={strings.skillSources.looking} action={() => attempt(() => reviewFetched({ from: "installed", skillId: id, newest: false }, skill.projectId))}>{strings.skillSources.seeNewer}</ActionButton>}>{strings.skillSources.newer}</Notice>}
       {skill.offer?.newer && <Notice tone="warn" action={<LookAtOffer newer offer={{ id: skill.offer.id, kind: "skill", name }} />}>{strings.offers.newer}</Notice>}
       <div className="skill-switches">
         <Switch label={words.enabled} checked={enabled} onChange={(on) => attempt(() => updateSkill(id, { enabled: on }))} />
@@ -57,6 +59,7 @@ export function SkillDetail({ skill }: { skill: Skill }) {
           {skill.pathTriggers.length > 0 && <Fact name={words.pathTriggers}><Names list={skill.pathTriggers} /></Fact>}
           <Fact name={words.tools}>{skill.tools.length > 0 ? <Names list={skill.tools} /> : words.noTools}</Fact>
         </dl>
+        {skill.origin && <OriginFacts origin={skill.origin} />}
         {skill.separateContext && <p className="help">{words.separate}</p>}
       </section>
       <SkillFiles id={id} />

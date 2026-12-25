@@ -10,6 +10,7 @@ import { api } from "./strings/en/api.ts";
 import { attachments } from "./strings/en/attachments.ts";
 import { audit } from "./strings/en/audit.ts";
 import { builtIn } from "./strings/en/builtIn.ts";
+import { skillSources } from "./strings/en/skill-sources.ts";
 import { change } from "./strings/en/change.ts";
 import { chat } from "./strings/en/chat.ts";
 import { chats } from "./strings/en/chats.ts";
@@ -88,5 +89,5 @@ export const strings = {
   setupOffer, settings, general, models, connectionForm, connectionCustom, account, api, mustAdd, storage, privacy, server, audit,
 
   notices, files, pictures, chats, import: importing, languages, web, research, services, commands, devices, items, shares, address, voice, workfiles,
-  terminals, previews, comments, pulls, reviews, helpers, hooks, plugins, starts, copies, offers, folders, desktop, goal,
+  terminals, previews, comments, pulls, reviews, helpers, hooks, plugins, starts, copies, offers, folders, desktop, goal, skillSources,
 } as const;

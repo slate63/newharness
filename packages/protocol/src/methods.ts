@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addressEvents, addressMethods } from "./areas/address.ts";
+import { skillSourcesEvents, skillSourcesMethods } from "./areas/skill-sources.ts";
 import { chatsEvents, chatsMethods } from "./areas/chats.ts";
 import { commandsEvents, commandsMethods } from "./areas/commands.ts";
 import { commentsEvents, commentsMethods } from "./areas/comments.ts";
@@ -333,6 +334,8 @@ export const coreMethods = {
   /** Uploads go to `POST /api/skill?name=<file name>` (zip, .skill or SKILL.md) and return a `SkillScan`. */
   "skills.list": method(z.object({ projectId: id.nullable().optional() }), z.array(e.Skill)),
   "skills.contents": method(z.object({ id: z.string().max(200) }), z.array(z.object({ path: z.string(), text: z.string().nullable() }))),
+  /** A file of a skill that is shown before it is added, and the same file of the skill it would replace. Null when there is none, or it is no text or too long to show. */
+  "skills.stagedFile": method(z.object({ stagingId: z.string().max(64), path: z.string().max(1000) }), z.object({ text: z.string().nullable(), before: z.string().nullable() })),
   "skills.create": method(z.object({ name: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lowercase letters, digits and single dashes.").max(64), description: z.string().min(1).max(1024) }), e.SkillScan),
   /** Scans a draft the model wrote in a conversation's folder. */
   "skills.stageDraft": method(z.object({ conversationId: id, path: z.string().max(1000) }), e.SkillScan),
@@ -353,7 +356,7 @@ export const methods = {
   ...webMethods, ...researchMethods, ...servicesMethods, ...commandsMethods, ...devicesMethods, ...itemsMethods,
   ...sharesMethods, ...addressMethods, ...voiceMethods, ...workfilesMethods, ...terminalsMethods, ...previewsMethods,
   ...commentsMethods, ...pullsMethods, ...reviewsMethods, ...helpersMethods, ...hooksMethods, ...pluginsMethods,
-  ...startsMethods, ...copiesMethods, ...offersMethods, ...foldersMethods, ...desktopMethods,
+  ...startsMethods, ...copiesMethods, ...offersMethods, ...foldersMethods, ...desktopMethods, ...skillSourcesMethods,
 } as const;
 
 export type Methods = typeof methods;
@@ -410,7 +413,7 @@ export const PushedEvent = z.discriminatedUnion("type", [
   ...webEvents, ...researchEvents, ...servicesEvents, ...commandsEvents, ...devicesEvents, ...itemsEvents,
   ...sharesEvents, ...addressEvents, ...voiceEvents, ...workfilesEvents, ...terminalsEvents, ...previewsEvents,
   ...commentsEvents, ...pullsEvents, ...reviewsEvents, ...helpersEvents, ...hooksEvents, ...pluginsEvents,
-  ...startsEvents, ...copiesEvents, ...offersEvents, ...foldersEvents, ...desktopEvents,
+  ...startsEvents, ...copiesEvents, ...offersEvents, ...foldersEvents, ...desktopEvents, ...skillSourcesEvents,
 ]);
 export type PushedEvent = z.infer<typeof PushedEvent>;
 

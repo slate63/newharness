@@ -1,0 +1,19 @@
+.review { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+.review-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; font-weight: 600; }
+.review-state .help { font-weight: 400; }
+.review-state progress { width: 7rem; accent-color: var(--accent-strong); }
+.review-findings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; margin: 0; padding: 0; list-style: none; }
+.review-finding { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.review-finding p { margin: 0; }
+.review-place { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; font-size: var(--small); }
+.review-place code { overflow-wrap: anywhere; }
+.review-quote { margin: 0; padding: 0.4rem 0.6rem; overflow: auto; font-size: var(--small); border-radius: var(--radius); background: var(--raised); }
+.review-problem { overflow-wrap: anywhere; }
+.review-change h4 { margin: 0 0 0.3rem; font-size: var(--small); }
+.review-change .diff-number, .review-change .diff-place { display: none; }
+.review-fold > summary { cursor: pointer; font-weight: 600; }
+.review-fold > :not(summary) { margin-top: 0.5rem; }
+.review-names { margin: 0; padding-inline-start: 1.2rem; overflow-wrap: anywhere; }
+.review-links { display: grid; justify-items: start; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
+.review-links .button { white-space: normal; text-align: start; }
+.review-depths { display: grid; gap: 0.5rem; margin-bottom: 0.9rem; }

@@ -12,6 +12,8 @@ import type { ChatCommand } from "./chat-command.ts";
 import { contextRows, type Kind } from "./context-rows.ts";
 import { warning } from "./context-warning.ts";
 import { goalCommand, type Show } from "./goal-command.ts";
+import { reviewOf } from "../reviews/reviews-beside.tsx";
+import { reviewCommand } from "../reviews/start-review.tsx";
 import { type ChatSkills, meterLabel, SkillCount, SkillSection } from "./skill-section.tsx";
 
 const words = strings.context;
@@ -23,6 +25,7 @@ const compact = (id: string, keep = ""): Promise<unknown> => attempt(() => call(
 export function runCommand(id: string, { name, rest }: ChatCommand, onCompact: () => void, show: Show): void {
   if (name === "compact") { onCompact(); void compact(id, rest); }
   else if (name === "goal") void goalCommand(id, rest, show);
+  else if (name === "review") void reviewCommand(reviewOf(id, rest), (text) => show("error", text));
   else document.getElementById(meterId(id))?.click();
 }
 

@@ -26,7 +26,7 @@ People want to see the page that the assistant writes, with its scripts, before 
 
 **A program's preview ends with it,** and with what ends any preview. What is open then is cut at once. A session that only runs out is noticed within 20 seconds. One preview has 64 connections at a time, and an answer in which nothing moves for 60 seconds is given up, but for event streams and WebSockets.
 
-**Programs have a switch of their own.** `programsReady` in `packages/core/src/preview/programs.ts` closes all doors of the server when it is false. `tests/browser-proofs/preview.spec.ts` runs a hostile program that sets every header we know of a use for, in the command sandbox where the machine has one, and says which of the two it did.
+**Programs have a switch of their own.** `programsReady` in `packages/core/src/workspace/door.ts` closes all doors when it is false, on the server and on every runner. `tests/browser-proofs/preview.spec.ts` runs a hostile program that sets every header we know of a use for, in the command sandbox where the machine has one, and says which of the two it did.
 
 ## The terminal
 
@@ -51,3 +51,21 @@ People who work on code want to start a program, watch it and answer it, without
 **Limits.** Four running for a person and twelve on the server. One that nobody used for twelve hours ends, and so do all when the person is signed out everywhere or the server restarts.
 
 **Libraries.** `@xterm/xterm` and `@xterm/addon-fit` (MIT) draw the screen and are loaded when the first terminal is shown. The image gets `less`, so that long output can be read page by page.
+
+## On a runner
+
+Date: 2026-12-25
+
+A server that cannot confine programs, such as many a NAS, has a real terminal and previews of programs only with a [runner](../guide/computers.md). Both work there as here, over the one connection that the runner holds to the server.
+
+**A terminal on a runner is the same sandbox, the same two programs and the same limits.** The runner sends what `terminal.py` says in a stream. The server gives it to the page as the output of any terminal.
+
+**A short break of the connection ends no terminal.** A stream does not outlive its connection. So each side counts the bytes it has got, keeps what the other has not confirmed, and sends the rest again on a new stream. Nothing is missing and nothing comes twice. After 30 seconds without the runner the server ends the terminal, and the runner ends one that nobody has asked for in 40 seconds. A runner that was started again has no terminal any more, and says so instead of opening another one in its place. The frames for this are in `packages/protocol/src/holder-terminal.ts`.
+
+**Files come and go in rounds.** The terminal works on the copy of the workspace on the runner. The copy is brought up to date before the terminal opens. After that, whenever a program ends, 2 seconds after a line was entered, every 30 seconds and at the end, what changed there is taken, and then what changed here is brought. This is the exchange that commands use, with all its checks, so protected files are never taken. A change made on the server, by a person or by the assistant's file tools, starts a round half a second later while a terminal or a background command is open there, so a development server on a runner sees an edit as one here does. When both sides changed a file, the one on the server stays and the terminal says so. Turned down: watching the files, which finds no change that was made while the connection was away.
+
+**A port on a runner is reached only through the door of one program.** The server names a command of a conversation or a terminal, and a port. The runner looks for that program under this person, this workspace and this conversation, and asks its door. It never dials, so a port of the runner itself or of its network cannot be reached this way. A program of somebody else on the same runner is not there, whatever is named. What comes back passes the proxy of any preview, with the same headers. The server finds ports itself, from what was printed, and believes no message that names one.
+
+**What it costs.** Each connection of a preview is a call with a number of its own, but the runner writes only that number down. All connections share one connection to the server, so each may have only 64 KB on its way, and a runner has at most 128 at a time, 96 of them for one person.
+
+**What is different there.** The hosts are those that were allowed when the terminal opened. Commits carry "Assistant", because the call that opens a terminal has no room for a name. A terminal waits for a command of the assistant that is running there before it opens, and is refused after 15 seconds.

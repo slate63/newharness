@@ -84,7 +84,6 @@ export function programBlock({ commands, held }: Workspace): string | null {
   if (held) return strings.folders.onlyThere(held.deviceName);
   switch (commands?.engine) {
     case "none": case "built-in": return strings.previews.noPrograms;
-    case "runner": return strings.previews.noRunner;
     // Where nothing is said, the server answers when one is opened.
     default: return null;
   }

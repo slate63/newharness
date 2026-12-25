@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Mount, runSandboxed, type SandboxPolicy, spawnSandboxed } from "@newharness/sandbox";
+import { endSandboxed, type Mount, runSandboxed, type SandboxPolicy, spawnSandboxed } from "@newharness/sandbox";
 
 export type ProgramFolders = { home: string; install: string; bundle: string | null; extra: Mount[] };
 
@@ -24,6 +24,8 @@ function policyFor(folders: ProgramFolders, secrets: Record<string, string>, egr
 export function startProgram(folders: ProgramFolders, command: string[], environment: Record<string, string>, egressSocket?: string): ChildProcess {
   return spawnSandboxed(policyFor(folders, environment, egressSocket, false), command, "pipe");
 }
+/** Ends it at once, with all that it started. */
+export const endProgram = (program: ChildProcess): void => endSandboxed(program);
 export function installPackage(folders: ProgramFolders, command: string[], egressSocket: string, signal: AbortSignal) {
   return runSandboxed(policyFor(folders, { npm_config_cache: "/home/user/.npm", UV_CACHE_DIR: "/home/user/.uv" }, egressSocket, true), command, { timeoutMs: 300_000, signal });
 }

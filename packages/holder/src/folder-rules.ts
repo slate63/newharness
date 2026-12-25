@@ -45,7 +45,9 @@ export function judge(call: HolderCall, folder: HeldFolder, conversationMode: Fo
     return mode === "ask" ? { verdict: "ask", why: "mode" } : allow;
   };
   switch (call.do) {
-    case "exists": case "list": case "hash": case "turn": case "changes": case "stop": case "background": case "port.open": return allow;
+    case "exists": case "list": case "hash": case "turn": case "changes": case "stop": case "background": return allow;
+    // Until commands run in linked folders, nobody gets at a port of this computer or a terminal on it, in no mode.
+    case "port.open": case "terminal.open": return refuse("There are no terminals and no previews of programs in a linked folder.");
     case "readText": case "readBytes": case "search": return secret ? { verdict: "ask", why: "secret" } : allow;
     case "writeText": case "makeFolder": case "move": case "remove": {
       for (const path of paths) {

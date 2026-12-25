@@ -5,7 +5,7 @@ export const windowSize = 256 * 1024;
 const largestPiece = 64 * 1024;
 const mostUnasked = 100;
 
-type Outgoing = { credit: number; stopped: string | undefined; wake: (() => void) | undefined };
+type Outgoing = { credit: number; stopped: string | undefined; wake: (() => void) | undefined; tell: (() => void) | undefined };
 type Incoming = { pieces: Uint8Array[]; waiting: number; used: number; over: boolean; problem: string | undefined; asked: boolean; wake: (() => void) | undefined };
 
 /**
@@ -25,10 +25,13 @@ export class Streams {
   /** The number of a new stream, for a message that names it. */
   open(): number { const stream = this.#next; this.#next += 2; return stream; }
 
-  /** Sends all that the source gives, as fast as the other side uses it, and then the end. Never throws: a source that fails ends the stream with its reason. */
-  async send(stream: number, source: AsyncIterable<Uint8Array>): Promise<void> {
-    if (this.#closed) return;
-    const out: Outgoing = { credit: windowSize, stopped: undefined, wake: undefined };
+  /**
+   * Sends all that the source gives, as fast as the other side uses it, and then the end. Never throws: a source that fails ends the stream with its reason.
+   * `stopped` is told when the other side wants nothing more, or the connection is gone, for a source that may be silent for long.
+   */
+  async send(stream: number, source: AsyncIterable<Uint8Array>, { window = windowSize, stopped }: { window?: number; stopped?: () => void } = {}): Promise<void> {
+    if (this.#closed) { stopped?.(); return; }
+    const out: Outgoing = { credit: window, stopped: undefined, wake: undefined, tell: stopped };
     this.#out.set(stream, out);
     let problem: string | undefined;
     try {
@@ -111,7 +114,7 @@ export class Streams {
   /** Without a problem only the other side's direction ends; with one it wants nothing more either. */
   end(stream: number, problem?: string): void {
     const out = this.#out.get(stream);
-    if (out && problem !== undefined) { out.stopped = problem; out.wake?.(); }
+    if (out && problem !== undefined) { out.stopped = problem; out.wake?.(); out.tell?.(); }
     const incoming = this.#incoming(stream);
     if (!incoming) return;
     incoming.over = true;
@@ -121,7 +124,7 @@ export class Streams {
   /** The connection has ended. */
   close(): void {
     this.#closed ??= "The connection to the server was lost.";
-    for (const out of this.#out.values()) { out.stopped = this.#closed; out.wake?.(); }
+    for (const out of this.#out.values()) { out.stopped = this.#closed; out.wake?.(); out.tell?.(); }
     for (const incoming of this.#in.values()) incoming.wake?.();
   }
 }

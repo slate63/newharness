@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { installCommand, type installPackage, npmProgram, packageHosts, type ProgramFolders, type startProgram } from "@newharness/core/workspace/programs";
 import type { HolderCall, HolderResult } from "@newharness/protocol/holder";
+import { endSandboxed } from "@newharness/sandbox";
 import { keyOf, Problem, type WayOut } from "./commands.ts";
 import type { Streams } from "./streams.ts";
 
@@ -117,10 +118,10 @@ export class Programs {
         if (!stdin.write(chunk)) await Promise.race([over, new Promise<void>((done) => { for (const event of ["drain", "close"]) stdin.once(event, () => done()); })]);
       }
       stdin?.end();
-      const force = setTimeout(() => child.kill("SIGKILL"), endWithin);
+      const force = setTimeout(() => endSandboxed(child), endWithin);
       await over;
       clearTimeout(force);
-    } catch { child.kill("SIGKILL"); }
+    } catch { endSandboxed(child); }
   }
 
   /** Whether the numbers that this start gave still mean something on this connection. */
@@ -129,7 +130,7 @@ export class Programs {
   /** Resolves when nothing of it runs any more. */
   async stop(folderId: string): Promise<void> {
     const running = this.#running.get(folderId);
-    running?.child.kill("SIGKILL");
+    if (running) endSandboxed(running.child);
     await running?.over;
   }
   /** What belongs to the folder is about to be deleted. */

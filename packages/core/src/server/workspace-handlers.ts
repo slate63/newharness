@@ -23,7 +23,7 @@ import type { Handlers, Services } from "./services.ts";
 import { checkpointsOf, type ConversationSnapshots, isUsable } from "./checkpoints.ts";
 import { baseline, inUse, misplaced, rememberPlaces } from "./session-place.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
-import { leftPlace, mayMove } from "../workspace/engines/place.ts";
+import { endTerminalsThere, leftPlace, mayMove } from "../workspace/engines/place.ts";
 import { sayChanged } from "../workfiles/news.ts";
 import { refuseKey } from "../workfiles/questions.ts";
 import { workFiles } from "../workfiles/workfiles.ts";
@@ -106,6 +106,7 @@ export const workspaceHandlers: Handlers = {
     const { commandsOn } = change;
     const before = s.workspaceManager.commandsOn(space, id);
     const moves = commandsOn !== undefined && mayMove(s, caller, id, commandsOn);
+    if (moves) await endTerminalsThere(s, space, id);
     const updated = await s.workspaceManager.update(space, id, change);
     if (moves) leftPlace(s, space, id, before);
     if (change.trusted === false) await s.connectors.stopOfWorkspace(space.id, id);

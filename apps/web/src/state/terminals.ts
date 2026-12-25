@@ -67,7 +67,6 @@ export function terminalBlock({ commands, held }: Workspace): string | null {
   if (held) return strings.folders.onlyThere(held.deviceName);
   switch (commands?.engine) {
     case "none": return strings.terminals.noCommands;
-    case "runner": return strings.terminals.noRunner;
     // Where nothing is said, the server answers when one is opened.
     default: return null;
   }

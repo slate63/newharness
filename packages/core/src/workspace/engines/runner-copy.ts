@@ -23,6 +23,8 @@ const roomAtOnce = 8 * 1024 * 1024;
 /** What one result may bring, over all its parts. No honest copy is larger. */
 const most = { bytes: 2 * 1024 ** 3, entries: 500_000, tries: 5, rounds: 2000 };
 const mostNamed = 20;
+/** After a change here, so that a change of many files is brought at once. Then how long until it is tried again, and how often. */
+const bringing = { after: 500, again: 5000, tries: 12 };
 /** Half a second each, so longer than a computer needs to count as away. */
 const mostWaits = 90;
 
@@ -33,6 +35,9 @@ export const words = {
   copyTooLarge: (name: string) => `[The copy on ${name} grew larger than 2 GB or 200,000 files, so what was changed there was not taken. That copy was deleted. The next command begins with a new one.]`,
 };
 const named = (paths: readonly string[]): string => paths.slice(0, mostNamed).map(modelName).join(", ") + (paths.length > mostNamed ? ` and ${paths.length - mostNamed} more` : "");
+
+/** A terminal that is open there. `end` with `takes` first takes what it changed last. */
+export type Screen = { told(notes: readonly string[]): void; end(why: string, takes: boolean): Promise<void> };
 
 /**
  * The copy of one workspace on one computer, as the server sees it. Before a command the copy is brought to the state of the workspace, and afterwards
@@ -55,8 +60,15 @@ export class RunnerCopy {
   readonly #given = new Map<string, string>();
   /** Commands in the background that were stopped here while the computer was away. It is told before anything else happens in the copy. */
   readonly stopLater = new Set<string>();
-  /** How many commands run in the background there. They change files at any time. */
+  /** How many commands run in the background there, terminals among them. They change files at any time. */
   background = 0;
+  /** The terminals that are open there. Each says what was not taken, whoever took it. */
+  readonly screens = new Set<Screen>();
+  /** The commands of the workspace run elsewhere now, or it is gone. */
+  isLeft = false;
+  /** Something changed here since the last round began. */
+  #isStale = false;
+  #bringing: { stop: AbortController; work: Promise<void> } | undefined;
 
   constructor(s: Services, space: UserSpace, workspaceId: string, deviceId: string) { this.#s = s; this.#space = space; this.#workspaceId = workspaceId; this.#deviceId = deviceId; }
 
@@ -64,6 +76,8 @@ export class RunnerCopy {
   get #store(): Snapshots { return snapshotsOf(this.#s).of(this.#space); }
   /** The computer, or why there is no command there now. Asked again at each step, because the right to it can end. */
   device(): LinkedDevice {
+    // A round that comes late would make the copy there once more, right after it was deleted.
+    if (this.isLeft) throw new UserError("conflict", movedAway);
     const device = this.#devices.usable(this.#space.id, this.#deviceId);
     if (!device) throw new UserError("unavailable", "The computer that commands ran on cannot be used any more, so this command did not run.");
     if (!device.online) throw new UserError("unavailable", words.away(device.name));
@@ -81,6 +95,45 @@ export class RunnerCopy {
     return () => { this.#unknown.delete(promise); resolve(); };
   }
   mustTake(): void { this.#mustTake = true; }
+  /** Whether no command in the foreground is under way there, now or before this time is over. */
+  async quiet(ms: number): Promise<boolean> {
+    for (const until = Date.now() + ms; this.#unknown.size && Date.now() < until;) await wait(200);
+    return !this.#unknown.size;
+  }
+  /** One round for an open terminal: what changed there is taken, and then what changed here is brought. */
+  async round(of: number, signal: AbortSignal): Promise<void> {
+    // Beneath a command that runs nothing new is offered.
+    if (this.#unknown.size) this.#keep(await this.take(of)); else await this.#readyOnce(null, signal, this.device().name, true);
+  }
+  /** Something changed here. What runs in the background there, such as a development server, gets it soon, and not only with the next command. */
+  changing(): void {
+    if (this.background === 0) return;
+    this.#isStale = true;
+    if (this.#bringing) return;
+    const stop = new AbortController();
+    const work = this.#bringSoon(stop.signal).catch((error: unknown) => { this.#s.config.log(`A change for another computer: ${String(error)}`); }).finally(() => { if (this.#bringing?.stop === stop) this.#bringing = undefined; });
+    this.#bringing = { stop, work };
+  }
+  async #bringSoon(signal: AbortSignal): Promise<void> {
+    const stopped = new Promise<void>((done) => { signal.addEventListener("abort", () => done(), { once: true }); });
+    for (let tries = 0; this.#isStale && tries < bringing.tries;) {
+      await Promise.race([wait(tries ? bringing.again : bringing.after), stopped]);
+      // Nothing new comes beneath a command that runs, so its end is waited for.
+      if (!(await this.quiet(bringing.after)) && !signal.aborted && this.background > 0) continue;
+      if (signal.aborted || this.background === 0) return;
+      this.#isStale = false;
+      try { await this.round(0, signal); tries = 0; } catch (error) {
+        if (signal.aborted) return;
+        if (!(error instanceof HolderError || error instanceof UserError)) throw error;
+        this.#isStale = true;
+        tries++;
+      }
+    }
+  }
+  /** Before the copy is given up: nothing is brought to it any more. */
+  async stopBringing(): Promise<void> { const now = this.#bringing; now?.stop.abort(new HolderError("cancelled", "This copy is not used any more.")); await now?.work; }
+  /** What a round found is told by the terminals. A command that runs too can have been the one that changed the file, so then the assistant hears of it as well. */
+  #keep(notes: readonly string[]): void { if (this.#unknown.size || this.background > this.screens.size) this.#untold.push(...notes); }
 
   /** Brings the copy to the state of the workspace. Gives what there is to tell of what was still to be taken before. */
   async ready(conversationId: string | null, signal: AbortSignal): Promise<string[]> {
@@ -100,7 +153,7 @@ export class RunnerCopy {
       }
     }
   }
-  async #readyOnce(conversationId: string | null, signal: AbortSignal, name: string): Promise<void> {
+  async #readyOnce(conversationId: string | null, signal: AbortSignal, name: string, isRound = false): Promise<void> {
     if (!(await this.#devices.settleClear(this.#deviceId, this.#workspaceId))) throw new HolderError("unavailable", "the old copy could not be deleted");
     while (this.#unknown.size) {
       // It can still be running there, or its answer is asked for again after a lost connection.
@@ -110,8 +163,10 @@ export class RunnerCopy {
     }
     await this.#s.workspaceManager.still(this.#workspaceId, signal);
     await this.#turn(async () => {
+      signal.throwIfAborted();
       for (const handle of this.stopLater) { await this.#stop(handle); this.stopLater.delete(handle); }
-      this.#untold.push(...await this.#leftOver());
+      const left = await this.#leftOver();
+      if (isRound) this.#keep(left); else this.#untold.push(...left);
       try { await this.#bring(conversationId, signal); } catch (error) {
         if (!isTooLarge(error)) throw error;
         this.#untold.push(await this.#startAgain(name));
@@ -173,6 +228,11 @@ export class RunnerCopy {
   /** Takes over what changed there, and gives what there is to tell of it. `of` is the number of the command, or 0. Fails with a `HolderError` "interrupted" when the connection is lost. */
   take(of: number): Promise<string[]> { return this.#turn(() => this.#take(of)); }
   async #take(of: number): Promise<string[]> {
+    const notes = await this.#takeAll(of);
+    if (notes.length) for (const screen of this.screens) screen.told(notes);
+    return notes;
+  }
+  async #takeAll(of: number): Promise<string[]> {
     this.#mustTake = true;
     const { name } = this.device();
     for (let tries = 1; ; tries++) {
@@ -351,22 +411,38 @@ export async function takeEntry(files: WorkspaceFiles, { path: full, kind, befor
   }
 }
 
+export const movedAway = "The commands of this workspace do not run on that computer any more, so this terminal ended.";
+
 /** The copies of one server's workspaces. */
 export class RunnerCopies {
   readonly #s: Services;
   readonly #copies = new Map<string, RunnerCopy>();
-  constructor(s: Services) { this.#s = s; }
+  constructor(s: Services) {
+    this.#s = s;
+    s.workspaceManager.onChanging.push((id) => { for (const copy of this.#in(id)) copy.changing(); });
+  }
+  #in(workspaceId: string): RunnerCopy[] { return [...this.#copies].flatMap(([key, copy]) => (key.endsWith(` ${workspaceId}`) ? [copy] : [])); }
   of(space: UserSpace, workspaceId: string, deviceId: string): RunnerCopy {
     const key = `${deviceId} ${workspaceId}`;
     let copy = this.#copies.get(key);
     if (!copy) this.#copies.set(key, (copy = new RunnerCopy(this.#s, space, workspaceId, deviceId)));
     return copy;
   }
+  /** Ends the terminals of a workspace on other computers, and takes what they changed last. */
+  async endTerminals(workspaceId: string): Promise<void> {
+    const copies = this.#in(workspaceId);
+    await Promise.all(copies.flatMap(({ screens }) => [...screens]).map((screen) => screen.end(movedAway, true)));
+    await Promise.all(copies.map((copy) => copy.stopBringing()));
+  }
   /** The workspace is gone, or its commands run elsewhere. */
   forget(space: UserSpace, workspaceId: string): void {
     for (const key of [...this.#copies.keys()]) {
       if (!key.endsWith(` ${workspaceId}`)) continue;
+      const copy = this.#copies.get(key);
       this.#copies.delete(key);
+      if (copy) copy.isLeft = true;
+      for (const screen of copy?.screens ?? []) void screen.end(movedAway, false);
+      void copy?.stopBringing();
       snapshotsOf(this.#s).unpin(space, workspaceId, `mirror:${key.split(" ")[0]}`);
     }
   }

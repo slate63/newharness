@@ -38,6 +38,18 @@ Many NAS systems cannot confine programs. There the terminal is the [built-in sh
 
 There are no programs that draw on the screen, nothing goes on in the background, and there is no network. Protected files cannot be written at all.
 
+## On a runner
+
+When the commands of a workspace run on [another computer](computers.md), its terminals open there too, with everything a terminal can do. The files stay on the server, and the terminal works on a copy.
+
+- What you change comes back a moment after a command or an editor has ended, every 30 seconds while one goes on, and when the terminal ends. What you or the assistant change on the server is brought there within a few seconds.
+- When both sides changed a file, the one on the server stays. The terminal names it.
+- A new settings file of another tool is taken away at the next of these moments, not only when the terminal ends, and it is not kept in the history.
+- What git ignores, such as `node_modules`, and `/tmp` stay on that computer.
+- Commits carry "Assistant", also when you saved a name for git.
+- A host that you allow or take away counts for the next terminal, not for one that is open.
+- When the connection breaks for less than 30 seconds, the terminal goes on and nothing is lost. After that it ends.
+
 ## With the assistant
 
 The assistant sees nothing of your terminal and types nothing into it. To show it something, select the text and press **Add to message**: up to 20,000 characters go with your next message as `terminal.txt`.
@@ -57,6 +69,8 @@ A web address in the output can be clicked. You see the whole address first and 
 | "Commands cannot run on this server, so there is no terminal." | Ask the administrator. **Server settings**, **Commands** says why |
 | "Wait until this line is done, or stop it." | The built-in shell runs one line at a time |
 | "Another command is running. Try again in a minute." | A small server runs one or two commands at the same time, for everybody |
+| "The connection to … was lost, so this terminal ended." | The other computer was away for more than 30 seconds. What it changed comes back with the next command or terminal there |
+| "A command is running on …. Open the terminal when it is done." | On another computer a terminal opens only between two commands of the assistant |
 | "No connection. The program goes on." | The page connects again by itself |
 | "The server was restarted. Open a new terminal." | What ran in it has ended. The files are still there |
 | "[Earlier output is not kept.]" | More was printed than is kept. Write long output into a file |

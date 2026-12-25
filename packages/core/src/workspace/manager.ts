@@ -258,7 +258,7 @@ export class WorkspaceManager {
         // The right to an offered folder can have ended since these files were opened.
         const now = root.commands === "read" ? this.rootFor(space, id) : root;
         if (!now.writable) throw new FileError("EROFS", `This cannot be changed: ${onlyRead}.`);
-        this.#touched(id);
+        this.#touched(id, caller);
       },
       ...(root.refusal ? { refusal: root.refusal } : {}), ...(root.temporary ? { temporary: root.temporary } : {}), ...(root.commands === "read" && caller !== "person" && caller !== "model" ? { keepsAll: "Nothing is deleted in this folder." } : {}),
     });
@@ -353,7 +353,9 @@ export class WorkspaceManager {
     return this.#stored(space, this.rootOf(space, id)).hosts.filter((host) => this.#s.mayReach(space.id, host));
   }
   allHosts(space: UserSpace): string[] { return space.db.all("SELECT id FROM workspaces").flatMap((row) => this.hosts(space, String(row.id))); }
-  #touched(id: string): void { this.#gitStates.changed(id); this.#changes.changed(id); }
+  #touched(id: string, by?: FilesCaller): void { this.#gitStates.changed(id); this.#changes.changed(id); if (by !== "runner") for (const tell of this.onChanging) tell(id); }
+  /** Told when files of a workspace are about to change here, by anybody but another computer that brings its own changes. */
+  readonly onChanging: ((id: string) => void)[] = [];
   /** What changed in a copy is measured from another state now. The old number says nothing any more, so it is counted at once. */
   recount(id: string): void { this.#changes.forget(id); }
   touch(space: UserSpace, id: string): void { space.db.run("UPDATE workspaces SET last_used_at = ? WHERE id = ?", now(), id); }

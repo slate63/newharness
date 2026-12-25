@@ -120,7 +120,7 @@ it("a WebSocket, sixty-five connections, and the end of each", async () => {
   await new Promise((resolve) => first.once("close", resolve));
   expect(await waiting).not.toBe(200);
   expect(Date.now() - began).toBeLessThan(1000);
-  expect(ada.events.findLast((event) => event.type === "preview.changed")).toMatchObject({ preview: { id: preview.id, state: "ended", why: "The program has stopped." } });
+  await expect.poll(() => ada.events.findLast((event) => event.type === "preview.changed")).toMatchObject({ preview: { id: preview.id, state: "ended", why: "The program has stopped." } });
 }, 60_000);
 
 it("a session that only runs out ends a socket within twenty seconds, and a program that says nothing is given up after sixty", async () => {

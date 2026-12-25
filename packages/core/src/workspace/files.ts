@@ -368,7 +368,7 @@ function moveAlong(way: readonly Folder[], ups: number, name: string, newName: s
       while (at > 0) { step(at, at - 1); at--; }
       if (look(source, name)) throw changedSince(name);
       inOne(source, own, name);
-    } catch { throw new FileError("ECHANGED", `${name} could not be moved, because its folders were changed meanwhile. It is whole, under the name ${[place(at), own].filter(Boolean).join("/")}.`); }
+    } catch { throw new FileError("ENOTDIR", `${name} could not be moved, because its folders were changed meanwhile. It is whole, under the name ${[place(at), own].filter(Boolean).join("/")}.`); }
     throw error;
   }
 }

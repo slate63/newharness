@@ -129,7 +129,11 @@ export type Asked = { title: string; subject: string; subjectKind: "diff" | "com
  */
 export async function questionFor(call: HolderCall, folder: string, why: Why, look: (call: HolderCall) => Promise<unknown>): Promise<Asked> {
   const name = (path: string) => { const text = seen(inner(path) || "the whole folder"); return text.length > 200 ? `...${text.slice(-200)}` : text; };
-  const unchanged = async (path: string, base: string | null) => { if ((await look({ do: "hash", path })) !== base) throw new Problem("changed", `${path} has changed since. Nothing was changed.`); };
+  const unchanged = async (path: string, base: string | null) => {
+    const now = await look({ do: "hash", path });
+    if (now === null && call.do !== "writeText") throw missing(path);
+    if (now !== base) throw new Problem("changed", `${path} has changed since. Nothing was changed.`);
+  };
   const kept = why === "secret" ? " It often holds passwords or keys." : "";
   const asked = await (async (): Promise<Asked> => {
     switch (call.do) {

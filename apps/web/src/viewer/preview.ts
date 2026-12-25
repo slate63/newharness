@@ -210,6 +210,15 @@
   Element.prototype.setAttribute = function (this: Element, name: string, value: string): void {
     setAttribute.call(this, name, fitted(this, String(name), String(value)));
   };
+  /** A page finds its own addresses as it wrote them: what starts a page often compares them, or looks up by them what has been loaded. */
+  const getAttribute = Element.prototype.getAttribute;
+  Element.prototype.getAttribute = function (this: Element, name: string): string | null {
+    const value = getAttribute.call(this, name);
+    if (value === null || prefix === "") return value;
+    const key = String(name).toLowerCase();
+    if (plain.has(key) || (key === "data" && this instanceof HTMLObjectElement)) return without(value);
+    return key === "srcset" || key === "imagesrcset" ? value.replaceAll(`${prefix}/`, "/") : value;
+  };
   const properties: [prototype: object, ...names: string[]][] = [
     [HTMLImageElement.prototype, "src", "srcset"], [HTMLScriptElement.prototype, "src"], [HTMLLinkElement.prototype, "href", "imageSrcset"], [HTMLAnchorElement.prototype, "href"], [HTMLAreaElement.prototype, "href"],
     [HTMLSourceElement.prototype, "src", "srcset"], [HTMLMediaElement.prototype, "src"], [HTMLVideoElement.prototype, "poster"], [HTMLTrackElement.prototype, "src"], [HTMLEmbedElement.prototype, "src"],

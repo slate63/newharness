@@ -174,6 +174,8 @@ const numberOf = (folder: Folder, name: string): string | undefined => {
 };
 const openIn = (folder: Folder, name: string, flags: number, mode?: number) => openInside(foldersHold ? folder.at : folder.top, `${folder.at}/${name}`, flags, mode);
 function enter(folder: Folder, name: string): Folder | undefined {
+  // On Windows a link is refused only once it is open, and opening one can already reach another computer. So a link that stands there is not touched.
+  if (!foldersHold && !look(folder, name)?.isDirectory()) return undefined;
   const descriptor = openIn(folder, name, constants.O_RDONLY | constants.O_DIRECTORY);
   if (descriptor === undefined) return undefined;
   // Windows cannot be asked for a folder only.

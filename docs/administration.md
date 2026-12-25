@@ -610,7 +610,7 @@ It is started with `NH_ROLE=runner` and a join text, which works once:
 docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=unconfined -v newharness-runner:/data -e NH_ROLE=runner -e NH_JOIN=<text> <image>
 ```
 
-`--security-opt seccomp=unconfined` takes Docker's own list of system calls away, because that list forbids one the sandbox cannot do without (`pivot_root`), also with `--cap-add SYS_ADMIN`. Each command still gets the sandbox's own filter, and the runner gives up root and every capability before it does anything else. `compose.runner.yaml` is the stricter way: it keeps a list and adds only the calls that the sandbox needs. Use that file on a host with AppArmor, because Docker's usual profile stops the sandbox there: load the profile [as for the server](#apparmor-ubuntu-debian-and-others), and take the `#` away in front of its line in the file.
+`--security-opt seccomp=unconfined` takes Docker's own list of system calls away, because that list forbids one the sandbox cannot do without (`pivot_root`), also with `--cap-add SYS_ADMIN`. Each command still gets the sandbox's own filter, and the runner gives up root and every capability before it does anything else. `compose.runner.yaml` is the stricter way: it keeps a list and adds only the calls that the sandbox needs. Use that file on a host with AppArmor, because Docker's usual profile stops the sandbox there: load the profile [as for the server](#apparmor-ubuntu-debian-and-others), and take the `#` away in front of its line in the file. The one command works there too, with the profile loaded and `--security-opt apparmor=newharness` added.
 
 | Variable | Meaning | Usual value |
 |---|---|---|

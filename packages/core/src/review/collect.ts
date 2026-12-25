@@ -24,7 +24,7 @@ async function fileNow(s: Services, space: UserSpace, workspaceId: string, path:
   try {
     const bytes = await s.workspaceManager.filesFor(space, workspaceId, "person").readBytes(path, largest);
     if (isBinary(bytes)) return "no-text";
-    const { text, hash } = textIn(path, bytes);
+    const { text, hash } = textIn(path, Buffer.from(bytes));
     return { text, hash };
   } catch (error) {
     if (error instanceof FileTooLarge || (error instanceof FileError && error.fileCode === "EFBIG")) return "no-text";
@@ -74,7 +74,7 @@ async function sourceOf(s: Services, space: UserSpace, workspaceId: string, of: 
       });
       if (!bytes) return "gone";
       if (bytes === "too-large" || isBinary(bytes)) return "no-text";
-      const { text, hash } = textIn(path, bytes);
+      const { text, hash } = textIn(path, Buffer.from(bytes));
       return { text, hash };
     },
   };

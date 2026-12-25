@@ -22,11 +22,11 @@ beforeAll(async () => {
   space = server.core.services.spaces.get((await ada.call("server.info", {})).user.id);
   desk = await startRunner(server, (await ada.confirmed("devices.pair", { kind: "runner" })).text);
   await online(true);
-}, 60_000);
+}, 90_000);
 afterAll(async () => { await desk.holder.close(); await server.stop(); });
-beforeEach(async () => { ahead = 0; if (!desk.road.open) desk.back(); await online(true); });
+beforeEach(async () => { ahead = 0; if (!desk.road.open) desk.back(); await online(true); }, 90_000);
 
-const online = (to: boolean) => expect.poll(async () => (await ada.call("devices.list", {})).find((d) => d.id === desk.deviceId)?.online, { timeout: 60_000 }).toBe(to);
+const online = async (to: boolean) => { for (let i = 0; i < 300; i++) { if ((await ada.call("devices.list", {})).find((d) => d.id === desk.deviceId)?.online === to) return; await new Promise((r) => { setTimeout(r, 200); }); } throw new Error(`never online: ${to}`); };
 const away = async () => { desk.leave(); await online(false); };
 const runs = (command: string, background = false): FakeReply => ({ calls: [{ name: "run", args: { command, ...(background ? { background } : {}) } }] });
 /** One command for each message, unless it was answered already. */

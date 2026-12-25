@@ -64,74 +64,12 @@ jobs:
     name: Docker image and sandbox
     # The command sandbox, attacked from inside the real image on x86-64.
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - name: Load the AppArmor profile, as the administration guide says
         run: sudo install -m 644 apps/server/security/newharness.apparmor /etc/apparmor.d/newharness && sudo apparmor_parser -r /etc/apparmor.d/newharness
-      - run: docker build -q -f apps/server/Dockerfile -t newharness-server .
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with: { version: 12.30.1 }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 26, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - name: TEMPORARY a terminal on a runner
-        run: node tests/container/terminal-proof.ts
       - run: sh tests/security/run.sh
       - name: The commands in README.md start one container, also where the kernel can do less
         run: bash tests/container/readme-commands.sh
-
-  programs:
-    # TEMPORARY: usual development servers in the preview. Taken out again.
-    name: Development servers
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with: { version: 12.30.1 }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 26, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-        timeout-minutes: 12
-      - run: pnpm build
-      - name: The command sandbox on this machine
-        run: |
-          sudo apt-get install -y bubblewrap socat python3 python3-pip
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo mkdir -p /usr/local/lib/newharness && sudo cp packages/sandbox/programs/* /usr/local/lib/newharness/ && sudo chmod 755 /usr/local/lib/newharness/*
-          here="$(dirname "$(readlink -f "$(command -v node)")")/.."
-          sudo cp "$here/bin/node" /usr/local/bin/node
-          sudo rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && sudo mkdir -p /usr/local/lib/node_modules && sudo cp -r "$here/lib/node_modules/npm" /usr/local/lib/node_modules/npm
-          sudo ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && sudo ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-      - run: mkdir -p shots && pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts --project=chromium v1.spec.ts 2>&1
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: shots, path: shots }
-
-  hostile:
-    # TEMPORARY: the hostile pages and programs in three real browsers. Taken out again.
-    name: Hostile proof
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with: { version: 12.30.1 }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 26, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
-        timeout-minutes: 12
-      - run: pnpm build
-      - name: The command sandbox on this machine
-        run: |
-          sudo apt-get install -y bubblewrap socat python3
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo mkdir -p /usr/local/lib/newharness && sudo cp packages/sandbox/programs/* /usr/local/lib/newharness/ && sudo chmod 755 /usr/local/lib/newharness/*
-      - name: With the real sandbox
-        run: set -o pipefail; pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts preview.spec.ts 2>&1 | tee real.txt && grep -q "in the command sandbox of a runner" real.txt

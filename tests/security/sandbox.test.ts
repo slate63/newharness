@@ -7,7 +7,7 @@ import { devicesOf } from "../../packages/core/src/devices/devices.ts";
 import { Doors } from "../../packages/core/src/workspace/door.ts";
 import { sandboxSource } from "../../packages/core/src/workspace/engines/sandbox.ts";
 import { Holder } from "../../packages/holder/src/holder.ts";
-import { readJoinText } from "../../packages/protocol/src/holder.ts";
+import { type HolderCall, readJoinText } from "../../packages/protocol/src/holder.ts";
 import { makeIdentity } from "../../packages/protocol/src/holder-channel.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startTestServer } from "../fixtures/server.ts";
@@ -580,7 +580,7 @@ it("on a runner that everyone here may use, a program and a terminal answer only
 
     // Neither has a folder that the computer's own person linked, with a conversation or without one.
     const doorsBefore = readdirSync(join(place, "doors"));
-    for (const conversationId of [null, adas.mine.id]) for (const call of [{ do: "terminal.open", id: "there", hosts: [], cols: 80, rows: 24 }, { do: "port.open", handle: remote, port: 8000 }] as const) {
+    for (const conversationId of [null, adas.mine.id]) for (const call of [{ do: "terminal.open", id: "there", hosts: [], cols: 80, rows: 24 }, { do: "port.open", handle: remote, port: 8000 }] satisfies HolderCall[]) {
       await expect(devicesOf(server.core.services).usable(adas.userId, deviceId)?.call("own-folder", adas.userId, call, { mode: "auto-run", conversationId }), `${call.do} ${conversationId}`).rejects.toMatchObject({ problem: "refused" });
     }
     expect(readdirSync(join(place, "doors"))).toEqual(doorsBefore);

@@ -26,5 +26,9 @@ export async function openFolder(name: string): Promise<true> {
   putWorkspace(await call("workspaces.create", { kind: "offered", name, offered: name }));
   return true;
 }
+/** Why work cannot begin now in a folder on a computer, or null. */
+export const heldBlock = (held: Workspace["held"]): string | null => (!held || held.state === "online" ? null : words.heldBlocks[held.state](held.deviceName));
+/** How a folder on a computer is called where it stands beside others. */
+export const heldName = ({ name, held }: Workspace): string => (held ? words.onComputer(held.deviceName, name) : name);
 /** What to know before work changes anything in such a folder. */
 export const aboutFolder = ({ writable }: Folder): string => (writable ? words.whereTheyAre : words.readOnly);

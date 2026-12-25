@@ -26,11 +26,11 @@ export const isUsable = (s: Pick<Services, "sandbox">, snapshot: string): boolea
 /** Where the older kind lies. */
 export const oldStore = (space: UserSpace, conversationId: string): string => join(space.conversationFolder(conversationId), "checkpoints");
 
-/** There are none for an offered folder: others work in it too, and putting it back as a whole would undo their work. */
+/** There are none for a folder on a person's computer, which keeps its own, and none for an offered folder: others work in it too, and putting it back as a whole would undo their work. */
 export function checkpointsOf(s: Services, space: UserSpace, conversationId: string): ConversationSnapshots | undefined {
   const { kind, workspaceId } = space.conversation(conversationId);
   if (kind !== "agent" || !workspaceId) return undefined;
-  if (!s.workspaceExists(space, workspaceId) || s.workspaceManager.offeredName(space, workspaceId) !== undefined) return undefined;
+  if (!s.workspaceExists(space, workspaceId) || ["offered", "held"].includes(s.workspaceManager.kind(space, workspaceId))) return undefined;
   const folder = s.workspaceManager.folder(space, workspaceId);
   const states = snapshotsOf(s).of(space, conversationId).of(workspaceId, folder);
   const old = (): Checkpoints => {

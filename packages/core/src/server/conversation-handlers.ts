@@ -9,6 +9,7 @@ import { asSource } from "../conversation/source.ts";
 import { spokenNotice } from "../conversation/spoken.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
+import { heldOf } from "../folders/held.ts";
 import { resolveAbout } from "../items/about.ts";
 import { moveToShelf } from "../items/shelf.ts";
 import { webAtFirst, webChosen, webNotice } from "../online/switch.ts";
@@ -153,6 +154,7 @@ export const conversationHandlers: Handlers = {
       const conversation = store.get(id);
       if (spoken && conversation.kind !== "chat") throw new UserError("refused", "Talking works only in a chat.");
       // First of all, so that nothing has begun when it is refused.
+      heldOf(s)?.needReady(space, id);
       const about = marked && resolveAbout(space, s.panel, id, marked);
       s.skills.retire(space, conversation, (parentId === undefined && s.engine.takesMessages(id)) || todoOn(store.path(id)).some((item) => item.state !== "done"));
       const files = (attachments ?? []).map((entry) => Attachment.parse(store.attachment(id, entry)));
@@ -192,6 +194,7 @@ export const conversationHandlers: Handlers = {
   },
   "conversations.regenerate": {
     run: async ({ id, eventId, model }, { space, by }, s) => {
+      heldOf(s)?.needReady(space, id);
       await s.engine.regenerate(space, id, eventId, model, { quiet: by.kind === "key" });
       return {};
     },

@@ -90,4 +90,5 @@ export type EngineSource = {
 
 /** The administrator took the place away. */
 export const switchedOff = "This is switched off now.";
-export const cannotRun = ({ reason }: Pick<CommandStatus, "reason">): UserError => new UserError("unavailable", reason === switchedOff ? reason : `Commands cannot run on this server: ${reason}`);
+export const cannotRun = ({ reason, device }: Pick<CommandStatus, "reason"> & Partial<Pick<CommandStatus, "device">>): UserError =>
+  new UserError("unavailable", device ? `Commands do not run on ${device.name} now${reason ? `: ${reason}` : "."}` : reason === switchedOff ? reason : `Commands cannot run on this server: ${reason}`);

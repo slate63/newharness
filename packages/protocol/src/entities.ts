@@ -465,9 +465,9 @@ export const ConnectorDraft = z.object({
 });
 export type ConnectorDraft = z.infer<typeof ConnectorDraft>;
 
-/** A folder on the server where an agent works. It belongs to one person. */
+/** A folder where an agent works: on the server, or on a computer of the person. It belongs to one person. */
 export const Workspace = z.object({
-  id, version: z.number(), name: z.string(), kind: z.enum(["clone", "upload", "scratch", "offered"]), origin: z.string(),
+  id, version: z.number(), name: z.string(), kind: z.enum(["clone", "upload", "scratch", "offered", "held"]), origin: z.string(),
   /** Until trusted, its instruction files and connector configs are not read. */
   trusted: z.boolean(), bytes: z.number(), limitBytes: z.number(), createdAt: time, lastUsedAt: time,
   /** Hosts its commands may reach, from the administrator's list. */
@@ -486,6 +486,12 @@ export const Workspace = z.object({
    * so their size is not counted. `problem` says why it cannot be used now, `undo` whether a change here can be put back.
    */
   offered: z.object({ name: z.string(), writable: z.boolean(), problem: z.string(), undo: z.boolean() }).optional(),
+  /**
+   * Only for the kind `held`: a folder that lies on a computer of this person. Everything here is what that computer said last, and it alone decides
+   * what may be done in the folder. `away`: it is not connected. `gone`: it does not link the folder any more, or does not belong to the server.
+   * `mode` is the most that it allows, and `undo` says whether it can put changes back.
+   */
+  held: z.object({ deviceId: id, deviceName: z.string(), state: z.enum(["online", "away", "paused", "gone"]), mode: PermissionMode, undo: z.boolean() }).optional(),
   /** Only for a copy: the workspace it was made of. Its hosts, its rules for commands and its sign-in for git count here, and the copy is trusted only while both are. */
   copyOf: id.nullable().optional(),
   /** Only for a copy: the conversation it was made for, the branch that was made in it, and how many files changed in it since; null where that was not counted. */

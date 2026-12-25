@@ -23,7 +23,7 @@ const own = strings.workfiles;
 const mostShown = 10_000;
 
 /** The files of a workspace, and what a person can do with them. The same on the workspace's own page and beside a conversation. */
-export function FileBrowser({ workspace: { id, version, offered } }: { workspace: Workspace }) {
+export function FileBrowser({ workspace: { id, version, offered, held } }: { workspace: Workspace }) {
   const place = usePlace(id);
   const folder = place?.folder ?? "";
   const file = place?.file ?? null;
@@ -35,8 +35,8 @@ export function FileBrowser({ workspace: { id, version, offered } }: { workspace
   const progress = useStore(adding);
   const list = useRef<HTMLDivElement>(null);
   // Only one file at a time can be downloaded from a folder of the server's machine.
-  const singly = offered !== undefined;
-  const changeable = offered?.writable ?? true;
+  const singly = offered !== undefined || held !== undefined;
+  const changeable = !held && (offered?.writable ?? true);
   const noAdding = !changeable ? own.readOnly : progress ? own.addingNow : null;
   const add = async (): Promise<void> => {
     const files = await pickFiles();
@@ -54,7 +54,7 @@ export function FileBrowser({ workspace: { id, version, offered } }: { workspace
           {!singly && <Button small icon="down" needsServer blocked={noSaving} onClick={() => setActing({ what: "download", entry: { name: nameOf(folder), path: folder, kind: "folder", bytes: 0 }, names })}>{folder === "" ? words.downloadAll : strings.files.sizes.downloadFolder}</Button>}
         </div>
       </div>
-      {!changeable && <p className="help">{own.readOnly}</p>}
+      {!changeable && <p className="help">{held ? strings.folders.viewOnly(held.deviceName) : own.readOnly}</p>}
       {progress && <p className="help" role="status">{own.adding(progress.done, progress.of)}</p>}
       {acting && <ActingDialog key={acting.what} id={id} acting={acting} onAct={setActing} onClose={() => setActing(null)} />}
       <DropPlace folder={folder} blocked={noAdding} onFiles={(to, files, folders) => void addFiles(id, to, files, folders)}>

@@ -19,6 +19,7 @@ These are separate programs that the server starts, or that commands may use.
 | bubblewrap | LGPL-2.0-or-later |
 | git | GPL-2.0, with parts under other compatible licences |
 | socat | GPL-2.0 with an OpenSSL exception |
+| less | GPL-3.0-or-later or the Less licence (BSD-2-Clause) |
 | tini | MIT |
 | ripgrep | MIT or Unlicense |
 | curl | curl licence (MIT style) |
@@ -116,6 +117,7 @@ Parts inside pdfjs-dist:
 | highlight.js | BSD-3-Clause |
 | CodeMirror 6 (its `@codemirror/` packages), with its `@lezer/` parsers, @marijn/find-cluster-break, crelt, style-mod, w3c-keyname | MIT |
 | uqr | MIT |
+| @xterm/xterm, @xterm/addon-fit | MIT |
 | mermaid and its `@mermaid-js` packages | MIT |
 | Chart.js, @kurkle/color | MIT |
 | D3 and its `d3-` packages, delaunator, internmap | ISC |

@@ -1,8 +1,10 @@
 import type { CommandStatus } from "@newharness/protocol";
 import { UserError } from "../../errors.ts";
 import type { WritableFiles } from "../../helpers/scope.ts";
+import type { TerminalSource } from "../../terminals/terminals.ts";
 import type { UserSpace } from "../../users/space.ts";
 import type { GitAuthor } from "../git/git-work.ts";
+import type { ProtectedGuard } from "../protected.ts";
 import type { CommandResult, Root } from "../workspace.ts";
 
 /** Whose commands they are, and what those may reach. */
@@ -27,6 +29,8 @@ export type EnginePlace = {
   ended?: () => void;
   /** Whose name a commit carries that a command makes. Asked at each command. Null, or absent: the assistant's own. */
   author?: () => GitAuthor | null;
+  /** Remembers which protected files others put there from now on, for a command that may run for hours. Absent for a chat, whose folder nobody else writes to. */
+  guard?: () => ProtectedGuard;
 };
 
 export type CommandOptions = { timeoutMs?: number; signal: AbortSignal; onOutput?: (text: string) => void; environment?: Record<string, string>; /** With false it reaches no host, whatever the workspace allows. */ network?: false };
@@ -47,6 +51,8 @@ export interface CommandEngine {
   /** Without `by` it was the assistant. */
   stopBackground?(handle: string, by?: StoppedBy): Promise<boolean>;
   background(): BackgroundState[];
+  /** A shell on a terminal of its own, for a person. Answers once it runs. Absent where no program can draw on a screen. */
+  openTerminal?(id: string, cols: number, rows: number): Promise<TerminalSource>;
   /** Whether a file parses, where that is quick; undefined when it is not checked. */
   parses?(path: string, text: string, signal: AbortSignal): Promise<string | undefined>;
   /** Ends everything that runs. Another command may still follow. */

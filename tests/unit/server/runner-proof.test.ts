@@ -109,7 +109,7 @@ async function place(commandsOn: string | null, client = ada, userId = adaId) {
   const { id } = await client.call("workspaces.create", { name: "w", kind: "scratch" });
   if (commandsOn) await client.call("workspaces.update", { id, commandsOn });
   const s = server.core.services, space = s.spaces.get(userId);
-  const talk = async () => { const { id: c } = await client.call("conversations.create", { kind: "agent", workspaceId: id, mode: "auto-run" }); return { id: c, w: s.workspaces.for(space, space.conversation(c)) }; };
+  const talk = async () => { const { id: c } = await client.confirmed("conversations.create", { kind: "agent", workspaceId: id, mode: "auto-run" }); return { id: c, w: s.workspaces.for(space, space.conversation(c)) }; };
   const first = await talk();
   const host = s.workspaceManager.rootFor(space, id).host;
   return { id, host, space, talk, conversation: first.id, w: first.w, write: (p: string, t: string | Buffer) => { mkdirSync(join(host, p, ".."), { recursive: true }); writeFileSync(join(host, p), t); }, read: (p: string) => readFileSync(join(host, p), "utf8") };
@@ -251,6 +251,15 @@ it("P8 no host and no socket with network: false, hosts otherwise, and a commit 
   expect(execFileSync("git", ["-c", "safe.directory=*", "log", "--format=%s"], { cwd: p.host, encoding: "utf8" })).toBe("made-there\n"); execFileSync("git", ["-c", "safe.directory=*", "fsck"], { cwd: p.host });
 }, long);
 
+it("P8b a check of the person's own runs there and gets what happened", async () => {
+  const r = await runner(), p = await place(r.deviceId); p.write("x", "0");
+  const { runCommand } = await import("../../../packages/core/src/hooks/command.ts");
+  const hook = { id: "h", name: "lint", point: "before-tool", action: { kind: "command", command: "cat > seen.json; echo out; echo wrong >&2; exit 2" }, seconds: null } as unknown as Parameters<typeof runCommand>[1];
+  const got = await (runCommand as unknown as (...a: unknown[]) => Promise<unknown>)(p.w, hook, { point: "before-tool", conversation: { id: p.conversation, title: "", workspace: "w" }, tool: "run", state: "asked", content: { arguments: { command: "ls" } } }, { signal: new AbortController().signal, timeoutMs: 20_000 });
+  console.log(`P8b ${JSON.stringify(got)} ${p.read("seen.json").slice(0, 300)}`);
+  expect(p.read("seen.json")).toContain("ls"); expect(JSON.stringify(got)).toContain("wrong");
+}, long);
+
 it("P9 copies go in every case, also later for one that was away", async () => {
   const r = await runner(), gone = () => expect.poll(() => r.there().length, { timeout: 20_000 });
   const p = await place(r.deviceId); p.write("x", "0"); await run(p.w, "true"); await gone().toBe(1);
@@ -291,7 +300,7 @@ it("P11 a deleted account leaves nothing there", async () => {
   const r = await runner(); await ada.confirmed("devices.update", { id: r.deviceId, shared: true });
   const { code } = await ada.confirmed("users.invite", { role: "member" }); const eve = new TestClient(server.port); await eve.signIn("invitation", { code, username: "eve", password: eve.password }); await eve.connect();
   const eveId = (await eve.call("server.info", {})).user.id, p = await place(r.deviceId, eve, eveId); p.write("x", "0"); await run(p.w, "true"); expect(r.there().length).toBe(1);
-  await ada.confirmed("users.delete", { id: eveId }); await expect.poll(() => r.there().length, { timeout: 40_000 }).toBe(0);
+  await ada.confirmed("users.delete", { id: eveId, username: "eve" }); await expect.poll(() => r.there().length, { timeout: 40_000 }).toBe(0);
 }, long);
 
 it("P12 cut at 20 points: ran once, or unknown", async () => {

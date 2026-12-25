@@ -30,10 +30,13 @@ export const GitJob = z.discriminatedUnion("do", [
   z.object({ do: z.literal("commit"), message: z.string(), author: z.object({ name: z.string(), email: z.string() }), paths: z.array(z.string()).min(1) }),
   /** These three talk to the git host, through the core. `depth`: only so many of the newest commits. */
   z.object({ do: z.literal("clone"), branch: Refs.optional(), depth: z.number().int().min(1).nullable() }),
-  z.object({ do: z.literal("remote"), action: z.enum(["fetch", "pull", "push"]), branch: Refs, all: z.boolean() }),
+  z.object({ do: z.literal("remote"), action: z.enum(["fetch", "pull", "push"]), branch: Refs, all: z.boolean(), /** For a push: what goes to the host in place of the newest commit. */ commit: Commit.optional() }),
   z.object({ do: z.literal("fetchRef"), ref: Refs, as: Refs, depth: z.number().int().min(1).nullable() }),
-  /** What a command of the model said after "git". `closed`: names in the workspace that a command may not change, so that a switch that would is refused before it begins. */
-  z.object({ do: z.literal("words"), args: z.array(z.string()), closed: z.array(z.string()) }),
+  /**
+   * What a command of the model said after "git". `closed`: names in the workspace that a command may not change, so that a switch that would is refused
+   * before it begins. `author`: whose name a commit carries, when it is not the assistant's own.
+   */
+  z.object({ do: z.literal("words"), args: z.array(z.string()), closed: z.array(z.string()), author: z.object({ name: z.string(), email: z.string() }).optional() }),
 ]);
 export type GitJob = z.infer<typeof GitJob>;
 const count = z.number().int().min(0);

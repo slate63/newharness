@@ -2,30 +2,30 @@
 .panel-head h2 { display: flex; align-items: center; }
 .panel-head h2:not(:has(button)) { display: block; }
 .item-menu { max-width: 100%; margin-inline-start: -0.55rem; color: var(--text); font-size: 0.9375rem; font-weight: 650; }
-.divider { position: absolute; inset: 0 auto 0 -4px; z-index: 3; width: 8px; cursor: col-resize; touch-action: none; }
+.divider { position: absolute; inset-block: 0; inset-inline-start: -4px; z-index: 3; width: 8px; cursor: col-resize; touch-action: none; }
 .divider::after { content: ""; position: absolute; inset: 0 3px; background: transparent; transition: background 0.12s; }
 .divider:hover::after, .divider:focus-visible::after, .divider-active::after { background: var(--accent); }
 .divider:focus-visible { outline-offset: -1px; }
 /* The frame would otherwise swallow the pointer half-way through a drag. */
 .divider-active ~ * iframe { pointer-events: none; }
-.item-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.75rem; min-height: 2.5rem; padding: 0.25rem 0.75rem 0.25rem 1.25rem; border-bottom: 1px solid var(--line); font-size: var(--small); }
+.item-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.75rem; min-height: 2.5rem; padding-block: 0.25rem; padding-inline: 1.25rem 0.75rem; border-bottom: 1px solid var(--line); font-size: var(--small); }
 .item-type { color: var(--muted); }
 .item-actions { display: flex; align-items: center; margin-inline-start: auto; }
 .panel > .notice { border-radius: 0; }
 .item-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--page); }
 .item-view > .notice { border-radius: 0; }
-.item-view > .loading { position: absolute; inset: 0 auto auto 0.5rem; }
+.item-view > .loading { position: absolute; inset-block-start: 0; inset-inline-start: 0.5rem; }
 .item-note { padding: 0.45rem 1.25rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--small); }
 .item-frames { position: relative; flex: 1; min-height: 0; display: flex; }
 .item-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--page); }
 /* It is drawn behind the one that is seen until it is ready. */
 .item-frame-next { position: absolute; inset: 0; height: 100%; z-index: -1; opacity: 0; }
 /* Files are made in it. It stands beside the screen, because in a frame that has no place at all nothing gets a size. */
-.making-frame { position: fixed; top: 0; left: -1300px; width: 1200px; height: 800px; border: 0; }
+.making-frame { position: fixed; top: 0; inset-inline-start: -1300px; width: 1200px; height: 800px; border: 0; }
 
 .item-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .item-editor > .notice { flex: none; border-radius: 0; }
-.item-editor-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.75rem; min-height: 2.5rem; padding: 0.25rem 0.75rem 0.25rem 1.25rem; border-bottom: 1px solid var(--line); }
+.item-editor-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.75rem; min-height: 2.5rem; padding-block: 0.25rem; padding-inline: 1.25rem 0.75rem; border-bottom: 1px solid var(--line); }
 .save-state { flex: 1; min-width: 0; color: var(--muted); font-size: var(--small); text-align: end; }
 .save-trouble { color: var(--danger); text-align: start; }
 @media (max-width: 40rem) { .save-trouble { order: 1; flex-basis: 100%; } .item-editor-bar > .button { margin-inline-start: auto; } }
@@ -60,5 +60,5 @@
 .about-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; color: var(--muted); font-size: var(--small); }
 .about-line > .icon { flex: none; }
 .about-passage { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.composer > .about-line { padding: 0.4rem 0.5rem 0.4rem 0.9rem; border-bottom: 1px solid var(--line); color: var(--text); }
+.composer > .about-line { padding-block: 0.4rem; padding-inline: 0.9rem 0.5rem; border-bottom: 1px solid var(--line); color: var(--text); }
 .message > .about-line { margin-bottom: 0.3rem; }

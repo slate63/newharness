@@ -11,6 +11,9 @@ export const area: IsolationArea = {
       made.gitHost = (await ada.confirmed("gitHosts.save", { address: host.address, token: "zanzibar-token" })).id;
     } finally { host.close(); }
   },
-  attacks: ({ gitHost }) => ({ "gitHosts.save": { id: gitHost, address: "https://git.example", token: "mine" }, "gitHosts.remove": { id: gitHost }, "gitHosts.test": { id: gitHost } }),
+  attacks: ({ gitHost, workspace }) => ({
+    "gitHosts.save": { id: gitHost, address: "https://git.example", token: "mine" }, "gitHosts.remove": { id: gitHost }, "gitHosts.test": { id: gitHost },
+    "workspaces.gitFiles": { id: workspace }, "workspaces.suggestCommit": { id: workspace, paths: null }, "workspaces.commit": { id: workspace, message: "mine", paths: null, name: "Bob", email: "bob@example.org" },
+  }),
   ownOnly: ["gitHosts.list"],
 };

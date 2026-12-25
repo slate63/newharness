@@ -1,17 +1,19 @@
 import type { NoticeText, Params } from "@newharness/protocol";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { hostToAllow } from "../settings/web-form.ts";
 import { attempt, call } from "../state/calls.ts";
+import { connectors, loadConnectors } from "../state/connectors.ts";
 import { loadNoticeServer, noticeServer } from "../state/notice-devices.ts";
+import { routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
-import { TextField } from "../ui/field.tsx";
+import { SelectField, TextField } from "../ui/field.tsx";
 import { CopyButton, Notice } from "../ui/parts.tsx";
 
 const words = strings.notices.add;
-type Way = "ntfy" | "webhook";
+type Way = "ntfy" | "webhook" | "email";
 type New = Params<"notices.addDevice">;
 const levels = Object.keys(words.levels) as NoticeText[];
 
@@ -52,6 +54,11 @@ export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onCl
   const [text, setText] = useState<NoticeText>("nothing");
   const [more, setMore] = useState({ token: "", topic: "", header: "", value: "" });
   const [ticks, setTicks] = useState({ place: "", allow: false, home: false });
+  const [account, setAccount] = useState("");
+  // Only an account of this person's own that can send. Whether it is switched on is for the server to say.
+  const known = useStore(connectors, (state) => state.list);
+  const accounts = (known ?? []).filter(({ scope, transport }) => scope === "personal" && transport.type === "account" && Boolean(transport.mail?.smtp));
+  useEffect(() => { if (way === "email") void attempt(loadConnectors, () => undefined); }, [way]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const group = useId();
@@ -63,13 +70,21 @@ export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onCl
   const tick = (next: { allow?: boolean; home?: boolean }): void => { setProblem(null); setTicks({ allow, home, ...next, place: place ?? "" }); };
   const add = (next: Partial<typeof more>): void => { setProblem(null); setMore((all) => ({ ...all, ...next })); };
   const { problems } = words;
-  const missing = !name.trim() ? problems.name : !url || !place ? problems.address
+  const missing = !name.trim() ? problems.name : way === "email" ? (accounts.some(({ id }) => id === account) ? null : problems.account) : !url || !place ? problems.address
     : way === "ntfy" && !/^[-_A-Za-z0-9]{0,64}$/.test(more.topic.trim()) ? problems.topic
     : way === "webhook" && more.value.trim() && !more.header.trim() ? problems.header
     : way === "webhook" && more.header.trim() && !more.value.trim() ? problems.value
     : asks && !allow ? problems.allow(place) : asks && !home && hostToAllow(url.href, []) ? problems.home(place) : null;
 
   const save = async (): Promise<void> => {
+    if (way === "email") {
+      setBusy(true);
+      setProblem(null);
+      const added = await attempt(() => call("notices.addDevice", { kind: way, name: name.trim(), text, account }), setProblem);
+      setBusy(false);
+      if (added) onAdded(null);
+      return;
+    }
     if (!url) return;
     setBusy(true);
     setProblem(null);
@@ -82,7 +97,7 @@ export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onCl
     setBusy(false);
     if (added) onAdded(added.topic === null ? null : { server: url.origin, topic: added.topic });
   };
-  const learns = !url || !place ? null : way === "webhook" ? words.reads.webhook(url.host) : (
+  const learns = way === "email" ? words.reads.email : !url || !place ? null : way === "webhook" ? words.reads.webhook(url.host) : (
     <>{words.reads.ntfy(url.host)} {url.hostname === "ntfy.sh" ? words.public : <>{words.ownBefore}<code>upstream-base-url: https://ntfy.sh</code>{words.ownAfter}</>}</>
   );
   return (
@@ -91,21 +106,30 @@ export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onCl
         <fieldset className="choices">
           <legend>{words.way}</legend>
           <label className="radio-card notice-blocked"><input type="radio" name={group} disabled /><span><strong>{strings.notices.devices.kinds.push}</strong> <small>{blocked}</small></span></label>
-          {(["ntfy", "webhook"] as const).map((each) => (
+          {(["ntfy", "webhook", "email"] as const).map((each) => (
             <label key={each} className="radio-card"><input type="radio" name={group} checked={each === way} onChange={() => { setWay(each); setProblem(null); }} /><span><strong>{strings.notices.devices.kinds[each]}</strong> <small>{words[each]}</small></span></label>
           ))}
         </fieldset>
         <TextField label={words.name} placeholder={words.nameExample} maxLength={100} autoComplete="off" autoFocus value={name} onChange={setName} />
-        <TextField label={words.address} help={way === "ntfy" ? words.ntfyHelp : words.webhookHelp} type="url" maxLength={way === "ntfy" ? 300 : 2000} spellCheck={false} autoComplete="off" value={address} onChange={(next) => { setAddress(next); setProblem(null); }} />
+        {way !== "email" ? (
+          <TextField label={words.address} help={way === "ntfy" ? words.ntfyHelp : words.webhookHelp} type="url" maxLength={way === "ntfy" ? 300 : 2000} spellCheck={false} autoComplete="off" value={address} onChange={(next) => { setAddress(next); setProblem(null); }} />
+        ) : known !== null && accounts.length === 0 ? (
+          <Notice action={<a href={routeAddress({ screen: "connectors", id: null })}>{words.toAccounts}</a>}>{words.noAccount}</Notice>
+        ) : (
+          <SelectField label={words.account} help={words.accountHelp} value={account} onChange={(next) => { setAccount(next); setProblem(null); }}>
+            <option value="">{words.chooseAccount}</option>
+            {accounts.map(({ id, name: title }) => <option key={id} value={id}>{title}</option>)}
+          </SelectField>
+        )}
         <div className="web-said" aria-live="polite">{learns && <Notice icon="network">{learns}</Notice>}</div>
-        {asks && (
+        {asks && way !== "email" && (
           <div>
             <label className="radio"><input type="checkbox" checked={allow} onChange={(event) => tick({ allow: event.target.checked })} /><span>{words.allow(place)}</span></label>
             <label className="radio"><input type="checkbox" checked={home} onChange={(event) => tick({ home: event.target.checked })} /><span>{words.home}</span></label>
           </div>
         )}
         <LevelChoice value={text} onChange={setText} />
-        <details key={way} className="custom-settings">
+        {way !== "email" && <details key={way} className="custom-settings">
           <summary>{way === "ntfy" ? words.ntfyMore : words.webhookMore}</summary>
           <div className="custom-fields">
             {way === "ntfy" ? (
@@ -120,7 +144,7 @@ export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onCl
               </>
             )}
           </div>
-        </details>
+        </details>}
         <div className="web-said" role="status">{problem ? <Notice tone="error">{problem}</Notice> : missing && <p className="help">{missing}</p>}</div>
         <div className="dialog-actions">
           <Button onClick={onClose}>{strings.cancel}</Button>

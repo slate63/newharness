@@ -497,7 +497,7 @@ export async function runGit({ git: job, folder }: Pick<EngineStart, "git" | "fo
     const root = repositoryAt(ask, folder);
     const repository = await Repository.open(new GitFiles(ask, root));
     repository.closed = job.closed.flatMap((path) => (path.startsWith(`${root}/`) ? [path.slice(root.length + 1)] : []));
-    return { value: await runWords(repository, job.args, folder.slice(root.length + 1)) };
+    return { value: await runWords(repository, job.args, folder.slice(root.length + 1), job.author) };
   }
   catch (error) {
     if (error instanceof Refusal) return { value: null, refusal: { code: error.code, message: error.message.slice(0, 2000) } };

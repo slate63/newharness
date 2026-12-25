@@ -97,7 +97,7 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
       <div className="composer-line">
         <textarea
           {...menuAttributes(menuId, menu)}
-          ref={box} rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={onStop && !blocked ? words.placeholderBusy : words.placeholder} aria-description={words.sendHint}
+          ref={box} dir="auto" rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={onStop && !blocked ? words.placeholderBusy : words.placeholder} aria-description={words.sendHint}
           onChange={(event) => { setCaret(event.target.selectionStart); changeDraft(draftId, (current) => ({ ...current, text: event.target.value })); }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onKeyDown={(event) => {

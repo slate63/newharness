@@ -132,7 +132,7 @@ function MemoryRow({ entry, onChanged }: { entry: Memory; onChanged: () => void 
       {text === null ? (
         <>
           <div className="row-main">
-            <p className="memory-text">{entry.text}</p>
+            <p className="memory-text" dir="auto">{entry.text}</p>
             <p className="facts"><span>{conversationId && conversationTitle ? <a href={routeAddress({ screen: "conversation", id: conversationId })}>{words.from(conversationTitle)}</a> : source ? strings.import.from(source) : words.fromYou}</span><span>{words.kept(formatWhen(entry.createdAt))}</span></p>
           </div>
           <div className="row-actions">

@@ -7,6 +7,7 @@ import { useStore } from "../state/store.ts";
 import { closePanel, setPanelWidth, view, type PanelKind } from "../state/view.ts";
 import { strings } from "../strings.ts";
 import { IconButton } from "../ui/button.tsx";
+import { isRightToLeft } from "../ui/direction.ts";
 import { ChangesPanel } from "./changes-panel.tsx";
 import { FilePanel } from "./file-panel.tsx";
 import { ItemPanel } from "./item-panel.tsx";
@@ -74,12 +75,12 @@ function Divider({ panel }: { panel: { current: HTMLElement | null } }) {
       className={dragging ? "divider divider-active" : "divider"} role="separator" aria-orientation="vertical" aria-label={words.resize} title={words.resizeHint} tabIndex={0}
       aria-valuenow={bounds.width} aria-valuemin={smallestPanel} aria-valuemax={largestPanel(bounds.available)}
       onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }}
-      onPointerMove={(event) => { if (dragging) setPanelWidth(clampPanel(innerWidth - event.clientX, measure(panel.current).available)); }}
+      onPointerMove={(event) => { if (dragging) setPanelWidth(clampPanel(isRightToLeft() ? event.clientX : innerWidth - event.clientX, measure(panel.current).available)); }}
       onPointerUp={() => setDragging(false)} onPointerCancel={() => setDragging(false)}
       onDoubleClick={() => setPanelWidth(null)}
       onKeyDown={(event) => {
         const { width, available } = measure(panel.current);
-        const next = resizeByKey(event.key, chosen ?? width, available);
+        const next = resizeByKey(event.key, chosen ?? width, available, isRightToLeft());
         if (next === null) return;
         event.preventDefault();
         setPanelWidth(next);

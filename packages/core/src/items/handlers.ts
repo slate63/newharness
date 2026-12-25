@@ -5,6 +5,7 @@ import { exportItem } from "./export/export-item.ts";
 import { busyConverting } from "./export/run-export.ts";
 import { keepItem } from "./keep.ts";
 import { listLibrary } from "./library.ts";
+import { clearEntries, entriesOf, saveEntries } from "./page-data.ts";
 import { shelfOf } from "./shelf.ts";
 
 /** While somebody types, a save every second or two must not count all their files again. */
@@ -84,6 +85,23 @@ export const itemHandlers: Handlers = {
     },
   },
   "panel.keep": { run: (params, { space }, s) => keepItem(s, space, params) },
+  "panel.data": { run: ({ conversationId, id }, { space }, s) => entriesOf(s.panel, space, conversationId, id) },
+  "panel.saveData": {
+    run: async ({ conversationId, id, changes }, { user, space }, s) => {
+      s.panel.get(space, conversationId, id);
+      const bytes = changes.reduce((sum, [name, value]) => sum + (value === null ? 0 : Buffer.byteLength(name) + Buffer.byteLength(value)), 0);
+      const kept = await withRoom(s, user.id, bytes, () => saveEntries(s.panel, space, conversationId, id, changes), whileTyping);
+      s.bus.toUser(user.id, { type: "panel.data-changed", conversationId, id, ...kept });
+      return { revision: kept.revision };
+    },
+  },
+  "panel.clearData": {
+    run: ({ conversationId, id }, { user, space }, s) => {
+      const cleared = clearEntries(s.panel, space, conversationId, id);
+      if (cleared) s.bus.toUser(user.id, { type: "panel.data-changed", conversationId, id, ...cleared });
+      return {};
+    },
+  },
   "library.list": { run: (params, { space }, s) => listLibrary(s, space, params) },
   "library.attachment": {
     run: async ({ conversationId, id }, { user, space }, s) => {

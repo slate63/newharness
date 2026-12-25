@@ -4,6 +4,7 @@ import { type ArchiveEntry, entriesOf } from "../archive/archive.ts";
 import { countedOnce, leaving } from "../archive/sizes.ts";
 import { walk } from "../archive/walk.ts";
 import { conversationJson, conversationMarkdown } from "../conversation/export.ts";
+import { copiesOf } from "../shares/store.ts";
 import { unfinished, type UserSpace } from "../users/space.ts";
 import type { Services } from "./services.ts";
 
@@ -21,6 +22,7 @@ Not in here:
 - What programs of MCP servers keep for themselves, and their sign-ins.
 - Workspaces, git history and installed packages that you chose to leave out.
 - Folders of the server's machine.
+- What other people share with you.
 
 Files that could not be packed, such as those that the server cannot read, are listed in left-out.txt. Without that file there were none.
 `;
@@ -62,14 +64,15 @@ export async function exportSizes(s: Pick<Services, "spaces" | "workspaceManager
   const { number } = space.db.get("SELECT count(*) AS number FROM conversations") ?? {};
   const { bytes } = space.db.get("SELECT coalesce(sum(length(body)), 0) AS bytes FROM events") ?? {};
   const sum = (part: "bytes" | "files" | "gitBytes" | "packageBytes") => workspaces.reduce((all, each) => all + each[part], 0);
+  const copies = copiesOf(s, space.id);
   return {
-    bytes: files.bytes + Number(bytes) + sum("bytes"), files: files.files + 2 * Number(number) + sum("files"), gitBytes: sum("gitBytes"), packageBytes: sum("packageBytes"),
+    bytes: files.bytes + Number(bytes) + sum("bytes") + copies.reduce((all, { text }) => all + Buffer.byteLength(text), 0), files: files.files + 2 * Number(number) + sum("files") + copies.length, gitBytes: sum("gitBytes"), packageBytes: sum("packageBytes"),
     whole: files.whole && workspaces.every(({ whole }) => whole), workspaces,
   };
 }
 
 /** Everything a person made, read as it is asked for, so that nobody else waits for a large export. */
-export async function* exportEntries(s: Pick<Services, "workspaceManager">, space: UserSpace, user: User, choice: ExportChoice): AsyncGenerator<ArchiveEntry> {
+export async function* exportEntries(s: Pick<Services, "spaces" | "workspaceManager">, space: UserSpace, user: User, choice: ExportChoice): AsyncGenerator<ArchiveEntry> {
   yield { path: "about.txt", text: about };
   yield { path: "account.json", text: JSON.stringify({ username: user.username, createdAt: user.createdAt }, null, 2) };
   for (const { id } of space.conversations.all()) {
@@ -86,6 +89,8 @@ export async function* exportEntries(s: Pick<Services, "workspaceManager">, spac
     yield { path: `items/${name}.json`, text: JSON.stringify(space.db.all(`SELECT * FROM "${name}"`), (key, value: unknown) => (value instanceof Uint8Array || key === "words" ? undefined : value), 2) };
   }
   yield* entriesOf(walk(space.folder, { skip: leftOutOfExport }), "files");
+  // The copies the person shows to others lie outside their folder.
+  for (const { name, text } of copiesOf(s, space.id)) { await setImmediate(); yield { path: `shares/${name}.json`, text }; }
   for (const own of chosen(s, space, { workspaces: choice.workspaces?.filter((id) => s.workspaceManager.has(space, id)) })) {
     const folder = folderOf(own);
     const root = await s.workspaceManager.toArchive(space, own.id).then((found) => found.root, () => undefined);

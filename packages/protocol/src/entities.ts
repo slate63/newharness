@@ -50,7 +50,7 @@ export const usualWindow = { chat: 32_768, agent: 65_536 } as const;
 
 export const ConnectionModel = z.object({
   id: z.string(),
-  purpose: z.enum(["chat", "embedding"]),
+  purpose: z.enum(["chat", "embedding", "transcription", "speech"]),
   hidden: z.boolean(),
   /** Filled in by the capability probe; null until it has run. */
   tools: z.boolean().nullable(),
@@ -455,6 +455,10 @@ export const Workspace = z.object({
    * so their size is not counted. `problem` says why it cannot be used now, `undo` whether a change here can be put back.
    */
   offered: z.object({ name: z.string(), writable: z.boolean(), problem: z.string(), undo: z.boolean() }).optional(),
+  /** Only for a copy: the workspace it was made of. Its hosts, its rules for commands and its sign-in for git count here, and the copy is trusted only while both are. */
+  copyOf: id.nullable().optional(),
+  /** Only for a copy: the conversation it was made for, the branch that was made in it, and how many files changed in it since; null where that was not counted. */
+  copy: z.object({ conversationId: id.nullable(), madeAt: time, branch: z.string().nullable(), changed: z.number().int().nullable() }).nullable().optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 /** A workspace made from an archive. `leftOut` counts what no workspace gets: devices, hard links and links that lead out of it. */
@@ -608,6 +612,8 @@ export const UserSettings = z.object({
   /** For new chats and new agent work that name none. Null: the server's main model, and medium effort. A model that cannot be chosen now is passed over and kept. */
   newChat: z.object({ model: ModelRef.nullable(), effort: ReasoningEffort.nullable() }),
   voice: VoiceSettings,
+  /** Whose name a commit carries that the person makes here. Empty until they have said it. `forAssistant`: the assistant's own commits carry it too. */
+  git: z.object({ name: z.string().max(200), email: z.string().max(200), forAssistant: z.boolean() }),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 
@@ -618,6 +624,8 @@ export const ServerSettings = z.object({
   builtInMcp: z.boolean(),
   /** Whether commands may be interpreted by the built-in shell where the sandbox cannot run them. */
   builtInEngine: z.boolean(),
+  /** Whether people may show copies of single items and chats to others who have an account here. `address` would also allow an address that anyone can open, which is not built. */
+  sharing: z.enum(["off", "people", "address"]),
   limits: z.object({ openChats: z.number().int().min(1).max(100), runningJobs: z.number().int().min(1).max(50), turns: z.number().int().min(1).max(500),
     minutes: z.number().int().min(1).max(10_000), workspaceBytes: z.number().min(1e6).max(1e13), personBytes: z.number().min(1e6).max(1e14) }),
 });
@@ -633,6 +641,8 @@ export const ServerInfo = z.object({
   features: z.array(z.string()),
   /** The formats this build can make of an item. `exportsOf` says which suit which kind. */
   exports: z.array(ExportFormat).optional(),
+  /** What the administrator allows of sharing, so that every page knows. */
+  sharing: ServerSettings.shape.sharing,
 });
 export type ServerInfo = z.infer<typeof ServerInfo>;
 

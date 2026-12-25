@@ -209,9 +209,10 @@ export class Remote {
     return commit;
   }
 
-  async push(branch: string): Promise<void> {
+  /** `commit`: what goes to the host. Without it, the newest commit. */
+  async push(branch: string, commit?: string): Promise<void> {
     const { objects } = this.#repository;
-    const own = await objects.commitOf("HEAD");
+    const own = commit ?? (await objects.commitOf("HEAD"));
     if (!own) throw new Refusal("conflict", "There is no commit yet that could be pushed.");
     const host = this.#look("receive");
     const ref = `refs/heads/${branch}`;
@@ -270,7 +271,7 @@ export class Remote {
     else if (job.do === "fetchRef") return this.fetchRef(job.ref, job.as, job.depth);
     else if (job.action === "fetch") await this.fetch(job.all);
     else if (job.action === "pull") await this.pull(job.branch, job.all);
-    else await this.push(job.branch);
+    else await this.push(job.branch, job.commit);
     return null;
   }
 }

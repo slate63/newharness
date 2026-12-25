@@ -51,6 +51,11 @@ function ownPaths(place: EnginePlace, root: Root | undefined, files: readonly st
   if (root && files.length) walk(root.host, "");
   return found;
 }
+/** What tells git in the sandbox whose name a commit carries. Nothing: the sandbox's own, which is the assistant's. */
+function authorOf(place: EnginePlace): Record<string, string> {
+  const author = place.author?.();
+  return author ? { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: author.name, GIT_COMMITTER_EMAIL: author.email } : {};
+}
 /** A folder where commands only read is opened once and mounted by what was opened, because others can put a link in its place. */
 const mountOf = ({ host, inside, writable, commands }: Root, limited: boolean): Mount => (commands === "read" ? { host, inside, writable: false, noLink: true } : { host, inside, writable: writable && !limited });
 async function policyFor(place: EnginePlace, environment?: Record<string, string>, changing = true): Promise<SandboxPolicy> {
@@ -96,7 +101,8 @@ class SandboxEngine implements CommandEngine {
       // What a person was still allowed to save is on the disk first. Otherwise it could take the place of a mounted file, or count as made by the command.
       if (root) await quiet(root.host);
       const before = this.#protectedNow(root);
-      const policy = await policyFor(this.#place, environment);
+      const given = { ...authorOf(this.#place), ...environment };
+      const policy = await policyFor(this.#place, Object.keys(given).length ? given : undefined);
       if (root) for (const path of policy.writablePaths ?? []) hold(mounted, join(root.host, posix.relative(this.#place.folder, path)));
       return { policy, root, before, release };
     } catch (error) { release(); throw error; }

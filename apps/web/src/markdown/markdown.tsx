@@ -11,7 +11,7 @@ import { Diagram } from "./diagram.tsx";
 import { drawLoaded, drawMath, hasMath } from "./math.ts";
 import { NestedCode } from "./nested-code.ts";
 import { type PagePlace, placePageNumbers, sourcesInOrder } from "./page-numbers.ts";
-import type { Block } from "./parse.ts";
+import { type Block, mathBlockClass, mathClass } from "./parse.ts";
 import { sanitizeText } from "./sanitize.ts";
 import { useBlocks } from "./use-blocks.ts";
 
@@ -140,8 +140,18 @@ function openFiles(places: FileName[], onFile: OnFile | undefined): void {
   }
 }
 
-/** Code inside lists and quotes gets a copy button and the colours that `nested` knows for it, and wide tables a box that scrolls and can be reached by keyboard. */
+/** What takes the direction of its own writing, because one answer can hold both. A list decides as a whole, so its bullets stand on one side, and so does a table, so that its columns follow each other as they are read. */
+const written = "p, h1, h2, h3, h4, h5, h6, ul, ol, table, dt, dd, summary";
+/** Code and formulas stay left to right, and do not count when the direction of the text around them is found. */
+const leftToRight = `pre, code, kbd, samp, .${mathClass}, .${mathBlockClass}`;
+
+/** Code inside lists and quotes gets a copy button and the colours that `nested` knows for it, and wide tables a box that scrolls and can be reached by keyboard. Each piece of text gets its direction. */
 function prepare(content: DocumentFragment, nested: NestedCode[]): void {
+  for (const piece of content.querySelectorAll<HTMLElement>(written)) {
+    // A paragraph in a list or a table follows that, which could not see its text otherwise.
+    if (piece.localName !== "p" || !piece.closest("li, table")) piece.dir = "auto";
+  }
+  for (const code of content.querySelectorAll<HTMLElement>(leftToRight)) code.dir = "ltr";
   // Code that holds other elements was written as HTML and stays as it is.
   const codes = [...content.querySelectorAll<HTMLElement>("pre > code")].filter((code) => !code.childElementCount);
   codes.forEach((code, index) => (nested[index] ??= new NestedCode()).show(code));
@@ -155,6 +165,7 @@ function prepare(content: DocumentFragment, nested: NestedCode[]): void {
     button.addEventListener("click", () => void copyText(code).then((ok) => ok && (button.textContent = strings.copied)));
     const box = document.createElement("div");
     box.className = "nested-code";
+    box.dir = "ltr";
     pre.tabIndex = 0;
     pre.replaceWith(box);
     box.append(button, pre);
@@ -177,7 +188,7 @@ const CodeBlock = memo(function CodeBlock({ text, language, complete }: { text: 
   const fail = useCallback(() => setFailed(true), []);
   const drawn = isDiagram && complete && !showSource && !failed;
   return (
-    <figure className="code">
+    <figure className="code" dir="ltr">
       <figcaption className="code-head">
         <span>{isDiagram ? strings.code.diagram : language || strings.code.text}</span>
         {isDiagram && complete && !failed && <Button look="quiet" small onClick={() => setShowSource(!showSource)}>{showSource ? strings.code.showDiagram : strings.code.showSource}</Button>}

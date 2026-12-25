@@ -50,10 +50,12 @@ export const panelRoutes = (s: Services, frames: PanelFrames): Route => async (r
   const { origin, panelOrigin } = originsOf(s.config, request);
   const panelHost = new URL(panelOrigin).host;
   const separate = panelOrigin !== origin;
-  const ours = url.pathname.startsWith("/panel/") || url.pathname.startsWith("/panel-lib/");
-  // With a second host name, that host serves nothing else, and the main one serves no items.
+  const isPreview = url.pathname.startsWith("/preview/");
+  const ours = isPreview || url.pathname.startsWith("/panel/") || url.pathname.startsWith("/panel-lib/");
+  // With a second host name, that host serves nothing else, and the main one serves no items and no previews.
   if (separate && (request.headers.host === panelHost) !== ours) { response.writeHead(404).end(); return true; }
-  if (!ours) return false;
+  // A preview is answered by its own feature, whatever the method.
+  if (!ours || isPreview) return false;
   if (request.method !== "GET") { response.writeHead(405).end(); return true; }
   if (url.pathname.startsWith("/panel-lib/")) {
     const root = join(webDir, "panel-lib");

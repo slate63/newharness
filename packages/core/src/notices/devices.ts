@@ -96,8 +96,8 @@ function knowsZone(timeZone: string): boolean { try { new Intl.DateTimeFormat("e
 
 /** Where people are told when no page of theirs is open. Each device belongs to one person, and each question names the person. */
 export class NoticeDevices {
-  readonly #s: Pick<Services, "db" | "secrets" | "accounts" | "bus">;
-  constructor(services: Pick<Services, "db" | "secrets" | "accounts" | "bus">) { this.#s = services; }
+  readonly #s: Pick<Services, "db" | "secrets" | "accounts" | "bus" | "connectors">;
+  constructor(services: Pick<Services, "db" | "secrets" | "accounts" | "bus" | "connectors">) { this.#s = services; }
 
   /** Each with the role of its owner, because only an administrator is told about the server. */
   #rows(where: string, ...values: string[]): Row[] {
@@ -140,8 +140,8 @@ export class NoticeDevices {
   of(userId: string): DeviceRow[] { return this.#rows("d.user_id = ?", userId).map((stored) => this.#full(stored)); }
   ofKind(kind: DeviceRow["kind"]): DeviceRow[] { return this.#rows("d.kind = ?", kind).map((stored) => this.#full(stored)); }
 
-  /** What of a new device is secret, and where it leads. */
-  #read(input: New): { secret: DeviceRow["secret"]; url: URL } {
+  /** What of a new device is secret, and where it leads. A mail account leads to its own server for outgoing mail, which is no host for notifications. */
+  #read(input: New, userId: string): { secret: DeviceRow["secret"] } & ({ url: URL } | { place: string }) {
     switch (input.kind) {
       case "push": {
         const url = readAddress(input.endpoint);
@@ -158,7 +158,12 @@ export class NoticeDevices {
         if (header) checkHeader(header.name, header.value);
         return { secret: { url: url.href, ...(header ? { header: { name: header.name, value: header.value.trim() } } : {}) }, url };
       }
-      case "email": throw new UserError("unavailable", "This is not available yet.");
+      case "email": {
+        // Refuses an account of somebody else, and one that is gone, switched off or not agreed to, with the words of the account itself.
+        const { transport: { mail } } = this.#s.connectors.account(userId, input.account);
+        if (!mail?.smtp) throw new UserError("unavailable", "This account cannot send mail.");
+        return { secret: { account: input.account }, place: mail.smtp };
+      }
     }
   }
   /** Refuses a device that leads where notifications may not go. Gives the settings to save when an administrator allows the host with it. */
@@ -188,14 +193,14 @@ export class NoticeDevices {
     const { db, secrets, accounts } = this.#s;
     const administrator = user.role === "administrator", isPush = input.kind === "push";
     const name = plainName(input.name);
-    const { secret, url } = this.#read(input);
-    const server = this.#allowed(input, url, administrator);
+    const read = this.#read(input, user.id), { secret } = read;
+    const server = "url" in read ? this.#allowed(input, read.url, administrator) : undefined;
     const endpoint = isPush ? sha256(input.endpoint) : null;
     // A push address is one browser. It goes to whoever switched push on there last.
     const [before] = endpoint === null ? [] : this.#rows("d.endpoint = ?", endpoint);
     if (this.#rows("d.user_id = ?", user.id).filter(({ id }) => id !== before?.id).length >= mostDevices) throw new UserError("conflict", "10 devices is the most. Remove one first.");
 
-    const id = newId(), address = placeOf(url);
+    const id = newId(), address = "url" in read ? placeOf(read.url) : read.place;
     const body: Body = { origin, kinds: NoticeKind.options.filter((kind) => kind !== "server" || administrator), text: input.text ?? "nothing", quiet: null, address };
     secrets.set(user.id, secretName(id), JSON.stringify(secret));
     try {

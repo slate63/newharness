@@ -125,12 +125,13 @@ export function placeOf(address: string): { host: string; port: number; entry: s
 
 /**
  * What a runner's network helper lets out, whatever it is asked for. The server it was added to is reached for that purpose alone, also at a private
- * address. Commands and programs reach the hosts they are given, and a private one only when whoever runs this computer has listed it.
+ * address. Commands and programs reach the hosts they are given, and a private one only when whoever runs this computer has listed it. While the server
+ * is offline they reach nothing.
  */
 export function runnerPolicy({ address, allowedPrivate }: { address: string; allowedPrivate: string[] }, asked: EgressPolicy): EgressPolicy {
   const { entry } = placeOf(address);
   const { sandbox = [], package: packages = [], connector = [] } = asked.hosts;
-  return { offline: false, allowedPrivate, privateFor: { server: [entry] }, hosts: { server: [entry], sandbox, package: packages, connector } };
+  return { offline: asked.offline, allowedPrivate, privateFor: { server: [entry] }, hosts: { server: [entry], sandbox, package: packages, connector } };
 }
 
 /** One connection to the server, through the logged way out. A certificate is checked as usual, although the frames need none. */

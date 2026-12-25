@@ -17,7 +17,7 @@ const words: Partial<Record<Purpose, string>> = { connector: "an MCP server", we
 const webPorts = [80, 443];
 
 export type EgressPolicy = {
-  /** Stops every route to the internet; listed private model connections keep working. */
+  /** Stops every route to the internet; listed private model connections keep working, and so does the way of a runner to its server. */
   offline: boolean;
   /** Private `host` or `host:port` entries the administrator has listed. */
   allowedPrivate: string[];
@@ -42,6 +42,8 @@ export function hostMatches(entry: string, host: string, port: number): boolean 
   return wanted === name || wanted === `${name}:${port}` || wanted === `[${name}]:${port}`;
 }
 
+/** What goes on while offline: models at listed private addresses, and the way of a runner to its server, which nothing but the runner itself has. */
+const goesOn: ReadonlySet<Purpose> = new Set(["model", "server"]);
 const offlineReason = "the server's offline switch is on";
 
 /** Refuses what no address could change, so that a name nobody may reach is never looked up: looking it up would already tell the name server. */
@@ -51,7 +53,7 @@ export function refuseUnresolved(policy: EgressPolicy, request: EgressRequest): 
     return { allowed: false, reason: `${host}:${port} is not an enabled route for ${words[purpose] ?? purpose}` };
   }
   if (purpose === "web" && !webPorts.includes(port)) return { allowed: false, reason: `port ${port} is not one that web pages are opened on` };
-  if (policy.offline && purpose !== "model") return { allowed: false, reason: offlineReason };
+  if (policy.offline && !goesOn.has(purpose)) return { allowed: false, reason: offlineReason };
   return undefined;
 }
 
@@ -71,7 +73,7 @@ export function decide(policy: EgressPolicy, request: EgressRequest, addresses: 
       const why = { listed: " the administrator has not listed", own: ` the administrator has not listed for ${word}`, never: `, which is never opened for ${word}` }[reach];
       return { allowed: false, reason: `${host} is a private address${why}` };
     }
-    if (!isPrivate && policy.offline) return { allowed: false, reason: offlineReason };
+    if (!isPrivate && policy.offline && purpose !== "server") return { allowed: false, reason: offlineReason };
   }
   return { allowed: true, addresses };
 }

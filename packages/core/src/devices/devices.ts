@@ -405,6 +405,8 @@ export class Devices {
     try { this.seen(id); } catch (error) { if (!(error instanceof DatabaseError)) throw error; }
     this.#calls.get(id)?.disconnected(line, isAway);
   }
+  /** The offline mode of the server was switched. */
+  sayOffline(on: boolean): void { for (const { line } of this.#connections.values()) line.send({ type: "offline", on }); }
   /** Ends the connections of computers that were removed, by whatever way. */
   lookAgain(): void {
     for (const [id, calls] of [...this.#calls]) {

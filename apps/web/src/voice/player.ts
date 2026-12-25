@@ -11,6 +11,8 @@ export type Speaker = {
   /** Done when the piece has been said. Fails with words for the person. */
   say: (piece: Piece, options: { language: string; voice: string; speed: number }) => Promise<void>;
   prepare?: (piece: Piece) => void;
+  /** Called in a press when the first piece comes only later. Phones allow sound only then. */
+  unlock?: () => void;
   /** Leaves nothing in the queue. */
   stop: () => void;
 };

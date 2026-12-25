@@ -35,10 +35,12 @@ import { Popover } from "../ui/popover.tsx";
 import { useAtMessage } from "./at-message.ts";
 import { following as readingAlong } from "../voice/player.ts";
 import { ReadingBar } from "../voice/reading-bar.tsx";
+import { end as endTalk, talk } from "../voice/talk-session.ts";
+import { TalkView } from "../voice/talk-view.tsx";
 import { AboutLine } from "./about-line.tsx";
 import { Composer, useAttachBlock } from "./composer.tsx";
 import { ContextMeter, ContextWarning, runCommand } from "./context-meter.tsx";
-import { EffortPicker, ModelPicker } from "./controls.tsx";
+import { EffortPicker, ModelPicker, TalkButton } from "./controls.tsx";
 import { GoalLine } from "./goal-line.tsx";
 import { buildItems, isAnswered, type EventOf, type Item } from "./history.ts";
 import { LinkGuard } from "./link-dialog.tsx";
@@ -146,6 +148,8 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
   const present = made?.filter((file) => !file.gone).length ?? 0;
   const changed = useStore(changes, (state) => (state.conversationId === id ? (state.overview?.changes.length ?? 0) : 0));
   useEffect(() => endPanel, []);
+  const talking = useStore(talk, (state) => state.conversationId === id);
+  useEffect(() => endTalk, []);
   const toggle = (kind: PanelKind) => (): void => {
     if (open === kind) return closePanel();
     const newest = items.toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt)).at(-1);
@@ -166,6 +170,8 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
   const job = useJob(opened.jobId);
   // Stopping a job means pausing it, so that it can go on later.
   const stop = (): void => void (job ? changeJob(call("jobs.pause", { id: job.id })) : attempt(() => call("conversations.stop", { id })));
+  const jobBlocks = !busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null;
+  const cards = <PendingCards pending={pending} inShell={conversation.commands?.engine === "built-in"} />;
   return (
     <DropArea draftId={id}>
       <ScreenHead title={conversation.title || strings.menu.untitled} projectId={conversation.projectId} workspaceId={conversation.workspaceId}>
@@ -209,7 +215,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
       <div className="dock">
         {!following && <Button small icon="down" className="jump" onClick={jump}>{words.jump}</Button>}
         {eventId !== undefined && elsewhere && <OtherVersion id={id} eventId={eventId} busy={busy} onClose={dismiss} />}
-        <PendingCards pending={pending} inShell={conversation.commands?.engine === "built-in"} />
+        {!talking && cards}
         {isPlan && <PlanCard id={id} />}
         <WorkStrip id={id} todo={opened.todo} background={opened.background} saving={opened.saving ?? false} />
         <ResearchCards conversationId={id} asked={lastUser?.at ?? null} />
@@ -225,10 +231,11 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         <ReadingBar scroller={scroller} />
         <GoalLine id={id} goal={conversation.goal} />
         <Composer
-          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} agent={isAgent} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={{ send: () => void sendToFork(id), ...(isAgent && !conversation.incognito && canCopy(workspace) && { withFiles: () => void sendToFork(id, true) }) }} onCommand={(command) => runCommand(id, command, jump, showToast)} onStop={busy ? stop : undefined}
+          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} agent={isAgent} blocked={jobBlocks} onSend={() => { jump(); void sendDraft(id); }} onFork={{ send: () => void sendToFork(id), ...(isAgent && !conversation.incognito && canCopy(workspace) && { withFiles: () => void sendToFork(id, true) }) }} onCommand={(command) => runCommand(id, command, jump, showToast)} onStop={busy ? stop : undefined}
           beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} research={!isAgent && !conversation.incognito} onSwitch={(web) => updateConversation({ id, web })} />}
           controls={
             <>
+              {!isAgent && <TalkButton id={id} blocked={busy ? words.busy : jobBlocks} />}
               <ModelPicker selected={next ?? model} onSelect={(ref) => void updateConversation({ id, model: ref })} />
               {isAgent && <ModePicker mode={conversation.mode} inShell={conversation.commands?.engine === "built-in"} onSelect={(mode) => void (job ? changeJob(call("jobs.setMode", { id: job.id, mode })) : updateConversation({ id, mode }))} />}
               <EffortPicker model={next} value={conversation.effort} onSelect={(effort) => void updateConversation({ id, effort })} />
@@ -237,6 +244,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
           }
         />
       </div>
+      {talking && <TalkView cards={cards} />}
       {rewinding && <RewindDialog id={id} eventId={rewinding.id} text={rewinding.body.text} onClose={() => setRewinding(null)} />}
     </DropArea>
   );

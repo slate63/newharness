@@ -31,6 +31,9 @@ export class Cutter {
   /** For how many seconds nobody has spoken. */
   get quietFor(): number { return this.#quiet * frameSeconds; }
 
+  /** Whether somebody has spoken since the last cut. */
+  get hasSpeech(): boolean { return this.#speech >= leastSpeech; }
+
   add(samples: Float32Array): Cut[] {
     const cuts: Cut[] = [];
     for (let at = 0; at < samples.length;) {
@@ -47,7 +50,7 @@ export class Cutter {
   }
   /** What is there so far, if somebody spoke in it. */
   end(): Cut[] {
-    const frames = this.#piece, hasSpeech = this.#speech >= leastSpeech;
+    const frames = this.#piece, hasSpeech = this.hasSpeech;
     this.#piece = [];
     this.#speech = 0;
     if (!hasSpeech) return [];

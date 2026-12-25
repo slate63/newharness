@@ -10,8 +10,25 @@ const longest = 200;
 /** A table with more columns or rows than this is not read cell by cell. */
 const smallTable = 3;
 
-export function piecesOf(markdown: string): Piece[] {
-  return tokensOf(markdown).flatMap((token, block) => {
+export const piecesOf = (markdown: string): Piece[] => piecesIn(tokensOf(markdown));
+
+/** Blocks that only grow at their end. A table or code is said by its size, which is known only once it is whole. */
+const growing = new Set(["paragraph", "heading", "text", "list", "blockquote"]);
+/** Marks that mean something else once their other half is written. */
+const halfWritten = /[*`[$<]/;
+/** The pieces of a text that is still being written which will not change any more: all but its last sentence. */
+export function certainPieces(markdown: string): Piece[] {
+  const tokens = tokensOf(markdown), pieces = piecesIn(tokens);
+  const last = tokens.length - 1;
+  const before = pieces.filter(({ block }) => block < last);
+  if (!growing.has(tokens[last]?.type ?? "")) return before;
+  const now = pieces.slice(before.length, -1);
+  const unsure = now.findIndex(({ text }) => halfWritten.test(text));
+  return [...before, ...(unsure < 0 ? now : now.slice(0, unsure))];
+}
+
+function piecesIn(tokens: readonly Token[]): Piece[] {
+  return tokens.flatMap((token, block) => {
     const words = new Words();
     words.read([token]);
     return words.finished().flatMap(sentencesOf).flatMap(shortened).map((text) => ({ block, text }));

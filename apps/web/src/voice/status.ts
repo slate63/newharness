@@ -7,6 +7,7 @@ import { link, onLeft, onPushed } from "../state/session.ts";
 import { createStore, useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { knowsLocalRecognition } from "./device-listen.ts";
+import { canSpeak } from "./device-voice.ts";
 
 type Status = Result<"voice.status">;
 /** What the server has for speech. Null until it is known. */
@@ -42,4 +43,15 @@ export function useListening(): Listening {
   if (!server) return { how: null, reason: words.looking };
   if (server.listen.available) return { how: "server", reason: null };
   return { how: null, reason: administrator ? words.noListenerAdministrator : words.noListener };
+}
+
+/** Whether talking is offered, and why it cannot be used here. It never listens or speaks in another way than the person chose. */
+export function useTalking(): { offered: boolean; reason: string | null } {
+  const server = useVoiceStatus();
+  const { how, reason } = useListening();
+  const listensWith = useStore(preferences, ({ settings }) => settings?.voice.dictateWith);
+  const readsWith = useStore(preferences, ({ settings }) => settings?.voice.readWith);
+  const { needsServer, noServerVoice, noDeviceVoice } = words.talk;
+  const noVoice = readsWith === "server" ? (server?.speak.available ? null : noServerVoice) : canSpeak() ? null : noDeviceVoice;
+  return { offered: listensWith !== undefined && listensWith !== "off", reason: reason ?? (how === "device" ? needsServer : noVoice) };
 }

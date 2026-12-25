@@ -38,7 +38,7 @@ const menu = (running: ElectronApplication, label: string) => running.evaluate((
 }, label);
 const folderWith = (address: string, key: unknown = chosen) => { const folder = mkdtempSync(join(tmpdir(), "nh-app-")); writeFileSync(join(folder, "settings.json"), JSON.stringify({ key, other: "kept" })); writeFileSync(join(folder, "server.json"), JSON.stringify({ address, panel: address })); return folder; };
 const settings = (folder: string) => JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")) as Record<string, unknown>;
-const escape = async (running: ElectronApplication, page: Page) => { if (isLinux) execFileSync("xdotool", ["key", "Escape"]); else await page.keyboard.press("Escape"); await expect.poll(async () => (await quickLook(running))?.isVisible).toBe(false); };
+const escape = async (running: ElectronApplication, page: Page) => { if (isLinux) execFileSync("xdotool", ["key", "Escape"]); else if (isMac) execFileSync("osascript", ["-e", 'tell application "System Events" to key code 53'], { timeout: 20_000 }); else await page.keyboard.press("Escape"); await expect.poll(async () => (await quickLook(running))?.isVisible).toBe(false); };
 const exit = (running: ElectronApplication) => running.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
 
 test("which keys can be chosen", () => {
@@ -231,6 +231,9 @@ test("the real server: ask, hide, come back, open in the window, sign out, and e
     await main.getByLabel(/^username/i).fill(name);
     await main.locator("input[type=password]").fill("correct horse battery");
     await main.getByRole("button", { name: "Sign in", exact: true }).click();
+    // The main window is still at the settings, where the sign-out button is.
+    await expect(main.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+    await main.evaluate(() => { (globalThis as unknown as { location: { hash: string } }).location.hash = "#/new"; });
     await expect(main.getByRole("textbox", { name: "Message" })).toBeVisible();
   };
   const mine = ["question of ada", "Hello from the model.", "unsent text of ada"];
@@ -379,6 +382,12 @@ test("openConversation: from a hidden window, from a frame, and too often", asyn
   expect(await ask(quick, "openConversation", "conversation-1")).toEqual({ value: true });
   expect(await told()).toEqual([{ conversationId: "conversation-1" }]);
   expect((await quickLook(running))?.isVisible).toBe(false);
+  await pressKeys(running);
+  await quickPage(running);
+  // Frames get nothing of the app, as the script that offers it runs only in the page itself.
+  await quick.evaluate(() => { const { document } = globalThis as unknown as { document: { createElement(name: string): Record<string, unknown>; body: { append(each: unknown): void } } }; for (const [name, src] of [["same", "/empty"], ["blank", "about:blank"]]) { const frame = document.createElement("iframe"); frame.name = name; frame.src = src; document.body.append(frame); } });
+  await quick.waitForTimeout(1000);
+  for (const name of ["same", "blank"]) expect(await quick.frame({ name })?.evaluate(() => typeof (globalThis as unknown as { newharnessDesktop?: unknown }).newharnessDesktop), name).toBe("undefined");
   let last: Said = { value: true };
   for (let i = 0; i < 12; i++) last = await ask(quick, "openConversation", "abc");
   expect(last).toEqual({ problem: "too-often" });
@@ -414,4 +423,18 @@ test("two windows ask no more than one", async () => {
   expect((await seenBy(running)).opened).toEqual([]);
   await stop();
   expect(asked).toEqual([]);
+});
+
+test("another address of the server: the app starts again although the small window holds a page", async () => {
+  const { running, stop } = await openHostile();
+  await hide(running);
+  const next = await hostileServer();
+  await menu(running, "Address of your server…");
+  const page = await ownPage(running, "address");
+  await page.locator("#address").fill(`http://localhost:${next.port}`);
+  const ended = running.waitForEvent("close");
+  await page.getByRole("button", { name: "Continue" }).click({ noWaitAfter: true }).catch(() => undefined);
+  await ended;
+  next.stop();
+  await stop();
 });

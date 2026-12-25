@@ -399,7 +399,7 @@ test("the first start asks for the address, and a server that is away can be tri
   await second.evaluate(({ Menu }) => { const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => items.find(({ label }) => label.startsWith("Address of")) ?? items.map(({ submenu }) => submenu && find(submenu.items)).find(Boolean); find(Menu.getApplicationMenu()?.items ?? [])?.click(); });
   page = await ownPage(second, "address");
   await page.evaluate("close()").catch(() => undefined);
-  await second.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().endsWith("address.html"))?.close());
+  await second.evaluate(({ BrowserWindow }) => { try { BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().endsWith("address.html"))?.close(); } catch { /* it is closing already */ } });
   await expect((await mainPage(second)).getByText("the page")).toBeVisible();
   expect((await seenBy(second)).relaunched).toBe(0);
   await second.close();

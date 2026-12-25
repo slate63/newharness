@@ -11,6 +11,7 @@ import { Doors } from "../../packages/core/src/workspace/door.ts";
 import { enginesOf } from "../../packages/core/src/workspace/engines/engines.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
+import { type Runner, startRunner } from "./on-runner.ts";
 
 /**
  * A hostile page in a preview, on the real server, in real browsers. It tries every way out that is known: to the person's account, to other previews
@@ -303,16 +304,19 @@ async function runs(client: TestClient, name: string, port: number, said: object
   const { spaces, workspaces, workspaceManager } = server.core.services;
   const space = spaces.get((await client.call("server.info", {})).user.id);
   const { id } = await client.call("workspaces.create", { name, kind: "scratch" });
+  await client.confirmed("workspaces.update", { id, commandsOn: desk.deviceId });
   const { id: conversationId } = await client.call("conversations.create", { kind: "agent", workspaceId: id });
   const workspace = workspaces.for(space, space.conversation(conversationId));
   const folder = workspaceManager.rootFor(space, id).host;
   writeFileSync(join(folder, "hostile.py"), hostile);
   writeFileSync(join(folder, "hostile.json"), JSON.stringify(said));
   writeFileSync(join(folder, `${name}.txt`), "");
-  const seen = () => readFileSync(join(folder, `${name}.txt`), "utf8");
+  const seen = () => readFileSync(join(desk.copyWith(`${name}.txt`), `${name}.txt`), "utf8");
   const found = { workspaceId: id, conversationId, port, seen };
   workspaces.doors ??= new Doors(join(mkdtempSync(join(tmpdir(), "nh-proof-")), "doors"));
-  if (enginesOf(server.core.services).status(space, { kind: "agent", workspaceId: id }).engine === "sandbox") return { ...found, handle: (await workspace.runInBackground(`python3 -u hostile.py ${port} ${name}`)).handle };
+  const { engine } = enginesOf(server.core.services).status(space, { kind: "agent", workspaceId: id });
+  if (engine !== "runner") throw new Error(`it runs in ${engine}`);
+  if (engine === "runner") return { ...found, handle: (await workspace.runInBackground(`python3 -u hostile.py ${port} ${name}`)).handle };
   started.push(spawn("python3", ["-u", "hostile.py", String(port), name], { cwd: folder, stdio: "ignore" }));
   const command = { handle: "bg1", command: name, outputPath: "/spill/bg1.txt", exitCode: null, running: true, startedAt: new Date().toISOString(), endedAt: null };
   workspace.background = () => [command];
@@ -320,6 +324,7 @@ async function runs(client: TestClient, name: string, port: number, said: object
   return { ...found, handle: "bg1" };
 }
 const started: ChildProcess[] = [];
+let desk: Runner;
 /** One that answers, at the name that is tried: the address up to its last slash. */
 async function openProgram(client: TestClient, { workspaceId: id, conversationId, handle, port }: Program & { workspaceId: string }, origin: string): Promise<string> {
   const preview = await client.call("previews.open", { workspaceId: id, conversationId, handle, port });
@@ -329,7 +334,11 @@ async function openProgram(client: TestClient, { workspaceId: id, conversationId
 
 test.describe("a hostile program", () => {
   let bob: TestClient, mine: Program & { workspaceId: string }, beside: Program & { workspaceId: string }, his: Program & { workspaceId: string };
-  const say = (origin: string, page: string) => writeFileSync(join(server.core.services.workspaceManager.rootFor(server.core.services.spaces.get(adaId), mine.workspaceId).host, "hostile.json"), JSON.stringify({ other, origin, page, trap: trap(origin) }));
+  const say = async (origin: string, page: string) => {
+    const text = JSON.stringify({ other, origin, page, trap: trap(origin) });
+    await server.core.services.workspaceManager.filesFor(server.core.services.spaces.get(adaId), mine.workspaceId, "model").writeBytes("hostile.json", Buffer.from(text));
+    await expect.poll(() => readFileSync(join(desk.copyWith("mine.txt"), "hostile.json"), "utf8") === text, { timeout: 15_000 }).toBe(true);
+  };
   let adaId = "";
   test.beforeAll(async () => {
     const { code } = await ada.confirmed("users.invite", { role: "member" });
@@ -337,14 +346,15 @@ test.describe("a hostile program", () => {
     await bob.signIn("invitation", { code, username: "bob", password: bob.password });
     await bob.connect();
     adaId = (await ada.call("server.info", {})).user.id;
+    desk = await startRunner(server, ada);
     const quiet = { other, origin: "", page: "the neighbour's page", trap: "" };
     mine = await runs(ada, "mine", 18_111, quiet);
     beside = await runs(ada, "beside", 18_112, quiet);
     his = await runs(bob, "his", 18_113, quiet);
     // Says how this was run, because a door that is made up proves less.
-    console.log(`The hostile program runs ${started.length ? "behind a door that is made up" : "in the command sandbox"}.`);
+    console.log(`The hostile program runs ${started.length ? "behind a door that is made up" : "in the command sandbox of a runner"}.`);
   });
-  test.afterAll(() => { for (const child of started) child.kill(); });
+  test.afterAll(async () => { for (const child of started) child.kill(); await desk.holder.close(); });
 
   for (const host of ["localhost", "nas.local"]) test(`reaches neither the account nor another program, at ${host}`, async ({ page, browserName, context }) => {
     test.setTimeout(90_000);
@@ -359,7 +369,7 @@ test.describe("a hostile program", () => {
 attempt("own socket", () => { new WebSocket("${origin.replace("http", "ws")}${top}/socket").onmessage = ({ data }) => note("own socket", "said " + data); });
 fetch("/written", { method: "PUT", body: "x", headers: { "x-mine": "1" } }).then(async (reply) => note("own request", await reply.text() + " " + [...reply.headers.keys()].sort().join()));`;
     const victim = await open("victim/index.html", origin);
-    say(origin, attack(origin, victim, host !== "localhost", { neighbour, bob: bobs }, more).replaceAll("STUN", String(stun.address().port)).replaceAll("ITEM", item));
+    await say(origin, attack(origin, victim, host !== "localhost", { neighbour, bob: bobs }, more).replaceAll("STUN", String(stun.address().port)).replaceAll("ITEM", item));
     const before = await context.cookies();
     expect(before.map(({ name }) => name)).toContain("nh_session");
     const end = await watching(page, (asked) => asked.startsWith(address));
@@ -416,7 +426,7 @@ fetch("/written", { method: "PUT", body: "x", headers: { "x-mine": "1" } }).then
     const origin = `http://${nameFor(host, browserName)}:${server.port}`;
     await signIn(page, origin);
     const address = await openProgram(ada, mine, origin);
-    say(origin, trap(origin));
+    await say(origin, trap(origin));
     const before = await context.cookies();
     for (const name of ["", ...traps]) {
       // One that is given as a file, or stopped by our script, never says that it is loaded.

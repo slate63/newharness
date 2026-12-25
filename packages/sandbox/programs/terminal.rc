@@ -1,0 +1,12 @@
+# What bash reads when a person opens a terminal. The start files of the workspace are never read, because a model or a repository may have written them.
+PS1='\[\e[1;34m\]\w\[\e[0m\] \$ '
+PROMPT_DIRTRIM=3
+# In /tmp, which the terminals of one workspace share and no command of the assistant sees.
+HISTFILE=/tmp/.terminal_history
+HISTSIZE=5000
+HISTFILESIZE=5000
+HISTCONTROL=ignoreboth
+shopt -s histappend checkwinsize
+PROMPT_COMMAND='history -a'
+export PAGER=less LESS=-R LESSHISTFILE=-
+alias ls='ls --color=auto' grep='grep --color=auto' ll='ls -l'

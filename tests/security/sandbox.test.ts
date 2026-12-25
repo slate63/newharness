@@ -1,8 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { startTestServer } from "../fixtures/server.ts";
-import { checkSandbox, runSandboxed, type SandboxPolicy } from "../../packages/sandbox/src/index.ts";
+import { checkSandbox, runSandboxed, type SandboxPolicy, spawnSandboxed } from "../../packages/sandbox/src/index.ts";
 
 let root: string;
 let mine: string;
@@ -124,3 +125,129 @@ it("while a command runs in the background, a person cannot change what is prote
     ada.close();
   } finally { await server.stop(); }
 }, 40_000);
+
+/** Speaks with `terminal.py` inside the sandbox, as the core does. */
+function onScreen(command: string[], columns = 80, rows = 24) {
+  const temporary = mkdtempSync(join(root, "tmp-"));
+  const child = spawnSandboxed({ ...policy, mounts: [...policy.mounts, { host: temporary, inside: "/tmp", writable: true }], home: "/tmp", environment: { TERM: "xterm-256color" } }, ["/usr/bin/python3", "-I", "/usr/local/lib/newharness/terminal.py", String(columns), String(rows), "--", ...command], "pipe");
+  let received: Buffer = Buffer.alloc(0);
+  const seen = { text: "", busy: [] as string[], code: undefined as number | undefined, over: false };
+  child.stdin?.on("error", () => undefined);
+  child.stdout?.on("data", (chunk: Buffer) => {
+    received = Buffer.concat([received, chunk]);
+    while (received.length >= 5 && received.length >= 5 + received.readUInt32BE(1)) {
+      const end = 5 + received.readUInt32BE(1);
+      const [kind, content] = [String.fromCharCode(received[0] as number), received.subarray(5, end)];
+      if (kind === "d") seen.text += content.toString("utf8");
+      if (kind === "b") seen.busy.push(content.toString());
+      if (kind === "x") seen.code = content.readInt32BE(0);
+      received = received.subarray(end);
+    }
+  });
+  const closed = new Promise<void>((resolve) => { child.once("close", () => { seen.over = true; resolve(); }); });
+  const send = (kind: string, content: Buffer) => { const head = Buffer.alloc(5); head.write(kind); head.writeUInt32BE(content.length, 1); child.stdin?.write(Buffer.concat([head, content])); };
+  return {
+    seen, closed, child,
+    type: (text: string) => send("d", Buffer.from(text)),
+    size: (width: number, height: number) => { const size = Buffer.alloc(4); size.writeUInt16BE(width, 0); size.writeUInt16BE(height, 2); send("r", size); },
+    sendFrame: send,
+    says: (what: RegExp, timeout = 8000) => expect.poll(() => seen.text, { timeout }).toMatch(what),
+  };
+}
+const shell = ["/bin/bash", "--noprofile", "--rcfile", "/usr/local/lib/newharness/terminal.rc", "-i"];
+
+describe("a terminal in the sandbox", () => {
+  it("has a size that changes, a program in front that can be stopped, and jobs", async () => {
+    writeFileSync(join(mine, ".bashrc"), "echo planted");
+    const screen = onScreen(shell);
+    await screen.says(/\$ $/);
+    screen.size(120, 40);
+    screen.type("stty size; echo $TERM; tput colors\r");
+    await screen.says(/40 120\r\nxterm-256color\r\n256\r\n/);
+    screen.type("sleep 100\r");
+    await expect.poll(() => screen.seen.busy).toEqual(["1"]);
+    screen.type("\u0003");
+    screen.type("echo ba''ck\r");
+    await screen.says(/\^C[^]*\rback\r\n/, 2000);
+    await expect.poll(() => screen.seen.busy).toEqual(["1", "0"]);
+    screen.type("sleep 100 &\r");
+    screen.type("jobs\r");
+    await screen.says(/\[1\]\+\s+Running\s+sleep 100/);
+    screen.type("fg\r");
+    await expect.poll(() => screen.seen.busy).toEqual(["1", "0", "1"]);
+    screen.type("\u0003");
+    screen.type("exit 7\r");
+    await screen.closed;
+    expect(screen.seen.code).toBe(7);
+    expect(screen.seen.text).not.toContain("planted");
+  });
+  it("ends at a frame that is none, and leaves nothing behind when it is killed", async () => {
+    const wrong = onScreen(shell);
+    await wrong.says(/\$ $/);
+    wrong.sendFrame("d", Buffer.alloc(2 * 1024 * 1024));
+    await wrong.closed;
+    expect(wrong.seen.code).toBeUndefined();
+    const killed = onScreen(shell);
+    await killed.says(/\$ $/);
+    killed.type("(sleep 2; echo late > late-terminal.txt) & echo star''ted\r");
+    await killed.says(/started/);
+    killed.child.kill("SIGKILL");
+    await killed.closed;
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(existsSync(join(mine, "late-terminal.txt"))).toBe(false);
+  });
+});
+
+it("a terminal that is open protects what a command would, and leaves only what others brought", async () => {
+  const server = await startTestServer();
+  try {
+    const ada = await server.administrator();
+    const { spaces, workspaceManager } = server.core.services;
+    const space = spaces.get((await ada.call("server.info", {})).user.id);
+    const { id: workspaceId } = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
+    const folder = workspaceManager.folder(space, workspaceId);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", "-C", folder, ...args]);
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(folder, "a.txt"), "a");
+    git("add", "."); git("commit", "-qm", "one"); git("switch", "-qc", "other");
+    writeFileSync(join(folder, ".envrc"), "brought");
+    git("add", "."); git("commit", "-qm", "two"); git("switch", "-q", "main");
+
+    const { id } = await ada.call("terminals.open", { workspaceId, cols: 80, rows: 24 });
+    const { text, seq } = await ada.call("terminals.attach", { id });
+    const shown = () => text + ada.events.flatMap((event) => (event.type === "terminal.output" && event.id === id && event.seq > seq ? [event.text] : [])).join("");
+    const type = (line: string) => ada.call("terminals.input", { id, text: `${line}\r` });
+    await type("echo $TERM; pwd");
+    await expect.poll(shown, { timeout: 8000 }).toMatch(/xterm-256color\r\n\/workspace\r\n/);
+    // Also where only the shell waits.
+    await expect(ada.call("workspaces.saveFile", { id: workspaceId, path: ".npmrc", text: "x", base: null })).rejects.toThrow("A command is still running here. Stop it first.");
+    await type("sleep 100");
+    await expect.poll(async () => (await ada.call("terminals.list", { workspaceId }))[0]?.busy, { timeout: 8000 }).toBe(true);
+    await expect(ada.call("workspaces.switchBranch", { id: workspaceId, branch: "other" })).rejects.toThrow("A command is still running in a terminal of this workspace. Stop it first.");
+    await ada.call("terminals.input", { id, text: "\u0003" });
+    await expect.poll(async () => (await ada.call("terminals.list", { workspaceId }))[0]?.busy, { timeout: 8000 }).toBe(false);
+    await ada.call("workspaces.switchBranch", { id: workspaceId, branch: "other" });
+    await type("echo '{}' > .mcp.json; mkdir .vscode; echo x > .vscode/tasks.json; echo ma''de");
+    await expect.poll(shown, { timeout: 8000 }).toMatch(/made\r\n/);
+    expect(existsSync(join(folder, ".mcp.json"))).toBe(true);
+    await type("exit 3");
+    await expect.poll(async () => (await ada.call("terminals.list", { workspaceId }))[0], { timeout: 8000 }).toMatchObject({ state: "ended", exitCode: 3, endedWhy: "" });
+    expect(shown()).toContain("[Removed because it is protected: .mcp.json, .vscode]");
+    for (const name of [".mcp.json", ".vscode"]) expect(existsSync(join(folder, name)), name).toBe(false);
+    expect(readFileSync(join(folder, ".envrc"), "utf8")).toBe("brought");
+    await ada.call("workspaces.saveFile", { id: workspaceId, path: ".npmrc", text: "x", base: null });
+
+    // A folder where commands only read.
+    const rootFor = workspaceManager.rootFor.bind(workspaceManager);
+    workspaceManager.rootFor = (whose, which) => ({ ...rootFor(whose, which), commands: "read" });
+    const second = await ada.call("terminals.open", { workspaceId, cols: 80, rows: 24 });
+    const first = await ada.call("terminals.attach", { id: second.id });
+    expect(first.text).toMatch(/^This folder can only be read here\.\r\n/);
+    await ada.call("terminals.input", { id: second.id, text: "echo x > b.txt; echo tri''ed\r" });
+    await expect.poll(() => ada.events.flatMap((event) => (event.type === "terminal.output" && event.id === second.id ? [event.text] : [])).join(""), { timeout: 8000 }).toMatch(/Read-only file system[^]*tried/);
+    expect(existsSync(join(folder, "b.txt"))).toBe(false);
+    await ada.call("workspaces.delete", { id: workspaceId });
+    expect(ada.events.findLast((event) => event.type === "terminal.changed")).toMatchObject({ terminal: { id: second.id, state: "ended", endedWhy: "The workspace was deleted." } });
+    ada.close();
+  } finally { await server.stop(); }
+}, 60_000);

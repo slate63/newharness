@@ -3,7 +3,7 @@ import { askToLeave, whenLeft } from "./leaving.ts";
 import { createStore } from "./store.ts";
 
 export type SettingsSection = "helpers" | "hooks" | "plugins" | "general" | "phone" | "models" | "permissions" | "git-hosts" | "account" | "privacy" | "storage" | "users" | "server" | "address" | "audit" | "api";
-export type Route = { screen: "new"; projectId?: string } | { screen: "pull"; id: string } | { screen: "preview"; id: string } | { screen: "review"; id: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "library"; /** The item beside the list. */ id: string | null } | { screen: "shared"; /** The share, somebody else's or one's own. */ id: string } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null } | { screen: "address-check"; token: string };
+export type Route = { screen: "new"; projectId?: string } | { screen: "pull"; id: string } | { screen: "preview"; id: string } | { screen: "terminal"; /** The workspace. */ id: string } | { screen: "review"; id: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "library"; /** The item beside the list. */ id: string | null } | { screen: "shared"; /** The share, somebody else's or one's own. */ id: string } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null } | { screen: "address-check"; token: string };
 const sections: readonly string[] = ["helpers", "hooks", "plugins", "general", "phone", "models", "permissions", "git-hosts", "account", "privacy", "storage", "users", "server", "address", "audit", "api"];
 
 /** Holds the place of a part that is left out. */
@@ -22,6 +22,7 @@ export function parseRoute(hash: string): Route {
   if (first === "pull" && second) return { screen: "pull", id: decodeURIComponent(second) };
   if (first === "review" && second) return { screen: "review", id: decodeURIComponent(second) };
   if (first === "preview" && second) return { screen: "preview", id: decodeURIComponent(second) };
+  if (first === "terminal" && second) return { screen: "terminal", id: decodeURIComponent(second) };
   if (first === "library") return { screen: "library", id: second ? decodeURIComponent(second) : null };
   if (first === "shared" && second) return { screen: "shared", id: decodeURIComponent(second) };
   if (first === "memory") return { screen: "memory" };
@@ -50,6 +51,7 @@ export function routeAddress(route: Route): string {
       case "pull": return ["pull", route.id];
       case "review": return ["review", route.id];
       case "preview": return ["preview", route.id];
+      case "terminal": return ["terminal", route.id];
       case "address-check": return ["address-check", route.token];
     }
   })();

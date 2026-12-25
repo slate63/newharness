@@ -1,4 +1,4 @@
-# 0041: Previews of a workspace's pages
+# 0041: Previews of a workspace's pages, and the terminal
 
 Date: 2026-12-24
 
@@ -17,3 +17,25 @@ People want to see the page that the assistant writes, with its scripts, before 
 **The model hears of errors, not of the page.** With the next message it gets one line that says how many new errors there are and where to read them. The reports are given as text from outside, are kept in memory for the last ten previews of a person, and lose the preview's address before they are kept. Turned down: a picture of the page for the model, which needs a browser on the server.
 
 **Files only, for now.** A preview of a running program needs a way from the server into the command sandbox, which changes the sandbox. It is not part of this.
+
+## The terminal
+
+Date: 2026-12-25
+
+People who work on code want to start a program, watch it and answer it, without a second way into the server.
+
+**It is a shell inside the command sandbox, never one of the server.** It has the same walls as a command of the assistant: the workspace, the allowed hosts, no other person's files. Where the sandbox cannot start there is no terminal. Turned down: a shell in the container, which would see everybody's data.
+
+**A small program of ours makes the screen.** `terminal.py` runs in the sandbox, starts the shell on a terminal device there, and speaks with the server in frames over its ordinary input and output. So the server needs no native library and holds no terminal device. The files a workspace or a person could plant to be read at the start of a shell are not read.
+
+**The page is told only what it can draw.** The server keeps the newest part of the output and numbers it. A page says how far it has drawn, and a program whose output no page keeps up with waits. A page that lost its connection asks for what came after its last number.
+
+**What is printed is not trusted.** The page answers no question that a program puts to the terminal, because the answer would arrive as if it had been typed. It gives no access to the clipboard. An address opens only after the person agreed, and only when it begins with `http://` or `https://`.
+
+**Protected files are looked at too.** A shell could write settings that other tools obey later, such as `.vscode` or `.mcp.json`. Saving over one that exists is refused. New ones are taken away when the terminal ends, are kept in the history of the files, and the terminal says so. Files that the server itself brought with a pull or a switch of the branch stay. The same now holds for commands that the assistant leaves running in the background.
+
+**The assistant has no part in it.** It neither sees a terminal nor types into one. A person can add a selection to a message. API keys and apps cannot open one either: a browser session is needed. The audit log says that a terminal was opened, never what was typed.
+
+**Limits.** Four running for a person and twelve on the server. One that nobody used for twelve hours ends, and so do all when the person is signed out everywhere or the server restarts.
+
+**Libraries.** `@xterm/xterm` and `@xterm/addon-fit` (MIT) draw the screen and are loaded when the first terminal is shown. The image gets `less`, so that long output can be read page by page.

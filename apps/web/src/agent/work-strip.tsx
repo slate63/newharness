@@ -36,21 +36,28 @@ export function WorkStrip({ id, todo, background, saving }: { id: string; todo: 
       {listed.length > 0 && (
         <details>
           <summary><strong>{running.length > 0 ? words.running(running.length) : strings.commands.ended(listed.length)}</strong><span className="one-line mono">{listed[0]?.command}</span></summary>
-          <ul className="commands">
-            {listed.map((each) => (
-              <li key={each.handle}>
-                <code className="full-address">{each.command}</code>
-                <span className="command-actions">
-                  {!each.running && each.exitCode !== null && <Badge tone={each.exitCode === 0 ? "plain" : "warn"}>{strings.commands.exit(each.exitCode)}</Badge>}
-                  <Button small needsServer aria-label={strings.commands.outputOf(each.command)} onClick={() => setShown(each.handle)}>{strings.commands.output}</Button>
-                  {each.running && <ActionButton small icon="stop" aria-label={words.stopCommand(each.command)} action={() => attempt(() => call("conversations.stopBackground", { id, handle: each.handle }))}>{strings.chat.stop}</ActionButton>}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <CommandRows id={id} commands={listed} onOutput={setShown} />
         </details>
       )}
       {output && <OutputDialog key={output.handle} conversationId={id} command={output} onClose={() => setShown(null)} />}
     </div>
+  );
+}
+
+/** Commands that the assistant started in the background, each with its output and a way to stop it. */
+export function CommandRows({ id, commands, onOutput }: { id: string; commands: BackgroundCommand[]; onOutput: (handle: string) => void }) {
+  return (
+    <ul className="commands">
+      {commands.map((each) => (
+        <li key={each.handle}>
+          <code className="full-address">{each.command}</code>
+          <span className="command-actions">
+            {!each.running && each.exitCode !== null && <Badge tone={each.exitCode === 0 ? "plain" : "warn"}>{strings.commands.exit(each.exitCode)}</Badge>}
+            <Button small needsServer aria-label={strings.commands.outputOf(each.command)} onClick={() => onOutput(each.handle)}>{strings.commands.output}</Button>
+            {each.running && <ActionButton small icon="stop" aria-label={words.stopCommand(each.command)} action={() => attempt(() => call("conversations.stopBackground", { id, handle: each.handle }))}>{strings.chat.stop}</ActionButton>}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

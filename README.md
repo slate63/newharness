@@ -174,7 +174,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - `/goal` and a condition keeps the assistant at work until it says that the condition holds, and `/swarm` and a task hands the parts to helpers. Both work in chats and in agent work. The helpers of a chat only read and search.
 - [Projects](docs/guide/projects.md) with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame. You can [write in them yourself](docs/guide/items.md), and it saves as you type.
-- [Skills](docs/guide/skills.md) in the open Agent Skills format (`SKILL.md`). A list of about 40 to choose from is in the app, and any repository of skills can be added by its address. You read a skill before you add it.
+- [Skills](docs/guide/skills.md) in the open Agent Skills format (`SKILL.md`). A list of more than 40 to choose from is in the app, and any repository of skills can be added by its address. You read a skill before you add it.
 - [MCP servers](docs/guide/services.md), which give the assistant tools through the open Model Context Protocol.
 - [Plugins](docs/guide/plugins.md), which bring several of these at once, and [fixed points](docs/guide/hooks.md) at which a check or a reminder happens each time.
 - [Web search and web pages](docs/guide/web.md), off until the administrator chooses a service and you press the globe. Answers name the pages they come from. Pages that try to give the assistant orders were the main concern in building it.

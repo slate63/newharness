@@ -67,7 +67,10 @@ export class Workspaces {
     const existing = this.#open.get(conversation.id);
     if (existing) return existing;
     const folder = space.conversationFolder(conversation.id);
-    const parts = { scratch: join(folder, "scratch"), attachments: join(folder, "attachments"), spill: join(folder, "spill"), temp: join(folder, "tmp"), skills: join(folder, "skills"),
+    // The helper of a chat reads the files of that chat, and changes none of them.
+    const ofChat = conversation.kind === "chat" && conversation.parentId !== null;
+    const files = ofChat ? space.conversationFolder(rootOf(space, conversation.id)) : folder;
+    const parts = { scratch: join(files, "scratch"), attachments: join(files, "attachments"), spill: join(folder, "spill"), temp: join(folder, "tmp"), skills: join(folder, "skills"),
       // What tools handed over belongs to the conversation a helper works for.
       received: join(space.conversationFolder(rootOf(space, conversation.id)), "received") };
     for (const path of Object.values(parts)) mkdirSync(path, { recursive: true, mode: 0o700 });
@@ -77,7 +80,7 @@ export class Workspaces {
       { inside: "/spill", host: parts.spill, writable: false },
       { inside: "/received", host: parts.received, writable: false },
     ];
-    let own: Root | undefined = conversation.kind === "agent" ? undefined : { inside: "/workspace", host: parts.scratch, writable: true };
+    let own: Root | undefined = conversation.kind === "agent" ? undefined : { inside: "/workspace", host: parts.scratch, writable: !ofChat };
     const workspaceRoot = (): Root[] => {
       const root = own ?? this.agentRoot(space, conversation);
       return root === null ? [] : [root ?? (own = { inside: "/workspace", host: this.agentFolder(space, conversation), writable: true })];

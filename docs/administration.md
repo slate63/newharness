@@ -423,7 +423,7 @@ Everything the server sent, or refused to send, is in the connection log under *
 
 Whichever machine runs the model receives the text of the conversations that use it, and may keep logs of its own.
 
-**Requests at once.** A connection works on one request at a time. To let helpers in agent work, or several jobs of one person, run side by side, edit the connection, open **Custom settings** and raise **Requests at once**, up to 16.
+**Requests at once.** A connection works on one request at a time. To let helpers, or several jobs of one person, run side by side, edit the connection, open **Custom settings** and raise **Requests at once**, up to 16.
 
 - If the model program says how many it offers, as llama.cpp does, that number is shown next to the field. The server never uses more than that, and never raises the number by itself.
 - It is only faster if the program can really work on several at once. On a small machine, each reply may just get slower.

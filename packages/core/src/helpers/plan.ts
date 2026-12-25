@@ -7,19 +7,20 @@ export const mostTasks = 12;
 export type HelperTask = { id: string; helper: string; own?: OwnCopy; task: string; needs: string[]; files: string[] | null; check: string };
 type Given = { task?: string | undefined; tasks?: { id: string; helper: string; task: string; needs?: string[] | undefined; files?: string[] | undefined; check?: string | undefined }[] | undefined };
 
+const chatExample = '{"tasks": [{"id": "costs", "helper": "scout", "task": "..."}, {"id": "check-costs", "helper": "reviewer", "task": "...", "needs": ["costs"]}]}';
 const example = '{"tasks": [{"id": "find-forms", "helper": "scout", "task": "..."}, {"id": "fix-forms", "helper": "builder", "task": "...", "needs": ["find-forms"], "files": ["src/forms/**"]}]}';
 
 /** What is said of a name that no helper has. `names` are those of the helpers beside the five. */
-export const noHelper = (name: string, names: readonly string[]): string =>
-  `There is no helper named "${name.slice(0, 60)}". Did you mean: ${nearestNames(name, [...names, ...helperNames]).join(", ")}?`;
+export const noHelper = (name: string, names: readonly string[], kinds: readonly string[] = helperNames): string =>
+  `There is no helper named "${name.slice(0, 60)}". Did you mean: ${nearestNames(name, [...names, ...kinds]).join(", ")}?`;
 
-/** Reads what the model asked for. `find` knows the helpers that are not one of the five, and `names` lists them. What is wrong with it is said so that a small model can put it right in one go. */
-export function readPlan(given: Given, find: (name: string) => OwnCopy | undefined = () => undefined, names: () => readonly string[] = () => []): { tasks: HelperTask[]; problem?: undefined } | { problem: string; tasks?: undefined } {
+/** Reads what the model asked for. `find` knows the helpers that are not one of the five, and `names` lists them. `kinds` are those of the five that can be started here. What is wrong with it is said so that a small model can put it right in one go. */
+export function readPlan(given: Given, find: (name: string) => OwnCopy | undefined = () => undefined, names: () => readonly string[] = () => [], kinds: readonly string[] = helperNames): { tasks: HelperTask[]; problem?: undefined } | { problem: string; tasks?: undefined } {
   const wrong = (problems: string[]) => ({ problem: `Nothing was started. ${problems.slice(0, 6).join(" ")} Correct the list and call delegate again.` });
   if (!given.tasks?.length) {
     // One task without a list: the form from before there were lists.
-    if (given.task?.trim()) return { tasks: [{ id: "task", helper: "builder", task: given.task, needs: [], files: null, check: "" }] };
-    return wrong([`Give a list of tasks, like ${example}.`]);
+    if (given.task?.trim()) return { tasks: [{ id: "task", helper: kinds.includes("builder") ? "builder" : "scout", task: given.task, needs: [], files: null, check: "" }] };
+    return wrong([`Give a list of tasks, like ${kinds.includes("builder") ? example : chatExample}.`]);
   }
   if (given.tasks.length > mostTasks) return wrong([`There are ${given.tasks.length} tasks, and one call takes at most ${mostTasks}. Join small tasks, or hand on the first ${mostTasks} now and the rest once they are done.`]);
   const problems: string[] = [];
@@ -40,9 +41,9 @@ export function readPlan(given: Given, find: (name: string) => OwnCopy | undefin
     const files = task.files?.length ? task.files : null;
     const badFiles = files && filesProblem(files);
     if (badFiles) problems.push(`Task "${task.id}": ${badFiles}`);
-    const isKind = kindOf({ kind: task.helper }) !== undefined;
+    const isKind = kinds.includes(task.helper);
     const own = isKind ? undefined : find(task.helper);
-    if (!isKind && !own) problems.push(noHelper(task.helper, names()));
+    if (!isKind && !own) problems.push(noHelper(task.helper, names(), kinds));
     return { id: task.id, helper: task.helper, ...(own ? { own } : {}), task: task.task, needs, files, check: task.check?.trim() ?? "" };
   });
   if (problems.length) return wrong(problems);

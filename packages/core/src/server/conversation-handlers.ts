@@ -82,7 +82,8 @@ export const conversationHandlers: Handlers = {
       // Agent jobs have a view of their own. A job that is a chat stands here like any other.
       const jobs = new Set(space.db.all("SELECT conversation_id FROM jobs").map((row) => String(row.conversation_id)));
       const incognito = archived || projectId ? [] : space.incognitoConversations().filter((conversation) => !conversation.parentId);
-      return [...incognito, ...stored.filter((conversation) => conversation.kind !== "agent" || !jobs.has(conversation.id))].map((conversation) => s.engine.withActivity(space, conversation));
+      const hadGoal = s.engine.withGoals(space);
+      return [...incognito, ...stored.filter((conversation) => conversation.kind !== "agent" || !jobs.has(conversation.id))].map((conversation) => s.engine.withActivity(space, conversation, hadGoal));
     },
   },
   "conversations.create": {

@@ -5,7 +5,7 @@ import { addressOf } from "../address/address.ts";
 import { notFound, UserError } from "../errors.ts";
 import { oneLine } from "../notices/texts.ts";
 import type { Caller, Services } from "../server/services.ts";
-import type { Database, Row } from "../storage/database.ts";
+import { type Database, DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now } from "../storage/ids.ts";
 import { SERVER_OWNER } from "../storage/secrets.ts";
 import type { UserSpaces } from "../users/space.ts";
@@ -189,6 +189,8 @@ export class Devices {
   disconnected(id: string, line: Line, isAway: boolean): void {
     if (this.#connections.get(id)?.line !== line) return;
     this.#connections.delete(id);
+    // Up to a minute old otherwise. That is good enough while the database is away.
+    try { this.seen(id); } catch (error) { if (!(error instanceof DatabaseError)) throw error; }
     this.#calls.get(id)?.disconnected(line, isAway);
   }
   /** Ends the connections of computers that were removed, by whatever way. */

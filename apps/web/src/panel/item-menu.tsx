@@ -6,8 +6,10 @@ import { saveNow } from "../state/item-edits.ts";
 import { useChatOf } from "../state/library.ts";
 import { deleteItem, goToItem } from "../state/panel.ts";
 import { go } from "../state/route.ts";
+import { useSharing } from "../state/shares.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
+import { ShareDialog } from "../shares/share-dialog.tsx";
 import { strings } from "../strings.ts";
 import { Button, useServerBlock } from "../ui/button.tsx";
 import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
@@ -22,13 +24,14 @@ const titleOf = (title: string): string => title || strings.panel.untitled;
 
 /** What can be done with an item beside reading and writing it. `onEditAsText` is there for kinds that are not edited as text otherwise; `editBlock` says why it cannot be now. `version` is an earlier one that is shown. `inList` leaves out what is only about the open item. */
 export function ItemMenu({ item, version, onEditAsText, editBlock = null, inList = false }: { item: PanelItem; version?: number | undefined; onEditAsText?: (() => void) | undefined; editBlock?: string | null; inList?: boolean }) {
-  const [dialog, setDialog] = useState<"rename" | "keep" | "copy" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "keep" | "copy" | "share" | "delete" | null>(null);
   const away = useServerBlock();
   const isPlain = usePlainEditor();
   const title = titleOf(item.title);
   const onClose = (): void => setDialog(null);
   const isIncognito = useStore(conversations, (state) => state.byId[item.conversationId]?.incognito ?? false);
   const chat = useChatOf(item.id);
+  const canShare = useSharing() && !isIncognito;
   return (
     <>
       <Popover menu label={words.more(title)} button={{ look: "quiet", icon: "more", small: true, "aria-label": words.more(title), hint: words.more(title) }}>
@@ -44,6 +47,7 @@ export function ItemMenu({ item, version, onEditAsText, editBlock = null, inList
               {isIncognito && <MenuItem icon="library" blocked={away} onSelect={then(() => void keepInLibrary(item))}>{strings.items.library.keep}<small>{strings.items.library.keepHint}</small></MenuItem>}
               <MenuItem icon="folder" blocked={away} onSelect={then(() => setDialog("keep"))}>{words.keepIn}</MenuItem>
               <MenuItem icon="copy" blocked={away} onSelect={then(() => setDialog("copy"))}>{words.copyTo}</MenuItem>
+              {canShare && <MenuItem icon="people" blocked={away} onSelect={then(() => setDialog("share"))}>{strings.shares.share}</MenuItem>}
               <MenuItem icon="close" danger blocked={away} onSelect={then(() => setDialog("delete"))}>{words.delete}</MenuItem>
             </>
           );
@@ -52,6 +56,7 @@ export function ItemMenu({ item, version, onEditAsText, editBlock = null, inList
       {dialog === "rename" && <RenameDialog item={item} onClose={onClose} />}
       {dialog === "keep" && <KeepItemDialog item={item} onClose={onClose} />}
       {dialog === "copy" && <CopyDialog item={item} onClose={onClose} />}
+      {dialog === "share" && <ShareDialog source={{ conversationId: item.conversationId, itemId: item.id, title }} onClose={onClose} />}
       {dialog === "delete" && <DeleteDialog item={item} onClose={onClose} />}
     </>
   );

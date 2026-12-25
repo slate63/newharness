@@ -145,6 +145,7 @@ What is made in an incognito chat is not listed. To keep some of it, choose **Ke
 - **Rename** gives it another name.
 - **Keep in…** puts the newest version as a file into a project or a folder of a workspace. Choose the kind of file, if the server can make more than one. It replaces nothing: where the name is taken, the file gets a number, such as "Plan (2).md". The file is a copy, so what you write in the item later is not in it. It stays when the chat is deleted, also when that chat was incognito.
 - **Copy to a chat** puts a copy of the newest version into another chat or a new one. From an incognito chat, the copy stays in the other chat when you close the incognito one.
+- **Share** shows a copy to others on this server, if your administrator allows it. See [Sharing a copy](shares.md).
 - **Delete** removes it with all its versions. This cannot be undone.
 - **Plain text field** replaces the editor with the browser's own text field. Try it if dictation, a screen reader or your keyboard has trouble with the editor. The choice counts for this browser.
 - **Edit as text** is there for sheets, which otherwise are written in as a table.

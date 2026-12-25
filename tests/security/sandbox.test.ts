@@ -521,6 +521,9 @@ it("on a runner that everyone here may use, a program and a terminal answer only
     const page = await ada.http("GET", `${command.path}page.txt`);
     expect(page).toMatchObject({ status: 200, body: "from the command\n" });
     expect(page.headers["content-security-policy"]).toMatch(/^sandbox allow-scripts allow-forms; default-src 'none'|^sandbox allow-forms; default-src 'none'/);
+    // What is saved here reaches a program that runs there, without another command.
+    await ada.call("workspaces.saveFile", { id: adas.workspaceId, path: "later.txt", text: "saved here\n", base: null });
+    await expect.poll(async () => (await ada.http("GET", `${command.path}later.txt`)).body, { timeout: 10_000 }).toBe("saved here\n");
     await expect.poll(() => portsOf(8000), { timeout: 20_000 }).toEqual([{ type: "preview.port", workspaceId: adas.workspaceId, conversationId: adas.mine.id, handle, port: 8000 }]);
     const { id: terminal } = await ada.call("terminals.open", { workspaceId: adas.workspaceId, cols: 80, rows: 24 });
     await ada.call("terminals.input", { id: terminal, text: "cd /tmp && echo from the terminal > page.txt && python3 -u -m http.server 8123 --bind 127.0.0.1\r" });

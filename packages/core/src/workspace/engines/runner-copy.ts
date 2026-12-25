@@ -114,7 +114,7 @@ export class RunnerCopy {
     const stopped = new Promise<void>((done) => { signal.addEventListener("abort", () => done(), { once: true }); });
     for (let tries = 0; this.#isStale && tries < bringing.tries;) {
       await Promise.race([wait(tries ? bringing.again : bringing.after), stopped]);
-      // Nothing new comes beneath a command that runs. The next one brings it anyway.
+      // Nothing new comes beneath a command that runs, so its end is waited for.
       if (!(await this.quiet(bringing.after)) && !signal.aborted && this.background > 0) continue;
       if (signal.aborted || this.background === 0) return;
       this.#isStale = false;

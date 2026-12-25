@@ -39,7 +39,7 @@ An administrator can install a plugin for everyone on the server. Each person st
 
 ## Lists of plugins
 
-A repository can hold a list of plugins, in `.agents/plugins/marketplace.json` or `.claude-plugin/marketplace.json`. **Add a list** takes its address. None is built in. Some plugins are installed by running a program. This app does not do that, and says so beside them.
+A repository can hold a list of plugins, in `.agents/plugins/marketplace.json` or `.claude-plugin/marketplace.json`. **Add a list** takes its address. None is built in. You can keep up to 20 lists, each with at most 500 plugins. A list is read again when you open it, at most once an hour. Some plugins are installed by running a program. This app does not do that, and says so beside them.
 
 ## Make one
 
@@ -53,5 +53,7 @@ hooks/hooks.json           things at fixed points
 .mcp.json                  MCP servers
 .claude-plugin/plugin.json its name, version and author
 ```
+
+The name `helper` is taken by the app, so a plugin cannot have it.
 
 The layout of [agent-plugins.org](https://agent-plugins.org/) works too. Commands and programs see the files of the plugin at `/plugins/<name>`, for reading only. `${PLUGIN_ROOT}` stands for that folder.

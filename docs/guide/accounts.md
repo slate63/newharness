@@ -8,7 +8,7 @@ An account is always yours alone. It cannot be shared, and nobody else sees it, 
 
 ## Connecting
 
-Open **MCP**, press **Add an MCP server** and choose your provider under **Choose a service**. Its page says what can be read and changed and which servers are contacted.
+Open **MCP**, press **Add an MCP server** and choose your provider under **Choose a service**. The list has iCloud, Gmail, Fastmail, GMX, WEB.DE, mailbox.org, Nextcloud, a calendar link for Outlook, and **Another provider**. Mail of Outlook.com and Microsoft 365 cannot be connected. The page of a provider says what can be read and changed and which servers are contacted.
 
 1. Follow the steps under **Before you connect**. Most providers want an **app password**: a password they make for one program, which you can take back there at any time. Your usual password mostly does not work, and should not be given away.
 2. Enter it with your mail address and press **Connect**. NewHarness asks for your own password here, then tries mail, calendars, contacts and files. This can take 20 seconds.
@@ -45,14 +45,14 @@ Agree only if every group is the same. From then on only this certificate is acc
 
 | | Without changing anything | Changes |
 |---|---|---|
-| Mail | search and read | write a draft, move, send |
+| Mail | search and read, fetch attachments | write a draft, mark as read or unread, move, also to the bin, send |
 | Calendars | list events | add, change and delete events |
 | Contacts | find people | nothing |
-| Files | list and fetch | store, move and make folders, never delete |
+| Files | list and fetch | store, move and make folders, never delete. Storing can replace a file when the assistant asks for that; moving never does |
 
 At first every step asks you. **Let the assistant read without asking** lets it search and read without a question, and write drafts. A draft stays in your mailbox and goes to nobody.
 
-**Sending always asks.** Write "Tell Grace that Friday works", and the assistant puts a draft into your mailbox. A card then shows the whole mail with every recipient. Only after your yes is exactly that mail sent, once. You can also leave the card and finish the draft in your own mail program. Storing a file and deleting an event ask each time too.
+**Sending always asks.** Write "Tell Grace that Friday works", and the assistant puts a draft into your mailbox. A card then shows the whole mail with every recipient. Only after your yes is exactly that mail sent, once. You can also leave the card and finish the draft in your own mail program. Deleting an event asks each time too. The other tools ask until you allow them on the page of the account, storing a file among them.
 
 **Events with guests are left to your calendar program,** and so are events that repeat. When an event with guests changes, the calendar server writes to all of them by itself, and you would not have agreed to that. The assistant can read such events, and it adds new ones only without guests.
 

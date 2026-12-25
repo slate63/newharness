@@ -28,7 +28,7 @@ Where commands run, and what works there, is in [Commands](commands.md). On a se
 
 ## Uploading a project
 
-**Workspaces**, **Add a workspace**, **Upload** makes a workspace from a project on your device: a folder, or a `.zip`, `.tar`, `.tar.gz` or `.tgz` file. This works on every server. If everything lies in one folder, the workspace holds what is in that folder.
+**Workspaces**, **Add a workspace**, **Upload** makes a workspace from a project on your device: a folder, or a `.zip`, `.tar`, `.tar.gz` or `.tgz` file. This works on every server. From a folder, what tools can build again, such as `node_modules`, is left out by itself. A folder may have 65,000 files and 1 GB; pack a larger one as `.tar.gz`. If everything lies in one folder, the workspace holds what is in that folder.
 
 The workspace appears once everything is unpacked. If something goes wrong, nothing of it is kept, and you are told why:
 
@@ -37,7 +37,7 @@ The workspace appears once everything is unpacked. If something goes wrong, noth
 | "This archive holds a file that would land outside the workspace" | A name in it leads to another place on the server. An honest program does not make such an archive |
 | "This archive holds more than 100,000 files." | Leave out what tools can make again, such as `node_modules` |
 | "Unpacked, that is larger than a workspace may be" | The administrator sets how large a workspace may be |
-| "This .zip has a password." | Unpack it on your device, and upload it without one |
+| "This .zip has a password. Unpack it and upload it without one." | Unpack it on your device, and upload the folder |
 | "This server cannot open .tar.xz files." | These, and `.tar.bz2`, need the command sandbox |
 | "The archive could not be unpacked: it is damaged or not complete." | Make it again, and look whether it opens on your device |
 | "3 special files were left out." | The workspace is there. Devices, hard links and links that lead out of the project are not taken along |
@@ -69,8 +69,9 @@ Links that stay inside the folder are kept. What could not be packed, such as a 
 | `items/` | Projects, memories, settings and other entries, as data |
 | `files/` | Your files, those of projects and those of conversations, hidden ones too |
 | `workspaces/` | A folder for each workspace, with its name and the first six letters of its id |
+| `shares/` | The copies you show to others |
 | `account.json` | Your username, and since when you have the account |
-| `about.txt` | What is not in the archive |
+| `about.txt` | What is not in the archive, such as what others share with you |
 | `left-out.txt` | What could not be packed. Without this file there was nothing |
 
 Passwords and keys, private conversations, snapshots, temporary files and the sign-ins of MCP servers are never in it. [Folders of the server's machine](folders.md) are not either. An export cannot be loaded back in.

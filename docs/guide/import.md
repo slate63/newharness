@@ -6,11 +6,14 @@ What another assistant knows about you can come with you, and what is remembered
 
 1. Press **Bring memories over**.
 2. Copy the text shown there and send it to the other assistant. It asks for a list of what it knows about you, with one fact on each line.
-3. Paste the answer and press **Read it**. A file works too: `.txt`, `.md`, `.json`, or a `.zip` with such files, of at most 5 MB. A saved copy of your chats does not work, because it holds chats and not memories.
-4. Look through the list. Press the pencil to change a line.
-5. Press **Keep**. Only the ticked lines are kept, and only then.
+3. Under **Where are they from?** write the name of the other assistant. It stands beside each memory later.
+4. Paste the answer and press **Read it**. A file works too: `.txt`, `.md`, `.json`, or a `.zip` with such files, of at most 5 MB. A saved copy of your chats does not work, because it holds chats and not memories.
+5. Look through the list. Press the pencil to change a line. **All** and **None** set or take away the ticks.
+6. Press the button that says how many it keeps, such as **Keep 12 memories**. Only the ticked lines are kept, and only then.
 
-If the other assistant ended its list with MORE, ask it to go on and bring the rest over in the same way. Of a long list 500 lines are read at a time, and up to 2,000 memories can be kept in all.
+If the other assistant ended its list with MORE, ask it to go on and bring the rest over in the same way. Of a long list 500 lines are read at a time: keep these, then press **Read the next**. Up to 2,000 memories can be kept in all. Pasted text may have 200,000 characters. A `.zip` may hold 200 files of 1 MB each, and 10 MB unpacked.
+
+A date at the end of a line is kept with the memory. While Memory is off, the page says that the memories are not used until you turn it on.
 
 Not every line is ticked at first:
 
@@ -24,7 +27,7 @@ Not every line is ticked at first:
 
 ## When it is running text
 
-A list with one fact on each line needs no model. For paragraphs there is **Split into facts**: a model takes the single facts from your text, piece by piece, and puts them below the others. Below the button you read which machine gets the text, and whether it is outside your network. **Stop** ends it and leaves what was found.
+A list with one fact on each line needs no model. For paragraphs, pasted or from a `.txt` or `.md` file, there is **Split into facts**: a model takes the single facts from your text, piece by piece, and puts them below the others. Below the button you read which machine gets the text, and whether it is outside your network. **Stop** ends it and leaves what was found. The running text itself is then no longer ticked.
 
 Each fact is compared with your text. One with a number or a name that is not there is left out, and you are told how many were. That catches much of what a model makes up, but not all of it, so read the facts before you keep them.
 

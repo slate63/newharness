@@ -4,7 +4,7 @@
 
 Open **MCP** in the menu, press **Add an MCP server** and stay on **Choose a service**. Search by name or by what a service does, such as "issues", and choose one.
 
-A service is listed only after somebody has signed in to it and used it with NewHarness, so the list can be short or empty. An MCP server that is not listed can still be added under **Address**.
+A service is listed only after somebody has signed in to it and used it with NewHarness. **So far that holds for none of them, so the list is empty** unless the administrator shows the untried ones with [`NH_UNTRIED_SERVICES`](../administration.md#settings-from-the-environment). They then carry the note **Not tried yet**. An MCP server that is not listed can be added in [another way](#adding-one-yourself).
 
 The page of a service says what it can read and change, which hosts are contacted and who sees what. Nothing is contacted before you press **Connect**.
 
@@ -27,6 +27,23 @@ Every tool asks you first. Where **Let the assistant read without asking** is of
 | "Your administrator has to allow ... first." | Ask an administrator to add that host under **Hosts that can be offered** in the server settings. |
 | "The server's offline switch is on" | Nothing outside can be reached until an administrator switches it off. |
 | "... could not be connected" | It is saved. Press **Try again**, or open its page to change the address or the key. |
+
+## Adding one yourself
+
+**Add an MCP server** has four more ways beside the list:
+
+| Way | What it takes |
+|---|---|
+| **Address** | The address that the service gives for its MCP server |
+| **Program** | A command, such as `npx` or `uvx`, with its arguments. It runs in the command sandbox of the server, or on a [runner](computers.md#mcp-servers-on-a-runner) |
+| **Config file** | A file or pasted JSON with an `mcpServers` section, as other tools write it. You choose which entries to save |
+| **Bundle** | A `.mcpb` file. It is unpacked and shown to you first |
+
+- **Who can use it** is **Only me**, or, for administrators, **Everyone who uses NewHarness**. With the second, everyone gives a value or signs in for themselves, unless the administrator chooses that everyone uses one credential.
+- Mark a password or key as **Secret**. It is then kept encrypted and never shown again.
+- Before it starts, you see the exact command or host and press **Agree and start**. A program has no network unless you allow hosts there.
+
+The list shows what is still missing: **Needs values**, **Needs your agreement**, **Needs sign-in** or **Wants another host**. A button beside it leads to the step.
 
 ## When programs cannot run here
 
@@ -135,6 +152,10 @@ The question does not protect against everything. After the tick, and with tools
 Open **MCP** and choose one. Under **Yours** stand those you added for yourself, and under **Shared by your administrator** those that everyone can use.
 
 - **What it may do** lists its tools. Under **Looks** stand only tools that are known to change nothing. All others stand under **Changes, or unknown**, whatever the MCP server says of them. A tool that changed since the page showed it is not allowed: read it again first.
+- Each tool is set to **Ask**, **Allow** or **Block**. **Ask** shows you each call first. **Allow** runs it without a question, with [exceptions](#when-an-allowed-tool-still-asks), and needs your password. **Block** takes it away.
+- **Always load its tools** shows the assistant every tool from the start instead of letting it look them up. That takes room in every conversation, and holds for new ones.
+- **Prompts** are texts of the MCP server that you start by typing `/` in a conversation.
+- **Log** shows what the MCP server wrote, and **Restart** starts it anew.
 - **Used for** lists what its tools were called for, the newest 50 first, with a link to each conversation.
 - **Access** says since when you are signed in, with which permissions as far as that is known, and what is contacted. **Manage at ...** opens the page of the service where you can take access back, if the list of services knows it.
 

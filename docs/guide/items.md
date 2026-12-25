@@ -10,7 +10,7 @@ There is no button for saving. Your text is saved when you pause, and when you p
 
 What you write within about ten minutes becomes one new version. The arrows beside the version number lead to earlier ones. To go on from an earlier version, press **Make this the newest** first. An item keeps its first version and the newest 199.
 
-> The assistant is not yet told what you changed. Say so in your message if it matters. If it writes the item anew, your version stays among the earlier ones.
+The assistant is told what you changed before it answers your next message: the changed lines if there is room for them, and otherwise only that the item changed, so that it reads it first. It also learns when you add or delete an item. A line in the chat says so, such as "The assistant was told that you changed “Plan”."
 
 ## Have a part of it changed
 
@@ -38,11 +38,11 @@ A sheet is a table you can write in at once, without pressing **Edit**. Every ch
 - **Yes or no** is a tick. Dates and columns with fixed choices have a field of their own.
 - **Formulas** begin with `=`, for example `=SUM(B2:B9)`. The letter of a column stands beside its name, the number of a row at its left. You see the result; the open cell shows the formula.
 - **Press the name of a column** to sort by it, again for the other direction, and once more for the original order. Only what you see is sorted. The sheet keeps its order.
-- **Row** and **Column** above the table add and remove rows and columns, at the chosen cell. Formulas follow. The arrow beside them takes back your last change.
+- **Row** and **Column** above the table add and remove rows and columns, at the chosen cell. Formulas follow. When you add a column you choose what it holds: text, numbers, dates, yes or no, or one of several choices. The arrow beside them takes back your last change, up to 200 of them.
 
-If something in the sheet does not fit, a message above it says what and in which row. **Edit as text** shows the text the sheet is made of. There you can also rename a column.
+If something in the sheet does not fit, a message above it says what and in which row. **Edit as text** shows the text the sheet is made of. There you can also rename a column. A table shows at most 5,000 rows, 60 columns and 20 sheets. A message says when something beyond that was not read. The rest is still in the text.
 
-If the assistant or another window changes the same cell while you write in it, yours replaces it. What the assistant wrote stays among the earlier versions.
+If the assistant or another window changes the same row while you write in it, both rows are kept. A message says which row to look at, and **Show the row** leads there. Delete the one you do not want. If the row was removed meanwhile, what you wrote is not in the sheet, and a message says so.
 
 ## When something else changes the same item
 
@@ -156,16 +156,15 @@ What is made in an incognito chat is not listed. To keep some of it, choose **Ke
 
 - **Open the chat it was made in** is there in the library, for items that have a chat.
 - **Keep in the library** is there in incognito chats only.
-
 - **Present** is there for slides.
 - **Rename** gives it another name.
 - **Keep in…** puts the newest version as a file into a project or a folder of a workspace. Choose the kind of file, if the server can make more than one. It replaces nothing: where the name is taken, the file gets a number, such as "Plan (2).md". The file is a copy, so what you write in the item later is not in it. It stays when the chat is deleted, also when that chat was incognito.
 - **Copy to a chat** puts a copy of the newest version into another chat or a new one. From an incognito chat, the copy stays in the other chat when you close the incognito one.
-- **Share** shows a copy to others on this server, if your administrator allows it. See [Sharing a copy](shares.md).
+- **Share** shows a copy to others on this server, if your administrator allows it. It is not there in incognito chats. See [Sharing a copy](shares.md).
 - **Delete** removes it with all its versions. This cannot be undone.
-- **Plain text field** replaces the editor with the browser's own text field. Try it if dictation, a screen reader or your keyboard has trouble with the editor. The choice counts for this browser.
+- **Plain text field** replaces the editor with the browser's own text field. Try it if dictation, a screen reader or your keyboard has trouble with the editor. The choice counts for this browser. In the library this entry is missing.
 - **Edit as text** is there for sheets, which otherwise are written in as a table.
 
-A text of more than 1,000,000 characters is too long to edit here. You can still download it.
+A text of more than 1,000,000 characters is too long to edit here. You can still download it. An item can hold 2 MB at most.
 
 With the keyboard: Tab leaves the editor until you have typed something in it. After that, press Escape and then Tab. In a sheet, Tab leaves the table at the end of a row.

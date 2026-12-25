@@ -1,6 +1,6 @@
 # Contributing
 
-Read the conventions below first, and the [decision records](docs/decisions/) that touch what you are changing.
+Read the conventions below first, and the [decision records](docs/decisions/) that touch what you are changing. How the parts fit together is in [Architecture](docs/development/architecture.md), and the other pages for developers are [listed here](docs/README.md#working-on-the-code).
 
 For a larger change, open an issue before you write code. For a security problem, follow [SECURITY.md](SECURITY.md) instead.
 
@@ -32,7 +32,7 @@ Then open <http://localhost:5173>.
 
 | Command | What it does |
 |---|---|
-| `pnpm build` | Builds the interface |
+| `pnpm build` | Builds the interface and the built-in shell |
 | `pnpm typecheck` | Checks types |
 | `pnpm lint` | Lints, and checks the import rules between packages |
 | `pnpm test:fast` | Lint, types, and the unit tests that your changes touch, up to the first failure. Run it while you work, and push only once it passes |
@@ -72,7 +72,7 @@ The tests are a small core: what guards a rule of safety, and one check that eac
 
 A test file that uses a real server, database, connection or many files begins with a comment that holds `@module-tag slow`; `pnpm lint` asks for it. A test that fails now and then for no reason in the code gets `{ tags: ["quarantine"] }`, and an issue. It then runs every night only.
 
-What tests share is in `tests/fixtures/`.
+What tests share is in `tests/fixtures/`. How the parts work, and how to read a failure, is in [Testing](docs/development/testing.md).
 
 ## Decision records
 

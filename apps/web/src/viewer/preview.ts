@@ -242,8 +242,24 @@
       }
     }
   }
+  /** Development servers put their styles into the page by script. The text is changed where it stands, because the page may hold on to it. */
+  function fitStyle(style: Node | null): void {
+    if (!(style instanceof HTMLStyleElement)) return;
+    for (const node of style.childNodes) {
+      if (!(node instanceof Text)) continue;
+      const next = node.data.replace(/(url\(\s*["']?|@import\s+["'])(\/(?![/\\])[^"')\s]*)/gi, (_all, lead: string, address: string) => lead + fit(address));
+      if (next !== node.data) node.data = next;
+    }
+  }
   new MutationObserver((records) => {
-    for (const { addedNodes } of records) for (const node of addedNodes) if (node instanceof Element) fitAll(node);
+    for (const { addedNodes, target } of records) {
+      fitStyle(target instanceof Text ? target.parentNode : target);
+      for (const node of addedNodes) {
+        if (!(node instanceof Element)) continue;
+        fitAll(node);
+        for (const style of [node, ...node.querySelectorAll("style")]) fitStyle(style);
+      }
+    }
     sayTextSoon();
   }).observe(document, { childList: true, subtree: true, characterData: true });
 

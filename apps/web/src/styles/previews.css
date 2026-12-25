@@ -1,5 +1,6 @@
 .preview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .preview-over { min-height: 0; overflow-y: auto; padding: 1rem 1.25rem; }
+.preview-over > .help { margin-top: 0.9rem; }
 .preview-place > .loading { margin: auto; padding: 1rem 1.25rem; }
 /* The programs that can be previewed, above the message box and above a terminal. */
 .preview-offers { display: flex; flex-wrap: wrap; gap: 0.3rem 0.5rem; padding: 0.35rem 0.75rem; }

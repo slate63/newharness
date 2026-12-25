@@ -14,7 +14,7 @@ Before the assistant changes a file in a folder that a person linked from their 
 - Names that belong together go back together or not at all. A file that was moved is never at both places or at none. When one of them waits for a yes, the others are named with it and with the reason. One yes is for all of them as they are now.
 - Whatever is replaced while something is put back is kept as well. Putting back one call and then its undo gives the newer text again.
 - While the folder of a file is away, because somebody renamed it or put a link in its place, nobody knows what became of the file. Then it is named, nothing is made in its place, and it can be put back once the folder is there again. Only a folder that was opened and read tells that a file is gone. What a name holds is looked at twice, and when the looks contradict each other nothing is decided.
-- A folder that the assistant made goes only when it is empty and has the number and the time of making that the disk gave it then. A disk gives a number that has become free to the next folder, so the number alone is not enough. A folder that was there before is never removed, also not an empty one. Where numbers change, as on some network disks, or where a disk does not know when a folder was made, the folder stays and is named. Otherwise it stays, and the answer says so.
+- A folder that the assistant made goes only when it is empty and has the number and the time of making that the disk gave it then. A disk gives a number that has become free to the next folder, so the number alone is not enough. A folder that was there before is never removed, also not an empty one. Where numbers change, as on some network disks, or where a disk does not know when a folder was made, the folder stays. Whenever it stays, the answer names it.
 
 **Only the person at the computer can put back a file that somebody else changed.** The answer that names such a file carries a value that stands for the file as it is now. The yes has to give that value back, so it counts for this file in this state and for no other. The protocol has no word for it. A call from the server that has one all the same is refused.
 
@@ -44,3 +44,5 @@ Before the assistant changes a file in a folder that a person linked from their 
 - Two linked folders with the same large file keep it twice.
 - Going back to a message works only for messages in which the assistant used the folder. For another one the computer says that it kept nothing for it.
 - In a folder in which the assistant may only read and plan, the server can put nothing back. The person at the computer can.
+
+It was tried on Linux, macOS 15 and macOS 26 with sudden ends, full disks and folders that were swapped while files were changed. The last version ran all of it on Linux and macOS 15, and on macOS 26 the swapping only.

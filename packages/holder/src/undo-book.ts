@@ -7,10 +7,11 @@ export type FileState = z.infer<typeof FileState>;
 const State = z.union([FileState, z.literal("folder"), z.null()]);
 export type State = z.infer<typeof State>;
 /**
- * `inode`: of a folder that was made, so that another one of the same name is not taken for it. `within`: the number of the folder it lies in, for the same
- * reason. 0 when that folder was gone again at once.
+ * `inode` and `born`: the number of a folder that was made, and when, so that another one of the same name is not taken for it, also when the disk gave it
+ * the same number. `within`: the number of the folder it lies in, 0 when that one was gone again at once. A number is given to another folder only when the
+ * first one is gone with all that was in it, so here it is enough.
  */
-const Change = z.object({ path: z.string().min(1), before: State, after: State, inode: z.number().optional(), within: z.number().optional() });
+const Change = z.object({ path: z.string().min(1), before: State, after: State, inode: z.number().optional(), born: z.number().optional(), within: z.number().optional() });
 export type Change = z.infer<typeof Change>;
 const Undone = z.object({ id: z.string(), paths: z.array(z.string()) });
 export type Undone = z.infer<typeof Undone>;
@@ -41,7 +42,7 @@ export const same = (a: State | "other", b: State | "other"): boolean => (isFile
 const isBelow = (path: string, folder: string) => path.startsWith(`${folder}/`);
 
 /** One name over several changes: `to` is what it was before them, `from` what they left. `broken`: between two of them somebody else changed it. */
-export type Net = { path: string; to: State; from: State; broken: boolean; inode?: number | undefined; within?: number | undefined };
+export type Net = { path: string; to: State; from: State; broken: boolean; inode?: number | undefined; born?: number | undefined; within?: number | undefined };
 /** Names that go back together or not at all, so that what was moved is never at both places or at none. */
 export type Group = { nets: Net[]; undone: Undone[] };
 /** `folders`: folders that were only made, each of which goes when nothing is in it any more. `cut`: names of which the beginning is not kept any more. */
@@ -222,15 +223,15 @@ function selectionOf(list: readonly { entry: Entry; taken: boolean }[], cut: Rea
   const join = (a: string, b: string) => { const [one, other] = [headOf(a), headOf(b)]; if (one !== other) leads.set(other, one); };
   for (const { entry: { id, changes }, taken } of list) {
     if (!taken) {
-      for (const { path, before, after, inode, within } of changes) { const net = nets.get(path); if (net && same(net.from, before)) { net.from = after; net.inode = inode; net.within = within; } }
+      for (const { path, before, after, inode, born, within } of changes) { const net = nets.get(path); if (net && same(net.from, before)) { net.from = after; net.inode = inode; net.born = born; net.within = within; } }
       continue;
     }
     const files = changes.filter(({ before, after }) => isFile(before) || isFile(after));
     for (const { path } of files) join((files[0] as Change).path, path);
-    for (const { path, before, after, inode, within } of changes) {
+    for (const { path, before, after, inode, born, within } of changes) {
       const net = nets.get(path);
-      if (!net) nets.set(path, { path, to: before, from: after, broken: false, inode, within });
-      else { net.broken ||= !same(net.from, before); net.from = after; net.inode = inode; net.within = within; }
+      if (!net) nets.set(path, { path, to: before, from: after, broken: false, inode, born, within });
+      else { net.broken ||= !same(net.from, before); net.from = after; net.inode = inode; net.born = born; net.within = within; }
       ids.set(path, (ids.get(path) ?? new Set()).add(id));
     }
   }

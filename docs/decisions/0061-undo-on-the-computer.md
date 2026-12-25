@@ -14,7 +14,7 @@ Before the assistant changes a file in a folder that a person linked from their 
 - Names that belong together go back together or not at all. A file that was moved is never at both places or at none. When one of them waits for a yes, the others are named with it and with the reason. One yes is for all of them as they are now.
 - Whatever is replaced while something is put back is kept as well. Putting back one call and then its undo gives the newer text again.
 - While the folder of a file is away, because somebody renamed it or put a link in its place, nobody knows what became of the file. Then it is named, nothing is made in its place, and it can be put back once the folder is there again. Only a folder that was opened and read tells that a file is gone. What a name holds is looked at twice, and when the looks contradict each other nothing is decided.
-- A folder that the assistant made goes only when it is empty and has the number that the disk gave it then. A folder that was there before is never removed, also not an empty one. Where numbers change, as on some network disks, the folder stays and is named. Otherwise it stays, and the answer says so.
+- A folder that the assistant made goes only when it is empty and has the number and the time of making that the disk gave it then. A disk gives a number that has become free to the next folder, so the number alone is not enough. A folder that was there before is never removed, also not an empty one. Where numbers change, as on some network disks, or where a disk does not know when a folder was made, the folder stays and is named. Otherwise it stays, and the answer says so.
 
 **Only the person at the computer can put back a file that somebody else changed.** The answer that names such a file carries a value that stands for the file as it is now. The yes has to give that value back, so it counts for this file in this state and for no other. The protocol has no word for it. A call from the server that has one all the same is refused.
 
@@ -35,7 +35,7 @@ Before the assistant changes a file in a folder that a person linked from their 
 ## What is given up
 
 - When a folder is renamed and another one of its name takes its place, what the assistant made in the first one is not found. It is named and can be put back once the first one is there again. When such a file had been moved there, its old text can go back to where it was, but only after a yes. When a program removes a folder for good and makes it anew, this is named for 30 days as well.
-- An empty folder that the assistant made can stay when it is not certain that it is the same one. It is named once.
+- An empty folder that the assistant made can stay when it is not certain that it is the same one. It is named once. While folders are swapped without any pause, an empty folder that the assistant made can stay without being named.
 - While folders are swapped for others again and again, a file can be named as changed by somebody else although only its folder was. It waits for a yes. A change that failed at such a moment stays open until its folder is there again, and until then the assistant cannot change that file.
 - When the app ends in the middle of a write, an unfinished file named `.nh-….tmp` can stay beside the file. The assistant never sees it, and the file itself is whole.
 - On a Mac a file is moved in several steps. When the app ends between them, the file lies under such a name, and putting it back takes the kept content. A file over 64 MB has none, so there it has to be renamed by hand.

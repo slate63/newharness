@@ -278,7 +278,7 @@ describe("folders, moving and removing", () => {
   it("makes folders, links and the right to run", async () => {
     const files = open();
     const made: MadeFolder[] = []; await files.makeFolder("a/b", made); const stats = [await files.stat("a"), await files.stat("a/b")];
-    expect(made).toEqual([{ path: "a", inode: stats[0]?.inode }, { path: "a/b", inode: stats[1]?.inode }]);
+    expect(made).toEqual([{ path: "a", inode: stats[0]?.inode, bornMs: stats[0]?.bornMs }, { path: "a/b", inode: stats[1]?.inode, bornMs: stats[1]?.bornMs }]);
     await files.makeFolder("a/b", made); expect(made).toHaveLength(2);
     await files.makeFolder("");
     await files.link("a/link", "../x");

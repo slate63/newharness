@@ -19,8 +19,8 @@ export class FileError extends UserError {
 }
 /** What a file is to hold. What comes in parts has to come quickly, because every other change to the workspace waits until it is written. */
 export type Content = Uint8Array | AsyncIterable<Uint8Array>;
-/** `inode`: its number, read where it was made, so that another folder that takes its name cannot be meant. */
-export type MadeFolder = { path: string; inode: number };
+/** `inode` and `bornMs`: its number and when it was made, read where it was made. A disk gives the number of a folder that is gone to the next one, so only both together say which one is meant. */
+export type MadeFolder = { path: string; inode: number; bornMs: number };
 export type FileStat = { kind: "file" | "folder" | "link" | "other"; bytes: number; modifiedMs: number; changedMs: number; /** When it was made, where the disk knows it. */ bornMs: number; inode: number; executable: boolean; /** Who may read, write and run it, as the disk has it: nine bits. */ mode: number };
 
 /** Paths are relative to the root, with `/`. "" is the root itself. Every function answers EINVAL for a path that is not plain, and ENOTDIR for one that leads through a link. */
@@ -405,7 +405,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       try {
         let next = enter(folder, step);
         if (!next && made && !look(folder, step)) {
-          try { made.push({ path: steps.slice(0, index + 1).join("/"), inode: inFolder(folder.at, (at) => { mkdirSync(`${at}/${step}`); return lstatSync(`${at}/${step}`).ino; }) }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+          try { made.push({ path: steps.slice(0, index + 1).join("/"), ...inFolder(folder.at, (at) => { mkdirSync(`${at}/${step}`); const { ino, birthtimeMs } = lstatSync(`${at}/${step}`); return { inode: ino, bornMs: birthtimeMs }; }) }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
           next = enter(folder, step);
         }
         if (!next) throw look(folder, step) ? notThrough(path) : missing(path);
@@ -515,7 +515,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       }, made);
     } catch (error) {
       // Another folder can have the name by now, and that one is not ours.
-      for (const { path: folder, inode } of made.toReversed()) await inFolderOf(folder, (above, name) => { if (look(above, name)?.ino === inode) rmdirIn(above, name); }).catch(() => undefined);
+      for (const { path: folder, inode, bornMs } of made.toReversed()) await inFolderOf(folder, (above, name) => { const now = look(above, name); if (now?.ino === inode && now.birthtimeMs === bornMs) rmdirIn(above, name); }).catch(() => undefined);
       throw error;
     }
   };

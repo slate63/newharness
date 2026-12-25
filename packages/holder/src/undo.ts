@@ -72,7 +72,7 @@ async function numberAround(files: WorkspaceFiles, path: string): Promise<number
 async function lookAt(files: WorkspaceFiles, path: string): Promise<Seen | undefined> {
   try {
     const within = await numberAround(files, path), stat = await files.stat(path);
-    if (stat && stat.kind !== "file") return within === await numberAround(files, path) ? { now: stat.kind === "folder" ? "folder" : "other", stat, within } : undefined;
+    if (stat && stat.kind !== "file") return { now: stat.kind === "folder" ? "folder" : "other", stat, within };
     if (stat) {
       const hash = await files.hash(path), after = await files.stat(path);
       return hash !== null && after && sameStat(stat, after) && within === await numberAround(files, path) ? { now: { hash, mode: stat.mode, bytes: stat.bytes }, stat, within } : undefined;
@@ -80,7 +80,7 @@ async function lookAt(files: WorkspaceFiles, path: string): Promise<Seen | undef
     const folder = posix.dirname(path), name = posix.basename(path);
     // Fails when the folder cannot be opened, and then nobody knows what is in it.
     const names = await files.list(folder === "." ? "" : folder);
-    return names.some((each) => each.name === name) || within !== await numberAround(files, path) ? undefined : { now: null, within };
+    return names.some((each) => each.name === name) ? undefined : { now: null, within };
   } catch (error) {
     if (!(error instanceof FileError)) throw error;
     if (error.fileCode === "EACCES") return { now: "other" };
@@ -93,25 +93,28 @@ async function lookAt(files: WorkspaceFiles, path: string): Promise<Seen | undef
 }
 /**
  * What stands under a name now. "other": a link, or something that cannot be looked at. While folders are renamed one look can contradict the next, so
- * only what two looks in a row agree on is taken for true. A file was looked at twice already, around the reading.
+ * only what two looks in a row agree on is taken for true, the folder it lies in included. A file was looked at twice already, around the reading.
  */
 async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
   let last: Seen | undefined;
   for (let tries = 0; tries < 8; tries++) {
     const seen = await lookAt(files, path);
-    if (seen && (isFile(seen.now) || (last && same(last.now, seen.now) && last.away === seen.away && last.within === seen.within && last.stat?.inode === seen.stat?.inode))) return seen;
+    if (seen && (isFile(seen.now) || (last && same(last.now, seen.now) && last.away === seen.away && last.within === seen.within && last.stat?.inode === seen.stat?.inode && last.stat?.bornMs === seen.stat?.bornMs))) return seen;
     last = seen;
   }
   return { now: "other", away: "" };
 }
-const isSameFolder = (net: Net, seen: Seen | undefined): boolean => seen?.now !== "folder" || (net.inode !== undefined && net.inode === seen.stat?.inode);
+/** Whether this is the folder that was made. A disk that does not know when a folder was made cannot tell it from the next one with its number, so there it never is. */
+const isMade = ({ inode, born }: { inode?: number | undefined; born?: number | undefined }, stat: FileStat | undefined): boolean =>
+  inode !== undefined && born !== undefined && born > 0 && inode === stat?.inode && born === stat.bornMs;
+const isSameFolder = (net: Net, seen: Seen | undefined): boolean => seen?.now !== "folder" || isMade(net, seen.stat);
 /** Nothing is there, but in another folder than the one it was in. That one can still have it, wherever it is now. */
 const isElsewhere = (change: { within?: number | undefined }, { now, away, within }: Seen): boolean => now === null && away === undefined && change.within !== undefined && change.within !== within;
 /** After a sudden end nobody knows whether a folder was made here, or came back meanwhile. One that is older was not. The disk's clock can be a little late. */
 const bornSince = ({ bornMs }: FileStat, { at }: Entry): boolean => bornMs >= at - 50;
 /** Only the folder that is meant is removed, and only when it is empty. A link or a file that has its name by now belongs to somebody else. */
-const removeFolder = (files: WorkspaceFiles, path: string, inode: number | undefined): Promise<void> =>
-  files.remove(path, { expected: (below, now) => below !== path || (now.kind === "folder" && now.inode === inode) });
+const removeFolder = (files: WorkspaceFiles, path: string, folder: { inode: number; bornMs: number } | undefined): Promise<void> =>
+  files.remove(path, { expected: (below, now) => below !== path || (now.kind === "folder" && now.inode === folder?.inode && now.bornMs === folder.bornMs) });
 
 /** The sentences of the core speak of the server, which has no part in this. */
 export const asApp = (message: string): string => message.replace(/^The server (has|may)/, "This computer's app $1");
@@ -228,8 +231,8 @@ export class FolderUndo {
       const isAfter = isFile(now) && isFile(change.after) && !onlyRights ? now.hash === change.after.hash : same(now, change.after);
       if (!isAfter) whole = false;
       // Another folder by now. The one that was made can be anywhere, so it is named when it is to be put back.
-      if (now === "folder" && change.after === "folder" && change.inode !== undefined && change.inode !== stat?.inode) { done.push(change); continue; }
-      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...(now === "folder" && stat && bornSince(stat, entry) && { inode: stat.inode }), ...within });
+      if (now === "folder" && change.after === "folder" && change.inode !== undefined && !isMade(change, stat)) { done.push(change); continue; }
+      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...(now === "folder" && stat && bornSince(stat, entry) && { inode: stat.inode, born: stat.bornMs }), ...within });
       // A file takes the place of a folder in two steps, and the other way round. It ended between them.
       else if (now === null && change.before !== null && change.after !== null && isFile(change.before) !== isFile(change.after)) done.push({ ...change, after: null });
       // Neither what it was nor what it should be: somebody else was there. What was kept stays, and it is named when it is put back.
@@ -319,7 +322,7 @@ export class FolderUndo {
       const ownFolders: MadeFolder[] = [];
       const aroundOf = async (each: string) => (each.includes("/") ? await numberAround(files, each) ?? 0 : undefined);
       const come = async (): Promise<Change[]> => {
-        const folders = [...new Map(ownFolders.map(({ path: each, inode }) => [each, inode]))].map(([each, inode]): Change => ({ path: each, before: null, after: "folder", inode }));
+        const folders = [...new Map(ownFolders.map((folder) => [folder.path, folder])).values()].map(({ path: each, inode, bornMs }): Change => ({ path: each, before: null, after: "folder", inode, born: bornMs }));
         for (const { path: each } of folders) within.set(each, await aroundOf(each));
         return [...folders, ...real.filter((change) => change.after !== "folder")];
       };
@@ -333,7 +336,7 @@ export class FolderUndo {
         result = await work(ownFolders);
       } catch (error) {
         if (ownFolders.length || real.some((change) => change.after === "folder")) this.#note(book, { made: entry.id, changes: (await come()).map(placed) });
-        for (const { path: each, inode } of ownFolders.toReversed()) await removeFolder(files, each, inode).catch(() => undefined);
+        for (const folder of ownFolders.toReversed()) await removeFolder(files, folder.path, folder).catch(() => undefined);
         for (const still of book.pending) if (still.id === entry.id) await this.#settle(files, book, still);
         throw error;
       }
@@ -445,7 +448,7 @@ export class FolderUndo {
     for (const { path, state } of keep) await this.#keep(files, path, state.hash);
     const kept = new Map(keep.map(({ path, state }) => [path, state]));
     // As it was when the files were looked at: what is in the way since then is another folder.
-    const change = (net: Net, before: State, after: State): Change => ({ path: net.path, before, after, within: there.get(net.path)?.within, ...(before === "folder" && { inode: there.get(net.path)?.stat?.inode }) });
+    const change = (net: Net, before: State, after: State): Change => ({ path: net.path, before, after, within: there.get(net.path)?.within });
     const changes = steps.flatMap((step): Change[] => {
       const before = kept.get(step.net.path);
       switch (step.do) {
@@ -464,7 +467,7 @@ export class FolderUndo {
         const { path } = step.net;
         switch (step.do) {
           case "remove": await files.remove(path, { expected: (_, now) => sameStat(step.stat, now) }); break;
-          case "remove-folder": await removeFolder(files, path, step.stat.inode); break;
+          case "remove-folder": await removeFolder(files, path, step.stat); break;
           case "make-folder": await files.makeFolder(path); break;
           case "move": {
             if (await files.hash(step.from.path) !== step.now.hash) throw changedSince(step.from.path);
@@ -507,7 +510,7 @@ export class FolderUndo {
       const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes: [{ path, before: now as State, after: to, within: seen.within }], undoes: group.undone };
       try {
         this.#note(book, { entry }, true);
-        try { if (to === null) await removeFolder(files, path, seen.stat?.inode); else await files.makeFolder(path); } finally { await this.#settle(files, book, entry); }
+        try { if (to === null) await removeFolder(files, path, seen.stat); else await files.makeFolder(path); } finally { await this.#settle(files, book, entry); }
         done.restored.push(path);
       } catch (error) {
         if (error instanceof FileError && error.fileCode === "ENOTEMPTY") done.stay.push(path); else done.failed.push({ path, why: whyOf(error) });

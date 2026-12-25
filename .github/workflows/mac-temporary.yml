@@ -14,5 +14,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26 }
       - run: sw_vers; uname -a; xcode-select -p; ls -la /Library/Developer /usr/bin/python3; which -a git python3 node; csrutil status
+      - run: node packages/sandbox/src/probe.mjs
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run packages/sandbox/src/seatbelt.test.ts --reporter=verbose
+#      - run: pnpm exec vitest run packages/sandbox/src/seatbelt.test.ts --reporter=verbose

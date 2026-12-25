@@ -157,6 +157,16 @@ it("C6 a helper that waits goes on when the runner is back", async () => {
   desk.back(); await idle(p.conversation);
   expect(desk.seen.map((s) => s.command)).toContain("echo helped");
 }, long);
+it("C8 what was allowed is asked again when the runner left meanwhile", async () => {
+  const p = await place(desk.deviceId);
+  await ada.confirmed("conversations.update", { id: p.conversation, mode: "ask" });
+  once("touch asked.txt"); await ada.call("conversations.send", { id: p.conversation, text: "z" });
+  const permission = async () => { let id = ""; await expect.poll(async () => { const found = (await ada.call("conversations.open", { id: p.conversation })).pending[0]; id = found?.id ?? ""; return found?.kind; }, { timeout: 60_000 }).toBe("permission"); return id; };
+  const allow = async () => ada.call("conversations.answer", { id: p.conversation, requestId: await permission(), answer: { kind: "permission", allow: true } });
+  await permission(); await away(); await allow(); await card(p.conversation);
+  desk.back(); await allow(); await idle(p.conversation);
+  expect(desk.seen.filter((s) => s.command === "touch asked.txt")).toHaveLength(1);
+}, long);
 it("C7 bob is offered nothing, and a removed runner brings the commands back with one notice", async () => {
   expect(await bob.call("devices.list", {})).toEqual([]);
   const p = await place(desk.deviceId);
@@ -169,4 +179,29 @@ it("C7 bob is offered nothing, and a removed runner brings the commands back wit
   expect(here.at(-1)).toBe("echo y");
   expect(kinds(p.conversation).filter((k) => k.startsWith("notice:Commands"))).toEqual(["notice:Commands now run in the built-in shell."]);
   expect(server.log.filter((line) => /Error/.test(line))).toEqual([]);
+}, long);
+
+it("C9 a restart keeps since when a job waits", async () => {
+  const one = await startTestServer({ script: () => runs("echo again") });
+  const eve = await one.administrator();
+  onlyShellHere(one);
+  const its = await startRunner(one, (await eve.confirmed("devices.pair", { kind: "runner" })).text);
+  const seen = async (to: boolean) => expect.poll(async () => (await eve.call("devices.list", {}))[0]?.online, { timeout: 60_000 }).toBe(to);
+  await seen(true);
+  const { id } = await eve.call("workspaces.create", { name: "w", kind: "scratch" });
+  await eve.call("workspaces.update", { id, commandsOn: its.deviceId });
+  its.leave(); await seen(false);
+  const job = await eve.confirmed("jobs.create", { prompt: "work", workspaceId: id, mode: "auto-run", limits: { minutes: 10 } });
+  const read = (of: TestServer) => { const s = of.core.services.spaces.get(of.core.services.accounts.users()[0]?.id ?? ""); const row = s.db.get("SELECT state, body FROM jobs WHERE id = ?", job.id); return { state: String(row?.state), away: (JSON.parse(String(row?.body)) as { away?: { since: number } }).away }; };
+  await expect.poll(() => read(one).state, { timeout: 20_000 }).toBe("waiting_device");
+  const before = read(one).away;
+  await one.stop();
+  ahead = 2 * day;
+  const two = await startTestServer({ dir: one.dir, script: () => runs("echo again") });
+  await expect.poll(() => read(two).state, { timeout: 40_000 }).toBe("waiting_device");
+  console.log("C9", JSON.stringify([before, read(two)]));
+  expect(read(two).away).toEqual(before);
+  ahead = 7 * day + 1000; two.core.services.jobs.tick();
+  await expect.poll(() => read(two).state).toBe("paused");
+  void its.holder.close(); await two.stop();
 }, long);

@@ -159,7 +159,7 @@ export class HookStore {
       });
       if (!read.problem) return entries;
       // Something is wrong with the file as a whole, which nobody would see otherwise.
-      return [...entries, { covered: [], shown: { name: file, point: "start", tools: [], pattern: "", in: "agent", action: { kind: "command", command: "" }, seconds: null, required: false, id: idOf("file"), version: 1, source, placeId, enabled: false, state: "unusable", why: read.problem, changed: false, hash: "", unused: [], files: [], hasSecret: false, shape: "common" } }];
+      return [...entries, { covered: [], shown: { name: file.slice(-60), point: "start", tools: [], pattern: "", in: "agent", action: { kind: "command", command: "" }, seconds: null, required: false, id: idOf("file"), version: 1, source, placeId, enabled: false, state: "unusable", why: read.problem, changed: false, hash: "", unused: [], files: [], hasSecret: false, shape: "common" } }];
     });
   }
   #get(space: UserSpace, id: string): Entry {

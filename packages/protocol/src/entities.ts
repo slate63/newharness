@@ -647,6 +647,8 @@ export const ServerSettings = z.object({
   builtInEngine: z.boolean(),
   /** Whether people may show copies of single items and chats to others who have an account here. `address` would also allow an address that anyone can open, which is not built. */
   sharing: z.enum(["off", "people", "address"]),
+  /** Who may add computers that work for this server. */
+  computers: z.enum(["nobody", "administrators", "everyone"]),
   limits: z.object({ openChats: z.number().int().min(1).max(100), runningJobs: z.number().int().min(1).max(50), turns: z.number().int().min(1).max(500),
     minutes: z.number().int().min(1).max(10_000), workspaceBytes: z.number().min(1e6).max(1e13), personBytes: z.number().min(1e6).max(1e14) }),
 });
@@ -664,6 +666,8 @@ export const ServerInfo = z.object({
   exports: z.array(ExportFormat).optional(),
   /** What the administrator allows of sharing, so that every page knows. */
   sharing: ServerSettings.shape.sharing,
+  /** Whether this person may add computers. */
+  mayAddComputers: z.boolean().optional(),
 });
 export type ServerInfo = z.infer<typeof ServerInfo>;
 

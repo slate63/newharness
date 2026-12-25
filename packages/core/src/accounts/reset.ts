@@ -1,3 +1,4 @@
+import { dropDevices } from "../devices/devices.ts";
 import { pauseAll } from "../notices/devices.ts";
 import type { DatabaseConfig } from "../storage/database-config.ts";
 import { Store } from "../storage/database.ts";
@@ -15,6 +16,8 @@ export function dropSecondFactor(dataDir: string, database: DatabaseConfig, user
       accounts.endAllSessions(user.id);
       // The server runs in a process of its own and is not told, so what it would do is done here.
       pauseAll(tables.server, user.id);
+      const computers = dropDevices(tables.server, user.id);
+      if (computers) accounts.audit(user.username, "computers removed with all sessions", String(computers));
     }
     return user !== undefined;
   } finally { tables.close(); }

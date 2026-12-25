@@ -190,7 +190,8 @@ class RunnerTerminal implements TerminalSource, Screen {
     }).finally(() => {
       const isAgain = this.#round === "again";
       this.#round = "none";
-      if (isAgain) this.#goRound();
+      // The computer says when a program ended, and must not keep this server busy with it.
+      if (isAgain) void pause(1000).then(() => this.#goRound());
     });
   }
   #say(line: string): void { this.#data.tell(Buffer.from(`\r\n${line}\r\n`)); }

@@ -45,7 +45,7 @@
 .task-done .task-mark { border-color: var(--ok); color: var(--ok); }
 .commands li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; padding: 0.2rem 0; }
 .commands li > code { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
-.command-actions { display: flex; align-items: center; gap: 0.5rem; margin-inline-start: auto; }
+.command-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-inline-start: auto; }
 .command-output { max-height: 60dvh; margin: 0.6rem 0; }
 
 .changes { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.6rem; }

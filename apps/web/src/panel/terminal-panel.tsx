@@ -8,6 +8,7 @@ import { attempt, call, explain } from "../state/calls.ts";
 import { conversations } from "../state/conversations.ts";
 import { addFiles } from "../state/drafts.ts";
 import { openConversation } from "../state/open-conversation.ts";
+import { programBlock } from "../state/previews.ts";
 import { link } from "../state/session.ts";
 import { useStore } from "../state/store.ts";
 import { closeTerminal, loadTerminals, openTerminal, readAloud, setReadAloud, showTerminal, terminalBlock, terminals, useTerminals } from "../state/terminals.ts";
@@ -17,6 +18,7 @@ import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { ActionButton, CopyButton, Loading, Notice } from "../ui/parts.tsx";
 import { useDark } from "../ui/theme.ts";
+import { PortButton, PortOffers } from "./preview-ports.tsx";
 import { PanelHead } from "./side-panel.tsx";
 import type { drawTerminal, TerminalView } from "./terminal-screen.ts";
 import "../styles/terminals.css";
@@ -48,6 +50,8 @@ function Terminals({ workspaceId, conversationId }: { workspaceId: string; conve
   const shown = list?.find(({ id }) => id === chosen) ?? list?.at(-1);
   const blocked = workspace ? terminalBlock(workspace) : null;
   const open = (): Promise<void> => openTerminal(workspaceId);
+  const noPrograms = workspace && programBlock(workspace);
+  const program = shown?.state === "running" ? { workspaceId, conversationId: null, handle: shown.id } : null;
   return (
     <div className="terminals">
       <div className="terminal-bar">
@@ -61,8 +65,10 @@ function Terminals({ workspaceId, conversationId }: { workspaceId: string; conve
           </span>
         )}
         <ActionButton small icon="plus" blocked={blocked ?? (isOpening ? words.opening : null)} action={open}>{words.open}</ActionButton>
+        {(program || noPrograms) && <PortButton place={program} blocked={noPrograms} />}
         {shown && <Button small look="quiet" needsServer aria-label={words.closeNamed(shown.name)} onClick={() => void closeTerminal(shown)}>{words.close}</Button>}
       </div>
+      {program && <PortOffers of={[program]} />}
       {problem && <Notice tone="error">{problem}</Notice>}
       {!online && shown && shown.state !== "ended" && <p className="item-note" role="status">{words.offline}</p>}
       {shown ? <OneTerminal key={shown.id} terminal={shown} conversationId={conversationId} isOnline={online} isAloud={isAloud} />

@@ -32,12 +32,18 @@ Paths that begin with `/` mean the folder of the page. The server makes them fit
 
 ## A program on a port
 
-A development server that the assistant runs in the background, or that you start in a terminal, can be shown the same way. The server passes each request on to it, and what it may do in your browser is what any previewed page may do.
+A development server that the assistant runs in the background, or that you start in a [terminal](terminals.md), can be shown the same way. The server passes each request on to it, and what it may do in your browser is what any previewed page may do.
+
+- When the program opens a port, **Preview: port 5173** appears: above the message box for a program of the assistant, above the terminal for one of yours. Press it.
+- For a port that was not found, press **Preview a port** beside the command or in the terminal, and type its number. After you load the page of NewHarness anew, this is the way for all ports that were found before.
+
+While nothing answers on the port, the preview says so and looks again every two seconds. When the program answers again after a pause, the page is loaded anew. When one of your files changes, a development server that can do so changes the page by itself. For any other, press **Reload**.
 
 - The program has to listen on `localhost`, on a port from 1024 to 65535. Port 3128 is taken.
-- The preview ends when the program stops, and then shows the last lines that it printed.
+- The preview ends when the program stops, and then shows the last lines that it printed. For a program in a terminal that is when the terminal ends.
+- A server that cannot run programs safely, such as many a NAS, shows the button switched off. It needs a [runner](computers.md): another computer that you add in **Settings**, **Computers**. For now programs on a runner cannot be previewed yet.
 - WebSockets work, so a page can be loaded anew by the development server itself.
-- To another port of the same program lead addresses that begin with `/~` and its number, such as `/~8080/api`.
+- To another port of the same program lead addresses that begin with `/~` and its number, such as `/~8080/api`. One written out, such as `http://localhost:8080/api`, is refused. Many development servers can pass requests on to another port themselves, and that works too.
 
 It makes no difference whether the program runs on the server or on [another computer](computers.md) that you chose for the workspace. When that computer is away, its programs cannot be shown.
 

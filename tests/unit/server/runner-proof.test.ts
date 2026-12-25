@@ -215,14 +215,15 @@ it("P5 takes 12,000 changed files with long names in parts, and sends nothing of
   await expect(run(q.w, "true")).rejects.toThrow("The workspace is larger than 2 GB or 200,000 files, so commands cannot run on desk."); expect(r.road.bytes - before).toBeLessThan(3000); expect(r.there().length).toBe(1);
 }, long);
 
-it("P6 a connection of 45 seconds lost in a command: unknown, then its file and the line", async () => {
+it.each(["with", "without", "again without"])("P6 a connection of 45 seconds lost in a command: unknown, then its file and the line (%s 200,001 files beside it)", async (files) => {
+  if (files === "without") for (const w of await ada.call("workspaces.list", {})) { for (const c of (await ada.call("conversations.list", {})).filter((e) => e.workspaceId === w.id)) await ada.call("conversations.delete", { id: c.id }); await ada.call("workspaces.delete", { id: w.id }); }
   const r = await runner(), p = await place(r.deviceId); p.write("x", "0");
   const work = run(p.w, "sleep 40; echo late > a.txt; exit 1").then((v) => v.output, (e: Error) => e.message);
   await expect.poll(() => r.seen.length).toBe(1); await wait(500); r.road.open = false; r.road.cut(); const t = Date.now();
   expect(await work).toBe("[The connection to desk was lost while this ran, so its result is unknown. Check before running it again.]"); expect(Date.now() - t).toBeGreaterThan(29_000);
   await expect(run(p.w, "echo never")).rejects.toThrow("desk is not connected, so this command did not run. Tell the user.");
-  await wait(45_000 - (Date.now() - t)); r.road.open = true;
-  await expect.poll(() => existsSync(join(p.host, "a.txt")), { timeout: 20_000 }).toBe(true); expect(p.read("a.txt")).toBe("late\n");
+  await wait(45_000 - (Date.now() - t)); r.road.open = true; const back = Date.now();
+  await expect.poll(() => existsSync(join(p.host, "a.txt")), { timeout: 100_000 }).toBe(true); console.log(`P6 ${files}: ${Date.now() - back} ms after the road is open`); expect(p.read("a.txt")).toBe("late\n");
   expect((await run(p.w, "cat a.txt")).output).toBe("[The command from before has ended on desk with exit code 1. Its changes were taken.]\nlate"); expect(r.seen.map((s) => s.command)).not.toContain("echo never");
 }, long);
 

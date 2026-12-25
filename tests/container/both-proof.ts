@@ -10,11 +10,13 @@ const end = (code: number): never => { for (const name of ["newharness", "newhar
 const say = (ok: unknown, what: string, more: unknown = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`, ok ? "" : more); if (!ok) end(1); };
 const until = async <T>(what: string, get: () => T | Promise<T>, ms = 60_000): Promise<NonNullable<T>> => { const over = Date.now() + ms; for (;;) { const v = await get(); if (v) return v as NonNullable<T>; if (Date.now() > over) { console.log(`FAIL never: ${what}`); end(1); } await sleep(200); } };
 const host = sh("hostname -I").stdout.split(" ")[0] as string;
-docker("run", "-d", "--name", "newharness", "-p", "8080:8080", "-v", "nd:/data", "-v", "ndb:/database", "-v", "nw:/workspaces", "-e", "NH_DATABASE=internal", "-e", "NH_RUNNER_IMAGE=newharness-server", "newharness-server");
+(await import("node:http")).createServer((_q, a) => { a.setHeader("content-type", "application/json"); a.end(JSON.stringify({ object: "list", data: [{ id: "m", object: "model" }] })); }).listen(8099, "0.0.0.0");
+docker("run", "-d", "--name", "newharness", "-e", `NH_MODEL_ADDRESS=http://${host}:8099`, "-p", "8080:8080", "-v", "nd:/data", "-v", "ndb:/database", "-v", "nw:/workspaces", "-e", "NH_DATABASE=internal", "-e", "NH_RUNNER_IMAGE=newharness-server", "newharness-server");
 const code = await until("setup code", () => /Setup code: (\S+)/.exec(logs("newharness"))?.[1]);
 const client = new TestClient(8080, `http://${host}:8080`, `${host}:8080`);
 await until("the server answers", async () => { try { return (await client.http("GET", "/api/session")).status === 200; } catch { return false; } });
 await client.signIn("setup", { code, username: "ada", password: client.password }); await client.connect();
+await until("a model", async () => (await client.call("models.connections", {})).some((m) => m.models.length));
 const { user } = await client.call("server.info", {}) as any; const list = () => client.call("devices.list", {});
 const pair = await client.confirmed("devices.pair", { kind: "runner" });
 const started = sh(`cd "$(mktemp -d)" && ${pair.command.replace("docker run -d", "docker run -d --security-opt apparmor=newharness")}`); if (started.status !== 0) console.log(started.stderr);

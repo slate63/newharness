@@ -27,6 +27,7 @@ export const services = {
   connect: "Connect", connecting: "Connecting", connectingTo: (name: string) => `Connecting ${name}`, goesOn: "You can close this. It goes on, and the list shows how far it is.", connected: (name: string) => `${name} is connected.`,
   failed: (name: string) => `${name} could not be connected`, mayHaveChanged: "This service may have changed since this list was made. You can enter its address yourself.", failedAtHome: "It is saved. Check that it is running and that its address and key are right. You can change them on its page.", openItsPage: "Open its page",
   noPrograms: "Programs cannot run on this server.", useService: "Use the ready-made service", saveAnyway: "Save it anyway",
+  elsewhere: "It can run on another computer.", chooseComputer: "Choose a computer", setUpComputer: "Set up a computer",
   pictures: "Show pictures to the model", picturesHelp: "Pictures take room in the conversation. Off means the model reads only that a picture came.",
   account: {
     needsLink: "Needs a calendar link", yourServers: "the servers you enter below", who: "Who can use it", onlyYou: "Only you. An account is always yours alone.",

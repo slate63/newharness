@@ -30,7 +30,9 @@ Every tool asks you first. Where **Let the assistant read without asking** is of
 
 ## When programs cannot run here
 
-Many instructions for MCP servers name a program, such as `npx` with the name of a package. Such a program runs only where the server has a command sandbox, or on a [runner](computers.md#mcp-servers-on-a-runner). Where you have neither, **Add an MCP server** says under **Programs cannot run on this server** what does the same work, if NewHarness knows the program. **Use the ready-made service** opens the page of a service that needs no program. This is said for a config file, a bundle and a command you type. You can still save the program.
+Many instructions for MCP servers name a program, such as `npx` with the name of a package. Such a program runs only where the server has a command sandbox, or on a [runner](computers.md#mcp-servers-on-a-runner). On a server without the sandbox, **Add an MCP server** says under **Programs cannot run on this server** what does the same work, if NewHarness knows the program. **Use the ready-made service** opens the page of a service that needs no program. This is said for a config file, a bundle and a command you type. You can still save the program.
+
+Below that the page says **It can run on another computer**, also for a program that NewHarness does not know. **Choose a computer** lists your runners and those that are open to everyone. What you choose holds once the program is saved, and you are asked before it starts there. **Set up a computer** is there while you have none and may add one. The page of a saved program shows the same under **Where it runs**.
 
 One program is never needed. `mcp-remote` only passes calls on to an address, so NewHarness connects to that address itself, on every server. The headers it was given come along, and those that are secret are kept encrypted. A `.mcp.json` file in a workspace is not changed like this.
 

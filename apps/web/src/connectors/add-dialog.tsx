@@ -14,6 +14,7 @@ import { ActionButton, Notice } from "../ui/parts.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
 import { InsteadNotice } from "./instead.tsx";
 import { draftParams, nameIsValid, whereItRuns } from "./form.ts";
+import { runOn, RunsOnNew } from "./runs-on.tsx";
 import { SharingFields, useSharing } from "./scope.tsx";
 import { ServicePage, ServiceStart } from "./service-page.tsx";
 import { ServicePicker } from "./service-picker.tsx";
@@ -103,11 +104,11 @@ function ReadBundle({ onFound, onClose }: { onFound: (draft: ConnectorDraft) => 
   );
 }
 
-type Chosen = { draft: ConnectorDraft; include: boolean; name: string; values: Record<string, string> };
+type Chosen = { draft: ConnectorDraft; include: boolean; name: string; values: Record<string, string>; /** The computer that is to run it, or null for the server. */ device: string | null };
 
 /** What a config file or bundle holds, before anything is saved. */
 function Drafts({ drafts, onService, onClose, onSaved }: { drafts: ConnectorDraft[]; onService: (service: Service) => void; onClose: () => void; onSaved: (saved: Connector[]) => void }) {
-  const [list, setList] = useState<Chosen[]>(() => drafts.map((draft) => ({ draft, include: true, name: draft.name, values: Object.fromEntries(draft.wanted.map((want) => [want.name, want.initial])) })));
+  const [list, setList] = useState<Chosen[]>(() => drafts.map((draft) => ({ draft, include: true, name: draft.name, values: Object.fromEntries(draft.wanted.map((want) => [want.name, want.initial])), device: null })));
   const [sharing, setSharing] = useSharing(null);
   const [saved, setSaved] = useState<Connector[]>([]);
   const [problem, attempt] = useAttemptHere();
@@ -121,6 +122,7 @@ function Drafts({ drafts, onService, onClose, onSaved }: { drafts: ConnectorDraf
       // Those already saved leave the list, so trying again does not save them twice.
       if (!made) return setSaved(done);
       putConnector(made);
+      if (each.device !== null) await runOn(made.id, each.device);
       done.push(made);
       setList((all) => all.filter((other) => other.draft !== each.draft));
     }
@@ -139,6 +141,7 @@ function Drafts({ drafts, onService, onClose, onSaved }: { drafts: ConnectorDraf
               {each.draft.warnings.length > 0 && <Notice tone="warn"><strong>{words.warnings}</strong><ul className="plain-list">{each.draft.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></Notice>}
               {/* What replaces one of several takes its place, so that one is not saved too. */}
               {each.draft.instead && <InsteadNotice instead={each.draft.instead} onService={(service) => { if (drafts.length > 1) change(index, { include: false }); onService(service); }} />}
+              {each.draft.transport.type === "program" && <RunsOnNew device={each.device} onChoose={(device) => change(index, { device })} replaced={Boolean(each.draft.instead)} />}
               <TextField label={words.name} value={each.name} onChange={(name) => change(index, { name })} maxLength={60} problem={nameIsValid(each.name.trim()) ? null : words.nameProblem} />
               {each.draft.wanted.map((want) => (
                 <TextField

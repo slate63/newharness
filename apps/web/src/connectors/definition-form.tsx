@@ -9,6 +9,7 @@ import { TextArea, TextField } from "../ui/field.tsx";
 import { type Instead, InsteadNotice } from "./instead.tsx";
 import { appSecret, commandAsConfig, emptyForm, withFormValues, formOf, type EditableConnector, isWebAddress, nameIsValid, readForm, type ConnectorForm } from "./form.ts";
 import { NamedValues, SecretField } from "./named-values.tsx";
+import { runOn, RunsOnNew } from "./runs-on.tsx";
 import { SharingFields, useSharing } from "./scope.tsx";
 
 const words = strings.connectors;
@@ -22,6 +23,8 @@ type Props = {
 export function DefinitionForm({ type, connector = null, onClose, onSaved, onDraft, onService }: Props) {
   const [form, setForm] = useState<ConnectorForm>(() => (connector ? formOf(connector.name, connector.transport) : emptyForm(type)));
   const [sharing, setSharing] = useSharing(connector);
+  /** The computer that is to run a new program, or null for the server. */
+  const [device, setDevice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, attempt] = useAttemptHere();
   /** What was said about this command. Saving it once more goes on. */
@@ -48,9 +51,10 @@ export function DefinitionForm({ type, connector = null, onClose, onSaved, onDra
     const saved = await attempt(() => call("connectors.save", {
       ...(connector && { id: connector.id }), name: form.name.trim(), scope: sharing.scope, transport, ...(sharing.scope === "shared" && { sharedCredential: sharing.sharedCredential }), ...(Object.keys(values).length > 0 && { values }),
     }));
-    setBusy(false);
-    if (!saved) return;
+    if (!saved) return setBusy(false);
     putConnector(saved);
+    if (device !== null) await runOn(saved.id, device);
+    setBusy(false);
     onSaved(saved);
   };
   return (
@@ -74,6 +78,7 @@ export function DefinitionForm({ type, connector = null, onClose, onSaved, onDra
       <SharingFields sharing={sharing} onChange={setSharing} fixed={connector !== null} />
       {problem}
       {instead && onService && <div role="status"><InsteadNotice instead={instead} onService={onService} /></div>}
+      {type === "program" && !connector && <RunsOnNew device={device} onChoose={setDevice} replaced={instead !== null} />}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
         <Button type="submit" look="primary" needsServer blocked={reason}>{instead ? strings.services.saveAnyway : strings.save}</Button>

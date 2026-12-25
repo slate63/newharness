@@ -147,8 +147,10 @@ curl http://localhost:8080/api/v1/conversations.open \
 
 With `"spoken": true` beside the text, the answer is asked for in one to three short sentences and without reasoning, for a program that reads it aloud. This works only in a chat, and counts for that one message.
 
+While a conversation waits for a decision, the question stands in `pending`. Answer it with `conversations.answer` and its `id` as `requestId`. One of the kind `device` waits for a computer: `{"kind": "device", "here": false}` goes on without it. If it has `asking`, a computer asks its person about a folder of its own. It then goes away once it is answered there, and a key cannot answer it.
+
 There are no live events over HTTP. An incognito conversation made this way stays in memory until you delete it with `conversations.delete` or the server restarts.
 
 ## What a key can never do
 
-A key cannot make, list or remove API keys, or change your password or second factor. An administrator's key cannot make password reset codes or remove someone's second factor. Nor can a key add, change or remove a device for notifications, or say which hosts they may go to, or change the address at which the server is reached, or make the secret with which other programs start work. Those need a browser, so a stolen key cannot be turned into a new way in to your account or a lasting way out of it. A key can start the sign-in to an MCP server, but not finish it with a pasted address.
+A key cannot make, list or remove API keys, or change your password or second factor. An administrator's key cannot make password reset codes or remove someone's second factor. Nor can a key add, change or remove a device for notifications, or say which hosts they may go to, or change the address at which the server is reached, or make the secret with which other programs start work, or answer what your own computer asks about a folder on it. Those need a browser, so a stolen key cannot be turned into a new way in to your account or a lasting way out of it. A key can start the sign-in to an MCP server, but not finish it with a pasted address.

@@ -106,6 +106,19 @@ A computer can link folders of its own. They belong to whoever added the compute
 - **Remove** takes away only the entry. The files stay as they are, and the entry comes back when you link the folder there again.
 - **An answer of the assistant cannot carry text from the folder elsewhere by itself.** Before it goes to a web address or an MCP server, you are asked.
 
+### When the computer asks
+
+Before the assistant changes something in such a folder, the computer can ask you. How often it does is set there, for each folder. The question comes on the computer. Meanwhile a card in the conversation says **Asking on** with the name of the computer, what is to be changed, and since when it waits.
+
+- **"Answer it there."** Only the computer takes the answer. The card goes away as soon as you gave it.
+- **Allow** and **Do not allow** are on the card if you let questions about this folder be answered in the browser too. You choose that on the computer. Whoever is signed in as you can then allow changes in this folder. The computer can still keep single questions for itself.
+- **A text that is too long to be shown whole** can be answered only on the computer.
+- **When you are not at the computer,** or it is locked, you also get a [notification](notices.md). While you sit there you get none, because you see the question.
+- **After 7 days** without an answer nothing is changed, and the assistant is told that nobody answered.
+- **When the connection breaks,** the card goes away. It comes back if the computer is connected again within half a minute. After that the assistant is told that the connection was lost.
+
+Characters that cannot be seen, or that turn the direction of a text, stand on the card as their number, such as `[U+202E]`. A question of a helper says which helper it is for. When a job is waiting for such an answer, its state is **Needs your permission**. No program with an API key can answer, and neither can work that began by itself.
+
 ## MCP servers on a runner
 
 Open the page of an MCP server that is a program. Under **Where it runs**, choose the computer. Where the server cannot run programs, you can also choose it while you add the MCP server. Then press **Review and agree**: the first line of what you agree to is now the place. Another place asks you again, and so does another name for the computer.

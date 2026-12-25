@@ -13,6 +13,7 @@ import type { UserSpace, UserSpaces } from "../users/space.ts";
 import type { CommandsOf, EngineSource } from "../workspace/engines/engine.ts";
 import { changedSince, FileError } from "../workspace/files.ts";
 import type { Workspace } from "../workspace/workspace.ts";
+import { DeviceQuestions } from "./device-questions.ts";
 import { HeldEngine } from "./held-engine.ts";
 import { HeldWorkspace } from "./held-workspace.ts";
 
@@ -24,6 +25,8 @@ import { HeldWorkspace } from "./held-workspace.ts";
 /** What is written down of such a folder: what its computer said last. */
 export type HeldStored = Pick<HeldFolder, "paused" | "mode" | "undo" | "commands" | "git" | "place" | "move"> & {
   deviceId: string; folderId: string; deviceName: string; instructionFiles: string[];
+  /** Whether its person lets questions about it be answered in the browser too. Absent for one from before that was known, and then they do not. */
+  answersFromWeb?: boolean;
   /** The computer does not link it any more. */
   gone: boolean;
 };
@@ -31,6 +34,8 @@ export type HeldState = NonNullable<WorkspaceInfo["held"]>["state"];
 /** `conversationId`: whose work it is for. Null: a person looks at files, and then nothing can be changed. */
 export type HeldAbout = {
   conversationId: string | null; signal?: AbortSignal | undefined; onOutput?: ((text: string) => void) | undefined;
+  /** A person does this themselves in the web page, so it belongs to no reply. */
+  byPerson?: boolean;
   /** The answer, with the computer whose streams it can name. */
   onAnswer?: (device: LinkedDevice, ...given: Parameters<OnAnswer>) => ReturnType<OnAnswer>;
 };
@@ -71,7 +76,7 @@ export async function collect(device: LinkedDevice, stream: number, most: number
   return { bytes: Buffer.concat(parts).subarray(0, most), more: bytes > most };
 }
 /** Waits for something that others wait for too, so that only this one stops waiting. */
-function until<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+function within<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return work;
   // Whoever stops waiting does not hear how it ended, and nobody else has to.
   work.catch(() => undefined);
@@ -108,7 +113,15 @@ export class HeldFolders {
   readonly #s: Services;
   /** The message whose turn a computer was told of last, by workspace and conversation. */
   readonly #turns = new Map<string, { eventId: string; told: Promise<void> }>();
-  constructor(s: Services) { this.#s = s; }
+  /** What the computers ask their person meanwhile. */
+  readonly questions: DeviceQuestions;
+  constructor(s: Services) {
+    this.#s = s;
+    this.questions = new DeviceQuestions(s, (space, workspaceId) => {
+      const held = this.of(space, workspaceId);
+      return held?.answersFromWeb === true && this.where(space, held).state === "online";
+    });
+  }
 
   /** Takes over what a computer says of its folders. Only for the person it belongs to. An entry is written only when something about it is different. */
   update(space: UserSpace, deviceId: string, folders: readonly HeldFolder[]): void {
@@ -132,7 +145,7 @@ export class HeldFolders {
       const changed = manager.putHeld(space, id, {
         name: oneLine(folder.name, 60) || "Folder", trusted: folder.trusted,
         held: {
-          deviceId, folderId: folder.id, deviceName: device.name, gone: false, paused: folder.paused, mode: folder.mode, undo: folder.undo, place: folder.place, move: folder.move,
+          deviceId, folderId: folder.id, deviceName: device.name, gone: false, paused: folder.paused, mode: folder.mode, undo: folder.undo, answersFromWeb: folder.answersFromWeb, place: folder.place, move: folder.move,
           commands: { engine, reason: oneLine(reason, 300), background: runs && background, network: runs && network }, git: git && { ...git, branch: oneLine(git.branch, 200) },
           instructionFiles: folder.trusted ? folder.instructionFiles.map((name) => oneLine(name, 200)).filter(Boolean) : [],
         },
@@ -140,6 +153,7 @@ export class HeldFolders {
       // A conversation from before can have looked for it while there was no entry.
       if (!isThere) this.#closeWork(space, id);
       isNew ||= changed;
+      if (changed) this.questions.lookAgain(space, id);
     }
     for (const [folderId, { removed }] of before) {
       if (named.has(folderId)) continue;
@@ -148,6 +162,7 @@ export class HeldFolders {
       if (!held || held.gone) continue;
       manager.putHeld(space, id, { name: manager.name(space, id), trusted: false, held: { ...held, gone: true, instructionFiles: [] } });
       this.#closeWork(space, id);
+      this.questions.lookAgain(space, id);
       isNew = true;
     }
     if (isNew) this.#s.bus.toUser(space.id, { type: "workspaces.changed" });
@@ -219,7 +234,7 @@ export class HeldFolders {
     return device;
   }
   /** The only way to a computer's folder. Whose it is, whether it can be reached and what the conversation may do is looked at anew for each call. */
-  async call<Call extends HolderCall>(space: UserSpace, workspaceId: string, call: Call, { conversationId, signal, onOutput, onAnswer }: HeldAbout): Promise<HolderResult<Call["do"]>> {
+  async call<Call extends HolderCall>(space: UserSpace, workspaceId: string, call: Call, { conversationId, signal, onOutput, onAnswer, byPerson = false }: HeldAbout): Promise<HolderResult<Call["do"]>> {
     const held = this.of(space, workspaceId);
     if (!held) throw new UserError("unavailable", heldWords.gone);
     if (conversationId === null && !looks.has(call.do)) throw new UserError("refused", heldWords.there(this.where(space, held).name));
@@ -231,13 +246,16 @@ export class HeldFolders {
     // What runs in the background is asked about and stopped also after the work itself was.
     const stop = signal ?? (conversationId === null || call.do === "stop" || call.do === "background" ? undefined : this.#s.engine.signalOf(conversationId));
     const about = { mode, conversationId: root, jobId: root === null ? null : this.#jobOf(space, root) };
+    const questions = conversationId === null || root === null ? undefined : this.questions.during(space, { conversationId, root, workspaceId, device, byPerson });
+    const ended = questions ? AbortSignal.any([questions.signal, ...(stop ? [stop] : [])]) : stop;
     try {
-      if (root !== null && (looks.has(call.do) || changes.has(call.do) || commands.has(call.do))) await until(this.#turn(space, workspaceId, held, device, root, about), stop);
-      return await device.call(held.folderId, space.id, call, { ...about, ...(stop ? { signal: stop } : {}), ...(onOutput ? { onOutput } : {}), ...(onAnswer ? { onAnswer: (...given) => onAnswer(device, ...given) } : {}) });
+      if (root !== null && (looks.has(call.do) || changes.has(call.do) || commands.has(call.do))) await within(this.#turn(space, workspaceId, held, device, root, about), ended);
+      return await device.call(held.folderId, space.id, call, { ...about, ...(ended ? { signal: ended } : {}), ...(questions ? { onQuestion: questions.onQuestion } : {}), ...(onOutput ? { onOutput } : {}), ...(onAnswer ? { onAnswer: (...given) => onAnswer(device, ...given) } : {}) });
     } catch (error) {
       if (stop?.aborted) throw new UserError("conflict", "Stopped.");
+      if (questions?.signal.aborted) throw questions.signal.reason;
       throw inWords(error, device, call, conversationId === null);
-    }
+    } finally { await questions?.end(); }
   }
   /** Tells the computer of a new turn before the first call of it, so that it can go back to how the files were. Calls beside each other wait for the same. */
   async #turn(space: UserSpace, workspaceId: string, held: HeldStored, device: LinkedDevice, root: string, about: { mode: StoredConversation["mode"]; conversationId: string | null; jobId: string | null }): Promise<void> {
@@ -264,7 +282,7 @@ export class HeldFolders {
     for (const oldest of this.#turns.keys()) if (this.#turns.size > mostTurns) this.#turns.delete(oldest); else break;
     return entry.told;
   }
-  forget(conversationId: string): void { for (const key of this.#turns.keys()) if (key.endsWith(` ${conversationId}`)) this.#turns.delete(key); }
+  forget(conversationId: string): void { this.questions.forget(conversationId); for (const key of this.#turns.keys()) if (key.endsWith(` ${conversationId}`)) this.#turns.delete(key); }
 
   /** The folder for a conversation; `own` serves what stays on the server. Undefined when its workspace is no such folder. */
   forConversation(space: UserSpace, conversation: StoredConversation, own: Workspace): Workspace | undefined {
@@ -321,7 +339,7 @@ export class HeldFolders {
   async #forPerson<Call extends HolderCall>(space: UserSpace, workspaceId: string, call: Call, conversationId: string): Promise<HolderResult<Call["do"]>> {
     const held = this.of(space, workspaceId);
     if (held) this.#reach(space, held, call, true);
-    try { return await this.call(space, workspaceId, call, { conversationId }); } catch (error) {
+    try { return await this.call(space, workspaceId, call, { conversationId, byPerson: true }); } catch (error) {
       throw error instanceof FileError ? new UserError("conflict", error.message) : error;
     }
   }

@@ -221,7 +221,15 @@ export const conversationHandlers: Handlers = {
       space.conversation(id);
       if (by.kind !== "session" && (answer.kind === "change" || (answer.kind === "permission" && answer.allow && forPerson()))) throw new UserError("refused", "Only a person can answer this, in a browser.");
       const request = s.engine.pendingRequest(id, requestId);
-      if (answer.kind === "device" && answer.here && request?.kind === "device") runHere(s, caller, id, request.device.id);
+      if (answer.kind === "device" && request?.kind === "device") {
+        const { here, allow, feedback = "" } = answer;
+        if (request.asking ? allow === undefined || here !== undefined : here === undefined || allow !== undefined) throw new UserError("invalid", "That answer does not fit the question.");
+        if (request.asking) {
+          if (by.kind !== "session") throw new UserError("refused", by.kind === "key" ? "An API key cannot answer this." : "Only a person can answer this, in a browser.");
+          // Goes to the computer first: when it cannot count there any more, the card stays or is gone already, and the person hears why.
+          heldOf(s)?.questions.answer(space, request.asking, allow === true, feedback);
+        } else if (here) runHere(s, caller, id, request.device.id);
+      }
       s.engine.answer(space, id, requestId, answer);
       return {};
     },

@@ -7,6 +7,7 @@ import { priority } from "../models/queue.ts";
 import { DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now } from "../storage/ids.ts";
 import { asked, jobEnded } from "../notices/texts.ts";
+import { isAsking } from "../tools/tool.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 
 type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode" | "workspaceId"> & { /** Null for a chat. */ workspaceId: string | null; /** Written by earlier versions, and no longer read. Never sent. */ modelKey?: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number; /** Never sent. */ startedBy?: StartedBy; /** The computer it waits for, and since when. Kept over a restart. Never sent. */ away?: { name: string; since: number } | null };
@@ -252,18 +253,22 @@ export class Jobs {
     const job = this.forConversation(space, conversationId);
     if (!job || !underWay.includes(job.state)) return false;
     // It waits for a computer only when there is nothing that a person has to decide.
-    const request = pending.find((entry) => entry.kind !== "device") ?? pending[0];
+    const request = pending.find((entry) => entry.kind !== "device") ?? pending.find(isAsking) ?? pending[0];
+    const waitsForDevice = request?.kind === "device" && !isAsking(request);
     const known = this.#asked.get(job.id) ?? [];
     this.#asked.set(job.id, pending.map((entry) => entry.id));
-    const state: JobState = !request ? "running" : request.kind === "device" ? "waiting_device" : request.kind === "question" ? "waiting_answer" : "waiting_approval";
+    const state: JobState = !request ? "running" : waitsForDevice ? "waiting_device" : request.kind === "question" ? "waiting_answer" : "waiting_approval";
     for (const entry of pending) if (!known.includes(entry.id)) this.#record(space, job.id, "approval", { requestId: entry.id, kind: entry.kind, asked: entry.kind === "question" ? entry.question : "title" in entry ? entry.title : entry.message });
     if (!request) this.#asked.delete(job.id);
     if (state !== job.state) {
       const { away } = this.#stored(space, job.id);
-      const name = request?.kind === "device" ? request.device.name : undefined;
+      const name = waitsForDevice ? request.device.name : undefined;
       this.#change(space, job.id, state, name !== undefined ? { away: { name, since: away?.since ?? this.#clock() } } : state === "running" ? { away: null } : {});
-      if (request) this.#s.engine.notices.tell(space, { ...asked(request), conversationId, title: job.title });
     }
+    // Of a computer's question the person is told elsewhere, or not at all, so what comes after one is news also when the state stays the same.
+    const before = pending.filter((entry) => known.includes(entry.id));
+    const isNews = state !== job.state || (request !== undefined && !known.includes(request.id) && before.length > 0 && before.every(isAsking));
+    if (request && isNews && !isAsking(request)) this.#s.engine.notices.tell(space, { ...asked(request), conversationId, title: job.title });
     // A job that waits leaves its place to the next one.
     if (request) this.#next();
     return request !== undefined;

@@ -219,7 +219,9 @@ function take(message: FromHolder | undefined, { id, devices, calls, streams }: 
     case "ended": devices.ended(id, message); return undefined;
     case "connections": devices.log(id, message); return undefined;
     case "folders": devices.folders(id, message.folders); return undefined;
-    // Its questions: nothing here shows them yet.
+    case "asking": calls.asking(message); return undefined;
+    case "asked": calls.asked(message); return undefined;
+    case "person": devices.personIs(id, message.at); return undefined;
     default: return undefined;
   }
 }

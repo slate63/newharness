@@ -168,7 +168,7 @@ describe("a terminal in the sandbox", () => {
     await expect.poll(() => screen.seen.busy).toEqual(["1"]);
     screen.type("\u0003");
     screen.type("echo ba''ck\r");
-    await screen.says(/\^C[^]*\nback/, 2000);
+    await screen.says(/\^C[^]*\rback\r\n/, 2000);
     await expect.poll(() => screen.seen.busy).toEqual(["1", "0"]);
     screen.type("sleep 100 &\r");
     screen.type("jobs\r");

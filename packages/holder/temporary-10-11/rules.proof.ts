@@ -7,7 +7,7 @@ import type { FrameWire } from "@newharness/nethelper";
 import type { FolderMode, FromHolder, HeldFolder, HolderCall } from "@newharness/protocol/holder";
 import { makeIdentity } from "@newharness/protocol/holder-channel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { carryOut, Holder, type HolderOptions, mayLink, nameRefusal, type OwnFolder, type Question, stricter, told, verdict } from "../../packages/holder/src/index.ts";
+import { carryOut, Holder, type HolderOptions, mayLink, nameRefusal, type OwnFolder, type Question, stricter, told, verdict } from "../src/index.ts";
 import { held } from "./held.ts";
 import { Side, wires } from "./made-up.ts";
 

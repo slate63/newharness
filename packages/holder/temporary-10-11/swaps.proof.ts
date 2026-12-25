@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { HolderCall } from "@newharness/protocol/holder";
-import { carryOut, type OwnFolder } from "../../packages/holder/src/index.ts";
+import { carryOut, type OwnFolder } from "../src/index.ts";
 import { held } from "./held.ts";
 
 const windows = process.platform === "win32";
@@ -91,7 +91,7 @@ it.skipIf(windows).each<[string, (i: number) => HolderCall[]]>([
 it.runIf(windows)("nothing is changed at all on Windows", async () => {
   const before = [picture(), picture(root)];
   for (const call of [{ do: "writeText", path: "/workspace/x", text: "x", base: null }, { do: "makeFolder", path: "/workspace/x" }, { do: "move", path: "/workspace/a/f.txt", to: "/workspace/b", base: sha("INSIDE\n") }, { do: "remove", path: "/workspace/a/f.txt", base: sha("INSIDE\n") }] as HolderCall[]) await expect(does(call)).rejects.toMatchObject({ problem: "refused", message: "Files in a linked folder can only be read on this system, not changed." });
-  const { openFiles } = await import("../../packages/core/src/workspace/files.ts");
+  const { openFiles } = await import("@newharness/core/workspace/files");
   for (const work of [(f: ReturnType<typeof openFiles>) => f.writeBytes("x", Buffer.from("x")), (f: ReturnType<typeof openFiles>) => f.remove("a", { everything: true }), (f: ReturnType<typeof openFiles>) => f.makeFolder("x"), (f: ReturnType<typeof openFiles>) => f.link("x", "y"), (f: ReturnType<typeof openFiles>) => f.move("a", "b")]) await expect(work(openFiles(root, { caller: "unpack" }))).rejects.toMatchObject({ fileCode: "EROFS" });
   expect([picture(), picture(root)]).toEqual(before);
 });

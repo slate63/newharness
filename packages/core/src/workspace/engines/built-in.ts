@@ -215,7 +215,8 @@ const closedTo = (folder: string) => protectedNames.filter((name) => !name.start
  */
 async function gitWords(child: EngineProcess, { args, folder }: Extract<EngineAsk, { what: "program" }>, place: EnginePlace, within: EngineLimits): Promise<EngineAnswer<"program">> {
   await child.limit({ mostMemory: sizes().mostMemory });
-  const { value, refusal } = await child.send({ type: "start", role: "git", git: { do: "words", args, closed: closedTo(place.folder) }, folder, environment: {}, limits: within }, { ask: async (ask, bytes) => {
+  const author = place.author?.();
+  const { value, refusal } = await child.send({ type: "start", role: "git", git: { do: "words", args, closed: closedTo(place.folder), ...(author ? { author } : {}) }, folder, environment: {}, limits: within }, { ask: async (ask, bytes) => {
     if (!("path" in ask)) throw new Error("A command talks to no git host.");
     return answerFile(ask, bytes, { folder: place.folder, files: place.files, roots: (path) => place.roots(path), caller: "runner" }, within.fileBytes);
   } });

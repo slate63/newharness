@@ -11,6 +11,7 @@ import { cannotGoBack } from "../files/overview.ts";
 import { isOffered, offeredChanges, offeredRevert } from "../folders/undo.ts";
 import { helpersOf } from "../helpers/own.ts";
 import { memoryChanged } from "./knowledge-handlers.ts";
+import { needWorkflowsShown } from "../pulls/commit.ts";
 import { webAtFirst } from "../online/switch.ts";
 import { newId, now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -20,6 +21,7 @@ import { checkpointsOf, type ConversationSnapshots, isUsable } from "./checkpoin
 import { baseline, inUse, misplaced, rememberPlaces } from "./session-place.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 import { sayChanged } from "../workfiles/news.ts";
+import { refuseKey } from "../workfiles/questions.ts";
 import { workFiles } from "../workfiles/workfiles.ts";
 
 /** Conversations whose files are being put back now. */
@@ -90,7 +92,19 @@ export const workspaceHandlers: Handlers = {
   } },
   "workspaces.instructions": { run: ({ id }, { space }, s) => s.workspaceManager.instructions(space, id) },
   "workspaces.hostChoices": { run: (_p, _c, s) => s.workspaceManager.hostChoices() },
-  "workspaces.git": { run: ({ id, action, credential }, { space }, s) => s.workspaceManager.gitAction(space, id, action, credential) },
+  "workspaces.git": {
+    run: async ({ id, action, credential, workflows }, caller, s) => {
+      const { space } = caller;
+      if (action === "push") {
+        // A push is what a person clicked in a browser.
+        refuseKey(caller);
+        // First, so that somebody else's workspace is refused as one that is not there.
+        s.workspaceManager.folder(space, id);
+        await needWorkflowsShown(s, space, id, workflows);
+      }
+      return s.workspaceManager.gitAction(space, id, action, credential);
+    },
+  },
   "workspaces.branches": { run: ({ id }, { space }, s) => s.workspaceManager.branches(space, id) },
   "workspaces.switchBranch": {
     run: ({ id, branch, create }, { space }, s) => {

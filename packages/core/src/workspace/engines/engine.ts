@@ -2,6 +2,7 @@ import type { CommandStatus } from "@newharness/protocol";
 import { UserError } from "../../errors.ts";
 import type { WritableFiles } from "../../helpers/scope.ts";
 import type { UserSpace } from "../../users/space.ts";
+import type { GitAuthor } from "../git/git-work.ts";
 import type { CommandResult, Root } from "../workspace.ts";
 
 /** Whose commands they are, and what those may reach. */
@@ -24,6 +25,8 @@ export type EnginePlace = {
   hosts: () => string[];
   /** Told when a command in the background has ended, by itself or not. */
   ended?: () => void;
+  /** Whose name a commit carries that a command makes. Asked at each command. Null, or absent: the assistant's own. */
+  author?: () => GitAuthor | null;
 };
 
 export type CommandOptions = { timeoutMs?: number; signal: AbortSignal; onOutput?: (text: string) => void; environment?: Record<string, string> };

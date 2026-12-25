@@ -19,7 +19,7 @@ const options: Record<Word, { flags?: readonly string[]; values?: readonly strin
   branch: {}, switch: { flags: ["-c"] }, restore: { flags: ["--staged"] },
 };
 /** The same as in the command sandbox. */
-const author = { name: "Assistant", email: "assistant@localhost" };
+const assistant = { name: "Assistant", email: "assistant@localhost" };
 const [mostCommits, largestShown] = [1000, 30 * 1024 * 1024];
 
 type Given = { word: Word; has: (flag: string) => boolean; values: string[]; rest: string[]; /** What follows `--`. */ paths: string[] };
@@ -107,7 +107,8 @@ class Words {
   /** The folder that the command stands in, from the repository's. */
   readonly #folder: string;
   readonly #given: Given;
-  constructor(repository: Repository, folder: string, given: Given) { this.#its = repository; this.#folder = folder; this.#given = given; }
+  readonly #author: { name: string; email: string };
+  constructor(repository: Repository, folder: string, given: Given, author = assistant) { this.#its = repository; this.#folder = folder; this.#given = given; this.#author = author; }
 
   /** From the folder of the repository. "" is all of it. */
   #path(given: string): string {
@@ -255,7 +256,7 @@ class Words {
     const before = await objects.treeOf(parent);
     const changes = await this.#its.changes(before, forward);
     if (!changes.length) return { exitCode: 1, text: await this.status(false) };
-    const id = await this.#its.record(forward, message, author);
+    const id = await this.#its.record(forward, message, this.#author);
     const made = changes.flatMap(({ path, status }) => (status === "modified" ? [] : [` ${status === "added" ? "create" : "delete"} mode ${(status === "added" ? forward : before).get(path)?.mode.toString(8)} ${named(path)}\n`]));
     return `[${objects.head ? await this.#branch() : "detached HEAD"}${parent ? "" : " (root-commit)"} ${id.slice(0, 7)}] ${subjectOf(message)}\n${summary(changes)}${made.join("")}`;
   }
@@ -311,5 +312,5 @@ class Words {
 /** In the short list, a name with a space stands in quotes. */
 const spaced = (name: string) => (name.includes(" ") && !name.startsWith('"') ? `"${name}"` : name);
 
-/** `folder`: where the command stands, from the folder of the repository. */
-export const runWords = (repository: Repository, args: readonly string[], folder: string): Promise<GitResult<"words">> => new Words(repository, folder, needKnown(args)).run();
+/** `folder`: where the command stands, from the folder of the repository. `author`: whose name a commit carries; without one it is the assistant's. */
+export const runWords = (repository: Repository, args: readonly string[], folder: string, author?: { name: string; email: string }): Promise<GitResult<"words">> => new Words(repository, folder, needKnown(args), author).run();

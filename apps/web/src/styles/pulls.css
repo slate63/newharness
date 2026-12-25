@@ -1,2 +1,10 @@
 .git-host-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .git-host-rights { margin-top: 0.6rem; font-size: var(--small); }
+.commit-files { margin: 0 0 0.9rem; padding: 0; border: 0; min-width: 0; }
+.commit-files legend { padding: 0; font-weight: 600; }
+.commit-files legend .help { margin-left: 0.4rem; font-weight: 400; }
+.commit-files ul { max-height: 14rem; margin: 0.3rem 0 0; padding: 0.3rem 0.5rem; overflow: auto; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); }
+.commit-files .radio span { min-width: 0; overflow-wrap: anywhere; }
+.commit-suggest { margin: -0.3rem 0 0.9rem; }
+.commit-author { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; overflow-wrap: anywhere; }
+.workflow-files { max-height: 12rem; overflow: auto; }

@@ -14,6 +14,7 @@ const scheme = "newharness-window";
 const addressOf = (name: WindowName): string => `${scheme}://own/${name}.html`;
 /** A window that just appeared takes no key and no click for this long, and as long again after each that came too early: it was meant for something else. */
 const quiet = 500;
+const longestStart = 20_000;
 const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 
@@ -70,7 +71,11 @@ function makeWindow(name: WindowName, { size: [width, height], facts, calls, isA
   contents.on("will-frame-navigate", (event) => event.preventDefault());
   contents.on("will-attach-webview", (event) => event.preventDefault());
   contents.on("render-process-gone", () => window.destroy());
-  contents.on("did-fail-load", () => window.destroy());
+  // -3: it was stopped, as every way out of the window is.
+  contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => { if (isMainFrame && code !== -3) window.destroy(); });
+  // A window that never gets ready would keep all later questions waiting, and nobody could see it.
+  const late = setTimeout(() => window.destroy(), longestStart);
+  window.once("closed", () => clearTimeout(late));
   // Whether an answer counts by now, however it was given: a screen reader presses a button without any key or click.
   const isOpen = isAsking ? guard(window) : () => true;
 
@@ -79,7 +84,7 @@ function makeWindow(name: WindowName, { size: [width, height], facts, calls, isA
     return act(value);
   });
   answers("read", facts);
-  answers("shown", () => { if (!window.isVisible()) window.show(); });
+  answers("shown", () => { clearTimeout(late); if (!window.isVisible()) window.show(); });
   for (const [channel, act] of Object.entries(calls)) answers(channel, (value) => (isOpen() ? act(value) : undefined));
   void window.loadURL(address).catch(() => undefined);
   return window;
@@ -144,7 +149,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** Asks where the server is. Undefined when the person closed the window. */
 export const askAddress = (facts: AddressFacts = { address: "", problem: "" }, parent?: BrowserWindow): Promise<string | undefined> =>
-  askOnce("address", { size: [460, 340], facts: () => facts, isAsking: false, parent }, (value) => {
+  askOnce("address", { size: [480, 420], facts: () => facts, isAsking: false, parent }, (value) => {
     const answer = typeof value === "string" ? readAddress(value) : undefined;
     return answer === undefined ? { problem: strings.windows.badAddress } : { answer };
   });

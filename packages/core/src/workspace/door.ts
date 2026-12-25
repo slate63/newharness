@@ -100,7 +100,7 @@ export class Doors {
     });
     server.on("connect", (request, socket, head) => {
       clearTimeout(timers.get(socket));
-      const port = /^port:(\d{4,5})$/.exec(request.url ?? "")?.[1];
+      const port = /^port:([1-9]\d{3,4})$/.exec(request.url ?? "")?.[1];
       if (port !== undefined) void this.#pass(door, Number(port), socket, head);
       else if (request.url === "idle:0" && !head.length) this.#keep(door, socket);
       else socket.destroy();

@@ -296,7 +296,8 @@ it("a door leads to the ports of its own command, and to none of anybody else", 
       socket.on("data", (chunk: Buffer) => { text += chunk.toString(); });
       socket.resume();
       socket.write("GET /page.txt HTTP/1.0\r\n\r\n");
-      await new Promise((resolve) => socket.once("close", resolve));
+      // Each side ends for itself, as with any connection.
+      await new Promise((resolve) => socket.once("end", () => socket.end()).once("close", resolve));
       return text;
     };
     for (const answer of await Promise.all(Array.from({ length: 12 }, () => get(page.handle)))) expect(answer).toMatch(/200 OK[^]*the page$/);

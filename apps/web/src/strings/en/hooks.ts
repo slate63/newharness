@@ -1,1 +1,27 @@
-export const hooks = {} as const;
+export const hooks = {
+  title: "At fixed points", lead: "Something that always happens at a certain point of the work, whatever the model decides.", create: "New", empty: "Nothing is set to happen yet.",
+  groups: { user: "Yours", project: "From projects", workspace: "From workspaces", plugin: "From plugins" }, inProject: (name: string) => `Project ${name}`, inWorkspace: (name: string) => `Workspace ${name}`, aPlugin: "A plugin",
+  points: { start: "At the start", message: "With each message", "before-tool": "Before a tool", "after-tool": "After a tool", end: "At the end of the work", question: "When it needs you" },
+  does: { note: "Reminds the assistant", refuse: "Refuses", helper: (name: string) => `Has the work checked by ${name}`, command: "Runs a command", address: (host: string) => `Sends to ${host}` },
+  refuses: (tools: string, pattern: string) => `Refuses ${tools}${pattern ? ` on ${pattern}` : ""}`, around: (tools: string, pattern: string) => `${tools}${pattern ? ` on ${pattern}` : ""}`, everyTool: "every tool",
+  changed: "Changed: look again", needsLook: "Not agreed to yet", unused: (keys: string) => `Not used here: ${keys}`, switchOn: (name: string) => `Switch on ${name}`, more: (name: string) => `More for ${name}`,
+  lookAndAgree: "Look and agree", look: "Look at it", lookAt: (name: string) => `Look at ${name}`, delete: "Delete", deleteTitle: (name: string) => `Delete ${name}?`, deleteText: "It is deleted from the server and happens no more.",
+  newTitle: "New at a fixed point", editTitle: (name: string) => `Edit ${name}`, name: "Name", when: "When", what: "What",
+  actions: { note: "Remind the assistant", refuse: "Refuse", helper: "Have the work checked", command: "Run a command", address: "Send to an address" },
+  actionHelp: {
+    note: "The assistant gets your text.", refuse: "The tool is not used, and the assistant hears why.", helper: "A helper looks at what changed. When it finds something, the assistant goes on.",
+    command: "In the workspace, without any network. What happened is its input.", address: "Another program is told what happened.",
+  },
+  text: "Text", reason: "Reason", reasonHelp: "The assistant reads it.", tools: "Tools", toolsHelp: "With none ticked it holds for every tool.",
+  pattern: "Only for", patternHelp: "A path such as **/.env*, the name of an MCP tool such as mail.*, or for a command a text in it. Empty means always.", notALock: "A reminder, not a lock: a command can be written in many ways.",
+  helper: "Helper", task: "What to look at", taskStart: "Check that what changed does what I asked for, and that nothing else broke.", rounds: "Most rounds", roundsHelp: "How often the assistant may be sent back for each message.",
+  command: "Command", commandHelp: "Before a tool, exit code 2 refuses it. At the end, it sends the assistant on. The error output is the reason.", address: "Address", content: "Send the content too",
+  contentHelp: "Without it only facts are sent: the point, the tool, the title of the conversation and how it went.", secret: "Secret for a signature", secretHelp: "It signs what is sent, so that the other side can check it. You can leave it empty.", secretKept: "One is saved. Write another one to replace it.", removeSecret: "Take the secret away",
+  sendsContent: (host: string) => `This sends what the assistant reads and writes with these tools to ${host}, also text from your mail, your files and your MCP servers, and does not ask again.`,
+  where: "Where", places: { agent: "Agent work", chat: "Chats", both: "Both" }, belongs: "Where it belongs", everywhere: "Everywhere", onlyIn: (project: string) => `Only the project ${project}`,
+  seconds: "Most seconds", secondsHelp: "Empty takes the usual time: 10 around a tool, 60 elsewhere.", required: "Refuse the tool when this cannot run",
+  saved: (name: string) => `${name} is saved.`, tryIt: "Try it", saveAndTry: "Save and try it", trying: "Trying…", worked: (seconds: number) => `It worked, in ${seconds} seconds.`, failed: "It did not work.", saidNothing: "It said nothing.", tryIn: "Workspace to try it in", choosePlace: "Choose a workspace", noPlace: "Choose a workspace you trust to try this in.",
+  stranger: (place: string) => `${place}: you did not write this. Read it before you agree. If it changes later, it is off until you agree again.`, definition: "What it does", files: "Files it can use", noText: (size: string) => `No text, ${size}`,
+  notCovered: "Files that are not listed here can be changed by the work itself. They are not covered by your agreement.", agree: "Agree and switch on", readAgain: "This changed. Look at it again.",
+  reminded: (name: string) => `${name} reminded the assistant`, wentOn: (name: string) => `${name} sent the assistant on`,
+} as const;

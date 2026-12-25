@@ -25,7 +25,7 @@ import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { atLimit, goOnNotice, isPaused, isStep, listLeft, listNotice, look, lookDue, looking, mostSentBack, type OpenList, openList, progressNotice, standsStill } from "./progress.ts";
 import { buildPrefix, instructionsHash, offersWeb, type PrefixPart } from "./prefix.ts";
 import { filesIn, mayRefusePictures, newPictures, pictureRefused, refusedNotice } from "./refused-pictures.ts";
-import { blockCall, type ContentOf, leftOutOf, loadPictures, nextStep, render, type Rendered, sameModel } from "./render.ts";
+import { blockCall, type ContentOf, isOnlyShown, leftOutOf, loadPictures, nextStep, render, type Rendered, sameModel } from "./render.ts";
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
 import { summaryMessages } from "./summary-messages.ts";
@@ -126,6 +126,11 @@ function timesOf(run: Run): { times?: RequestTimes } {
 }
 export type Watch = { event: (event: ConversationEvent) => void; delta: (part: "text" | "reasoning" | "tool", text: string) => void; activity: (activity: "queued" | "running" | "waiting") => void };
 
+/** A call as the tool is about to get it: its arguments were checked. */
+export type CheckedCall = { id: string; name: string; args: unknown };
+/** Text for the model, ready to stand in the history. `outside`: the person did not write it. */
+export type AddedText = { text: string; outside: boolean };
+
 /** What the rest of the core adds to a conversation. Later milestones plug in here. */
 export type EngineHooks = {
   /**
@@ -168,6 +173,14 @@ export type EngineHooks = {
   beforeAgain: (space: UserSpace, conversation: StoredConversation, event: EventOf<"user">, append: (notice: EventOf<"notice">["body"]) => ConversationEvent) => Promise<void>;
   /** Before each turn of a model. `own`: whether the conversation itself ran commands or helpers just before. */
   atTurn: (space: UserSpace, conversation: StoredConversation, own: boolean, append: (notice: EventOf<"notice">["body"]) => ConversationEvent) => Promise<void>;
+  /** Before the first step of a model for each new message, never while it is being sent and never for a helper. `first`: nobody wrote anything before it. */
+  atMessage: (space: UserSpace, conversation: StoredConversation, event: EventOf<"user">, first: boolean, append: (notice: EventOf<"notice">["body"]) => ConversationEvent, signal: AbortSignal) => Promise<void>;
+  /** After the arguments were checked and before anybody is asked for a permission. Whoever refuses says so to the model. */
+  beforeTool: (space: UserSpace, conversation: StoredConversation, call: CheckedCall, signal: AbortSignal) => Promise<{ refuse?: AddedText }>;
+  /** After a call that was carried out, also one that failed. What it adds stands below the result, however long that is. */
+  afterTool: (space: UserSpace, conversation: StoredConversation, call: CheckedCall, result: ToolOutput, signal: AbortSignal) => Promise<{ add?: AddedText[] }>;
+  /** Once a reply would end the work of a conversation that is no helper's. With `goOn`, whose label begins with `go-on:`, the model goes on. */
+  atEnd: (space: UserSpace, conversation: StoredConversation, context: Pick<ToolContext, "conversation" | "signal" | "outputCap" | "ask">) => Promise<{ goOn?: EventOf<"notice">["body"] }>;
   /** Waits until the files it works on stand still, or until it is stopped. */
   still: (conversation: StoredConversation, signal: AbortSignal) => Promise<void>;
   /** After the conversation comes to rest. */
@@ -182,7 +195,7 @@ export const defaultHooks: EngineHooks = {
     writeFileSync(join(folder, `${name}.txt`), text);
     return join(folder, `${name}.txt`);
   },
-  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 200, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, unattended: () => undefined, heldBack: async () => undefined, atTurn: async () => {}, beforeAgain: async () => {}, still: async () => {}, chatLimit: () => 3, beforeTurn: async () => {}, settled: () => {},
+  describeReply: () => ({}), work: () => ({ todo: [], background: [], jobId: null }), turnLimit: () => 200, helpersAtOnce: () => 1, recorded: () => {}, waiting: () => false, unattended: () => undefined, heldBack: async () => undefined, atTurn: async () => {}, beforeAgain: async () => {}, still: async () => {}, chatLimit: () => 3, beforeTurn: async () => {}, atMessage: async () => {}, beforeTool: async () => ({}), afterTool: async () => ({}), atEnd: async () => ({}), settled: () => {},
 };
 
 /** Runs conversations: one loop per conversation, driven only by what its history says comes next. */
@@ -840,6 +853,8 @@ export class Engine {
     let steps = 0;
     /** Another model takes over only before the first request of a run and after a message was read, never between other steps. */
     let mayChange = true;
+    /** Messages that `atMessage` was told of. */
+    const met = new Set<string>();
     await this.#hooks.still(store.get(id), signal);
     if (run.again && !signal.aborted) {
       run.again = false;
@@ -863,6 +878,7 @@ export class Engine {
         mayChange = true;
         continue;
       }
+      if (next.step !== "tools" && !run.ask && (await this.#meet(space, run, path, met))) continue;
       if (next.step === "done") {
         if (swarmOwed(path) && this.#mayHandOn(space, run)) { this.append(space, id, "notice", swarmAgain); continue; }
         const list = this.#leftOpen(space, run, path);
@@ -872,7 +888,12 @@ export class Engine {
           continue;
         }
         const goal = this.#goalLeft(space, run, path);
-        if (!goal) return;
+        if (!goal) {
+          const goOn = await this.#atEnd(space, run, path);
+          if (!goOn || signal.aborted) return;
+          this.append(space, id, "notice", goOn);
+          continue;
+        }
         if (goal.checks >= mostChecks) { run.limit = run.turns.count; return this.#fail(space, run, goalLeft, "stopped"); }
         this.append(space, id, "notice", checkNotice(goal.text));
         continue;
@@ -941,6 +962,27 @@ export class Engine {
         throw error;
       }
     }
+  }
+  /** Tells of the messages that nothing has answered yet, each once. Says whether there were any. */
+  async #meet(space: UserSpace, run: Run, path: readonly ConversationEvent[], met: Set<string>): Promise<boolean> {
+    const from = path.findLastIndex((event) => event.kind === "assistant" || event.kind === "tool") + 1;
+    let any = false;
+    for (const [index, event] of path.entries()) {
+      if (index < from || event.kind !== "user" || met.has(event.id) || run.abort.signal.aborted) continue;
+      met.add(event.id);
+      any = true;
+      const id = run.conversationId;
+      await this.#hooks.atMessage(space, space.conversation(id), event, !path.slice(0, index).some((each) => each.kind === "user"), (notice) => this.append(space, id, "notice", notice), run.abort.signal);
+    }
+    return any;
+  }
+  /** What the model has to go on with although it is done. Nothing for a helper, or after a reply that did not end by itself. */
+  async #atEnd(space: UserSpace, run: Run, path: readonly ConversationEvent[]): Promise<EventOf<"notice">["body"] | undefined> {
+    const last = path.findLast((event) => event.kind === "assistant");
+    if (run.ask || !run.turns.count || last?.kind !== "assistant" || !isStep(last)) return undefined;
+    const conversation = space.conversation(run.conversationId);
+    const outputCap = Math.min(mostOutput, Math.floor(this.#windowNow(space, this.#render(space, run.conversationId) as Rendered) * 0.05));
+    return (await this.#hooks.atEnd(space, conversation, { conversation, signal: run.abort.signal, outputCap, ask: (request, signal) => this.#ask(space, run, request, signal) })).goOn;
   }
   /** Whether the work can be handed to helpers now. With commands as plain text there is no way to call `delegate`. */
   #mayHandOn(space: UserSpace, run: Run): boolean {
@@ -1158,7 +1200,7 @@ export class Engine {
     const step = space.storeFor(id).path(id).findLast((event) => event.kind === "assistant" && event.body.toolCalls.some((each) => each.id === call.id));
     const startedBy = step?.kind === "assistant" ? step.body.startedBy : undefined;
     const outputCap = Math.min(mostOutput, Math.floor(this.#windowNow(space, rendered) * 0.05));
-    const finish = async (name: string, output: ToolOutput, invalid = false) => {
+    const finish = async (name: string, output: ToolOutput, invalid = false, added: readonly AddedText[] = []) => {
       const body = output.text === "" ? "(The tool returned nothing.)" : output.text;
       let capped = output.uncapped ? { text: body, cut: false } : capText(body, outputCap, "");
       let spill: string | undefined;
@@ -1167,9 +1209,9 @@ export class Engine {
         capped = capText(body, outputCap, `Read the rest with the read tool, path ${spill}`);
       }
       // What the person asked for says nothing about whether the model can make calls.
-      const detail = { ...(output.detail as object | undefined), ...(output.keep ? { keep: true } : {}), ...(invalid && !startedBy ? { invalid: true } : {}) };
+      const detail = { ...(output.detail as object | undefined), ...(output.keep ? { keep: true } : {}), ...(invalid && !startedBy ? { invalid: true } : {}), ...(added.some(({ outside }) => outside) ? { addedOutside: true } : {}) };
       this.append(space, id, "tool", {
-        callId: call.id, name, ok: output.ok !== false, text: capped.text, summary: output.summary.slice(0, 200), ...(spill ? { spill } : {}), ...(Object.keys(detail).length ? { detail } : {}),
+        callId: call.id, name, ok: output.ok !== false, text: [capped.text, ...added.map(({ text }) => text)].join("\n\n"), summary: output.summary.slice(0, 200), ...(spill ? { spill } : {}), ...(Object.keys(detail).length ? { detail } : {}),
       });
     };
     // The person chooses from what there is today. The model keeps to what the conversation began with.
@@ -1195,12 +1237,22 @@ export class Engine {
       ask: (request, signal) => this.#ask(space, run, request, signal), away: run.away,
       stream: (text) => this.#bus.toOpen(space.id, id, { type: "conversation.delta", id, part: "output", text }),
     };
+    const { signal } = run.abort;
+    const asked: CheckedCall = { id: call.id, name: tool.name, args: args.data };
+    const { refuse } = await this.#hooks.beforeTool(space, conversation, asked, signal);
+    if (signal.aborted) return;
+    // Nothing was read or changed, as after a no of the person.
+    if (refuse) return finish(tool.name, { ok: false, text: refuse.text, summary: "refused by a rule", detail: { notAllowed: true, byRule: true, ...(refuse.outside ? { addedOutside: true } : {}) } });
+    const done = async (output: ToolOutput) => {
+      const { add } = await this.#hooks.afterTool(space, conversation, asked, output, signal);
+      await finish(tool.name, output, false, add);
+    };
     try {
-      await finish(tool.name, await tool.run(args.data as never, context));
+      await done(await tool.run(args.data as never, context));
     } catch (error) {
-      if (run.abort.signal.aborted) return;
+      if (signal.aborted) return;
       if (!(error instanceof UserError)) this.#log(`Tool ${tool.name}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
-      await finish(tool.name, { ok: false, text: error instanceof UserError ? error.message : `The tool failed: ${error instanceof Error ? error.message : String(error)}`, summary: "failed" });
+      await done({ ok: false, text: error instanceof UserError ? error.message : `The tool failed: ${error instanceof Error ? error.message : String(error)}`, summary: "failed" });
     }
   }
   /** How many times in a row, before this one, the model made the identical call. */
@@ -1622,7 +1674,7 @@ export class Engine {
     // What the model was to be told meanwhile, such as a new permission mode, is in neither the request for the summary nor the new prefix.
     // That a picture was refused was in the request, and its message says that it was not shown.
     const path = store.path(id);
-    for (const event of path.slice(path.findIndex((entry) => entry.id === start) + 1)) if (event.kind === "notice" && event.body.label !== pictureRefused) this.append(space, id, "notice", event.body);
+    for (const event of path.slice(path.findIndex((entry) => entry.id === start) + 1)) if (event.kind === "notice" && event.body.label !== pictureRefused && !isOnlyShown(event.body)) this.append(space, id, "notice", event.body);
     // A skill closed while the summary was written is not carried on, but the summary may still speak of it.
     const { skills } = space.conversation(id);
     for (const skill of before) if (!skills.some((entry) => entry.name === skill.name)) this.append(space, id, "notice", closedNotice(skill.name));

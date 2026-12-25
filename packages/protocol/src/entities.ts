@@ -221,7 +221,7 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
     callId: z.string(), name: z.string(), ok: z.boolean(), text: z.string(), summary: z.string(), spill: z.string().optional(), detail: z.unknown().optional(),
   }) }),
   /** Text given to the model outside a user message: a permission change, an offered skill, a new file. */
-  z.object({ ...base, kind: z.literal("notice"), body: z.object({ text: z.string(), label: z.string(), /** Pictures that the model program did not accept, which are left out from here on. */ pictures: z.array(id).optional(), /** The person's condition, only with the label `goal`. */ goal: z.string().max(2000).optional() }) }),
+  z.object({ ...base, kind: z.literal("notice"), body: z.object({ text: z.string(), label: z.string(), /** Pictures that the model program did not accept, which are left out from here on. */ pictures: z.array(id).optional(), /** The person's condition, only with the label `goal`. */ goal: z.string().max(2000).optional(), /** It holds text that the person did not write. */ outside: z.boolean().optional(), /** Names of what of the person's own went into it. */ private: z.array(z.string()).optional() }) }),
   /** Collapses older tool results to one line each. */
   z.object({ ...base, kind: z.literal("trim"), body: z.object({ collapsed: z.array(z.string()) }) }),
 ]);

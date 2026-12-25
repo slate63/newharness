@@ -2,9 +2,9 @@ import { whenSettled } from "./layers.ts";
 import { askToLeave, whenLeft } from "./leaving.ts";
 import { createStore } from "./store.ts";
 
-export type SettingsSection = "helpers" | "general" | "phone" | "models" | "permissions" | "git-hosts" | "account" | "privacy" | "storage" | "users" | "server" | "address" | "audit" | "api";
+export type SettingsSection = "helpers" | "hooks" | "general" | "phone" | "models" | "permissions" | "git-hosts" | "account" | "privacy" | "storage" | "users" | "server" | "address" | "audit" | "api";
 export type Route = { screen: "new"; projectId?: string } | { screen: "pull"; id: string } | { screen: "preview"; id: string } | { screen: "review"; id: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "library"; /** The item beside the list. */ id: string | null } | { screen: "shared"; /** The share, somebody else's or one's own. */ id: string } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null } | { screen: "address-check"; token: string };
-const sections: readonly string[] = ["helpers", "general", "phone", "models", "permissions", "git-hosts", "account", "privacy", "storage", "users", "server", "address", "audit", "api"];
+const sections: readonly string[] = ["helpers", "hooks", "general", "phone", "models", "permissions", "git-hosts", "account", "privacy", "storage", "users", "server", "address", "audit", "api"];
 
 /** Holds the place of a part that is left out. */
 const nothing = "-";

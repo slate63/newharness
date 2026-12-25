@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { AddressScreen } from "../address/address-screen.tsx";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { HelpersScreen } from "../helpers/helpers-screen.tsx";
+import { HooksScreen } from "../hooks/hooks-screen.tsx";
 import type { SettingsSection } from "../state/route.ts";
 import { useIsAdministrator } from "../state/server-info.ts";
 import { strings } from "../strings.ts";
@@ -23,7 +24,7 @@ const words = strings.settings;
 export function SettingsScreen({ section }: { section: SettingsSection }) {
   const administrator = useIsAdministrator();
   const screens: Record<SettingsSection, ReactNode> = {
-    helpers: <HelpersScreen />, general: <GeneralSettings />, phone: <PhoneSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, "git-hosts": <GitHostSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />, api: <ApiSettings />,
+    helpers: <HelpersScreen />, hooks: <HooksScreen />, general: <GeneralSettings />, phone: <PhoneSettings />, models: <ModelSettings />, permissions: <PermissionSettings />, "git-hosts": <GitHostSettings />, account: <AccountSettings />, privacy: <ConnectionLog />, storage: <StorageSettings />, api: <ApiSettings />,
     users: administrator ? <UsersSettings /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     server: administrator ? <ServerSettingsScreen /> : <Notice tone="warn">{words.notAllowed}</Notice>,
     address: administrator ? <AddressScreen /> : <Notice tone="warn">{words.notAllowed}</Notice>,

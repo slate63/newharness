@@ -3,25 +3,8 @@
  * is meant for a call. Nothing here runs anything, reads a file or opens a connection: it only turns text into shapes.
  * A file may come from a stranger, so nothing in it is run as a regular expression and its size has a limit.
  */
+import { hookActionsAt, type HookAction, type HookDraft, type HookPoint } from "@newharness/protocol";
 
-export type HookPoint = "start" | "message" | "before-tool" | "after-tool" | "end" | "question";
-export type HookAction =
-  | { kind: "note"; text: string }
-  | { kind: "refuse"; reason: string }
-  | { kind: "helper"; helper: string; task: string; rounds: number }
-  | { kind: "command"; command: string }
-  | { kind: "address"; url: string; content: boolean };
-/** A hook as a person or a file writes it. The same fields as the shape of the protocol will have. */
-export type HookDraft = {
-  name: string; point: HookPoint;
-  /** This app's names. None means all. */
-  tools: string[];
-  /** A glob on the path or on the full name of an MCP server's tool. For `run`, text to find in the command. Empty fits every call. */
-  pattern: string;
-  in: "agent" | "chat" | "both"; action: HookAction;
-  /** Null takes the usual time of the point. */
-  seconds: number | null; required: boolean;
-};
 /** The neutral shape is that of agent-plugins.org, the common one that of files written for large coding tools. */
 export type HookShape = "neutral" | "common";
 export type FileHook = HookDraft & {
@@ -34,6 +17,8 @@ export type FileHook = HookDraft & {
   shape: HookShape;
   /** The file's word for the point. When the app has no such point, `point` is only a stand-in and `problem` says so. */
   event: string;
+  /** Its point, or the file's word where there is none, and its number there: what it is known by, whatever its name. */
+  key: string;
 };
 export type HookAnswer = {
   /** The call is not made, with this reason. */
@@ -75,12 +60,8 @@ const matcherNames: Record<string, string> = {
   Read: "read", Edit: "edit", Write: "write", Bash: "run", Grep: "search", Glob: "search", Task: "delegate",
   read: "read", edit: "edit", write: "write", run: "run", search: "search", delegate: "delegate", call_tool: "call_tool",
 };
-const actionsAt: Record<HookPoint, HookAction["kind"][]> = {
-  start: ["note", "command", "address"], message: ["note", "command", "address"], "before-tool": ["refuse", "command", "address"],
-  "after-tool": ["note", "command", "address"], end: ["note", "helper", "command", "address"], question: ["address"],
-};
 /** Whether a hook at this point can have this kind of action. */
-export const mayDo = (point: HookPoint, kind: HookAction["kind"]): boolean => actionsAt[point].includes(kind);
+export const mayDo = (point: HookPoint, kind: HookAction["kind"]): boolean => hookActionsAt[point].includes(kind);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const words = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -283,8 +264,8 @@ export function readHooks(text: string, place: string): { hooks: FileHook[]; pro
       const numbered = `${key} ${number}`;
       if (typeof read === "string") {
         const command = isRecord(handler) ? words(handler.command).slice(0, 4000) : "";
-        hooks.push({ name: numbered, point: point ?? "start", tools: [], pattern: "", in: "agent", action: { kind: "command", command }, seconds: null, required: false, unused: [], problem: read, files: [], shape, event });
-      } else hooks.push({ ...read, name: read.name || numbered, point: point as HookPoint, problem: "", shape, event });
+        hooks.push({ name: numbered, point: point ?? "start", tools: [], pattern: "", in: "agent", action: { kind: "command", command }, seconds: null, required: false, unused: [], problem: read, files: [], shape, event, key: numbered });
+      } else hooks.push({ ...read, name: read.name || numbered, point: point as HookPoint, problem: "", shape, event, key: numbered });
     }
   }
   return { hooks, problem: "" };

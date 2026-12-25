@@ -10,6 +10,8 @@ import { filesToTake, takeFiles } from "../files/keep.ts";
 import { cannotGoBack } from "../files/overview.ts";
 import { isOffered, offeredChanges, offeredRevert } from "../folders/undo.ts";
 import { helpersOf } from "../helpers/own.ts";
+import { hooksChanged } from "../hooks/feature.ts";
+import { hooksOf } from "../hooks/store.ts";
 import { memoryChanged } from "./knowledge-handlers.ts";
 import { needWorkflowsShown } from "../pulls/commit.ts";
 import { webAtFirst } from "../online/switch.ts";
@@ -152,6 +154,7 @@ export const workspaceHandlers: Handlers = {
       await s.connectors.stopOfWorkspace(space.id, id);
       await s.workspaceManager.delete(space, id);
       await forgetServers(s, space, id);
+      if (hooksOf(s).removePlace(space, id)) await hooksChanged(s, space);
       if (helpersOf(s).removePlace(space, id)) { s.bus.toUser(space.id, { type: "helpers.changed" }); memoryChanged(s, space); }
       if (s.projects.leaveWorkspace(space, id)) s.bus.toUser(space.id, { type: "projects.changed" });
       return {};

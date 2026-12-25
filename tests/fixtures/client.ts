@@ -1,6 +1,6 @@
 import { request } from "node:http";
 import { WebSocket } from "ws";
-import type { MethodName, Params, PushedEvent, Result, SignInState } from "../../packages/protocol/src/index.ts";
+import { type MethodName, methods, type Params, type PushedEvent, type Result, type SignInState } from "../../packages/protocol/src/index.ts";
 
 type Reply = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
 
@@ -72,7 +72,12 @@ export class TestClient {
     return new Promise((resolve, reject) => {
       if (this.#socket?.readyState !== WebSocket.OPEN) return reject(new Error("The connection is closed."));
       const answered = sayIfLate(() => `no answer to ${method} ${JSON.stringify(params).slice(0, 200)}. The connection is ${this.#socket?.readyState === WebSocket.OPEN ? "open" : "not open"}.`);
-      this.#waiting.set(id, { resolve: (value) => { answered(); resolve(value); }, reject: (error) => { answered(); reject(error); } });
+      this.#waiting.set(id, { resolve: (value) => {
+        answered();
+        // The page refuses an answer that does not fit the protocol, so a test must not pass with one.
+        const problem = Object.hasOwn(methods, method) ? methods[method as MethodName].result.safeParse(value).error : undefined;
+        if (problem) reject(new Error(`The answer to ${method} does not fit the protocol: ${problem.message}`)); else resolve(value);
+      }, reject: (error) => { answered(); reject(error); } });
       this.#socket?.send(JSON.stringify({ id, method, params, ...(confirm ? { confirm } : {}) }));
     });
   }

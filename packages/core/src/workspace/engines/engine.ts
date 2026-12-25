@@ -29,7 +29,7 @@ export type EnginePlace = {
   author?: () => GitAuthor | null;
 };
 
-export type CommandOptions = { timeoutMs?: number; signal: AbortSignal; onOutput?: (text: string) => void; environment?: Record<string, string> };
+export type CommandOptions = { timeoutMs?: number; signal: AbortSignal; onOutput?: (text: string) => void; environment?: Record<string, string>; /** With false it reaches no host, whatever the workspace allows. */ network?: false };
 /** Who stopped a command before it ended by itself. */
 export type StoppedBy = "person" | "assistant";
 /** Once `running` is false, all that the command printed is at `outputPath`. */

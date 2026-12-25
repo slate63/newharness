@@ -258,6 +258,8 @@ export function LiveReply({ partial, waiting, showHead, model }: { partial: Part
   );
 }
 
+const Told = ({ line, text }: { line: string; text: string }) => <details className="quiet-note"><summary>{line}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
+
 /** The core labels its notices "kind:name". Loaded instructions can be read; the rest is one quiet line. */
 function NoticeView({ label, text }: { label: string; text: string }) {
   const words = strings.skills;
@@ -265,6 +267,13 @@ function NoticeView({ label, text }: { label: string; text: string }) {
   if (kind === "skill") return <details className="quiet-note"><summary>{words.loaded(name)}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
   if (kind === "background") return <details className="quiet-note"><summary>{strings.commands.news(name.split(":")[0] ?? "")}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
   if (kind === "comments") return <details className="quiet-note"><summary>{strings.comments.count(Number(name))}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
+  if (kind === "hook") return <Told line={strings.hooks.reminded(name)} text={text} />;
+  // The id stands before the name, because two can have the same one.
+  if (kind === "go-on" && name.startsWith("hook:")) return <Told line={strings.hooks.wentOn(name.slice(name.indexOf(" ") + 1))} text={text} />;
+  if (kind === "shown") {
+    const [line = "", ...rest] = text.split("\n");
+    return rest.length ? <Told line={line} text={rest.join("\n").trim()} /> : <p className="quiet-note" dir="auto">{line}</p>;
+  }
   const told = itemTold(label, text) ?? researchTold(label, text);
   if (told) return <p className="quiet-note" title={text}>{told}</p>;
   if (label === "shared-from") return <p className="marker" role="note"><span dir="auto">{text.split("\n")[0]}</span></p>;

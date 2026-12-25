@@ -99,7 +99,7 @@ export function buildItems(events: ConversationEvent[], head: string | null): It
 }
 
 /** Things the model was told that say nothing to the reader. */
-const isHidden = (event: Marker): boolean => (event.kind === "prefix" && event.body.reason === "start") || (event.kind === "notice" && event.body.label === "hint");
+const isHidden = (event: Marker): boolean => (event.kind === "prefix" && event.body.reason === "start") || (event.kind === "notice" && (event.body.label === "hint" || (event.body.label.startsWith("shown:") && !event.body.text)));
 
 function attachResult(steps: Step[], result: EventOf<"tool">): void {
   for (const step of steps.toReversed()) {

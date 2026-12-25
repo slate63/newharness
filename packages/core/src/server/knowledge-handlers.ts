@@ -4,6 +4,8 @@ import { largestAttachment } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
 import { modelName } from "../files/made.ts";
 import { helpersOf } from "../helpers/own.ts";
+import { hooksChanged } from "../hooks/feature.ts";
+import { hooksOf } from "../hooks/store.ts";
 import { isShelf, moveToShelf } from "../items/shelf.ts";
 import type { UserSpace } from "../users/space.ts";
 import { readBody } from "./body.ts";
@@ -31,6 +33,8 @@ export const knowledgeHandlers: Handlers = {
         s.bus.toUser(user.id, { type: "conversation.deleted", id: conversation.id });
       }
       s.skills.library(space).removeProject(id);
+      // Before the project itself, whose end takes the rows along that say which secrets they have.
+      if (hooksOf(s).removePlace(space, id)) await hooksChanged(s, space);
       s.projects.delete(space, id);
       if (helpersOf(s).removePlace(space, id)) { s.bus.toUser(space.id, { type: "helpers.changed" }); memoryChanged(s, space); }
       projectsChanged(s, space);

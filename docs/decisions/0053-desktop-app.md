@@ -26,7 +26,7 @@ The owner wants a small app for the Mac, and later for other systems. It shows t
 - A window takes no key and no click in its first half second, and waits as long again after each that came too early. A key that was held since before does not count.
 - One question is asked at a time. Each is a new window with a wait of its own, and what it shows does not change.
 
-**The page can ask the app for six things and no more.** It can hear which folders are linked, bring up the app's windows for choosing a folder, for connecting and for the list of folders, have a notification shown, and have a file of a linked folder shown in the file manager. It gets no power by that:
+**The page in the main window can ask the app for six things and no more.** It can hear which folders are linked, bring up the app's windows for choosing a folder, for connecting and for the list of folders, have a notification shown, and have a file of a linked folder shown in the file manager. It gets no power by that:
 
 - Whatever links, allows, changes or connects is decided in a window of the app. The page hears only how it ended, and cannot give such a window any words.
 - The app checks at every call, in its own program, that the window's own page asks and that it is the server's page at that moment. A frame is refused, and so is a page of the server that is shown without its rights.
@@ -41,6 +41,20 @@ What the page gets is checked in the page as well, since app and server can be o
 **The address is asked for in a window too.** There is no switch for it on the command line, because whoever can start the app with words of their own, such as a link, could name another server. The same window says when the server cannot be reached.
 
 **A server never has Electron.** The image leaves the package out of its install, and the package fetches its program only when somebody asks for it.
+
+## A key from anywhere
+
+A key that works in every program opens a small window with a message box and, after sending, the reply. The app does not read the screen, the clipboard or what is marked.
+
+**There is no key until the person presses one,** in a window of the app. No page can set it, change it or read it. A letter or number needs two keys held with it, one of them Control or Command. Otherwise typing, copying and pasting would stop working everywhere. The rule holds for the kept file too. Keys that another program has are refused with one sentence, and the old ones stay. The key is given back when it is switched off and when the app ends.
+
+**The small window is held by the same code as the main one:** the same session with its walls and permissions, the same settings of the engine and the same rules for leaving the server's address. It opens the server's page at `?view=quick`, which works in a browser as well.
+
+**Its page gets two calls, not all.** It can have a notification shown, because the server tells only the page that was used last. It can also have a conversation shown in the main window. It names only the conversation, and only while its window is in front. Folders, connecting and showing files belong to the main window.
+
+**Two windows get no more than one.** One place answers both. The limits per minute, the one window that asks and the question about an address elsewhere are shared.
+
+**What stays while the window is hidden:** the text and the chat. The app itself hides the window on Escape, so a page cannot prevent it. The window is never above all others, so a question of the app stays in front of it. When the session ends, the page forgets everything, also while it is hidden. If somebody else is signed in when it comes back from a lost connection, it loads anew. When the server cannot be reached at the first press, the main window says so. Closing the main window ends the app, and the small one with it.
 
 ## What was tested
 

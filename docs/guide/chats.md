@@ -35,6 +35,10 @@ Some model programs answer with whatever model they have loaded, also when they 
 
 What **Check abilities** in **Settings, Models** found out no longer holds when the model behind a name changes, so its tools and reasoning are shown as *not checked*. Check again to know what the model can do now. If the new model has to be spoken to in another way, it reads the chat again at your next message.
 
+## A small page for a quick question
+
+Put `/?view=quick` behind the address of your server, and you get only a message box with its choice of model and, after sending, the reply. **Open in the window** shows the chat with everything around it, in a tab of its own. **New chat** begins the next one. The chats are ordinary ones and stand in your list like any other.
+
 ## What a reply took
 
 Under each finished reply stands how many tokens went to the model, how many it wrote and how long it all took, such as *2,140 in · 310 out · 12 s*. Click it for the rest:

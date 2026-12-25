@@ -65,6 +65,8 @@ The page of a pull request shows:
 
 **Merge** names the commit it merges. When somebody has pushed a newer one meanwhile, nothing is merged, and you look at it again first.
 
+**Watch** tells you when a check fails, when all have passed, when somebody else remarks on it, and when it is merged or closed. NewHarness asks the host for that: every 20 seconds while you look at the page, every minute while checks run, else every 5 minutes, and every half hour after a day without change. It ends by itself when the pull request is merged or closed, or after 14 days without change. You can watch 20 at a time. Which of your devices are told is set under **Phone and notifications** in the settings.
+
 When the host does not answer, the page shows how it was when it last did, and when that was.
 
 ## Change or remove it

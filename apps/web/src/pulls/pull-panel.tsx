@@ -74,6 +74,13 @@ function PullView({ id }: { id: string }) {
     void lookAgain(id).then(() => refreshPull(id)).then(() => tell(null), (error: unknown) => tell(explain(error)));
     return () => { wanted = false; };
   }, [id]);
+  const isWatched = pull?.watching ?? false;
+  useEffect(() => {
+    if (!isWatched) return;
+    // As long as it is looked at, the server asks the host more often. What is new arrives by itself.
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void lookAgain(id); }, 20_000);
+    return () => clearInterval(timer);
+  }, [id, isWatched]);
   const refresh = (): Promise<void> => refreshPull(id).then(() => setAsked({ isAsked: true, problem: null }), (error: unknown) => setAsked({ isAsked: true, problem: explain(error) }));
   if (!pull) return isAsked ? <p>{words.gone}</p> : <Loading label={words.asking} />;
   const { address, head, base, author, body, checkedAt, workspaceId } = pull;
@@ -96,7 +103,7 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 
 /** Getting its files here, pushing to it, and merging it. */
 function Steps({ pull }: { pull: Pull }) {
-  const { id, workspaceId, state, fromFork, mergeable, why } = pull;
+  const { id, workspaceId, state, fromFork, mergeable, why, watching } = pull;
   const workspace = useWorkspace(workspaceId);
   const [dialog, setDialog] = useState<"commit" | "merge" | null>(null);
   const [workflows, setWorkflows] = useState<string[] | null>(null);
@@ -112,9 +119,11 @@ function Steps({ pull }: { pull: Pull }) {
       <div className="row-actions">
         {workspace && !isHere && <ActionButton small blocked={busy} hint={words.checkoutHelp} action={() => changeWorkspace(call("pulls.checkout", { id }))}>{words.checkout}</ActionButton>}
         {isHere && !fromFork && (changed > 0 ? <Button small needsServer blocked={busy} onClick={() => setDialog("commit")}>{strings.pulls.commit.andPush}</Button> : <ActionButton small blocked={busy} action={() => push()}>{words.push}</ActionButton>)}
+        <ActionButton small icon="bell" action={() => attempt(async () => putPull(await call("pulls.watch", { id, on: !watching })))}>{watching ? words.unwatch : words.watch}</ActionButton>
         <Button small look="primary" needsServer blocked={mergeable === "yes" ? null : why || words.mergeUnknown} onClick={() => setDialog("merge")}>{words.merge}</Button>
       </div>
       {mergeable !== "yes" && <p className="help">{why || words.mergeUnknown}</p>}
+      {watching && <p className="help">{words.watching}</p>}
       {workspace && isHere && <p className="help">{words.onBranch(workspace.name)} {fromFork && words.fork}</p>}
       {dialog === "commit" && <CommitDialog workspaceId={workspaceId} pull={pull} onClose={() => setDialog(null)} />}
       {dialog === "merge" && <MergeDialog pull={pull} onClose={() => setDialog(null)} />}

@@ -15,8 +15,12 @@ export type StoredPull = PullFacts & Pick<Pull, "conversationId" | "remarksCut" 
   known: string | null;
   /** When the person last looked at it. */
   askedAt: string;
+  /** When something in it last was another than before. */
+  changedAt?: string;
 };
 export type KeptPull = StoredPull & Pick<Pull, "id" | "version" | "workspaceId" | "hostId">;
+/** `byPerson`: a person asked for it and sees it. */
+type Taker = (space: UserSpace, before: KeptPull, after: KeptPull, byPerson: boolean) => void;
 type Place = { adapter: FullAdapter; ask: HostRequest; path: string; hostId: string };
 
 /** As many files as a host is asked for. */
@@ -49,7 +53,13 @@ export class Pulls {
   readonly #s: Services;
   /** Workspaces in which one of these steps is going on. */
   readonly #busy = new Map<string, string>();
+  readonly #takers: Taker[] = [];
   constructor(services: Services) { this.#s = services; }
+
+  /** Called after the host said something of a pull request that was kept before. */
+  onTaken(taker: Taker): void { this.#takers.push(taker); }
+  /** The name of the account it is asked with, or nothing. */
+  accountOf(space: UserSpace, { hostId }: KeptPull): string { return gitHosts(this.#s).signIns(space).find(({ id }) => id === hostId)?.userName ?? ""; }
 
   // ----- what is kept -----
 
@@ -65,16 +75,17 @@ export class Pulls {
   }
   /** Those that are watched. */
   watched(space: UserSpace): KeptPull[] { return this.#all(space, "watched", "").filter(({ watching }) => watching); }
-  shown(space: UserSpace, { known: _known, askedAt: _askedAt, ...pull }: KeptPull): Pull {
+  shown(space: UserSpace, { known: _known, askedAt: _askedAt, changedAt: _changedAt, ...pull }: KeptPull): Pull {
     return shownToPerson({ ...pull, conversationId: pull.conversationId !== null && this.#hasConversation(space, pull.conversationId) ? pull.conversationId : null });
   }
   #hasConversation(space: UserSpace, id: string): boolean { try { space.conversation(id); return true; } catch (error) { if (error instanceof UserError) return false; throw error; } }
 
   /** Writes it, and tells the person's pages when something in it is another than before. That it was asked for says nothing new. */
   keep(space: UserSpace, { id, version: _version, workspaceId, hostId, ...stored }: Omit<KeptPull, "version"> & { version?: number }): KeptPull {
-    const { checkedAt: _checkedAt, askedAt: _askedAt, known: _known, ...said } = stored;
+    const { checkedAt: _checkedAt, askedAt: _askedAt, known: _known, changedAt: _changedAt, ...said } = stored;
     const hash = sha256(JSON.stringify(said)), before = space.db.get("SELECT hash FROM pulls WHERE id = ?", id);
     const isNew = before?.hash !== hash;
+    if (isNew) stored.changedAt = now();
     space.db.run(
       `INSERT INTO pulls (id, version, hash, updated_at, workspace_id, host_id, number, body) VALUES (?, 1, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET version = pulls.version + ?, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body`,
@@ -85,12 +96,14 @@ export class Pulls {
     return kept;
   }
   /** What the host says now, beside what the person chose. Looked for by its number, because it may have been kept meanwhile. */
-  #take(space: UserSpace, workspaceId: string, hostId: string, facts: PullFacts, change: Partial<StoredPull> = {}): KeptPull {
+  #take(space: UserSpace, workspaceId: string, hostId: string, facts: PullFacts, change: Partial<StoredPull> = {}, byPerson = true): KeptPull {
     const before = this.#all(space, "workspace_id", workspaceId).find((each) => each.hostId === hostId && each.number === facts.number);
     const at = now();
-    return this.keep(space, {
+    const after = this.keep(space, {
       conversationId: null, watching: false, fixing: null, known: null, askedAt: at, id: newId(), workspaceId, hostId, ...before, ...facts, remarksCut: isCut(facts.threads), checkedAt: at, ...change,
     });
+    if (before) for (const taker of this.#takers) taker(space, before, after, byPerson);
+    return this.kept(space, after.id);
   }
 
   list(space: UserSpace, workspaceId: string): Pull[] {
@@ -129,7 +142,7 @@ export class Pulls {
     const facts = await adapter.read(ask, path, pull.number);
     // Its workspace may have been deleted while the host was asked.
     this.kept(space, id);
-    return this.#take(space, pull.workspaceId, hostId, facts, isLookedAt ? { askedAt: now() } : {});
+    return this.#take(space, pull.workspaceId, hostId, facts, isLookedAt ? { askedAt: now() } : {}, isLookedAt);
   }
   async refreshAll(space: UserSpace, workspaceId: string): Promise<Pull[]> {
     const { adapter, ask, path, hostId } = await this.#at(space, workspaceId);

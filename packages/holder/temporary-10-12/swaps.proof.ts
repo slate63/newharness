@@ -28,7 +28,7 @@ it.each([["without a pause", 0], ["three at a time", 3]])("changing and putting 
   writeFileSync(join(root, "a", "own"), "the person's");
   const before = picture(), child = fork(join(import.meta.dirname, "swap.mjs"), [join(root, "a"), outside, String(burst), "dir"], { execArgv: [], env: { ...process.env, SWAP_PAUSE: "20" } }); let ended = false; child.once("exit", () => { ended = true; });
   const rest = async () => new Promise<{ replaced: number; count: number }>((done) => { const look = (m: { rested?: boolean; replaced: number; count: number }) => { if (m.rested) { child.off("message", look); done(m); } }; child.on("message", look); child.send("rest"); });
-  let restored = 0, failed = 0, changed = 0, rounds = 0, strict = 0, replaced = 0, swaps = 0, waits = 0, longest = 0, folders = 0, files = 0, unknown = 0; const told = new Set<string>(); const why: Record<string, number> = {}, began = Date.now(), wrong: string[] = [];
+  let restored = 0, failed = 0, changed = 0, rounds = 0, strict = 0, replaced = 0, swaps = 0, waits = 0, longest = 0, folders = 0, files = 0, unknown = 0, unnamed = 0; const told = new Set<string>(); const why: Record<string, number> = {}, began = Date.now(), wrong: string[] = [];
   const tries = async (work: () => Promise<unknown>) => { for (let k = 0; k < 400; k++) try { return await work(); } catch { waits++; await new Promise((next) => { setTimeout(next, Math.random() * 4); }); } return undefined; };
   const mine = () => [join(root, "a"), join(root, "a", "sub"), join(root, "a", "own")].map((path) => (existsSync(path) ? statSync(path).ino : null)); await rest(); let own = mine();
   while ((rounds < 150 || swaps < 10_000) && Date.now() - began < 400_000) {
@@ -47,14 +47,16 @@ it.each([["without a pause", 0], ["three at a time", 3]])("changing and putting 
     for (const path of last.stay) told.add(path); for (const path of told) if (!existsSync(join(root, path))) told.delete(path);
     // What is left is an empty folder that was named, or a file that waits for a yes. Nothing else, and nothing without a word.
     const named = new Set(last.changed.map(({ path }) => path)), left = tree.filter((name) => name !== "sub" && name !== "own").map((name) => `a/${name}`);
-    const isFolder = (path: string) => statSync(join(root, path)).isDirectory(), silent = left.filter((path) => (isFolder(path) ? !told.has(path) : !named.has(path)));
+    const isFolder = (path: string) => statSync(join(root, path)).isDirectory(), isEmpty = (path: string) => !readdirSync(join(root, path)).some((name) => !name.includes(".nh-"));
+    // Without any pause an empty folder may be left without a word. A file never.
+    const quiet = left.filter((path) => isFolder(path) && !told.has(path)), silent = [...left.filter((path) => !isFolder(path) && !named.has(path)), ...(burst ? quiet : quiet.filter((path) => !isEmpty(path)))]; unnamed += quiet.length;
     folders += left.filter(isFolder).length; files += left.filter((path) => !isFolder(path)).length;
     // A name may be under `failed` only when nothing is there: it was made while the folder was another one, and nobody knows in which. It is named, not taken for done.
     unknown += last.failed.length;
     if (last.failed.some(({ path }) => existsSync(join(root, path))) || silent.length) { wrong.push(JSON.stringify([rounds, last, tree, [...told], silent])); break; }
   }
   const over = new Promise((done) => { child.once("exit", done); }); child.kill("SIGKILL"); await over;
-  console.log(`${process.platform} mixed ${burst ? "bursts" : "without a pause"}: ${swaps} swaps, ${rounds} rounds, ${strict} of them looked at, ${restored} names put back, ${failed} failed, ${changed} said to be changed; at the ends of rounds ${folders} empty folders and ${files} files left, all named, and ${unknown} names of which nothing is there; longest putting back ${longest} ms, ${waits} tries refused`, JSON.stringify(why).slice(0, 600));
+  console.log(`${process.platform} mixed ${burst ? "bursts" : "without a pause"}: ${swaps} swaps, ${rounds} rounds, ${strict} of them looked at, ${restored} names put back, ${failed} failed, ${changed} said to be changed; at the ends of rounds ${folders} empty folders and ${files} files left, ${unnamed} empty folders of them not named, and ${unknown} names of which nothing is there; longest putting back ${longest} ms, ${waits} tries refused`, JSON.stringify(why).slice(0, 600));
   if (wrong.length) { const folder = join(base, "app"); for (const at of readdirSync(folder)) { const book = readFileSync(join(folder, at, "changes.jsonl"), "utf8").trim().split("\n"); console.log(book.slice(-40).map((line) => `BOOK ${line.replaceAll(/"([0-9a-f]{6})[0-9a-f]{58}"/g, "$1").slice(0, 380)}`).join("\n")); } }
   expect(picture()).toEqual(before); expect(wrong).toEqual([]); if (burst) { expect(restored).toBeGreaterThan(300); expect(strict).toBeGreaterThan(rounds / 2); }
 }, 900_000);

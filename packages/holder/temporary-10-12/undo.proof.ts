@@ -144,6 +144,24 @@ describe.skipIf(windows)("putting back", () => {
     // A disk can give the new folder the number of the old one. Then it goes. Otherwise it is named.
     said("made again:", JSON.stringify(last)); for (const path of ["n", "n/m"]) expect(!existsSync(join(root, path)) || named.includes(path)).toBe(true);
   });
+  it("a person's empty folder that got the number of ours stays", async () => {
+    let again = 0;
+    for (let round = 0; round < 20; round++) {
+      await f.write("r/x", "x"); const ours = statSync(join(root, "r")); rmSync(join(root, "r"), { recursive: true });
+      const others: string[] = []; for (let k = 0; k < 200; k++) { mkdirSync(join(root, "r")); if (statSync(join(root, "r")).ino === ours.ino) break; const other = join(base, `other-${round}-${k}`); renameSync(join(root, "r"), other); others.push(other); }
+      if (!existsSync(join(root, "r"))) mkdirSync(join(root, "r")); const theirs = statSync(join(root, "r")); if (theirs.ino === ours.ino) again++;
+      const last = await f.back("all"); expect(last.stay).toEqual(["r"]); expect(last.restored).toEqual([]); expect(statSync(join(root, "r")).ino).toBe(theirs.ino); rmSync(join(root, "r"), { recursive: true }); for (const other of others) rmSync(other, { recursive: true });
+    }
+    said("a person's folder with the number of ours:", again, "of 20 rounds, all 20 stayed"); if (process.platform === "linux") expect(again).toBeGreaterThan(0);
+  });
+  it.runIf(process.platform === "linux")("on a disk that does not know when a folder was made, ours stays and is named", async () => {
+    const disk = join(base, "old-disk"), image = join(base, "image"); mkdirSync(disk); writeFileSync(image, ""); truncateSync(image, 16 * 1024 * 1024); execFileSync("sudo", ["mkfs.ext4", "-q", "-I", "128", image]); execFileSync("sudo", ["mount", "-o", "loop", image, disk]);
+    try {
+      execFileSync("sudo", ["chown", String(process.getuid?.()), disk]); const place = join(disk, "linked"); mkdirSync(place); const g = new Folder(place, join(base, "app-old"));
+      const stat = statSync(place); said("no time of making: birthtimeMs", stat.birthtimeMs, "ctimeMs", stat.ctimeMs, "here", statSync(root).birthtimeMs);
+      await g.write("top", "1"); await g.write("m/x", "x"); await g.write("top", "2"); const last = await g.back("all"); said("there:", JSON.stringify(last)); expect(last.stay).toEqual(["m"]); expect([last.changed, last.failed]).toEqual([[], []]); expect(readdirSync(place)).toEqual(["m"]); expect(readdirSync(join(place, "m"))).toEqual([]); expect((await g.back("all")).stay).toEqual([]);
+    } finally { execFileSync("sudo", ["umount", disk]); }
+  });
   it("what one change costs", async () => {
     for (const depth of [0, 1, 3]) {
       const folder = Array.from({ length: depth }, (_, i) => `p${i}`).join("/"), at = folder ? `${folder}/x` : "x"; mkdirSync(join(root, folder), { recursive: true }); put(at, "old");

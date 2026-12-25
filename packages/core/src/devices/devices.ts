@@ -217,7 +217,7 @@ export class Devices {
       if (!calls?.online) return false;
       const ownerId = String(row.user_id);
       const all = row.to_clear === "all";
-      const ids = all ? [null] : String(row.to_clear).split(",");
+      const ids: (string | null)[] = all ? [null] : String(row.to_clear).split(",");
       if (all) calls.abandon(folderId);
       // Directly, because it must also work for somebody who may not use the computer any more.
       try { await Promise.all(ids.map((conversationId) => calls.call(folderId, ownerId, { do: "mirror.clear" }, { mode: "auto-run", conversationId }))); } catch (error) {

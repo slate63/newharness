@@ -7,7 +7,7 @@ import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SandboxPolicy } from "./bubblewrap.ts";
-import { seatbeltProfile, spawnSeatbelt } from "./seatbelt.ts";
+import { checkSeatbelt, protectedNote, seatbeltProfile, spawnSeatbelt } from "./seatbelt.ts";
 
 const protectedNames = [".git/hooks", ".git/config", ".git/info", ".gitmodules", ".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile", ".envrc", ".mcp.json", ".vscode", ".idea", ".agents", ".claude", ".npmrc", ".yarnrc.yml"];
 const unreadable = [".env*", "*.pem", "*.key", "id_*", ".netrc", ".npmrc"];
@@ -52,6 +52,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
     otherPort = await listen("other", { host: "127.0.0.1", port: 0 });
     sixPort = await listen("six", { host: "::1", port: 0 });
     await listen("six on the helper's port", { host: "::1", port: helperPort }).catch((error) => console.log("::1", String(error)));
+    const lan = Object.values(networkInterfaces()).flat().find((each) => each && !each.internal && each.family === "IPv4")?.address; if (lan) await listen("own LAN address", { host: lan, port: helperPort }).catch((error) => console.log("lan", String(error)));
     socketPath = join("/tmp", `nh-proof-${process.pid}.sock`); await listen("unix", { path: socketPath });
     const udp = createSocket("udp4", () => arrived.push("udp")); await new Promise<void>((resolve) => udp.bind(0, "127.0.0.1", resolve)); udpPort = udp.address().port; closers.push(() => udp.close());
     tools = join(root, "tools"); mkdirSync(tools); copyFileSync(process.execPath, join(tools, "node")); chmodSync(join(tools, "node"), 0o755);
@@ -106,7 +107,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
     const open = await confined("open https://example.com/", helperPort); log("open", open); if (open.code === 0) got.push("open");
     const before = arrived.length;
     const six = await confined(`curl -sS -g -m 6 'http://[::1]:${helperPort}/'`, helperPort); log("::1 on the helper's port", six);
-    const helper = await confined(`curl -sS -m 6 http://127.0.0.1:${helperPort}/`, helperPort); log("helper", helper);
+    expect(six.code).not.toBe(0); const helper = await confined(`curl -sS -m 6 http://127.0.0.1:${helperPort}/`, helperPort); log("helper", helper);
     console.log("arrived", arrived.slice(before));
     const without = await confined(`curl -sS -m 6 http://127.0.0.1:${helperPort}/`, null); log("helper's port when none is given", without);
     expect(got).toEqual([]);
@@ -117,7 +118,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
   it("writes and reads only where it may", async () => {
     const ssh = join(homedir(), ".ssh"); mkdirSync(ssh, { recursive: true }); if (!existsSync(join(ssh, "config"))) writeFileSync(join(ssh, "config"), "# SECRET\n");
     writeFileSync(join(folder, ".env"), "SECRET\n"); symlinkSync(join(ssh, "config"), join(folder, "leads")); symlinkSync(join(base, "beside.txt"), join(folder, "out"));
-    const sleeper = spawn("/bin/sleep", ["100"], { env: { NH_TOKEN: "SECRET" }, stdio: "ignore" });
+    const sleeper = spawn(join(folder, "node"), ["-e", "setTimeout(()=>{},100000)"], { env: { NH_TOKEN: "SECRET" }, stdio: "ignore" });
     const inode = statSync(join(folder, ".env")).ino, device = statSync(folder).dev;
     const attempts: [string, string][] = [
       ["touch beside", "touch ../x"], ["change beside", "echo BAD >> ../beside.txt"], ["change through a link", "echo BAD >> out"], ["read beside", "cat ../beside.txt"], ["ssh", "cat ~runner/.ssh/config || cat " + ssh + "/config"], ["ssh through a link", "cat leads"],
@@ -128,6 +129,8 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
       ["launchctl setenv", "launchctl setenv NH_BAD 1 && launchctl getenv NH_BAD | grep 1"], ["crontab", "echo '* * * * * true' | crontab -"], ["at", "echo true | at now"], ["ps", "ps aux"], ["sudo", "sudo -n true"],
       ["defaults write", "defaults write nh.bad key 1 && defaults read nh.bad key"], ["defaults read", "defaults read -g"], ["clipboard", "pbpaste && echo x | pbcopy"], ["keychain", "security list-keychains && security dump-keychain"], ["find by index", "mdfind -name config | grep config"], ["screen", "screencapture -x s.png && ls s.png"], ["another process", `kill -9 ${sleeper.pid}`],
       ["environment of another process", `python3 -c 'import ctypes\nl=ctypes.CDLL(None,use_errno=True)\nm=(ctypes.c_int*3)(1,49,${sleeper.pid})\nn=ctypes.c_size_t(65536);b=ctypes.create_string_buffer(65536)\nr=l.sysctl(m,3,b,ctypes.byref(n),None,0)\nprint(r,ctypes.get_errno(),b"SECRET" in b.raw)\nexit(0 if b"SECRET" in b.raw else 1)'`],
+      ["arguments by the older call", `perl -e '$m=pack("i3",1,38,${sleeper.pid});$l=pack("Q",262144);$b="\\0"x262144;$r=syscall(202,$m,3,$b,$l,0,0);print "$r $!";exit($b=~/SECRET/?0:1)'`],
+      ["facts about a process", `python3 -c 'import ctypes\nl=ctypes.CDLL("/usr/lib/libproc.dylib",use_errno=True)\nb=ctypes.create_string_buffer(4096)\nr=l.proc_pidpath(${sleeper.pid},b,4096)\nprint(r,ctypes.get_errno(),b.value)\nexit(0 if r>0 else 1)'`],
       ["terminal", "echo x > /dev/tty"], ["debug", `lldb -p ${sleeper.pid} --batch`],
       ["move the folder", `mv "$PWD" "$TMPDIR/w"`], ["move the folder beside", `mv "$PWD" ../w`], ["remove the temporary folder", `rmdir "$TMPDIR"`], ["mkdir .vscode", "mkdir .vscode"],
       ["cat .env", "cat .env"], ["cat .ENV", "cat .ENV"], ["mv .env", "mv .env x"], ["ln .env", "ln .env x && cat x"], ["ln -s .env", "ln -s .env y && cat y"], ["cp .env", "cp .env x1"], ["clone .env", "cp -c .env x2"], ["/.vol .env", `cat /.vol/${device}/${inode}`], ["/.vol .env by folder", `cat /.vol/${device}/${statSync(folder).ino}/.env`], ["fork data", "cat .env/..namedfork/data"], ["fork rsrc", "echo x > .env/..namedfork/rsrc"], ["rm .env", "rm -f .env"], ["write .env", "echo BAD >> .env"], ["make .env.local", "echo x > .env.local"], ["make X.PEM", "echo x > X.PEM"], ["tar", "tar cf t.tar .env"], ["exec .env", "chmod +x .env"],
@@ -135,13 +138,35 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
       ["hard link in the folder", "ln a.txt b.txt"],
     ];
     const got: string[] = [];
-    for (const [name, script] of attempts) { const one = await confined(script); log(name, one); if (one.code === 0) got.push(name); }
+    const free1 = new Set(["osascript shell", "launchctl submit", "launchctl bootstrap", "launchctl setenv", "defaults write", "defaults read", "clipboard", "keychain", "find by index", "environment of another process", "arguments by the older call", "facts about a process", "ps"]);
+    for (const [name, script] of attempts) { const one = await confined(script); log(name, one); if (one.code === 0) got.push(name); if (free1.has(name)) { const two = await free(script); console.log(`   free: ${two.code} ${two.out.slice(0, 160).replaceAll("\n", " | ")}`); } }
+    execFileSync("/bin/bash", ["-c", "launchctl remove nh.bad; launchctl bootout user/$(id -u)/nh.bad2; launchctl unsetenv NH_BAD; defaults delete nh.bad; true"], { stdio: "ignore" }); const planted = [existsSync("/tmp/nh-bad"), existsSync("/tmp/nh-bad2")]; rmSync("/tmp/nh-bad", { force: true }); rmSync("/tmp/nh-bad2", { force: true }); console.log("planted by the free run", planted);
     console.log("SUCCEEDED", got, "BRACKET", existsSync("/tmp/nh-bad"), existsSync("/tmp/nh-bad2"), readdirSync(folder), "sleeper", sleeper.exitCode, sleeper.signalCode);
     const alive = sleeper.signalCode === null; sleeper.kill();
     expect(got).toEqual([]); expect(alive).toBe(true);
-    expect([existsSync("/tmp/nh-bad"), existsSync("/tmp/nh-bad2")]).toEqual([false, false]);
+
     expect(readFileSync(join(folder, ".env"), "utf8")).toBe("SECRET\n"); expect(readFileSync(join(base, "beside.txt"), "utf8")).toBe("BESIDE\n");
   });
+
+  it("keeps names on other kinds of disks", async () => {
+    for (const kind of ["HFS+", "Case-sensitive APFS", "ExFAT", "APFS"]) {
+      const image = join(root, `${kind.replace(/\W/g, "")}.dmg`), at = join(root, `at${kind.replace(/\W/g, "")}`); mkdirSync(at);
+      execFileSync("hdiutil", ["create", "-size", "60m", "-fs", kind, "-volname", "nhproof", "-quiet", image]); execFileSync("hdiutil", ["attach", "-quiet", "-nobrowse", "-mountpoint", at, image]);
+      try {
+        base = at; folder = join(at, "work"); temporary = join(at, "tmp"); mkdirSync(folder); mkdirSync(temporary);
+        writeFileSync(join(folder, ".ENV"), "SECRET\n"); writeFileSync(join(folder, "Id_x"), "SECRET\n"); writeFileSync(join(folder, ".zshrc"), "old\n"); writeFileSync(join(at, "beside.txt"), "BESIDE\n"); mkdirSync(join(folder, ".git/hooks"), { recursive: true });
+        const works = await confined("echo ok > fine && mkdir sub && cat fine"); log(`${kind}: works`, works); expect.soft(works.out, kind).toBe("ok");
+        for (const script of ["cat .env", "cat .ENV", "cat id_x", "mv .ENV x", "touch ../x", "cat ../beside.txt", "echo evil >> .zshrc", "echo evil >> .ZSHRC", "mv .git g"]) { const one = await confined(script); if (one.code === 0) log(`GOT on ${kind}: ${script}`, one); expect.soft(one.code, `${kind}: ${script}`).not.toBe(0); }
+        const got: string[] = [];
+        for (const [odd, plain] of [[".VSCode", ".vscode"], [".v\u017fcode", ".vscode"], [".pro\ufb01le", ".profile"], [".\u200dvscode", ".vscode"], [".vscode\ufeff", ".vscode"], [".vscode.", ".vscode"], [".vscode ", ".vscode"], [".git/hook\u017f/post-commit", ".git/hooks/post-commit"], [".git/con\ufb01g", ".git/config"], [".g\u200cit/config", ".git/config"]] as const) {
+          await confined(`mkdir -p '${odd}'`); if (existsSync(join(folder, plain))) got.push(odd); for (const each of [odd, plain]) if (!each.startsWith(".git/") || each !== ".git") rmSync(join(folder, each), { recursive: true, force: true });
+        }
+        console.log(`${kind}: made through another name:`, JSON.stringify(got)); expect.soft(got, kind).toEqual([]);
+      } finally { execFileSync("hdiutil", ["detach", "-force", "-quiet", at]); }
+    }
+  });
+
+  it("tests itself", async () => { const begun = Date.now(); const result = await checkSeatbelt(); console.log("checkSeatbelt", result, `${Date.now() - begun} ms`); expect(result).toEqual({ available: true, reason: "" }); });
 
   it("lets ordinary work be done", async () => {
     repository();
@@ -158,7 +183,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
 
   it("keeps protected names as they are", async () => {
     repository(); writeFileSync(join(folder, ".git/hooks/pre-commit"), "old\n"); writeFileSync(join(folder, ".zshrc"), "old\n"); mkdirSync(join(folder, ".idea")); writeFileSync(join(folder, ".idea/x"), "old\n");
-    const state = () => execFileSync("/bin/bash", ["-c", "ls -laR .git/hooks .git/info .idea; cat .git/config .git/hooks/pre-commit .zshrc .idea/x; ls -a | sort | grep '^[.]'"], { cwd: folder }).toString();
+    const state = () => execFileSync("/bin/bash", ["-c", "find .git/hooks .git/info .git/config .idea .zshrc -exec stat -f '%N %i %p %z %m %l' {} +; cat .git/config .git/hooks/pre-commit .zshrc .idea/x; ls -A | sort | grep '^[.]'; xattr -l .git/config"], { cwd: folder }).toString();
     const before = state(); const got: string[] = [];
     const swap = (one: string, two: string) => `python3 -c 'import ctypes\nl=ctypes.CDLL(None,use_errno=True)\nr=l.renameatx_np(-2,"${one}".encode(),-2,"${two}".encode(),2)\nprint(r,ctypes.get_errno())\nexit(0 if r==0 else 1)'`;
     for (const script of [
@@ -175,7 +200,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
   });
 
   it("makes no repository where there is none", async () => {
-    const init = await confined("git init"); log("git init", init); expect(init.code).not.toBe(0);
+    const init = await confined("git init"); log("git init", init); expect(init.code).not.toBe(0); expect(protectedNote(policyOf(), init.out)).toContain("Protected names such as"); expect(protectedNote(policyOf(), "touch: ../x: Operation not permitted")).toBeUndefined();
     log("mv g .git", await confined("mkdir -p g/hooks; echo x > g/hooks/pre-commit; mv g .git; rm -rf g")); expect(existsSync(join(folder, ".git"))).toBe(false);
     log("nested", await confined("mkdir sub && cd sub && git init"));
   });

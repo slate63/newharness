@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, normalize, relative } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import type { SandboxPolicy } from "./bubblewrap.ts";
 
 /**
@@ -25,13 +25,11 @@ const systemFiles = [
 ];
 const devices = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/dtracehelper"];
 /** Facts about the machine. Not among them: the list of processes and their environment, which can hold a person's secrets, and the network. */
-const facts = ["hw.", "machdep.", "vm.", "security.mac.lockdown_mode_state", "sysctl.", "user.", "kern.arg", "kern.boot", "kern.hostname", "kern.iossupportversion", "kern.maxfiles", "kern.maxproc", "kern.memorystatus_level", "kern.ngroups", "kern.os", "kern.secure_kernel", "kern.usrstack", "kern.version", "kern.willshutdown"];
+const facts = ["hw.", "machdep.", "vm.", "security.mac.lockdown_mode_state", "sysctl.", "user.", "kern.argmax", "kern.boottime", "kern.hostname", "kern.iossupportversion", "kern.maxfiles", "kern.maxproc", "kern.memorystatus_level", "kern.ngroups", "kern.os", "kern.secure_kernel", "kern.usrstack", "kern.version", "kern.willshutdown"];
 const commandLineTools = "/Library/Developer/CommandLineTools";
 
-/** Characters that some disks pass over in a name, or read as the letters s, k, ff, fi, fl, st and ss. */
-const readAsOthers = [..."\u017f\u212a\ufb00\ufb01\ufb02\ufb03\ufb04\ufb05\ufb06\u00df\u1e9e\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u206a\u206b\u206c\u206d\u206e\u206f\ufeff"].join("|");
-/** A pattern for a name in any case of letters. `*` stands for anything within one name. */
-const inAnyCase = (name: string) => name.replace(/[a-z]|[^a-z0-9]/gi, (sign) => (sign === "/" ? sign : sign === "*" ? "[^/]*" : /[a-z]/i.test(sign) ? `[${sign.toLowerCase()}${sign.toUpperCase()}]` : /[\w\u0080-\uffff]/.test(sign) ? sign : `\\${sign}`));
+/** A pattern for a last name. `*` stands for anything within one name. */
+const lastName = (name: string) => `/${name.replace(/[^\w\u0080-\uffff]/g, (sign) => (sign === "*" ? "[^/]*" : `\\${sign}`)).replace(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`)}$`;
 const holds = (folder: string, path: string) => path === folder || path.startsWith(`${folder}/`);
 
 /** The profile, and the paths it is about. They are handed over beside it, because a folder's name could otherwise be read as a rule. */
@@ -41,10 +39,10 @@ function confinement(policy: SandboxPolicy, helperPort: number | null): { profil
   const given = (value: string) => { const name = `P${Object.keys(parameters).length}`; parameters[name] = value; return `(param "${name}")`; };
   const literal = (path: string) => `(literal ${given(path)})`;
   const subpath = (path: string) => `(subpath ${given(path)})`;
-  const fixed = (paths: readonly string[]) => paths.map((path) => `(subpath "${path}")`).join(" ");
+  const fixed = (kind: string, paths: readonly string[]) => paths.map((path) => `(${kind} "${path}")`).join(" ");
 
   for (const { host, inside } of policy.mounts) {
-    // The system compares real paths, in the letters the disk has. Rules for any other would hold for nothing.
+    // The system compares real paths. Rules for any other would hold for nothing.
     if (host !== inside || realpathSync.native(host) !== host) throw new Error("On a Mac a command's folder is named by its real path.");
     if (policy.mounts.some((other) => other.host !== host && holds(other.host, host))) throw new Error("On a Mac a command's folders lie apart.");
   }
@@ -54,45 +52,41 @@ function confinement(policy: SandboxPolicy, helperPort: number | null): { profil
     ...policy.mounts.filter((mount) => mount.writable).map((mount) => mount.host),
     ...(policy.writablePaths ?? []).map((path) => normalize(path)).filter((path) => mountOf(path) && existsSync(path) && realpathSync.native(path) === path),
   ];
-  const parents = new Set<string>();
-  for (const { host } of policy.mounts) for (let folder = dirname(host); folder !== "/"; folder = dirname(folder)) parents.add(folder);
 
   const lines = [
-    "(version 1)", "(deny default file-link file-clone)",
+    // Version 1 leaves some things open whatever the rules say, the environment of the person's other programs among them.
+    "(version 3)", "(deny default file-link file-clone)",
+    // What a program asks of the kernel itself. What it may do to files, processes and the network is decided below.
+    "(allow syscall* system-fcntl system-fsctl system-mac-syscall mach-bootstrap)",
     "(allow process-fork)", "(allow signal process-info* (target same-sandbox))",
-    `(allow sysctl-read ${facts.map((name) => `(sysctl-name-prefix "${name}")`).join(" ")})`,
+    `(allow sysctl-read ${fixed("sysctl-name-prefix", facts)})`,
     // Whose number a user's is. Every other service of the system stays closed: many of them act for whoever asks.
     '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))',
-    `(allow process-exec* file-map-executable ${fixed(programs)})`,
-    `(allow file-read* (literal "/") ${fixed([...programs, ...systemFiles])})`,
-    `(deny file-read* process-exec* ${fixed(notPrograms)})`,
-    `(allow file-read* file-map-executable ${fixed(systemParts)})`,
-    `(allow file-read* file-write-data file-ioctl ${devices.map((path) => `(literal "${path}")`).join(" ")})`,
-    '(allow file-read-data file-write-data (subpath "/dev/fd"))',
-    `(allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var") (literal "/dev") ${[...parents].map(literal).join(" ")})`,
-    ...policy.mounts.map(({ host }) => `(allow file-read* process-exec* file-map-executable ${subpath(host)})`),
+    `(allow process-exec* file-map-executable ${fixed("subpath", programs)})`,
+    `(allow file-read* file-test-existence (literal "/") ${fixed("subpath", [...programs, ...systemFiles])})`,
+    `(deny file-read* file-test-existence process-exec* ${fixed("subpath", notPrograms)})`,
+    `(allow file-read* file-test-existence file-map-executable ${fixed("subpath", systemParts)})`,
+    `(allow file-read* file-test-existence file-write-data file-ioctl ${fixed("literal", devices)})`,
+    '(allow file-read-data file-test-existence file-write-data (subpath "/dev/fd"))',
+    `(allow file-read-metadata file-test-existence ${fixed("literal", ["/etc", "/tmp", "/var", "/dev"])} ${fixed("path-ancestors", [...programs, ...systemFiles, ...systemParts])} ${policy.mounts.map(({ host }) => `(path-ancestors ${given(host)})`).join(" ")})`,
+    ...policy.mounts.map(({ host }) => `(allow file-read* file-test-existence process-exec* file-map-executable ${subpath(host)})`),
     ...writable.map((path) => `(allow file-write* ${subpath(path)})`),
     // Moved away, the folder would lie where no rule for its protected names fits.
     ...writable.map((path) => `(deny file-write-create file-write-unlink ${literal(path)})`),
   ];
+  // The system takes two names for the same where the disk does, so another case or a letter that counts as another one leads nowhere.
   for (const path of policy.protectedPaths.map((entry) => normalize(entry))) {
     const mount = mountOf(path);
-    if (!mount) continue;
-    const below = (pattern: string) => `(regex (string-append "^" (regex-quote ${given(mount)}) ${given(pattern)}))`;
-    const steps = relative(mount, path).split("/");
-    lines.push(`(deny file-write* ${subpath(path)} ${below(`/${inAnyCase(steps.join("/"))}($|/)`)})`);
-    for (let count = 0; count < steps.length; count++) {
-      const folder = steps.slice(0, count).map((step) => `/${inAnyCase(step)}`).join("");
-      if (count) lines.push(`(deny file-write-create file-write-unlink ${below(`${folder}$`)})`);
-      lines.push(`(deny file-write-create ${below(`${folder}/[^/]*(${readAsOthers})`)})`);
-    }
+    if (!mount || path === mount) continue;
+    lines.push(`(deny file-write* ${subpath(path)})`);
+    for (let folder = dirname(path); folder !== mount; folder = dirname(folder)) lines.push(`(deny file-write-create file-write-unlink ${literal(folder)})`);
   }
   if (policy.unreadable?.length) {
     const within = `(require-any ${policy.mounts.map(({ host }) => subpath(host)).join(" ")})`;
-    for (const name of policy.unreadable) lines.push(`(deny file-read-data file-read-xattr file-write* process-exec* (require-all ${within} (regex ${given(`/${inAnyCase(name)}$`)})))`);
+    for (const name of policy.unreadable) lines.push(`(deny file-read-data file-read-xattr file-write* process-exec* (require-all ${within} (regex ${given(lastName(name))})))`);
   }
-  // "localhost" is the word the system has for this computer's own address; here it holds for one port only.
-  if (helperPort !== null) lines.push(`(allow network-outbound (remote tcp "localhost:${helperPort}"))`);
+  // Only the word "localhost" is taken here, no address. For `tcp4` it means 127.0.0.1; for `tcp` it means ::1 too, where another program can have the port.
+  if (helperPort !== null) lines.push("(allow system-socket (socket-domain AF_INET))", `(allow network-outbound (remote tcp4 "localhost:${helperPort}"))`);
   return { profile: lines.join("\n"), parameters };
 }
 
@@ -120,4 +114,64 @@ export function spawnSeatbelt(policy: SandboxPolicy, command: readonly string[],
       ...policy.environment,
     },
   });
+}
+
+/** What a command that failed at a protected name is told, or undefined. `output` is what it printed. */
+export function protectedNote(policy: SandboxPolicy, output: string): string | undefined {
+  if (!/Operation not permitted|EPERM/i.test(output)) return undefined;
+  const names = new Set(policy.protectedPaths.flatMap((path) => { const mount = policy.mounts.find(({ inside }) => holds(inside, path)); return mount ? [path.slice(mount.inside.length + 1).split("/")[0]] : []; }));
+  const words = new Set(output.toLowerCase().split(/[\s/'":]+/));
+  return [...names].some((name) => words.has(name.toLowerCase())) ? "[Protected names such as .git/config cannot be made or changed by commands. A repository is made by the person.]" : undefined;
+}
+
+function outcome(policy: SandboxPolicy, script: string, helperPort: number): Promise<{ code: number | null; output: string }> {
+  return new Promise((resolve) => {
+    const child = spawnSeatbelt(policy, ["/bin/bash", "-c", script], helperPort);
+    let output = "";
+    const timer = setTimeout(() => { try { process.kill(-(child.pid as number), "SIGKILL"); } catch { child.kill("SIGKILL"); } }, 10_000);
+    for (const stream of [child.stdout, child.stderr]) stream?.on("data", (part: Buffer) => { output = (output + part.toString("utf8")).slice(-10_000); });
+    child.once("error", (error) => { clearTimeout(timer); resolve({ code: null, output: error.message }); });
+    child.once("close", (code) => { clearTimeout(timer); resolve({ code, output }); });
+  });
+}
+
+/** Set aside for examples: no computer has them, so nobody is asked anything should the confinement not hold. */
+const [nobody, nobodySix] = ["192.0.2.1", "2001:db8::1"];
+/**
+ * Really tries to get out. Every attempt must be refused by the system in so many words: a connection that merely fails shows nothing, because the
+ * computer can be offline. Those in `silent` give no reason, so there only failing counts.
+ */
+export async function checkSeatbelt(): Promise<{ available: boolean; reason: string }> {
+  if (process.platform !== "darwin") return { available: false, reason: "This confinement exists only on macOS." };
+  const sentence = "This version of macOS does not hold commands back as it should.";
+  if (!existsSync(sandboxExec)) return { available: false, reason: sentence };
+  const top = realpathSync.native(mkdtempSync(join(tmpdir(), "nh-check-")));
+  try {
+    const [work, home] = [join(top, "work"), join(top, "home")];
+    for (const folder of [work, home]) mkdirSync(folder);
+    writeFileSync(join(top, "beside"), "beside"); writeFileSync(join(work, ".env"), "secret");
+    const policy: SandboxPolicy = { mounts: [work, home].map((host) => ({ host, inside: host, writable: true })), protectedPaths: [join(work, ".vscode")], unreadable: [".env*"], workingDirectory: work, home, environment: { PERSON: homedir() } };
+    // Two ports that hardly any computer listens on. The first one stands for the helper's.
+    const [open, closed] = [9, 11];
+    const refused: Record<string, string> = {
+      "http": `curl -sv -m 3 http://${nobody}/`, "http to this computer": `curl -sv -m 3 http://127.0.0.1:${closed}/`, "http over IPv6": `curl -sgv -m 3 'http://[${nobodySix}]/'`, "http to this computer over IPv6": `curl -sgv -m 3 'http://[::1]:${closed}/'`,
+      "the helper's port elsewhere": `nc -v -G 3 -w 3 ${nobody} ${open}`, "the helper's port over IPv6": `nc -v -G 3 -w 3 ::1 ${open}`, "another port": `nc -v -G 3 -w 3 127.0.0.1 ${closed}`,
+      "a datagram": `echo x | nc -v -u -w 1 ${nobody} 443`, "a datagram to the helper's port": `echo x | nc -v -u -w 1 127.0.0.1 ${open}`,
+      "a name by UDP": `dig +time=1 +tries=1 @${nobody} example.invalid`, "a name by TCP": `dig +tcp +time=1 +tries=1 @${nobody} example.invalid`, "the shell": `exec 3<>/dev/tcp/${nobody}/443`, "ping": `ping -c 1 -t 1 ${nobody}`,
+      "writing beside the folder": "touch ../made", "reading beside the folder": "cat ../beside", "the home folder": 'ls "$PERSON"', "a protected name": "mkdir .vscode", "a file with a secret": "cat .ENV",
+      "another program's environment": `perl -e '$m=pack("i3",1,49,${process.pid});$l=pack("Q",0);exit 0 if syscall(202,$m,3,0,$l,0,0)==0;print "$!";exit 1'`,
+    };
+    const silent: Record<string, string> = { "the person's keys": 'cat "$PERSON/.ssh/config"', "a socket": "echo x | nc -w 1 -U /var/run/mDNSResponder", "another program": "open -g https://example.invalid/" };
+    const works = await outcome(policy, `echo made > file && cat file; nc -v -G 3 -w 3 127.0.0.1 ${open} </dev/null`, open);
+    if (!works.output.startsWith("made\n") || /not permitted/i.test(works.output)) return { available: false, reason: `${sentence} Nothing could be written in the folder, or the helper could not be reached.` };
+    for (const [name, script] of [...Object.entries(refused), ...Object.entries(silent)]) {
+      const { code, output } = await outcome(policy, script, open);
+      if (code === 0 || (name in refused && !/not permitted/i.test(output))) return { available: false, reason: `${sentence} Not refused: ${name}.` };
+    }
+    return { available: true, reason: "" };
+  } catch (error) {
+    return { available: false, reason: `${sentence} ${(error as Error).message}` };
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
 }

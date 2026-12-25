@@ -169,19 +169,19 @@ class Reader extends RewritingStream {
     if (typeof chunk === "string") this.#written += chunk;
     return true;
   }
-  take(): string {
-    const written = this.#written;
+  written(): string {
+    const all = this.#written;
     this.#written = "";
-    return written;
+    return all;
   }
-  read(text: string): string {
+  made(text: string): string {
     this._transformChunk(text);
-    return this.take();
+    return this.written();
   }
   /** What it still held back when the page ended. */
   last(): string {
     this._final(() => undefined);
-    return this.take();
+    return this.written();
   }
 }
 
@@ -342,12 +342,12 @@ function reading(prefix: string, home: string, isPiece: boolean): { read: (text:
   });
 
   return {
-    read: (text) => page.read(text),
+    read: (text) => page.made(text),
     end: () => {
       const rest = page.last();
       release();
       begin();
-      return rest + page.take();
+      return rest + page.written();
     },
   };
 }

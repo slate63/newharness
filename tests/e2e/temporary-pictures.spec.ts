@@ -11,10 +11,10 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole("article").getByText("And one paragraph in English.")).toBeVisible();
       const shot = (name: string) => page.screenshot({ path: `test-results/pictures/${name}-${width}-${colorScheme}.png` });
       await shot("chat");
-      await page.evaluate(() => { document.documentElement.dir = "rtl"; });
+      await page.evaluate('document.documentElement.dir = "rtl"');
       await page.waitForTimeout(400);
       await shot("chat-rtl");
-      await page.evaluate(() => { document.documentElement.dir = "ltr"; });
+      await page.evaluate('document.documentElement.dir = "ltr"');
       await page.goto(`http://localhost:${server.port}/#/settings/notifications`);
       await page.waitForTimeout(800);
       await shot("notifications");

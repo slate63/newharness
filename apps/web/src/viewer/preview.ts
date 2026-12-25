@@ -63,7 +63,7 @@
       return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
     } catch { return "(something that cannot be shown)"; }
   }
-  window.addEventListener("error", (event) => {
+  window.addEventListener("error", (event: Event) => {
     if (event instanceof ErrorEvent) {
       const place = event.filename ? `\n${event.filename}:${event.lineno}:${event.colno}` : "";
       report("error", event.error instanceof Error ? wordsOf(event.error) : event.message + place);
@@ -177,7 +177,7 @@
   requests.open = function (this: XMLHttpRequest, method: string, address: string | URL, ...rest: unknown[]): void {
     open.call(this, method, fit(String(address)), ...rest);
   };
-  Object.defineProperty(requests, "withCredentials", { configurable: true, get: () => false, set: () => undefined });
+  Object.defineProperty(requests, "withCredentials", { configurable: true, get: () => false, set() { /* It stays off. */ } });
 
   window.WebSocket = class extends WebSocket {
     constructor(address: string | URL, protocols?: string | string[]) { super(fit(String(address)), protocols); }

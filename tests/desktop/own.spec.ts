@@ -279,7 +279,8 @@ test("each window has only its calls, and nothing leads out of it", async () => 
   for (const name of ["html", "eval", "fetch", "fetch own", "clipboard"]) expect(tried[name], name).toMatch(/^refused/);
   const preferences = await running.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((each) => each.webContents.getURL().startsWith("newharness-window:")).map((each) => (each.webContents as unknown as { getLastWebPreferences(): object }).getLastWebPreferences()));
   for (const each of preferences) expect(each).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false });
-  await expect(page.locator("#title")).toBeVisible();
+  // Not by the driver's own way: it waits for the end of a navigation that was stopped.
+  expect(await running.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().endsWith("question.html"))?.webContents.executeJavaScript("document.getElementById('title').textContent"))).toBe(base.title);
   server.stop();
 });
 

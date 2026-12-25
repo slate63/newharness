@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,9 @@ import { _electron, type ElectronApplication, expect, type Page, test as base } 
 const root = join(import.meta.dirname, "../..");
 const executablePath = createRequire(join(root, "apps/desktop/package.json"))("electron") as string;
 
+const folders = new Map<ElectronApplication, string>();
+/** What was handed to another program of the computer, without the app being asked. Only Linux tells it. */
+export const handedOver = (running: ElectronApplication): string => { try { return readFileSync(join(folders.get(running) ?? "", "opened-by-system.txt"), "utf8"); } catch { return ""; } };
 const own = "newharness-window://own/";
 export type Asked = { title: string; subject: string; note: string };
 export const asked: Asked[] = [];
@@ -31,10 +34,11 @@ export async function launch(address: string | undefined, options: Options = {})
   const folder = options.folder ?? mkdtempSync(join(tmpdir(), "nh-app-"));
   if (address && !options.control) writeFileSync(join(folder, "server.json"), JSON.stringify({ address, panel: options.panel ?? address }));
   const running = await _electron.launch({
-    executablePath, chromiumSandbox: true, colorScheme: null, env: process.env as Record<string, string>,
+    executablePath, chromiumSandbox: true, colorScheme: null, env: { ...process.env as Record<string, string>, PATH: `${join(import.meta.dirname, "bin")}:${process.env.PATH}`, NH_OPENED: join(folder, "opened-by-system.txt") },
     args: ["-r", join(import.meta.dirname, "stub.cjs"), ...(options.args ?? []), ...(process.platform === "linux" ? ["--password-store=basic"] : ["--use-mock-keychain"]), `--user-data-dir=${folder}`, ...(options.control ? [`--server=${address}`] : []), options.main ?? (options.control ? join(import.meta.dirname, "control") : join(root, "apps/desktop"))],
   });
   running.process().stderr?.on("data", (chunk: Buffer) => { const text = String(chunk); if (/Error|NOTE/.test(text)) console.log("STDERR", text.slice(0, 600)); });
+  folders.set(running, folder);
   asked.length = 0;
   if (options.answer !== undefined) answering(running, options.answer);
   return running;

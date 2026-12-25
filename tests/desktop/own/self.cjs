@@ -1,6 +1,7 @@
 // Without a driver: one question right after the other, each answered by keys, and how long each took to appear.
 const { BrowserWindow, app } = require("electron");
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+process.on("unhandledRejection", (error) => { console.log("SELF FAILED", error); app.exit(1); });
 (async () => {
   while (!globalThis.open?.askQuestion) await wait(50);
   const took = [];
@@ -16,6 +17,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     const how = await Promise.race([answer, wait(3000)]);
     if (how?.allow !== false) took.push("NO ANSWER");
+    while (!window.isDestroyed()) await wait(1);
   }
   console.log("SELF", process.platform, JSON.stringify(took, null, 1));
   app.exit(0);

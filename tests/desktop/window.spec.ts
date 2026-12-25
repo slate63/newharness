@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { hostileServer, machine } from "./hostile.ts";
-import { asked, launch, mainPage, runToItsEnd, seenBy } from "./launch.ts";
+import { asked, handedOver, launch, mainPage, runToItsEnd, seenBy } from "./launch.ts";
 import { mayRequest, panelNamed, readAddress } from "../../apps/desktop/src/session-rules.ts";
 
 type View = { out: Record<string, string>; go(targets: object, udp: number): void; leaveBy: Record<string, (to: string) => void> };
@@ -25,6 +25,7 @@ test("without the app's rules nearly everything gets out, so the listeners hear 
   console.log("CONTROL", process.platform, JSON.stringify(kinds(server.reached), null, 1), JSON.stringify(out, null, 1));
   expect(server.reached.some((each) => each.startsWith("udp"))).toBe(true);
   expect(server.reached.length).toBeGreaterThan(20);
+  console.log("HANDED OVER without rules", process.platform, JSON.stringify(handedOver(running)));
   await running.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
   server.stop();
 });
@@ -67,6 +68,8 @@ for (const loose of ["", "without the filter of requests", "without the proxy ru
   const { opened } = await seenBy(running);
   expect(asked.some(({ subject }) => subject.includes("/left-by-"))).toBe(true);
   expect(opened).toEqual([]);
+  console.log("HANDED OVER by the app", process.platform, JSON.stringify(handedOver(running)));
+  expect(handedOver(running)).toBe("");
   const preferences = await running.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows()[0]?.webContents as unknown as { getLastWebPreferences(): object } | undefined)?.getLastWebPreferences());
   console.log("PREFERENCES", JSON.stringify(preferences));
   expect(preferences).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false });

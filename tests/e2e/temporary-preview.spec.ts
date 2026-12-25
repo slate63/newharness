@@ -85,7 +85,7 @@ setTimeout(() => { throw new Error("thrown later"); }, 0);`],
     expect(heard).not.toContain("TTTT");
     await page.goto(`${origin}/outer/move.html`);
     await expect(page.frameLocator("iframe").getByText("arrived")).toBeVisible();
-    await page.goto(`${origin}${P}/index.html`);
+    await page.goto(`${origin}${P}/index.html`, { waitUntil: "commit" });
     await expect(page.locator("body")).toHaveText("Open this from the workspace.");
   } finally { server.closeAllConnections(); server.close(); }
 });

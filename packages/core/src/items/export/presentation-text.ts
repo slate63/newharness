@@ -18,8 +18,11 @@ const entity = /&(?:#\d{1,7}|#[xX][\da-fA-F]{1,6}|\w{1,40});/g;
 const known = new Map<string, string>();
 /** The reader leaves such signs as they were written, because it makes HTML of them. */
 const decoded = (text: string): string => text.replace(entity, (written) => {
-  let sign = known.get(written);
-  if (sign === undefined) known.set(written, sign = parseHTML(`<p>${written}</p>`).document.querySelector("p")?.textContent ?? written);
+  const kept = known.get(written);
+  if (kept !== undefined) return kept;
+  // Named as text here: the library's own types say so only where the browser's types are loaded too.
+  const sign: string = parseHTML(`<p>${written}</p>`).document.querySelector("p")?.textContent ?? written;
+  known.set(written, sign);
   return sign;
 });
 

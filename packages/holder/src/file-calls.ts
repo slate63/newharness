@@ -40,8 +40,9 @@ function textOf(path: string, bytes: Buffer): string {
   return text;
 }
 
-async function does(call: HolderCall, held: HeldFolder, host: string, signal: AbortSignal): Promise<unknown> {
-  const files = openFiles(host, { caller: "model" });
+/** `root` is the opened folder itself, `host` its name. */
+async function does(call: HolderCall, held: HeldFolder, root: string, host: string, signal: AbortSignal): Promise<unknown> {
+  const files = openFiles(root, { caller: "model" });
   const at = "path" in call && call.path !== undefined ? inner(call.path) : "";
   for (const path of [at, ..."to" in call ? [inner(call.to)] : []]) {
     // A disk can take a spelling for a name that no rule here foresaw. The rules were asked about the one that was given.
@@ -63,7 +64,8 @@ async function does(call: HolderCall, held: HeldFolder, host: string, signal: Ab
     case "search": {
       const kind = (await files.stat(at))?.kind;
       if (kind !== "folder" && kind !== "file") throw missing(at);
-      const { hits, more, cut, leftOut = 0 } = await searchInWorker({ mode: call.mode, pattern: call.pattern, limit: call.limit, root: host, folder: at, file: kind === "file", leftOut: secretNames }, signal);
+      // The search runs in a thread of its own, which can use an opened folder only on Linux. Elsewhere it watches the names.
+      const { hits, more, cut, leftOut = 0 } = await searchInWorker({ mode: call.mode, pattern: call.pattern, limit: call.limit, root: process.platform === "linux" ? root : host, folder: at, file: kind === "file", leftOut: secretNames }, signal);
       const note = [cutInWords(cut, signal.aborted), leftOut ? `[Left out: ${leftOut === 1 ? "1 file that often holds" : `${leftOut} files that often hold`} secrets.]` : ""].filter(Boolean).join("\n");
       const above = posix.join("/workspace", kind === "file" ? posix.dirname(at) : at);
       return { hits: at ? hits.map((hit) => `${above}/${hit}`) : hits, more, ...(note ? { note } : {}) } satisfies HolderResult<"search">;
@@ -110,7 +112,7 @@ export async function carryOut(call: HolderCall, folder: OwnFolder, { signal }: 
   const judged = judge(call, folder.held, "auto-run");
   if (judged.verdict === "refuse") throw new Problem("refused", judged.message);
   let result: unknown;
-  try { result = await inLinked(folder.host, (root) => does(call, folder.held, root, signal)); } catch (error) {
+  try { result = await inLinked(folder.host, (root) => does(call, folder.held, root, folder.host, signal)); } catch (error) {
     if (!(error instanceof Problem || error instanceof FileError)) throw error;
     const paths = ["path" in call && call.path !== undefined ? inner(call.path) : "", "to" in call ? inner(call.to) : ""];
     const message = paths.reduce(inFull, error.message.replace(/^The server (has|may)/, "This computer's app $1"));

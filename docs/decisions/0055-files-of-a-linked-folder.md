@@ -8,14 +8,16 @@ A folder can stay on a person's own computer while the server works on it. The p
 
 **A name counts for all it could mean.** Which disk a folder lies on is not known, so a name is compared as the most generous one reads it: without case, with other forms of letters made plain, without characters that cannot be seen. Where the disk still finds a file under a spelling that these rules did not foresee, the call is refused and told the real name.
 
-**An opened folder is reached again by itself, not by its name.** On Linux that is its descriptor below `/proc`. On a Mac it is its number on the disk, `/.vol/<disk>/<number>`. A link that is put in the place of a folder during a call therefore leads nowhere, for changes too. The linked folder itself is opened once for the length of a call, and not at all when a link stands anywhere on the way to it. A disk on a Mac that has no such numbers cannot be linked.
+**An opened folder is reached again by itself, not by its name.** On Linux that is its descriptor below `/proc`. A Mac has no path like that. `/.vol/<disk>/<number>` only looks like one: the system makes names of it again before it follows them, and a link that was put there in that moment was followed, about once in ten thousand swaps. So on a Mac the process steps into the folder, makes sure by its number that it is the opened one, uses the bare name there, and steps back, without waiting in between. A link that is put in the place of a folder during a call therefore leads nowhere, for changes too. The linked folder itself is opened once for the length of a call, and not at all when a link stands anywhere on the way to it. A disk on a Mac that has no such numbers cannot be linked.
 
-**On Windows a linked folder can only be read.** Windows has no such path that Node can use, and a change that went elsewhere could not be taken back. What was read counts only when no folder on the way has changed meanwhile, by its number and times; otherwise it is thrown away and read again. A folder that changed in the last 50 milliseconds is waited for, because the clock of the disk goes in steps. Folders on other computers in the network cannot be linked there.
+**On Windows a linked folder can only be read.** Windows has no such path that Node can use, and a change that went elsewhere could not be taken back. What was read counts only when no folder from the top of the disk down to it has changed meanwhile, by its number and times; otherwise it is thrown away and read again. A folder that changed in the last 50 milliseconds is waited for, because the clock of the disk goes in steps. Folders on other computers in the network cannot be linked there.
 
 **What a question shows also goes to the server,** because it can be shown in the browser. So a question about a change to a file with secrets shows the new text and not the old one. A change that is too long to be shown whole is refused, because an answer counts only for what was shown.
 
 What is given up:
 
+- On a Mac a process can stand in only one folder, so a move from one folder to another copies and then removes. What a Mac keeps beside a file, such as its tags or the mark of a download, is lost with that. The part must run in the main thread of its process, and nothing else in that process may count on the folder it stands in.
+- A search on a Mac runs in another thread and is watched as on Windows.
 - A name with a joined emoji, or any other with a character that cannot be seen, can be read but not changed.
 - A file over 64 MB cannot be fetched from a linked folder, and a text over 500,000 characters cannot be read as text.
 - The rule for secrets goes by the name. A password in `notes.txt` is not noticed.

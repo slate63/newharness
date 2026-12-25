@@ -1,17 +1,46 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, statSync } from "node:fs";
 import { dirname, join, parse, relative, sep } from "node:path";
+import { isMainThread } from "node:worker_threads";
 
 const pathOnly = process.platform === "linux" ? 0o10000000 : 0; // O_PATH
 const isDescriptor = /^\/proc\/self\/fd\/\d+$/;
+const mostTries = 20;
 
-/** Whether an opened folder has a path here that leads to it whatever takes its name. Where it has none, nothing below a folder is changed, see `steadily`. */
-export const foldersHold: boolean = process.platform === "linux" || process.platform === "darwin";
-/** The path to an opened folder itself: by its descriptor on Linux and by its number on the disk on a Mac. `path` is its name, for systems that have only that. */
+/**
+ * Whether an opened folder can be reached here whatever takes its name, see `inFolder`. Where it cannot, nothing below a folder is changed, see `steadily`.
+ * A thread beside the main one cannot step into a folder, which is the way on a Mac.
+ */
+export const foldersHold: boolean = process.platform === "linux" || (process.platform === "darwin" && isMainThread);
+/** What `inFolder` and `openInside` take for an opened folder itself. `path` is its name, for systems that have only that. On a Mac nothing else can use this. */
 export function pathOf(descriptor: number, path: string): string {
-  if (process.platform === "linux") return `/proc/self/fd/${descriptor}`;
-  if (process.platform !== "darwin") return path;
-  const { dev, ino } = fstatSync(descriptor, { bigint: true });
-  return `/.vol/${dev}/${ino}`;
+  if (!foldersHold) return path;
+  return process.platform === "linux" ? `/proc/self/fd/${descriptor}` : `/dev/fd/${descriptor}`;
+}
+/**
+ * Does something with one name in an opened folder. `work` gets the path to the folder and may neither wait nor call this again.
+ * Linux has a path to what is open. A Mac has none: it makes names of `/.vol/<disk>/<number>` again before it follows them, so a link that is put there in
+ * that moment would be followed. The folder that a process stands in is held by the system itself, so there the process steps into the folder, makes sure
+ * that it is the opened one, and steps back.
+ */
+export function inFolder<T>(at: string, work: (at: string) => T): T {
+  const descriptor = process.platform === "darwin" ? /^\/dev\/fd\/(\d+)$/.exec(at)?.[1] : undefined;
+  if (descriptor === undefined) return work(at);
+  const wanted = fstatSync(Number(descriptor), { bigint: true });
+  let before = "/";
+  try { before = process.cwd(); } catch { /* That folder is gone. */ }
+  try {
+    let failed: unknown;
+    for (let tries = 0; tries < mostTries; tries++) {
+      let same = false;
+      try {
+        process.chdir(`/.vol/${wanted.dev}/${wanted.ino}`);
+        const stands = statSync(".", { bigint: true });
+        same = stands.dev === wanted.dev && stands.ino === wanted.ino;
+      } catch (error) { failed = error; }
+      if (same) return work(".");
+    }
+    throw failed ?? Object.assign(new Error("The folder is gone."), { code: "ENOENT" });
+  } finally { try { process.chdir(before); } catch { process.chdir("/"); } }
 }
 
 /**
@@ -26,11 +55,10 @@ export function openInside(root: string, path: string, flags: number = pathOnly 
   let current: number | undefined;
   try {
     // What is open already is named by its descriptor, which counts as a link.
-    current = openSync(root, pathOnly | constants.O_DIRECTORY | (isDescriptor.test(root) ? 0 : constants.O_NOFOLLOW));
+    current = inFolder(root, (at) => openSync(at, pathOnly | constants.O_DIRECTORY | (isDescriptor.test(root) ? 0 : constants.O_NOFOLLOW)));
     for (const [index, step] of steps.entries()) {
       const last = index === steps.length - 1;
-      const at: string = `${pathOf(current as number, "")}/${step}`;
-      const next: number = last ? openSync(at, flags | constants.O_NOFOLLOW, mode) : openSync(at, pathOnly | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      const next: number = inFolder(pathOf(current as number, ""), (at) => (last ? openSync(`${at}/${step}`, flags | constants.O_NOFOLLOW, mode) : openSync(`${at}/${step}`, pathOnly | constants.O_DIRECTORY | constants.O_NOFOLLOW)));
       closeSync(current as number);
       current = next;
     }
@@ -64,7 +92,6 @@ export function openReal(path: string): number | undefined {
 
 /** The clock of a disk goes in steps of up to 16 ms. A folder that changed less than this long ago could change again without another time. */
 const settledMs = 50;
-const mostTries = 20;
 const wait = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 /** The folders from the top of the disk down to `folder` as they are now. Undefined when one of them is missing or a link. */
@@ -108,7 +135,7 @@ function openByName(root: string, path: string, flags: number): number | undefin
   try {
     return steadily(path === join(root) ? root : dirname(path), () => {
       // Opened first and judged then, so that nothing can change between a look at the name and its use.
-      const descriptor = openSync(path, flags);
+      const descriptor = openSync(path, flags | (constants.O_NOFOLLOW ?? 0));
       let same = false;
       try {
         const opened = fstatSync(descriptor, { bigint: true });

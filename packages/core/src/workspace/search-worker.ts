@@ -1,15 +1,18 @@
 /** Runs in its own thread, which is ended from outside when a pattern takes too long. Follows no link. */
-import { closeSync, constants, fstatSync, lstatSync, readdirSync, readSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, readdirSync, readSync, realpathSync } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
-import { openInside, pathOf, steadily } from "@newharness/sandbox";
+import { foldersHold, openInside, pathOf, steadily } from "@newharness/sandbox";
 import { foldedName, isTemporary } from "./files.ts";
 import { type FileStamp, nameTest, type SearchAsk, type SearchCut, type SearchMessage } from "./search.ts";
 
 const mostFiles = 50_000;
 const largestFile = 2 * 1024 * 1024;
 
-const ask = workerData as SearchAsk;
+const given = workerData as SearchAsk;
+/** Where folders are watched by their names, no name on the way to the root may be a link, as `/var` is on a Mac. The root itself is not followed. */
+function named(root: string): string { try { return join(realpathSync.native(dirname(root)), basename(root)); } catch { return root; } }
+const ask: SearchAsk = foldersHold || !("root" in given) ? given : { ...given, root: named(given.root) };
 const send = (message: SearchMessage) => parentPort?.postMessage(message);
 let found = 0;
 /** Sent at once, so that it is not lost when the next line is the one that never ends. */

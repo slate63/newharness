@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import type { ConnectionRecord, FrameWire } from "@newharness/nethelper";
+import type { Doors } from "@newharness/core/workspace/door";
 import { type Ability, type DeviceKind, type FolderMode, type FromHolder, type HolderCall, type HolderProblem, type HolderResult, holderResults, ToHolder } from "@newharness/protocol/holder";
 import { type Channel, greetAsHolder, type KeyPair, WrongServer } from "@newharness/protocol/holder-channel";
 import { z } from "zod";
@@ -13,8 +14,10 @@ import { type Kept, type Ledger, Ledgers, type Outcome } from "./ledger.ts";
 import { CallLog, type LoggedCall, type LoggedResult } from "./log.ts";
 import { seen } from "./names.ts";
 import { FolderPlaces } from "./places.ts";
+import { Ports } from "./ports.ts";
 import { type ProgramEngine, Programs } from "./programs.ts";
 import { Streams } from "./streams.ts";
+import { Terminals } from "./terminals.ts";
 import { type By, canPutBack, FolderUndo, type PutBackDone, type PutBackPlan, refuseLeft, type What } from "./undo.ts";
 import { folderOf } from "./way-out.ts";
 
@@ -41,6 +44,8 @@ export type HolderOptions = {
   /** Absent: no MCP server runs here. */
   programs?: ProgramEngine | undefined;
   wayOut?: WayOut | undefined;
+  /** Absent: no port of a command or a terminal is reached. */
+  doors?: Doors | undefined;
   /** For the calls it has seen, the copies of folders, and what commands print. */
   dataDir: string;
   abilities: readonly Ability[];
@@ -69,9 +74,11 @@ const mostShown = 16_384;
 const mostEntries = 200;
 
 /** Calls that change nothing in the folder. */
-const reads: ReadonlySet<string> = new Set(["readText", "readBytes", "exists", "list", "hash", "search", "changes", "background", "mirror.result", "port.open"] satisfies HolderCall["do"][]);
+const reads: ReadonlySet<string> = new Set(["readText", "readBytes", "exists", "list", "hash", "search", "changes", "background", "mirror.result"] satisfies HolderCall["do"][]);
+/** How the ids of folders begin that belong to MCP servers. The server makes them. */
+const programFolders = "mcp-";
 /** What this version carries out. */
-const known: ReadonlySet<string> = new Set([...["run", "start", "stop", "background", "mirror.offer", "mirror.objects", "mirror.result", "mirror.clear", "program.install", "program.start", "program.stop"] satisfies HolderCall["do"][], ...fileCalls]);
+const known: ReadonlySet<string> = new Set([...["run", "start", "stop", "background", "mirror.offer", "mirror.objects", "mirror.result", "mirror.clear", "program.install", "program.start", "program.stop", "port.open", "terminal.open"] satisfies HolderCall["do"][], ...fileCalls]);
 
 /** What every version says of a call, also of one that this version does not know. */
 const AnyCall = z.object({ type: z.literal("call"), n: z.number().int().positive(), folderId: z.string().min(1).max(64), call: z.object({ do: z.string(), path: z.string().optional().catch(undefined), force: z.unknown().optional() }) });
@@ -80,6 +87,7 @@ const problems: Record<string, HolderProblem> = { "not-found": "not-found", refu
 const words = {
   lost: "The connection was lost for too long, so this was ended.", cancelled: "This was stopped.", unlinked: "This folder is no longer linked.", paused: "This folder is paused on the computer.", gone: "This number is older than the last one this computer has seen, so it was not carried out.",
   forced: "Only the person at this computer can say that a file somebody else changed is put back all the same.",
+  unjoined: "This was open on a connection that is gone.",
   unwritten: "This computer could not write the call down, so it was not begun.", unkept: "This was carried out, but its result could not be kept.",
 };
 const refusals = {
@@ -104,6 +112,10 @@ export class Holder {
   readonly #ledgers: Ledgers;
   readonly #commands: Commands;
   readonly #mirrors: Mirrors;
+  readonly #terminals: Terminals;
+  readonly #ports = new Ports();
+  /** Results that are no contents but something that goes on here, until the server has them. Each time such a result is sent, a new stream is joined to it. */
+  readonly #live = new Map<string, (streams: Streams, stream: number) => boolean>();
   readonly #programs: Programs | undefined;
   /** The calls that deleted a whole copy. Once the server has such a result, the numbers of that folder are forgotten too. */
   readonly #cleared = new Map<string, number>();
@@ -127,8 +139,9 @@ export class Holder {
     this.#calls = new CallLog(options.dataDir);
     this.#mirrors = new Mirrors(join(options.dataDir, "copies"));
     const ended = (folderId: string, handle: string, exitCode: number | null) => this.#say({ type: "ended", folderId, handle, exitCode });
-    this.#commands = new Commands({ engine: options.engine, wayOut: options.wayOut, folder: join(options.dataDir, "background"), ended });
+    this.#commands = new Commands({ engine: options.engine, wayOut: options.wayOut, doors: options.doors, folder: join(options.dataDir, "background"), ended });
     this.#programs = options.programs && new Programs({ engine: options.programs, wayOut: options.wayOut, ended });
+    this.#terminals = new Terminals(this.#commands);
   }
 
   /** Whether the server has welcomed this computer on the connection there is now. */
@@ -171,7 +184,7 @@ export class Holder {
     this.#link?.close();
     clearTimeout(this.#entriesSoon);
     for (const { stop } of this.#running.values()) stop.abort(new Problem("cancelled", words.cancelled));
-    await Promise.all([this.#commands.close(), this.#programs?.close()]);
+    await Promise.all([this.#commands.close(), this.#terminals.end(), this.#programs?.close()]);
   }
 
   /** A connection that this computer's network helper made or refused, for the server's log. */
@@ -297,6 +310,7 @@ export class Holder {
   }
   /** The server has a result, and has done with it what it wanted. */
   #acked(folderId: string, n: number): void {
+    this.#live.delete(keyOf(folderId, String(n)));
     const owner = this.#owners.get(keyOf(folderId, String(n)));
     this.#owners.delete(keyOf(folderId, String(n)));
     if (owner !== undefined) this.#mirrors.acked({ ownerId: owner, folderId }, n);
@@ -328,7 +342,8 @@ export class Holder {
       if (found === "gone") return answer({ ok: false, value: null, problem: "refused", message: words.gone });
       if (found === "begun") return answer({ ok: false, value: null, problem: "interrupted", message: words.unkept });
       if (found !== "new") return answer(found);
-      ledger.begin(n);
+      // A connection to a port is not asked for twice, and a page can want hundreds of them.
+      if (name === "port.open") ledger.pass(n); else ledger.begin(n);
     } catch (error) {
       this.#log(`A call could not be written down: ${(error as Error).message}`);
       refused("unavailable");
@@ -346,6 +361,7 @@ export class Holder {
       } catch (error) { this.#log(`A result could not be kept: ${(error as Error).message}`); }
       clearTimeout(running.alone);
       this.#running.delete(id);
+      if (!outcome.ok) this.#live.delete(id);
       if (running.link) this.#answer(running.link, folderId, n, kept);
     });
   }
@@ -383,12 +399,25 @@ export class Holder {
     if (own && call.do.startsWith("program.")) throw new Problem("unknown", "MCP servers do not run in a linked folder.");
     const agreed = own && await this.#ask(message, own, running);
     const of: MirrorOf = { ownerId, folderId, conversationId };
-    const place: CommandPlace = { folderId, ownerId, conversationId, roots: () => (own ? [{ inside: "/workspace", host: own.host, writable: true }] : this.#mirrors.roots(of)) };
+    const place: CommandPlace = { folderId, ownerId, conversationId, roots: () => (own ? [{ inside: "/workspace", host: own.host, writable: true }] : this.#mirrors.roots(of)), ...(own ? {} : { guard: () => this.#mirrors.guard(of) }) };
     if (call.do === "mirror.clear" && conversationId === null) {
       // What still runs there works on files that are about to go.
       for (const other of this.#running.values()) if (other !== running && other.folderId === folderId) other.stop.abort(new Problem("cancelled", words.cancelled));
-      await Promise.all([this.#commands.forget(folderId), this.#programs?.forget(folderId)]);
+      await Promise.all([this.#commands.forget(folderId), this.#terminals.end(folderId), this.#programs?.forget(folderId)]);
     }
+    // The folder of an MCP server is no workspace: there is no terminal in it, and nobody gets at what it opens.
+    if ((call.do === "port.open" || call.do === "terminal.open") && folderId.startsWith(programFolders)) throw new Problem("not-found", "There is no such folder on this computer.");
+    const id = keyOf(folderId, String(n));
+    if (call.do === "port.open") {
+      const { handle, port } = call;
+      const socket = await this.#ports.open(ownerId, port, signal, () => (conversationId === null ? this.#terminals : this.#commands).openPort(place, handle, port));
+      this.#live.set(id, (streams, stream) => { this.#live.delete(id); this.#ports.join(socket, streams, stream); return true; });
+      socket.once("close", () => this.#live.delete(id));
+      return { value: { stream: 0 } };
+    }
+    const joinTerminal = (terminal: string) => { this.#live.set(id, (streams, stream) => this.#terminals.attach(place, terminal, streams, stream)); return { value: { stream: 0 } }; };
+    // The server lost the stream, but not the terminal. That waits for no command.
+    if (call.do === "terminal.open" && this.#terminals.has(place, call.id)) return joinTerminal(call.id);
 
     if (!own && fileCalls.has(call.do)) throw new Problem("unknown", "There is no such folder on this computer.");
     if (own && call.do === "stop" && this.#options.carry) return { value: await this.#carried(message, own, running) };
@@ -414,6 +443,7 @@ export class Holder {
       switch (call.do) {
         case "run": return await this.#showing(running, (onOutput) => this.#commands.run(place, n, call, { signal, onOutput }));
         case "start": return { value: await this.#commands.start(place, n, call) };
+        case "terminal.open": await this.#terminals.open(place, call, signal); return joinTerminal(call.id);
         case "mirror.offer": return { value: await this.#mirrors.offer(of, call) };
         case "mirror.objects": {
           if (!running.link) throw new Problem("interrupted", "The connection was lost before the contents came.");
@@ -513,6 +543,7 @@ export class Holder {
   /** The stream of a long output or of the contents of files is a new one each time, because it does not outlive a connection. */
   #answer(link: Link, folderId: string, n: number, { whole, ...outcome }: Kept): void {
     if (this.#link !== link) return;
+    if (isLive(outcome)) return this.#answerLive(link, folderId, n);
     if (startsProgram(outcome) && !this.#programs?.speaksOn(folderId, link.streams, outcome.value)) return this.#answer(link, folderId, n, { ok: false, value: null, problem: "interrupted", message: words.lost });
     const source = whole !== undefined ? createReadStream(whole) : bringsContents(outcome) ? this.#contentsOf(folderId, n) : undefined;
     const stream = source && link.streams.open();
@@ -522,6 +553,12 @@ export class Holder {
       return;
     }
     if (source && stream !== undefined) void link.streams.send(stream, source);
+  }
+  #answerLive(link: Link, folderId: string, n: number): void {
+    const stream = link.streams.open();
+    // Joined first, because the server can write to the stream as soon as it was named.
+    const isJoined = this.#live.get(keyOf(folderId, String(n)))?.(link.streams, stream) ?? false;
+    link.say({ type: "result", folderId, n, ...(isJoined ? { ok: true, value: { stream } } : { ok: false, value: null, problem: "interrupted", message: words.unjoined }) });
   }
   #contentsOf(folderId: string, n: number): AsyncIterable<Uint8Array> {
     const ownerId = this.#owners.get(keyOf(folderId, String(n)));
@@ -539,5 +576,7 @@ function problemOf(error: unknown): HolderProblem | undefined {
 }
 /** Whether this is what a `mirror.result` gives. Nothing else says what was changed. */
 const bringsContents = ({ value }: Outcome): boolean => typeof value === "object" && value !== null && "changed" in value && "stream" in value;
+/** What a `port.open` or a `terminal.open` gives, and nothing else: a stream alone. */
+const isLive = ({ ok, value }: Outcome): boolean => ok && typeof value === "object" && value !== null && Object.keys(value).join() === "stream";
 /** Whether this is what a `program.start` gives. */
 const startsProgram = (outcome: Outcome): outcome is Outcome & { value: HolderResult<"program.start"> } => typeof outcome.value === "object" && outcome.value !== null && "input" in outcome.value && "errors" in outcome.value;

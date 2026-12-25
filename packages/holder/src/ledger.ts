@@ -56,6 +56,13 @@ export class Ledger {
     this.#last = n;
     this.#begun.add(n);
   }
+  /** Writes a number down for a call that is never asked for again and whose result nobody needs later. Nothing more is written for it. */
+  pass(n: number): void {
+    if (n <= this.#last) throw new Error(`The number ${n} was seen before.`);
+    this.#write(`${JSON.stringify({ last: n })}\n`);
+    this.#last = n;
+    if (this.#size > this.#live + mostWaste) this.#rewrite();
+  }
   /** `whole` is all that a command printed, or the bytes of a file. The oldest results make room for a new one. */
   finish(n: number, outcome: Outcome, whole?: string | Uint8Array): void {
     if (!this.#begun.has(n)) return;

@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { deserializeMessage, type JSONRPCMessage, type Transport } from "@modelcontextprotocol/client";
+import { endProgram } from "../workspace/programs.ts";
 
 const longestLine = 32 * 1024 * 1024;
 
@@ -39,7 +40,7 @@ export class ProgramTransport implements Transport {
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#child.stdin?.end();
-    const force = setTimeout(() => this.#child.kill("SIGKILL"), 1500);
+    const force = setTimeout(() => endProgram(this.#child), 1500);
     await new Promise<void>((resolve) => { if (this.#child.exitCode !== null || this.#child.signalCode !== null) resolve(); else this.#child.once("close", () => resolve()); });
     clearTimeout(force);
     this.#ended();

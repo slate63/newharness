@@ -1,14 +1,19 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 import type { CommandStatus } from "@newharness/protocol";
 import type { HolderResult } from "@newharness/protocol/holder";
 import { HolderError } from "../../devices/calls.ts";
 import { devicesOf, type LinkedDevice } from "../../devices/devices.ts";
+import { openRunnerPort } from "../../devices/ports.ts";
 import { UserError } from "../../errors.ts";
 import { modelName } from "../../files/made.ts";
 import type { Services } from "../../server/services.ts";
 import { now } from "../../storage/ids.ts";
+import { openOnRunner } from "../../terminals/runner-source.ts";
+import type { TerminalSource } from "../../terminals/terminals.ts";
 import type { UserSpace } from "../../users/space.ts";
+import { isOpenable, type PortWatch, watchPorts } from "../ports.ts";
 import type { CommandResult } from "../workspace.ts";
 import { countElsewhere } from "./at-work.ts";
 import { type BackgroundState, type CommandEngine, type CommandOptions, type CommandsOf, type EnginePlace, type EngineSource, type StoppedBy } from "./engine.ts";
@@ -32,7 +37,7 @@ function lateNews(name: string, answer: { value: unknown } | { error: unknown })
   return timedOut || exitCode === null ? `[The command from before was ended on ${name}. What it had changed was taken.]` : `[The command from before has ended on ${name} with exit code ${exitCode}. Its changes were taken.]`;
 }
 
-type Background = Omit<BackgroundState, "handle"> & { remote: string; polls: number; wake: () => void; woken: Promise<void>; over: Promise<void>; done: () => void; closed: boolean };
+type Background = Omit<BackgroundState, "handle"> & { remote: string; polls: number; wake: () => void; woken: Promise<void>; over: Promise<void>; done: () => void; closed: boolean; watch?: PortWatch };
 
 /** Carries out the commands of one conversation on another computer that the person chose for the workspace, on a copy of it. It never does anything else instead. */
 class RunnerEngine implements CommandEngine {
@@ -41,7 +46,6 @@ class RunnerEngine implements CommandEngine {
   readonly #place: EnginePlace;
   readonly #workspaceId: string;
   readonly #deviceId: string;
-  readonly #copy: RunnerCopy;
   readonly #status: () => CommandStatus;
   readonly #background = new Map<string, Background>();
   #next = 1;
@@ -53,10 +57,11 @@ class RunnerEngine implements CommandEngine {
     this.#place = place;
     this.#workspaceId = place.workspaceId;
     this.#deviceId = deviceId;
-    this.#copy = copiesOf(s).of(s.spaces.get(place.userId), place.workspaceId, deviceId);
     this.#status = status;
   }
   status(): CommandStatus { return this.#status(); }
+  /** Asked for each time, because a copy that was cleared is followed by another one. */
+  get #copy(): RunnerCopy { return copiesOf(this.#s).of(this.#s.spaces.get(this.#place.userId), this.#workspaceId, this.#deviceId); }
   #device(): LinkedDevice { return this.#copy.device(); }
   #call = { mode: "auto-run" } as const;
   #hosts(network: false | undefined): { hosts: string[]; network?: false } { return network === false ? { hosts: [], network } : { hosts: this.#place.hosts().slice(0, mostHosts) }; }
@@ -150,13 +155,16 @@ class RunnerEngine implements CommandEngine {
     const { promise: woken, resolve: wake } = Promise.withResolvers<void>();
     const entry: Background = { command, remote, outputPath, exitCode: null, running: true, startedAt: now(), endedAt: null, polls: 0, over, done, woken, wake, closed: false };
     this.#background.set(handle, entry);
-    this.#copy.background++;
+    const copy = this.#copy;
+    copy.background++;
+    if (this.#place.doors?.()) entry.watch = watchPorts(async (port) => { const socket = await this.openPort(handle, port); socket?.destroy(); return socket !== undefined; }, (port) => this.#place.port?.(handle, port));
     const release = countElsewhere(this.#workspaceId);
     // Heard only while it runs, so that an engine that is opened and never used leaves nothing behind.
     const stopListening = devicesOf(this.#s).onEnded((deviceId, folderId, ended) => { if (deviceId === this.#deviceId && folderId === this.#workspaceId && ended === remote) wake(); });
     void this.#follow(handle, entry).catch((error: unknown) => { this.#s.config.log(`A background command on another computer: ${String(error)}`); }).finally(() => {
       stopListening();
-      this.#copy.background--;
+      entry.watch?.end();
+      copy.background--;
       release();
       entry.endedAt ??= now();
       entry.running = false;
@@ -170,7 +178,7 @@ class RunnerEngine implements CommandEngine {
   async #follow(handle: string, entry: Background): Promise<void> {
     const { userId, spillFolder } = this.#place;
     const file = join(spillFolder, `${handle}.txt`);
-    let printed = "";
+    let printed = "", heard = "";
     const write = (text: string) => {
       if (text === printed) return;
       printed = text;
@@ -189,6 +197,7 @@ class RunnerEngine implements CommandEngine {
         // It ended with the program that ran it, or with a connection that was lost for too long.
         if (!(error instanceof HolderError && error.problem === "not-found")) continue;
       }
+      if (state?.output !== undefined && state.output !== heard) { heard = state.output; entry.watch?.heard(heard); }
       if (state?.output !== undefined) write((state.output.length >= mostLast ? "[Only the end of the output is kept.]\n" : "") + state.output);
       if (state?.running) continue;
       try {
@@ -198,6 +207,23 @@ class RunnerEngine implements CommandEngine {
       entry.exitCode = state?.exitCode ?? null;
       return;
     }
+  }
+  /** Through the door that this command has there. */
+  async openPort(handle: string, port: number): Promise<Duplex | undefined> {
+    const { userId, conversationId } = this.#place;
+    const entry = this.#background.get(handle);
+    const device = devicesOf(this.#s).usable(userId, this.#deviceId);
+    if (!entry?.running || entry.closed || conversationId === null || !device || !this.#place.doors?.() || !isOpenable(port)) return undefined;
+    return openRunnerPort(device, { workspaceId: this.#workspaceId, userId, conversationId, handle: entry.remote }, port);
+  }
+  async openTerminal(id: string, cols: number, rows: number): Promise<TerminalSource> {
+    const { userId, doors, port: found } = this.#place;
+    const device = () => devicesOf(this.#s).usable(userId, this.#deviceId);
+    // Nobody chooses another place while it opens.
+    const release = countElsewhere(this.#workspaceId);
+    try {
+      return await openOnRunner({ userId, workspaceId: this.#workspaceId, copy: this.#copy, hosts: () => this.#hosts(undefined).hosts, device, hasDoors: () => doors?.() !== undefined, found: (port) => found?.(id, port) }, id, cols, rows);
+    } catch (error) { const there = device(); throw there ? inWords(error, there) : error; } finally { release(); }
   }
   async #stopRemote(remote: string): Promise<boolean> { return this.#device().call(this.#workspaceId, this.#place.userId, { do: "stop", handle: remote }, this.#call); }
   async stopBackground(handle: string, by: StoppedBy = "assistant"): Promise<boolean> {

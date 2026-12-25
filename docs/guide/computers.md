@@ -63,9 +63,9 @@ Whoever runs that computer can read the files that commands use, and the keys of
 1. Open the page of the workspace. **Commands** stands there as soon as there is a runner you may use.
 2. Under **Where commands run**, choose the runner. The page says what happens and asks once more.
 
-Commands of every agent in that workspace then run on that computer. Chats never use one, and neither does a workspace that is a folder of the server's machine. Only you make this choice, in a browser. No assistant and no program with a key can, and nothing moves by itself.
+Commands of every agent in that workspace then run on that computer, and so do your terminals. Chats never use one, and neither does a workspace that is a folder of the server's machine. Only you make this choice, in a browser. No assistant and no program with a key can, and nothing moves by itself.
 
-While an agent works there, or a command still runs in the background, you cannot change it. Conversations that you have already begun are told at their next message. The model then reads the conversation again from the start, so that answer takes longer once.
+While an agent works there, or a command still runs in the background or in a terminal, you cannot change it. A terminal in which nothing runs ends when you change it, and says why. Conversations that you have already begun are told at their next message. The model then reads the conversation again from the start, so that answer takes longer once.
 
 In agent work, **Commands:** and the name of the runner stand beside the permissions. On a phone it stands in the menu of the permissions. The card that asks for a command says it too, and the step says "Ran on" with the name when you open it.
 
@@ -79,6 +79,7 @@ When you choose another place, the copy on the runner is deleted. **Clear the co
 - **Protected files are not brought back**, such as `.envrc` and `.npmrc`. The agent is told that too.
 - **Git's own settings and hooks are not part of the copy**, so `.git/config` and `.git/hooks` go neither way. Commits and branches do. A `git remote add` there changes nothing on the server, and the agent is not told.
 - **`/tmp` is not the same.** What a command writes there stays on the runner, where the agent's file tools do not see it. Files that MCP servers handed over and those of plugins are not there either.
+- **[Terminals](terminals.md#on-a-runner) and [previews of programs](previews.md#a-program-on-a-port)** of that workspace run there too.
 - **Up to 2 GB or 200,000 files.** A larger workspace cannot run commands on a runner. A single file over 512 MB is not brought back.
 - **When the connection breaks** while a command runs, the agent is told that nobody knows how it ended. Once the runner is back, what the command changed is taken before the next one begins.
 - **When the runner is not connected**, a command waits, and nothing moves to the server by itself. See below.

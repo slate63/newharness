@@ -121,6 +121,8 @@ describe("writing a file", () => {
     expect(statSync(at("new")).mode & 0o777).toBe(0o755);
     await open().writeBytes("run.sh", bytes("y"), { executable: false });
     expect(statSync(at("run.sh")).mode & 0o777).toBe(0o644);
+    // One that is put back gets the rights it had, whatever stands there now.
+    for (const name of ["run.sh", "back"]) { await open().writeBytes(name, bytes("z"), { mode: 0o100600 }); expect((await open().stat(name))?.mode).toBe(0o600); }
   });
   it("does not replace a link, a folder or a pipe", async () => {
     put("a.txt");

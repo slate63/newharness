@@ -197,7 +197,13 @@ export class FolderUndo {
     } catch (error) { if (must) throw error; }
     book.apply(line);
   }
-  async #settleAll(files: WorkspaceFiles, book: UndoBook): Promise<void> { for (const entry of book.pending) await this.#settle(files, book, entry); }
+  /** What became of a file can be known only once it is known what became of its folder, so it goes on as long as something is settled. */
+  async #settleAll(files: WorkspaceFiles, book: UndoBook): Promise<void> {
+    for (let before = Infinity; book.pending.length < before && book.pending.length > 0;) {
+      before = book.pending.length;
+      for (const entry of book.pending) await this.#settle(files, book, entry);
+    }
+  }
   /**
    * After a change that failed, or that nobody saw the end of: what of it was done is seen by the files. While one of their folders is away it stays open,
    * and is looked at again the next time.

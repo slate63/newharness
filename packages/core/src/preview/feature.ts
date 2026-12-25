@@ -2,6 +2,7 @@ import type { FeatureModule } from "../feature.ts";
 import { previewRoute, previewUpgrade } from "./files.ts";
 import { previewsHandlers } from "./handlers.ts";
 import { Previews, setPreviews } from "./previews.ts";
+import { rewriteCss, rewriteHtml, rewriteScript } from "./rewrite.ts";
 
 export const previewFeature: FeatureModule = {
   name: "preview",
@@ -14,8 +15,7 @@ export const previewFeature: FeatureModule = {
     workspaceManager.onDelete(async (space, id) => all.endWorkspace(space.id, id));
     return {
       handlers: previewsHandlers,
-      // What makes the addresses inside a page fit below the preview's own is given here as the third argument, once it is there.
-      routes: [previewRoute({ config, spaces }, all)],
+      routes: [previewRoute({ config, spaces }, all, { html: rewriteHtml, css: rewriteCss, script: rewriteScript })],
       upgrades: [previewUpgrade()],
       remove: (userId) => all.endPerson(userId),
       close: () => all.clear(),

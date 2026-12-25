@@ -120,19 +120,8 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_DATABASE_FILES` | The folder on this machine that the container sees as `/database-files` | `./database-files` |
 | `NH_DATA_FOLDER`, `NH_DATABASE_FOLDER`, `NH_WORKSPACES_FOLDER` | Folders on this machine to use in place of Docker volumes. See [Folders and network storage](#folders-and-network-storage) | Docker volumes |
 | `NH_USER` | The user and group number everything runs as | `10001:10001`. With `docker run`, whoever owns the `data` folder |
-| `NH_OFFERED_DIR` | Where the container finds the [folders you can offer to people](#folders-of-the-servers-machine). Only for `docker run`, and seldom needed | `/offered` |
+| `NH_OFFERED_DIR` | Where the container finds the [folders you can offer to people](#folders-of-the-servers-machine). Seldom needed | `/offered` |
 | `NH_SEED` | A number that makes a model's replies repeatable. For tests | none |
-
-The sample `compose.yaml` does not pass on `NH_UNTRIED_SERVICES`, `NH_RUNNER_IMAGE` and `NH_OFFERED_DIR`, so a line in `.env` does nothing for them. With `docker run` use `-e`. With Compose, add them in a file `compose.override.yaml` beside `compose.yaml`:
-
-```yaml
-services:
-  server:
-    environment:
-      NH_UNTRIED_SERVICES: "1"
-```
-
-If you start with `-f` or `COMPOSE_FILE`, name that file there too.
 
 The three limits apply only when a new server starts for the first time. After that, change them in Server settings.
 

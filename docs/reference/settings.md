@@ -92,7 +92,7 @@ While something is left to set up, **Finish setting up** stands at the top. **Hi
 |---|---|
 | **Name** | What it is called in the list |
 | **How much it says** | **Nothing**, **The title**, or **The title and the beginning** |
-| **What it tells you** | Which news: replies, questions, decisions, jobs, work that starts by itself, research |
+| **What it tells you** | Which news: replies, questions, decisions, jobs, work that starts by itself, research, pull requests you watch, and for administrators the server |
 | **Quiet hours** | **From**, **To** and **Time zone**. What comes then waits, and one message at the end says how much it was |
 
 **Test** sends a message at once. All of it is explained in [Notifications on a phone](../guide/notifications.md).

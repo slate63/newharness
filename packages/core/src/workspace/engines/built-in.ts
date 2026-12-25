@@ -125,10 +125,9 @@ export class Turns {
 }
 
 type Shell = { config: EngineConfig; machine?: Machine; turns: Turns; packages: Packages; pythons: Pythons; log: (line: string) => void };
-const words: Record<Exclude<EngineEnded["why"], "stopped">, string> = {
-  memory: "[Stopped: it needed more than 1 GB of memory. Work on a part of the data at a time.]",
-  fault: "The built-in shell stopped because of an internal error.",
-};
+const wordsFor = (why: Exclude<EngineEnded["why"], "stopped">): string => (why === "memory"
+  ? `[Stopped: it needed more than ${sizes().megabytes.wasm < 1024 ? "512 MB" : "1 GB"} of memory. Work on a part of the data at a time.]`
+  : "The built-in shell stopped because of an internal error.");
 
 /** A place without any folder. */
 const nothing = { folder: "/workspace", files: null, roots: () => [] } as unknown as EnginePlace;
@@ -300,7 +299,7 @@ class BuiltInEngine implements CommandEngine {
       if (!(error instanceof EngineEnded)) throw error;
       if (timedOut || error.why === "stopped") return { exitCode: null, output: shown, timedOut, stopped: !timedOut };
       if (error.why === "fault") log(`Built-in shell: a command ended early. ${error.message}`);
-      return { exitCode: 1, output: [shown.trimEnd(), words[error.why]].filter(Boolean).join("\n"), timedOut: false, stopped: false };
+      return { exitCode: 1, output: [shown.trimEnd(), wordsFor(error.why)].filter(Boolean).join("\n"), timedOut: false, stopped: false };
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", stop);

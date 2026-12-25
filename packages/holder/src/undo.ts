@@ -263,7 +263,12 @@ export class FolderUndo {
       const open = book.unsettled();
       for (const each of [path, to]) if (each !== undefined && open.has(each)) throw new Problem("unavailable", words.unknown(each));
       const made = to ?? (after === null ? undefined : path);
-      for (const step of made === undefined ? [] : [...above(made), ...(after === "folder" ? [made] : [])]) if ((await nowAt(files, step)).now === null) changes.push({ path: step, before: null, after: "folder" });
+      for (const step of made === undefined ? [] : [...above(made), ...(after === "folder" ? [made] : [])]) {
+        const { now } = await nowAt(files, step);
+        // It could be made below without being written down.
+        if (now === "other") throw new FileError("ENOTDIR", `${made} goes through something that is not a folder.`);
+        if (now === null) changes.push({ path: step, before: null, after: "folder" });
+      }
       // A move loses nothing, so it goes on without this. It helps when the file is changed under its new name.
       if (to !== undefined && old && await this.#keep(files, path, old.hash).then(() => true, (error: unknown) => { if (error instanceof Problem) return false; throw error; })) old = { ...old, kept: true };
       if (to !== undefined) changes.push({ path, before: old, after: null }, { path: to, before: null, after: old && { hash: old.hash, mode: old.mode, bytes: old.bytes } });
@@ -279,8 +284,10 @@ export class FolderUndo {
       let own = real, ownFolders: string[] = [], result: T;
       const numbers = new Map<string, number | undefined>();
       try {
-        if (made !== undefined && real.some((change) => change.after === "folder")) {
-          ownFolders = await files.makeFolder(after === "folder" ? made : posix.dirname(made));
+        const folder = made === undefined ? "." : after === "folder" ? made : posix.dirname(made);
+        // Also where all of them were there, because one can be gone by now.
+        if (folder !== ".") {
+          ownFolders = await files.makeFolder(folder);
           for (const folder of ownFolders) numbers.set(folder, (await files.stat(folder))?.inode);
           own = [...ownFolders.map((folder): Change => ({ path: folder, before: null, after: "folder" })), ...real.filter((change) => change.after !== "folder")];
         }

@@ -19,7 +19,7 @@ import type { UserSpace, UserSpaces } from "../users/space.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { fitsPattern } from "./file-patterns.ts";
 import { fillInstructions } from "./format.ts";
-import { type LoadedSkill, SkillLibrary } from "./library.ts";
+import { type BroughtSkill, type LoadedSkill, SkillLibrary } from "./library.ts";
 
 const descriptionLimit = 200;
 /** How long the file patterns of all skills may be tried after a step, because a skill from elsewhere can name any number. */
@@ -29,6 +29,8 @@ const catalogueBudget = { chat: 1000, agent: 1500 } as const;
 export type Ranker = (userId: string, query: string, texts: string[], signal?: AbortSignal) => Promise<number[]>;
 export const lexicalRanker: Ranker = async (_user, query, texts) => rankByScore(lexicalScores(query, texts));
 
+/** A path with a colon in it means something else to some programs. */
+const folderOf = (name: string): string => name.replaceAll(":", ".");
 const describe = (skill: LoadedSkill) => `${skill.name.replace(/[-_]/g, " ")} ${skill.description} ${skill.parsed.header.whenToUse}`;
 const short = (text: string) => { const line = text.replace(/\s+/g, " "); return line.length > descriptionLimit ? `${line.slice(0, descriptionLimit - 1)}…` : line; };
 
@@ -60,6 +62,8 @@ export class Skills {
   readonly #workspaces: Workspaces;
   readonly #suggested = new Map<string, string[]>();
   ranker: Ranker = lexicalRanker;
+  /** The skills that what this person has installed brings. Asked again at every use. */
+  brought: (space: UserSpace) => BroughtSkill[] = () => [];
   /** The way to have a helper do a skill. Without it every skill runs in the conversation. */
   apart: RunOne | undefined;
   /** Finds the model that a skill which runs apart names. */
@@ -72,7 +76,7 @@ export class Skills {
 
   library(space: UserSpace): SkillLibrary {
     let library = this.#libraries.get(space.id);
-    if (!library) this.#libraries.set(space.id, (library = new SkillLibrary(space.db, space.folder, this.#bundled)));
+    if (!library) this.#libraries.set(space.id, (library = new SkillLibrary(space.db, space.folder, this.#bundled, () => this.brought(space))));
     return library;
   }
   forget(userId: string): void { this.#libraries.delete(userId); }
@@ -110,8 +114,8 @@ export class Skills {
   /** Puts a skill where a conversation can use it: a snapshot of its files, and its instructions as text for the model. */
   async #load(space: UserSpace, conversation: StoredConversation, skill: LoadedSkill, args: string, ask?: (request: Ask) => Promise<Answer>): Promise<string> {
     const library = this.library(space);
-    library.copyTo(skill, this.#workspaces.skillFolder(space, conversation.id, skill.name));
-    const folder = `/skills/${skill.name}`;
+    library.copyTo(skill, this.#workspaces.skillFolder(space, conversation.id, folderOf(skill.name)));
+    const folder = `/skills/${folderOf(skill.name)}`;
     const workspace = this.#workspaces.for(space, conversation);
     const outputs = new Map<string, string>();
     if (skill.loadCommands.length && workspace.commands.engine !== "none") {

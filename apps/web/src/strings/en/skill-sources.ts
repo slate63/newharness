@@ -1,4 +1,4 @@
-export const catalogues = {
+export const skillSources = {
   own: "Your skills", discover: "Discover", tabs: "Skills", lead: "Skills other people wrote. They come from their authors' repositories, not from us, and being listed here is no guarantee.",
   picked: "Picked for NewHarness", search: "Search these skills", noHits: "No skill matches that.", all: "All", categoriesLabel: "Kind of skill",
   categories: { writing: "Writing", thinking: "Thinking", learning: "Learning", design: "Design", coding: "Coding" },

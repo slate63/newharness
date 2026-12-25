@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { attempt } from "../state/calls.ts";
-import { lookForNewer } from "../state/catalogues.ts";
+import { lookForNewer } from "../state/skill-sources.ts";
 import { routeAddress } from "../state/route.ts";
 import { reviewFile, reviewFolder, updateSkill, useSkillList } from "../state/skills.ts";
 import { strings } from "../strings.ts";
@@ -18,8 +18,8 @@ import { AddressDialog, Problems } from "./from-address.tsx";
 import { NewSkillDialog } from "./new-skill.tsx";
 import { SkillDetail } from "./skill-detail.tsx";
 
-const words = strings.skills, more = strings.catalogues;
-const sources: Skill["source"][] = ["user", "project", "bundled"];
+const words = strings.skills, more = strings.skillSources;
+const sources: Skill["source"][] = ["user", "project", "plugin", "bundled"];
 
 /** Stands where the id of a skill would, which always holds a colon. Shows skills to add instead of those that are there. */
 const discoverId = "discover";

@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { FoundSkill } from "@newharness/protocol";
 import { Turns } from "../archive/turns.ts";
-import { TooLarge, unpack } from "../archive/unpack.ts";
+import { ArchiveRefused, unpack } from "../archive/unpack.ts";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { UserError } from "../errors.ts";
 import { gitHosts, type Repository } from "../git-hosts/index.ts";
@@ -100,7 +100,7 @@ export class Copies {
     } catch (error) {
       await rm(join(this.#folder, space.id), { recursive: true, force: true });
       if (signal.aborted) throw signal.reason;
-      if (error instanceof TooLarge) throw tooLarge();
+      if (error instanceof ArchiveRefused && (error.why === "entries" || error.why === "bytes")) throw tooLarge();
       if (["ENOSPC", "EDQUOT"].includes((error as NodeJS.ErrnoException).code ?? "")) throw new UserError("unavailable", "There is no room left on the server. Nothing was changed.");
       throw error;
     } finally { free(); }

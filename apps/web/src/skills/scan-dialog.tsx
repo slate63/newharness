@@ -2,7 +2,7 @@ import type { SkillOrigin, SkillScan } from "@newharness/protocol";
 import { useState } from "react";
 import { openInBrowser, useHostBlock } from "../host.ts";
 import { attempt, call, explain } from "../state/calls.ts";
-import { sourceName } from "../state/catalogues.ts";
+import { sourceName } from "../state/skill-sources.ts";
 import { projects, useProject } from "../state/projects.ts";
 import { discardScan, installScan, reviewFetched, skills } from "../state/skills.ts";
 import { useStore } from "../state/store.ts";
@@ -14,7 +14,7 @@ import { formatFull, formatTokens } from "../ui/format.ts";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
 import { Cautions, Fact, Names } from "./facts.tsx";
 
-const words = strings.skills, more = strings.catalogues;
+const words = strings.skills, more = strings.skillSources;
 
 /** Shown before anything is installed, wherever the skill came from. Closing it throws the upload away. */
 export function ScanDialog() {

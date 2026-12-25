@@ -9,7 +9,7 @@ import { addressFeature } from "./address/feature.ts";
 import { agreementsFeature } from "./agreements/feature.ts";
 import { archiveFeature } from "./archive/feature.ts";
 import { browseFeature } from "./browse/feature.ts";
-import { cataloguesFeature } from "./catalogues/feature.ts";
+import { skillSourcesFeature } from "./skill-sources/feature.ts";
 import { chatsFeature } from "./chats/feature.ts";
 import { commentsFeature } from "./comments/feature.ts";
 import { connectorsFeature } from "./connectors/feature.ts";
@@ -52,7 +52,7 @@ export const featureModules: readonly FeatureModule[] = [
   addressFeature, voiceFeature,
   workfilesFeature, commentsFeature, terminalsFeature, previewFeature, gitHostsFeature, pullsFeature, reviewFeature,
   helpersFeature, hooksFeature, pluginsFeature, startsFeature, offersFeature, copiesFeature,
-  foldersFeature, browseFeature, cataloguesFeature,
+  foldersFeature, browseFeature, skillSourcesFeature,
 ];
 
 type Offer = { offered?: OfferedFind["offered"] };

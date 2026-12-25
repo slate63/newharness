@@ -25,6 +25,7 @@ import { area as research } from "./research.ts";
 import { area as reviews } from "./reviews.ts";
 import { area as services } from "./services.ts";
 import { area as shares } from "./shares.ts";
+import { area as skillSources } from "./skill-sources.ts";
 import { area as starts } from "./starts.ts";
 import { area as terminals } from "./terminals.ts";
 import { area as voice } from "./voice.ts";
@@ -45,7 +46,7 @@ export type IsolationArea = {
 };
 
 export const areas: Record<string, IsolationArea> = {
-  notices, files, pictures, chats, import: imports, languages, web, research, services, commands, devices, items, shares, address, voice, workfiles, terminals, previews, comments, pulls, reviews, helpers, hooks, plugins, starts, copies, offers, folders, desktop,
+  notices, files, pictures, chats, import: imports, languages, web, research, services, commands, devices, items, shares, address, voice, workfiles, terminals, previews, comments, pulls, reviews, helpers, hooks, plugins, starts, copies, offers, folders, desktop, skillSources,
 };
 
 /** Reading an id that nobody made fails, because an attack without an id is refused for the wrong reason. So does a name used twice. */

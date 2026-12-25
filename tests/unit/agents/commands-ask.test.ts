@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ApprovalRules } from "../../../packages/core/src/permissions/rules.ts";
 import type { CommandEngine, CommandOptions } from "../../../packages/core/src/workspace/engines/engine.ts";
 import { enginesOf } from "../../../packages/core/src/workspace/engines/engines.ts";
+import { zip } from "../../fixtures/archives.ts";
 import { type PermissionCard, startLeaving, stepsOf } from "../../fixtures/leaving.ts";
 import type { FakeReply } from "../../fixtures/fake-model.ts";
 
@@ -215,5 +216,25 @@ describe("a rule of the person's own", () => {
     writeFileSync(join(folder, ".agents/hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "lint" }, { type: "prompt", prompt: "x" }] }] } }));
     expect((await h.ada.call("hooks.list", { workspaceId })).map(({ state, enabled }) => [state, enabled])).toEqual([["needs-agreement", false], ["unusable", false]]);
     expect((await h.tries(id, ["ls"])).ran).toEqual(["ls"]);
+  });
+  it("of a plugin is off until it is agreed to, stays so only while it is the same, and goes with the plugin", async () => {
+    const h = await start();
+    const install = async (...commands: string[]) => {
+      const hooks = { hooks: { PreToolUse: commands.map((command) => ({ hooks: [{ type: "command", command }] })) } };
+      const { body } = await h.ada.http("POST", "/api/plugin?name=kit.zip", zip({ name: "kit/hooks/hooks.json", content: JSON.stringify(hooks) }, { name: "kit/skills/a/SKILL.md", content: "---\nname: a\ndescription: b\n---\nx" }));
+      const { stagingId } = JSON.parse(body) as { stagingId: string };
+      await expect(h.ada.call("plugins.install", { stagingId, forAll: false })).rejects.toMatchObject({ code: "password-required" });
+      return h.ada.confirmed("plugins.install", { stagingId, forAll: false });
+    };
+    const states = async () => (await h.ada.call("hooks.list", {})).map(({ state }) => state);
+    const { id } = await install("one", "two");
+    expect(await states()).toEqual(["needs-agreement", "needs-agreement"]);
+    for (const hook of await h.ada.call("hooks.list", {})) await h.ada.confirmed("hooks.agree", { id: hook.id, hash: hook.hash });
+    expect(await states()).toEqual(["ready", "ready"]);
+    await install("one", "three");
+    expect(await states()).toEqual(["ready", "needs-agreement"]);
+    expect((await h.ada.call("skills.list", {})).some(({ name }) => name === "kit:a")).toBe(true);
+    await h.ada.call("plugins.remove", { id });
+    expect([await states(), (await h.ada.call("skills.list", {})).some(({ name }) => name === "kit:a")]).toEqual([[], false]);
   });
 });

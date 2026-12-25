@@ -1,0 +1,15 @@
+.plugin-card, .plugin-part { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.4rem 1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
+.part > .rows > .plugin-card:first-child, .plugin-parts .plugin-part:first-child { border-top: 0; }
+.plugin-card > .file, .plugin-card > .empty, .plugin-entries, .part-text { grid-column: 1 / -1; min-width: 0; }
+.plugin-card > .row-actions, .plugin-part > .row-actions { align-self: start; justify-content: end; }
+.plugin-facts > span { overflow-wrap: anywhere; }
+.plugin-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; margin: 0.9rem 0; }
+.plugin-parts h3, .plugin-parts h4 { font-size: 0.9375rem; }
+.part-name { overflow-wrap: anywhere; }
+.part-type { color: var(--muted); font-size: 0.8125rem; }
+.part-text .subject { max-height: 24rem; margin-top: 0.2rem; }
+.part-texts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0.9rem; }
+.part-texts > section { min-width: 0; }
+@media (max-width: 40rem) {
+  .plugin-card > .row-actions { grid-column: 1 / -1; justify-content: start; }
+}

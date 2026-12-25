@@ -20,7 +20,7 @@ Turned down:
 
 - **A public index of skills.** The app would depend on a service the owner does not run, and the index would see what people search for.
 - **Copies in this repository.** They grow old, and each needs its licence kept here.
-- **All of plugins first.** Hooks and MCP servers of a plugin bring most of the risk. The methods are named `catalogues.*`, so that plugins can use the same sources later.
+- **All of plugins first.** Hooks and MCP servers of a plugin bring most of the risk. They came beside this (record 0045), with lists of their own under `catalogues.*`. The sources here are repositories to look for single skills in, so they have their own name, `skillSources.*`, and their own table.
 
 **Also changed.** Installing a skill whose folder name another skill uses is refused before the old one of the same name is removed. It was refused after that, and the old one was lost.
 
@@ -33,4 +33,4 @@ What is given up:
 
 **Not tried yet:** the listed skills on the default model, and real git hosts through the running app. The commits, folders and licences were looked up on GitHub.
 
-Checked by `packages/core/src/catalogues/catalogues.test.ts` and `tests/unit/server/isolation.test.ts`. Code: `packages/core/src/catalogues/`, `packages/core/src/skills/library.ts` and `apps/web/src/skills/`.
+Checked by `packages/core/src/skill-sources/skill-sources.test.ts` and `tests/unit/server/isolation.test.ts`. Code: `packages/core/src/skill-sources/`, `packages/core/src/skills/library.ts` and `apps/web/src/skills/`.

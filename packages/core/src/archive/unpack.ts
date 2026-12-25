@@ -4,6 +4,9 @@ import { Worker } from "node:worker_threads";
 import { UserError } from "../errors.ts";
 import type { Why } from "./found.ts";
 
+/** The archive was refused. `why` is for whoever has words of their own. */
+export class ArchiveRefused extends UserError { readonly why: Why; constructor(why: Why, { code, message }: UserError) { super(code, message); this.why = why; } }
+
 export type ArchiveKind = "zip" | "tar" | "tar.gz";
 export function archiveKind(fileName: string): ArchiveKind | "tar.bz2" | "tar.xz" | undefined {
   const ending = /\.(zip|tar|tgz|tar\.gz|tar\.bz2|tar\.xz)$/i.exec(fileName)?.[1]?.toLowerCase();
@@ -11,10 +14,8 @@ export function archiveKind(fileName: string): ArchiveKind | "tar.bz2" | "tar.xz
 }
 /** `entries`: entries and the folders made for them, together. `bytes`: what is written, counted while it is written. */
 export type UnpackLimits = { entries: number; bytes: number; ms: number };
-/** `files` and `bytes` are what was written. `leftOut` counts devices, hard links, links that lead out and the like; `names` are their paths as the archive has them. */
-export type Unpacked = { files: number; bytes: number; leftOut: number; names: string[] };
-/** The archive holds more than was allowed. */
-export class TooLarge extends UserError {}
+/** `files` and `bytes` are what was written. `leftOut` counts devices, hard links, links that lead out and the like; `names` are their paths as the archive has them. `only`: the one folder that gave way to its contents. */
+export type Unpacked = { files: number; bytes: number; leftOut: number; names: string[]; only?: string };
 
 export type UnpackAsk = { archive: string; kind: ArchiveKind; into: string; entries: number; bytes: number };
 /** What the thread sends. It waits for an answer after `room`. */
@@ -27,8 +28,8 @@ function refusal(why: Why, name: string, limits: UnpackLimits): UserError {
   switch (why) {
     case "outside": return new UserError("invalid", `This archive holds a file that would land outside the workspace (${name}), so nothing was unpacked.`);
     case "name": return new UserError("invalid", `This archive holds a name that cannot be used here (${name}), so nothing was unpacked.`);
-    case "entries": return new TooLarge("invalid", `This archive holds more than ${limits.entries.toLocaleString("en-US")} files. Leave out folders such as node_modules and try again.`);
-    case "bytes": return new TooLarge("invalid", `Unpacked, that is larger than a workspace may be (${(limits.bytes / 1e9).toFixed(1)} GB).`);
+    case "entries": return new UserError("invalid", `This archive holds more than ${limits.entries.toLocaleString("en-US")} files. Leave out folders such as node_modules and try again.`);
+    case "bytes": return new UserError("invalid", `Unpacked, that is larger than a workspace may be (${(limits.bytes / 1e9).toFixed(1)} GB).`);
     case "record": return new UserError("invalid", "This archive says more than 1 MB about one of its files, so nothing was unpacked.");
     case "password": return new UserError("invalid", "This .zip has a password. Unpack it and upload it without one.");
     case "method": return new UserError("invalid", "This .zip is packed in a way that cannot be opened here. Pack it again as an ordinary .zip or a .tar.gz file.");
@@ -52,7 +53,7 @@ export async function unpack(archive: string, kind: ArchiveKind, into: string, l
     const { promise, resolve, reject } = Promise.withResolvers<Unpacked>();
     worker.on("message", (message: UnpackMessage) => {
       if ("done" in message) resolve(message.done);
-      else if ("wrong" in message) reject(refusal(message.wrong, message.name, limits));
+      else if ("wrong" in message) reject(new ArchiveRefused(message.wrong, refusal(message.wrong, message.name, limits)));
       else (room?.(message.room) ?? Promise.resolve()).then(() => worker.postMessage("go"), reject);
     });
     worker.on("error", (error: NodeJS.ErrnoException) => reject(error.code === "ERR_WORKER_OUT_OF_MEMORY" ? new UserError("invalid", "This archive needs too much memory, so nothing was unpacked.") : error));

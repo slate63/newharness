@@ -127,6 +127,7 @@ async function unwrap(): Promise<boolean> {
   renameSync(`${into}/${only.name}`, innerOf(into));
   rmdirSync(into);
   renameSync(innerOf(into), into);
+  done.only = only.name;
   return true;
 }
 async function makeLinks(unwrapped: boolean): Promise<void> {

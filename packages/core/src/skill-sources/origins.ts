@@ -9,7 +9,7 @@ import { type Copies, filesOf, licenceOf, skillsIn, within } from "./fetch.ts";
 import { pickedSkills } from "./picked.ts";
 
 /** One folder of a repository at one commit, and the branch or tag it was found on. */
-type Place = Params<"catalogues.save">;
+type Place = Params<"skillSources.save">;
 type Wanted = Place & { picked: string | null; updates: string | null };
 
 const askMs = 60_000;
@@ -50,7 +50,7 @@ export class Origins {
     return this.#copies.use(space, { repository: atHost(place), commit }, async (copy) => ({ ...place, url: urlOf(place), skills: await skillsIn(copy, folder), readAt: now() }));
   }
 
-  async stage(space: UserSpace, wanted: Params<"catalogues.stage">): Promise<SkillScan> {
+  async stage(space: UserSpace, wanted: Params<"skillSources.stage">): Promise<SkillScan> {
     if (wanted.from === "repository") {
       const { from: _from, ...place } = wanted;
       return this.#stage(space, { ...place, picked: null, updates: null });
@@ -85,7 +85,7 @@ export class Origins {
   }
 
   /** Which of the list a person has, and which hosts only administrators reach. Asks nobody. */
-  picked(space: UserSpace, isListed: (host: string) => boolean): Result<"catalogues.picked"> {
+  picked(space: UserSpace, isListed: (host: string) => boolean): Result<"skillSources.picked"> {
     const list = pickedSkills(this.#s), have = this.#s.skills.library(space).followed().map(({ origin }) => origin);
     return {
       offline: this.#s.settings().offline, closed: [...new Set(list.map(({ address }) => new URL(address).hostname))].filter((host) => !isListed(host)),
@@ -94,7 +94,7 @@ export class Origins {
   }
 
   /** Each repository is asked once. Its files are fetched only when there is a commit that was not compared yet. */
-  async newer(space: UserSpace): Promise<Result<"catalogues.newer">> {
+  async newer(space: UserSpace): Promise<Result<"skillSources.newer">> {
     const library = this.#s.skills.library(space), all = library.followed(), problems: { name: string; text: string }[] = [];
     const failed = (skills: readonly Followed[], error: unknown) => {
       if (!(error instanceof UserError)) this.#s.config.log(`Newer versions of skills: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);

@@ -12,8 +12,14 @@ const largestSkill = 50 * 1024 * 1024;
 const mostFiles = 2000;
 /** The specification asks for instructions under 5,000 tokens. */
 const longInstructions = 5000;
-type Source = "bundled" | "user" | "project";
-export type LoadedSkill = Skill & { folder: string; parsed: ParsedSkill };
+type Source = Skill["source"];
+/** A skill that something installed brings. It is there as long as that is, and nobody removes it by itself. */
+export type BroughtSkill = {
+  /** Its id without the source. */ id: string; parsed: ParsedSkill; hash: string;
+  /** Its files, each with the place it has in the skill. The first is its `SKILL.md`. */ files: { path: string; host: string }[];
+  /** What else an agreement to its commands is about, such as the files they can use. */ reaches: string;
+};
+export type LoadedSkill = Skill & { folder: string; parsed: ParsedSkill; brought?: BroughtSkill };
 /** What is known of a skill that comes from a repository. `hash` is of the author's own files, without a licence that was added. `updates`: the id of the skill it is a newer version of. */
 export type Fetched = { origin: SkillOrigin; hash: string; licence: "own" | "added" | "none"; updates: string | null };
 /** A fetched skill that is installed, and what is needed to look for a newer version. */
@@ -29,6 +35,8 @@ function contentHash(folder: string): string {
 export const filesHash = (entries: Record<string, Uint8Array>): string => sha256(Object.keys(entries).sort().map((file) => `${file}\0${sha256(entries[file] as Uint8Array)}`).join("\n"));
 /** Null for what is no text, or too long to show. */
 const shownText = (bytes: Buffer): string | null => (bytes.length > 200_000 || bytes.subarray(0, 4000).includes(0) ? null : bytes.toString("utf8"));
+/** What the person agrees to when they let the commands of a skill run each time it loads. */
+const agreedTo = (commands: readonly string[], brought?: BroughtSkill): string => sha256([...commands, ...(brought?.reaches ? [brought.reaches] : [])].join("\n"));
 const isScript = (file: string) => /\.(py|js|mjs|cjs|ts|sh|bash|zsh|rb|pl|php|ps1|bat|cmd|exe|bin|so|dylib)$/i.test(file);
 
 type FileChange = { path: string; state: "new" | "changed" | "removed" };
@@ -51,7 +59,10 @@ export class SkillLibrary {
   /** By staging id: where it was fetched from, and the skill it would replace. Staged files do not outlive this object either. */
   readonly #staged = new Map<string, { fetched: Fetched | undefined; replaces: string | null }>();
 
-  constructor(db: Database, userFolder: string, bundledFolder: string) {
+  readonly #brought: () => BroughtSkill[];
+
+  constructor(db: Database, userFolder: string, bundledFolder: string, brought: () => BroughtSkill[] = () => []) {
+    this.#brought = brought;
     this.#db = db;
     this.#folder = join(userFolder, "skills");
     this.#bundled = bundledFolder;
@@ -83,28 +94,31 @@ export class SkillLibrary {
     const found: LoadedSkill[] = [];
     const seen = new Map<string, string>();
     const origins = new Map(this.#db.all("SELECT * FROM skill_origins").map((row) => [`${row.source}:${row.project_id ?? ""}:${row.name}`, row]));
-    const places: [Source, string | null][] = [...(projectId ? [["project", projectId] as [Source, string]] : []), ["user", null], ["bundled", null]];
+    const places: [Source, string | null][] = [...(projectId ? [["project", projectId] as [Source, string]] : []), ["user", null], ["plugin", null], ["bundled", null]];
+    const add = (source: Source, project: string | null, name: string, folder: string, parsed: ParsedSkill, brought?: BroughtSkill) => {
+      const row = this.#db.get("SELECT * FROM skills WHERE source = ? AND coalesce(project_id, '') = ? AND name = ?", source, project ?? "", parsed.header.name);
+      const shadowedBy = seen.get(parsed.header.name) ?? null;
+      const enabled = row ? row.enabled === 1 : source === "bundled" || source === "plugin";
+      if (!shadowedBy && enabled) seen.set(parsed.header.name, source);
+      const { mapped, missing } = mapTools(parsed.header.allowedTools);
+      const loadCommands = loadTimeCommands(parsed.instructions), origin = origins.get(`${source}:${project ?? ""}:${parsed.header.name}`);
+      found.push({
+        id: `${source}:${project ?? ""}:${name}`, name: parsed.header.name, description: parsed.header.description, source, projectId: project, enabled, pinned: row?.pinned === 1, shadowedBy,
+        licence: parsed.header.license, compatibility: parsed.header.compatibility, argumentHint: parsed.header.argumentHint, tools: mapped, missingTools: missing, unsupported: parsed.header.unsupported,
+        pathTriggers: parsed.header.pathTriggers, modelMayActivate: parsed.header.modelMayActivate, userMayActivate: parsed.header.userMayActivate, separateContext: parsed.header.separateContext,
+        loadCommands, loadConsent: row?.load_consent === agreedTo(loadCommands, brought),
+        tokens: estimateTokens(parsed.instructions), warnings: parsed.warnings, folder, parsed, ...(brought && { brought }),
+        origin: origin ? (JSON.parse(String(origin.body)) as SkillOrigin) : null, newer: origin?.newer === 1,
+      });
+    };
     for (const [source, project] of places) {
+      if (source === "plugin") { for (const brought of this.#brought()) add(source, null, brought.id, dirname(brought.files[0]?.host ?? ""), brought.parsed, brought); continue; }
       const place = this.#place(source, project);
       if (!existsSync(place)) continue;
       for (const name of readdirSync(place).filter((entry) => !entry.startsWith(".")).sort()) {
         const folder = join(place, name);
         const parsed = this.#parse(folder);
-        if (typeof parsed === "string") continue;
-        const row = this.#db.get("SELECT * FROM skills WHERE source = ? AND coalesce(project_id, '') = ? AND name = ?", source, project ?? "", parsed.header.name);
-        const shadowedBy = seen.get(parsed.header.name) ?? null;
-        const enabled = row ? row.enabled === 1 : source === "bundled";
-        if (!shadowedBy && enabled) seen.set(parsed.header.name, source);
-        const { mapped, missing } = mapTools(parsed.header.allowedTools);
-        const origin = origins.get(`${source}:${project ?? ""}:${parsed.header.name}`);
-        found.push({
-          id: `${source}:${project ?? ""}:${name}`, name: parsed.header.name, description: parsed.header.description, source, projectId: project, enabled, pinned: row?.pinned === 1, shadowedBy,
-          licence: parsed.header.license, compatibility: parsed.header.compatibility, argumentHint: parsed.header.argumentHint, tools: mapped, missingTools: missing, unsupported: parsed.header.unsupported,
-          pathTriggers: parsed.header.pathTriggers, modelMayActivate: parsed.header.modelMayActivate, userMayActivate: parsed.header.userMayActivate, separateContext: parsed.header.separateContext,
-          loadCommands: loadTimeCommands(parsed.instructions), loadConsent: row?.load_consent === sha256(loadTimeCommands(parsed.instructions).join("\n")),
-          tokens: estimateTokens(parsed.instructions), warnings: parsed.warnings, folder, parsed,
-          origin: origin ? (JSON.parse(String(origin.body)) as SkillOrigin) : null, newer: origin?.newer === 1,
-        });
+        if (typeof parsed !== "string") add(source, project, name, folder, parsed);
       }
     }
     return found;
@@ -118,29 +132,32 @@ export class SkillLibrary {
     return skill;
   }
   contents(id: string): { path: string; text: string | null }[] {
-    const { folder } = this.get(id);
-    return files(folder).map((path) => ({ path, text: shownText(readFileSync(join(folder, path))) }));
+    const { folder, brought } = this.get(id);
+    return (brought?.files ?? files(folder).map((path) => ({ path, host: join(folder, path) }))).map(({ path, host }) => ({ path, text: shownText(readFileSync(host)) }));
   }
 
   update(id: string, change: { enabled?: boolean | undefined; pinned?: boolean | undefined; loadConsent?: boolean | undefined }): LoadedSkill {
     const skill = this.get(id);
     const consent = change.loadConsent === undefined ? skill.loadConsent : change.loadConsent;
-    this.#record(skill.source, skill.projectId, skill.name, skill.folder, change.enabled ?? skill.enabled, change.pinned ?? skill.pinned, consent ? sha256(skill.loadCommands.join("\n")) : null);
+    this.#record(skill.source, skill.projectId, skill.name, skill.brought?.hash ?? contentHash(skill.folder), change.enabled ?? skill.enabled, change.pinned ?? skill.pinned, consent ? agreedTo(skill.loadCommands, skill.brought) : null);
     return this.get(id);
   }
-  #record(source: Source, projectId: string | null, name: string, folder: string, enabled: boolean, pinned: boolean, consent: string | null): void {
+  #record(source: Source, projectId: string | null, name: string, hash: string, enabled: boolean, pinned: boolean, consent: string | null): void {
     this.#db.run(
       `INSERT INTO skills VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source, coalesce(project_id, ''), name)
        DO UPDATE SET version = skills.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, enabled = excluded.enabled, pinned = excluded.pinned, load_consent = excluded.load_consent`,
-      newId(), contentHash(folder), now(), name, projectId, source, enabled ? 1 : 0, pinned ? 1 : 0, consent);
+      newId(), hash, now(), name, projectId, source, enabled ? 1 : 0, pinned ? 1 : 0, consent);
   }
   uninstall(id: string): void {
     const skill = this.get(id);
     if (skill.source === "bundled") throw new UserError("refused", "Bundled skills cannot be removed. You can switch it off.");
+    if (skill.brought) throw new UserError("refused", "This skill comes from a plugin. Remove the plugin, or switch the skill off.");
     rmSync(skill.folder, { recursive: true, force: true });
     this.#db.run("DELETE FROM skills WHERE source = ? AND coalesce(project_id, '') = ? AND name = ?", skill.source, skill.projectId ?? "", skill.name);
     this.#forgetOrigin(skill.source, skill.projectId, skill.name);
   }
+  /** What was chosen for the skills of a plugin that is gone. */
+  forgetBrought(start: string): void { this.#db.run("DELETE FROM skills WHERE source = 'plugin' AND starts_with(name, ?)", start); }
   removeProject(projectId: string): void {
     rmSync(join(this.#folder, "projects", projectId), { recursive: true, force: true });
     this.#db.run("DELETE FROM skills WHERE project_id = ?", projectId);
@@ -255,7 +272,7 @@ export class SkillLibrary {
     renameSync(join(staged, folderName), target);
     rmSync(staged, { recursive: true, force: true });
     // An update keeps the user's pin, but consent to load-time commands is given again if they changed.
-    this.#record(source, projectId, parsed.header.name, target, updated?.enabled ?? true, existing?.pinned ?? false, existing?.loadConsent && existing.loadCommands.join("\n") === loadTimeCommands(parsed.instructions).join("\n") ? sha256(existing.loadCommands.join("\n")) : null);
+    this.#record(source, projectId, parsed.header.name, contentHash(target), updated?.enabled ?? true, existing?.pinned ?? false, existing?.loadConsent && existing.loadCommands.join("\n") === loadTimeCommands(parsed.instructions).join("\n") ? sha256(existing.loadCommands.join("\n")) : null);
     this.#forgetOrigin(source, projectId, parsed.header.name);
     if (fetched) this.#db.run("INSERT INTO skill_origins VALUES (?, 1, ?, ?, ?, ?, ?, ?, 0, ?)", newId(), fetched.hash, now(), source, projectId, parsed.header.name, fetched.origin.commit, JSON.stringify(fetched.origin));
     this.#staged.delete(stagingId);
@@ -268,5 +285,9 @@ export class SkillLibrary {
     return this.stageFiles({ [`${name}/SKILL.md`]: new TextEncoder().encode(body) }, name);
   }
   /** Copies one skill's files for a snapshot a conversation can keep using. */
-  copyTo(skill: LoadedSkill, target: string): void { rmSync(target, { recursive: true, force: true }); cpSync(skill.folder, target, { recursive: true, dereference: false }); }
+  copyTo(skill: LoadedSkill, target: string): void {
+    rmSync(target, { recursive: true, force: true });
+    if (!skill.brought) return cpSync(skill.folder, target, { recursive: true, dereference: false });
+    for (const { path, host } of skill.brought.files) { mkdirSync(dirname(join(target, path)), { recursive: true }); cpSync(host, join(target, path)); }
+  }
 }

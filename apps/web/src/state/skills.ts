@@ -57,7 +57,7 @@ export const reviewTemplate = (name: string, description: string, projectId: str
 export const reviewDraft = (conversationId: string, path: string): Promise<boolean | undefined> => attempt(async () => { review(await call("skills.stageDraft", { conversationId, path }), null); return true; });
 
 /** Shows a skill from a repository. The caller says what went wrong. */
-export async function reviewFetched(wanted: Params<"catalogues.stage">, projectId: string | null): Promise<void> { review(await call("catalogues.stage", wanted), projectId); }
+export async function reviewFetched(wanted: Params<"skillSources.stage">, projectId: string | null): Promise<void> { review(await call("skillSources.stage", wanted), projectId); }
 
 const largest = 50 * 1024 * 1024;
 export async function reviewFolder(files: File[], projectId: string | null): Promise<void> {

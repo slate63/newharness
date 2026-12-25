@@ -1,7 +1,7 @@
 import type { OpenedRepository } from "@newharness/protocol";
 import { useState } from "react";
 import { attempt, Cancelled, explain } from "../state/calls.ts";
-import { catalogues, closeCopy, keepSource, lookAt, openAddress, sourceName } from "../state/catalogues.ts";
+import { skillSources, closeCopy, keepSource, lookAt, openAddress, sourceName } from "../state/skill-sources.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
 import { strings } from "../strings.ts";
@@ -12,7 +12,7 @@ import { formatAgo, formatTokens } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Notice } from "../ui/parts.tsx";
 
-const words = strings.catalogues;
+const words = strings.skillSources;
 
 /** Asks for the address of a repository. One skill in it is shown at once; of several the person chooses. */
 export function AddressDialog({ projectId, onClose }: { projectId: string | null; onClose: () => void }) {
@@ -46,7 +46,7 @@ export function AddressDialog({ projectId, onClose }: { projectId: string | null
 /** The skills of one repository, as they were when it was read. Opening one fetches that same version. */
 export function RepositoryDialog({ opened, projectId, onClose }: { opened: OpenedRepository; projectId: string | null; onClose: () => void }) {
   const [query, setQuery] = useState("");
-  const kept = useStore(catalogues, ({ sources }) => sources?.some(({ url }) => url === opened.url) ?? false);
+  const kept = useStore(skillSources, ({ sources }) => sources?.some(({ url }) => url === opened.url) ?? false);
   const name = sourceName(opened), wanted = query.trim().toLowerCase();
   const found = wanted ? opened.skills.filter((skill) => `${skill.name} ${skill.description} ${skill.folder}`.toLowerCase().includes(wanted)) : opened.skills;
   return (

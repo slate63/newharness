@@ -20,33 +20,33 @@ export type FoundSkill = z.infer<typeof FoundSkill>;
 export const OpenedRepository = Place.extend({ /** To open it again. */ url: z.string(), skills: z.array(FoundSkill), readAt: z.string() });
 export type OpenedRepository = z.infer<typeof OpenedRepository>;
 /** A repository that a person keeps to look for skills in, as it was when they last read it. */
-export const Catalogue = OpenedRepository.extend({ id, version: z.number().int() });
-export type Catalogue = z.infer<typeof Catalogue>;
+export const SkillSource = OpenedRepository.extend({ id, version: z.number().int() });
+export type SkillSource = z.infer<typeof SkillSource>;
 
-export const cataloguesMethods = {
+export const skillSourcesMethods = {
   /** Asks nobody. `closed`: hosts of the list that members cannot reach yet. */
-  "catalogues.picked": method(none, z.object({ offline: z.boolean(), closed: z.array(z.string()), skills: z.array(PickedSkill.extend({ added: z.boolean() })) })),
-  "catalogues.list": method(none, z.array(Catalogue)),
+  "skillSources.picked": method(none, z.object({ offline: z.boolean(), closed: z.array(z.string()), skills: z.array(PickedSkill.extend({ added: z.boolean() })) })),
+  "skillSources.list": method(none, z.array(SkillSource)),
   /** Keeps a repository that was opened, or puts what was read now in the place of what was read before. */
-  "catalogues.save": method(Place, Catalogue),
-  "catalogues.delete": method(z.object({ id }), done),
+  "skillSources.save": method(Place, SkillSource),
+  "skillSources.delete": method(z.object({ id }), done),
   /** Fetches the newest commit of an address and lists its skills. */
-  "catalogues.open": method(z.object({ address: z.string().max(2000) }), OpenedRepository),
+  "skillSources.open": method(z.object({ address: z.string().max(2000) }), OpenedRepository),
   /** Deletes the fetched copy. Without this it is deleted after an hour. */
-  "catalogues.close": method(none, done),
+  "skillSources.close": method(none, done),
   /** Shows one skill before it is added, as for an upload. `newest`: what its author has now instead of the version on our list. */
-  "catalogues.stage": method(z.discriminatedUnion("from", [
+  "skillSources.stage": method(z.discriminatedUnion("from", [
     z.object({ from: z.literal("picked"), name: z.string().max(64), newest: z.boolean() }),
     Place.extend({ from: z.literal("repository") }),
     /** A newer version of a skill that was fetched before. */
     z.object({ from: z.literal("installed"), skillId: z.string().max(200), newest: z.boolean() }),
   ]), SkillScan),
   /** Asks the git hosts about every fetched skill, and marks those that have a newer version. Changes no skill. */
-  "catalogues.newer": method(none, z.object({ checked: z.number().int(), newer: z.number().int(), problems: z.array(z.object({ name: z.string(), text: z.string() })) })),
+  "skillSources.newer": method(none, z.object({ checked: z.number().int(), newer: z.number().int(), problems: z.array(z.object({ name: z.string(), text: z.string() })) })),
 };
 /** Only a signed-in page can use them: neither an API key nor the model finds or adds skills of others. */
-export const cataloguesAccess = {
-  "catalogues.picked": "browser", "catalogues.list": "browser", "catalogues.save": "browser", "catalogues.delete": "browser",
-  "catalogues.open": "browser", "catalogues.close": "browser", "catalogues.stage": "browser", "catalogues.newer": "browser",
-} as const satisfies AccessOf<typeof cataloguesMethods>;
-export const cataloguesEvents = [z.object({ type: z.literal("catalogues.changed") })] as const;
+export const skillSourcesAccess = {
+  "skillSources.picked": "browser", "skillSources.list": "browser", "skillSources.save": "browser", "skillSources.delete": "browser",
+  "skillSources.open": "browser", "skillSources.close": "browser", "skillSources.stage": "browser", "skillSources.newer": "browser",
+} as const satisfies AccessOf<typeof skillSourcesMethods>;
+export const skillSourcesEvents = [z.object({ type: z.literal("skillSources.changed") })] as const;

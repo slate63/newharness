@@ -1,7 +1,7 @@
-import type { Catalogue, PickedSkill, Result, SkillCategory } from "@newharness/protocol";
+import type { SkillSource, PickedSkill, Result, SkillCategory } from "@newharness/protocol";
 import { useEffect, useState } from "react";
 import { attempt, call, Cancelled, explain } from "../state/calls.ts";
-import { allowHosts, catalogues, closeCopy, keepSource, loadPicked, loadSources, removeSource, sourceName } from "../state/catalogues.ts";
+import { allowHosts, skillSources, closeCopy, keepSource, loadPicked, loadSources, removeSource, sourceName } from "../state/skill-sources.ts";
 import { useIsAdministrator } from "../state/server-info.ts";
 import { reviewFetched, useSkillList } from "../state/skills.ts";
 import { link } from "../state/session.ts";
@@ -16,14 +16,14 @@ import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
 import { AddressDialog, RepositoryDialog } from "./from-address.tsx";
 
-const words = strings.catalogues;
+const words = strings.skillSources;
 const categories: SkillCategory[] = ["writing", "thinking", "learning", "design", "coding"];
 /** From here on small models choose among skills less reliably. */
 const manySkills = 20;
 
 /** Skills to find and add. Opening this asks nobody: a git host is asked only when the person looks at a skill or opens a source. */
 export function Discover() {
-  const { picked, sources } = useStore(catalogues);
+  const { picked, sources } = useStore(skillSources);
   const online = useStore(link, ({ status }) => status === "open");
   const on = useSkillList(null)?.filter(({ enabled }) => enabled).length ?? 0;
   useEffect(() => { if (online) void attempt(async () => { await Promise.all([loadPicked(), loadSources()]); }); }, [online]);
@@ -47,7 +47,7 @@ function ClosedHosts({ closed }: { closed: string[] }) {
   return <Notice action={<ActionButton small action={() => attempt(() => allowHosts(closed))}>{words.allow(hosts)}</ActionButton>}>{words.closedForMembers(hosts)}</Notice>;
 }
 
-function Picked({ skills, offline, closed }: Result<"catalogues.picked">) {
+function Picked({ skills, offline, closed }: Result<"skillSources.picked">) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<SkillCategory | null>(null);
   const [gone, setGone] = useState<PickedSkill | null>(null);
@@ -93,14 +93,14 @@ function Picked({ skills, offline, closed }: Result<"catalogues.picked">) {
   );
 }
 
-function Sources({ list, offline }: { list: Catalogue[]; offline: boolean }) {
+function Sources({ list, offline }: { list: SkillSource[]; offline: boolean }) {
   const [adding, setAdding] = useState(false);
   const [openedId, setOpenedId] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<Catalogue | null>(null);
+  const [removing, setRemoving] = useState<SkillSource | null>(null);
   const opened = list.find(({ id }) => id === openedId);
   const blocked = offline ? words.offline : null;
-  const readAgain = (source: Catalogue): Promise<unknown> => attempt(async () => {
-    await keepSource(await call("catalogues.open", { address: source.url }));
+  const readAgain = (source: SkillSource): Promise<unknown> => attempt(async () => {
+    await keepSource(await call("skillSources.open", { address: source.url }));
     showToast("info", words.newestRead);
   });
   return (

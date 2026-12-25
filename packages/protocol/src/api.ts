@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { addressAccess } from "./areas/address.ts";
-import { cataloguesAccess } from "./areas/catalogues.ts";
+import { skillSourcesAccess } from "./areas/skill-sources.ts";
 import { chatsAccess } from "./areas/chats.ts";
 import { commandsAccess } from "./areas/commands.ts";
 import { commentsAccess } from "./areas/comments.ts";
@@ -66,7 +66,7 @@ const declared = {
   ...webAccess, ...researchAccess, ...servicesAccess, ...commandsAccess, ...devicesAccess, ...itemsAccess,
   ...sharesAccess, ...addressAccess, ...voiceAccess, ...workfilesAccess, ...terminalsAccess, ...previewsAccess,
   ...commentsAccess, ...pullsAccess, ...reviewsAccess, ...helpersAccess, ...hooksAccess, ...pluginsAccess,
-  ...startsAccess, ...copiesAccess, ...offersAccess, ...foldersAccess, ...desktopAccess, ...cataloguesAccess,
+  ...startsAccess, ...copiesAccess, ...offersAccess, ...foldersAccess, ...desktopAccess, ...skillSourcesAccess,
 } as const;
 /** A method without an entry above is a type error here. */
 export const methodAccess: Readonly<Record<MethodName, MethodAccess>> = declared;

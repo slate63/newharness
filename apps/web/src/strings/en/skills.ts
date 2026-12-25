@@ -1,6 +1,6 @@
 export const skills = {
   title: "Skills", lead: "A skill holds instructions for one kind of task. The assistant loads one when it fits, or you start it by typing / and its name.", search: "Search skills", noHits: "No skill matches that.",
-  empty: "You have not added any skills yet.", groups: { user: "Yours", project: "From projects", bundled: "Included with NewHarness" }, back: "All skills", gone: "This skill is no longer installed.",
+  empty: "You have not added any skills yet.", groups: { user: "Yours", project: "From projects", plugin: "From plugins", bundled: "Included with NewHarness" }, back: "All skills", gone: "This skill is no longer installed.",
   uploadFile: "Upload a file", uploadFolder: "Upload a folder", uploadHint: "A .zip or .skill archive, or a single SKILL.md", create: "Write a new skill", scanning: "Checking", noManifest: "That folder has no SKILL.md, so it is not a skill. Choose the folder that contains it.",
   tooLarge: "That is too large for a skill: at most 50 MB and 2,000 files.",
   enabled: "Switched on", enable: (name: string) => `Use ${name}`, pin: "Pin", unpin: "Unpin", pinned: "Pinned", pinHelp: "Pinned skills are always listed for the model first.", off: "Off", tokens: (count: string) => `About ${count} tokens`,

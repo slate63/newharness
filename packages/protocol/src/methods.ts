@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { addressEvents, addressMethods } from "./areas/address.ts";
-import { cataloguesEvents, cataloguesMethods } from "./areas/catalogues.ts";
+import { skillSourcesEvents, skillSourcesMethods } from "./areas/skill-sources.ts";
 import { chatsEvents, chatsMethods } from "./areas/chats.ts";
 import { commandsEvents, commandsMethods } from "./areas/commands.ts";
 import { commentsEvents, commentsMethods } from "./areas/comments.ts";
@@ -354,7 +354,7 @@ export const methods = {
   ...webMethods, ...researchMethods, ...servicesMethods, ...commandsMethods, ...devicesMethods, ...itemsMethods,
   ...sharesMethods, ...addressMethods, ...voiceMethods, ...workfilesMethods, ...terminalsMethods, ...previewsMethods,
   ...commentsMethods, ...pullsMethods, ...reviewsMethods, ...helpersMethods, ...hooksMethods, ...pluginsMethods,
-  ...startsMethods, ...copiesMethods, ...offersMethods, ...foldersMethods, ...desktopMethods, ...cataloguesMethods,
+  ...startsMethods, ...copiesMethods, ...offersMethods, ...foldersMethods, ...desktopMethods, ...skillSourcesMethods,
 } as const;
 
 export type Methods = typeof methods;
@@ -411,7 +411,7 @@ export const PushedEvent = z.discriminatedUnion("type", [
   ...webEvents, ...researchEvents, ...servicesEvents, ...commandsEvents, ...devicesEvents, ...itemsEvents,
   ...sharesEvents, ...addressEvents, ...voiceEvents, ...workfilesEvents, ...terminalsEvents, ...previewsEvents,
   ...commentsEvents, ...pullsEvents, ...reviewsEvents, ...helpersEvents, ...hooksEvents, ...pluginsEvents,
-  ...startsEvents, ...copiesEvents, ...offersEvents, ...foldersEvents, ...desktopEvents, ...cataloguesEvents,
+  ...startsEvents, ...copiesEvents, ...offersEvents, ...foldersEvents, ...desktopEvents, ...skillSourcesEvents,
 ]);
 export type PushedEvent = z.infer<typeof PushedEvent>;
 

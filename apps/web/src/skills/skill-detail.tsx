@@ -1,7 +1,7 @@
 import type { Result, Skill } from "@newharness/protocol";
 import { useEffect, useState } from "react";
 import { attempt, call, explain } from "../state/calls.ts";
-import { go } from "../state/route.ts";
+import { go, routeAddress } from "../state/route.ts";
 import { loadSkills, reviewFetched, updateSkill } from "../state/skills.ts";
 import { useStore } from "../state/store.ts";
 import { link } from "../state/session.ts";
@@ -33,7 +33,7 @@ export function SkillDetail({ skill }: { skill: Skill }) {
     <>
       <p>{skill.description}</p>
       {shadowedBy && <Notice tone="warn">{words.shadowed(words.groups[shadowedBy as Skill["source"]] ?? shadowedBy)}</Notice>}
-      {skill.newer && <Notice action={<ActionButton small busyLabel={strings.catalogues.looking} action={() => attempt(() => reviewFetched({ from: "installed", skillId: id, newest: false }, skill.projectId))}>{strings.catalogues.seeNewer}</ActionButton>}>{strings.catalogues.newer}</Notice>}
+      {skill.newer && <Notice action={<ActionButton small busyLabel={strings.skillSources.looking} action={() => attempt(() => reviewFetched({ from: "installed", skillId: id, newest: false }, skill.projectId))}>{strings.skillSources.seeNewer}</ActionButton>}>{strings.skillSources.newer}</Notice>}
       <div className="skill-switches">
         <Switch label={words.enabled} checked={enabled} onChange={(on) => attempt(() => updateSkill(id, { enabled: on }))} />
         <Switch label={words.pinned} help={words.pinHelp} checked={pinned} onChange={(on) => attempt(() => updateSkill(id, { pinned: on }))} />
@@ -56,7 +56,8 @@ export function SkillDetail({ skill }: { skill: Skill }) {
         {skill.separateContext && <p className="help">{words.separate}</p>}
       </section>
       <SkillFiles id={id} />
-      {source !== "bundled" && <p><Button look="danger" needsServer onClick={() => setRemoving(true)}>{words.uninstall}</Button></p>}
+      {source === "plugin" && <p className="help">{strings.plugins.goes} <a href={routeAddress({ screen: "settings", section: "plugins" })}>{strings.plugins.toPlugins}</a></p>}
+      {source !== "bundled" && source !== "plugin" && <p><Button look="danger" needsServer onClick={() => setRemoving(true)}>{words.uninstall}</Button></p>}
       {removing && <ConfirmDialog danger title={words.uninstallTitle(name)} text={words.uninstallText} action={words.uninstall} onClose={() => setRemoving(false)} onConfirm={() => void uninstall()} />}
     </>
   );

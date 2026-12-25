@@ -18,6 +18,7 @@ const signs: { path: string; adapter: FullAdapter; fits: (answer: Answer) => boo
   { path: "/api/v3/meta", adapter: github, fits: ({ status, its }) => status === 200 && typeof its.verifiable_password_authentication === "boolean" },
 ];
 
+export const noKind = "This address does not answer like GitHub, GitLab, Forgejo or Gitea.";
 /** What kind of host answers at an address. Without a sign-in, because each kind takes it in another way. */
 export async function kindOf(requests: HostRequests, way: Omit<Way, "adapter" | "signIn"> & { signIn: undefined }): Promise<FullAdapter> {
   const ask = requests.ask({ ...way, adapter: { name: way.address.hostname, base: (address) => address, headers: () => ({ accept: "application/json" }) } });
@@ -27,5 +28,5 @@ export async function kindOf(requests: HostRequests, way: Omit<Way, "adapter" | 
     try { its = JSON.parse(Buffer.from(body).toString("utf8")); } catch { /* It is another kind of server. */ }
     if (typeof its === "object" && its !== null && fits({ status, its: its as Record<string, unknown> })) return adapter;
   }
-  throw new UserError("unavailable", "This address does not answer like GitHub, GitLab, Forgejo or Gitea.");
+  throw new UserError("unavailable", noKind);
 }

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron, type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { nameKeys, readKeys } from "../../apps/desktop/src/quick-keys.ts";
+import { TestClient } from "../fixtures/client.ts";
 import { FakeModel } from "../fixtures/fake-model.ts";
 import { startTestServer } from "../fixtures/server.ts";
 import { hostileServer } from "./hostile.ts";
@@ -163,6 +164,15 @@ test("keys that another program has", async () => {
   server.stop();
 });
 
+/** Another account, made the way an invitation makes one. */
+async function addBob(port: number): Promise<void> {
+  const ada = new TestClient(port), bob = new TestClient(port);
+  await ada.signIn("signin", { username: "ada", password: "correct horse battery" });
+  await ada.connect();
+  const { code } = await ada.confirmed("users.invite", { role: "member" });
+  expect(await bob.signIn("invitation", { code, username: "bob", password: "correct horse battery" })).toMatchObject({ state: "signed-in" });
+  ada.close();
+}
 test("the real server: ask, hide, come back, open in the window, sign out, and end", async () => {
   const model = new FakeModel(() => ({ text: "Hello from the model." }));
   const server = await startTestServer({ model }), address = `http://localhost:${server.port}`, folder = folderWith(address);
@@ -214,20 +224,54 @@ test("the real server: ask, hide, come back, open in the window, sign out, and e
   await expect.poll(async () => (await windows(running)).map(({ url, isVisible, isFocused }) => [isQuick(url), isVisible, isFocused]).sort()).toEqual([[false, true, true], [true, false, false]]);
   await pressKeys(running);
   await expect(page.getByText("What are you working on?")).toBeVisible();
-  await box.fill("secret of ada");
-
-  // Signed out in the main window: nothing stays in the small one, and after signing in again it is ready.
-  await escape(running, page);
-  await main.evaluate(async () => { await (globalThis as unknown as { fetch(to: string, options: object): Promise<unknown> }).fetch("/api/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); });
-  await expect(main.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-  await pressKeys(running);
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-  await page.screenshot({ path: `test-results/desktop/quick-signed-out-${process.platform}.png` });
-  await escape(running, page);
-  await main.getByLabel(/^username/i).fill("ada");
-  await main.locator("input[type=password]").fill("correct horse battery");
-  await main.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(main.getByRole("textbox", { name: "Message" })).toBeVisible();
+  // Signed out in the main window, through its own button, once while the small one is hidden and once while it is in sight.
+  await addBob(server.port);
+  const everything = () => page.evaluate(() => { const { document } = globalThis as unknown as { document: { documentElement: { outerHTML: string }; querySelectorAll(names: string): Iterable<{ value: string }> } }; return document.documentElement.outerHTML + [...document.querySelectorAll("input, textarea")].map((field) => field.value).join(" "); });
+  const signIn = async (name: string) => {
+    await main.getByLabel(/^username/i).fill(name);
+    await main.locator("input[type=password]").fill("correct horse battery");
+    await main.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(main.getByRole("textbox", { name: "Message" })).toBeVisible();
+  };
+  const mine = ["question of ada", "Hello from the model.", "unsent text of ada"];
+  for (const isHidden of [true, false]) {
+    if (!(await quickLook(running))?.isVisible) await pressKeys(running);
+    await box.fill("question of ada");
+    await box.press("Enter");
+    await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
+    await box.fill("unsent text of ada");
+    for (const each of mine) expect(await everything()).toContain(each);
+    if (isHidden) await escape(running, page);
+    const cookie = await running.evaluate(async ({ session }) => (await session.fromPartition("persist:server").cookies.get({})).map(({ name, value }) => `${name}=${value}`).join("; "));
+    const state = async () => ((await (await fetch(`${address}/api/session`, { headers: { cookie } })).json()) as { state: string }).state;
+    expect(await state()).toBe("signed-in");
+    await main.evaluate(() => { (globalThis as unknown as { location: { hash: string } }).location.hash = "#/settings"; });
+    await main.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(main.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    expect(await state()).toBe("signed-out");
+    expect((await quickLook(running))?.isVisible).toBe(!isHidden);
+    // Already gone while it is hidden, and not only once somebody looks.
+    await expect.poll(async () => { const all = await everything(); return mine.filter((each) => all.includes(each)); }).toEqual([]);
+    if (isHidden) await pressKeys(running);
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    expect(page.url()).not.toContain("/c/");
+    await page.screenshot({ path: `test-results/desktop/quick-signed-out-${isHidden ? "hidden" : "seen"}-${process.platform}.png` });
+    await escape(running, page);
+    // Another person signs in, in the main window.
+    await signIn("bob");
+    await pressKeys(running);
+    await expect(box).toBeVisible();
+    await expect(box).toHaveValue("");
+    await page.waitForTimeout(1000);
+    const all = await everything();
+    expect(mine.filter((each) => all.includes(each))).toEqual([]);
+    expect(page.url()).not.toContain("/c/");
+    await escape(running, page);
+    await main.evaluate(() => { (globalThis as unknown as { location: { hash: string } }).location.hash = "#/settings"; });
+    await main.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(main.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    await signIn("ada");
+  }
   await pressKeys(running);
   await expect(box).toBeVisible();
   await expect(box).toHaveValue("");

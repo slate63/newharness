@@ -25,10 +25,18 @@ async function passage(item: PanelItem, marked: Marked): Promise<{ text: string;
   return { text, hash };
 }
 
-/** Puts a passage above the message box of the item's chat. On a phone the box is behind the panel, which goes. */
+/** On a phone the message box is behind the panel, which goes. */
+const showBox = (): void => { if (!matchMedia("(min-width: 801px)").matches) closePanel(); };
+/** Puts a passage above the message box of the item's chat. */
 function putAbove({ id, conversationId, title }: PanelItem, text: string, place: { baseHash: string } & (Piece | { part: string })): void {
   changeDraft(conversationId, (draft) => ({ ...draft, about: { title, text, marked: { itemId: id, ...place } } }));
-  if (!matchMedia("(min-width: 801px)").matches) closePanel();
+  showBox();
+}
+/** Puts the request into the message box, behind what is there. The person sends it. */
+export function askForSheet(conversationId: string): void {
+  const request = strings.items.entered.askSheetText;
+  changeDraft(conversationId, (draft) => (draft.text.includes(request) ? draft : { ...draft, text: [draft.text.trimEnd(), request].filter(Boolean).join("\n\n") }));
+  showBox();
 }
 const askAbout = async (item: PanelItem, marked: Marked): Promise<void> => {
   const { text, hash } = await passage(item, marked);
@@ -51,7 +59,7 @@ export async function startPiece(item: PanelItem, marked: Marked): Promise<Piece
 }
 
 /** Whether the chat of this item is the one beside the panel. In the library there is no message that could carry a passage. */
-export const useCanAsk = ({ conversationId }: PanelItem): boolean => useStore(route, (here) => here.screen === "conversation" && here.id === conversationId);
+export const useCanAsk = ({ conversationId }: Pick<PanelItem, "conversationId">): boolean => useStore(route, (here) => here.screen === "conversation" && here.id === conversationId);
 
 /** What can be done with a marked passage. */
 export function MarkActions({ item, marked, onAsked, edit }: { item: PanelItem; marked: Marked; onAsked?: () => void; /** Where a passage can be edited by itself. */ edit?: { blocked: string | null; open: (piece: Piece) => void } | undefined }) {

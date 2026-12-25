@@ -23,6 +23,16 @@ export function hasPasswordField(source: string): boolean {
   return /type\s*=\s*(?:\\?["'`])?\s*password(?![\w-])/i.test(source);
 }
 
+export const passwordHere = "This page has a password field, so nothing entered is kept.";
+/** Why nothing that is entered in this version of a page is kept, or nothing when it is. */
+export function keepsNot(panel: Panel, space: UserSpace, conversationId: string, id: string, version: number | undefined): string {
+  const newest = panel.content(space, conversationId, id);
+  // The server refuses to keep anything as long as the newest version has such a field.
+  if (hasPasswordField(newest.content)) return passwordHere;
+  if (version === undefined || version === newest.version) return "";
+  return hasPasswordField(panel.content(space, conversationId, id, version).content) ? passwordHere : "Entries in an older version are not kept.";
+}
+
 function parse(body: unknown): Map<string, string> {
   const values = new Map<string, string>();
   let list: unknown;
@@ -64,7 +74,7 @@ export function saveEntries(panel: Panel, space: UserSpace, conversationId: stri
   const { type } = panel.get(space, conversationId, id);
   if (type !== "html") throw new UserError("invalid", "Only a page keeps what is entered in it.");
   if (tooOften(panel, id)) throw new UserError("refused", "This page saves too often. Try again in a minute.");
-  if (hasPasswordField(panel.content(space, conversationId, id).content)) throw new UserError("refused", "This page has a password field, so nothing entered is kept.");
+  if (hasPasswordField(panel.content(space, conversationId, id).content)) throw new UserError("refused", passwordHere);
   const db = dbOf(space, conversationId);
   return db.transaction(() => {
     const row = db.get("SELECT body, revision FROM panel_data WHERE item_id = ?", id);

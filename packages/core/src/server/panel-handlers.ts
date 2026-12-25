@@ -1,7 +1,7 @@
 import { notFound, UserError } from "../errors.ts";
-import { entriesOf, withEntered } from "../items/page-data.ts";
+import { entriesOf, keepsNot, passwordHere, withEntered } from "../items/page-data.ts";
 import { downloadName } from "../panel/panel.ts";
-import { type PanelFrames, scriptsOffReason } from "../panel/frames.ts";
+import { askForSheetReason, type PanelFrames } from "../panel/frames.ts";
 import { pageScriptsAllowed } from "../web/policies.ts";
 import type { Handlers } from "./services.ts";
 
@@ -20,12 +20,17 @@ export const panelHandlers = (frames: PanelFrames): Handlers => ({
           if (s.accounts.user(user.id)?.disabled !== false) return undefined;
           const own = s.spaces.get(user.id);
           const { type, title, language } = s.panel.get(own, conversationId, id);
-          return { type, title, language, content: s.panel.content(own, conversationId, id, number).content };
+          const { content } = s.panel.content(own, conversationId, id, number);
+          if (type !== "html") return { type, title, language, content };
+          const why = keepsNot(s.panel, own, conversationId, id, number);
+          // Where a field for a password is, not even what was kept before it came is given back.
+          return { type, title, language, content, ...(why === passwordHere ? {} : { entered: { ...entriesOf(s.panel, own, conversationId, id), keeps: why === "" } }) };
         } catch (error) { if (error instanceof UserError && error.code === "not-found") return undefined; throw error; }
       };
       const token = frames.issue({ theme: mode === "print" ? "light" : theme, mode, load });
       const scripts = item.type !== "html" || mode === "print" || pageScriptsAllowed(browser);
-      return { url: `${panelOrigin}/panel/${token}`, scripts, reason: scripts ? "" : scriptsOffReason };
+      const why = item.type === "html" && scripts ? keepsNot(s.panel, space, conversationId, id, number) : "";
+      return { url: `${panelOrigin}/panel/${token}`, scripts, keeps: item.type === "html" && scripts && why === "", reason: scripts ? why : askForSheetReason };
     },
   },
   "panel.restore": {

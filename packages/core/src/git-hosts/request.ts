@@ -92,10 +92,18 @@ export class HostRequests {
 
   ask(way: Way): (path: string, init?: Partial<Sent>) => Promise<HostReply> {
     return async (path, init = {}) => {
-      const { status, headers, body } = await this.send(way, path, { mostBytes: largestAnswer, ...init });
+      const most = init.mostBytes ?? largestAnswer, { fromEnd = false } = init;
+      const { status, headers, body } = await this.send(way, path, { ...init, mostBytes: fromEnd ? most * 10 : most });
       const pieces: Uint8Array[] = [];
-      for await (const piece of body) pieces.push(piece);
-      return { status, headers, body: Buffer.concat(pieces) };
+      let size = 0;
+      for await (const piece of body) {
+        pieces.push(piece);
+        size += piece.length;
+        // Only the end is kept: what stands before the last `most` bytes is let go of while the rest still comes.
+        while (fromEnd && pieces.length > 1 && size - (pieces[0]?.length ?? 0) >= most) size -= pieces.shift()?.length ?? 0;
+      }
+      const all = Buffer.concat(pieces);
+      return { status, headers, body: fromEnd && all.length > most ? all.subarray(all.length - most) : all };
     };
   }
 
@@ -200,7 +208,7 @@ export class HostRequests {
   /** What a status means that no caller has a use for. */
   async #refusal(response: Response, way: Way, account: string, { isHome, asIs, at, signal }: { isHome: boolean; asIs: boolean; at: URL; signal: AbortSignal }): Promise<UserError | undefined> {
     const { status, headers } = response;
-    if ((status >= 200 && status < 300) || [304, 404, 409, 410, 422].includes(status)) return undefined;
+    if ((status >= 200 && status < 300) || [304, 404, 405, 409, 410, 422].includes(status)) return undefined;
     if (isHome && (status === 403 || status === 429)) {
       const asked = waitOf(headers), isLimit = asked > 0 || status === 429 || (!asIs && /rate limit/i.test(await beginningOf(response, signal)));
       if (isLimit) {

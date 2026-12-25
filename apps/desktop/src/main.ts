@@ -12,9 +12,12 @@ function begin(): void {
   if (address !== undefined && address !== storage.server()?.server) storage.saveServer({ server: address, panel: address });
   const origins = given && address === undefined ? undefined : storage.server();
 
-  // Both count for the whole program and must stand before the engine starts.
+  // These count for the whole program and must stand before the engine starts.
   app.enableSandbox();
   app.commandLine.appendSwitch("host-resolver-rules", resolverRules(origins));
+  // Otherwise a page that uses WebRTC makes the engine join a group on the local network, in order to give out names in place of addresses.
+  // The window lets WebRTC find no address at all, so there is nothing to hide.
+  app.commandLine.appendSwitch("disable-features", "WebRtcHideLocalIpsWithMdns");
   app.on("window-all-closed", () => app.quit());
   void app.whenReady().then(() => start(storage, origins, given));
 }

@@ -13,6 +13,7 @@ import { go, routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
 import { forgetWorkspace } from "../state/workfiles.ts";
 import { changeWorkspace, loadWorkspaces, workspaces } from "../state/workspaces.ts";
+import { programBlock } from "../state/previews.ts";
 import { showTerminals, terminalBlock } from "../state/terminals.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -107,6 +108,8 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
         <div className="row-actions">
           <CompareButton workspace={workspace} />
           <Button small needsServer icon="terminal" blocked={terminalBlock(workspace)} onClick={() => { go({ screen: "terminal", id }); void showTerminals(id); }}>{strings.terminals.title}</Button>
+          {/* Where programs run, the button stands beside each of them. */}
+          {programBlock(workspace) !== null && <Button small icon="play" blocked={programBlock(workspace)}>{strings.previews.portTitle}</Button>}
           <Button small needsServer onClick={() => setDialog("rename")}>{words.rename}</Button>
           <Button small needsServer onClick={() => setDialog("delete")}>{offered ? strings.remove : words.delete}</Button>
         </div>

@@ -19,6 +19,8 @@
   /** `/preview/<token>`, with `/~<port>` for another port. Empty at an address of its own. */
   const prefix = /^\/preview\/[^/]+(?:\/~\d+)?(?=\/|$)/.exec(location.pathname)?.[0] ?? "";
   const top = /^\/[^/]+\/[^/]+/.exec(prefix)?.[0] ?? "";
+  /** `/~<port>` for a page of another port, which its path alone would not tell from one of the first. */
+  const beside = prefix.slice(top.length);
   const { host, origin } = location;
   /** Where the page stands when the server was led there from the address that was asked for. */
   const led = document.currentScript?.getAttribute("data-at") ?? "";
@@ -85,7 +87,7 @@
 
   let saidPath = "";
   function sayPath(): void {
-    const path = own() + location.hash;
+    const path = beside + own() + location.hash;
     if (path === saidPath) return;
     saidPath = path;
     send({ path: path.slice(0, 2000) });
@@ -208,6 +210,15 @@
   Element.prototype.setAttribute = function (this: Element, name: string, value: string): void {
     setAttribute.call(this, name, fitted(this, String(name), String(value)));
   };
+  /** A page finds its own addresses as it wrote them: what starts a page often compares them, or looks up by them what has been loaded. */
+  const getAttribute = Element.prototype.getAttribute;
+  Element.prototype.getAttribute = function (this: Element, name: string): string | null {
+    const value = getAttribute.call(this, name);
+    if (value === null || prefix === "") return value;
+    const key = String(name).toLowerCase();
+    if (plain.has(key) || (key === "data" && this instanceof HTMLObjectElement)) return without(value);
+    return key === "srcset" || key === "imagesrcset" ? value.replaceAll(`${prefix}/`, "/") : value;
+  };
   const properties: [prototype: object, ...names: string[]][] = [
     [HTMLImageElement.prototype, "src", "srcset"], [HTMLScriptElement.prototype, "src"], [HTMLLinkElement.prototype, "href", "imageSrcset"], [HTMLAnchorElement.prototype, "href"], [HTMLAreaElement.prototype, "href"],
     [HTMLSourceElement.prototype, "src", "srcset"], [HTMLMediaElement.prototype, "src"], [HTMLVideoElement.prototype, "poster"], [HTMLTrackElement.prototype, "src"], [HTMLEmbedElement.prototype, "src"],
@@ -231,8 +242,24 @@
       }
     }
   }
+  /** Development servers put their styles into the page by script. The text is changed where it stands, because the page may hold on to it. */
+  function fitStyle(style: Node | null): void {
+    if (!(style instanceof HTMLStyleElement)) return;
+    for (const node of style.childNodes) {
+      if (!(node instanceof Text)) continue;
+      const next = node.data.replace(/(url\(\s*["']?|@import\s+["'])(\/(?![/\\])[^"')\s]*)/gi, (_all, lead: string, address: string) => lead + fit(address));
+      if (next !== node.data) node.data = next;
+    }
+  }
   new MutationObserver((records) => {
-    for (const { addedNodes } of records) for (const node of addedNodes) if (node instanceof Element) fitAll(node);
+    for (const { addedNodes, target } of records) {
+      fitStyle(target instanceof Text ? target.parentNode : target);
+      for (const node of addedNodes) {
+        if (!(node instanceof Element)) continue;
+        fitAll(node);
+        for (const style of [node, ...node.querySelectorAll("style")]) fitStyle(style);
+      }
+    }
     sayTextSoon();
   }).observe(document, { childList: true, subtree: true, characterData: true });
 

@@ -9,8 +9,8 @@ import { RewritingStream } from "parse5-html-rewriting-stream";
 
 type Fit = (address: string) => string;
 type Edit = { at: number; end: number; text: string };
-/** The changes a text needs. `isFresh` says that nothing but blank space came before the text. */
-type Find = (text: string, isFresh: boolean) => Edit[];
+/** The changes a text needs. `isFresh` says that nothing but blank space came before the text, `isNamed` that a script has named something of its own `location` before it. */
+type Find = (text: string, isFresh: boolean, isNamed?: boolean) => Edit[];
 type StartTag = Parameters<RewritingStream["emitStartTag"]>[0];
 type Attribute = StartTag["attrs"][number];
 
@@ -72,23 +72,29 @@ const inCss = (fit: Fit): Find => (text) => [...text.matchAll(cssAddress)].flatM
   return next === address ? [] : [{ at: found.index + lead.length, end: found.index + all.length, text: next }];
 });
 
+/** Where a script may name something of its own `location`: in a declaration, or in a list of names. Reading it too often only leaves more of the script as it was. */
+const ownName = /(?:\b(?:let|var|const)\s+|[,{([]\s*)location\s*(?:[,;)}\]]|=(?!=))/;
 const moves = /(?<![\w$.#])(?:(?:window|self|globalThis|document)\s*\.\s*)?location\s*(?:\.\s*(reload|assign|replace)\s*\(|(\.\s*href\s*)?=(?![=>]))/g;
 /**
  * In a script only what moves the page: `location.reload()`, `location.assign(`, `location.replace(`, `location.href =` and `location =` call the app's script instead,
  * because the page's address in the browser is not the one its files are answered at. Nothing else of a script is read, so a call inside a string or a comment changes too.
  * A bare `location =` is changed only where it cannot be the name of something the script declares (`const location = …`, a field of a class):
- * at the beginning, after `=>` and after `else`. Elsewhere it stays, and the page then leaves for an address that answers nothing.
+ * at the beginning, and after `=>` and `else` where the script has named nothing `location` before, as routers do. Elsewhere it stays, and the page then leaves for an address that answers nothing.
  */
-const inScript: Find = (text, isFresh) => [...text.matchAll(moves)].flatMap((found) => {
-  const [all, call, href] = found;
-  if (!call && !href && all.startsWith("location")) {
-    const from = Math.max(0, found.index - 200);
-    const before = text.slice(from, found.index).trimEnd();
-    const isFirst = before === "" && from === 0 && isFresh;
-    if (!isFirst && !/(?:=>|(?<![\w$.])else)$/.test(before)) return [];
-  }
-  return [{ at: found.index, end: found.index + all.length, text: call ? `__nhPreview.${call}(` : "__nhPreview.href =" }];
-});
+const inScript: Find = (text, isFresh, isNamed = false) => {
+  const named = isNamed ? 0 : text.search(ownName);
+  return [...text.matchAll(moves)].flatMap((found) => {
+    const [all, call, href] = found;
+    if (!call && !href && all.startsWith("location")) {
+      const from = Math.max(0, found.index - 200);
+      const before = text.slice(from, found.index).trimEnd();
+      const isFirst = before === "" && from === 0 && isFresh;
+      const isOwn = named >= 0 && named < found.index;
+      if (!isFirst && (isOwn || !/(?:=>|(?<![\w$.])else)$/.test(before))) return [];
+    }
+    return [{ at: found.index, end: found.index + all.length, text: call ? `__nhPreview.${call}(` : "__nhPreview.href =" }];
+  });
+};
 
 /** Each address of a `srcset`. An address ends at blank space, and the commas at its end part it from the next. */
 function inSet(value: string, fit: Fit): string {
@@ -424,16 +430,18 @@ function replacing(find: Find, longest?: Longest): Transform {
   let context = "";
   let kept = "";
   let isBlank = true;
+  let isNamed = false;
   function next(added: string, isLast: boolean): string {
     const text = context + kept + added;
     const from = context.length;
-    const edits = find(text, isBlank).filter((edit) => edit.at >= from);
+    const edits = find(text, isBlank, isNamed).filter((edit) => edit.at >= from);
     let cut = isLast ? text.length : Math.max(from, text.length - keptBack);
     // A change that is not whole yet waits for the rest.
     const open = edits.find((edit) => edit.end > cut);
     if (open && open.at < cut && text.length - open.at <= longestWaiting) cut = open.at;
     const out = applied(text, edits.filter((edit) => edit.end <= cut), from, cut);
     if (/\S/.test(out)) isBlank = false;
+    isNamed ||= ownName.test(text.slice(0, cut));
     context = text.slice(Math.max(0, cut - 64), cut);
     kept = text.slice(cut);
     return out;

@@ -72,6 +72,12 @@ export async function signUp(running: ElectronApplication, page: Page, code: str
   await page.getByRole("button", { name: "Create the administrator account" }).click();
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible({ timeout: 20_000 });
 }
+/** Presses a button that closes its window, which can be gone before the driver has noticed that it clicked. */
+export const press = async (page: Page, button: string): Promise<void> => {
+  await page.waitForTimeout(700);
+  await page.locator(button).click({ noWaitAfter: true }).catch((error: unknown) => { if (!String(error).includes("has been closed")) throw error; });
+  await expect.poll(() => page.isClosed()).toBe(true);
+};
 export type Seen = { opened: string[]; relaunched: number; shown: string[]; openedPaths: string[]; notices: { title: string; body: string }[]; closedNotices: number; windows: { name: string; at: number; closed: number }[] };
 export const seenBy = (running: ElectronApplication): Promise<Seen> => running.evaluate(() => (globalThis as unknown as { seen: Seen }).seen);
 

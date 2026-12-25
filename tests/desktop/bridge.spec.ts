@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { type ElectronApplication, expect, type Frame, type Page, test } from "@playwright/test";
 import { hostileServer } from "./hostile.ts";
-import { launch, mainPage, ownPage, seenBy } from "./launch.ts";
+import { launch, mainPage, ownPage, press, seenBy } from "./launch.ts";
 
 type Said = { value: unknown } | { problem: string };
 type Did = { linked: unknown[]; connected: unknown[]; calls: string[]; folder: string };
@@ -86,7 +86,7 @@ test("what the page can see of the preload script, and that it cannot change it"
     await attempt("error's text", async () => { try { await app.call?.("nothing"); } catch (error) { return `${(error as Error).message} ${(error as Error).stack}`; } return ""; });
     // Everything the script could lean on, turned round in the page.
     const got: string[] = [];
-    const spy = (owner: object, key: string): void => { const before = (owner as Record<string, unknown>)[key] as (...all: unknown[]) => unknown; Object.defineProperty(owner, key, { configurable: true, writable: true, value(this: unknown, ...all: unknown[]) { got.push(key); void all; return typeof before === "function" ? before.apply(this, all) : before; } }); };
+    const spy = (owner: object, key: string): void => { const run = Reflect.apply, before = (owner as Record<string, unknown>)[key] as (...all: unknown[]) => unknown; Object.defineProperty(owner, key, { configurable: true, writable: true, value(this: unknown, ...all: unknown[]) { got.push(key); void all; return typeof before === "function" ? run(before, this, all) : before; } }); };
     spy(Array.prototype, "some"); spy(Array.prototype, "every"); spy(Object, "values"); spy(Object, "getPrototypeOf"); spy(Map.prototype, "get"); spy(Set.prototype, "add"); spy(Promise.prototype, "then"); spy(Function.prototype, "call"); spy(Function.prototype, "apply");
     Object.defineProperty(Object.prototype, "problem", { configurable: true, value: "taken" }); Object.defineProperty(Object.prototype, "value", { configurable: true, writable: true, value: "taken" });
     Object.defineProperty(Object.prototype, "conversationId", { configurable: true, value: "../../x" });
@@ -95,6 +95,7 @@ test("what the page can see of the preload script, and that it cannot change it"
     let linked: unknown; try { linked = JSON.stringify(await app.call?.("chooseFolder", undefined)); } catch (error) { linked = `threw ${String(error)}`; }
     out["with prototypes changed"] = [state, linked, [...new Set(got)].join()];
     for (const [name, handler] of [["nothing", () => 1], ["__proto__", () => 1], ["state", 1], ["state", null]] as const) await attempt(`on ${name} ${typeof handler}`, () => app.on?.(name, handler));
+    for (const name of ["problem", "value", "conversationId", "connected"]) delete (Object.prototype as Record<string, unknown>)[name];
     return out;
   });
   console.log("SEEN BY THE PAGE", process.platform, JSON.stringify(seen, null, 1));
@@ -163,7 +164,7 @@ for (const build of ["real", "filled"] as const) test(`every call 100 times a se
     // The person says no, and the page goes on asking.
     for (let i = 0; i < 6; i++) {
       const asking = (await Promise.all(running.windows().map(async (one) => (/\/(folder|connect)\.html$/.test(one.url()) && !one.isClosed() ? one : undefined)))).find(Boolean);
-      if (asking) { await asking.waitForTimeout(700); await asking.locator("#no").click(); await expect.poll(() => asking.isClosed()).toBe(true); }
+      if (asking) await press(asking, "#no");
       await flood(page, 1, ["chooseFolder", "connect"]);
     }
     const all = (await ownWindows(running)).filter(({ name }) => !name.endsWith("folders.html"));
@@ -185,6 +186,22 @@ for (const build of ["real", "filled"] as const) test(`every call 100 times a se
   expect(await isAlive(running)).toBe(true);
   console.log("BURST", process.platform, build, JSON.stringify(burst), "main answered in", Math.round(performance.now() - begun), "ms");
   expect(ended()).toBe(0);
+  await stop();
+});
+
+test("one window at a time without any limit on calls, also when the person keeps saying no", async () => {
+  const { running, page, stop } = await open("loose");
+  for (let i = 0; i < 6; i++) {
+    await flood(page, 1, ["chooseFolder", "connect"]);
+    const asking = running.windows().find((one) => !one.isClosed() && /\/(folder|connect)\.html$/.test(one.url()));
+    expect(asking).toBeDefined();
+    if (asking) await press(asking, "#no");
+  }
+  const all = await ownWindows(running);
+  console.log("SAID NO", process.platform, all.length, "windows, at once", mostAtOnce(all));
+  expect(all.length).toBeGreaterThanOrEqual(6);
+  expect(mostAtOnce(all)).toBe(1);
+  expect(await did(running)).toMatchObject({ linked: [], connected: [] });
   await stop();
 });
 
@@ -222,23 +239,26 @@ test("frames of its own origin and of another one", async () => {
 test("after the window shows another origin every call is refused", async () => {
   const other = await hostileServer();
   const { running, page, server, stop } = await open("loose");
-  expect(await ask(page, "state")).toHaveProperty("value");
+  // The control: from the right origin the same calls are carried out.
+  expect([await ask(page, "state"), await ask(page, "reveal", good.reveal), await ask(page, "notify", good.notify), await ask(page, "openFolders")]).toEqual([{ value: { connected: true, folders: [] } }, { value: true }, { value: true }, { value: true }]);
+  const list = await ownPage(running, "folders");
+  await running.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().endsWith("/folders.html"))?.close(); });
+  await expect.poll(() => list.isClosed()).toBe(true);
+  const before = await seenBy(running), done = (await did(running)).calls;
   await running.evaluate(async ({ session }) => { const s = session.fromPartition("persist:server"); s.webRequest.onBeforeRequest(null); await s.setProxy({ mode: "direct" }); await s.closeAllConnections(); });
   const show = (to: string) => running.evaluate(({ BrowserWindow }, address) => { void BrowserWindow.getAllWindows().find((each) => !each.webContents.getURL().startsWith("newharness-window"))?.webContents.loadURL(address).catch(() => undefined); }, to);
   for (const [to, wanted] of [[`http://localhost:${other.port}/empty`, "refused"], [`http://localhost:${server.port}/sandboxed`, "refused"], [`http://localhost:${server.port}/empty`, "answered"]] as const) {
     await show(to);
     await page.waitForURL(to);
     const origin = await page.evaluate(() => String((globalThis as unknown as { origin: string }).origin));
-    const heard = await Promise.all(names.map((name) => ask(page, name, wanted === "refused" ? good[name] : undefined)));
+    const heard = await Promise.all((wanted === "refused" ? names : ["state", "reveal", "notify"]).map((name) => ask(page, name, good[name])));
     console.log("ORIGIN", process.platform, to.replace(String(other.port), "OTHER"), origin, JSON.stringify(heard));
     if (wanted === "refused") {
       expect(heard).toEqual(names.map(() => ({ problem: "refused" })));
-      expect(await ownWindows(running)).toEqual([]);
-      expect((await did(running)).calls).toEqual(["state"]);
-    } else expect(heard[0]).toHaveProperty("value");
+      const now = await seenBy(running);
+      expect([now.shown.length, now.notices.length, now.windows.length, (await did(running)).calls]).toEqual([before.shown.length, before.notices.length, before.windows.length, done]);
+    } else expect(heard).toEqual([{ value: { connected: true, folders: [] } }, { value: true }, { value: true }]);
   }
-  const seen = await seenBy(running);
-  expect([seen.shown, seen.notices]).toEqual([[], []]);
   await stop(); other.stop();
 });
 
@@ -262,15 +282,12 @@ test("the page learns how a window ended, and never a path", async () => {
     const asked = await ownPage(running, "folder");
     // The page keeps on talking while the person reads.
     expect(await ask(page, "connect", good.connect)).toEqual({ problem: "already-open" });
-    await asked.waitForTimeout(700);
-    await asked.locator(answer).click();
+    await press(asked, answer);
     expect(await chosen).toEqual({ value: answer === "#no" ? null : { workspaceId: "workspace-of-a" } });
-    await expect.poll(() => asked.isClosed()).toBe(true);
   }
   const joined = ask(page, "connect", good.connect);
   const connect = await ownPage(running, "connect");
-  await connect.waitForTimeout(700);
-  await connect.locator("#no").click();
+  await press(connect, "#no");
   expect(await joined).toEqual({ value: false });
   const state = await ask(page, "state");
   expect(state).toEqual({ value: { connected: true, folders: [{ id: "workspace-of-a", name: "project-a" }] } });

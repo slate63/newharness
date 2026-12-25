@@ -6,7 +6,7 @@ import { heldId } from "../../packages/core/src/folders/held.ts";
 import { FakeModel } from "../fixtures/fake-model.ts";
 import { FakeHolder, folderOf } from "../fixtures/holder-temp.ts";
 import { startTestServer } from "../fixtures/server.ts";
-import { launch, mainPage, ownPage, seenBy, signUp } from "./launch.ts";
+import { launch, mainPage, ownPage, press, seenBy, signUp } from "./launch.ts";
 
 const pictures = join(import.meta.dirname, "../../test-results/pictures");
 mkdirSync(pictures, { recursive: true });
@@ -53,9 +53,9 @@ for (const build of ["real", "filled"] as const) test(`the interface in the app:
       await page.getByRole("button", { name: /^Location/ }).click();
       await page.getByRole("menuitemradio", { name: /^This computer/ }).click();
       const asked = await ownPage(running, "folder");
-      await asked.waitForTimeout(700);
-      await asked.locator(answer).click();
-      await expect.poll(() => asked.isClosed()).toBe(true);
+      await press(asked, answer);
+      // A folder is linked only by the yes.
+      expect(await running.evaluate(() => (globalThis as unknown as { did: { linked: unknown[] } }).did.linked)).toEqual(answer === "#no" ? [] : [{ name: "project-a", mode: "ask" }]);
       await page.waitForTimeout(500);
       await expect(page.getByRole("button", { name: /^Location/ })).toContainText(answer === "#no" ? "Server" : "MacBook: Papers");
     }
@@ -79,6 +79,7 @@ test("a click on a notification opens its conversation", async () => {
   await page.getByRole("textbox", { name: "Message" }).fill("hello");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
+  await page.waitForURL(/conversation\//);
   const conversation = /conversation\/([\w-]+)/.exec(page.url())?.[1] ?? "";
   expect(conversation).not.toBe("");
   await page.evaluate(() => { (globalThis as unknown as { location: { hash: string } }).location.hash = "#/workspaces"; });

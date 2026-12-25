@@ -20,7 +20,7 @@ const rules: Rule[] = [
   { files: "{packages,apps,tests}/**/*.{ts,tsx}", except: /^packages\/runtime\/src\/(mail|dav)(\.test)?\.ts$/, forbid: /(from|import|import\(|require\()\s*"(imapflow|nodemailer|tsdav)["/]/, why: "only mail.ts and dav.ts use the mail libraries, on connections they are given" },
   { files: "{packages,apps}/**/*.{ts,tsx}", forbid: /\bfromURL\b/, why: "a calendar is fetched through the network helper, never by the library that reads it" },
   { files: "packages/holder/src/**/*.ts", except: /\.test\.ts$/, forbid: /\b(fetch|WebSocket|EventSource)\s*\(|(from |import\(?\s*)"(node:(net|tls|dgram|dns|https?|http2)[/"]|ws"|undici)/, why: "the part that carries out calls on a runner opens no connection itself" },
-  { files: "packages/holder/src/**/*.ts", forbid: /"@newharness\/core(?!\/(snapshots|workspace\/files|workspace\/engines\/sandbox|workspace\/egress)")/, why: "a runner uses only these parts of the core, which know nothing of the server" },
+  { files: "packages/holder/src/**/*.ts", forbid: /"@newharness\/core(?!\/(snapshots|workspace\/files|workspace\/engines\/sandbox|workspace\/egress|workspace\/programs)")/, why: "a runner uses only these parts of the core, which know nothing of the server" },
   { files: "packages/core/src/**/*.ts", forbid: /from "(react|electron|.*apps\/)/, why: "the core has no window" },
 ];
 // The adapter only wraps sockets the helper gives it, and mail.ts only names their type.

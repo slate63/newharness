@@ -103,7 +103,8 @@ export const HolderCall = z.discriminatedUnion("do", [
   /** All commands in the background, or what one of them printed last. */
   z.object({ do: z.literal("background"), handle: handle.optional() }),
 
-  // MCP servers that are programs. The call's `folderId` is the MCP server's id.
+  // MCP servers that are programs. The call's `folderId` stands for one MCP server of one person. A program ends with the connection on which it was started.
+  /** Installs the package, unless it is there already. */
   z.object({ do: z.literal("program.install"), from: z.enum(["npm", "pypi"]), name: z.string().min(1).max(300) }),
   z.object({ do: z.literal("program.start"), command: z.array(z.string()).min(1).max(101), environment, hosts }),
   z.object({ do: z.literal("program.stop") }),
@@ -146,7 +147,8 @@ export const holderResults = {
   start: z.object({ handle }),
   stop: z.boolean(),
   background: z.array(z.object({ handle, command, running: z.boolean(), exitCode: whole.nullable(), startedAt: z.string(), endedAt: z.string().nullable(), output: z.string().max(200_000).optional() })),
-  "program.install": nothing,
+  /** The program that an npm package brings, and the version that is installed. Empty for others. */
+  "program.install": z.object({ program: z.string().max(200), version: z.string().max(200) }),
   "program.start": z.object({ input: stream, output: stream, errors: stream }),
   "program.stop": nothing,
   "port.open": z.object({ stream }),

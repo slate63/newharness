@@ -16,7 +16,7 @@ import type { Answer, Ask, ToolContext } from "../tools/tool.ts";
 import { quoteOutside } from "../conversation/source.ts";
 import { type BuiltInServer, builtInId, builtInName, isBuiltInName } from "../built-in/server.ts";
 import type { SandboxEgress } from "../workspace/egress.ts";
-import { installPackage, type ProgramFolders, programHome, startProgram } from "../workspace/programs.ts";
+import { installCommand, installPackage, npmProgram, packageHosts, type ProgramFolders, programHome, startProgram } from "../workspace/programs.ts";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
 import { expand, hostAndPort, namesWorkspace, packageRunner, portOf } from "./config.ts";
 import { pluginRoots } from "./plugin-roots.ts";
@@ -26,6 +26,7 @@ import type { GivingPlace } from "./give-files.ts";
 import { allowedTool, ConnectionHistory, toolHash } from "./history.ts";
 import { resourceName } from "./results.ts";
 import { services, type Upload } from "./services.ts";
+import { ComputerAway, type RunnerPrograms, type RunnerTransport } from "./runner-transport.ts";
 import { ProgramTransport } from "./transport.ts";
 
 const callLimit = 300_000;
@@ -47,7 +48,10 @@ const signInLimit = 15 * 60_000;
 const signInUnknown = () => new UserError("refused", "This sign-in was not started here, or took too long. Start it again from the MCP server's page.");
 /** The value that holds the secret belonging to a client ID. */
 export const appSecret = "client_secret";
-export const packageHosts = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"];
+/** Where a program runs, unless the person chose one of their computers. */
+const onServer = "server";
+/** How often a program is started again by itself while its computer comes and goes, and how long after. */
+const mostReturns = 5, returnDelay = 1000;
 
 /** What named a server, when the person did not add it themselves. `shown` is what they read when they agreed to it. */
 export type ConnectorSource = { kind: "workspace" | "plugin"; id: string; key: string; shown: string; /** Of the entry that it was saved from, where that is kept. */ hash?: string };
@@ -64,7 +68,9 @@ type Choices = { enabled: boolean; alwaysLoad: boolean; /** Whether the model is
   /** Names in `tools` that were allowed before the tools themselves were known. They are agreed to as they are when the server is first ready. */
   waiting: string[];
   /** When its address last became that of another service. */
-  movedAt?: string };
+  movedAt?: string;
+  /** Where a program runs: on the server, or on the computer with this id. Part of what is agreed to. */
+  runsOn: string };
 type Definition = { id: string; version: number; scope: "shared" | "personal"; stored: Stored };
 type Defined = Definition & { /** Counts how often this person's address of it has changed since the server started. */ moves: number };
 type Live = {
@@ -74,6 +80,8 @@ type Live = {
   waiting: Set<AbortController>;
   /** The server said that its tools changed, or could not have said so, and they were not read again yet. */
   stale: boolean; /** It no longer says when they change. */ deaf: boolean; rereading?: Promise<void> | undefined; rereadTimer?: NodeJS.Timeout | undefined;
+  /** It does not run because its computer is not connected. */
+  away: boolean; /** How often it was started again without a word from the computer. */ returns: number;
 };
 /** How a call came about, for the list of what a server was used for. Without a conversation it is not written down. */
 export type CallNote = { conversationId: string | null; asked: boolean };
@@ -108,6 +116,10 @@ export class ToolChanged extends UserError {
   constructor(full: string) { super("conflict", `The tool ${full} has changed since it was looked up, so it was not called. Get it again with find, kind tools.`); }
 }
 class HostNeeded extends Error { readonly host: string; constructor(host: string) { super(`It needs to reach ${host}.`); this.host = host; } }
+/** What a connection to a program on another computer speaks over. The client forgets it when it closes. */
+const roads = new WeakMap<Client, RunnerTransport>();
+/** Whether a program ended because the connection to its computer did. */
+const lostWith = (client: Client): boolean => roads.get(client)?.lost === true;
 /** Reads the marker itself, so there is no separate check that could go out of date. */
 function isInstalled(marker: string): boolean {
   try { readFileSync(marker); return true; } catch (error) {
@@ -121,7 +133,7 @@ function basic(header: string, values: Record<string, string>): string | undefin
   return pair && `Basic ${Buffer.from(expand(pair, values)).toString("base64")}`;
 }
 export { slug };
-const noChoices: Choices = { enabled: false, alwaysLoad: false, pictures: true, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [], waiting: [] };
+const noChoices: Choices = { enabled: false, alwaysLoad: false, pictures: true, consent: "", hosts: [], workspaces: [], tools: {}, signedIn: false, scopes: [], added: [], waiting: [], runsOn: onServer };
 
 /** How a server is reached or started, as a person may read it. Of one they did not write themselves, without the secrets its file holds. */
 const shownTransport = ({ source, transport }: Stored): ConnectorTransport => (source && transport.type !== "account" ? safeTransport(transport) : transport);
@@ -179,6 +191,8 @@ export type ConnectorParts = {
   accounts?: Pick<AccountServers, "connect" | "open" | "asksItself" | "close">;
   /** Everyone with an account, also a disabled one. */
   people: () => string[];
+  /** What runs programs on the computers of people. */
+  runners?: RunnerPrograms;
 };
 
 /** Runs connectors on the server: one connection, one process and one set of secrets per person, even for a shared one. */
@@ -284,6 +298,8 @@ export class Connectors {
     const read = (owner: string) => JSON.parse(this.#s.secrets.get(owner, `connector:${connector.id}:values`) ?? "{}") as Record<string, string>;
     const own = read(this.#owner(userId, connector));
     if (connector.scope !== "shared") return own;
+    // Whoever runs a computer can read what is sent there, so what the administrator gave for this server goes nowhere else for the others.
+    if (this.#computerOf(userId, connector) !== undefined && !this.#parts.isAdministrator(userId)) return connector.stored.sharedCredential ? {} : own;
     const common = read(SERVER_OWNER);
     return { ...common, ...own, ...(this.#hasAppSecret(connector.stored) && { [appSecret]: common[appSecret] ?? "" }) };
   }
@@ -301,8 +317,19 @@ export class Connectors {
     const notTheirs = connector.scope === "shared" && this.#hasAppSecret(connector.stored) && !this.#parts.isAdministrator(userId);
     return this.#needed(connector.stored).filter((entry) => entry.required && !values[entry.name] && !(notTheirs && entry.name === appSecret)).map((entry) => entry.name);
   }
-  /** The exact thing agreed to. Any change to it means asking again. */
-  #consentText({ stored }: Defined): string {
+  /** The computer this person chose for it, or undefined when it runs on the server. One that is gone is still named, so that nothing runs here instead. */
+  #computerOf(userId: string, { id, stored }: Definition): string | undefined {
+    if (stored.transport.type !== "program") return undefined;
+    const { runsOn } = this.#choices(userId, id);
+    return runsOn === onServer ? undefined : runsOn;
+  }
+  /** The exact thing agreed to, with the place where it runs. Any change to it means asking again. */
+  #consentText(userId: string, connector: Definition): string {
+    const computer = this.#computerOf(userId, connector);
+    const what = this.#whatRuns(connector);
+    return computer === undefined ? what : `It runs on ${this.#parts.runners?.computer(userId, computer)?.name ?? "a computer that is gone"}. Its keys are sent there.\n${what}`;
+  }
+  #whatRuns({ stored }: Definition): string {
     const transport = shownTransport(stored);
     if (stored.source?.kind === "plugin") return stored.source.shown;
     // The person did not write this address, so all of it counts.
@@ -315,7 +342,7 @@ export class Connectors {
   #state(userId: string, id: string): Live {
     const key = `${userId}:${id}`;
     let live = this.#live.get(key);
-    if (!live) this.#live.set(key, (live = { state: "off", problem: "", log: [], wantsHost: "", wantsScope: undefined, tools: [], prompts: [], protocol: "", hasResources: false, turn: Promise.resolve(), generation: 0, waiting: new Set(), stale: false, deaf: false }));
+    if (!live) this.#live.set(key, (live = { state: "off", problem: "", log: [], wantsHost: "", wantsScope: undefined, tools: [], prompts: [], protocol: "", hasResources: false, turn: Promise.resolve(), generation: 0, waiting: new Set(), stale: false, deaf: false, away: false, returns: 0 }));
     return live;
   }
   describe(userId: string, id: string): Connector { return id === builtInId && this.#s.builtIn ? this.#describeBuiltIn(userId, this.#s.builtIn) : this.#withUse(userId, this.#describe(userId, this.#get(userId, id))); }
@@ -336,7 +363,7 @@ export class Connectors {
     const choices = this.#choices(userId, connector.id);
     const live = this.#state(userId, connector.id);
     const missing = this.#missing(userId, connector);
-    const consent = this.#consentText(connector);
+    const consent = this.#consentText(userId, connector);
     const held = this.#held(userId, connector);
     const awaits = held !== undefined && connector.stored.source?.kind === "plugin" && this.sourceAwaits(userId, connector.stored.source);
     const enabled = choices.enabled && (held === undefined || awaits);
@@ -346,7 +373,7 @@ export class Connectors {
     const quiet = service?.quietTools ?? [];
     const state = !enabled ? "off" : missing.length ? "needs-values" : awaits || choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
-      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, pictures: choices.pictures, ...(workspaceId !== null && { workspaceId }), ...(pluginId !== null && { plugin: { id: pluginId, name: this.pluginPlace(userId, pluginId)?.name ?? "" } }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }), ...(service && { serviceName: service.name, ...(service.manageUrl && { manageUrl: service.manageUrl }) }),
+      id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, pictures: choices.pictures, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.transport.type === "program" && { runsOn: choices.runsOn }), ...(pluginId !== null && { plugin: { id: pluginId, name: this.pluginPlace(userId, pluginId)?.name ?? "" } }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }), ...(service && { serviceName: service.name, ...(service.manageUrl && { manageUrl: service.manageUrl }) }),
       state, problem: awaits ? "" : held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
       ...(choices.signedIn && { ...(choices.signedInAt !== undefined && { signedInAt: choices.signedInAt }), grantedScopes: this.#scopesInUse(userId, connector) }),
       tools: held === undefined ? live.tools.map((tool) => {
@@ -504,6 +531,7 @@ export class Connectors {
         this.#history(person).forget(id);
         this.#agreements(person).forgetBelow(allowedTool, `${id}/`);
         rmSync(this.#programFolder(person, id), { recursive: true, force: true });
+        this.#clearComputers(person, id);
       }
       for (const owner of connector.scope === "shared" ? [...people, SERVER_OWNER] : people) for (const name of ["values", "sign-in"]) this.#s.secrets.delete(owner, `connector:${id}:${name}`);
       rmSync(join(this.#s.dataDir, "bundles", id), { recursive: true, force: true });
@@ -541,9 +569,10 @@ export class Connectors {
   }
   async consent(userId: string, id: string, consent: string, hosts: string[] = [], workspaces: string[] = []): Promise<Connector> {
     const connector = this.#get(userId, id);
-    if (consent !== this.#consentText(connector)) throw new UserError("conflict", "The MCP server changed since you looked. Read it again before you agree.");
+    if (consent !== this.#consentText(userId, connector)) throw new UserError("conflict", "The MCP server changed since you looked. Read it again before you agree.");
     const { transport } = connector.stored;
     const own = transport.type === "remote" ? new URL(transport.url) : undefined;
+    if (workspaces.length && this.#computerOf(userId, connector) !== undefined) throw new UserError("refused", "On another computer an MCP server cannot use workspaces, because their files are here.");
     if (transport.type === "account") checkFurtherHosts(hosts);
     for (const [host, port] of [...[...(transport.type === "account" ? accountHosts(transport) : []), ...hosts].map(hostAndPort), ...(own ? [[own.hostname, portOf(own)] as const] : [])]) if (!this.#s.mayReach(userId, host, port)) throw new UserError("refused", `${host} is not on the administrator's list of hosts. Ask them to add it.`);
     if (connector.stored.source) this.sourceAgreed(userId, connector.stored.source);
@@ -615,7 +644,7 @@ export class Connectors {
         if (this.#held(userId, connector) !== undefined) { this.#closed.add(`${userId}:${connector.id}`); continue; }
         const { transport } = connector.stored;
         const choices = this.#choices(userId, connector.id);
-        if (transport.type === "program" || !choices.enabled || choices.consent !== this.#consentText(connector)) continue;
+        if (transport.type === "program" || !choices.enabled || choices.consent !== this.#consentText(userId, connector)) continue;
         if (transport.type === "account") { for (const entry of this.#accountHosts(transport, choices)) hosts.add(entry); continue; }
         hosts.add(new URL(transport.url).hostname);
         choices.hosts.forEach((host) => hosts.add(host));
@@ -631,11 +660,132 @@ export class Connectors {
     const transport = connector?.stored.transport;
     if (!connector || transport?.type !== "account") throw new UserError("not-found", "That account is no longer connected.");
     const choices = this.#choices(userId, id);
-    if (!choices.enabled || choices.consent !== this.#consentText(connector) || this.#ending.has(`${userId}:${id}`)) throw new UserError("unavailable", "This account is switched off.");
+    if (!choices.enabled || choices.consent !== this.#consentText(userId, connector) || this.#ending.has(`${userId}:${id}`)) throw new UserError("unavailable", "This account is switched off.");
     const { [passwordName]: password = "", [linkName]: calendarLink = "" } = this.#values(userId, connector);
     if (transport.calendar?.link && !calendarLink) throw new UserError("unavailable", "The address of this account's calendar is missing. Enter it on the page of the account.");
     if (!password && needsPassword(transport)) throw new UserError("unavailable", "The password of this account is missing. Enter it on the page of the account.");
     return { transport, password, hosts: this.#accountHosts(transport, choices), ...(transport.calendar?.link && { calendarLink }) };
+  }
+
+  // On another computer
+
+  /** Chooses where a program runs. That is part of the agreement, so it waits until the person agreed again. */
+  async runOn(userId: string, id: string, deviceId: string | null): Promise<void> {
+    const connector = this.#get(userId, id);
+    if (connector.stored.transport.type !== "program") throw new UserError("invalid", "Only an MCP server that is a program can run on another computer.");
+    if (deviceId !== null) {
+      const computer = this.#parts.runners?.computer(userId, deviceId);
+      if (!computer) throw notFound("computer");
+      const { source, sharedCredential } = connector.stored;
+      if (source) throw new UserError("refused", source.kind === "plugin" ? "This MCP server comes from a plugin, whose files are on the server. It runs there." : "This MCP server works in a workspace, whose files are on the server. It runs there.");
+      if (sharedCredential && !this.#parts.isAdministrator(userId)) throw new UserError("refused", "This MCP server uses a key of the administrator, which stays on the server.");
+      if (!computer.abilities.includes("programs")) throw new UserError("unavailable", `${computer.name} cannot run MCP servers. Update NewHarness there.`);
+    }
+    const runsOn = deviceId ?? onServer;
+    if (runsOn === this.#choices(userId, id).runsOn) return;
+    await this.#moveTo(userId, id, runsOn);
+  }
+  async #moveTo(userId: string, id: string, runsOn: string): Promise<void> {
+    // First, so that nothing begins in between.
+    this.#choose(userId, id, { runsOn, consent: "", ...(runsOn !== onServer && { workspaces: [] }) });
+    this.#clearComputers(userId, id);
+    await this.#stop(`${userId}:${id}`);
+    this.#state(userId, id).wantsHost = "";
+    await this.#s.applyNetwork();
+    this.#s.changed(userId);
+  }
+  /** Nobody waits for it: a computer that is away is told when it is back. */
+  #clearComputers(userId: string, id: string): void { void this.#parts.runners?.clear(userId, id).catch((error: unknown) => { this.#s.log(`Files of an MCP server on another computer: ${String(error)}`); }); }
+  /** Every program that one of these people has on another computer. */
+  #elsewhere(people: readonly string[]): { userId: string; id: string; deviceId: string }[] {
+    return people.flatMap((userId) => {
+      try { return this.#defined(userId).flatMap((connector) => { const deviceId = this.#computerOf(userId, connector); return deviceId === undefined ? [] : [{ userId, id: connector.id, deviceId }]; }); } catch (error) {
+        this.#s.log(`MCP servers of account ${userId}: ${String(error)}`);
+        return [];
+      }
+    });
+  }
+  /** Programs on a computer that their person may not use any more belong on the server again, once the person agreed to that. */
+  computersGone(isGone: (userId: string, deviceId: string) => boolean): void {
+    for (const { userId, id, deviceId } of this.#elsewhere(this.#parts.people())) {
+      if (isGone(userId, deviceId)) void this.#moveTo(userId, id, onServer).catch((error: unknown) => { this.#s.log(`An MCP server whose computer is gone: ${String(error)}`); });
+    }
+  }
+  /** A computer has connected. What could not run without it begins again. */
+  computerBack(deviceId: string): void {
+    for (const each of this.#elsewhere(this.#parts.people())) {
+      if (each.deviceId !== deviceId) continue;
+      const live = this.#live.get(`${each.userId}:${each.id}`);
+      if (!live?.away) continue;
+      live.returns = 0;
+      this.#begin(each.userId, each.id);
+    }
+  }
+  /** All sessions of a person ended. Nothing of theirs goes on on another computer, and nothing of it stays there. */
+  leaveComputers(userId: string): void {
+    for (const { id } of this.#elsewhere([userId])) {
+      this.#clearComputers(userId, id);
+      void this.#stop(`${userId}:${id}`).catch((error: unknown) => { this.#s.log(`An MCP server on another computer: ${String(error)}`); });
+    }
+  }
+  /** A program there wanted a host that it was not given. It goes on, and the person is asked. */
+  hostRefused(deviceId: string, folderId: string, host: string): void {
+    const owner = this.#parts.runners?.ownerOf(deviceId, folderId);
+    // The computer chose these words, and they are shown on a card.
+    if (!owner || host.length > 253 || !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(host)) return;
+    const { userId, connectorId: id } = owner;
+    const live = this.#live.get(`${userId}:${id}`);
+    if (!live || !["starting", "ready"].includes(live.state) || live.wantsHost || this.#choices(userId, id).hosts.includes(host)) return;
+    live.wantsHost = host;
+    this.#s.changed(userId);
+  }
+  /** Its computer went away. With a connection that is there again already nobody would say so, so it is tried a few times. */
+  #computerLost(userId: string, id: string, live: Live, deviceId: string): void {
+    Object.assign(live, { state: "failed", problem: new ComputerAway().message, client: undefined, away: true });
+    const { generation } = live;
+    if (!this.#parts.runners?.computer(userId, deviceId)?.connected || live.returns >= mostReturns) return;
+    live.returns++;
+    setTimeout(() => {
+      try { if (live.away && live.generation === generation) this.#begin(userId, id); } catch (error) { this.#s.log(`An MCP server on another computer: ${String(error)}`); }
+    }, returnDelay * live.returns).unref();
+  }
+  async #startOnComputer(userId: string, connector: Defined, deviceId: string, live: Live, log: (line: string) => void, set: (change: Partial<Live>) => void, refuse: () => void): Promise<Client> {
+    const { runners } = this.#parts;
+    const { transport, source, sharedCredential } = connector.stored;
+    if (!runners || transport.type !== "program") throw new ComputerAway();
+    if (source || (sharedCredential && !this.#parts.isAdministrator(userId))) throw new UserError("refused", "This MCP server can only run on the server.");
+    const values = this.#values(userId, connector);
+    const command = [transport.command, ...transport.args].map((part) => expand(part, values));
+    // Everybody on a computer can see the command lines there.
+    if (command.join("\0") !== [transport.command, ...transport.args].map((part) => expand(part, {})).join("\0")) throw new UserError("refused", "Its command holds one of your keys, which others could see on that computer. Give the key in an environment variable instead, or run it on the server.");
+    const environment = Object.fromEntries([...Object.entries(transport.environment).map(([name, value]) => [name, expand(value, values)]), ...transport.secretEnvironment.map((name) => [name, values[name] ?? ""])]) as Record<string, string>;
+    const run = packageRunner(command[0] ?? "", command.slice(1));
+    const own = `${userId}:${connector.id}`;
+    for (let earlier = this.#installations.get(own); earlier; earlier = this.#installations.get(own)) { earlier.end.abort(); await earlier.over; }
+    refuse();
+    const end = new AbortController();
+    const over = Promise.withResolvers<void>();
+    this.#installations.set(own, { end, over: over.promise });
+    const hide = (text: string) => this.withoutSecrets(userId, connector.id, text);
+    log(`Starting: ${this.#consentText(userId, connector)}`);
+    try {
+      const program = await runners.start({
+        userId, connectorId: connector.id, deviceId, command: run ? run.rest : command, environment, bundle: join(this.#s.dataDir, "bundles", connector.id),
+        install: run && { from: run.kind === "npm" ? "npm" : "pypi", name: run.name, program: run.program },
+        hosts: this.#choices(userId, connector.id).hosts.filter((host) => this.#s.mayReach(userId, ...hostAndPort(host))),
+      }, end.signal, { log: (line) => { log(hide(line)); }, hide, installing: () => { set({ state: "installing" }); this.#s.changed(userId); } });
+      try {
+        refuse();
+        set({ state: "starting" });
+        const client = this.#newClient(live, (from) => this.#toolsChanged(userId, connector.id, live, from));
+        roads.set(client, program);
+        await client.connect(program, { timeout: startLimit });
+        return client;
+      } catch (error) {
+        await program.close();
+        throw program.lost ? new ComputerAway() : error;
+      }
+    } finally { this.#installations.delete(own); over.resolve(); }
   }
 
   // Running
@@ -656,7 +806,7 @@ export class Connectors {
     this.#installations.get(key)?.end.abort();
     const { client } = live;
     clearTimeout(live.rereadTimer);
-    Object.assign(live, { state: "off", problem: "", wantsScope: undefined, client: undefined, tools: [], prompts: [], starting: undefined, hasResources: false, stale: false, deaf: false, rereading: undefined, rereadTimer: undefined });
+    Object.assign(live, { away: false, state: "off", problem: "", wantsScope: undefined, client: undefined, tools: [], prompts: [], starting: undefined, hasResources: false, stale: false, deaf: false, rereading: undefined, rereadTimer: undefined });
     if (this.#s.builtIn && key.endsWith(`:${builtInId}`)) void this.#s.builtIn.whenIdle(key.slice(0, key.indexOf(":"))).then(() => client?.close()).catch(() => undefined);
     else await client?.close().catch(() => undefined);
     this.#s.egress.close(`connector:${key}`);
@@ -678,7 +828,9 @@ export class Connectors {
     const connector = this.#get(userId, id);
     const log = (line: string) => { live.log.push(line.slice(0, 2000)); if (live.log.length > 400) live.log.splice(0, 200); };
     const set = (change: Partial<Live>) => { if (live.generation === generation) Object.assign(live, change); };
-    set({ state: "starting", problem: "", wantsHost: "", wantsScope: undefined });
+    set({ state: "starting", problem: "", wantsHost: "", wantsScope: undefined, away: false });
+    const computer = this.#computerOf(userId, connector);
+    let lost: (() => boolean) | undefined;
     /** Asked again right before anything runs, because an installation takes minutes. */
     const refuse = () => {
       if (live.generation !== generation) throw new Error("It was stopped while it was starting.");
@@ -689,10 +841,15 @@ export class Connectors {
       // While it was held, its hosts were left out.
       if (connector.stored.source) { await this.#s.applyNetwork(); refuse(); }
       const { type } = connector.stored.transport;
-      const client = type === "program" ? await this.#startProgram(userId, connector, live, log, set, refuse) : type === "account" ? await this.#startAccount(userId, id, live) : await this.#connectRemote(userId, connector, live);
+      const client: Client = type === "program" ? await (computer === undefined ? this.#startProgram(userId, connector, live, log, set, refuse) : this.#startOnComputer(userId, connector, computer, live, log, set, refuse)) : type === "account" ? await this.#startAccount(userId, id, live) : await this.#connectRemote(userId, connector, live);
       if (live.generation !== generation) { await client.close(); return; }
+      lost = () => lostWith(client);
       if (this.#asksLate(userId, connector)) { await client.close(); throw new UnauthorizedError("Nobody has signed in yet."); }
-      client.onclose = () => { if (live.generation === generation && live.client === client) { Object.assign(live, { state: "failed", problem: "The MCP server stopped. Restart it to try again.", client: undefined }); this.#s.changed(userId); } };
+      client.onclose = () => {
+        if (live.generation !== generation || live.client !== client) return;
+        if (computer !== undefined && lostWith(client)) this.#computerLost(userId, id, live, computer); else Object.assign(live, { state: "failed", problem: "The MCP server stopped. Restart it to try again.", client: undefined });
+        this.#s.changed(userId);
+      };
       const capabilities = client.getServerCapabilities();
       const tools = capabilities?.tools ? (await client.listTools(undefined, { timeout: startLimit })).tools : [];
       tools.forEach(toolHash);
@@ -704,6 +861,8 @@ export class Connectors {
         client, tools, state: "ready", problem: "", protocol: type === "account" ? "" : client.getProtocolEra() === "modern" ? "2026-07-28" : "earlier handshake", hasResources: Boolean(capabilities?.resources),
         prompts: prompts.map((prompt) => ({ name: prompt.name, description: prompt.description ?? "", arguments: (prompt.arguments ?? []).map((argument) => ({ name: argument.name, required: argument.required === true })) })),
       });
+      // It has been there for a while, so what comes next is a new break.
+      if (computer !== undefined) setTimeout(() => { if (live.client === client) live.returns = 0; }, 60_000).unref();
       // It said so while it was asked for them.
       if (live.stale) this.#toolsChanged(userId, id, live, client);
     } catch (error) {
@@ -714,6 +873,7 @@ export class Connectors {
       // Whatever reason the service gives for not renewing a sign-in, a new one is what helps.
       else if (cause instanceof UnauthorizedError || cause instanceof OAuthError) { this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "" }); }
       else if (cause instanceof InsufficientScopeError && !this.#ownKey(connector)) { const wantsScope = this.#missingScopes(userId, connector, cause).join(" "); this.#choose(userId, id, { signedIn: false }); set({ state: "needs-sign-in", problem: "", wantsScope }); }
+      else if (computer !== undefined && live.generation === generation && (cause instanceof ComputerAway || lost?.())) this.#computerLost(userId, id, live, computer);
       else {
         const missing = live.log.findLast((line) => /not found|No such file/i.test(line));
         set({ state: "failed", problem: missing && connector.stored.transport.type === "program" ? `The program "${connector.stored.transport.command}" is not in the NewHarness image, or could not start: ${missing}` : (cause instanceof Error ? cause.message : String(cause)).slice(0, 500) });
@@ -833,7 +993,7 @@ export class Connectors {
     const socket = await this.#s.egress.socket(key, { user: userId, purpose: "sandbox", hosts: () => (this.#held(userId, connector) === undefined ? this.#choices(userId, connector.id).hosts : []) });
     refuse();
     const client = this.#newClient(live, (from) => this.#toolsChanged(userId, connector.id, live, from));
-    log(`Starting: ${this.#consentText(connector)}`);
+    log(`Starting: ${this.#consentText(userId, connector)}`);
     const child = startProgram(folders, command, environment, socket);
     await client.connect(new ProgramTransport(child, log), { timeout: startLimit });
     return client;
@@ -857,9 +1017,7 @@ export class Connectors {
       const end = new AbortController();
       const over = Promise.withResolvers<void>();
       this.#installations.set(own, { end, over: over.promise });
-      const command = run.kind === "npm"
-        ? ["npm", "install", "--prefix", "/install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", run.name]
-        : ["uv", "pip", "install", "--python", "/usr/bin/python3", "--target", "/install", "--no-config", run.name];
+      const command = installCommand(run.kind, run.name);
       try {
         const socket = await this.#s.egress.socket(key, { user: userId, purpose: "package", hosts: () => packageHosts });
         this.#installing.add(key);
@@ -882,11 +1040,9 @@ export class Connectors {
     }
     let { program } = run;
     if (run.kind === "npm" && !program) {
-      const name = run.name.replace(/(?<=.)@[^/]*$/, "");
-      const manifest = JSON.parse(readFileSync(join(folders.install, "node_modules", name, "package.json"), "utf8")) as { bin?: string | Record<string, string>; version: string };
-      const short = name.split("/").at(-1) as string;
-      program = typeof manifest.bin === "string" ? short : ((manifest.bin && (short in manifest.bin ? short : Object.keys(manifest.bin)[0])) ?? short);
-      log(`Using ${name} ${manifest.version}`);
+      const found = npmProgram(folders.install, run.name);
+      program = found.program;
+      log(`Using ${run.name.replace(/(?<=.)@[^/]*$/, "")} ${found.version}`);
     }
     return [run.kind === "npm" ? `/install/node_modules/.bin/${program}` : `/install/bin/${program}`, ...run.rest];
   }
@@ -1224,6 +1380,8 @@ export class Connectors {
     await this.#stopHeld(userId, defined.filter((connector) => this.#held(userId, connector) !== undefined));
     const waiting: Promise<void>[] = [];
     for (const connector of [...defined.filter(fits).map((each) => this.#describe(userId, each)), ...(this.#s.builtIn ? [this.#describeBuiltIn(userId, this.#s.builtIn)] : [])]) {
+      // Its computer has another name now, and that is a part of what was agreed to.
+      if (connector.state === "needs-consent" && connector.runsOn !== undefined && connector.runsOn !== onServer && this.#state(userId, connector.id).state !== "off") waiting.push(this.#stop(`${userId}:${connector.id}`));
       if (connector.state === "starting" && this.#state(userId, connector.id).state === "off") this.#begin(userId, connector.id);
       const live = this.#state(userId, connector.id);
       if (live.starting) waiting.push(live.starting);
@@ -1282,7 +1440,8 @@ export class Connectors {
 
   /** How a tool of this server is given a file. A program cannot reach the person's folders, so it gets a copy in its own. */
   givingPlace(userId: string, id: string): GivingPlace {
-    return this.#get(userId, id).stored.transport.type === "program" ? { folder: join(this.#programFolder(userId, id), "home"), inside: programHome } : "base64";
+    const connector = this.#get(userId, id);
+    return connector.stored.transport.type === "program" && this.#computerOf(userId, connector) === undefined ? { folder: join(this.#programFolder(userId, id), "home"), inside: programHome } : "base64";
   }
   #programFolder(userId: string, id: string): string { return join(this.#s.userFolder(userId), "connectors", id); }
 
@@ -1302,7 +1461,7 @@ export class Connectors {
     const run = async () => {
       await this.#mayUse(userId, connector);
       const { client } = live;
-      const stopped = () => this.#lapsed(userId, connector, live, found.connector) ?? new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
+      const stopped = () => live.away ? new ComputerAway() : this.#lapsed(userId, connector, live, found.connector) ?? new UserError("unavailable", `${found.connector} is not running. The user can restart it on the MCP screen.`);
       if (!client) throw stopped();
       if (isUnsure(live)) await this.#reread(userId, connector.id, live, client);
       if (live.client !== client) throw stopped();
@@ -1318,6 +1477,7 @@ export class Connectors {
         ok = result.isError !== true;
         return result;
       } catch (error) {
+        if (lostWith(client) && !signal.aborted) throw new ComputerAway();
         // It was switched off or restarted, and the call ended with it.
         if (talk && live.client !== client && !signal.aborted) throw stopped();
         const cause = findCause(error);

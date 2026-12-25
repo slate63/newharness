@@ -134,7 +134,9 @@ Never type a password into a page that the assistant made. Pages with a password
 - "This page saves too much. Saving is off until you reload it." means that the page has an error. Reload it, and tell the assistant if it comes back.
 - **Web page** under **Download** takes along what was entered.
 
-The menu of the page has two entries for this. **Download what was entered** gives a file in the format JSON. **Clear what was entered** begins anew. It cannot be undone.
+The assistant does not see what you enter. To let it, tick **Let the assistant read what is entered here** in the menu of the page, then ask it about it. From then on it can read the entries of this one page until you take the tick away. It can never write them. For something you both write in, ask for a sheet.
+
+The menu of the page has two more entries for this. **Download what was entered** gives a file in the format JSON. **Clear what was entered** begins anew. It cannot be undone.
 
 ## The library
 

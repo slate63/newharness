@@ -73,9 +73,13 @@ test("lead: an administrator without a computer, then with one, by keyboard", as
   await shots(page, "3-config-chosen");
   await page.getByRole("checkbox", { name: "Save far" }).uncheck();
   await page.getByRole("button", { name: "Save 2 MCP servers" }).click();
+  const all = () => server.core.services.connectors.list(user);
+  await confirmPassword(page);
+  // Each of them asks for the password.
+  await expect.poll(() => all().some(({ name }) => name === "tickets")).toBe(true);
+  await expect(page.locator("dialog input[type=password]")).toHaveValue("");
   await confirmPassword(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  const all = () => server.core.services.connectors.list(user);
   await expect.poll(() => all().find(({ name }) => name === "tables")?.runsOn).toBe("desk");
   expect(all().find(({ name }) => name === "tickets")?.runsOn).toBe("server");
 

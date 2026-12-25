@@ -22,6 +22,8 @@ function append(file: number, content: string | Uint8Array): number {
   return bytes.length;
 }
 function syncFolder(folder: string): void {
+  // Windows refuses this for a folder.
+  if (process.platform === "win32") return;
   const opened = openSync(folder, "r");
   try { fsyncSync(opened); } finally { closeSync(opened); }
 }

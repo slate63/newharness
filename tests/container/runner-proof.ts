@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import { WebSocketServer } from "../../packages/nethelper/node_modules/ws/wrapper.mjs";
+import { WebSocketServer } from "ws";
 import { Side } from "../../packages/holder/src/made-up.ts";
 import { writeJoinText } from "../../packages/protocol/src/holder.ts";
 import { keyWords, makeIdentity } from "../../packages/protocol/src/holder-channel.ts";
@@ -14,7 +14,7 @@ const identity = makeIdentity(), code = makeIdentity().key;
 const host = execFileSync("hostname", ["-I"], { encoding: "utf8" }).split(" ")[0] as string;
 const sides: Side[] = [];
 const http = createServer((_q, r) => r.end("SECRET OF THE HOME NETWORK"));
-new WebSocketServer({ server: http }).on("connection", (s: any) => {
+new WebSocketServer({ server: http }).on("connection", (s) => {
   const frames: (string | Uint8Array)[] = []; let ask: any; let over = false;
   s.on("message", (d: Buffer, b: boolean) => { const f = b ? d : d.toString(); if (ask) { const a = ask; ask = undefined; a.give(f); } else frames.push(f); });
   s.on("close", () => { over = true; ask?.fail(new Error("closed")); });
@@ -23,7 +23,7 @@ new WebSocketServer({ server: http }).on("connection", (s: any) => {
 });
 await new Promise<void>((r) => http.listen(8099, "0.0.0.0", r));
 const address = `http://${host}:8099`;
-const grants = process.env.STRICT ? ["--user", "10001:10001", "--cap-drop", "ALL", "--read-only", "--tmpfs", "/tmp:mode=1777", "--tmpfs", "/run/newharness:mode=1777", "--security-opt", "no-new-privileges", "--security-opt", "seccomp=apps/server/security/seccomp.json"] : ["--cap-add", "SYS_ADMIN"];
+const grants = process.env.STRICT ? ["--user", "10001:10001", "--cap-drop", "ALL", "--read-only", "--tmpfs", "/tmp:mode=1777", "--tmpfs", "/run/newharness:mode=1777", "--security-opt", "no-new-privileges", "--security-opt", "seccomp=apps/server/security/seccomp.json"] : ["--security-opt", "seccomp=unconfined"];
 docker("run", "-d", "--name", "runner", "--restart", "unless-stopped", ...grants, "--security-opt", "apparmor=newharness", "-v", "runnerdata:/data", "-e", "NH_ROLE=runner", "-e", `NH_JOIN=${writeJoinText({ address, key: identity.key, code, kind: "runner" })}`, "newharness-server");
 let s = await until("a connection", () => sides[0]);
 const join = await until("join", () => s.got.find((m) => m.type === "join"));

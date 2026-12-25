@@ -25,21 +25,3 @@ const close = () => {
 };
 process.on("SIGTERM", close);
 process.on("SIGINT", close);
-// TEMPORARY: calls one tool, for whoever can write into the data folder.
-{
-  const { readdirSync, readFileSync, renameSync, writeFileSync } = await import("node:fs");
-  setInterval(() => {
-    for (const name of readdirSync("/data").filter((each) => each.startsWith("proof-in-"))) {
-      const { userId, id, name: tool, args } = JSON.parse(readFileSync(`/data/${name}`, "utf8"));
-      renameSync(`/data/${name}`, `/data/${name.replace("-in-", "-taken-")}`);
-      const answer = (value: object) => { const text = JSON.stringify(value); writeFileSync("/data/proof-tmp", text); renameSync("/data/proof-tmp", `/data/${name.replace("-in-", "-out-")}`); };
-      const { connectors } = core.services;
-      const found = connectors.readyNow(userId).find((each) => each.connectorId === id && each.tool.name === tool);
-      if (!found) { answer({ problem: "no such tool" }); continue; }
-      connectors.call(userId, found, args, async () => { throw new Error("asked"); }, AbortSignal.timeout(150_000), {} as never).then((result) => {
-        const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-        answer({ length: text.length, text: text.slice(0, 5000) });
-      }, (error) => answer({ problem: String(error.message) }));
-    }
-  }, 100);
-}

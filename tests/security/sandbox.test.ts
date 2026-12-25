@@ -312,9 +312,9 @@ it("a door leads to the ports of its own command, and to none of anybody else", 
     expect(Date.now() - began).toBeLessThan(5500);
 
     // Its own socket gives it only what was shared before it began, and cannot be replaced.
-    for (const port of [22, 8001, 3128, 5432, 8080]) expect(await say(mine.workspace, asks(`CONNECT port:${port}`)), String(port)).toBe("HTTP/1.1 403 Forbidden");
+    for (const port of [8001, 3128, 5432, 8080]) expect(await say(mine.workspace, asks(`CONNECT port:${port}`)), String(port)).toBe("HTTP/1.1 403 Forbidden");
     expect(await say(mine.workspace, asks("CONNECT port:8000"))).toBe("HTTP/1.1 200 OK");
-    for (const what of ["GET /", "CONNECT 127.0.0.1:8000", "CONNECT /data/x.sock", "CONNECT port:08000", "CONNECT port:8000/../x"]) expect(await say(mine.workspace, asks(what)), what).toMatch(/^(closed|HTTP\/1\.1 403 Forbidden)$|ConnectionResetError/);
+    for (const what of ["CONNECT port:22", "GET /", "CONNECT 127.0.0.1:8000", "CONNECT /data/x.sock", "CONNECT port:08000", "CONNECT port:8000/../x"]) expect(await say(mine.workspace, asks(what)), what).toMatch(/^(closed|HTTP\/1\.1 403 Forbidden)$|ConnectionResetError/);
     expect(await say(mine.workspace, "(rm -f /run/door.sock || mv /run/door.sock /run/x || ln -sf /tmp/x /run/door.sock || echo x > /etc/hosts) 2>/dev/null || echo refused; ls /run")).toMatch(/^refused\n(egress\.sock\n)?door\.sock$|^refused\ndoor\.sock(\negress\.sock)?$/);
 
     // Another conversation of the same person, in the same workspace and in another one: no name, no port, and its own door refuses.

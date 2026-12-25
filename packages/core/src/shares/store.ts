@@ -17,8 +17,8 @@ export const mostItems = 50;
 export const notShared = (): UserError => new UserError("not-found", "This is not shared any more.");
 
 export type StoredShare = Omit<Share, "people"> & { ownerId: string };
-type NewShare = Pick<StoredShare, "ownerId" | "kind" | "conversationId" | "itemId" | "title" | "audience" | "follows" | "endsAt">;
-type ShareChange = { /** That of the new copy. */ title?: string | undefined; audience?: StoredShare["audience"] | undefined; follows?: boolean | undefined; endsAt?: string | null | undefined };
+type NewShare = Pick<StoredShare, "ownerId" | "kind" | "conversationId" | "itemId" | "title" | "audience" | "follows" | "endsAt"> & { secretHash: string | null };
+type ShareChange = { /** That of the new copy. */ title?: string | undefined; audience?: StoredShare["audience"] | undefined; follows?: boolean | undefined; endsAt?: string | null | undefined; /** Of the address that anyone can open. Null takes it away. */ secretHash?: string | null | undefined };
 
 /** Ids are made by the server. This keeps a path inside its folder even if one were not. */
 function part(id: string): string {
@@ -45,6 +45,8 @@ export class ShareStore {
   #some(where: string, ...values: (string | number)[]): StoredShare[] { return this.#db.all(`SELECT * FROM shares WHERE ${where} ORDER BY created_at DESC, id`, ...values).map(stored); }
 
   get(id: string): StoredShare | undefined { return this.#some("id = ?", id)[0]; }
+  /** The share that has this address. */
+  behind(secretHash: string): StoredShare | undefined { return this.#some("secret_hash = ?", secretHash)[0]; }
   all(): StoredShare[] { return this.#some("1 = 1"); }
   ownedBy(ownerId: string): StoredShare[] { return this.#some("owner_id = ?", ownerId); }
   count(ownerId: string): number { return Number(this.#db.get("SELECT count(*) AS number FROM shares WHERE owner_id = ?", ownerId)?.number ?? 0); }
@@ -83,8 +85,8 @@ export class ShareStore {
     try {
       this.#db.transaction(() => {
         this.#db.run(
-          "INSERT INTO shares (id, owner_id, kind, conversation_id, item_id, title, audience, follows, revision, bytes, created_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
-          id, input.ownerId, input.kind, input.conversationId, input.itemId, input.title, input.audience, Number(input.follows), Buffer.byteLength(text), now(), input.endsAt,
+          "INSERT INTO shares (id, owner_id, kind, conversation_id, item_id, title, audience, follows, revision, bytes, created_at, ends_at, secret_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
+          id, input.ownerId, input.kind, input.conversationId, input.itemId, input.title, input.audience, Number(input.follows), Buffer.byteLength(text), now(), input.endsAt, input.secretHash,
         );
         for (const userId of people) this.#db.run("INSERT INTO share_people (share_id, user_id) VALUES (?, ?)", id, userId);
       });
@@ -97,6 +99,7 @@ export class ShareStore {
     if (text !== undefined) this.#write(share, text);
     this.#db.transaction(() => {
       this.#db.run("UPDATE shares SET title = ?, audience = ?, follows = ?, ends_at = ? WHERE id = ?", next.title, next.audience, Number(next.follows), next.endsAt, share.id);
+      if (change.secretHash !== undefined) this.#db.run("UPDATE shares SET secret_hash = ? WHERE id = ?", change.secretHash, share.id);
       if (text !== undefined) this.#db.run("UPDATE shares SET revision = revision + 1, bytes = ?, problem = '' WHERE id = ?", Buffer.byteLength(text), share.id);
       if (people) {
         const stay = new Set(people);

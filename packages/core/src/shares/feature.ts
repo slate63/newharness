@@ -3,12 +3,13 @@ import type { FeatureModule } from "../feature.ts";
 import { now } from "../storage/ids.ts";
 import { Following } from "./follow.ts";
 import { shareHandlers, tellShare } from "./handlers.ts";
+import { publicRoute } from "./public.ts";
 import { openShares, type StoredShare } from "./store.ts";
 import { sharedChatsIn } from "./take.ts";
 
 const gone = (error: unknown): boolean => error instanceof UserError && error.code === "not-found";
 
-/** Copies of single items and chats that a person shows to others who have an account here, once the administrator allows it. */
+/** Copies of single items and chats that a person shows to others who have an account here, or to whoever has its address, once the administrator allows it. */
 export const sharesFeature: FeatureModule = {
   name: "shares",
   create: (services) => {
@@ -64,7 +65,7 @@ export const sharesFeature: FeatureModule = {
     };
 
     return {
-      handlers: shareHandlers, upkeep, close: () => following.close(),
+      handlers: shareHandlers, routes: [publicRoute(services, store)], upkeep, close: () => following.close(),
       hooks: { settled: (space, conversation) => quietly("the end of a reply", () => following.changed(ofChat(space.id, conversation.id))) },
       // Also on a branch that leaves before the notice: the messages there are still those of somebody else.
       outsideText: (space, id) => sharedChatsIn(space, id).length > 0,

@@ -6,7 +6,7 @@ Until now nothing a person made could be shown to anybody else on the server. Th
 
 **A share is a copy, not access.** When something is shared, the server writes what the others will see into a place of its own: rows in the server's tables, and one file in `<data>/shares/<owner>/<share>/copy.json`. A request of somebody the copy is for reads only these. It never opens the owner's tables or folder. Turned down: letting such a request into the owner's space after a check. Then every method that reads something would need that check, and one that forgets it opens everything a person has. With a copy there is no way from one person's request to another person's data, so there is nothing to forget. The price is that a copy shows the moment it was made, and that it takes room a second time. It counts towards the owner's storage.
 
-**Off until the administrator turns it on.** The server's setting `sharing` is `off` at first, and changing it needs the administrator's password. While it is off every request about sharing is refused. What was shared before is kept and works again when it is switched on. The setting has a third value for an address that anyone could open without an account. Nothing gives out such an address: a share for it is refused.
+**Off until the administrator turns it on.** The server's setting `sharing` is `off` at first, and changing it needs the administrator's password. While it is off every request about sharing is refused. What was shared before is kept and works again when it is switched on. The setting has a third value for an address that anyone can open without an account ([record 0064](0064-address-for-anyone.md)).
 
 **What a copy holds.** Of a chat: the branch that is shown, what the person and the assistant wrote, with the times, and the newest version of each item. It leaves out attached files, tool calls and their results, reasoning, notices, instructions, memories, sources, other branches, and the names of projects, workspaces and files. Where a file was attached the copy says that one was, and not which. Of an item: title, kind, language and the newest version, without its versions, what was entered in it, or its chat. A copy also says whether its chat held text from the web, or an item of it was written while such text was there, and names no page. Whoever goes on with a copy later can then be treated as somebody who holds such text.
 
@@ -35,7 +35,5 @@ Until now nothing a person made could be shown to anybody else on the server. Th
 **The audit log** says who shared an item or a chat and with how many people, and who withdrew one. It never holds a title.
 
 **Given up.** Somebody who was shown a copy can keep what they saw. Withdrawing does not take that back, and the dialog for sharing says so. A copy can hold a secret that does not look like one.
-
-**Not built with this:** an address for anyone.
 
 **Checked by** `tests/unit/server/isolation.test.ts`, where a share is made for a third person and a second one tries every request on it and on its source.

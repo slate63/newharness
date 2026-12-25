@@ -198,6 +198,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Memory](docs/guide/memory.md) across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
 - [Helpers](docs/guide/helpers.md#offer-a-helper-to-others) and [skills](docs/guide/skills.md#offer-a-skill-to-others) that people offer to each other, once the administrator allows sharing.
+- [Copies of an item or a chat](docs/guide/shares.md) for others here or, if the administrator allows it, for anyone who has the address.
 
 ## Limits to know about
 

@@ -69,6 +69,8 @@ The code is in `packages/core/src/accounts/`.
 - Where a model program allows it, its cache is emptied between two people, so that nobody can measure what another person wrote.
 - `tests/unit/server/isolation.test.ts` calls every method of the protocol with another person's ids. A method that is missing there fails the test.
 
+Below `/s/` a copy that its owner shares with anyone is shown without a session, as fixed HTML without script ([record 0064](../decisions/0064-address-for-anyone.md)).
+
 There are two wanted exceptions: a copy that somebody shares, and a folder that an administrator offers to several people.
 
 ## Files

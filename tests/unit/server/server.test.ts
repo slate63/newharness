@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readConfig } from "../../../apps/server/src/config.ts";
 import { TestClient } from "../../fixtures/client.ts";
 import { addressOf } from "../../../packages/core/src/address/address.ts";
+import { loggedPath } from "../../../packages/core/src/server/http.ts";
 import { checkWav, quietWav } from "../../../packages/core/src/voice/wav.ts";
 import { originsOf } from "../../../packages/core/src/web/origin.ts";
 import { interfaceHeaders, panelHeaders } from "../../../packages/core/src/web/policies.ts";
@@ -371,5 +372,56 @@ describe("a helper or a skill that somebody offers", () => {
     await expect(ada.call("offers.add", { id: offered, hash })).rejects.toMatchObject({ code: "password-required" });
     await ada.confirmed("offers.add", { id: offered, hash });
     expect((await ada.call("skills.list", {})).find(({ name }) => name === "tidy")).toMatchObject({ source: "user", offer: { newer: false } });
+  });
+});
+
+describe("a copy that anyone can open", () => {
+  it("is behind an address that names nobody's session, only while it is allowed, and is gone with the share", async () => {
+    const server = await start();
+    const ada = await server.administrator();
+    const stranger = new TestClient(server.port);
+    const conversation = await ada.call("conversations.create", { kind: "chat" });
+    await ada.say(conversation.id, "Say <script>alert(1)</script> hello");
+    const wanted = { conversationId: conversation.id, audience: { to: "address" as const }, follows: false, days: 7 as const };
+    await ada.confirmed("server.updateSettings", { sharing: "people" });
+    await expect(ada.call("shares.create", wanted)).rejects.toThrow("gives out no address");
+    expect(await ada.call("server.info", {})).not.toHaveProperty("reach");
+    await ada.confirmed("server.updateSettings", { sharing: "address" });
+    expect(await ada.call("server.info", {})).toMatchObject({ reach: "home" });
+    await expect(ada.call("shares.create", { ...wanted, days: null })).rejects.toThrow("must end");
+    const { id, secret, address } = await ada.call("shares.create", wanted);
+    const path = `/s/${secret}`;
+    expect(address).toBe(`http://localhost:${server.port}${path}`);
+    expect(JSON.stringify(await ada.call("shares.list", {}))).not.toContain(secret);
+
+    const page = await stranger.http("GET", path);
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(page.body).not.toContain("<script");
+    expect(page.headers).toMatchObject({ "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer", "cache-control": "no-store" });
+    expect(page.headers["content-security-policy"]).toContain("default-src 'none'");
+    // Whoever is signed in is shown the same, and gets no cookie.
+    const signedIn = await ada.http("GET", path);
+    expect(signedIn.body).toBe(page.body);
+    expect(signedIn.headers["set-cookie"]).toBeUndefined();
+
+    const nothing = await stranger.http("GET", `/s/${"a".repeat(32)}`);
+    expect(nothing.status).toBe(404);
+    const isGone = async () => { const now = await stranger.http("GET", path); expect(now).toMatchObject({ status: 404, body: nothing.body }); };
+    expect((await stranger.http("POST", path, "")).status).toBe(404);
+    await ada.confirmed("server.updateSettings", { sharing: "people" });
+    await isGone();
+    await ada.confirmed("server.updateSettings", { sharing: "address" });
+    expect((await stranger.http("GET", path)).status).toBe(200);
+    // An address that was taken away never works again.
+    await ada.call("shares.update", { id, audience: { to: "everyone" } });
+    await isGone();
+    const again = await ada.call("shares.update", { id, audience: { to: "address" } });
+    expect(again.secret).not.toBe(secret);
+    await isGone();
+    await ada.call("shares.withdraw", { id });
+    expect((await stranger.http("GET", `/s/${again.secret}`)).body).toBe(nothing.body);
+    expect(server.log.join("\n")).not.toContain(secret);
+    for (const path of ["/s/abc", "/./s/abc", "//h/s/abc", "http://h/s/abc?x"]) expect(loggedPath(path)).toBe("/s/…");
   });
 });

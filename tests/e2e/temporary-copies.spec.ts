@@ -61,6 +61,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await dialog.getByRole("button", { name: "Bring back" }).click();
   await expect(dialog).toBeHidden({ timeout: 30_000 });
   await expect(page.getByText("3 files brought back to shop, not committed yet.")).toBeVisible();
+  await expect(page.getByText("nothing changed", { exact: true })).toBeVisible({ timeout: 10_000 });
   await shot("back");
   write(mine, "src/basket.ts", "export const total = 2;\n");
   await page.goto(`${home}#/workspaces`);

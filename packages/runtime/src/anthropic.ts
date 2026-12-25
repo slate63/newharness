@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eventData } from "./events.ts";
-import { apiUrl, headersFor, readFailure, refusal } from "./http.ts";
+import { apiUrl, headersFor, readFailure, refusal, statusInStream } from "./http.ts";
 import type { ChatDelta, ChatMessage, ChatRequest, ContentPart, ModelEndpoint, ToolCall, Usage } from "./types.ts";
 import { ModelError } from "./types.ts";
 
@@ -201,7 +201,7 @@ export async function* streamMessages(endpoint: ModelEndpoint, request: ChatRequ
     try { event = JSON.parse(data) as Event; } catch { continue; }
     if (event.type === "error" || event.error) {
       const message = typeof event.error === "string" ? event.error : (event.error?.message ?? "The model backend failed.");
-      throw refusal(message, undefined, content || reasoning || calls.length ? undefined : 400);
+      throw refusal(message, { status: content || reasoning || calls.length ? undefined : statusInStream(event.error ?? {}) });
     }
     if (typeof event.message?.model === "string") model ||= event.message.model;
     const counted = event.message?.usage ?? event.usage;

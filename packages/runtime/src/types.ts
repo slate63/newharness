@@ -61,10 +61,13 @@ export class ModelError extends Error {
   readonly limit: number | undefined;
   /** What the program answered with. An error in the stream of an answer counts as 400 as long as nothing of the reply had come, and has none after that. */
   readonly status?: number;
-  constructor(code: ModelError["code"], message: string, limit?: number, status?: number) {
+  /** Set when the program is only busy, so that the same request can succeed later. `afterMs` is how long it asked to wait, if it said. */
+  readonly busy?: { afterMs?: number };
+  constructor(code: ModelError["code"], message: string, limit?: number, status?: number, busy?: ModelError["busy"]) {
     super(message);
     this.code = code;
     this.limit = limit;
     if (status !== undefined) this.status = status;
+    if (busy) this.busy = busy;
   }
 }

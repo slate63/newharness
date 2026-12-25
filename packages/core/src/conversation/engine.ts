@@ -7,6 +7,7 @@ import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
 import { mayUse, modeUnder, writesBlocks } from "../helpers/kinds.ts";
 import { type Connections, type ResolvedModel, windowOf, windowSizes } from "../models/connections.ts";
+import { isBusy, waitForModel } from "../models/busy.ts";
 import { type Lease, ModelQueue, type Priority, priority } from "../models/queue.ts";
 import { partsOf, toModelOf } from "../pictures/pictures.ts";
 import { unfit } from "../server/model-handlers.ts";
@@ -1091,16 +1092,37 @@ export class Engine {
 
   /** `answered`: what the program calls the model that answered. */
   async #reply(space: UserSpace, run: Run): Promise<{ text: string; toolCalls: unknown[]; answered?: string | undefined }> {
-    const id = run.conversationId;
-    const model = (await this.#modelOf(space, id)) as ResolvedModel;
-    this.#setActivity(space, run, "queued");
-    run.clock = { asked: performance.now() };
-    const lease = await this.acquire(model, space.id, run.level, run.abort.signal);
-    try {
-      this.#setActivity(space, run, "running");
-      await this.takeSlot(model, lease);
-      return await this.#withoutRefused(space, id, (rendered, taken) => this.#stream(space, run, model, rendered, taken));
-    } finally { lease.release(); }
+    const asked = performance.now();
+    return this.#whenFree(space, run, (model) => {
+      // What went before was waiting, also when the program was asked and was busy.
+      run.clock = { asked };
+      return this.#withoutRefused(space, run.conversationId, (rendered, taken) => this.#stream(space, run, model, rendered, taken));
+    });
+  }
+  /**
+   * Sends something with a place in the model's queue held. A program that is busy is asked again until it answers or the person stops the work.
+   * Meanwhile the place is free for others, and the conversation shows that it waits.
+   */
+  async #whenFree<T>(space: UserSpace, run: Run, send: (model: ResolvedModel) => Promise<T>): Promise<T> {
+    const { signal } = run.abort;
+    for (let tries = 0; ; tries++) {
+      // Looked up each time, because the connection can be changed or removed while this waits.
+      const model = (await this.#modelOf(space, run.conversationId)) as ResolvedModel;
+      this.#setActivity(space, run, "queued");
+      const lease = await this.acquire(model, space.id, run.level, signal);
+      let busy: ModelError;
+      try {
+        this.#setActivity(space, run, "running");
+        await this.takeSlot(model, lease);
+        return await send(model);
+      } catch (error) {
+        if (signal.aborted || !isBusy(error)) throw error;
+        busy = error;
+      } finally { lease.release(); }
+      run.partial = null;
+      this.#setActivity(space, run, "queued");
+      await waitForModel(busy, tries, signal);
+    }
   }
   #requestOf(space: UserSpace, { effort }: StoredConversation, model: ResolvedModel, rendered: Rendered, messages: ChatMessage[], signal: AbortSignal): ChatRequest {
     const { tools, sampling } = rendered.body;
@@ -1671,33 +1693,27 @@ export class Engine {
   /** The main model writes the summary, because the history is already in its cache. */
   async #writeSummary(space: UserSpace, run: Run, keep?: string, limit?: number): Promise<string> {
     const id = run.conversationId;
-    const model = (await this.#modelOf(space, id)) as ResolvedModel;
-    const lease = await this.acquire(model, space.id, run.level, run.abort.signal);
     const request = summaryRequestFor(keep);
-    let summary = "";
-    try {
-      await this.takeSlot(model, lease);
-      summary = await this.#withoutRefused(space, id, async (rendered, taken) => {
-        // The window may have become smaller than the conversation, and some programs then drop its start without a word.
-        let room = Math.floor(Math.min(this.#windowNow(space, rendered), limit ?? Number.POSITIVE_INFINITY) * noRoom);
-        for (let tried = 1; ; tried++) {
-          const { messages, tokens, cut } = summaryMessages(rendered.messages, request, rendered.body.tools, model.ref.model, room);
-          try {
-            const reply = await completeChat(model.endpoint, {
-              messages: await loadPictures(messages), tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: Math.min(3000, Math.max(1024, room - tokens)), signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
-            });
-            taken();
-            const text = reply.message.content.trim();
-            return cut && text ? `(The oldest messages could not be read.)\n${text}` : text;
-          } catch (error) {
-            if (!(error instanceof ModelError) || error.code !== "overflow" || tried === summaryTries) throw error;
-            // The estimate or the known length was wrong. The stated limit is tried first, then half as much each time.
-            const stated = Math.floor((error.limit ?? Number.POSITIVE_INFINITY) * noRoom);
-            room = stated < room ? stated : Math.floor(Math.min(room, tokens) / 2);
-          }
+    const summary = await this.#whenFree(space, run, (model) => this.#withoutRefused(space, id, async (rendered, taken) => {
+      // The window may have become smaller than the conversation, and some programs then drop its start without a word.
+      let room = Math.floor(Math.min(this.#windowNow(space, rendered), limit ?? Number.POSITIVE_INFINITY) * noRoom);
+      for (let tried = 1; ; tried++) {
+        const { messages, tokens, cut } = summaryMessages(rendered.messages, request, rendered.body.tools, model.ref.model, room);
+        try {
+          const reply = await completeChat(model.endpoint, {
+            messages: await loadPictures(messages), tools: rendered.body.tools, sampling: rendered.body.sampling, maxTokens: Math.min(3000, Math.max(1024, room - tokens)), signal: run.abort.signal, ...(model.info.reasoning === false ? {} : { reasoning: "off" as const }),
+          });
+          taken();
+          const text = reply.message.content.trim();
+          return cut && text ? `(The oldest messages could not be read.)\n${text}` : text;
+        } catch (error) {
+          if (!(error instanceof ModelError) || error.code !== "overflow" || tried === summaryTries) throw error;
+          // The estimate or the known length was wrong. The stated limit is tried first, then half as much each time.
+          const stated = Math.floor((error.limit ?? Number.POSITIVE_INFINITY) * noRoom);
+          room = stated < room ? stated : Math.floor(Math.min(room, tokens) / 2);
         }
-      });
-    } finally { lease.release(); }
+      }
+    }));
     if (!summary) throw new UserError("unavailable", "The model did not produce a summary, so the conversation cannot continue. Start a new one, or retry.");
     return summary;
   }

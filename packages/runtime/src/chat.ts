@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { streamMessages } from "./anthropic.ts";
 import { eventData } from "./events.ts";
-import { apiUrl, causeOf, headersFor, readFailure, refusal } from "./http.ts";
+import { apiUrl, causeOf, headersFor, readFailure, refusal, statusInStream } from "./http.ts";
 import type { ChatDelta, ChatRequest, ModelEndpoint, ToolCall, Usage } from "./types.ts";
 import { ModelError } from "./types.ts";
 
@@ -47,7 +47,7 @@ type Chunk = {
     tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string | object } }[] }; finish_reason?: string | null }[];
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | null;
   timings?: { prompt_ms?: number; predicted_per_second?: number; cache_n?: number };
-  error?: { message?: string; n_ctx?: unknown } | string;
+  error?: { message?: string; n_ctx?: unknown; code?: unknown; type?: unknown } | string;
 };
 
 /** One streamed reply. Always ends with a `done` delta or throws a `ModelError`. */
@@ -89,7 +89,7 @@ async function* streamCompletions(endpoint: ModelEndpoint, request: ChatRequest)
       try { chunk = JSON.parse(data) as Chunk; } catch { continue; }
       if (chunk.error) {
         const message = typeof chunk.error === "string" ? chunk.error : (chunk.error.message ?? "The model backend failed.");
-        throw refusal(message, typeof chunk.error === "object" ? chunk.error.n_ctx : undefined, content || reasoning || calls.size ? undefined : 400);
+        throw refusal(message, { ...(typeof chunk.error === "object" ? { limit: chunk.error.n_ctx, code: chunk.error.code } : {}), status: content || reasoning || calls.size ? undefined : statusInStream(chunk.error) });
       }
       if (typeof chunk.model === "string") model ||= chunk.model;
       if (chunk.usage) {

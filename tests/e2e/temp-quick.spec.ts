@@ -26,7 +26,7 @@ test("a small chat in a browser", async ({ admin: page, server, context }) => {
   // Commands about the chat are carried out, or lead to the window. The model never gets them as words.
   await send(page, "/context");
   await expect(page.getByText("Open the chat in the window to see this.")).toBeVisible();
-  await send(page, "/goal write a poem");
+  await send(page, "/goal");
   await expect(box(page)).toHaveValue("");
   await page.waitForTimeout(1000);
   expect(server.model.requests.some((request) => /\/context|\/goal/.test(JSON.stringify(request.messages)))).toBe(false);

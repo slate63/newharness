@@ -39,7 +39,7 @@ jobs:
         id: changes
         env:
           EVENT: ${{ github.event_name }}
-          ALL: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.base_ref == github.event.repository.default_branch) }}
+          ALL: true
         # README.md is not among the documents: its commands are run by a test. The licences are part of the image.
         run: |
           code=true

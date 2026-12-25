@@ -13,4 +13,3 @@ export const method = <P extends z.ZodType, R extends z.ZodType>(params: P, resu
 export type MethodAccess = "read" | "change" | "browser";
 /** An access for every method of `M`. One left out is a type error. */
 export type AccessOf<M> = Readonly<Record<keyof M, MethodAccess>>;
-export const wrong: number = "text";

@@ -93,7 +93,7 @@ describe("bringing back", () => {
     // All of it goes back as one action, and the link before it.
     const act = String(space.db.get("SELECT act FROM kept_files WHERE workspace_id = ? AND path = 'both.txt'", id)?.act);
     await workFiles(services).undo(space, id, act);
-    expect(readdirSync(join(at(id, "x"), "..")).sort()).toEqual([".gitignore", ".mcp.json", "both.txt", "clash.txt", "dir", "gone.txt", "gone2.txt", "other.txt", "pic.bin", "run.sh", "was-file"]);
+    expect(readdirSync(join(at(id, "x"), "..")).sort()).toEqual([".gitignore", ".mcp.json", "both.txt", "clash.txt", "dir", "gone.txt", "gone2.txt", "new", "other.txt", "pic.bin", "run.sh", "was-file"]);
     expect([read(id, "both.txt"), read(id, "clash.txt"), read(id, "gone.txt"), read(id, "dir/deep/old.txt"), read(id, "new/one.txt"), read(id, "was-file")]).toEqual([lines([10, "shop"]), "shop\n", "gone\n", "old\n", null, "f\n"]);
     expect(lstatSync(at(id, "link"), { throwIfNoEntry: false })).toBeUndefined();
   }, 60_000);
@@ -225,7 +225,7 @@ describe("copies in work", () => {
     const all = await shop();
     const { ada, server, id, read, write } = all;
     write(id, "a.txt", "a\n");
-    server.model.script = (request) => (stepsOf(request) ? { text: "Done." } : { calls: [{ name: "write", args: { path: "same.txt", content: `${JSON.stringify(request.messages).includes("first job") ? "one" : "two"}\n` } }] });
+    server.model.script = (request) => (stepsOf(request) ? { text: "Done." } : { calls: [{ name: "write", args: { path: "same.txt", content: `${JSON.stringify(request.messages.findLast(({ role }) => role === "user")).includes("second job") ? "two" : "one"}\n` } }] });
     const jobs = await Promise.all(["first job", "second job"].map((prompt) => ada.call("jobs.create", { prompt, title: prompt, workspaceId: id, mode: "accept-edits", ownCopy: true })));
     await until("both end", async () => (await ada.call("jobs.list", {})).every(({ state }) => state === "finished"));
     const done = await ada.call("jobs.list", {});

@@ -11,7 +11,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   const { services } = server.core, manager = services.workspaceManager;
   const space = services.spaces.get(services.accounts.users()[0]!.id);
   const { id } = await manager.createScratch(space, "shop");
-  const write = (place: string, path: string, text: string) => { const to = join(manager.folder(space, place), path); mkdirSync(join(to, ".."), { recursive: true }); writeFileSync(to, text); };
+  const write = (place: string, path: string, text: string) => { const to = join(manager.folder(space, place), path); mkdirSync(join(to, ".."), { recursive: true }); writeFileSync(to, text); manager.recount(place); };
   write(id, "src/price.ts", lines(-1, "")); write(id, "README.md", "Shop\n"); write(id, ".gitignore", "dist\n");
   const { execFileSync } = await import("node:child_process");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@b", ...args], { cwd: manager.folder(space, id) });

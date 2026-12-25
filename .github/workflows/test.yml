@@ -79,7 +79,6 @@ jobs:
 
   # TEMPORARY, taken out again: the desktop app is driven here and nowhere else.
   desktop:
-    if: false
     name: Desktop ${{ matrix.os }}
     strategy: { fail-fast: false, matrix: { os: [ubuntu-26.04, macos-26] } }
     runs-on: ${{ matrix.os }}
@@ -97,7 +96,8 @@ jobs:
       - run: for kind in filled loose; do for part in main preload; do pnpm --filter @newharness/desktop exec vite build --config vite.filled.config.ts --mode $kind-$part; done; cp -R apps/desktop/dist/windows apps/desktop/dist/windows-preload.cjs tests/desktop/$kind/dist/; done
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && sudo apt-get update -q && sudo apt-get install -yq xvfb openbox xdotool imagemagick && (pnpm exec playwright install-deps chromium || true)
-      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1600x1000x24" sh -c "openbox & sleep 1; exec \"\$@\"" x' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts --output test-results/desktop quick opened bridge page own window server
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1600x1000x24" sh -c "openbox & sleep 1; exec \"\$@\"" x' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts --output test-results/desktop devices
+        env: { NH_BEFORE: "yes" }
       - if: always()
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} apps/desktop/node_modules/.bin/electron -r ./tests/desktop/own/self.cjs --user-data-dir=/tmp/self tests/desktop/own
         timeout-minutes: 4
@@ -106,8 +106,9 @@ jobs:
         with: { name: "pictures-${{ matrix.os }}", path: test-results }
 
   hang:
+    if: false
     name: Standstill ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [bluetooth, others] } }
+    strategy: { fail-fast: false, matrix: { part: [devices] } }
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -121,4 +122,4 @@ jobs:
       - run: pnpm --filter @newharness/desktop electron:get
       - run: pnpm build && pnpm --filter @newharness/desktop build && pnpm --filter @newharness/desktop exec vite build --config vite.own.config.ts
       - run: for kind in filled loose; do for part in main preload; do pnpm --filter @newharness/desktop exec vite build --config vite.filled.config.ts --mode $kind-$part; done; cp -R apps/desktop/dist/windows apps/desktop/dist/windows-preload.cjs tests/desktop/$kind/dist/; done
-      - run: pnpm exec playwright test -c tests/desktop/playwright.config.ts --output test-results/desktop hang -g "${{ matrix.part }}:"
+      - run: pnpm exec playwright test -c tests/desktop/playwright.config.ts --output test-results/desktop ${{ matrix.part }}

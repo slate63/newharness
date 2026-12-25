@@ -56,7 +56,7 @@ for (const { part, kinds, times } of parts) for (let time = 1; time <= times; ti
     expect(has).toBe(kind === "all, with the switch" ? "undefined" : "object");
     if (kind === "all but bluetooth") await shown.evaluate(() => { Object.defineProperty((globalThis as unknown as { navigator: object }).navigator, "bluetooth", { value: { requestDevice: () => Promise.reject(new Error("left out")) } }); });
     server.reached.length = 0;
-    if (kind.startsWith("only")) await step("ask", async () => { console.log("SAID", kind, await shown.evaluate((code) => { const said = (0, eval)(`(async () => ${code})()`) as Promise<unknown>; return Promise.race([said.then((value) => `yes ${JSON.stringify(value)}`, (error: unknown) => `refused ${String(error)}`), new Promise((done) => { setTimeout(() => done("no answer"), 3000); })]); }, ways[kind as Way])); });
+    if (kind.startsWith("only")) await step("ask", async () => { console.log("SAID", kind, await shown.evaluate((code) => { const said = Promise.resolve().then(() => new Function(`return ${code}`)() as unknown); return Promise.race([said.then((value) => `yes ${JSON.stringify(value)}`, (error: unknown) => `refused ${String(error)}`), new Promise((done) => { setTimeout(() => done("no answer"), 3000); })]); }, ways[kind as Way])); });
     else await step("go", () => shown.evaluate(([targets, udp]) => (globalThis as unknown as View).go(targets as object, udp as number), [server.targets, server.udp] as const));
     // Asked again and again, so that a short standstill is seen too.
     let slowest = 0;

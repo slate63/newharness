@@ -21,7 +21,7 @@ const ownTools = ["ask_user", "note", "todo"];
  * - the report of a helper that did a skill, whoever made the skill, because the helper read things of its own;
  * - results of every tool, except the three above, the side panel's, bundled skills, and what the built-in MCP server or a search in its tools says in its own words;
  * - what a command in the background printed last, which a notice tells when it has ended;
- * - text of a side-panel item that is marked as from elsewhere, once the assistant was told of it, a result of `panel` showed it or a passage of it went with a message;
+ * - text of a side-panel item that is marked as from elsewhere, once the assistant was told of it, a result of `panel` showed it or a passage of it went with a message, and what the person entered in a page, once `panel` showed it: a script of the page wrote it down;
  * - what a feature says it brought in, by its `outsideText`.
  * What the conversation was given at any time counts, also when it has since left the project or the text was changed: it stays in the history.
  * It does not cover what is there in every conversation: the names of MCP servers' tools, the short descriptions in the list of skills,

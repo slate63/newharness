@@ -1,9 +1,11 @@
+import type { Duplex } from "node:stream";
 import type { CommandStatus } from "@newharness/protocol";
 import { UserError } from "../../errors.ts";
 import type { WritableFiles } from "../../helpers/scope.ts";
 import type { TerminalSource } from "../../terminals/terminals.ts";
 import type { UserSpace } from "../../users/space.ts";
 import type { GitAuthor } from "../git/git-work.ts";
+import type { Doors } from "../door.ts";
 import type { ProtectedGuard } from "../protected.ts";
 import type { CommandResult, Root } from "../workspace.ts";
 
@@ -31,6 +33,10 @@ export type EnginePlace = {
   author?: () => GitAuthor | null;
   /** Remembers which protected files others put there from now on, for a command that may run for hours. Absent for a chat, whose folder nobody else writes to. */
   guard?: () => ProtectedGuard;
+  /** The way in to ports that commands open. Undefined, or absent: there is none, and commands are confined without a door. Asked at each command. */
+  doors?: () => Doors | undefined;
+  /** Told when a command in the background has opened a port that can be reached through its door. */
+  port?: (handle: string, port: number) => void;
 };
 
 export type CommandOptions = {
@@ -59,6 +65,8 @@ export interface CommandEngine {
   background(): BackgroundState[];
   /** A shell on a terminal of its own, for a person. Answers once it runs. Absent where no program can draw on a screen. */
   openTerminal?(id: string, cols: number, rows: number): Promise<TerminalSource>;
+  /** A connection to a port that a command in the background opened. Undefined when nothing answers there, or it has no door. */
+  openPort?(handle: string, port: number): Promise<Duplex | undefined>;
   /** Whether a file parses, where that is quick; undefined when it is not checked. */
   parses?(path: string, text: string, signal: AbortSignal): Promise<string | undefined>;
   /** Ends everything that runs. Another command may still follow. */

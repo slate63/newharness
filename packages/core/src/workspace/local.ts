@@ -1,5 +1,6 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, readFileSync, readdirSync, readSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import type { Duplex } from "node:stream";
 import { openInside } from "@newharness/sandbox";
 import type { CommandStatus, FileEntry } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
@@ -33,7 +34,7 @@ export class LocalWorkspace implements Workspace {
   /** Resolves once the places before that one have ended. */
   #ended: Promise<void> = Promise.resolve();
 
-  constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts" | "ended" | "author" | "guard">> & { commands: Commands; takeTurn?: Workspace["takeTurn"]; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
+  constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts" | "ended" | "author" | "guard" | "doors" | "port">> & { commands: Commands; takeTurn?: Workspace["takeTurn"]; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
     this.#commands = options.commands;
     this.#takeTurn = options.takeTurn ?? (async () => {});
     this.#place = {
@@ -42,6 +43,7 @@ export class LocalWorkspace implements Workspace {
       files: options.files && !mayWriteAll(options.files, "") ? options.files : null,
       egressSocket: options.egressSocket ?? (async () => undefined), refusedHosts: options.refusedHosts ?? (() => []), hosts: options.hosts ?? (() => []),
       ...(options.ended ? { ended: options.ended } : {}), ...(options.author ? { author: options.author } : {}), ...(options.guard ? { guard: options.guard } : {}),
+      ...(options.doors ? { doors: options.doors } : {}), ...(options.port ? { port: options.port } : {}),
     };
   }
   get commands(): CommandStatus { return this.#commands.status(); }
@@ -215,6 +217,7 @@ export class LocalWorkspace implements Workspace {
     return engine.runInBackground(command);
   }
   async stopBackground(handle: string, by?: StoppedBy): Promise<boolean> { return (await this.#open?.engine.stopBackground?.(handle, by)) ?? false; }
+  async openPort(handle: string, port: number): Promise<Duplex | undefined> { return this.#open?.engine.openPort?.(handle, port); }
   background(): BackgroundState[] { return this.#open?.engine.background() ?? []; }
 
   async spill(name: string, text: string): Promise<string> {

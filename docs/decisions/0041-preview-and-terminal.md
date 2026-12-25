@@ -16,7 +16,7 @@ People want to see the page that the assistant writes, with its scripts, before 
 
 **The model hears of errors, not of the page.** With the next message it gets one line that says how many new errors there are and where to read them. The reports are given as text from outside, are kept in memory for the last ten previews of a person, and lose the preview's address before they are kept. Turned down: a picture of the page for the model, which needs a browser on the server.
 
-**Files only, for now.** A preview of a running program needs a way from the server into the command sandbox, which changes the sandbox. It is not part of this.
+**Files only, for now.** A preview of a running program needs a way from the server into the command sandbox, which changes the sandbox. The way is built, see [0002](0002-command-sandbox.md), and is closed until such a preview was shown to hold against a hostile page.
 
 ## The terminal
 

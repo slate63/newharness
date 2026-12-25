@@ -1,16 +1,19 @@
 import type { ChildProcess } from "node:child_process";
 import { createWriteStream, lstatSync, mkdirSync, rmSync } from "node:fs";
 import { join, posix } from "node:path";
+import type { Duplex } from "node:stream";
 import { finished } from "node:stream/promises";
 import type { CommandStatus } from "@newharness/protocol";
 import { type Mount, runSandboxed, type SandboxPolicy, type SandboxStatus, spawnSandboxed } from "@newharness/sandbox";
 import { UserError } from "../../errors.ts";
 import { limitOf, mayWrite, mayWriteAll, mayWriteBelow } from "../../helpers/scope.ts";
-import { now } from "../../storage/ids.ts";
+import { newId, now } from "../../storage/ids.ts";
 import type { TerminalSource } from "../../terminals/terminals.ts";
 import type { By } from "../../workfiles/kept.ts";
+import type { Doors } from "../door.ts";
 import { isProtected, namesInside, protectedNames, quiet } from "../files.ts";
 import { noGuard, protectedNow, removeMade } from "../protected.ts";
+import { type PortWatch, watchPorts } from "../ports.ts";
 import { openSandboxed } from "../terminal-source.ts";
 import type { CommandResult, Root } from "../workspace.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type CommandsOf, type EnginePlace, type StoppedBy } from "./engine.ts";
@@ -85,7 +88,9 @@ export async function lookInSandbox(place: EnginePlace, command: string[], optio
 }
 
 /** `over`: it has ended, and what it printed is saved. */
-type Background = Omit<BackgroundState, "handle"> & { child: ChildProcess; over: Promise<void> };
+type Background = Omit<BackgroundState, "handle"> & { child: ChildProcess; over: Promise<void>; door?: OwnDoor };
+/** `key` is its name among all doors of the server. */
+type OwnDoor = { key: string; doors: Doors; policy: NonNullable<SandboxPolicy["door"]> };
 
 class SandboxEngine implements CommandEngine {
   readonly longestMs = 120_000;
@@ -143,19 +148,36 @@ class SandboxEngine implements CommandEngine {
     } catch (error) { guard.end(); throw error; }
   }
 
+  /**
+   * A door for one command of agent work, where the server has doors at all. A command that others wait for gets one only when there is a port of
+   * another command to offer it.
+   */
+  async #door(isBackground: boolean): Promise<OwnDoor | undefined> {
+    const { userId, workspaceId, conversationId } = this.#place;
+    const doors = this.#place.doors?.();
+    if (!doors || workspaceId === null || conversationId === null) return undefined;
+    const group = JSON.stringify([userId, workspaceId, conversationId]);
+    if (!isBackground && !doors.portsOf(group).length) return undefined;
+    const key = newId();
+    return { key, doors, policy: await doors.make(key, group) };
+  }
+
   async run(command: string, options: CommandOptions): Promise<CommandResult> {
     this.#refuseWithoutSandbox();
     const { files } = this.#place;
     const { policy, root, before, release } = await this.#prepare(options.environment, options.network !== false);
+    let door: OwnDoor | undefined;
     try {
-      const result = await runSandboxed(policy, ["/bin/bash", "-c", command], { timeoutMs: options.timeoutMs ?? this.longestMs, signal: options.signal, ...(options.onOutput ? { onOutput: options.onOutput } : {}) });
+      // One that may reach nothing reaches no other command either.
+      if (options.network !== false) door = await this.#door(false);
+      const result = await runSandboxed(door ? { ...policy, door: door.policy } : policy, ["/bin/bash", "-c", command], { timeoutMs: options.timeoutMs ?? this.longestMs, signal: options.signal, ...(options.onOutput ? { onOutput: options.onOutput } : {}) });
       // A limited helper cannot have made any, and must not remove what someone else just did.
       const removed = files ? [] : this.#removeNewProtected(root, before);
       const isRead = root?.commands === "read" && refusedWrite.test(result.output);
       const blocked = root?.commands !== "read" && files && result.exitCode !== 0 && /Read-only file system|EROFS|Device or resource busy|EBUSY/i.test(result.output);
       const note = isRead ? `\n${onlyReads}` : removed.length ? `\n[${removedLine(removed)}]` : blocked ? `\n[${limitOf(files)} Commands can also write in /tmp.${files.length ? " Use write to make a file or to replace one." : ""}]` : "";
       return { exitCode: result.exitCode, output: result.output + (result.truncated ? "\n[Output stopped being recorded after 8 MB]" : "") + note, timedOut: result.timedOut, stopped: options.signal.aborted };
-    } finally { release(); }
+    } finally { door?.doors.close(door.key); release(); }
   }
 
   async runInBackground(command: string): Promise<{ handle: string; outputPath: string }> {
@@ -170,12 +192,17 @@ class SandboxEngine implements CommandEngine {
     const { policy, root, release } = await this.#prepare();
     let child: ChildProcess;
     let removeNew: () => Promise<string[]> = async () => [];
+    let door: OwnDoor | undefined;
+    let watch: PortWatch | undefined;
+    const closeDoor = () => { watch?.end(); door?.doors.close(door.key); };
     try {
+      door = await this.#door(true);
       removeNew = await this.#watch(root, { who: "assistant", conversationId: this.#place.conversationId });
-      child = spawnSandboxed(policy, ["/bin/bash", "-c", command]);
-    } catch (error) { await removeNew(); release(); file.end(); throw error; }
+      child = spawnSandboxed(door ? { ...policy, door: door.policy } : policy, ["/bin/bash", "-c", command]);
+    } catch (error) { closeDoor(); await removeNew(); release(); file.end(); throw error; }
     const over = new Promise<void>((resolve) => {
       child.once("close", async (code) => {
+        closeDoor();
         entry.exitCode = code;
         entry.endedAt = now();
         const removed = await removeNew().catch(() => []);
@@ -185,9 +212,13 @@ class SandboxEngine implements CommandEngine {
         void saved.then(() => { entry.running = false; resolve(); this.#place.ended?.(); });
       });
     });
-    const entry: Background = { command, child, over, outputPath, exitCode: null, running: true, startedAt: now(), endedAt: null };
+    const entry: Background = { command, child, over, outputPath, exitCode: null, running: true, startedAt: now(), endedAt: null, ...(door ? { door } : {}) };
+    if (door) {
+      const { key, doors } = door;
+      watch = watchPorts(async (port) => { const socket = await doors.connect(key, port); socket?.destroy(); return socket !== undefined; }, (port) => { doors.share(key, port); this.#place.port?.(handle, port); });
+    }
     let written = 0;
-    const collect = (chunk: Buffer) => { written += chunk.length; if (written < largestBackgroundOutput) file.write(chunk); };
+    const collect = (chunk: Buffer) => { watch?.heard(chunk.toString("latin1")); written += chunk.length; if (written < largestBackgroundOutput) file.write(chunk); };
     child.stdout?.on("data", collect);
     child.stderr?.on("data", collect);
     this.#background.set(handle, entry);
@@ -202,6 +233,10 @@ class SandboxEngine implements CommandEngine {
     await entry.over;
     return stops;
   }
+  async openPort(handle: string, port: number): Promise<Duplex | undefined> {
+    const door = this.#background.get(handle)?.door;
+    return door?.doors.connect(door.key, port);
+  }
   async openTerminal(_id: string, cols: number, rows: number): Promise<TerminalSource> {
     this.#refuseWithoutSandbox();
     const { policy, root, release } = await this.#prepare(screen, true, shells);
@@ -211,7 +246,7 @@ class SandboxEngine implements CommandEngine {
       try { const removed = await removeNew(); return removed.length ? removedLine(removed) : ""; } finally { release(); }
     });
   }
-  background(): BackgroundState[] { return [...this.#background].map(([handle, { child: _child, over: _over, ...entry }]) => ({ handle, ...entry })); }
+  background(): BackgroundState[] { return [...this.#background].map(([handle, { child: _child, over: _over, door: _door, ...entry }]) => ({ handle, ...entry })); }
   async close(): Promise<void> { await Promise.all([...this.#background.keys()].map((handle) => this.stopBackground(handle))); }
 }
 

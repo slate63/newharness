@@ -20,6 +20,8 @@
   const prefix = /^\/preview\/[^/]+(?:\/~\d+)?(?=\/|$)/.exec(location.pathname)?.[0] ?? "";
   const top = /^\/[^/]+\/[^/]+/.exec(prefix)?.[0] ?? "";
   const { host, origin } = location;
+  /** Where the page stands when the server was led there from the address that was asked for. */
+  const led = document.currentScript?.getAttribute("data-at") ?? "";
   const isUnder = (path: string): boolean => prefix === "" || path === top || path.startsWith(`${top}/`) || path.startsWith("/panel-lib/");
   const without = (path: string): string => (prefix !== "" && (path === prefix || path.startsWith(`${prefix}/`)) ? path.slice(prefix.length) || "/" : path);
 
@@ -119,7 +121,7 @@
   }
   if (prefix !== "") {
     // Where a browser does not allow it, the page sees its longer address, and most pages work all the same.
-    try { change.replaceState(history.state, "", own() + location.hash); } catch { /* it stays */ }
+    try { change.replaceState(history.state, "", led.includes("#") ? led : (led || own()) + location.hash); } catch { /* it stays */ }
   }
   window.addEventListener("popstate", sayPath);
   window.addEventListener("hashchange", sayPath);

@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 import type { CommandStatus, Terminal } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
@@ -24,6 +25,8 @@ export interface TerminalSource {
   resume(): void;
   /** `onEnd` is told once everything is over. */
   end(): void;
+  /** A paused connection to a port that a program in it opened. Undefined when nothing answers there. Without this there is no way to one. */
+  openPort?(port: number): Promise<Duplex | undefined>;
 }
 export type OpenSource = (space: UserSpace, workspaceId: string, id: string, size: { cols: number; rows: number }) => Promise<TerminalSource>;
 
@@ -57,6 +60,8 @@ export class Terminals {
   #isClosing = false;
   /** Where the shell runs. Tests set another. */
   openSource: OpenSource = (space, workspaceId, id, size) => this.#inEngine(space, workspaceId, id, size);
+  /** Told when a terminal of this person has ended, for the previews of what ran in it. */
+  programEnded: (userId: string) => void = () => {};
   readonly #author: (space: UserSpace) => GitAuthor | null;
   /** `author`: whose name the commits carry that a person makes in a terminal. Null: the sandbox's own, which is the assistant's. */
   constructor(services: Parts, author: (space: UserSpace) => GitAuthor | null) { this.#s = services; this.#author = author; }
@@ -128,6 +133,10 @@ export class Terminals {
     held.source?.resize(cols, rows);
     this.#tell(held);
   }
+  /** A connection to a port that a program in this terminal opened. */
+  async openPort(space: UserSpace, id: string, port: number): Promise<Duplex | undefined> { return this.#running(space, id).source?.openPort?.(port); }
+  /** What it printed, as far as that is kept. */
+  printed(space: UserSpace, id: string): string { return this.#mine(space, id).buffer.after(0).text; }
   seen(space: UserSpace, id: string, seq: number): void {
     const held = this.#mine(space, id);
     held.buffer.drawn(seq);
@@ -191,7 +200,8 @@ export class Terminals {
       userId: space.id, conversationId: null, workspaceId, folder: "/workspace", files: null, spillFolder: folder,
       roots: () => [rootNow(), { inside: "/tmp", host: temporary, writable: true }, ...workspaces.alsoReads(space)],
       egressSocket: () => manager.egressFor(space, workspaceId, pageKey(id)), refusedHosts: () => [], hosts: () => manager.hosts(space, workspaceId),
-      author: () => this.#author(space), guard: () => manager.guard(space, workspaceId),
+      author: () => this.#author(space), guard: () => manager.guard(space, workspaceId), doors: () => workspaces.doors,
+      port: (_handle, port) => this.#s.bus.toUser(space.id, { type: "preview.port", workspaceId, conversationId: null, handle: id, port }),
     });
     if (place === "built-in") {
       // Asked again before each line: the folder can have changed hands, and nothing starts between the files of two branches.
@@ -232,6 +242,7 @@ export class Terminals {
     Object.assign(held, { state: "ended", busy: false, exitCode: held.endedWhy ? null : code, endedWhy: held.endedWhy || why });
     this.#s.workspaceManager.closeEgress(pageKey(held.id));
     this.#tell(held);
+    this.programEnded(held.userId);
     const old = [...this.#open.values()].filter((each) => each.userId === held.userId && each.state === "ended").slice(0, -endedKept);
     for (const each of old) this.#forget(each);
     held.isOver();

@@ -33,6 +33,6 @@ export const previewsAccess = { "previews.open": "browser", "previews.list": "br
 export const previewsEvents = [
   /** A preview was opened or has ended. Its address is left out here. */
   z.object({ type: z.literal("preview.changed"), preview: Preview }),
-  /** A program opened a port that a preview could show. `handle` is that of a background command. Not sent yet, because programs have no preview. */
+  /** A program opened a port that a preview could show. `handle` is that of a background command, or without a conversation the id of a terminal. */
   z.object({ type: z.literal("preview.port"), workspaceId: id, conversationId: id.nullable(), handle: z.string(), port: z.number().int() }),
 ] as const;

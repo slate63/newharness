@@ -79,7 +79,7 @@ export interface Workspace {
   runInBackground(command: string): Promise<{ handle: string; outputPath: string }>;
   stopBackground(handle: string, by?: StoppedBy): Promise<boolean>;
   background(): BackgroundState[];
-  /** A connection to a port that a command in the background opened, paused. Undefined when nothing answers there within 5 seconds, and on a server without doors, which is every one for now. */
+  /** A connection to a port that a command in the background opened, paused. Undefined when nothing answers there within 5 seconds, and on a server without doors. */
   openPort(handle: string, port: number): Promise<Duplex | undefined>;
   /** Hosts a command tried to reach and was refused since the last time this was asked. */
   refusedHosts(): string[];

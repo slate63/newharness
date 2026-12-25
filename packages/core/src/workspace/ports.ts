@@ -20,8 +20,8 @@ export function portsIn(output: string): number[] {
 }
 
 export type PortWatch = { heard: (text: string) => void; end: () => void };
-/** Finds the ports that a command opens: those it names, and the usual ones. `answers` tries one, `found` is told of each once. */
-export function watchPorts(answers: (port: number) => Promise<boolean>, found: (port: number) => void): PortWatch {
+/** Finds the ports that a command opens: those it names, and those of `tried`. `answers` tries one, `found` is told of each once. */
+export function watchPorts(answers: (port: number) => Promise<boolean>, found: (port: number) => void, tried: readonly number[] = usual): PortWatch {
   const timers = new Set<NodeJS.Timeout>();
   const known = new Set<number>();
   const asked = new Set<number>();
@@ -39,7 +39,7 @@ export function watchPorts(answers: (port: number) => Promise<boolean>, found: (
       timers.add(timer);
     }
   };
-  lookLater(usual);
+  if (tried.length) lookLater(tried);
   return {
     heard: (text) => {
       if (isDone() || asked.size >= mostAsked) return;

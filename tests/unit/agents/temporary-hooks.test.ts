@@ -38,7 +38,7 @@ async function start() {
   const path = (id: string) => space.storeFor(id).path(id);
   const notices = (id: string) => path(id).flatMap((event) => (event.kind === "notice" ? [event.body] : []));
   const results = (id: string) => path(id).flatMap((event) => (event.kind === "tool" ? [event.body] : []));
-  const write = (name = "a.txt"): ((request: FakeRequest) => FakeReply) => (request) => (stepsOf(request) ? { text: "Done." } : { calls: [{ name: "write", args: { path: name, text: `x${h.server.model.requests.length}` } }] });
+  const write = (name = "a.txt"): ((request: FakeRequest) => FakeReply) => (request) => (stepsOf(request) ? { text: "Done." } : { calls: [{ name: "write", args: { path: name, content: `x${h.server.model.requests.length}` } }] });
   const mode = (id: string, to: "ask" | "auto-run" | "plan" | "accept-edits") => ada.confirmed("conversations.update", { id, mode: to });
   const folder = (id: string) => services.workspaceManager.folder(space, space.conversation(id).workspaceId as string);
   return { ...h, ran, given, save, path, notices, results, write, mode, folder, requests: h.server.model.requests, does: (next: typeof does) => { does = next; } };
@@ -115,7 +115,7 @@ describe("refusals", () => {
     const id = await h.agent();
     await h.save(draft({ point: "before-tool", name: "R", tools: ["write"], action: { kind: "refuse", reason: "No." } }));
     await h.go(id, (request) => {
-      if (isHelper(request)) return stepsOf(request) ? { text: String(request.messages.at(-1)?.content) } : { calls: [{ name: "write", args: { path: "a", text: "x" } }] };
+      if (isHelper(request)) return stepsOf(request) ? { text: String(request.messages.at(-1)?.content) } : { calls: [{ name: "write", args: { path: "a", content: "x" } }] };
       return stepsOf(request) ? { text: "Done." } : { calls: [{ name: "delegate", args: { tasks: [{ id: "one", helper: "builder", task: "write a", files: ["a"] }] } }] };
     });
     expect(h.results(id)[0]?.text).toContain('Refused by the rule "R": No.');

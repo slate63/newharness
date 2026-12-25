@@ -20,15 +20,15 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await page.getByRole("button", { name: "New", exact: true }).click();
   await shot("new");
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Name").fill("Changelog");
+  await dialog.getByLabel("Name", { exact: true }).fill("Changelog");
   await dialog.getByLabel("Text", { exact: true }).fill("Did you update the changelog?");
   await dialog.getByRole("button", { name: "Save and try it" }).click();
   await expect(dialog.getByText(/It worked/)).toBeVisible();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
   await page.getByRole("button", { name: "New", exact: true }).click();
-  await dialog.getByLabel("Name").fill("No secrets");
-  await dialog.getByLabel("When").selectOption("before-tool");
+  await dialog.getByLabel("Name", { exact: true }).fill("No secrets");
+  await dialog.getByLabel("When", { exact: true }).selectOption("before-tool");
   await expect(dialog.getByRole("radio")).toHaveCount(3);
   await dialog.getByLabel("Reason").fill("These files are not yours.");
   await dialog.getByLabel("Edit file").check();
@@ -40,8 +40,8 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
   await page.getByRole("button", { name: "New", exact: true }).click();
-  await dialog.getByLabel("Name").fill("Tell my desk");
-  await dialog.getByLabel("When").selectOption("after-tool");
+  await dialog.getByLabel("Name", { exact: true }).fill("Tell my desk");
+  await dialog.getByLabel("When", { exact: true }).selectOption("after-tool");
   await dialog.getByLabel(/Send to an address/).check();
   await dialog.getByLabel("Address", { exact: true }).fill("https://desk.example/told");
   await dialog.getByLabel("Send the content too").check();
@@ -81,7 +81,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   server.model.script = (request) => {
     if (String(request.messages[0]?.content).includes("# Your part")) return { text: "RESULT: failed\n\nThe total on line 3 leaves out the last price." };
     const steps = request.messages.filter((message) => message.role === "tool").length;
-    return steps === 0 ? { calls: [{ name: "write", args: { path: ".env", text: "KEY=1" } }] } : steps === 1 ? { calls: [{ name: "write", args: { path: "total.js", text: "x" } }] } : { text: "The total is written." };
+    return steps === 0 ? { calls: [{ name: "write", args: { path: ".env", content: "KEY=1" } }] } : steps === 1 ? { calls: [{ name: "write", args: { path: "total.js", content: "x" } }] } : { text: "The total is written." };
   };
   await ada.call("conversations.send", { id, text: "Write the total" });
   await page.goto(`${home}#/c/${id}`);

@@ -1,6 +1,6 @@
 import { purposes } from "@newharness/nethelper";
 import type { Device, Params, User } from "@newharness/protocol";
-import { type Ability, type FromHolder, type HolderCall, type HolderHello, type HolderResult, writeJoinText } from "@newharness/protocol/holder";
+import { type Ability, type FromHolder, type HeldFolder, type HolderCall, type HolderHello, type HolderResult, writeJoinText } from "@newharness/protocol/holder";
 import { type KeyPair, keyWords, makeIdentity } from "@newharness/protocol/holder-channel";
 import { addressOf } from "../address/address.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -37,6 +37,9 @@ export type LinkedDevice = {
   streamAt(number: number): HolderStream;
 };
 
+/** Written in the row of a folder that lies on the computer itself. Nothing of the server lies there, so nothing is ever deleted there. */
+type HeldState = { held: true; /** The person removed its entry here. It comes back once the computer has let go of the folder. */ removed?: true };
+
 /** One connection, as far as this file has to know it. */
 export type Connection = { /** Says why and ends it. */ refuse(why: "removed", message: string): void; drop(): void };
 
@@ -65,6 +68,10 @@ export class Devices {
   readonly #gone: GoneListener[] = [];
   /** Told when a command in the background has ended there. */
   readonly #ended = new Set<(deviceId: string, folderId: string, handle: string) => void>();
+  /** Told what folders of its own a computer links, after it connected and at every change. */
+  readonly #linked: ((deviceId: string, folders: readonly HeldFolder[]) => void)[] = [];
+  /** Told when a computer came or went. */
+  readonly #moved: ((deviceId: string) => void)[] = [];
   /** Why a computer that is there cannot be used, by its id. */
   readonly #problems = new Map<string, string>();
   #closed = false;
@@ -81,10 +88,13 @@ export class Devices {
   }
 
   #row(id: string): Row | undefined { return this.#parts.db.get("SELECT * FROM devices WHERE id = ?", id); }
-  /** One's own, or one that is open to everyone. Anybody else's is as if it were not there. */
-  #usable(userId: string, id: string): Row | undefined { return this.#parts.db.get("SELECT * FROM devices WHERE id = ? AND (user_id = ? OR shared = 1)", id, userId); }
+  /** One's own, or one that is open to everyone, which a person's desktop never is. Anybody else's is as if it were not there. */
+  #usable(userId: string, id: string): Row | undefined { return this.#parts.db.get("SELECT * FROM devices WHERE id = ? AND (user_id = ? OR (shared = 1 AND kind <> 'desktop'))", id, userId); }
+  /** Who added it. */
+  ownerOf(id: string): string | undefined { const row = this.#row(id); return row && String(row.user_id); }
+  #owned(userId: string, id: string): Row | undefined { return this.#parts.db.get("SELECT * FROM devices WHERE id = ? AND user_id = ?", id, userId); }
   #own(userId: string, id: string): Row {
-    const row = this.#parts.db.get("SELECT * FROM devices WHERE id = ? AND user_id = ?", id, userId);
+    const row = this.#owned(userId, id);
     if (!row) throw notFound("computer");
     return row;
   }
@@ -108,14 +118,14 @@ export class Devices {
   }
 
   list(userId: string): Device[] {
-    return this.#parts.db.all("SELECT * FROM devices WHERE user_id = ? OR shared = 1 ORDER BY created_at, id", userId).map((row) => this.#describe(row, userId));
+    return this.#parts.db.all("SELECT * FROM devices WHERE user_id = ? OR (shared = 1 AND kind <> 'desktop') ORDER BY created_at, id", userId).map((row) => this.#describe(row, userId));
   }
 
   #callsOf(id: string): Calls {
     let calls = this.#calls.get(id);
     if (!calls) {
       calls = new Calls({
-        name: () => String(this.#row(id)?.name ?? "The computer"), changed: () => { this.#tellOf(id); },
+        name: () => String(this.#row(id)?.name ?? "The computer"), changed: () => { this.#tellOf(id); if (!this.#closed) this.#each(this.#moved, (listener) => listener(id)); },
         // The folder keeps its person: nobody else gets a number for it, whoever asks.
         nextNumber: (folderId, ownerId, seen) => {
           const row = this.#parts.db.get(`INSERT INTO device_folders (device_id, folder_id, user_id, last_n) VALUES (?, ?, ?, ?)
@@ -127,8 +137,11 @@ export class Devices {
     }
     return calls;
   }
-  usable(userId: string, deviceId: string): LinkedDevice | undefined {
-    const row = this.#leaving.has(deviceId) ? undefined : this.#usable(userId, deviceId);
+  usable(userId: string, deviceId: string): LinkedDevice | undefined { return this.#found(userId, deviceId, (ownerId) => this.#usable(ownerId, deviceId)); }
+  /** Only a computer that this person added, whatever the table says of sharing. The only way to the folders that lie on it. */
+  owned(userId: string, deviceId: string): LinkedDevice | undefined { return this.#found(userId, deviceId, (ownerId) => (ownerId === userId ? this.#owned(userId, deviceId) : undefined)); }
+  #found(userId: string, deviceId: string, rowFor: (ownerId: string) => Row | undefined): LinkedDevice | undefined {
+    const row = this.#leaving.has(deviceId) ? undefined : rowFor(userId);
     if (!row) return undefined;
     const name = String(row.name);
     const calls = this.#callsOf(deviceId);
@@ -136,7 +149,7 @@ export class Devices {
       id: deviceId, name, abilities: JSON.parse(String(row.abilities)) as Ability[],
       get online() { return calls.online; },
       call: async (folderId, ownerId, call, options) => {
-        if (this.#leaving.has(deviceId) || !this.#usable(ownerId, deviceId)) throw new HolderError("unavailable", `${name} cannot be used any more, so this did not run.`);
+        if (this.#leaving.has(deviceId) || !rowFor(ownerId)) throw new HolderError("unavailable", `${name} cannot be used any more, so this did not run.`);
         return calls.call(folderId, ownerId, call, options);
       },
       openStream: () => calls.openStream(), streamAt: (number) => calls.streamAt(number),
@@ -147,6 +160,14 @@ export class Devices {
   /** Gives what ends the listening. */
   onEnded(listener: (deviceId: string, folderId: string, handle: string) => void): () => void { this.#ended.add(listener); return () => { this.#ended.delete(listener); }; }
   ended(deviceId: string, { folderId, handle }: Extract<FromHolder, { type: "ended" }>): void { for (const listener of this.#ended) listener(deviceId, folderId, handle); }
+  onFolders(listener: (deviceId: string, folders: readonly HeldFolder[]) => void): void { this.#linked.push(listener); }
+  onMoved(listener: (deviceId: string) => void): void { this.#moved.push(listener); }
+  /** The folders of its own that a computer links now. */
+  folders(deviceId: string, folders: readonly HeldFolder[]): void { this.#each(this.#linked, (listener) => listener(deviceId, folders)); }
+  /** What goes wrong here is no reason to end the connection. */
+  #each<Listener>(listeners: readonly Listener[], tell: (listener: Listener) => void): void {
+    for (const listener of listeners) try { tell(listener); } catch (error) { this.#parts.config.log(`Folders of a computer: ${String(error)}`); }
+  }
   #tellGone(deviceId: string, kept: string | null): void {
     for (const listener of this.#gone) try { listener(deviceId, kept); } catch (error) { this.#parts.config.log(`A computer that is gone: ${String(error)}`); }
   }
@@ -163,6 +184,23 @@ export class Devices {
         host: oneLine(entry.host, 300), reason: oneLine(`on ${String(row.name)}${entry.reason ? `: ${entry.reason}` : ""}`, 400),
       });
     }
+  }
+
+  // Folders that lie on the computer.
+
+  #heldState(row: Row): HeldState | undefined { const state = JSON.parse(String(row.body)) as Partial<HeldState>; return state.held ? { held: true, ...(state.removed ? { removed: true } : {}) } : undefined; }
+  /** The folders of its own that this computer has linked for the person it belongs to, and whether their entry was removed here. */
+  heldRows(deviceId: string): Map<string, { removed: boolean }> {
+    return new Map(this.#parts.db.all("SELECT folder_id, body FROM device_folders WHERE device_id = ?", deviceId).flatMap((row) => { const state = this.#heldState(row); return state ? [[String(row.folder_id), { removed: state.removed === true }] as const] : []; }));
+  }
+  /** False when that id stands for a copy of a folder of the server, or for a folder of somebody else: the computer does not get to say what such a one is. */
+  noteHeld(deviceId: string, folderId: string, ownerId: string, removed = false): boolean {
+    const { db } = this.#parts;
+    const row = db.get("SELECT user_id, body FROM device_folders WHERE device_id = ? AND folder_id = ?", deviceId, folderId);
+    if (row && (row.user_id !== ownerId || !this.#heldState(row))) return false;
+    db.run(`INSERT INTO device_folders (device_id, folder_id, user_id, body) VALUES (?, ?, ?, ?) ON CONFLICT (device_id, folder_id) DO UPDATE SET body = excluded.body`,
+      deviceId, folderId, ownerId, JSON.stringify({ held: true, ...(removed ? { removed: true } : {}) } satisfies HeldState));
+    return true;
   }
 
   // Copies of folders that live on the server.
@@ -189,7 +227,8 @@ export class Devices {
   #noteClear(deviceId: string, folderId: string, what: ToClear): boolean {
     const { db } = this.#parts;
     const row = db.get("SELECT body, to_clear FROM device_folders WHERE device_id = ? AND folder_id = ?", deviceId, folderId);
-    if (!row) return false;
+    // A folder of the computer itself is nothing the server could delete.
+    if (!row || this.#heldState(row)) return false;
     const before = String(row.to_clear);
     if (what !== "all" && !stateIn(row).conversations.includes(what.conversationId)) return before !== "";
     const toClear = what === "all" || before === "all" ? "all" : [...new Set([...before.split(",").filter(Boolean), what.conversationId])].join(",");
@@ -356,6 +395,7 @@ export class Devices {
     const wasShared = before.shared === 1, isShared = shared ?? wasShared;
     // Whoever is no administrator any more can still close what they opened.
     if (shared && user.role !== "administrator") throw new UserError("refused", "Only an administrator can open a computer to everyone here.");
+    if (shared && before.kind === "desktop") throw new UserError("refused", "This computer holds its owner's own folders, so it cannot be opened to others.");
     const called = name === undefined ? String(before.name) : oneLine(name, 60);
     if (!called) throw new UserError("invalid", "Give the computer a name.");
     db.run("UPDATE devices SET name = ?, shared = ? WHERE id = ?", called, isShared ? 1 : 0, id);
@@ -366,6 +406,7 @@ export class Devices {
       void this.#clearRows(db.all("SELECT device_id, folder_id FROM device_folders WHERE device_id = ? AND user_id <> ?", id, user.id));
     }
     this.#tell(user.id, wasShared || isShared);
+    if (called !== before.name) this.#each(this.#moved, (listener) => listener(id));
     return this.#describe(this.#own(user.id, id), user.id);
   }
   /** The copies there are deleted first, if it is connected. The computer itself deletes nothing when it learns that it was removed. */

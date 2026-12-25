@@ -63,7 +63,8 @@ export async function closeTerminal({ id, workspaceId }: Terminal): Promise<void
 }
 
 /** Why no terminal can be opened in a workspace, or null. */
-export function terminalBlock({ commands }: Workspace): string | null {
+export function terminalBlock({ commands, held }: Workspace): string | null {
+  if (held) return strings.folders.onlyThere(held.deviceName);
   switch (commands?.engine) {
     case "none": return strings.terminals.noCommands;
     case "runner": return strings.terminals.noRunner;

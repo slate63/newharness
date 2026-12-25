@@ -24,6 +24,7 @@ export function mayMove(s: Services, caller: Caller, workspaceId: string, device
   const kind = s.workspaceManager.kind(space, workspaceId);
   if (s.workspaceManager.commandsOn(space, workspaceId) === deviceId) return false;
   if (deviceId !== null) {
+    if (kind === "held") throw new UserError("refused", "The files of this workspace lie on a computer of yours, so its commands run there too.");
     if (kind === "offered") throw new UserError("refused", "The files of this workspace lie in a folder of the server's machine, so its commands run there too.");
     const device = devicesOf(s).usable(space.id, deviceId);
     if (!device) throw notFound("computer");
@@ -70,7 +71,7 @@ export function runHere(s: Services, caller: Caller, conversationId: string, dev
 /** Where commands run now, in a sentence for a conversation. */
 function inWords({ engine, device, reason }: CommandStatus): string {
   if (engine === "none") return `Commands cannot run now.${reason ? ` ${reason}` : ""}`;
-  return `Commands now run ${engine === "runner" ? `on ${device?.name ?? "another computer"}` : engine === "sandbox" ? "in the command sandbox" : "in the built-in shell"}.`;
+  return `Commands now run ${engine === "runner" ? `on ${device?.name ?? "another computer"}` : device ? `on ${device.name}` : engine === "sandbox" ? "in the command sandbox" : "in the built-in shell"}.`;
 }
 /**
  * What a conversation is told before its next turn when its commands run somewhere else than it was last told. That follows from the history the model

@@ -11,7 +11,7 @@ import { useCommandsProblem } from "../skills/facts.tsx";
 import { attempt } from "../state/calls.ts";
 import { useLengthCheck } from "../state/check-lengths.ts";
 import { newAgent, startChat } from "../state/drafts.ts";
-import { aboutFolder, openFolder } from "../state/folders.ts";
+import { aboutFolder, heldBlock, openFolder } from "../state/folders.ts";
 import { trying } from "../state/helpers.ts";
 import { findModel, models, sameModel } from "../state/models.ts";
 import { preferences } from "../state/preferences.ts";
@@ -62,9 +62,10 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
   const chosen = useWorkspace(wanted);
   const workspace = chosen?.id ?? newWorkspace;
   const folder = chosen?.offered;
+  const held = awaitedFolder === null ? chosen?.held : undefined;
   const location = awaitedFolder ?? folder?.name ?? null;
   const chooseLocation = (name: string | null): void => {
-    if (name === location) return;
+    if (name === location && !held) return;
     if (name === null) return setWorkspace(usualWorkspace(workspaces.get().list ?? []));
     setAwaited(null);
     setAwaitedFolder(name);
@@ -103,17 +104,18 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
           {helper ? <Notice action={<Button small onClick={() => trying.set(null)}>{strings.helpers.notTrying}</Button>}>{strings.helpers.trying(helper.name)}</Notice> : <><ModelTrouble model={model} />{!picked && <OwnModelAway />}</>}
           {noCommands && <p className="help">{noCommands}</p>}
           <Composer
-            agent draftId={newAgent} incognito={incognito} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : null} onSend={() => void start()}
+            agent draftId={newAgent} incognito={incognito} projectId={project} workspaceId={workspace === newWorkspace ? null : workspace} blocked={starting ? strings.chat.sending : awaitedFolder !== null ? strings.loading : heldBlock(held)} onSend={() => void start()}
             beside={<WebSwitch on={web.on} model={model} onSwitch={web.choose} />}
             controls={!helper && <><ModelPicker selected={model} onSelect={pickModel} /><EffortPicker model={model} value={effort} onSelect={pickEffort} /></>}
           />
           <div className="place" role="group" aria-label={strings.place.label}>
             <ProjectPicker value={project} onChange={chooseProject} />
-            <LocationPicker value={location} onChange={chooseLocation} />
-            {location === null && <WorkspacePicker value={workspace} onChange={setWorkspace} />}
-            {chosen && <BranchPicker workspace={chosen} />}
+            <LocationPicker value={location} held={held && chosen} onChange={chooseLocation} onHeld={setWorkspace} />
+            {location === null && !held && <WorkspacePicker value={workspace} onChange={setWorkspace} />}
+            {chosen && (!held || chosen.git) && <BranchPicker workspace={chosen} />}
           </div>
           {chosen && <Busy workspace={chosen} />}
+          {held && <p className="help" dir="auto">{heldBlock(held) ?? strings.folders.heldHelp(held.deviceName)}</p>}
           {folder && !folder.problem && <p className="help">{aboutFolder(folder)}</p>}
           {chosen && isUntrusted(chosen) && <TrustQuestion key={chosen.id} workspace={chosen} />}
           <div className="new-chat-options" role="group" aria-label={words.options}>

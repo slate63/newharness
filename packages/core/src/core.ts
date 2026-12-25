@@ -37,6 +37,7 @@ import { Connectors, packageHosts } from "./connectors/manager.ts";
 import { connectorHandlers, connectorRoutes } from "./server/connector-handlers.ts";
 import { alwaysLoaded, callTool, connectedServices, toolSource } from "./tools/call-tool.ts";
 import { SandboxEgress } from "./workspace/egress.ts";
+import { heldOf } from "./folders/held.ts";
 import { HelperBoards } from "./helpers/board.ts";
 import { clearLeftHelpers } from "./helpers/leftovers.ts";
 import { delegateTool } from "./tools/delegate.ts";
@@ -226,7 +227,9 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       tools: (space, conversation, held) => toolset.map((tool) => (typeof tool === "function" ? tool(space, conversation) : tool)).filter((tool) => tool.kinds.includes(conversation.kind) && (tool.name !== "run" || held?.includes("run") || commandsFor(space, conversation).engine !== "none") && mayUse(conversation, tool.name)),
       commands: commandsFor,
       work: (space, conversation) => ({ ...work(space, conversation), jobId: conversation.incognito ? null : (jobs.forConversation(space, conversation.id)?.id ?? null) }),
-      still: async (space, conversation, signal) => {
+      still: async (space, conversation, signal, ask) => {
+        // Before anything of a job begins, so that it also reads the instruction files of the folder.
+        await heldOf(services)?.connected(space, conversation.id, conversation.title, ask, signal);
         await copyWork(services).ready(space, conversation, signal);
         const { workspaceId } = space.conversation(conversation.id);
         if (workspaceId) await workspaceManager.still(workspaceId, signal);

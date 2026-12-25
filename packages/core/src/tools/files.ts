@@ -2,6 +2,7 @@ import { createTwoFilesPatch } from "diff";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { UserError } from "../errors.ts";
+import { holderReady, isThere } from "../folders/held.ts";
 import { type Action, decide } from "../permissions/permissions.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { UserSpaces } from "../users/space.ts";
@@ -57,6 +58,8 @@ export async function syntaxProblem(workspace: Workspace, path: string, text: st
   const extension = /\.([a-z]+)$/i.exec(path)?.[1]?.toLowerCase();
   if (extension === "json") { try { JSON.parse(text); return undefined; } catch (error) { return (error as Error).message; } }
   if (extension === "yaml" || extension === "yml") { try { parseYaml(text, { logLevel: "silent" }); return undefined; } catch (error) { return (error as Error).message.split("\n")[0]; } }
+  // Its commands do not run where this file lies, or the person there would be asked about one that nobody gave.
+  if (workspace.asksItself) return undefined;
   const command = ({
     py: `python3 -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])' "$NH_FILE"`,
     js: 'node --check "$NH_FILE"', mjs: 'node --check "$NH_FILE"', cjs: 'node --check "$NH_FILE"', sh: 'bash -n "$NH_FILE"', bash: 'bash -n "$NH_FILE"',
@@ -181,13 +184,62 @@ async function moveFile(workspaces: Workspaces, space: ReturnType<UserSpaces["ge
   });
 }
 
+const plannedChange = "Plan mode is on: files are not changed. Finish the plan and ask the user to approve it.";
+/**
+ * Before a change in a folder on a computer of the person. That computer asks them, so there is no card here, and nothing is kept here for going back.
+ * In plan mode nothing is sent to it.
+ */
+async function beforeHeld(spaces: UserSpaces, workspace: Workspace, context: ToolContext, path: string, doing: string): Promise<ToolOutput | undefined> {
+  const isPlan = () => spaces.get(context.userId).conversation(context.conversation.id).mode === "plan";
+  const planned = (): ToolOutput => ({ ok: false, text: plannedChange, summary: notAllowedLine(plannedChange), detail: { path, notAllowed: true } });
+  if (isPlan()) return planned();
+  await holderReady(spaces, context, workspace, path, doing);
+  return isPlan() ? planned() : undefined;
+}
+/** Looks at the text before it is sent, because nothing is put back there. One call writes it, over the text the change was made from and nothing else. */
+async function saveHeld(workspace: Workspace, context: ToolContext, path: string, before: string | undefined, after: string): Promise<ToolOutput> {
+  const diff = unifiedDiff(short(path), before ?? "", after);
+  const problem = await syntaxProblem(workspace, path, after, context.signal);
+  if (problem && (before === undefined || !(await syntaxProblem(workspace, path, before, context.signal)))) {
+    return { ok: false, text: `Nothing was changed, because ${path} would not parse:\n${problem}\nCorrect the text and try again.`, summary: `${path} not changed: would not parse`, detail: { path } };
+  }
+  return unlessChanged(async () => {
+    await workspace.writeText(path, after, { base: before === undefined ? null : sha256(before) });
+    if (!problem) return changed(path, diff, before === undefined, after);
+    return { text: `Saved ${path}, but it does not parse:\n${problem}\nFix it if this was not intended.`, summary: `saved ${path}, does not parse`, detail: { path, diff, created: false, hash: sha256(after) } };
+  }, () => outOfDate(path));
+}
+/** The hash that a file has now, when it is the one this conversation knows. */
+async function heldToGo(space: ReturnType<UserSpaces["get"]>, workspace: Workspace, context: ToolContext, path: string): Promise<string | ToolOutput> {
+  const hash = await workspace.hash(path);
+  if (hash === null) return { ok: false, text: `${path} does not exist, or is not a single file.`, summary: `no file ${path}`, detail: { path } };
+  return (lastSeen(space, context.conversation.id, path) ?? hash) === hash ? hash : outOfDate(path);
+}
+async function goHeld(spaces: UserSpaces, workspace: Workspace, context: ToolContext, path: string, to: string | undefined): Promise<ToolOutput> {
+  const refusal = await beforeHeld(spaces, workspace, context, path, to === undefined ? `delete ${path}` : `move ${path} to ${to}`);
+  if (refusal) return refusal;
+  const base = await heldToGo(spaces.get(context.userId), workspace, context, path);
+  if (typeof base !== "string") return base;
+  return unlessChanged(async () => {
+    if (to === undefined) {
+      await workspace.remove(path, { base });
+      return { text: `Deleted ${short(path)}.`, summary: `deleted ${path}`, detail: { path, removed: true } };
+    }
+    await workspace.move(path, to, { base });
+    return { text: `Moved ${short(path)} to ${short(to)}.`, summary: `moved ${path} to ${to}`, detail: { path, movedTo: to, hash: base } };
+  }, () => outOfDate(path));
+}
+
 export const searchTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTool({
   name: "search",
   description: "Find files by name (mode names, a glob like *.ts or part of a name) or lines by a regular expression (mode content). Skips ignored files.",
   kinds: ["agent"],
   parameters: z.object({ mode: z.enum(["names", "content"]), pattern: z.string().min(1), path: z.string().optional().describe("Folder to search, default the whole workspace") }),
-  run: async ({ mode, pattern, path }, { userId, conversation, signal }) => {
-    const { hits, more, note } = await workspaces.for(spaces.get(userId), conversation).search(mode, pattern, path, 50, signal);
+  run: async ({ mode, pattern, path }, context) => {
+    const { userId, conversation, signal } = context;
+    const workspace = workspaces.for(spaces.get(userId), conversation);
+    await holderReady(spaces, context, workspace, path === undefined ? workspace.folder : workspace.resolve(path).path, `search for ${pattern}`);
+    const { hits, more, note } = await workspace.search(mode, pattern, path, 50, signal);
     const found = hits.length ? `${hits.join("\n")}${more ? "\n[More than 50 matches. Narrow the pattern or give a path.]" : ""}` : note ? `Nothing found so far for ${pattern}.` : `Nothing matches ${pattern}.`;
     return { text: note ? `${found}\n${note}` : found, summary: `${hits.length}${more ? "+" : ""} matches for ${pattern.slice(0, 60)}`, detail: { mode, pattern, count: hits.length } };
   },
@@ -202,6 +254,9 @@ export const editTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTo
     const space = spaces.get(context.userId);
     const workspace = workspaces.for(space, context.conversation);
     const target = changeable(workspace, path);
+    const isHeld = isThere(workspace, target.path);
+    const planned = isHeld ? await beforeHeld(spaces, workspace, context, target.path, `change ${target.path}`) : undefined;
+    if (planned) return planned;
     await takeTurn(space, workspace, context, target.path);
     const { text: whole, hash, utf8 } = await workspace.readText(target.path);
     if (!utf8) return notUtf8(target.path);
@@ -213,6 +268,7 @@ export const editTool = (spaces: UserSpaces, workspaces: Workspaces) => defineTo
     const replaced = replaceOnce(text, bare(old_text), bare(new_text), { name: target.path, all });
     if ("problem" in replaced) return { ok: false, text: replaced.problem, summary: replaced.summary, ...(replaced.matches === undefined ? {} : { detail: { path: target.path, noMatch: true } }) };
     const after = mark + replaced.after;
+    if (isHeld) return saveHeld(workspace, context, target.path, whole, after);
     const refusal = await permit(space, context, [{ kind: "change-file", path: target.path }], { tool: "edit", title: `Change ${target.path}?`, subject: unifiedDiff(short(target.path), whole, after), subjectKind: "diff" });
     if (refusal) return refusal;
     return save(workspaces, space, workspace, context, target.path, whole, after);
@@ -228,20 +284,33 @@ export const writeTool = (spaces: UserSpaces, workspaces: Workspaces) => defineT
     if ([content, gone, move_to].filter((given) => given !== undefined).length !== 1) return { ok: false, text: "Give content, delete or move_to.", summary: "nothing was changed" };
     const space = spaces.get(context.userId);
     const workspace = workspaces.for(space, context.conversation);
+    if (gone || move_to !== undefined) {
+      const { path: from } = changeable(workspace, path);
+      const to = move_to === undefined ? undefined : changeable(workspace, move_to).path;
+      if (isThere(workspace, from) || (to !== undefined && isThere(workspace, to))) return goHeld(spaces, workspace, context, from, to);
+    }
     if (move_to !== undefined) return moveFile(workspaces, space, workspace, context, path, move_to);
     if (content === undefined) return removeFile(workspaces, space, workspace, context, path);
     const target = changeable(workspace, path);
-    const now = async () => ((await workspace.exists(target.path)) ? await workspace.readText(target.path) : undefined);
-    const asked = await now();
+    const isHeld = isThere(workspace, target.path);
+    const planned = isHeld ? await beforeHeld(spaces, workspace, context, target.path, `write ${target.path}`) : undefined;
+    if (planned) return planned;
+    const now = async () => {
+      if (!isHeld) return (await workspace.exists(target.path)) ? workspace.readText(target.path) : undefined;
+      // Asked once: a second question could be another card for the person there.
+      try { return await workspace.readText(target.path); } catch (error) { if (error instanceof UserError && error.code === "not-found") return undefined; throw error; }
+    };
+    const asked = isHeld ? undefined : await now();
     await takeTurn(space, workspace, context, target.path);
     const file = await now();
     if (file && !file.utf8) return notUtf8(target.path);
     // The content was made without knowing what others wrote here during the wait, and would replace all of it.
-    if (file && file.hash !== asked?.hash) return outOfDate(target.path);
+    if (file && !isHeld && file.hash !== asked?.hash) return outOfDate(target.path);
     const seen = lastSeen(space, context.conversation.id, target.path);
     if (file && seen !== undefined && seen !== file.hash) return outOfDate(target.path);
     const before = file?.text;
     if (file && before === content) return { text: `${target.path} already holds exactly that.`, summary: "no change", detail: { path: target.path, hash: file.hash } };
+    if (isHeld) return saveHeld(workspace, context, target.path, before, content);
     const refusal = await permit(space, context, [{ kind: "change-file", path: target.path }], { ...(file ? { tool: "edit", title: `Change ${target.path}?` } : { tool: "write", title: `Create ${target.path}?` }), subject: unifiedDiff(short(target.path), before ?? "", content), subjectKind: "diff" });
     if (refusal) return refusal;
     const output = await save(workspaces, space, workspace, context, target.path, before, content);

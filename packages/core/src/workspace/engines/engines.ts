@@ -4,17 +4,23 @@ import type { Services } from "../../server/services.ts";
 import type { UserSpace, UserSpaces } from "../../users/space.ts";
 import { cannotRun, type CommandEngine, type CommandsOf, type EnginePlace, type EngineSource } from "./engine.ts";
 
-/** Asked in this order. */
+/** Asked in this order, for whatever lies on the server. */
 const order = ["runner", "sandbox", "built-in"] as const;
 const nowhere: CommandStatus = { engine: "none", reason: "", background: false, network: false, device: null };
 
+type Name = "held" | (typeof order)[number];
+
 /** The places where commands can run, and which one each conversation has. The first that can, does. */
 export class Engines {
-  readonly #sources = new Map<(typeof order)[number], EngineSource>();
+  readonly #sources = new Map<Name, EngineSource>();
 
-  set(name: (typeof order)[number], source: EngineSource): void { this.#sources.set(name, source); }
+  set(name: Name, source: EngineSource): void { this.#sources.set(name, source); }
 
   #find(space: UserSpace | null, of: CommandsOf, names: readonly (typeof order)[number][] = order): { status: CommandStatus; source?: EngineSource } {
+    // A folder on a person's computer has that computer or nothing. What it says is final, whatever could run here.
+    const held = this.#sources.get("held");
+    const there = held?.status(space, of);
+    if (held && there) return { status: there, ...(there.engine === "none" ? {} : { source: held }) };
     let reason = "";
     for (const name of names) {
       const source = this.#sources.get(name);
@@ -26,7 +32,7 @@ export class Engines {
     return { status: { ...nowhere, reason } };
   }
   status(space: UserSpace | null, of: CommandsOf): CommandStatus { return this.#find(space, of).status; }
-  /** Where this server itself would run them, whatever computer was chosen. */
+  /** Where this server itself would run them, whatever computer was chosen. Of a folder on a person's computer it runs none. */
   here(space: UserSpace, of: CommandsOf): CommandStatus { return this.#find(space, of, order.filter((name) => name !== "runner")).status; }
   /** Without a conversation it is for the workspace that `place` names. */
   open(space: UserSpace, conversation: StoredConversation | null, place: EnginePlace): CommandEngine {

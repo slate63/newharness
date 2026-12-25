@@ -31,8 +31,8 @@ export const snapshotsFeature: FeatureModule = {
       return Promise.all([...stores].map((store) => store.of(workspaceId, workspaceManager.folder(space, workspaceId)).forget()));
     };
     workspaceManager.onDelete(async (space, id) => {
-      // An offered folder has no states, and it can be away.
-      if (workspaceManager.offeredName(space, id) !== undefined) return;
+      // An offered folder has no states, and it can be away. A folder on a computer keeps its own there.
+      if (["offered", "held"].includes(workspaceManager.kind(space, id))) return;
       // Cleaning can read much, and nobody waits for it.
       void forget(space, id).then(() => clean([space.id])).catch(failed);
       cleanLater(() => [space.id]);

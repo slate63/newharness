@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { FileChange, ReviewSubject } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
+import { heldOf } from "../folders/held.ts";
 import { isOffered, offeredChanges } from "../folders/undo.ts";
 import { pulls } from "../pulls/pulls.ts";
 import { checkpointsOf } from "../server/checkpoints.ts";
@@ -52,6 +53,8 @@ async function sourceOf(s: Services, space: UserSpace, workspaceId: string, of: 
     const { conversationId } = of;
     if (space.conversation(conversationId).workspaceId !== workspaceId) throw notFound("conversation");
     const from = baseline(s, space, conversationId)?.snapshot;
+    const held = heldOf(s);
+    if (held?.isHeld(space, conversationId)) return { changes: (await held.changes(space, conversationId)).changes };
     return { changes: isOffered(s, space, conversationId) ? await offeredChanges(s, space, conversationId) : from ? ((await checkpointsOf(s, space, conversationId)?.changes(from)) ?? []) : [] };
   }
   if (of.kind === "branch") {

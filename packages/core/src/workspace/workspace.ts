@@ -52,6 +52,8 @@ export interface Workspace {
   readonly folder: string;
   /** Where its commands run now. */
   readonly commands: CommandStatus;
+  /** The holder of this folder asks its person, so the server does not ask about files of it and commands in it. Files outside the workspace folder stay with the server. */
+  readonly asksItself?: boolean;
   /** `refusal` says why a file cannot be changed. */
   resolve(path: string): { path: string; writable: boolean; refusal?: string };
   readText(path: string): Promise<FileText>;

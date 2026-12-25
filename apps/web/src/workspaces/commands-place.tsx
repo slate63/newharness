@@ -43,7 +43,7 @@ export function CommandsPlace({ workspace }: { workspace: Workspace }) {
   const move = (to: string | null) => run(() => changeWorkspace(call("workspaces.update", { id, commandsOn: to })));
   const clear = () => run(() => attempt(async () => {
     await call("workspaces.clearCopy", { id });
-    if (chosen) showToast(chosen.online ? words.cleared : words.clearsLater(chosen.name));
+    if (chosen) showToast("info", chosen.online ? words.cleared : words.clearsLater(chosen.name));
   }));
   const to = asking !== null && asking !== "clear" ? asking.to : null;
   return (

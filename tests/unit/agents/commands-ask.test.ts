@@ -111,7 +111,8 @@ describe("a command whose computer is away", () => {
       open: () => { throw new Error("It is away."); },
     });
     await workspaceManager.update(h.space, workspaceId, { commandsOn: device.id });
-    const done = h.tries(id, ["rm x"]);
+    // The news of the place stands after the result, so the steps of this turn are not counted from the last message.
+    const done = h.go(id, (request) => (request.messages.some((message) => message.role === "tool") ? { text: "Done." } : runs("rm x")));
     const waiting = async () => (await ada.call("conversations.open", { id })).pending[0];
     await expect.poll(waiting).toMatchObject({ kind: "device", device: { name: "desk" }, command: "rm x", here: "built-in" });
     const params = { id, requestId: (await waiting())?.id ?? "", answer: { kind: "device" as const, here: true } };
@@ -119,8 +120,8 @@ describe("a command whose computer is away", () => {
     expect((await ada.http("POST", "/api/v1/conversations.answer", JSON.stringify({ params }), { authorization: `Bearer ${key}`, cookie: "" })).status).toBe(403);
     expect({ on: chosen(), ran: h.ran }).toEqual({ on: device.id, ran: [] });
     await ada.call("conversations.answer", params);
-    expect(await done).toEqual({ cards: [], ran: ["rm x"] });
-    expect(chosen()).toBeNull();
+    expect(await done).toEqual([]);
+    expect({ on: chosen(), ran: h.ran.map((each) => each.command) }).toEqual({ on: null, ran: ["rm x"] });
     expect(h.space.storeFor(id).path(id).flatMap((event) => (event.kind === "notice" && event.body.label === "commands" ? [event.body.text] : []))).toEqual(["Commands now run in the built-in shell."]);
   });
 });

@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -127,6 +129,15 @@ test("a second address is used only after a yes, and it never gives more than it
   expect(kinds(elsewhere.reached.filter((each) => !each.startsWith("connection"))).map((each) => each.split(" ")[1])).toEqual(["/panel-lib/f", "/panel/a"]);
   await running.close();
   server.stop(); elsewhere.stop();
+});
+
+test("a server that leads elsewhere at once is not followed, and the person is told", async () => {
+  const elsewhere = await hostileServer();
+  const server = createServer((_request, response) => { response.writeHead(302, { location: `http://${machine}:${elsewhere.other}/led` }).end(); });
+  await new Promise<void>((done) => { server.listen(0, "localhost", done); });
+  expect(await runToItsEnd(`http://localhost:${(server.address() as AddressInfo).port}`, mkdtempSync(join(tmpdir(), "nh-app-")), { NH_FAILED: "1" })).toBe(0);
+  expect(elsewhere.reached).toEqual([]);
+  server.close(); elsewhere.stop();
 });
 
 test("the rules by themselves", () => {

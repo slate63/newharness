@@ -8,11 +8,11 @@ import { _electron, type ElectronApplication, expect, type Page, test as base } 
 const root = join(import.meta.dirname, "../..");
 const executablePath = createRequire(join(root, "apps/desktop/package.json"))("electron") as string;
 
-export async function launch(address: string, options: { panel?: string; control?: boolean; answer?: number; folder?: string; args?: string[] } = {}): Promise<ElectronApplication> {
+export async function launch(address: string, options: { panel?: string; control?: boolean; answer?: number; folder?: string; failed?: number; args?: string[] } = {}): Promise<ElectronApplication> {
   const folder = options.folder ?? mkdtempSync(join(tmpdir(), "nh-app-"));
   if (options.panel) writeFileSync(join(folder, "server.json"), JSON.stringify({ address, panel: options.panel }));
   const running = await _electron.launch({
-    executablePath, chromiumSandbox: true, env: { ...process.env as Record<string, string>, NH_ANSWER: String(options.answer ?? 1) },
+    executablePath, chromiumSandbox: true, env: { ...process.env as Record<string, string>, NH_ANSWER: String(options.answer ?? 1), NH_FAILED: String(options.failed ?? 0) },
     args: ["-r", join(import.meta.dirname, "stub.cjs"), ...(options.args ?? []), ...(process.platform === "linux" ? ["--password-store=basic"] : ["--use-mock-keychain"]), `--user-data-dir=${folder}`, `--server=${address}`, options.control ? join(import.meta.dirname, "control") : join(root, "apps/desktop")],
   });
   if (process.env.NH_SHOW) running.process().stderr?.on("data", (chunk: Buffer) => { process.stderr.write(chunk); });

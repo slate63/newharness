@@ -70,6 +70,8 @@ export class Previews {
     if (!sessionId) throw new UserError("refused", "A preview can only be opened from a browser.");
     if (!this.#s.workspaceManager.has(space, workspaceId)) throw notFound("workspace");
     if (wanted.conversationId !== undefined && space.conversation(wanted.conversationId).workspaceId !== workspaceId) throw notFound("conversation");
+    // Throws with its own words for a folder that is not here, such as one on a computer of the person.
+    this.#s.workspaceManager.rootFor(space, workspaceId);
     const file = wanted.file === undefined ? null : await this.#pageAt(space, workspaceId, wanted.file);
     // Throws when no such program of this person runs here.
     const program = wanted.file === undefined ? findProgram(this.#s, space, wanted) : undefined;

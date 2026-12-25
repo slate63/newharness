@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { closeSync, fstatSync, mkdirSync, openSync, readSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
+import type { Doors } from "@newharness/core/workspace/door";
 import type { sandboxSource } from "@newharness/core/workspace/engines/sandbox";
 import type { HolderCall, HolderProblem, HolderResult } from "@newharness/protocol/holder";
 
@@ -18,7 +20,11 @@ export type WayOut = {
   close(key: string): Promise<void>;
 };
 /** Whose command it is, and the folders it sees. */
-export type CommandPlace = { folderId: string; ownerId: string; conversationId: string | null; roots: () => Root[] };
+export type CommandPlace = {
+  folderId: string; ownerId: string; conversationId: string | null; roots: () => Root[];
+  /** Remembers which protected files the server brings, for what can run for hours. */
+  guard?: NonNullable<EnginePlace["guard"]>;
+};
 type Call<Do extends HolderCall["do"]> = Extract<HolderCall, { do: Do }>;
 
 /** Why a call did not end well, in words that the server may pass on. */
@@ -36,11 +42,13 @@ const mostEnded = 20;
 /** How long commands in the background go on without a connection. */
 const aloneFor = 10 * 60_000;
 
-type Background = { engine: CommandEngine; inner: string; folder: string };
+type Background = { engine: CommandEngine; inner: string; folder: string; ownerId: string; conversationId: string | null };
 export type CommandsOptions = {
   engine: Engine;
   /** Absent: no command reaches anything. */
   wayOut?: WayOut | undefined;
+  /** The way in to ports that commands open. Absent: no command has one, and no port is reached. */
+  doors?: Doors | undefined;
   /** A folder of its own. What is in it from before is of commands that are gone, and is removed. */
   folder: string;
   ended: (folderId: string, handle: string, exitCode: number | null) => void;
@@ -74,15 +82,18 @@ export class Commands {
 
   /** A place for one command. Without `network` it is given no host and no socket, whatever else is allowed. */
   #open(place: CommandPlace, key: string, { hosts, network }: { hosts: string[]; network?: false | undefined }, files: string[] | null, ended?: () => void): CommandEngine {
-    const { wayOut, engine, folder } = this.#options;
+    const { wayOut, engine, folder, doors } = this.#options;
     const own = network === false ? [] : hosts;
     return engine.open({
       userId: place.ownerId, conversationId: place.conversationId, workspaceId: place.folderId, folder: "/workspace", roots: place.roots, files,
       spillFolder: join(folder, key), hosts: () => own, refusedHosts: () => [],
       egressSocket: async () => (network === false ? undefined : await wayOut?.open(key, place.folderId, own)),
-      ...(ended ? { ended } : {}),
+      ...(ended ? { ended } : {}), doors: () => doors, ...(place.guard ? { guard: place.guard } : {}),
     });
   }
+  /** The same for what is no command, such as a terminal. `leavePlace` closes its way out. */
+  placeFor(place: CommandPlace, key: string, hosts: string[]): CommandEngine { return this.#open(place, key, { hosts }, null); }
+  async leavePlace(key: string): Promise<void> { await this.#options.wayOut?.close(key); }
 
   /** `whole` is all that it printed, when that is more than fits into the result. */
   async run(place: CommandPlace, n: number, call: Call<"run">, options: { signal: AbortSignal; onOutput: (text: string) => void }): Promise<{ value: HolderResult<"run">; whole?: string }> {
@@ -108,7 +119,7 @@ export class Commands {
     if (!engine.runInBackground) throw new Problem("unavailable", "Commands cannot run in the background on this computer.");
     try {
       const { handle: inner } = await engine.runInBackground(call.command);
-      own.set(handle, { engine, inner, folder: join(this.#options.folder, key) });
+      own.set(handle, { engine, inner, folder: join(this.#options.folder, key), ownerId: place.ownerId, conversationId: place.conversationId });
     } catch (error) { await this.#options.wayOut?.close(key); throw error; }
     this.#background.set(place.folderId, own);
     const ended = [...own].filter(([, each]) => !stateOf(each)?.running);
@@ -119,6 +130,13 @@ export class Commands {
   async stop(folderId: string, handle: string): Promise<boolean> {
     const entry = this.#background.get(folderId)?.get(handle);
     return (await entry?.engine.stopBackground?.(entry.inner)) ?? false;
+  }
+
+  /** A connection to a port that this command opened. Only the person and the conversation it was started for have it. */
+  async openPort({ folderId, ownerId, conversationId }: CommandPlace, handle: string, port: number): Promise<Duplex | undefined> {
+    const entry = this.#background.get(folderId)?.get(handle);
+    if (!entry || entry.ownerId !== ownerId || entry.conversationId !== conversationId || !stateOf(entry)?.running) return undefined;
+    return entry.engine.openPort?.(entry.inner, port);
   }
 
   /** All of a folder, or one with the last that it printed. */

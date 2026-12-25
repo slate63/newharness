@@ -67,9 +67,11 @@ class Stream implements HolderStream {
     return work;
   }
   end(problem?: string): void {
-    if (this.#broken || this.#ownEnd) return;
+    // Whoever has written everything can still want nothing more of what comes.
+    const isDone = () => this.#broken !== undefined || (this.#ownEnd && (problem === undefined || this.#otherEnd));
+    if (isDone()) return;
     const say = () => {
-      if (this.#broken || this.#ownEnd) return;
+      if (isDone()) return;
       this.#ownEnd = true;
       this.#line.send({ type: "end", stream: this.number, ...(problem !== undefined && { problem: problem.slice(0, 400) }) });
       if (problem !== undefined) this.break(new Error(problem)); else this.#changed();

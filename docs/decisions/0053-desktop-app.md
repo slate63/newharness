@@ -26,6 +26,18 @@ The owner wants a small app for the Mac, and later for other systems. It shows t
 - A window takes no key and no click in its first half second, and waits as long again after each that came too early. A key that was held since before does not count.
 - One question is asked at a time. Each is a new window with a wait of its own, and what it shows does not change.
 
+**The page can ask the app for six things and no more.** It can hear which folders are linked, bring up the app's windows for choosing a folder, for connecting and for the list of folders, have a notification shown, and have a file of a linked folder shown in the file manager. It gets no power by that:
+
+- Whatever links, allows, changes or connects is decided in a window of the app. The page hears only how it ended, and cannot give such a window any words.
+- The app checks at every call, in its own program, that the window's own page asks and that it is the server's page at that moment. A frame is refused, and so is a page of the server that is shown without its rights.
+- Each call takes exactly its arguments, and each is carried out only a few times a minute. Only one window that asks can be open for the page.
+- The page never learns where a folder is. When something fails it gets one of five words, never the system's own message.
+- A file is only shown in its folder. The app opens none, because that could run it.
+
+What the page gets is checked in the page as well, since app and server can be of different versions.
+
+**Notifications of the page are shown by the app.** The engine refuses the page's own, and at an address without a certificate it would have none. Signs that turn the direction of a text are taken out. On Linux "<" is replaced, because the system would read markup there and open a link in it without a question. They go away when the window comes to the front. After one that fails, no other is tried for a minute, and the page shows its own message instead.
+
 **The address is asked for in a window too.** There is no switch for it on the command line, because whoever can start the app with words of their own, such as a link, could name another server. The same window says when the server cannot be reached.
 
 **A server never has Electron.** The image leaves the package out of its install, and the package fetches its program only when somebody asks for it.
@@ -50,5 +62,8 @@ Electron 45.8.2, with Chromium 156, on GitHub's machines with macOS and Ubuntu. 
 ## What is given up
 
 - A server with a certificate that the computer does not trust cannot be opened. There is no way to say yes to it.
-- Dictating and notices do not work in the window yet, because those permissions are refused.
+- Dictating does not work in the window yet, because that permission is refused.
+- macOS shows notifications only of a signed app. In one that is not signed they appear in the page.
+- The page cannot take a notification back. When the server signs somebody out while the window is behind others, those that stand stay until it comes to the front.
+- The app does not connect as a computer yet. It says so when it is asked for a folder, for connecting or for a file.
 - Another address of the server means that the app starts again.

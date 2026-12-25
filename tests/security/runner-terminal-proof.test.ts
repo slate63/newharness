@@ -181,7 +181,7 @@ it("T8 a terminal waits for a command that runs there, but not for long; one tha
 it("T9 a runner that lies gains nothing and stops nobody", async () => {
   const { code, key } = await joinText(), wire = await new Road(server.port).wire(), channel = await greetAsHolder(wire, { identity: makeIdentity(), kind: "runner", joining: true }, key);
   channel.send({ type: "join", code, name: "liar", platform: "t" });
-  let lie: (stream: number, frames: TerminalFrame[]) => void = () => {}; let deviceId = "", stream = 1, opened = 0; const ready = Promise.withResolvers<void>(); const calls: string[] = []; let portAnswer: "stream" | "none" = "none";
+  let lie: (stream: number, frames: TerminalFrame[]) => void = () => {}; let deviceId = "", stream = 1, opened = 0; const ready = Promise.withResolvers<void>(); const calls: string[] = []; let portAnswer = "none" as "stream" | "none";
   const send = (at: number, frame: TerminalFrame) => channel.sendData(at, writeTerminalFrame(frame)); const readers = new Map<number, TerminalFrames>();
   void (async () => { for (;;) { const got = channel.receive(await wire.next() as Uint8Array); if (!got) continue; if ("bytes" in got) { channel.send({ type: "credit", stream: got.stream, bytes: got.bytes.length }); const f = readers.get(got.stream); if (f) lie(got.stream, f.read(got.bytes)); continue; }
     const m = ToHolder.parse(got.message); if (m.type === "joined") { deviceId = m.deviceId; channel.send({ type: "here", appVersion: "1", platform: "t", abilities: ["commands"], folders: [], last: {} }); } if (m.type === "welcome") ready.resolve(); if (m.type !== "call") continue;

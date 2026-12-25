@@ -353,6 +353,19 @@ describe("through the holder", () => {
     }
     expect([saw, readdirSync(root), readFileSync(join(root, "a.txt"), "utf8")]).toEqual([[], ["a.txt"], "a"]);
   });
+  it.skipIf(windows)("answers a wrong base and a missing file as the server expects it, with and without a question", async () => {
+    for (const mode of ["ask", "auto-run"] as const) {
+      put("a.txt", "a"); const { call } = await start([{ held: held({ mode }), host: root }], { dataDir: join(base, `answers-${mode}`), ask: agree });
+      const old = sha("other"), a = "/workspace/a.txt", none = "/workspace/none.txt";
+      expect(await call({ do: "hash", path: a })).toMatchObject({ ok: true, value: sha("a") }); expect(await call({ do: "hash", path: none })).toMatchObject({ ok: true, value: null }); expect(await call({ do: "hash", path: "/workspace/no/none.txt" })).toMatchObject({ ok: true, value: null });
+      for (const what of [{ do: "writeText", path: a, text: "x", base: old }, { do: "writeText", path: a, text: "x", base: null }, { do: "move", path: a, to: none, base: old }, { do: "remove", path: a, base: old }]) expect(await call(what), `${mode} ${what.do}`).toMatchObject({ ok: false, problem: "changed" });
+      for (const what of [{ do: "move", path: none, to: "/workspace/b", base: old }, { do: "remove", path: none, base: old }, { do: "readText", path: none }]) expect(await call(what), `${mode} ${what.do} none`).toMatchObject({ ok: false, problem: "not-found", message: `${none} does not exist.` });
+      expect(readdirSync(root)).toEqual(["a.txt"]);
+      expect(await call({ do: "writeText", path: a, text: "b", base: sha("a") })).toMatchObject({ ok: true, value: { created: false } });
+      expect(await call({ do: "move", path: a, to: "/workspace/sub/c.txt", base: sha("b") })).toMatchObject({ ok: true }); expect(await call({ do: "remove", path: "/workspace/sub/c.txt", base: sha("b") })).toMatchObject({ ok: true });
+      rmSync(join(root, "sub"), { recursive: true });
+    }
+  });
   it("hands calls to the process of the folder where there is one", async () => {
     put("a.txt", "a"); const got: string[] = [];
     const { call } = await start([{ held: held(), host: root }], { carry: async (id, what, { mode, signal: ends }) => { got.push(`${id} ${what.do} ${mode}`); return what.do === "readBytes" ? new Uint8Array([1, 2]) : carryOut(what, { held: held(), host: root }, { signal: ends }); } });

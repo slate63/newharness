@@ -169,6 +169,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - A [model and a reasoning effort of your own](docs/guide/chats.md) for new chats, beside the main model the administrator chooses for everyone.
 - Memories you can [bring over from another assistant](docs/guide/import.md), take back, and download as plain text.
 - A meter for the model's window, with a warning before it fills. Auto-compact replaces earlier messages with a summary for the model at a level you choose in the meter, and `/compact` does it at once.
+- `/goal` and a condition keeps the assistant at work until it says that the condition holds, and `/swarm` and a task hands the parts to helpers. Both work in chats and in agent work. The helpers of a chat only read and search.
 - Projects with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame. You can [write in them yourself](docs/guide/items.md), and it saves as you type.
 - [Skills](docs/guide/skills.md) in the open Agent Skills format (`SKILL.md`). A short list of good ones is in the app, and any repository of skills can be added by its address. You read a skill before you add it.

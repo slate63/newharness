@@ -293,6 +293,41 @@ describe("a helper", () => {
   });
 });
 
+describe("a chat", () => {
+  it("hands work to helpers that read its files, and change nothing", async () => {
+    const { id } = await ada.call("conversations.create", { kind: "chat" });
+    const folder = join(space().conversationFolder(id), "scratch");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "notes.txt"), "the blue door");
+    const tasks = (helper: string) => call("delegate", { tasks: [{ id: "a", helper, task: "[part]" }] });
+    const seen: { tools: string[]; said: string }[] = [];
+    server.model.script = (request) => {
+      const turn = request.messages.filter((message) => message.role === "assistant").length;
+      const isPart = JSON.stringify(request.messages.find((message) => message.role === "user")?.content).includes("[part]");
+      if (!isPart) return [tasks("builder"), tasks("scout")][turn] ?? { text: "All joined." };
+      seen.push({ tools: (request.tools ?? []).map((tool) => tool.function.name).sort(), said: JSON.stringify(request.messages.at(-1)?.content) });
+      return [call("read", { path: "/workspace/notes.txt" }), write({ path: "/workspace/notes.txt", content: "changed" })][turn] ?? { text: "my report" };
+    };
+    const view = await ada.say(id, "/swarm read the notes");
+    const results = view.events.flatMap((event) => (event.kind === "tool" ? [event.body] : []));
+    expect(results.map(({ name, ok }) => [name, ok])).toEqual([["delegate", false], ["delegate", true]]);
+    expect(results[0]?.text).toContain('no helper named "builder"');
+    expect(results[1]?.text).toContain("my report");
+    expect(seen[0]?.tools).toEqual(["find", "read"]);
+    expect(seen[1]?.said).toContain("the blue door");
+    expect(readFileSync(join(folder, "notes.txt"), "utf8")).toBe("the blue door");
+  });
+  it("works on until its goal is reached", async () => {
+    const { id } = await ada.call("conversations.create", { kind: "chat" });
+    let checks = 0;
+    server.model.script = (request) => (JSON.stringify(request.messages.at(-1)?.content).includes("Does it hold now?") ? { text: checks++ ? "Goal reached: there are two." : "Goal not reached: one is missing." } : { text: "One line." });
+    await ada.say(id, "write two lines");
+    await ada.call("conversations.setGoal", { id, goal: "there are two lines" });
+    const view = await ada.settled(id);
+    expect([checks, view.conversation.goal]).toEqual([2, null]);
+  });
+});
+
 describe("the list of changes", () => {
   it("shows what was deleted and moved", async () => {
     const h = await agent();

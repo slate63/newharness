@@ -79,18 +79,18 @@ export function runOneWith(spaces: UserSpaces, workspaces: Workspaces, engine: (
     /** What the helper went without, for the beginning of its report. */
     const without = noModel ? [noModel] : [];
     const child = space.createConversation({
-      kind: "agent", pinned: false, incognito: parent.incognito, projectId: parent.projectId, workspaceId: parent.workspaceId, model: task.model ?? named ?? engine().modelInUse(space, parent.id) ?? parent.model, window: parent.window, effort: task.effort ?? own?.effort ?? parent.effort, mode: modeUnder(parent.mode, helper), instructions: parent.instructions, title: "Subtask", parentId: parent.id, helper, ...(hostsClosed(space, parent) ? { hostsClosed: true } : {}),
+      kind: parent.kind, pinned: false, incognito: parent.incognito, projectId: parent.projectId, workspaceId: parent.workspaceId, model: task.model ?? named ?? engine().modelInUse(space, parent.id) ?? parent.model, window: parent.window, effort: task.effort ?? own?.effort ?? parent.effort, mode: modeUnder(parent.mode, helper), instructions: parent.instructions, title: "Subtask", parentId: parent.id, helper, ...(hostsClosed(space, parent) ? { hostsClosed: true } : {}),
     });
     const ask: ToolContext["ask"] = (request, taken) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.kind } }, taken ? AbortSignal.any([signal, taken]) : signal));
     const stop = () => void engine().stop(child.id);
-    /** What it read of the person's own. The workspace and the project are left out as long as those who get the report have them themselves, and files that only wait to be sent. */
+    /** What it read of the person's own. The workspace and the project are left out as long as those who get the report have them themselves, and files that only wait to be sent. A helper of a chat can open those files, so there they count. */
     const whatItRead = (): PrivateSource[] | undefined => {
       const read = sources.get(spaces);
       if (!read) return undefined;
       try {
         const [own, asked] = [space.conversation(child.id), space.conversation(parent.id)];
         return read(space, child.id, {
-          unread: true,
+          ...(asked.kind === "agent" ? { unread: true } : {}),
           ...(own.workspaceId && own.workspaceId === asked.workspaceId ? { workspaceId: own.workspaceId } : {}),
           ...(own.projectId && own.projectId === asked.projectId ? { projectId: own.projectId } : {}),
         });

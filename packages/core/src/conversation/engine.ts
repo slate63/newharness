@@ -250,19 +250,24 @@ export class Engine {
   isRunning(conversationId: string): boolean { return this.#runs.has(conversationId); }
   /** Aborted when somebody stops the work that this conversation is at. */
   signalOf(conversationId: string): AbortSignal | undefined { return this.#runs.get(conversationId)?.abort.signal; }
-  withActivity(space: UserSpace, conversation: StoredConversation): Conversation {
+  /** `hadGoal`, for many at once: those of `withGoals`, so that not each of them is looked up. */
+  withActivity(space: UserSpace, conversation: StoredConversation, hadGoal?: ReadonlySet<string>): Conversation {
     // Up to 50 reasons, which a page asks for when it shows them.
     const { missedSnapshots: _missed, refusedPictures: _refused, helper: _helper, ...shown } = conversation;
     const skills = conversation.skills.map((skill) => (conversation.retiredSkills.includes(skill.name) ? { ...skill, retired: true } : skill));
     const isJob = conversation.kind === "agent" && space.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ?", conversation.id) !== undefined;
-    return { ...shown, ...(isJob ? { isJob } : {}), skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", goal: this.#goalOf(space, conversation), commands: this.#hooks.commands(space, conversation) };
+    return { ...shown, ...(isJob ? { isJob } : {}), skills, activity: this.#runs.get(conversation.id)?.activity ?? "idle", goal: this.#goalOf(space, conversation, hadGoal), commands: this.#hooks.commands(space, conversation) };
+  }
+  /** The stored conversations that ever had a goal. */
+  withGoals(space: UserSpace): Set<string> {
+    return new Set(space.db.all("SELECT DISTINCT conversation_id FROM events WHERE kind = 'notice' AND strpos(body, '\"label\":\"goal\"') > 0").map((row) => String(row.conversation_id)));
   }
   /** The goal that stands. Few conversations ever had one, and a list of them all must not load every history. */
-  #goalOf(space: UserSpace, { id, kind }: StoredConversation): string | null {
-    if (kind !== "agent") return null;
+  #goalOf(space: UserSpace, { id, incognito }: StoredConversation, hadGoal?: ReadonlySet<string>): string | null {
     // What the person did to it during the work counts at once, though the model is told only after the round.
     const waiting = this.#runs.get(id)?.notes.at(-1);
     if (waiting) return waiting.goal ?? null;
+    if (hadGoal && !incognito && !hadGoal.has(id)) return null;
     const store = space.storeFor(id);
     const had = store.db.get("SELECT 1 AS one FROM events WHERE conversation_id = ? AND kind = 'notice' AND strpos(body, '\"label\":\"goal\"') > 0 LIMIT 1", id);
     return had ? (goalOn(store.path(id))?.text ?? null) : null;
@@ -692,8 +697,8 @@ export class Engine {
   }
   /** Sets the condition that the work goes on until, or takes it away with null. A new goal starts the work if none is under way. */
   setGoal(space: UserSpace, id: string, goal: string | null, { quiet = false }: { quiet?: boolean } = {}): void {
-    const { kind, parentId, archived } = space.conversation(id);
-    if (kind !== "agent" || parentId || archived) throw new UserError("refused", "Goals are for agent work.");
+    const { parentId, archived } = space.conversation(id);
+    if (parentId || archived) throw new UserError("refused", "An archived conversation takes no goal, and neither does a helper.");
     const path = space.storeFor(id).path(id);
     const run = this.#runs.get(id);
     const waiting = run?.notes.at(-1);
@@ -1386,7 +1391,7 @@ export class Engine {
     if (!files) return;
     if (await this.#swapped(space, id, current)) return this.#newPrefix(space, id, "model", { firstMessage, model, swapped: true });
     if (await this.#seesDifferently(space, id, current.body, files)) return this.#newPrefix(space, id, "vision", { firstMessage });
-    if (this.#movedCommands(space, id, current.body) || await this.#gainsWeb(space, id, current)) return this.#newPrefix(space, id, "tools", { firstMessage });
+    if (this.#movedCommands(space, id, current.body) || await this.#gainsWeb(space, id, current) || await this.#gainsHelpers(space, id, current, firstMessage)) return this.#newPrefix(space, id, "tools", { firstMessage });
     if (!firstMessage) return;
     const conversation = space.conversation(id);
     const parts = await this.#hooks.prefixParts(space, conversation, firstMessage);
@@ -1422,7 +1427,15 @@ export class Engine {
     if (!webOn(space, id) || prefix.body.protocol !== "tools" || !body.tools.length || offersWeb(body.tools)) return false;
     const conversation = space.conversation(id);
     if (!offersWeb(this.#hooks.tools(space, conversation).map((tool) => toolDefinition(tool, conversation)))) return false;
-    // A model that was found to make no calls would get no tools at all.
+    return this.#makesCalls(space, id);
+  }
+  /** Whether the person asks for helpers in a chat that began before chats had any. */
+  async #gainsHelpers(space: UserSpace, id: string, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }, message: string): Promise<boolean> {
+    if (!/^\s*\/swarm\s/.test(message) || prefix.body.protocol !== "tools" || !body.tools.length || body.tools.some((tool) => tool.function.name === "delegate")) return false;
+    return this.#hooks.tools(space, space.conversation(id)).some((tool) => tool.name === "delegate") && this.#makesCalls(space, id);
+  }
+  /** A model that was found to make no calls would get no tools at all. */
+  async #makesCalls(space: UserSpace, id: string): Promise<boolean> {
     const model = await this.#modelOf(space, id).catch(() => undefined);
     return model !== undefined && model.info.tools !== false;
   }

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { close, closeSync, constants, fchmodSync, fstatSync, fsync, ftruncateSync, lstatSync, mkdirSync, openSync, read, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, type Stats, symlinkSync, unlinkSync, write } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { openInside } from "@newharness/sandbox";
+import { foldersHold, openInside, pathOf, steadily } from "@newharness/sandbox";
 import { UserError } from "../errors.ts";
 
 /** Who asks for a change. It decides which names may be changed, see `refusalFor`. */
@@ -50,6 +50,8 @@ export interface WorkspaceFiles {
   /** The target is kept as it is given; nothing here ever follows it. */
   link(path: string, target: string): Promise<void>;
   readLink(path: string): Promise<string>;
+  /** The path with each name as the disk has it. A disk can take several spellings for one name, and only this says which file is meant. What is not there keeps the name it was given. */
+  written(path: string): Promise<string>;
   setExecutable(path: string, on: boolean): Promise<void>;
 }
 export type FilesOptions = {
@@ -93,6 +95,8 @@ function plain(step: string): string {
   const name = step.normalize("NFC").toLowerCase().replace(/\u200c|\u200d|[\u200e\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, "").replace(/(?!^)[. ]+$/, "");
   return name === "git~1" ? ".git" : name;
 }
+/** A name as the most generous disk there is could read it: also with other forms of its letters, and without any character that cannot be seen. Only for comparing names. */
+export const foldedName = (name: string): string => plain(name.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").normalize("NFKC").toUpperCase().toLowerCase().normalize("NFKC"));
 /** The folder whose `.git` this path is, or lies in: "" for the top one. Undefined for any other path. */
 export function repositoryOf(path: string): string | undefined {
   const steps = path.split("/");
@@ -127,7 +131,7 @@ function isClosed(path: string, caller: FilesCaller): boolean {
   return lasting !== undefined && !(caller === "clone" && lasting === "config");
 }
 /** Looked at as text, before anything is opened. Temporary files are nobody's to name, so that nothing can be hidden behind such a name. */
-const isPlainPath = (path: string) => path === "" || !(path.includes("\0") || Buffer.byteLength(path) > longestPath || path.split("/").some((step) => step === "" || step === "." || step === ".." || isTemporary(step)));
+const isPlainPath = (path: string) => path === "" || !(path.includes("\0") || (process.platform === "win32" && /[\\:]|[. ](\/|$)/.test(path)) || Buffer.byteLength(path) > longestPath || path.split("/").some((step) => step === "" || step === "." || step === ".." || isTemporary(step)));
 const shown = (path: string) => (path === "" ? "The top folder" : path.length > longestPath ? `${path.slice(0, 200)}...` : path);
 const unusable = (path: string) => new FileError("EINVAL", `${shown(path)} cannot be used as a path here.`);
 /** Why this caller may not change this path, or undefined. For a card before anything is tried. */
@@ -157,19 +161,28 @@ export async function quiet(root: string): Promise<void> {
   await queues.get(queueName(root));
 }
 
-/** An opened folder, and a path to what was opened, whatever has its name by now. Without `/proc`, on a developer's machine, it is the name. */
-type Folder = { at: string; descriptor: number };
+/** An opened folder, and a path to what was opened, whatever has its name by now. Where the system has no such path, `at` is its name, and `top` the folder from where on the way there is watched. */
+type Folder = { at: string; descriptor: number; top: string };
 type Name = string | Buffer;
 const pathIn = (folder: Folder, name: Name): Name => (typeof name === "string" ? `${folder.at}/${name}` : Buffer.concat([Buffer.from(`${folder.at}/`), name]));
-const placed = (descriptor: number, path: string): Folder => ({ descriptor, at: process.platform === "linux" ? `/proc/self/fd/${descriptor}` : path });
-const look = (folder: Folder, name: Name): Stats | undefined => lstatSync(pathIn(folder, name), { throwIfNoEntry: false });
+const placed = (descriptor: number, path: string, top = path): Folder => ({ descriptor, at: pathOf(descriptor, path), top });
+const look = (folder: Folder, name: Name): Stats | undefined => steadily(folder.top, folder.at, () => lstatSync(pathIn(folder, name), { throwIfNoEntry: false }));
+/** What tells a file from every other one on this computer. */
+const numberOf = (folder: Folder, name: string): string | undefined => {
+  const stat = steadily(folder.top, folder.at, () => lstatSync(`${folder.at}/${name}`, { bigint: true, throwIfNoEntry: false }));
+  return stat && `${stat.dev}:${stat.ino}`;
+};
+const openIn = (folder: Folder, name: string, flags: number, mode?: number) => openInside(foldersHold ? folder.at : folder.top, `${folder.at}/${name}`, flags, mode);
 function enter(folder: Folder, name: string): Folder | undefined {
-  const path = `${folder.at}/${name}`;
-  const descriptor = openInside(folder.at, path, constants.O_RDONLY | constants.O_DIRECTORY);
-  return descriptor === undefined ? undefined : placed(descriptor, path);
+  const descriptor = openIn(folder, name, constants.O_RDONLY | constants.O_DIRECTORY);
+  if (descriptor === undefined) return undefined;
+  // Windows cannot be asked for a folder only.
+  if (!foldersHold && !fstatSync(descriptor).isDirectory()) { closeSync(descriptor); return undefined; }
+  return placed(descriptor, `${folder.at}/${name}`, folder.top);
 }
 /** The same for a name as the disk gave it, which need not be readable as text. */
 function enterFound(folder: Folder, name: Buffer): Folder | undefined {
+  if (!foldersHold) return enter(folder, name.toString());
   try { return placed(openSync(pathIn(folder, name), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW), `${folder.at}/${name.toString()}`); }
   catch (error) {
     if (["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
@@ -177,7 +190,11 @@ function enterFound(folder: Folder, name: Buffer): Folder | undefined {
   }
 }
 async function within<T>(folder: Folder, work: (folder: Folder) => T | Promise<T>): Promise<T> { try { return await work(folder); } finally { closeSync(folder.descriptor); } }
-const namesIn = (folder: Folder) => readdirSync(folder.at, { encoding: "buffer" });
+const namesIn = (folder: Folder): Buffer[] => {
+  const names = steadily(folder.top, folder.at, () => readdirSync(folder.at, { encoding: "buffer" }));
+  if (!names) throw Object.assign(new Error("The folder is gone."), { code: "ENOENT" });
+  return names;
+};
 
 /** What a folder below `root` holds, sorted, with a slash after a folder's name. Nothing when it is no folder or is reached through a link. */
 export function namesInside(root: string, host: string): string[] {
@@ -237,6 +254,7 @@ function said(error: unknown, path: string, changing = false): unknown {
     case "ENOTEMPTY": return new FileError("ENOTEMPTY", `${shown(path)} is not empty.`);
     case "ENOTDIR": case "ELOOP": return notThrough(shown(path));
     case "EINVAL": case "ENAMETOOLONG": return unusable(path);
+    case "EBUSY": return changing ? error : new FileError("EBUSY", `${shown(path)} cannot be read, because it is in use or its folder keeps changing. Try again.`);
     default: return error;
   }
 }
@@ -360,6 +378,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
   const changing = async <T>(paths: readonly string[], work: () => Promise<T>): Promise<T> => {
     const path = paths.at(-1) as string;
     paths.forEach(check);
+    if (!foldersHold) throw new FileError("EROFS", `${shown(path)} cannot be changed: this system has no way to make sure that a change stays inside its folder.`);
     if (options.writable === false) throw new FileError("EROFS", options.refusal ? `${shown(path)} cannot be changed: ${options.refusal}.` : `${shown(path)} is protected and cannot be changed.`);
     paths.forEach(permit);
     await options.before?.();
@@ -376,7 +395,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       if (!there) throw missing(path);
       mustBeFile(there, path);
       // Non-blocking, so a named pipe that took the file's place cannot hang the server.
-      const descriptor = openInside(folder.at, `${folder.at}/${name}`, flags | constants.O_NONBLOCK);
+      const descriptor = openIn(folder, name, flags | constants.O_NONBLOCK);
       if (descriptor === undefined) throw missing(path);
       try {
         const stat = fstatSync(descriptor);
@@ -432,7 +451,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
         const isThere = (there: boolean) => options.temporary?.([...split(path).above, own].join("/"), there);
         isThere(true);
         let descriptor: number | undefined;
-        try { descriptor = openInside(folder.at, temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600); }
+        try { descriptor = openIn(folder, own, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600); }
         finally { if (descriptor === undefined) isThere(false); }
         if (descriptor === undefined) throw missing(path);
         try {
@@ -454,7 +473,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
 
   return {
     stat: (path) => reading(path, async () => { const stat = await statOf(path); return stat && describe(stat); }),
-    list: (path) => reading(path, () => within(reach(path === "" ? [] : path.split("/"), path), (folder) => readdirSync(folder.at).filter((name) => !isTemporary(name)).sort().flatMap((name) => {
+    list: (path) => reading(path, () => within(reach(path === "" ? [] : path.split("/"), path), (folder) => namesIn(folder).map(String).filter((name) => !isTemporary(name)).sort().flatMap((name) => {
       const stat = look(folder, name);
       return stat ? [{ name, ...describe(stat) }] : [];
     }))),
@@ -521,9 +540,29 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     }),
     readLink: (path) => reading(path, async () => {
       if (!(await statOf(path))) throw missing(path);
-      const target = path === "" ? undefined : await inFolderOf(path, (folder, name) => (look(folder, name)?.isSymbolicLink() ? readlinkSync(`${folder.at}/${name}`) : undefined));
+      const target = path === "" ? undefined : await inFolderOf(path, (folder, name) => (look(folder, name)?.isSymbolicLink() ? steadily(folder.top, folder.at, () => readlinkSync(`${folder.at}/${name}`)) : undefined));
       if (target === undefined) throw new FileError("EINVAL", `${shown(path)} is not a link.`);
       return target;
+    }),
+    written: (path) => reading(path, async () => {
+      const steps = path === "" ? [] : path.split("/");
+      const found: string[] = [];
+      let folder: Folder | undefined = top();
+      try {
+        for (const step of steps) {
+          const there = numberOf(folder, step);
+          if (!there) break;
+          const names = namesIn(folder).map(String);
+          const name = names.includes(step) ? step : names.find((each) => numberOf(folder as Folder, each) === there);
+          if (name === undefined) throw missing(path);
+          found.push(name);
+          const next = enter(folder, step);
+          closeSync(folder.descriptor);
+          folder = next;
+          if (!folder) break;
+        }
+      } finally { if (folder) closeSync(folder.descriptor); }
+      return [...found, ...steps.slice(found.length)].join("/");
     }),
     setExecutable: (path, on) => changing([path], () => inFile(path, constants.O_RDONLY, (descriptor, { mode }) => fchmodSync(descriptor, runnable(mode & 0o777, on)))),
   };

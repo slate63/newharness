@@ -9,6 +9,7 @@ import type { UserSpace } from "../users/space.ts";
 import { FileError, type FilesCaller, type FilesOptions, isTemporary, openFiles, refusalFor, type WorkspaceFiles } from "./files.ts";
 import { sandboxSource } from "./engines/sandbox.ts";
 import { LocalWorkspace } from "./local.ts";
+import { searchInWorker } from "./search.ts";
 import { WorkspaceManager, type WorkspaceServices } from "./manager.ts";
 
 /** What the disk refuses while a test says so. */
@@ -187,6 +188,18 @@ describe("reading", () => {
     expect(await codeOf(files.list("none"))).toBe("ENOENT");
     expect(await codeOf(files.list("folder/a.txt"))).toBe("ENOTDIR");
     expect(await codeOf(files.readLink("folder"))).toBe("EINVAL");
+  });
+  it("gives a path as the disk has it", async () => {
+    put("Folder/a.txt");
+    // Where a disk takes another case for the same name, it gives the one it has.
+    const same = existsSync(at("folder"));
+    for (const [path, written] of [["Folder/a.txt", "Folder/a.txt"], ["Folder/new/b", "Folder/new/b"], ["", ""], ["folder/A.txt", same ? "Folder/a.txt" : "folder/A.txt"]] as const) expect(await open().written(path)).toBe(written);
+  });
+  it("passes over files by their names in a search, and counts them", async () => {
+    for (const path of ["a.txt", ".env", "deep/.ENV"]) put(path, "needle");
+    const search = (more: object) => searchInWorker({ mode: "content", pattern: "needle", limit: 50, root, folder: "", ...more }, new AbortController().signal);
+    expect(await search({ leftOut: "^\\.env$" })).toEqual({ hits: ["a.txt:1:needle"], more: false, cut: "", leftOut: 2 });
+    expect((await search({ folder: ".env", file: true, leftOut: "^\\.env$" })).hits).toEqual([".env:1:needle"]);
   });
 });
 

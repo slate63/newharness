@@ -9,7 +9,7 @@ import { isSame, stateAt } from "../workfiles/kept.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type EnginePlace, type StoppedBy } from "./engines/engine.ts";
 import { isMounted, lookInSandbox } from "./engines/sandbox.ts";
 import { changedSince, FileError, isTemporary, namesInside, openFiles, refusalFor, temporaryGlob, type WorkspaceFiles } from "./files.ts";
-import { isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
+import { cutInWords, isGlob, madeByStorage, nameTest, type SearchCut, searchInWorker } from "./search.ts";
 import { type ChangeOptions, type CommandResult, FileTooLarge, type FileText, largestText, type Root, type SearchHits, textIn, type Workspace } from "./workspace.ts";
 
 /** A person's own folder can hold files that the server has no right to, which is nothing that went wrong in it. */
@@ -188,7 +188,7 @@ export class LocalWorkspace implements Workspace {
     return { hits: placed(wanted.slice(0, limit)), more: wanted.length > limit };
   }
   #withNote({ cut, ...found }: SearchHits & { cut: SearchCut }, signal: AbortSignal): SearchHits {
-    const note = cut === "time" ? "[Stopped after 10 seconds. Give a path or a simpler pattern.]" : cut === "files" ? "[Only the first 50,000 files were searched. Give a path.]" : signal.aborted ? "[Stopped before everything was searched.]" : "";
+    const note = cutInWords(cut, signal.aborted);
     return note ? { ...found, note } : found;
   }
 

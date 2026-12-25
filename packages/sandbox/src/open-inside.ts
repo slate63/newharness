@@ -1,8 +1,18 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 const pathOnly = process.platform === "linux" ? 0o10000000 : 0; // O_PATH
 const isDescriptor = /^\/proc\/self\/fd\/\d+$/;
+
+/** Whether an opened folder has a path here that leads to it whatever takes its name. Where it has none, nothing below a folder is changed, see `steadily`. */
+export const foldersHold: boolean = process.platform === "linux" || process.platform === "darwin";
+/** The path to an opened folder itself: by its descriptor on Linux and by its number on the disk on a Mac. `path` is its name, for systems that have only that. */
+export function pathOf(descriptor: number, path: string): string {
+  if (process.platform === "linux") return `/proc/self/fd/${descriptor}`;
+  if (process.platform !== "darwin") return path;
+  const { dev, ino } = fstatSync(descriptor, { bigint: true });
+  return `/.vol/${dev}/${ino}`;
+}
 
 /**
  * Opens something below `root` without following a link at any step, so a link planted by a command
@@ -12,14 +22,14 @@ const isDescriptor = /^\/proc\/self\/fd\/\d+$/;
 export function openInside(root: string, path: string, flags: number = pathOnly || constants.O_RDONLY, mode?: number): number | undefined {
   const steps = relative(root, path).split(sep).filter(Boolean);
   if (steps[0] === "..") return undefined;
-  if (process.platform !== "linux") return openOnDevelopmentMachine(root, steps, flags, mode);
+  if (!foldersHold) return openByName(root, join(root, ...steps), flags);
   let current: number | undefined;
   try {
     // What is open already is named by its descriptor, which counts as a link.
     current = openSync(root, pathOnly | constants.O_DIRECTORY | (isDescriptor.test(root) ? 0 : constants.O_NOFOLLOW));
     for (const [index, step] of steps.entries()) {
       const last = index === steps.length - 1;
-      const at: string = `/proc/self/fd/${current}/${step}`;
+      const at: string = `${pathOf(current as number, "")}/${step}`;
       const next: number = last ? openSync(at, flags | constants.O_NOFOLLOW, mode) : openSync(at, pathOnly | constants.O_DIRECTORY | constants.O_NOFOLLOW);
       closeSync(current as number);
       current = next;
@@ -39,15 +49,59 @@ export function openInside(root: string, path: string, flags: number = pathOnly 
   }
 }
 
-/** Without `/proc` there is no race-free walk; good enough for a developer's own machine. */
-function openOnDevelopmentMachine(root: string, steps: string[], flags: number, mode?: number): number | undefined {
-  let path = root;
-  for (const step of ["", ...steps]) {
-    path = join(path, step);
-    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) return undefined;
-  }
+/** The clock of a disk goes in steps of up to 16 ms. A folder that changed less than this long ago could change again without another time. */
+const settledMs = 50;
+const mostTries = 20;
+const wait = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+/** The folders from `root` down to `folder` as they are now. Undefined when one of them is missing or a link. */
+function standing(root: string, folder: string): { stamp: string; settled: boolean } | undefined {
+  const stamps: string[] = [];
+  let settled = true, path = root;
   try {
-    return openSync(path, flags | constants.O_NOFOLLOW, mode);
+    for (const step of ["", ...relative(root, folder).split(sep).filter(Boolean)]) {
+      path = join(path, step);
+      const stat = lstatSync(path, { bigint: true });
+      if (!stat.isDirectory()) return undefined;
+      stamps.push(`${stat.dev}:${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}`);
+      if ([stat.mtimeMs, stat.ctimeMs].some((ms) => Math.abs(Date.now() - Number(ms)) < settledMs)) settled = false;
+    }
+  } catch { return undefined; }
+  return { stamp: stamps.join(" "), settled };
+}
+/**
+ * Looks at something in `folder` by its name. Where `foldersHold` is false, a folder on the way could be swapped for a link and back meanwhile. That changes
+ * the time of the folder it lies in, so what was seen counts only when no folder from `root` down has changed; otherwise `drop` gets it and it is done again.
+ * Undefined when a folder on the way is missing or a link. Only for looking: a change that went elsewhere could not be taken back.
+ */
+export function steadily<T>(root: string, folder: string, work: () => T, drop?: (seen: T) => void): T | undefined {
+  if (foldersHold) return work();
+  for (let tries = 0; tries < mostTries; tries++) {
+    const before = standing(root, folder);
+    if (!before) return undefined;
+    if (!before.settled) { wait(settledMs); continue; }
+    let seen: { value: T } | { error: unknown };
+    try { seen = { value: work() }; } catch (error) { seen = { error }; }
+    if (standing(root, folder)?.stamp === before.stamp) {
+      if ("error" in seen) throw seen.error;
+      return seen.value;
+    }
+    if ("value" in seen) drop?.(seen.value);
+  }
+  throw Object.assign(new Error("A folder on the way keeps changing."), { code: "EBUSY" });
+}
+function openByName(root: string, path: string, flags: number): number | undefined {
+  if (flags & (constants.O_WRONLY | constants.O_RDWR | constants.O_CREAT)) throw Object.assign(new Error("Nothing is changed by its name here."), { code: "EACCES" });
+  try {
+    return steadily(root, path === join(root) ? root : dirname(path), () => {
+      const there = lstatSync(path, { bigint: true });
+      if (there.isSymbolicLink()) return undefined;
+      const descriptor = openSync(path, flags);
+      const opened = fstatSync(descriptor, { bigint: true });
+      if (opened.dev === there.dev && opened.ino === there.ino) return descriptor;
+      closeSync(descriptor);
+      return undefined;
+    }, (descriptor) => { if (descriptor !== undefined) closeSync(descriptor); });
   } catch (error) {
     if (["ENOENT", "ELOOP", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
     throw error;

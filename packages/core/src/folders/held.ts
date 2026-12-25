@@ -200,7 +200,7 @@ export class HeldFolders {
     const work = this.#work(space, space.conversation(conversationId));
     if (!work) return;
     const { name, state } = this.where(space, work.held);
-    if (state === "away") throw new UserError("unavailable", `${name} is not connected. Open the app there, then send it again.`);
+    if (state === "away") throw new UserError("unavailable", `${name} is not connected. Start it there, then send it again.`);
     if (state === "paused") throw new UserError("unavailable", `${heldWords.paused(name)} Resume it there, then send it again.`);
     if (state === "gone") throw new UserError("unavailable", heldWords.gone);
   }

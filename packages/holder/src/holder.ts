@@ -7,7 +7,8 @@ import { type Ability, type DeviceKind, type FolderMode, type FromHolder, type H
 import { type Channel, greetAsHolder, type KeyPair, WrongServer } from "@newharness/protocol/holder-channel";
 import { z } from "zod";
 import { type CommandPlace, Commands, type Engine, keyOf, Problem, type WayOut } from "./commands.ts";
-import { type CarryContext, carryOut, fileCalls, putBackHere, questionFor } from "./file-calls.ts";
+import { type CarryContext, carryOut, fileCalls, needThere, putBackHere, questionFor } from "./file-calls.ts";
+import { mountedIds } from "./folders.ts";
 import { judge, type OwnFolder, stricter, told, type Why } from "./folder-rules.ts";
 import { type MirrorOf, Mirrors } from "./mirror.ts";
 import { type Kept, type Ledger, Ledgers, type Outcome } from "./ledger.ts";
@@ -129,12 +130,15 @@ export class Holder {
   #link: Link | undefined;
   #closed = false;
   #said = "";
+  /** The folders of this computer that were there last. */
+  #folderIds: ReadonlySet<string>;
   #entries: ConnectionRecord[] = [];
   #entriesSoon: NodeJS.Timeout | undefined;
 
   constructor(options: HolderOptions) {
     this.#options = options;
     this.#joining = options.joining;
+    this.#folderIds = this.#idsNow();
     this.#ledgers = new Ledgers(join(options.dataDir, "calls"));
     this.#calls = new CallLog(options.dataDir);
     this.#mirrors = new Mirrors(join(options.dataDir, "copies"));
@@ -186,6 +190,17 @@ export class Holder {
     for (const { stop } of this.#running.values()) stop.abort(new Problem("cancelled", words.cancelled));
     await Promise.all([this.#commands.close(), this.#terminals.end(), this.#programs?.close()]);
   }
+
+  #idsNow(): ReadonlySet<string> { return new Set(this.#options.folders().map(({ held }) => held.id)); }
+  /** The folders of this computer are others, or something about one is. The server is told, and whatever still runs in one that is gone is ended. */
+  foldersChanged(): void {
+    const now = this.#idsNow(), gone = [...this.#folderIds].filter((id) => !now.has(id));
+    this.#folderIds = now;
+    this.#say({ type: "folders", folders: this.#told() });
+    for (const { folderId, stop } of this.#running.values()) if (gone.includes(folderId)) stop.abort(new Problem("not-found", words.unlinked));
+    for (const id of gone) this.#commands.forget(id).catch((error: unknown) => this.#log(`A command in a folder that is gone: ${String(error)}`));
+  }
+  #told() { return this.#options.folders().map(({ held }) => told(held)); }
 
   /** A connection that this computer's network helper made or refused, for the server's log. */
   logConnection(entry: ConnectionRecord): void {
@@ -248,8 +263,8 @@ export class Holder {
     }
   }
   #sayHere(link: Link): void {
-    const { abilities, appVersion, platform, folders } = this.#options;
-    link.say({ type: "here", appVersion, platform, abilities: [...abilities], folders: folders().map(({ held }) => told(held)), last: this.#ledgers.last() });
+    const { abilities, appVersion, platform } = this.#options;
+    link.say({ type: "here", appVersion, platform, abilities: [...abilities], folders: this.#told(), last: this.#ledgers.last() });
   }
 
   /** What runs for this connection goes on for a while. The server asks for it again when it is back. */
@@ -394,12 +409,13 @@ export class Holder {
     let own = this.#own(folderId);
     // A runner also gets copies of folders that live on the server. The app has nothing but its own.
     if (!own && this.#options.kind !== "runner") throw new Problem("not-found", "There is no such folder on this computer.");
+    if (!own && folderId.startsWith(mountedIds)) throw new Problem("not-found", words.unlinked);
     if (own?.held.paused) throw new Problem("paused", words.paused);
     // A folder of this computer is a workspace and never an MCP server.
     if (own && call.do.startsWith("program.")) throw new Problem("unknown", "MCP servers do not run in a linked folder.");
     const agreed = own && await this.#ask(message, own, running);
     const of: MirrorOf = { ownerId, folderId, conversationId };
-    const place: CommandPlace = { folderId, ownerId, conversationId, roots: () => (own ? [{ inside: "/workspace", host: own.host, writable: true }] : this.#mirrors.roots(of)), ...(own ? {} : { guard: () => this.#mirrors.guard(of) }) };
+    const place: CommandPlace = { folderId, ownerId, conversationId, roots: () => (own ? [{ inside: "/workspace", host: own.host, writable: true, person: true }] : this.#mirrors.roots(of)), ...(own ? {} : { guard: () => this.#mirrors.guard(of) }) };
     if (call.do === "mirror.clear" && conversationId === null) {
       // What still runs there works on files that are about to go.
       for (const other of this.#running.values()) if (other !== running && other.folderId === folderId) other.stop.abort(new Problem("cancelled", words.cancelled));
@@ -435,6 +451,8 @@ export class Holder {
         if (judged.verdict === "refuse") throw new Problem(own.held.paused ? "paused" : "refused", judged.message);
         if (judged.verdict === "ask" && (agreed.mark === undefined ? agreed.asked !== judged.why : agreed.asked === undefined)) throw new Problem("refused", "This folder asks first now. Do it again.");
         const linked = own;
+        // A command would otherwise fail in words that tell nobody what is wrong.
+        if (call.do === "run" || call.do === "start") await needThere(own.host);
         if (this.#options.carry || fileCalls.has(call.do)) return await this.#showing(running, async (onOutput) => {
           const value = await this.#carried(message, linked, running, { onOutput, agreed: agreed.mark });
           return value instanceof Uint8Array ? { value: { bytes: value.length, stream: 0 }, whole: value } : { value };

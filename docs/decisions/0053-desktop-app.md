@@ -76,6 +76,9 @@ Electron 45.8.2, with Chromium 156, on GitHub's machines with macOS and Ubuntu. 
 | Who may call? | Only the server's page in the window itself. Frames of the same and of another address, a page of another address in the window, and a page of the server without its rights were refused. Back at the server's page the same calls worked |
 | Can the page change what the app gave it, or see more? | **No.** It is frozen, nothing of Electron or Node is in sight, and with the page's basic functions replaced the answers stayed the same |
 | Does the system show a notification? | **Not shown.** GitHub's machines show none: on both the app noticed and told the page. A click on one was played |
+| Does the key work in every program? | **Yes.** Pressed through the system while another program had the keyboard, on macOS and on Linux with X11. Escape gave the keyboard back to that program, and the text was there again at the next press. Before a key was chosen, nothing was taken from the system |
+| Can a page in the small window do more than in the main one? | **No.** The same forty ways reached nobody. It was refused the other calls, everything about the key, and a conversation while it was hidden. Hidden, it could not come to the front, ask or be seen, and it could not stop Escape. Both windows together got ten notifications a minute and one question |
+| Does the small window keep anything for the next person? | **No.** Signed out in the main window, while it was hidden and while it was in sight: question, reply and unsent text were gone from the page before anybody looked, and also after somebody else signed in |
 
 ## What is given up
 
@@ -85,3 +88,5 @@ Electron 45.8.2, with Chromium 156, on GitHub's machines with macOS and Ubuntu. 
 - The page cannot take a notification back. When the server signs somebody out while the window is behind others, those that stand stay until it comes to the front.
 - The app does not connect as a computer yet. It says so when it is asked for a folder, for connecting or for a file.
 - Another address of the server means that the app starts again.
+- macOS lets two programs have the same keys and does not say so. There the app cannot tell that they are taken. On Linux with X11 it can tell. Wayland was not tried.
+- Whoever ends the app and then chooses to stay, because of unsaved text in the main window, can lose what was written in the small one.

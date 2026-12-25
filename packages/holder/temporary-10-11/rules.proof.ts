@@ -233,7 +233,7 @@ describe("through the holder", () => {
     const big = Buffer.alloc(700_000, "x\0y"); writeFileSync(join(root, "big"), big);
     const { call, side } = await start([{ held: held(), host: root }]);
     const result = await call({ do: "readBytes", path: "/workspace/big", limit: 1_000_000 });
-    const { stream, bytes } = result?.value as { stream: number; bytes: number };
+    const { stream, bytes } = (result as { value: { stream: number; bytes: number } }).value;
     expect(bytes).toBe(700_000); await expect.poll(() => side.data.get(stream)?.length).toBe(700_000); expect(side.data.get(stream)?.equals(big)).toBe(true);
     expect(await call({ do: "list", path: "/workspace" }, { conversationId: null })).toMatchObject({ ok: true });
     expect(side.got.find((m) => m.type === "here")).toMatchObject({ folders: [{ instructionFiles: [], mode: windows ? "plan" : "accept-edits" }] });

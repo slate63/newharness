@@ -1,6 +1,6 @@
 import { type ChildProcess, fork } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -28,8 +28,8 @@ const signal = new AbortController().signal;
 const does = (call: HolderCall) => carryOut(call, own, { signal });
 
 /** Runs these calls again and again while a folder is swapped, and counts how they ended. */
-async function during(calls: (i: number) => (() => Promise<unknown>)[], { burst = 0, atLeast = 200, look = (_: unknown) => {} } = {}) {
-  const child: ChildProcess = fork(join(import.meta.dirname, "swap.mjs"), [join(root, "a"), outside, String(burst)], { execArgv: [] });
+async function during(calls: (i: number) => (() => Promise<unknown>)[], { burst = 0, atLeast = 200, look = (_: unknown) => {}, place = join(root, "a"), to = outside, kind = "dir" } = {}) {
+  const child: ChildProcess = fork(join(import.meta.dirname, "swap.mjs"), [place, to, String(burst), kind], { execArgv: [] });
   let count = 0, failed = 0, exit: number | null | undefined;
   child.on("message", (m: { count?: number; done?: number; failed: number }) => { count = m.count ?? m.done ?? count; failed = m.failed; });
   child.on("exit", (code) => { exit = code; });
@@ -76,6 +76,19 @@ it("a name that is only outside does not exist, and searching finds nothing ther
   expect(leaks).toEqual([]); expect(result.went).toBeGreaterThan(0);
 }, 900_000);
 
+it.each(["the linked folder itself", "the folder above it", "the file"])("reading, while %s is swapped", async (what) => {
+  const leaks: string[] = [], look = (seen: unknown) => { try { nothingOutside(seen); } catch (error) { leaks.push((error as Error).message); } };
+  if (what === "the linked folder itself") {
+    mkdirSync(join(base, "o2", "a", "sub"), { recursive: true }); for (const name of ["f.txt", "sub/g.txt"]) writeFileSync(join(base, "o2", "a", name), "OUTSIDE\n");
+    await during(reading, { burst: windows ? 10 : 0, look, place: root, to: join(base, "o2"), atLeast: 500 });
+  } else if (what === "the folder above it") {
+    mkdirSync(join(base, "up")); renameSync(root, join(base, "up", "linked")); own = { ...own, host: join(base, "up", "linked") };
+    mkdirSync(join(base, "o3", "linked", "a", "sub"), { recursive: true }); for (const name of ["f.txt", "sub/g.txt"]) writeFileSync(join(base, "o3", "linked", "a", name), "OUTSIDE\n");
+    await during(reading, { burst: windows ? 10 : 0, look, place: join(base, "up"), to: join(base, "o3"), atLeast: 500 });
+  } else await during(() => reading().filter((_, i) => i === 0 || i === 4), { burst: windows ? 10 : 0, look, place: join(root, "a", "f.txt"), to: join(outside, "f.txt"), kind: "file", atLeast: 500 });
+  expect(leaks).toEqual([]);
+}, 900_000);
+
 const base64 = sha("bait");
 it.skipIf(windows).each<[string, (i: number) => HolderCall[]]>([
   ["writing", (i) => [{ do: "writeText", path: `/workspace/a/w${i}.txt`, text: "bait", base: null }, { do: "writeText", path: "/workspace/a/sub/bait.txt", text: "bait", base: i ? base64 : null }, { do: "writeText", path: "/workspace/a/bait.txt", text: "bait", base: base64 }]],
@@ -84,7 +97,7 @@ it.skipIf(windows).each<[string, (i: number) => HolderCall[]]>([
   ["removing", () => [{ do: "writeText", path: "/workspace/a/bait.txt", text: "bait", base: null }, { do: "remove", path: "/workspace/a/bait.txt", base: base64 }, { do: "writeText", path: "/workspace/a/sub/bait.txt", text: "bait", base: null }, { do: "remove", path: "/workspace/a/sub/bait.txt", base: base64 }]],
 ])("%s changes nothing outside", async (_, calls) => {
   const before = picture();
-  const { went, refused } = await during((i) => calls(i).map((call) => () => does(call)));
+  const { went, refused } = await during((i) => calls(i).map((call) => () => does(call)), { atLeast: 3000 });
   expect(picture()).toEqual(before);
   expect(went).toBeGreaterThan(0); expect(refused).toBeGreaterThan(0);
 }, 900_000);

@@ -1,7 +1,7 @@
 // Puts a link in the place of a folder and back, as fast as it can, until it is told to stop.
 import { existsSync, lstatSync, renameSync, rmSync, symlinkSync } from "node:fs";
-const [, , place, outside, burst] = process.argv;
-const away = `${place}-away`, kind = process.platform === "win32" ? "junction" : "dir";
+const [, , place, outside, burst, what] = process.argv;
+const away = `${place}-away`, kind = what === "file" ? "file" : process.platform === "win32" ? "junction" : "dir";
 let count = 0, failed = 0, stop = false;
 const again = (work) => { for (let i = 0; ; i++) try { return work(); } catch (error) { if (i > 5000) throw error; } };
 process.on("message", (m) => { if (m === "stop") stop = true; });

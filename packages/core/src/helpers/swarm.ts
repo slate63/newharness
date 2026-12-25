@@ -8,7 +8,7 @@ import { mayUse } from "./kinds.ts";
 export function swarmFromMessage(s: Services, space: UserSpace, conversation: StoredConversation, text: string): { atOnce: number } | undefined {
   const match = /^\/swarm(?:\s+([\s\S]*))?$/.exec(text.trim());
   if (!match) return undefined;
-  if (conversation.kind !== "agent" || conversation.mode === "plan" || !mayUse(conversation, "delegate")) throw new UserError("refused", "Helpers are for agent work outside plan mode.");
+  if (conversation.mode === "plan" || !mayUse(conversation, "delegate")) throw new UserError("refused", "Helpers cannot be started in plan mode, or by another helper.");
   if (!match[1]) throw new UserError("invalid", "Say what the helpers are to do.");
   return { atOnce: s.engine.helpersAtOnce(space, conversation) };
 }

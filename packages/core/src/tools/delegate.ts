@@ -4,7 +4,7 @@ import type { Engine, Watch } from "../conversation/engine.ts";
 import { asSource, quoteOutside, quoteTag } from "../conversation/source.ts";
 import { capText, estimateTokens } from "../conversation/tokens.ts";
 import { HelperBoard, type HelperBoards, limits } from "../helpers/board.ts";
-import { helperNames } from "../helpers/kinds.ts";
+import { chatHelpers, helperNames } from "../helpers/kinds.ts";
 import { type HelperTask, readPlan, writes } from "../helpers/plan.ts";
 import { partsOf, provideRunOne, runOneWith } from "../helpers/run-one.ts";
 import { type Host, type Outcome, type Place, type Report, schedule } from "../helpers/schedule.ts";
@@ -48,6 +48,16 @@ const shapeOf = <H extends z.ZodType<string>>(helper: H, limits = true) => {
 };
 /** What the model is shown. The names need the room of the limits, which count all the same. */
 const shownWith = (names: readonly string[]) => (names.length ? shapeOf(z.enum([...helperNames, ...names]).describe(`${kinds}. Others are listed under Helpers`), false) : shapeOf(z.enum(helperNames).describe(kinds)));
+
+/** What a chat is shown. Its helpers change nothing, so there are no files to give out, and it has none of the person's own helpers. */
+const shownInChat = z.object({
+  tasks: z.array(z.object({
+    id: z.string().describe("Short name: lowercase letters, digits, dashes"),
+    helper: z.enum(chatHelpers).describe("scout finds out, reviewer judges"),
+    task: z.string(),
+    needs: z.array(z.string()).optional().describe("Ids of tasks that must be done first"),
+  })).describe("1 to 12 tasks"),
+});
 
 /** What the helper is and may do is in its instructions; this is its part of the work. */
 function brief(task: HelperTask, reports: readonly { id: string; helper: string; text: string }[]): string {
@@ -106,10 +116,10 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
   return defineTool({
     name: "delegate",
     description: "Give self-contained parts of the work to helpers with a fresh memory. Put all of them in one call: each starts as soon as the tasks it needs are done. A helper sees only its task and the reports it needs, so say everything it must know. You get back one report for each.",
-    kinds: ["agent"],
+    kinds: ["chat", "agent"],
     // Any name, because helpers come and go while a conversation keeps what it began with. The tool itself answers one that nobody has.
     parameters: shapeOf(z.string().describe(kinds)),
-    shown: (space, conversation, firstMessage) => shownWith(partsOf({ spaces })?.offered?.(space, conversation, firstMessage) ?? []),
+    shown: (space, conversation, firstMessage) => conversation.kind === "chat" ? shownInChat : shownWith(partsOf({ spaces })?.offered?.(space, conversation, firstMessage) ?? []),
     run: async (args, context) => {
       const space = spaces.get(context.userId);
       const parent = space.conversation(context.conversation.id);
@@ -117,7 +127,7 @@ export const delegateTool = (spaces: UserSpaces, workspaces: Workspaces, engine:
       if (parent.parentId) return { ok: false, text: "You are already a helper. Do this part yourself.", summary: "already a helper" };
       const parts = partsOf({ spaces });
       await parts?.prepare?.(space, parent);
-      const { tasks, problem } = readPlan(args, (name) => parts?.own?.(space, parent, name), () => parts?.names?.(space, parent) ?? []);
+      const { tasks, problem } = parent.kind === "chat" ? readPlan(args, undefined, undefined, chatHelpers) : readPlan(args, (name) => parts?.own?.(space, parent, name), () => parts?.names?.(space, parent) ?? []);
       if (!tasks) return { ok: false, text: problem, summary: "the list of tasks was refused" };
 
       /** What is shown never decides how the work goes. */

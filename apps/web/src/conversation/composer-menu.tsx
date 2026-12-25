@@ -63,11 +63,11 @@ export function useComposerMenu({ draftId, incognito, projectId, workspaceId, te
       ...helpers.map(({ id, name, description }) => ({ key: `helper ${id}`, name: `helper:${name}`, description, hint: strings.agent.helperTask, choose: write(`helper:${name}`) })),
     ];
     // Not a command about the conversation: it is sent as a message, and the server reads it.
-    if (agent && !offered.some((entry) => entry.name === "swarm")) offered.push({ key: "swarm", name: "swarm", description: strings.agent.swarmCommand, hint: strings.agent.swarmHint, choose: write("swarm") });
+    if (!offered.some((entry) => entry.name === "swarm")) offered.push({ key: "swarm", name: "swarm", description: strings.agent.swarmCommand, hint: strings.agent.swarmHint, choose: write("swarm") });
     if (!inConversation) return offered;
     const about = { compact: { description: strings.context.command, hint: strings.context.commandHint }, context: { description: strings.context.show, hint: "" }, goal: { description: strings.goal.command, hint: strings.goal.commandHint }, review: { description: strings.reviews.command, hint: strings.reviews.commandHint } };
-    // A goal and a review are for agent work, so a chat does not offer them. Typed there all the same, they are answered and not sent.
-    return [...offered, ...chatCommands.filter((name) => (agent || (name !== "goal" && name !== "review")) && !offered.some((entry) => entry.name === name)).map((name) => ({ key: `chat ${name}`, name, ...about[name], choose: write(name) }))];
+    // A review is for agent work, so a chat does not offer it. Typed there all the same, it is answered and not sent.
+    return [...offered, ...chatCommands.filter((name) => (agent || name !== "review") && !offered.some((entry) => entry.name === name)).map((name) => ({ key: `chat ${name}`, name, ...about[name], choose: write(name) }))];
   }, [skills, ready, names, helpers, draftId, inConversation, agent]);
 
   let found: Entry[] = [];
@@ -112,7 +112,7 @@ export function useComposerMenu({ draftId, incognito, projectId, workspaceId, te
   const typed = chatCommand(text, commands.filter((entry) => !entry.key.startsWith("chat ")).map((entry) => entry.name));
   const words = strings.connectors;
   const empty = mark === "/" ? strings.skills.noMatch : !offersResources ? strings.agent.noFile : resources === null ? words.resourcesLoading : attachable.length === 0 ? words.noResources : words.noResourceHits;
-  return { open, mark, found, index, empty, onKey, pickedHint: hintFor(text, skills, commands), command: inConversation ? typed : null, refusal: inConversation ? null : earlyGoal(typed, agent) };
+  return { open, mark, found, index, empty, onKey, pickedHint: hintFor(text, skills, commands), command: inConversation ? typed : null, refusal: inConversation ? null : earlyGoal(typed) };
 }
 
 /** Files of the workspace whose path fits what is being typed. The last answer stays until the next one is there. */

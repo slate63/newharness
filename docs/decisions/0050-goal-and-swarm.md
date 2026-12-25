@@ -2,7 +2,7 @@
 
 Date: 2026-12-24
 
-Open-weight models stop early and seldom split work by themselves. The app already sends the assistant back to an unfinished list ([0049](0049-finishing-the-list.md)) and lets helpers work side by side ([0012](0012-helpers-in-parallel.md)). But the person could neither say where the work ends nor ask for helpers. Two commands in the message box of agent work now do that. There is no new tool, and the beginning of a conversation does not change.
+Open-weight models stop early and seldom split work by themselves. The app already sends the assistant back to an unfinished list ([0049](0049-finishing-the-list.md)) and lets helpers work side by side ([0012](0012-helpers-in-parallel.md)). But the person could neither say where the work ends nor ask for helpers. Two commands in the message box now do that. At first they were for agent work only. Since 2026-12-25 they work in chats too, see "In chats" below. For agent work there is no new tool, and the beginning of a conversation does not change.
 
 ## `/goal`
 
@@ -18,7 +18,7 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 - **Only the person sets or clears a goal, from a browser.** A request with an API key is refused, because a goal keeps work going by itself. Text from a file, a page or a tool cannot do it either.
 - **The goal is read from the conversation's events** and stored nowhere else. A restart changes nothing, and a fork has the goal and a count of its own.
 - **Answering again or editing keeps the goal as it stands now.** With "Regenerate", "Retry" and an edit of an earlier message, a goal that was set later stays, and one that was cleared or reached does not come back. The model is told with a notice after the message. The count begins anew. Switching to another branch shows that branch's goal.
-- **Not for every conversation.** Chats, archived conversations and a helper that was handed its work by another conversation take no goal. Agent work that was begun with a helper of one's own does.
+- **Not for every conversation.** Archived conversations and a helper that was handed its work by another conversation take no goal. Agent work that was begun with a helper of one's own does.
 - **Not before the first message.** There `/goal` is not sent, and the person is told why.
 
 ## `/swarm`
@@ -30,8 +30,20 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 - **Not sent back when commands are written as plain text,** because the model cannot call `delegate` there, and not once plan mode is on.
 - **Nothing else about helpers changes:** one to twelve tasks, the same rights, the same limits, the same live view.
 - **It says when helpers cannot work side by side.** Where the connection takes one request at a time, a line under the message says so.
-- **Refused** in a chat, in plan mode, in work that cannot start helpers, and without a task. Then nothing is written to the conversation.
+- **Refused** in plan mode, in work that cannot start helpers, and without a task. Then nothing is written to the conversation.
 - **It is read on the server,** like `/helper:`, so it works with an API key too. It gives no right that `delegate` does not have.
+
+## In chats
+
+Added on 2026-12-25 at the owner's wish.
+
+- **`/goal` works as in agent work.** Most replies in a chat use no tool, so there it usually pauses after two checks in a row.
+- **Every chat has `delegate` as its ninth tool,** so `/swarm` works there, and the model can start helpers unasked. The other way was to give it to a chat only with its first `/swarm`, which keeps other chats at eight tools. The owner chose every chat.
+- **Helpers of a chat only look.** There are two kinds, scout and reviewer, and they have `read` and `find`. They run no commands, change no files and reach no MCP servers. A chat has no workspace whose files could be shared out, and nobody is asked for a consent on their behalf. The chat itself joins the reports. The person's own helpers and `/helper:` stay with agent work.
+- **They see the chat's files,** its folder and its attachments, read-only, and the web where it is on in that chat. A file that waits in the message box counts as read by them, so that nothing leaves the chat unasked because of it.
+- **A chat that began before this** gets the tool with its first `/swarm`. Its beginning is then built again, as when the web is switched on.
+
+What is given up: a ninth definition takes room in every chat, and a weak model may choose its tools less well. That was not measured.
 
 A skill or a prompt of an MCP server named `goal` or `swarm` goes first.
 

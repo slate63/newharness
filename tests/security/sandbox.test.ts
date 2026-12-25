@@ -2,7 +2,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
+import { devicesOf } from "../../packages/core/src/devices/devices.ts";
 import { Doors } from "../../packages/core/src/workspace/door.ts";
+import { sandboxSource } from "../../packages/core/src/workspace/engines/sandbox.ts";
+import { Holder } from "../../packages/holder/src/holder.ts";
+import { readJoinText } from "../../packages/protocol/src/holder.ts";
+import { makeIdentity } from "../../packages/protocol/src/holder-channel.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startTestServer } from "../fixtures/server.ts";
 import { checkSandbox, runSandboxed, type SandboxPolicy, spawnSandboxed } from "../../packages/sandbox/src/index.ts";
@@ -458,3 +464,114 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 8000), Says).serve_forever()'`);
     ada.close(); bob.close();
   } finally { await server.stop(); }
 }, 120_000);
+
+it("on a runner that everyone here may use, a program and a terminal answer only the person they belong to", async () => {
+  const server = await startTestServer();
+  let holder: Holder | undefined;
+  try {
+    const ada = await server.administrator();
+    const { code: invitation } = await ada.confirmed("users.invite", { role: "member" });
+    const bob = new TestClient(server.port);
+    await bob.signIn("invitation", { code: invitation, username: "bob", password: bob.password });
+    await bob.connect();
+    const { spaces, workspaces } = server.core.services;
+
+    // The runner's own part, with the sandbox and the doors of this machine, over the server's real port.
+    const { text } = await ada.confirmed("devices.pair", { kind: "runner" });
+    const { code, key } = readJoinText(text) as NonNullable<ReturnType<typeof readJoinText>>;
+    const wire = async () => {
+      const socket = new WebSocket(`ws://127.0.0.1:${server.port}/api/holder`, { headers: { host: `localhost:${server.port}` } });
+      const came: (string | Uint8Array)[] = [];
+      let [wake, isOver] = [() => {}, false];
+      socket.on("message", (bytes: Buffer, isBinary) => { came.push(isBinary ? bytes : String(bytes)); wake(); });
+      socket.on("close", () => { isOver = true; wake(); });
+      await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+      const next = async () => { for (;;) { const frame = came.shift(); if (frame !== undefined) return frame; if (isOver) throw new Error("closed"); await new Promise<void>((resolve) => { wake = resolve; }); } };
+      return { send: (frame: string | Uint8Array) => socket.send(frame), next, close: () => socket.terminate() };
+    };
+    const place = mkdtempSync(join(root, "runner-"));
+    const joined = Promise.withResolvers<string>();
+    holder = new Holder({
+      wire, kind: "runner", identity: makeIdentity(), server: { key, address: "the server" }, joining: { code, name: "desk", joined: ({ deviceId }) => joined.resolve(deviceId) }, folders: () => [],
+      engine: sandboxSource(() => ({ available: true })), doors: new Doors(join(place, "doors")), dataDir: join(place, "data"), abilities: ["commands"], platform: "test", appVersion: "1",
+    });
+    void holder.run();
+    const deviceId = await joined.promise;
+    await ada.confirmed("devices.update", { id: deviceId, shared: true });
+    await expect.poll(async () => (await bob.call("devices.list", {}))[0]?.online, { timeout: 10_000 }).toBe(true);
+
+    const at = async (client: TestClient) => {
+      const { id: userId } = (await client.call("server.info", {})).user;
+      const { id: workspaceId } = await client.call("workspaces.create", { name: "w", kind: "scratch" });
+      await client.confirmed("workspaces.update", { id: workspaceId, commandsOn: deviceId });
+      const conversation = async () => { const { id } = await client.call("conversations.create", { kind: "agent", workspaceId }); return { id, workspace: workspaces.for(spaces.get(userId), spaces.get(userId).conversation(id)) }; };
+      return { userId, workspaceId, mine: await conversation(), beside: await conversation() };
+    };
+    const [adas, bobs] = [await at(ada), await at(bob)];
+    const ready = async (params: { workspaceId: string; conversationId?: string; handle: string; port: number }) => {
+      const preview = await ada.call("previews.open", params);
+      await expect.poll(async () => (await ada.call("previews.renew", { id: preview.id })).state, { timeout: 20_000 }).toBe("ready");
+      return { ...preview, path: new URL(preview.address).pathname };
+    };
+    const portsOf = (port: number) => ada.events.filter((event) => event.type === "preview.port" && event.port === port);
+
+    // A command of the assistant, and what a person started in a terminal. Both run there, and the page has the headers of any preview.
+    const { handle } = await adas.mine.workspace.runInBackground("echo from the command > page.txt; exec python3 -u -m http.server 8000 --bind 127.0.0.1");
+    const command = await ready({ workspaceId: adas.workspaceId, conversationId: adas.mine.id, handle, port: 8000 });
+    const page = await ada.http("GET", `${command.path}page.txt`);
+    expect(page).toMatchObject({ status: 200, body: "from the command\n" });
+    expect(page.headers["content-security-policy"]).toMatch(/^sandbox allow-scripts allow-forms; default-src 'none'|^sandbox allow-forms; default-src 'none'/);
+    await expect.poll(() => portsOf(8000), { timeout: 20_000 }).toEqual([{ type: "preview.port", workspaceId: adas.workspaceId, conversationId: adas.mine.id, handle, port: 8000 }]);
+    const { id: terminal } = await ada.call("terminals.open", { workspaceId: adas.workspaceId, cols: 80, rows: 24 });
+    await ada.call("terminals.input", { id: terminal, text: "cd /tmp && echo from the terminal > page.txt && python3 -u -m http.server 8123 --bind 127.0.0.1\r" });
+    await expect.poll(() => portsOf(8123), { timeout: 20_000 }).toEqual([{ type: "preview.port", workspaceId: adas.workspaceId, conversationId: null, handle: terminal, port: 8123 }]);
+    expect(await ada.http("GET", `${(await ready({ workspaceId: adas.workspaceId, handle: terminal, port: 8123 })).path}page.txt`)).toMatchObject({ status: 200, body: "from the terminal\n" });
+    // Another command of that conversation reaches the port of the first, and no other conversation does. Nobody reaches the terminal's.
+    const asks = async ({ workspace }: { workspace: typeof adas.mine.workspace }, port: number) => (await workspace.run(`curl -sm3 http://127.0.0.1:${port}/page.txt || echo none`, { signal: new AbortController().signal })).output.trim();
+    expect([await asks(adas.mine, 8000), await asks(adas.beside, 8000), await asks(bobs.mine, 8000), await asks(adas.mine, 8123)]).toEqual(["from the command", "none", "none", "none"]);
+
+    // The second person has everything there is to know. The server refuses them, and so does the runner when it is asked past the server's own lists.
+    const { handle: theirs } = await bobs.mine.workspace.runInBackground("sleep 100");
+    const { id: other } = await bob.call("terminals.open", { workspaceId: bobs.workspaceId, cols: 80, rows: 24 });
+    for (const workspaceId of [adas.workspaceId, bobs.workspaceId]) {
+      for (const params of [{ conversationId: adas.mine.id, handle }, { conversationId: adas.mine.id, handle: terminal }, { handle }, { handle: terminal }]) {
+        await expect(bob.call("previews.open", { workspaceId, port: 8000, ...params }), JSON.stringify(params)).rejects.toMatchObject({ code: "not-found" });
+      }
+    }
+    for (const method of ["terminals.input", "terminals.attach", "terminals.close"] as const) await expect(bob.call(method, { id: terminal, text: "x", afterSeq: 0 } as never)).rejects.toMatchObject({ code: "not-found" });
+    const background = (userId: string, folder: string) => devicesOf(server.core.services).usable(userId, deviceId)?.call(folder, userId, { do: "background" }, { mode: "auto-run" });
+    const [remote, remoteOfBob] = [await background(adas.userId, adas.workspaceId), await background(bobs.userId, bobs.workspaceId)].map((all) => all?.[0]?.handle as string) as [string, string];
+    const ask = (userId: string, folder: string, conversationId: string | null, named: string, port: number) => {
+      const device = devicesOf(server.core.services).usable(userId, deviceId);
+      return device?.call(folder, userId, { do: "port.open", handle: named, port }, { mode: "auto-run", conversationId, onAnswer: async (answer) => { if (answer && "value" in answer) device.streamAt((answer.value as { stream: number }).stream).end("Enough."); return "done"; } });
+    };
+    // That these two are answered shows that the refusals below mean something.
+    await ask(adas.userId, adas.workspaceId, adas.mine.id, remote, 8000);
+    await ask(adas.userId, adas.workspaceId, null, terminal, 8123);
+    for (const conversationId of [null, adas.mine.id, bobs.mine.id]) for (const named of [remote, remoteOfBob, terminal, other]) for (const port of [8000, 8123]) {
+      await expect(ask(bobs.userId, bobs.workspaceId, conversationId, named, port), JSON.stringify([conversationId, named, port])).rejects.toMatchObject({ problem: "not-found" });
+      await expect(ask(bobs.userId, adas.workspaceId, conversationId, named, port)).rejects.toMatchObject({ problem: "refused" });
+    }
+    for (const [conversationId, named] of [[adas.beside.id, remote], [null, remote], [adas.mine.id, terminal], [adas.beside.id, terminal]] as const) await expect(ask(adas.userId, adas.workspaceId, conversationId, named, conversationId === null ? 8000 : 8123)).rejects.toMatchObject({ problem: "not-found" });
+    // Something answers on this port of the runner's own machine. It is not reached, and neither is the command's way out or a port below 1024.
+    for (const port of [server.port, 3128, 80]) await expect(ask(adas.userId, adas.workspaceId, adas.mine.id, remote, port), String(port)).rejects.toMatchObject({ problem: "not-found" });
+    expect(await ada.http("GET", `${command.path}~${server.port}/`)).toMatchObject({ status: 502 });
+
+    // The switch for previews of programs holds there too.
+    const { doors } = workspaces;
+    workspaces.doors = undefined;
+    expect(await adas.mine.workspace.openPort(handle, 8000)).toBeUndefined();
+    await expect(ada.call("previews.open", { workspaceId: adas.workspaceId, conversationId: adas.mine.id, handle, port: 8000 })).rejects.toMatchObject({ code: "unavailable" });
+    workspaces.doors = doors;
+
+    // The runner's owner closes it to the others: their terminal ends, and the owner's goes on.
+    await ada.confirmed("devices.update", { id: deviceId, shared: false });
+    await expect.poll(() => bob.events.some((event) => event.type === "terminal.changed" && event.terminal.id === other && event.terminal.state === "ended"), { timeout: 10_000 }).toBe(true);
+    expect(await ada.call("terminals.list", { workspaceId: adas.workspaceId })).toMatchObject([{ state: "running" }]);
+    await ada.call("terminals.close", { id: terminal });
+    await adas.mine.workspace.stopBackground(handle);
+    await expect.poll(() => readdirSync(join(place, "doors")), { timeout: 10_000 }).toEqual([]);
+    expect(JSON.stringify(bob.events)).not.toMatch(new RegExp(`${adas.workspaceId}|${terminal}|${command.id}|"port":8`));
+    ada.close(); bob.close();
+  } finally { await holder?.close(); await server.stop(); }
+}, 180_000);

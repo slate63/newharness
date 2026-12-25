@@ -2,7 +2,7 @@
 
 Date: 2026-12-24
 
-Until now nothing a person made could be shown to anybody else on the server. The spec ruled sharing out. A person can now show a single item or a single chat to others who have an account on the same server, once the administrator allows it. This record covers the server's side. The screens follow.
+Until now nothing a person made could be shown to anybody else on the server. The spec ruled sharing out. A person can now show a single item or a single chat to others who have an account on the same server, once the administrator allows it.
 
 **A share is a copy, not access.** When something is shared, the server writes what the others will see into a place of its own: rows in the server's tables, and one file in `<data>/shares/<owner>/<share>/copy.json`. A request of somebody the copy is for reads only these. It never opens the owner's tables or folder. Turned down: letting such a request into the owner's space after a check. Then every method that reads something would need that check, and one that forgets it opens everything a person has. With a copy there is no way from one person's request to another person's data, so there is nothing to forget. The price is that a copy shows the moment it was made, and that it takes room a second time. It counts towards the owner's storage.
 
@@ -28,10 +28,14 @@ Until now nothing a person made could be shown to anybody else on the server. Th
 
 **An item of a copy is drawn in the isolated frame, like every item.** The address of the frame is asked again each time it is opened: the share exists and has not ended, sharing is on, the owner's account is in use, and the person it was made for is still in the audience with an account in use. Otherwise it answers 404, also for a page that was open before. A page of somebody else stands under the server's own address, so its script runs only when the viewer asks for it, and only in a browser that can keep the script from sending anything. Otherwise the page is sent with a policy that runs no script at all.
 
+**A kept copy belongs to whoever keeps it.** An item goes into their library. A chat becomes a new one of theirs, with the messages and items up to the last answer. It stays when the share is withdrawn.
+
+**What was copied never counts as written by the person who goes on.** The copied messages stand in the new chat to be read, and a notice behind them marks where they end. The model is not given them as messages. It gets the last of them, at most 8,000 characters, marked as text of somebody else. So an address that only the owner wrote is not opened as one that the visitor typed, on no branch and in no fork, nothing in the messages is remembered about the visitor, and whatever carries words out of the chat names it as something of their own. A chat that held text from the web hands that mark on, so there every call of an MCP server asks. A copied reply cannot be answered again, because the model never had the question. Turned down: giving the model the copied messages as its own history. Text of somebody else would then have the weight of what the person asked for.
+
 **The audit log** says who shared an item or a chat and with how many people, and who withdrew one. It never holds a title.
 
-**Given up.** Somebody who was shown a copy can keep what they saw. Withdrawing does not take that back, and the screens will say so. A copy can hold a secret that does not look like one.
+**Given up.** Somebody who was shown a copy can keep what they saw. Withdrawing does not take that back, and the dialog for sharing says so. A copy can hold a secret that does not look like one.
 
-**Not built with this:** the screens, copies that follow their source, keeping a copy and going on with it as a chat of one's own, and an address for anyone.
+**Not built with this:** an address for anyone.
 
 **Checked by** `tests/unit/server/isolation.test.ts`, where a share is made for a third person and a second one tries every request on it and on its source.

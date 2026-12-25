@@ -23,6 +23,13 @@ An incognito chat cannot be shared. Neither the assistant nor a program with an 
 
 **Library** lists it under **Shared with me**, with a dot until you open it. A page that somebody shares does not run its script by itself. Press **Run this page's script** if you trust it. Some browsers cannot confine such a script, and there it never runs. What you enter in a shared page is not kept.
 
+**Keep a copy.** Both of these are on the page of the copy and in its row in the library. What you take is yours: it stays when the share is withdrawn, and the other person does not see what you do with it.
+
+- **Keep a copy** puts a shared item into your library, where you can change it.
+- **Continue as my own chat** makes a new chat of yours with the messages and items of the shared one, up to its last answer. A line marks where the copy ends. The assistant is given the last messages of it, at most 8,000 characters, as text that somebody else wrote. If you need something from further up, quote it in your message.
+
+You cannot have a copied reply answered again. Write a message, or change one of the copied ones, and go on from there. If the shared chat had read the web, tools of MCP servers ask before each use in your chat too.
+
 ## Change or withdraw a share
 
 **Library** lists yours under **What I share**.

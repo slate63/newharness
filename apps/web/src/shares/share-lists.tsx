@@ -3,14 +3,14 @@ import { useEffect, useState } from "react";
 import { attempt, call } from "../state/calls.ts";
 import { routeAddress } from "../state/route.ts";
 import { link } from "../state/session.ts";
-import { loadShares, shares, useSharing } from "../state/shares.ts";
+import { loadShares, shares, takeShare, useSharing } from "../state/shares.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/dialog.tsx";
 import { formatDay, formatWhen } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
-import { Notice } from "../ui/parts.tsx";
+import { ActionButton, Notice } from "../ui/parts.tsx";
 import { ShareDialog } from "./share-dialog.tsx";
 import "../styles/shares.css";
 
@@ -29,13 +29,14 @@ export function SharedWithMeList() {
       <h2>{words.withMe}</h2>
       <ul className="library-list">
         {list.map(({ id, kind, title, by, at, endsAt, isNew }) => (
-          <li key={id} className="library-row">
+          <li key={id} className="library-row share-mine">
             <Icon name={kind === "chat" ? "comment" : "skill"} />
             <div className="library-text">
               <a className="library-name" href={routeAddress({ screen: "shared", id })}><bdi>{title || strings.panel.untitled}</bdi></a>
               <p className="library-facts">{words.kinds[kind]}, <bdi>{words.from(by)}</bdi>, {formatWhen(at)}, {endOf(endsAt)}</p>
             </div>
             {isNew && <span className="unread" title={words.isNew}><span className="visually-hidden">{words.isNew}</span></span>}
+            <div className="library-actions"><ActionButton small look="quiet" aria-label={`${words.take[kind]}: ${title || strings.panel.untitled}`} busyLabel={words.taking} action={() => takeShare(id)}>{words.take[kind]}</ActionButton></div>
           </li>
         ))}
       </ul>

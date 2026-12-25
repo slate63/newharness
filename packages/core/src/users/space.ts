@@ -12,6 +12,9 @@ import { readUserSettings, writeUserSettings } from "../storage/settings.ts";
 /** Ends the name of a folder whose conversation is still being made. No id holds a point. */
 export const unfinished = ".unfinished";
 
+/** Told when a conversation is gone, whichever way it went. */
+export type DeletedListener = (space: UserSpace, conversationId: string) => void;
+
 /** Everything on the server that belongs to one person: one set of tables and one folder. */
 export class UserSpace {
   readonly id: string;
@@ -24,9 +27,11 @@ export class UserSpace {
   /** Conversations that are only asked about. They have no messages, and no list names them. */
   readonly #tried = new Map<string, StoredConversation>();
   readonly #tables: Store;
+  readonly #onDeleted: readonly DeletedListener[];
 
-  constructor(id: string, dataDir: string, tables: Store) {
+  constructor(id: string, dataDir: string, tables: Store, onDeleted: readonly DeletedListener[] = []) {
     this.id = id;
+    this.#onDeleted = onDeleted;
     this.folder = join(dataDir, "users", id);
     this.#incognitoFolder = join(dataDir, "incognito", id);
     mkdirSync(this.folder, { recursive: true, mode: 0o700 });
@@ -66,6 +71,7 @@ export class UserSpace {
     if (incognito) { this.#tables.endIncognito(incognito.key); this.#incognito.delete(id); }
     else this.conversations.delete(id);
     rmSync(this.conversationFolder(id, incognito !== undefined), { recursive: true, force: true });
+    for (const tell of this.#onDeleted) tell(this, id);
   }
   conversationFolder(id: string, incognito = this.#incognito.has(id)): string { return join(incognito ? this.#incognitoFolder : join(this.folder, "conversations"), id); }
 
@@ -91,6 +97,8 @@ export class UserSpaces {
   /** The files that conversations made. The files feature gives it what it needs. */
   readonly made = new MadeFiles();
   readonly pictures = new Pictures(this.made);
+  /** Called after a conversation of anybody is gone. Each listener catches its own errors, so that nothing it does can make a deletion fail. */
+  readonly onDeleted: DeletedListener[] = [];
   readonly #removed = new Set<string>();
   readonly #spaces = new Map<string, UserSpace>();
   readonly #dataDir: string;
@@ -106,7 +114,7 @@ export class UserSpaces {
     // Something may still finish for a person who has just been removed. It must not make a new, empty place for them.
     if (this.#removed.has(userId)) throw notFound("account");
     let space = this.#spaces.get(userId);
-    if (!space) this.#spaces.set(userId, (space = new UserSpace(userId, this.#dataDir, this.#tables)));
+    if (!space) this.#spaces.set(userId, (space = new UserSpace(userId, this.#dataDir, this.#tables, this.onDeleted)));
     return space;
   }
   stored(): string[] { return readdirSync(join(this.#dataDir, "users")); }

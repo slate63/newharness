@@ -88,18 +88,21 @@ export async function folderBytes(folder: string, { once = false } = {}): Promis
 
 /** How much disk each person takes, and the limit on it. Counting is slow, so a count is kept for a minute. */
 export class DiskUse {
-  readonly #folders: (userId: string) => string[];
+  readonly #folders: ((userId: string) => string[])[];
   readonly #most: () => number;
   readonly #known = new Map<string, { at: number; bytes: Promise<number>; /** Stored since the count began. */ added: number }>();
   readonly #last = new Map<string, number>();
   readonly #reserved = new Map<string, number>();
   readonly #tableBytes: (userId: string) => number;
-  constructor(folders: (userId: string) => string[], most: () => number, tableBytes: (userId: string) => number = () => 0) { this.#folders = folders; this.#most = most; this.#tableBytes = tableBytes; }
+  constructor(folders: (userId: string) => string[], most: () => number, tableBytes: (userId: string) => number = () => 0) { this.#folders = [folders]; this.#most = most; this.#tableBytes = tableBytes; }
+
+  /** More folders that count as a person's, such as what a feature keeps for them outside their own folder. */
+  also(folders: (userId: string) => string[]): void { this.#folders.push(folders); }
 
   bytes(userId: string, freshMs = 60_000): Promise<number> {
     const known = this.#known.get(userId);
     if (known && Date.now() - known.at < freshMs) return known.bytes;
-    const bytes = Promise.all(this.#folders(userId).map((folder) => folderBytes(folder))).then((sizes) => {
+    const bytes = Promise.all(this.#folders.flatMap((folders) => folders(userId)).map((folder) => folderBytes(folder))).then((sizes) => {
       const counted = sizes.reduce((sum, size) => sum + size.bytes, this.#tableBytes(userId));
       // Hiding a folder from the count does not make room.
       const total = sizes.every((size) => size.whole) ? counted : Math.max(counted, this.#last.get(userId) ?? 0);

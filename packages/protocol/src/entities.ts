@@ -618,6 +618,8 @@ export const ServerSettings = z.object({
   builtInMcp: z.boolean(),
   /** Whether commands may be interpreted by the built-in shell where the sandbox cannot run them. */
   builtInEngine: z.boolean(),
+  /** Whether people may show copies of single items and chats to others who have an account here. `address` would also allow an address that anyone can open, which is not built. */
+  sharing: z.enum(["off", "people", "address"]),
   limits: z.object({ openChats: z.number().int().min(1).max(100), runningJobs: z.number().int().min(1).max(50), turns: z.number().int().min(1).max(500),
     minutes: z.number().int().min(1).max(10_000), workspaceBytes: z.number().min(1e6).max(1e13), personBytes: z.number().min(1e6).max(1e14) }),
 });
@@ -633,6 +635,8 @@ export const ServerInfo = z.object({
   features: z.array(z.string()),
   /** The formats this build can make of an item. `exportsOf` says which suit which kind. */
   exports: z.array(ExportFormat).optional(),
+  /** What the administrator allows of sharing, so that every page knows. */
+  sharing: ServerSettings.shape.sharing,
 });
 export type ServerInfo = z.infer<typeof ServerInfo>;
 

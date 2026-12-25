@@ -744,6 +744,8 @@ export class WorkspaceManager {
     try {
       for (const listener of this.#onDelete) try { await listener(space, id); } catch (error) { this.#s.log(`Deleting workspace ${id}: ${String(error)}`); }
     } finally { this.#busy.delete(id); }
+    // A copy that is left stands for itself from now on, so what the original's lost trust kept from it is written down in the copy first.
+    for (const copy of this.#copiesBelow(space, id)) if (this.#stored(space, copy).trusted && !this.trusted(space, copy)) this.#write(space, copy, { trusted: false, checkedStand: null });
     space.db.run("DELETE FROM workspaces WHERE id = ?", id);
     space.db.run("DELETE FROM approval_rules WHERE workspace_id = ?", id);
     // Under its own id: what a copy shares with its original is kept there and stays.

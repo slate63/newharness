@@ -28,6 +28,9 @@ const types: Record<string, string> = {
 const ownUploads = ["/api/upload", "/api/project-file", "/api/skill", "/api/connector-bundle", "/api/workspace"];
 const ticketPath = /^\/api\/download\/([\w-]+)$/;
 
+/** The path of a request for the log. The address of a side-panel item or of a preview is the permission itself, so it is never written down. */
+export const loggedPath = (url: string | undefined): string => (url ?? "").split("?")[0]?.replace(/^\/(panel|preview)\/.*$/s, "/$1/…") ?? "";
+
 /** A route another feature adds: uploads, side-panel items, connector sign-in. Returns false when the path is not its own. */
 export type Route = (request: IncomingMessage, response: ServerResponse, url: URL, signedIn: () => Caller | undefined) => Promise<boolean>;
 
@@ -164,7 +167,7 @@ export function createCoreServer(services: Services, handlers: Handlers, dispatc
 
   const server = createServer((request, response) => {
     handle(request, response).catch((error: unknown) => {
-      if (!(error instanceof UserError)) config.log(`Request ${request.method} ${request.url?.split("?")[0]}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      if (!(error instanceof UserError)) config.log(`Request ${request.method} ${loggedPath(request.url)}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       if (response.headersSent) return response.destroy();
       const passing = error instanceof DatabaseError ? databaseProblem(error.code) : undefined;
       json(response, error instanceof UserError ? 400 : passing ? 503 : 500, { problem: error instanceof UserError ? error.message : (passing ?? "Something went wrong inside the server.") });

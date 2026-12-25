@@ -1,2 +1,0 @@
-#!/bin/sh
-echo "$@" >> "${NH_OPENED:-/tmp/opened-by-nobody}"

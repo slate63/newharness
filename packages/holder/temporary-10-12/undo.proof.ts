@@ -110,6 +110,12 @@ describe.skipIf(windows)("putting back", () => {
     renameSync(join(root, "d"), join(root, "gone")); f.again(); await turn("e"); const done = await f.back("all"); expect(done.restored).toEqual([]); expect(done.failed.map(({ path }) => path)).toEqual(["d/a"]); f.again(); await f.back("all"); expect(readFileSync(join(root, "gone", "a"), "utf8")).toBe(when === "before" ? "old" : "new");
     renameSync(join(root, "gone"), join(root, "d")); if (when === "after") f.again(); expect(await f.back("all")).toEqual({ restored: when === "before" ? [] : ["d/a"], ...all }); expect(text("d/a")).toBe("old");
   });
+  it("a link in the place of a folder that was just made is not removed", async () => {
+    mkdirSync(join(base, "theirs")); const by = { call: "n", ownerId: "u1", conversationId: "c1" };
+    await expect(f.undo.change(openFiles(root, { caller: "model" }), by, { path: "n/x", base: null, after: { hash: sha("x"), bytes: 1 }, signal: new AbortController().signal }, async () => { rmSync(join(root, "n"), { recursive: true }); symlinkSync(join(base, "theirs"), join(root, "n")); throw new Error("stopped"); })).rejects.toThrow("stopped");
+    expect(lstatSync(join(root, "n")).isSymbolicLink()).toBe(true); await f.back("all"); expect(lstatSync(join(root, "n")).isSymbolicLink()).toBe(true); expect(existsSync(join(base, "theirs"))).toBe(true);
+    const failing = f.undo.change(openFiles(root, { caller: "model" }), by, { path: "q/x", base: null, after: { hash: sha("x"), bytes: 1 }, signal: new AbortController().signal }, async () => { throw new Error("stopped"); }); await expect(failing).rejects.toThrow("stopped"); expect(existsSync(join(root, "q"))).toBe(false);
+  });
   it("what stands in the way is never touched, also with a yes", async () => {
     mkdirSync(join(base, "outside")); writeFileSync(join(base, "outside", "f"), "outside"); put("a", "a"); put("d/f", "f"); await f.write("a", "2"); await f.write("d/f", "2");
     rmSync(join(root, "a")); symlinkSync(join(base, "outside", "f"), join(root, "a")); renameSync(join(root, "d"), join(root, "was")); symlinkSync(join(base, "outside"), join(root, "d"));

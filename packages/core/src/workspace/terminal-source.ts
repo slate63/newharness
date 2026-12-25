@@ -29,9 +29,9 @@ export class Told<T extends unknown[]> {
 
 /**
  * Starts a shell on a terminal of its own in the sandbox, and answers once it runs. `over` is awaited when everything it started has ended, and
- * gives a last line for the person, or nothing. It is awaited too when the shell could not start.
+ * gives a last line for the person, or nothing. It is awaited too when the shell could not start. `heard` gets what is printed, as it comes.
  */
-export async function openSandboxed(policy: SandboxPolicy, { cols, rows }: { cols: number; rows: number }, over: () => Promise<string>): Promise<TerminalSource> {
+export async function openSandboxed(policy: SandboxPolicy, { cols, rows }: { cols: number; rows: number }, over: () => Promise<string>, heard?: (bytes: Uint8Array) => void): Promise<TerminalSource> {
   const data = new Told<[Uint8Array]>();
   const busy = new Told<[boolean]>();
   const end = new Told<[number | null, string]>();
@@ -62,7 +62,7 @@ export async function openSandboxed(policy: SandboxPolicy, { cols, rows }: { col
       const content = received.subarray(5, 5 + length);
       received = received.subarray(5 + length);
       if (!isRunning) { isRunning = true; isStarted(); }
-      if (kind === "d") data.tell(content);
+      if (kind === "d") { data.tell(content); heard?.(content); }
       else if (kind === "b") busy.tell(content.toString("latin1") === "1");
       else if (kind === "x" && length === 4) code = content.readInt32BE(0);
     }

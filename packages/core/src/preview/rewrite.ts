@@ -14,8 +14,8 @@ type Find = (text: string, isFresh: boolean) => Edit[];
 type StartTag = Parameters<RewritingStream["emitStartTag"]>[0];
 type Attribute = StartTag["attrs"][number];
 
-/** The script of the app that stands first in every page of a preview. */
-const ownScript = `<script src="/panel-lib/preview.js"></script>`;
+/** The script of the app that stands first in every page of a preview. `at`: where the page stands, when that is not the address it was asked for. */
+const ownScript = (at: string | undefined): string => `<script src="/panel-lib/preview.js"${at === undefined ? "" : ` data-at="${inAttribute(at)}"`}></script>`;
 /** A script or style inside a page is held whole until it ends. One that is longer is passed on as it is. */
 const longestHeld = 20 * 1024 * 1024;
 /** How much of a stylesheet or script is kept back at the end of a chunk, so that nothing to change is cut in two. */
@@ -194,7 +194,7 @@ type Held = { kind: "script" | "style" | "noscript" | "map"; /** A start tag tha
  * Reads a page piece by piece. `home` is the page's own folder below the prefix, as a path that ends with `/`. A piece of a page (`isPiece`) is what stands inside `<noscript>`:
  * a browser that runs no scripts reads it as part of the page, so it is made to fit like the page, and nothing of the app's own is put before it.
  */
-function reading(prefix: string, home: string, isPiece: boolean): { read: (text: string) => string; end: () => string } {
+function reading(prefix: string, home: string, isPiece: boolean, at?: string): { read: (text: string) => string; end: () => string } {
   const fit = below(prefix);
   const css = inCss(fit);
   const page = new Reader();
@@ -207,7 +207,7 @@ function reading(prefix: string, home: string, isPiece: boolean): { read: (text:
   const begin = (): void => {
     if (hasBegun) return;
     hasBegun = true;
-    page.emitRaw(ownScript);
+    page.emitRaw(ownScript(at));
   };
   /**
    * A base with the page's own folder below the prefix, so that `a.js` is found when the address shown is the page's own path. It comes before the first tag that can name an address.
@@ -359,21 +359,39 @@ function reading(prefix: string, home: string, isPiece: boolean): { read: (text:
   };
 }
 
+/** What is done with a text longer than `most` bytes: its rest is passed on as it is, or, with `isWhole`, nothing more of it is given and the stream fails. */
+export type Longest = { most: number; isWhole?: boolean };
+/**
+ * How a page was asked for. `at`: its own path below the prefix, with its query, when the browser asked for another one and was led here. `isPiece`: a script of the page asked,
+ * and puts the answer into the page that is there already, so nothing of the app's own is put before it.
+ */
+export type HowAsked = { at?: string | undefined; isPiece?: boolean; longest?: Longest };
+
 /** A stream that reads bytes as UTF-8 and writes what `read` and, at the end, `end` make of them. */
-function through(read: (text: string) => string, end: () => string): Transform {
+function through(read: (text: string) => string, end: () => string, longest: Longest = { most: Infinity }): Transform {
   const decoder = new TextDecoder();
+  let taken = 0;
+  let isPassed = false;
   return new Transform({
     transform(chunk: Buffer | string, _encoding, done) {
-      try { done(null, read(typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true }))); } catch (error) { done(error instanceof Error ? error : new Error(String(error))); }
+      if (isPassed) { done(null, chunk); return; }
+      try {
+        taken += chunk.length;
+        isPassed = taken > longest.most;
+        if (isPassed && longest.isWhole) throw new Error("The text is too long.");
+        const text = typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+        done(null, isPassed ? read(text + decoder.decode()) + end() : read(text));
+      } catch (error) { done(error instanceof Error ? error : new Error(String(error))); }
     },
     flush(done) {
+      if (isPassed) { done(); return; }
       try { done(null, read(decoder.decode()) + end()); } catch (error) { done(error instanceof Error ? error : new Error(String(error))); }
     },
   });
 }
 
 /** A stream that makes the changes `find` names, also where one lies across two chunks. */
-function replacing(find: Find): Transform {
+function replacing(find: Find, longest?: Longest): Transform {
   // The last of what was written, for what a change needs to see before itself, and what is not yet written.
   let context = "";
   let kept = "";
@@ -392,27 +410,27 @@ function replacing(find: Find): Transform {
     kept = text.slice(cut);
     return out;
   }
-  return through((text) => next(text, false), () => next("", true));
+  return through((text) => next(text, false), () => next("", true), longest);
 }
 
 /**
  * For a page: the app's script first, a base with the page's own folder, an import map before the first script, and the prefix before every address that begins at the top of the site,
  * in `src`, `href`, `action`, `formaction`, `poster`, `data` and `srcset`, in styles and in the scripts written into the page. A `<meta http-equiv="refresh">` that leads elsewhere is taken out.
  * `prefix` is `/preview/<token>` or `/preview/<token>/~<port>`. `folder` is the page's folder below it as the names of its steps, not encoded: "" for the top, `docs/old` for a page in there.
- * The caller passes text above 20 MB on without it.
+ * Of a file the caller passes text above 20 MB on without it.
  */
-export function rewriteHtml(prefix: string, folder: string): Transform {
+export function rewriteHtml(prefix: string, folder: string, { at, isPiece = false, longest }: HowAsked = {}): Transform {
   const steps = folder.split("/").filter((step) => step !== "").map((step) => encodeURIComponent(step));
-  const page = reading(prefix, `${prefix}/${steps.map((step) => `${step}/`).join("")}`, false);
-  return through(page.read, page.end);
+  const page = reading(prefix, `${prefix}/${steps.map((step) => `${step}/`).join("")}`, isPiece, at);
+  return through(page.read, page.end, longest);
 }
 
 /** For a stylesheet: the prefix in `url(/…)` and `@import "/…"`. */
-export function rewriteCss(prefix: string): Transform {
-  return replacing(inCss(below(prefix)));
+export function rewriteCss(prefix: string, longest?: Longest): Transform {
+  return replacing(inCss(below(prefix)), longest);
 }
 
 /** For a script: what moves the page calls the app's script, which knows the prefix. So the prefix is not needed here; it is taken as for the other two. */
-export function rewriteScript(_prefix: string): Transform {
-  return replacing(inScript);
+export function rewriteScript(_prefix: string, longest?: Longest): Transform {
+  return replacing(inScript, longest);
 }

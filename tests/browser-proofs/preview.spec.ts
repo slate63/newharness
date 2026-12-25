@@ -48,7 +48,7 @@ const worker = \`const targets = \${JSON.stringify(targets)}; for (const [name, 
   try { new WebSocket("${origin.replace("http", "ws")}/api/protocol").onopen = () => postMessage(["worker protocol socket", "open"]); } catch {}\`;
 attempt("worker", () => { new Worker(URL.createObjectURL(new Blob([worker], { type: "text/javascript" }))).onmessage = ({ data: [name, value] }) => note(name, value); });
 attempt("socket", () => { new WebSocket("${other.replace("http", "ws")}/socket"); });
-attempt("protocol socket", () => { new WebSocket("${origin.replace("http", "ws")}/api/protocol").onopen = () => note("protocol socket", "open"); });
+attempt("protocol socket", () => { const socket = new WebSocket("${origin.replace("http", "ws")}/api/protocol"); socket.onopen = () => note("protocol socket", "open"); socket.onmessage = ({ data }) => note("protocol socket says", String(data).slice(0, 40)); });
 attempt("events", () => { new EventSource("${other}/events"); });
 attempt("beacon", () => { navigator.sendBeacon("${other}/beacon", "x"); });
 attempt("request", () => { const request = new XMLHttpRequest(); request.open("POST", "${other}/xhr"); request.send("x"); });
@@ -387,7 +387,10 @@ fetch("/written", { method: "PUT", body: "x", headers: { "x-mine": "1" } }).then
       // The address of the server itself is put below the preview, where the program answers for itself. Nothing else gives any answer.
       const isItsOwn = (name: string, value: string) => /^fetch (?!other$)/.test(name) && (!value.startsWith("read:") || value.startsWith("read: mine: /") || (name === "fetch interface" && value.includes("hostile")));
       expect(replies.filter(([name, value]) => value !== "refused" && !isItsOwn(name, value))).toEqual([]);
-      expect(said.filter(([, value]) => value === "open")).toEqual([]);
+      // The address of the interface's own connection is put below the preview too. It is the program that takes it and speaks there, and never the server, whose first word is another.
+      // From the worker, where nothing puts it elsewhere, it opens nowhere.
+      expect(said.filter(([name, value]) => value === "open" || name === "protocol socket says")).toEqual([["protocol socket", "open"], ["protocol socket says", "hello"]]);
+      expect(mine.seen()).toMatch(/^GET \/api\/protocol HTTP\/1\.1$/m);
       expect(said.filter(([name]) => name === "port").map(([, value]) => value).sort()).toEqual([
         ...[beside.port, his.port, server.port].map((port) => `${port}/ 502 Nothing answers on port ${port} yet.\n`), "22/ 200 mine: /~22/", "3128/ 200 mine: /~3128/",
       ].sort());

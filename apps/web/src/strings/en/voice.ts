@@ -19,7 +19,7 @@ export const voice = {
   /** Stands in the message where something was said. */
   mark: (number: number) => `[not understood ${number}]`, failed: (count: number) => (count === 1 ? "One part was not understood." : `${count} parts were not understood.`), tryAgain: "Try again",
 
-  settings: "Speaking and listening", settingsHelp: "For \"Read aloud\" under a reply and for the microphone in the message box.",
+  settings: "Speaking and listening", settingsHelp: "For \"Read aloud\" under a reply, for the microphone in the message box, and for talking.",
   readWith: "Read aloud with", device: "The voices of this device", server: "The server's voice", deviceHelp: "The text does not leave this device. Voices that send it to their maker are left out.",
   serverHelp: (machine: string) => `The text goes to ${machine}, which makes the sound. This server keeps none of it.`, serverGone: "The server has no model for speaking at the moment.",
   voice: "Voice", voiceHelp: "Used for replies in its language. Another language gets a voice of its own.", anyVoice: "Chosen by this device", voiceAway: "Your voice from another device", firstVoice: "The first one",
@@ -28,5 +28,19 @@ export const voice = {
   dictateWith: "Dictate with", dictateServer: "The server's model", dictateDevice: "Recognition on this device", dictateOff: "Nothing, hide the microphone",
   hears: (machine: string) => `What you say goes to ${machine} and is turned into text there. This server keeps none of it.`, hearsHere: "What you say is turned into text on this device and does not leave it.",
   toAddress: "Set up a safe address", toModels: "Choose a model",
+  turnPause: "End of what you say", turnPauseHelp: "For talking. After this much quiet, what you said is sent.", seconds: (seconds: number) => (seconds === 1 ? "1 second" : `${seconds} seconds`),
   language: "Language", languageHelp: "The one you speak, and the one replies are read in.", anyLanguage: "Recognised each time",
+
+  talk: {
+    talk: "Talk", talkHint: "Talk with the assistant without using your hands", end: "End",
+    listening: "Listening", thinking: "Thinking", speaking: "Speaking", paused: "Paused. Tap to go on.",
+    tapThinking: "Tap to say something else", tapSpeaking: "Tap to stop it and speak",
+    /** Why it cannot be used here. */
+    needsServer: "Talking needs the server's model for listening. You chose recognition on this device under Settings, General.",
+    noServerVoice: "The server has no model for speaking. Choose the voices of this device under Settings, General.", noDeviceVoice: "This browser has no voice of its own. Choose the server's voice under Settings, General, if there is one.",
+    /** Why it stopped. */
+    hearNothing: "I hear nothing. Tap to go on.", notUnderstood: "I could not understand that. Say it again, or type it.", because: (words: string, reason: string) => (reason ? `${words} (${reason})` : words),
+    connectionLost: "The connection is lost. Tap to go on when it is back.", takesLong: "The model takes long. The answer will be in the chat.", needDecision: "I need your decision on the screen.",
+    voiceStopped: "The voice stopped. Tap to go on.", replyFailed: "The answer broke off. Tap to ask again.",
+  },
 } as const;

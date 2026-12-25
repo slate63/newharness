@@ -70,6 +70,37 @@ The sound is only ever in memory, on your device and on the server. No file, no 
 | "The browser blocks the microphone for this address." | Allow it in the browser's settings for this page. |
 | The phone asks for the microphone each time | An app installed on an iPhone does that at every start. |
 
+## Talking
+
+In a chat that has begun, **Talk** stands below the message box. It opens a view over the whole screen: you speak, the assistant answers aloud, and then it listens again. Everything said also stands in the chat, word for word.
+
+| On the screen | What happens |
+|---|---|
+| **Listening** | Speak. When you have been quiet for a moment, what you said is sent by itself |
+| **Thinking** | Your words are turned into text and the answer begins. After two seconds a soft tone says that you were heard |
+| **Speaking** | The answer is spoken from its first sentence on, while the rest is still being written |
+| **Paused** | The microphone is off |
+
+Tap the large sign while it speaks or thinks, and it listens to you again. What it had not said yet stays in the chat. **Pause** turns the microphone off, **End** closes the view. While it speaks, nothing you say is heard.
+
+The assistant is asked to answer in one to three short sentences and does not think at length first.
+
+It needs a safe address and a model for listening, as dictating does. It speaks with the voice you chose for reading aloud: one of this device, or the server's. If you chose recognition on the device for dictating, talking cannot be used, because it needs the server's model. If you hid the microphone, **Talk** is hidden too.
+
+How long you have to be quiet is set under **Settings**, **General**, **Speaking and listening**: **End of what you say**, from 0.6 to 2 seconds. Choose more if it interrupts you, less if it answers too slowly. After two minutes without any quiet, what was said so far is sent.
+
+Nothing is allowed or answered by voice. When the assistant needs a decision, it goes silent and shows the card. Decide on the screen, then tap **Go on**. Talking works only in chats, not in agent work.
+
+The screen stays on while you talk, if the browser can do that. When you lock the phone or turn to another page, talking pauses and the microphone is given back.
+
+| What you see | What it means |
+|---|---|
+| "I hear nothing. Tap to go on." | Three times in a row there was no word, or nobody spoke for a minute. |
+| "I could not understand that. Say it again, or type it." | The speech program failed twice at what you said. |
+| "The connection is lost. Tap to go on when it is back." | What could not be sent waits in the message box. |
+| "The model takes long. The answer will be in the chat." | There was no answer for a minute. It is still being written. |
+| "The answer broke off. Tap to ask again." | The model failed. A tap sends the same words again. |
+
 ## Models for speech
 
 For administrators. Under **Settings**, **Models**, **Which model does what** there is **Listening** and **Speaking**. They can be on different connections, and **Test speech** tries both with one sentence.

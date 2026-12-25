@@ -5,6 +5,8 @@ import { listFiles, type WritableFiles } from "./scope.ts";
 
 export const helperNames = ["scout", "builder", "checker", "reviewer", "joiner"] as const;
 export type HelperKind = (typeof helperNames)[number];
+/** Those that a chat can start. They only look, because a chat has no workspace that helpers could share. */
+export const chatHelpers = ["scout", "reviewer"] as const satisfies readonly HelperKind[];
 /** What a helper's conversation carries. `kind` is one of the five, or with `own` the name of a helper that a person described. `files` is null when it was given none. `reports` says that its brief holds what other helpers reported, or other text that the person did not write. `private` is what those helpers read of the person's own. */
 export type Helper = { kind: string; files: string[] | null; taskId: string; reports?: boolean; own?: OwnCopy; private?: PrivateSource[] };
 /** Which text that the person did not write came before a note. */

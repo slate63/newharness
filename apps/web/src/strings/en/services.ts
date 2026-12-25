@@ -10,7 +10,6 @@ export const services = {
   otherPaste: "Started again in another way: you now bring the address back yourself. Open the sign-in page again.", otherItself: "Started again in another way: the service now sends you back here by itself. Open the sign-in page again.",
   clientSecret: "Client secret", hasSecret: "The service also gave me a client secret", secretNeedsId: "Enter the client ID that the secret belongs to.",
   choose: "Choose a service", search: "Search services", noHits: "No service matches that.", all: "All services",
-  none: "There is no service to choose here yet.", noneHelp: "A service is listed once somebody has signed in to it and used it with NewHarness. Until then you can connect one by its address, which the service gives in its own help pages.", enterAddress: "Enter an address",
   categories: { mail: "Mail and calendar", files: "Files", notes: "Notes and tasks", work: "Work", code: "Code", home: "Home", reference: "Reference" },
   needs: { register: "Sign in", "own-address": "Sign in", key: "Needs a key", "own-app": "Needs an app of your own (about 10 minutes)", "app-password": "App password", none: "Needs nothing" },
   untried: "Not tried yet", untriedHelp: "Nobody has reported yet that this works. A step may look different at the service, or connecting may fail.", checked: (day: string) => `Checked on ${day}`,

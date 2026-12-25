@@ -16,7 +16,6 @@
 .service-needs { max-width: 20rem; color: var(--muted); font-size: var(--small); text-align: end; }
 .service-blocked { grid-column: 1 / -1; display: flex; gap: 0.4rem; color: var(--warn); font-size: var(--small); }
 .service-blocked .icon { flex: none; margin-top: 0.1rem; }
-.no-services { display: grid; gap: 0.6rem; padding-block: 0.5rem; }
 .service-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1rem 1rem; }
 section.service-page { display: grid; gap: 0.9rem; }
 .service-page h3 { font-size: 1.125rem; }

@@ -2,18 +2,18 @@ import { isPrivateAddress } from "./addresses.ts";
 
 /** Everything the server may open a connection for, one for each way out. A purpose reaches nothing until it is given hosts. */
 export const purposes = [
-  "model", "connector", "git", "sandbox", "package", "update", "search", "web", "certificate", "notify", "hook", "plugin", "feed", "server", "browser",
+  "model", "connector", "git", "sandbox", "package", "update", "search", "web", "certificate", "notify", "hook", "plugin", "feed", "server", "browser", "registry",
 ] as const;
 export type Purpose = (typeof purposes)[number];
 
 /** Whether listing a private address opens it for a purpose. "own": only when it is listed for that purpose itself. "never": for these every host is a public one, so a name that leads to a private address is a mistake or a trap. */
 export const reachesPrivate: Record<Purpose, "listed" | "own" | "never"> = {
   model: "listed", connector: "listed", git: "listed", sandbox: "listed", package: "listed", update: "listed", search: "listed", web: "never", certificate: "never",
-  notify: "own", hook: "listed", plugin: "listed", feed: "listed", server: "listed", browser: "never",
+  notify: "own", hook: "listed", plugin: "listed", feed: "listed", server: "listed", browser: "never", registry: "listed",
 };
 
 /** How a refusal names a purpose, where its own name would not be understood. */
-const words: Partial<Record<Purpose, string>> = { connector: "an MCP server", web: "a web page", certificate: "a certificate", notify: "notifications", browser: "the browser window" };
+const words: Partial<Record<Purpose, string>> = { connector: "an MCP server", web: "a web page", certificate: "a certificate", notify: "notifications", browser: "the browser window", registry: "the registry of MCP servers" };
 const webPorts = [80, 443];
 
 export type EgressPolicy = {

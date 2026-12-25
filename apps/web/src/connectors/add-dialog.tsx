@@ -51,7 +51,7 @@ export function AddConnectorDialog({ onClose }: { onClose: () => void }) {
         <>
           {!picked && <div className="segments" role="group" aria-label={words.waysLabel}>{ways.map((each) => <Button key={each} small aria-pressed={each === way} onClick={() => setWay(each)}>{wayNames[each]}</Button>)}</div>}
           {/* Kept while one of its services is shown, with what was searched for. */}
-          {way === "service" && <div ref={list} className="service-list" hidden={picked !== null}><ServicePicker onPick={setPicked} onAddress={() => setWay("remote")} /></div>}
+          {way === "service" && <div ref={list} className="service-list" hidden={picked !== null}><ServicePicker onPick={setPicked} /></div>}
           {page}
           {(way === "remote" || way === "program") && <div className="service-list" hidden={picked !== null}><DefinitionForm key={way} type={way} onClose={onClose} onSaved={(saved) => finish([saved])} onDraft={(draft) => setDrafts([draft])} onService={setPicked} /></div>}
           {way === "config" && <ReadConfig onFound={setDrafts} onClose={onClose} />}
@@ -107,7 +107,7 @@ function ReadBundle({ onFound, onClose }: { onFound: (draft: ConnectorDraft) => 
 type Chosen = { draft: ConnectorDraft; include: boolean; name: string; values: Record<string, string>; /** The computer that is to run it, or null for the server. */ device: string | null };
 
 /** What a config file or bundle holds, before anything is saved. */
-function Drafts({ drafts, onService, onClose, onSaved }: { drafts: ConnectorDraft[]; onService: (service: Service) => void; onClose: () => void; onSaved: (saved: Connector[]) => void }) {
+export function Drafts({ drafts, onService, onClose, onSaved, isPicked = false }: { drafts: ConnectorDraft[]; /** Whether the person came here for exactly this one. */ isPicked?: boolean; onService: (service: Service) => void; onClose: () => void; onSaved: (saved: Connector[]) => void }) {
   const [list, setList] = useState<Chosen[]>(() => drafts.map((draft) => ({ draft, include: true, name: draft.name, values: Object.fromEntries(draft.wanted.map((want) => [want.name, want.initial])), device: null })));
   const [sharing, setSharing] = useSharing(null);
   const [saved, setSaved] = useState<Connector[]>([]);
@@ -130,7 +130,7 @@ function Drafts({ drafts, onService, onClose, onSaved }: { drafts: ConnectorDraf
   };
   return (
     <>
-      <p>{words.found(list.length)}</p>
+      {!isPicked && <p>{words.found(list.length)}</p>}
       {list.map((each, index) => (
         <article key={each.draft.name} className="draft" aria-label={each.draft.name}>
           {drafts.length > 1 && <label className="radio"><input type="checkbox" checked={each.include} onChange={(event) => change(index, { include: event.target.checked })} />{words.include(each.draft.name)}</label>}
@@ -158,7 +158,7 @@ function Drafts({ drafts, onService, onClose, onSaved }: { drafts: ConnectorDraf
       {problem}
       <div className="dialog-actions dialog-actions-stay">
         <Button onClick={onClose}>{strings.cancel}</Button>
-        <ActionButton look="primary" blocked={blocked} busyLabel={strings.saving} action={save}>{words.saveMany(chosen.length)}</ActionButton>
+        <ActionButton look="primary" blocked={blocked} busyLabel={strings.saving} action={save}>{isPicked ? words.addThis : words.saveMany(chosen.length)}</ActionButton>
       </div>
     </>
   );

@@ -13,6 +13,7 @@ import { SelectField, Switch, TextArea, TextField } from "../ui/field.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { FoldersPart } from "./offered-folders.tsx";
 import { Part } from "./part.tsx";
+import { RegistryPart } from "./registry-settings.tsx";
 import { WebPart } from "./web-settings.tsx";
 
 const words = strings.server;
@@ -53,6 +54,7 @@ export function ServerSettingsScreen() {
         {settings.updateCheck && <Newest />}
       </Part> : <Part plain title={words.version(info.version)}><p className="help">{words.version(info.version)}</p></Part>}
       {info.features.includes("web") && <WebPart allowedPrivate={settings.allowedPrivate} />}
+      <RegistryPart allowedPrivate={settings.allowedPrivate} />
       <Part plain title={words.second}><Switch label={words.second} help={words.secondHelp} checked={settings.requireSecondFactor} onChange={(requireSecondFactor) => update({ requireSecondFactor })} /></Part>
       <Part plain title={words.addresses}><Lines label={words.addresses} help={words.addressesHelp} saved={settings.allowedPrivate} most={200} onSave={(allowedPrivate) => update({ allowedPrivate })} /></Part>
       <Part plain title={words.hosts}><Lines label={words.hosts} help={words.hostsHelp} saved={settings.hostList} most={500} onSave={(hostList) => update({ hostList })} /></Part>

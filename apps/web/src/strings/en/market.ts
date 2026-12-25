@@ -1,0 +1,22 @@
+export const market = {
+  tabs: "MCP servers", own: "Your MCP servers", discover: "Discover",
+  lead: "MCP servers that other people make. Being listed here is no guarantee. Nothing is installed or contacted before you agree to it.",
+  search: "Search this list", noHits: "Nothing in this list matches that.", all: "All", categoriesLabel: "Kind of MCP server", member: "Your administrator adds MCP servers here. You can look at what there is.",
+  picked: "Projects on GitHub", pickedHelp: "Programs whose source anybody can read. They run in the sandbox of this server, or on a computer you choose.",
+  services: "From the services themselves", servicesHelp: "MCP servers that a company runs for its own service, and accounts at mail and file providers.",
+  look: "Look", lookAt: (name: string) => `Look at ${name}`, added: "Added", at: (host: string) => `At ${host}`, asProgram: "As a program",
+  publisher: "Publisher", source: "Source", site: "Website", noSource: "It does not say where its source is.", licence: "Licence", version: "Version",
+  where: "Where it runs", runsHere: "As a program, in the sandbox of this server or on a computer you choose. One fixed copy is installed after you agree.", runsThere: (host: string) => `At its publisher, ${host}. It receives what the assistant sends to its tools.`,
+  contacts: "It needs to reach", contactsNothing: "Nothing.", contactsUnknown: "Its publisher does not say. It reaches only hosts that you allow.", asks: "It asks you for", asksNothing: "Nothing.",
+  untried: "Not tried yet", untriedText: (day: string) => `The source was read on ${day}. Nobody has reported yet that this works with NewHarness.`, checkedText: (day: string) => `Tried with NewHarness on ${day}.`,
+  unchecked: "Not checked by us", uncheckedText: (host: string) => `All of this is what its publisher told ${host}. Anybody can be listed there. Add it only if you know and trust the publisher.`,
+  cannot: "It cannot be added here", way: "How to add it", withKey: (way: string) => `${way}, with a key`, withoutKey: (way: string) => `${way}, without a key`,
+  registry: "Search a registry", registryHelp: (host: string) => `A large public list that nobody at NewHarness checks. What you type here is sent to ${host}.`, registrySearch: "Search the registry", find: "Search", tooShort: "Enter at least two letters.", finding: "Searching", registryNone: "The registry has nothing under that name. It looks only at names.", more: "Show more",
+  noRegistry: "You can also let people search a registry of MCP servers.", openSettings: "Open the server settings",
+  setting: {
+    title: "MCP registry", help: "Lets people search a public list of MCP servers under MCP, Discover. Without one, only the list that ships with NewHarness is shown.",
+    address: "Address of the registry", example: "https://registry.modelcontextprotocol.io",
+    facts: "The best-known one is registry.modelcontextprotocol.io. It lists tens of thousands of MCP servers, checks hardly any of them, and calls itself a preview. It sees the words people search for and the address of this server, but not who searches.",
+    saved: "Saved.", private: "Allow this private address", tick: "Tick that this private address is allowed first",
+  },
+} as const;

@@ -1,4 +1,4 @@
-import { accountHosts, type AddedService, type Connector, type ConnectorDraft, type ConnectorTransport, type Params, type Service, serverSlug, serviceAddress, ServerSettings } from "@newharness/protocol";
+import { accountHosts, type AddedService, type Connector, type ConnectorTransport, type Params, type Service, serverSlug, serviceAddress, ServerSettings } from "@newharness/protocol";
 import { hostMatches } from "@newharness/nethelper";
 import { isPrivateHost } from "../address/reach.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -22,8 +22,6 @@ const noPersonal = "Personal MCP servers are not available yet.";
 /** Stands for the host of an entry whose address the person gives. */
 const asked = "{host}";
 
-/** Those people may see: tried ones, and on a server that says so the others too. */
-const offered = ({ config }: Services): ServiceEntry[] => entries.filter(({ checked }) => checked !== "" || config.untriedServices === true);
 const mayAddOwn = (s: Services, { user }: Caller): boolean => user.role === "administrator" || s.features.has("personal-connectors");
 /** The first of these hosts that this person may not have contacted. One without a port is reached at the port of https. */
 const unlisted = (s: Services, { user }: Caller, hosts: readonly string[]): string | undefined => hosts.find((entry) => { const [host, port] = hostAndPort(entry); return !s.mayReach(user.id, host, port ?? 443); });
@@ -35,18 +33,12 @@ function blockedFor(s: Services, caller: Caller, { hosts }: ServiceEntry): strin
   const host = unlisted(s, caller, hosts.filter((each) => each !== asked));
   return host === undefined ? "" : mustAllow(host);
 }
-/** Names an entry only to those who find it in their list. Others are told how it goes without one. */
-export function withListed(s: Services, draft: ConnectorDraft): ConnectorDraft {
-  const { instead } = draft;
-  if (!instead?.serviceId || offered(s).some(({ id }) => id === instead.serviceId)) return draft;
-  return { ...draft, instead: { serviceId: null, text: `${instead.text} Add it by the address for MCP that stands in the help pages of the service.` } };
-}
 /** The list as this person sees it. What is only for the server, such as headers and permissions, stays here. Nothing is contacted. */
 export function servicesFor(s: Services, caller: Caller): Service[] {
   const { origin } = caller;
   const places = { "{return}": returnAddress(origin, wayBack(origin, undefined)), "{origin}": origin };
   const fill = (text: string) => Object.entries(places).reduce((filled, [name, value]) => filled.replaceAll(name, value), text);
-  return offered(s).map((entry) => {
+  return entries.map((entry) => {
     const { id, name, category, summary, kind, address, asksAddress, hosts, shareable, ways, access, reads, changes, sees, manageUrl, checked, quietTools } = entry;
     return {
       id, name, category, summary, kind, address, asksAddress, hosts, shareable, reads, changes, sees, manageUrl, checked, quiet: kind === "account" || quietTools.length > 0, blocked: blockedFor(s, caller, entry),
@@ -127,7 +119,7 @@ export async function addService(s: Services, caller: Caller, input: AddServiceI
   const { user } = caller;
   const isAdministrator = user.role === "administrator";
   if (!isAdministrator && (input.scope === "shared" || input.offerToMembers || input.allowPrivate)) throw new UserError("refused", "Only an administrator can do this.");
-  const entry = offered(s).find(({ id }) => id === input.serviceId);
+  const entry = entries.find(({ id }) => id === input.serviceId);
   if (!entry) throw notFound("service");
   const blocked = blockedFor(s, caller, entry);
   if (blocked) throw new UserError(blocked === noPersonal ? "unavailable" : "refused", blocked);
@@ -208,7 +200,7 @@ export async function startNextcloud(s: Services, caller: Caller, { address, all
   const { user } = caller;
   const isAdministrator = user.role === "administrator";
   if (!isAdministrator && allowPrivate) throw new UserError("refused", "Only an administrator can do this.");
-  const entry = offered(s).find(({ id }) => id === nextcloudId);
+  const entry = entries.find(({ id }) => id === nextcloudId);
   if (!entry) throw notFound("service");
   const blocked = blockedFor(s, caller, entry);
   if (blocked) throw new UserError(blocked === noPersonal ? "unavailable" : "refused", blocked);

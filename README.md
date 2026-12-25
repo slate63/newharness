@@ -212,7 +212,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - Nothing answers without a model program that is running and that the server can reach.
 - Scripts in pages the model writes run only in Chromium-based browsers, version 161 or later. Elsewhere such pages are shown without scripts. The reason is in [decision record 0003](docs/decisions/0003-page-scripts.md).
 - There is no finished desktop app and no offline copy.
-- The list of ready-made services to connect is empty until somebody has tried them. MCP servers can be added by their address.
+- Nobody has tried the listed services and MCP servers with NewHarness yet. Each says so.
 - The ways to a safe address were tested with pretended services only, not yet with a real name service, certificate authority, router, NAS proxy or phone.
 - The four services for searching the web were tested with pretended answers only, not yet with the real ones. What a web page can still bring about is in the [guide](docs/guide/web.md#what-is-protected-and-what-remains).
 - Research was tested with a scripted model and pretended sites only. How good its reports are with a real model, and how long they take, is not measured yet.

@@ -251,6 +251,13 @@ Every change here needs your password.
 | **Searches each day, one person** | They start again at midnight UTC | 200, from 1 to 10,000 |
 | **Never open these sites** | Everything below a site is blocked with it | empty, 500 sites |
 
+**MCP registry.** The [guide](../guide/services.md#a-registry) says what people see.
+
+| Setting | What it does | At first and limits |
+|---|---|---|
+| **Address of the registry** | Where people may search for MCP servers, such as `https://registry.modelcontextprotocol.io`. Empty: only the list that ships with the app | empty |
+| **Allow this private address** | Shown for a registry in your own network | |
+
 **Limits for each person.** [Limits](../administration.md#limits) in the administration guide says what happens when one is reached.
 
 | Setting | What it limits | At first | From | To |

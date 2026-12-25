@@ -14,6 +14,7 @@ import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Loading } from "../ui/parts.tsx";
 import { StateMark } from "../ui/state-mark.tsx";
 import { AddConnectorDialog } from "./add-dialog.tsx";
+import { Discover } from "./discover.tsx";
 import { ConnectorDetail } from "./connector-detail.tsx";
 import { BuiltInDetail, BuiltInRow } from "./built-in.tsx";
 import { type AddedConnector, isAdded, nextStep, whereItRuns, type Step } from "./form.ts";
@@ -22,14 +23,24 @@ import { StepDialog } from "./step-dialogs.tsx";
 
 const words = strings.connectors;
 
+/** Stands where the id of an MCP server would. Shows what can be added instead of what is there. */
+export const discoverId = "discover";
+
 export function ConnectorsScreen({ id }: { id: string | null }) {
+  const discover = id === discoverId;
   const list = useStore(connectors, (state) => state.list);
   const connector = list?.find((each) => each.id === id);
   return (
     <>
-      <ScreenHead title={connector?.name ?? words.title}>{id !== null && <a className="button button-quiet button-small" href={routeAddress({ screen: "connectors", id: null })}><Icon name="chevronLeft" size={16} />{words.back}</a>}</ScreenHead>
+      <ScreenHead title={connector?.name ?? words.title}>{id !== null && !discover && <a className="button button-quiet button-small" href={routeAddress({ screen: "connectors", id: null })}><Icon name="chevronLeft" size={16} />{words.back}</a>}</ScreenHead>
       <div className="screen-body">
-        {!list ? <Loading /> : id === null ? <ConnectorList list={list} /> : connector ? (isAdded(connector) ? <ConnectorDetail key={connector.id} connector={connector} /> : <BuiltInDetail connector={connector} />) : <p>{words.gone}</p>}
+        {(id === null || discover) && (
+          <nav className="segments" aria-label={strings.market.tabs}>
+            <a className="button button-plain button-small" href={routeAddress({ screen: "connectors", id: null })} aria-current={discover ? undefined : "page"}>{strings.market.own}</a>
+            <a className="button button-plain button-small" href={routeAddress({ screen: "connectors", id: discoverId })} aria-current={discover ? "page" : undefined}>{strings.market.discover}</a>
+          </nav>
+        )}
+        {!list ? <Loading /> : discover ? <Discover list={list} /> : id === null ? <ConnectorList list={list} /> : connector ? (isAdded(connector) ? <ConnectorDetail key={connector.id} connector={connector} /> : <BuiltInDetail connector={connector} />) : <p>{words.gone}</p>}
       </div>
     </>
   );

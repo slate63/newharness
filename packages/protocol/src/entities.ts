@@ -429,7 +429,9 @@ export const Connector = z.object({
   runsOn: z.string().optional(),
   /** What the person is being asked to agree to: the exact command, or the host. On another computer its first line says which. */
   consent: z.string(),
-  missingValues: z.array(z.string()), hosts: z.array(z.string()), workspaces: z.array(id), wantsHost: z.string(), signedIn: z.boolean(),
+  missingValues: z.array(z.string()), hosts: z.array(z.string()),
+  /** Of a program on the list that ships with the app: what it is known to need. Only a proposal, until the person agrees to hosts. */
+  suggestedHosts: z.array(z.string()).optional(), workspaces: z.array(id), wantsHost: z.string(), signedIn: z.boolean(),
   /** The permission, or several with spaces between them, for lack of which the service refused something. Empty when it did not say which. */
   wantsScope: z.string().optional(),
   tools: z.array(z.object({

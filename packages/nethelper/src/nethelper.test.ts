@@ -136,9 +136,10 @@ describe("egress proxy", () => {
     const path = join(dir, "names.sock");
     await new Promise<void>((r) => proxy.listen(path, r));
     const dial = createDialer(path);
-    const ask = (purpose: "model" | "web" | "search" | "git" | "hook", host: string, port: number) => dial({ purpose, host, port, user: "u1" });
+    const ask = (purpose: "model" | "web" | "search" | "git" | "hook" | "registry", host: string, port: number) => dial({ purpose, host, port, user: "u1" });
     await expect(ask("git", "a.example", 443)).rejects.toThrow(/not an enabled route/);
     await expect(ask("hook", "a.example", 443)).rejects.toThrow(/not an enabled route/);
+    await expect(ask("registry", "a.example", 443)).rejects.toThrow(/not an enabled route/);
     await expect(ask("search", "a.example", 443)).rejects.toThrow(/not an enabled route/);
     await expect(ask("web", "a.example", 8080)).rejects.toThrow(/not one that web pages are opened on/);
     policy = { ...policy, offline: true };
@@ -146,7 +147,7 @@ describe("egress proxy", () => {
     await expect(ask("search", "find.example", 443)).rejects.toThrow(/offline switch/);
     expect(asked).toEqual([]);
     expect(dialled).toEqual([]);
-    expect(log.map((entry) => entry.host)).toEqual(["a.example", "a.example", "a.example", "a.example", "a.example", "find.example"]);
+    expect(log.map((entry) => entry.host)).toEqual(["a.example", "a.example", "a.example", "a.example", "a.example", "a.example", "find.example"]);
 
     await expect(ask("model", "mac.lan", 8080)).rejects.toThrow(/nobody is there/);
     await expect(ask("model", "api.example", 443)).rejects.toThrow(/offline switch/);

@@ -20,6 +20,7 @@ import { gitHostsFeature } from "./git-hosts/feature.ts";
 import { helpersFeature } from "./helpers/feature.ts";
 import { hooksFeature } from "./hooks/feature.ts";
 import { itemsFeature } from "./items/feature.ts";
+import { marketFeature } from "./market/feature.ts";
 import { memoryFeature } from "./memory/feature.ts";
 import { noticesFeature } from "./notices/feature.ts";
 import { offersFeature } from "./offers/feature.ts";
@@ -52,7 +53,7 @@ export const featureModules: readonly FeatureModule[] = [
   addressFeature, voiceFeature,
   workfilesFeature, commentsFeature, terminalsFeature, previewFeature, gitHostsFeature, pullsFeature, reviewFeature,
   helpersFeature, hooksFeature, pluginsFeature, startsFeature, offersFeature, copiesFeature,
-  foldersFeature, browseFeature, skillSourcesFeature,
+  foldersFeature, browseFeature, skillSourcesFeature, marketFeature,
 ];
 
 type Offer = { offered?: OfferedFind["offered"] };

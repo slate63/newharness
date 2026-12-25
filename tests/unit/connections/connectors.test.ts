@@ -3,7 +3,7 @@
  * @module-tag slow
  */
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,9 +11,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { strToU8, zipSync } from "../../../packages/core/node_modules/fflate/esm/browser.js";
 import { packageRunner, readConfig } from "../../../packages/core/src/connectors/config.ts";
+import { readEntry, RegistryServer } from "../../../packages/core/src/market/entry.ts";
 import { type ConnectorServices, Connectors } from "../../../packages/core/src/connectors/manager.ts";
 import { installPackage, startProgram } from "../../../packages/core/src/workspace/programs.ts";
-import type { ConnectorDraft } from "../../../packages/protocol/src/index.ts";
+import { type ConnectorDraft, MarketEntry } from "../../../packages/protocol/src/index.ts";
 import { TestClient } from "../../fixtures/client.ts";
 import { callsMcp, leavingOn, stepsOf } from "../../fixtures/leaving.ts";
 import { startChangesTools } from "../../fixtures/mcp/changes-tools.ts";
@@ -127,10 +128,9 @@ describe("a program that cannot run here", () => {
   const text = JSON.stringify({ mcpServers: { tickets: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] }, pages: { command: "npx", args: ["mcp-server-fetch"] }, tables: { command: "npx", args: ["@modelcontextprotocol/server-postgres"] } } });
   const hints = async (client: TestClient) => (await client.call("connectors.readConfig", { text })).map((draft) => draft.instead);
   const web = { serviceId: null, text: "NewHarness can open and search web pages itself. Ask the administrator to switch it on." };
-  it("has a replacement named, which leads to the list only when the person finds it there", async () => {
-    const [without, withUntried] = [await start(), await start({ env: { NH_UNTRIED_SERVICES: "1" } })];
-    expect(await hints(without.client)).toEqual([{ serviceId: null, text: "GitHub can be connected without a program. Add it by the address for MCP that stands in the help pages of the service." }, web, undefined]);
-    expect(await hints(withUntried.client)).toEqual([{ serviceId: "github", text: "GitHub can be connected without a program." }, web, undefined]);
+  it("has a replacement named, which leads to the list of ready-made services", async () => {
+    const without = await start();
+    expect(await hints(without.client)).toEqual([{ serviceId: "github", text: "GitHub can be connected without a program." }, web, undefined]);
     expect((await without.client.call("connectors.list", {})).filter((each) => each.id !== "newharness" && each.transport.type !== "built-in")).toEqual([]);
     // It comes first for a person with a computer that could run the program, too.
     without.server.core.services.db.run("INSERT INTO devices (id, user_id, kind, name, public_key, platform, app_version, abilities, created_at, last_seen_at) VALUES ('desk', ?, 'runner', 'desk', 'desk', '', '', '[\"programs\"]', '', '')", (await without.client.call("server.info", {})).user.id);
@@ -143,6 +143,66 @@ describe("a program that cannot run here", () => {
     const manifest = { name: "Git", server: { type: "node", mcp_config: { command: "uvx", args: ["mcp-server-git"] } } };
     const answer = await client.http("POST", "/api/connector-bundle", Buffer.from(zipSync({ "manifest.json": strToU8(JSON.stringify(manifest)) })));
     expect(JSON.parse(answer.body)).toMatchObject({ instead: { serviceId: null, text: "Agent work can use git in a workspace." } });
+  });
+});
+
+describe("MCP servers of others to find", () => {
+  const listed = (server: object) => MarketEntry.parse(readEntry(RegistryServer.parse({ name: "io.github.someone/x", version: "1.0.0", ...server }), false));
+  const npm = (more: object) => listed({ packages: [{ registryType: "npm", identifier: "@a/b", version: "1.2.3", transport: { type: "stdio" }, ...more }] });
+  it("are all on GitHub, name one exact version and nothing starts before the person agreed", async () => {
+    const { client } = await start();
+    vi.mocked(startProgram).mockClear(); vi.mocked(installPackage).mockClear();
+    const picked = await client.call("market.picked", {});
+    expect(picked.length).toBeGreaterThan(0);
+    for (const { repository, drafts: [draft], hosts, title } of picked) {
+      expect(repository).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+$/);
+      const { transport, wanted } = draft as ConnectorDraft;
+      if (transport.type !== "program") throw new Error("Not a program.");
+      expect(transport.args.find((word) => !word.startsWith("-"))).toMatch(transport.command === "npx" ? /.@\d+\.\d+\.\d+$/ : /==\d+\.\d+\.\d+$/);
+      const saved = await client.confirmed("connectors.save", { name: title, scope: "personal", transport, values: Object.fromEntries(wanted.map(({ name }) => [name, "https://box.example"])) });
+      expect(saved).toMatchObject({ suggestedHosts: hosts, hosts: [], missingValues: [] });
+      await client.confirmed("connectors.enable", { id: saved.id, enabled: true });
+      expect((await client.call("connectors.list", {})).find(({ id }) => id === saved.id)?.state).not.toMatch(/ready|installing|starting/);
+    }
+    expect(startProgram).not.toHaveBeenCalled(); expect(installPackage).not.toHaveBeenCalled();
+  });
+  it("come out of a registry only as an https address or an exact package, with their words as plain text", () => {
+    expect(listed({ title: "Good\u202e\n<b>name</b>", websiteUrl: "javascript:alert(1)", repository: { url: "https://192.168.0.1/x" }, remotes: [{ type: "streamable-http", url: "https://mcp.example/{team}", headers: [{ name: "X-Key", isRequired: true, isSecret: true }] }] }))
+      .toMatchObject({ title: "Good <b>name</b>", site: "", repository: "", publisher: "github.com/someone", hosts: ["mcp.example"], drafts: [{ transport: { type: "remote", url: "https://mcp.example/${team}", secretHeaders: ["X-Key"] }, wanted: [{ name: "team", secret: false }, { name: "X-Key", secret: true }] }] });
+    expect(npm({ environmentVariables: [{ name: "TOKEN", isRequired: true, isSecret: true }, { name: "MORE" }] }).drafts).toMatchObject([{ transport: { command: "npx", args: ["-y", "@a/b@1.2.3"], environment: {}, secretEnvironment: ["TOKEN"] } }]);
+    for (const url of ["http://mcp.example", "https://127.0.0.1/mcp", "https://box.local/mcp", "https://{host}/mcp", "https://me:x@mcp.example", "https://mcp.example/${SECRET}"]) expect(listed({ remotes: [{ type: "sse", url }] }), url).toMatchObject({ drafts: [], problem: expect.stringMatching(/\.$/) });
+    for (const more of [{ version: "latest" }, { version: "^1.0.0" }, { identifier: "--registry=https://evil.example" }, { identifier: "https://evil.example/x.tgz" }, { registryBaseUrl: "https://evil.example" }, { registryType: "oci" }, { runtimeArguments: [{ type: "named", name: "--registry", value: "https://evil.example" }] }, { transport: { type: "sse" } }]) expect(npm(more), JSON.stringify(more)).toMatchObject({ drafts: [], problem: expect.stringMatching(/\.$/) });
+  });
+  it("are looked for only in the registry of the administrator, and it is contacted only for a search", async () => {
+    const asked: string[] = [];
+    const registry = createServer((message, answer) => {
+      asked.push(message.url ?? "");
+      answer.end(JSON.stringify({ servers: [{ server: { name: "com.example/one", version: "1", remotes: [{ type: "streamable-http", url: "https://one.example/mcp" }] } }, { server: { name: "com.example/gone" }, _meta: { x: { status: "deleted" } } }, { server: 7 }], metadata: { nextCursor: "n" } }));
+    });
+    await new Promise<void>((resolve) => registry.listen(0, "127.0.0.1", resolve));
+    cleanup.push(() => registry.close());
+    const address = `http://127.0.0.1:${(registry.address() as { port: number }).port}`;
+    const { server, client } = await start();
+    const { code } = await client.confirmed("users.invite", { role: "member" });
+    const member = new TestClient(server.port);
+    await member.signIn("invitation", { code, username: "bob", password: member.password });
+    await member.connect();
+    const search = (more: object = {}) => member.call("market.search", { query: "one", ...more });
+    await expect(search()).rejects.toThrow(/not entered a registry/);
+    await expect(member.confirmed("market.saveRegistry", { address })).rejects.toThrow();
+    await expect(client.call("market.saveRegistry", { address })).rejects.toThrow();
+    await expect(client.confirmed("market.saveRegistry", { address })).rejects.toThrow(/private address/);
+    await expect(client.confirmed("market.saveRegistry", { address: "http://registry.example" })).rejects.toThrow(/https/);
+    expect(await client.confirmed("market.saveRegistry", { address, allowPrivate: true })).toEqual({ address });
+    const open = () => server.core.services.network.current().hosts.registry;
+    expect([asked, open()]).toEqual([[], []]);
+    expect(await search()).toMatchObject({ entries: [{ id: "com.example/one", publisher: "example.com" }], next: "n" });
+    await search({ cursor: "n&x=1" });
+    expect(asked).toEqual(["/v0.1/servers?search=one&version=latest&limit=30", "/v0.1/servers?search=one&version=latest&limit=30&cursor=n%26x%3D1"]);
+    expect(open()).toEqual([]);
+    await client.confirmed("server.updateSettings", { offline: true });
+    await expect(search()).rejects.toThrow(/offline/);
+    expect(asked).toHaveLength(2);
   });
 });
 

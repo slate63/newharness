@@ -2,7 +2,7 @@
 
 The assistant can work with accounts you already have: read and answer mail, look up and add events, find a person's address, fetch and store files. NewHarness speaks to the provider's servers itself. No program and no other company stands between them.
 
-**Not tried yet.** Nobody has reported from a real provider yet, only from servers made for tests. So the list hides these entries until the administrator starts the server with `NH_UNTRIED_SERVICES=1`, and each says that it is not checked.
+**Not tried yet.** Nobody has reported from a real provider yet, only from servers made for tests. So each entry in the list says **Not tried yet**.
 
 An account is always yours alone. It cannot be shared, and nobody else sees it, its settings or what is in it. Administrators see in the connection log which servers were reached and by whom.
 

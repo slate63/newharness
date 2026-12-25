@@ -150,6 +150,7 @@ How long a conversation can be depends on the window of the model, not on a numb
 | Files given to a tool in one call | 10, each up to 25 MB, 50 MB together | – |
 | Files a tool returns in one call | 10, each up to 25 MB, 50 MB together | – |
 | List of calls | 90 days, 5,000 calls | – |
+| Searches in a registry | 30 a minute for one person, 10 seconds each | – |
 | A mail that is sent | 50,000 characters, 50 receivers, 15 MB of files | – |
 
 ## Speaking and listening

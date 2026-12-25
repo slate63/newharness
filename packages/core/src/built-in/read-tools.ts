@@ -2,7 +2,7 @@ import { accountHosts, type Service, type Start } from "@newharness/protocol";
 import { z } from "zod";
 import { terms } from "../search/rank.ts";
 import { readGuide } from "./guide.ts";
-import { type BuiltInTool, type Desk, isHeld, noServices, quickWay, readTool } from "./tool.ts";
+import { type BuiltInTool, type Desk, isHeld, quickWay, readTool } from "./tool.ts";
 import { isForeignName, plainAddress, quoted } from "./words.ts";
 
 const none = z.object({});
@@ -106,7 +106,6 @@ export const readTools: BuiltInTool[] = [
     parameters: z.object({ query: z.string().max(200).optional().describe("A few words, like notes") }),
     run: async ({ query = "" }, { read }) => {
       const services = await read("connectors.services");
-      if (!services.length) return { text: noServices };
       const found = query.trim() ? matching(services, query) : services;
       const other = "For a service that is not in the list, ask the user for the address of its MCP server and use add_mcp_server.";
       if (!found.length) return { text: `Nothing in the list fits ${quoted(query)}. In it: ${services.map(({ name }) => name).join(", ")}. ${other}` };

@@ -33,8 +33,6 @@ export type CoreConfig = {
   updateUrl: string | null;
   /** Limits for each person on a new server, until the administrator changes them. */
   firstLimits: Partial<ServerSettings["limits"]>;
-  /** Also offers the services on the list that nobody has tried yet. */
-  untriedServices?: boolean;
   /** The parts of the built-in shell, which interprets commands where the sandbox cannot run them. Null: there is none here. */
   engine?: { deno: string; folder: string; start: string } | null;
   /** How long a conversation is quiet before it is reviewed for things to remember. */

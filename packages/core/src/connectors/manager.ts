@@ -25,6 +25,7 @@ import { limited } from "./answer-size.ts";
 import type { GivingPlace } from "./give-files.ts";
 import { allowedTool, ConnectionHistory, toolHash } from "./history.ts";
 import { resourceName } from "./results.ts";
+import { suggestedHosts } from "../market/picked.ts";
 import { services, type Upload } from "./services.ts";
 import { ComputerAway, type RunnerPrograms, type RunnerTransport } from "./runner-transport.ts";
 import { ProgramTransport } from "./transport.ts";
@@ -374,7 +375,7 @@ export class Connectors {
     const state = !enabled ? "off" : missing.length ? "needs-values" : awaits || choices.consent !== consent ? "needs-consent" : live.state === "off" ? "starting" : live.state;
     return {
       id: connector.id, version: connector.version, name: connector.stored.name, scope: connector.scope, transport: shownTransport(connector.stored), sharedCredential: connector.stored.sharedCredential, enabled, alwaysLoad: choices.alwaysLoad, pictures: choices.pictures, ...(workspaceId !== null && { workspaceId }), ...(connector.stored.transport.type === "program" && { runsOn: choices.runsOn }), ...(pluginId !== null && { plugin: { id: pluginId, name: this.pluginPlace(userId, pluginId)?.name ?? "" } }), ...(connector.stored.serviceId !== undefined && { serviceId: connector.stored.serviceId }), ...(service && { serviceName: service.name, ...(service.manageUrl && { manageUrl: service.manageUrl }) }),
-      state, problem: awaits ? "" : held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
+      state, problem: awaits ? "" : held ?? live.problem, consent, missingValues: missing, hosts: choices.hosts, ...(connector.stored.transport.type === "program" && { suggestedHosts: suggestedHosts(connector.stored.transport) }), workspaces: choices.workspaces, wantsHost: live.wantsHost, ...(live.wantsScope !== undefined && { wantsScope: live.wantsScope }), signedIn: choices.signedIn,
       ...(choices.signedIn && { ...(choices.signedInAt !== undefined && { signedInAt: choices.signedInAt }), grantedScopes: this.#scopesInUse(userId, connector) }),
       tools: held === undefined ? live.tools.map((tool) => {
         const { setting, changed, alwaysAsks } = this.#settingOf(userId, connector, choices, tool);

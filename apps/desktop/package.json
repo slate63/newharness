@@ -8,7 +8,7 @@
   "main": "dist/main.js",
   "scripts": {
     "electron:get": "install-electron",
-    "build": "vite build && vite build --mode preload && vite build --mode windows",
+    "build": "vite build && vite build --mode preload && vite build --mode page-preload && vite build --mode windows",
     "start": "pnpm build && electron ."
   },
   "devDependencies": {

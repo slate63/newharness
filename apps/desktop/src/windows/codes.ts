@@ -25,6 +25,10 @@ export function piecesOf(line: string, isAlone: boolean): Piece[] {
   return pieces;
 }
 
+/** The same text without what `piecesOf` would show as a code. What only looks like a space becomes one, and a long gap a short one. */
+export const withoutUnseen = (line: string, isAlone: boolean): string =>
+  piecesOf(line.replace(/\p{Zs}|\u2800/gu, " ").replace(/[ \t]{21,}/g, " "), isAlone).filter(({ isCode }) => !isCode).map(({ text }) => text).join("");
+
 export type Line = { sign: "+" | "-" | ""; pieces: Piece[] };
 /** As many empty lines may follow each other before they are counted instead. Otherwise the part that matters could be pushed out of sight. */
 const mostEmpty = 8;

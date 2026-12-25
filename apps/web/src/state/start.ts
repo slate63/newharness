@@ -12,6 +12,7 @@ import { pageUsed, reportPresence, watchPresence } from "./presence.ts";
 import { followBack } from "./layers.ts";
 import { followAddress, go, parseRoute, route, routeAddress } from "./route.ts";
 import { loadFolders } from "./folders.ts";
+import { takeOpened, watchComputer } from "./this-computer.ts";
 import { loadWorkspaces } from "./workspaces.ts";
 import "./users.ts";
 import { loadJobs } from "./jobs.ts";
@@ -45,6 +46,7 @@ export async function catchUp(): Promise<void> {
   const info = await refreshInfo();
   if (info.mustAddSecondFactor) return;
   void takeShared(info.user.id);
+  void takeOpened(openConversation);
   reportPresence();
   reopen();
   const has = (feature: string, load: () => Promise<void>): void => {
@@ -72,6 +74,7 @@ function openAt(address: string): void {
   pageUsed();
   if (address.startsWith("#/")) go(parseRoute(address));
 }
+const openConversation = (id: string): void => openAt(routeAddress({ screen: "conversation", id }));
 /** The service worker took the click and brought this page to the front. */
 function watchWorker(): void {
   if (!("serviceWorker" in navigator)) return;
@@ -127,6 +130,7 @@ export function startInterface(): void {
   for (const kind of ["click", "keydown"]) addEventListener(kind, () => { if (preferences.get().settings?.sound) unlockSound(); }, { capture: true });
   followAddress();
   watchWorker();
+  watchComputer(openConversation);
   watchShared();
   followBack();
   watchReturn();

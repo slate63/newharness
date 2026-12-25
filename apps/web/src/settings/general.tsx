@@ -1,5 +1,5 @@
 import type { UserSettings } from "@newharness/protocol";
-import { lacksCertificate, prepareNotifications, useHostBlock } from "../host.ts";
+import { noticesLackCertificate, prepareNotifications, useHostBlock } from "../host.ts";
 import { attempt } from "../state/calls.ts";
 import { SetupOffer } from "../setup/setup-offer.tsx";
 import { chooseTheme, preferences, updatePreferences } from "../state/preferences.ts";
@@ -27,7 +27,7 @@ export function GeneralSettings() {
 function GeneralForm({ settings }: { settings: UserSettings }) {
   const [instructions, setInstructions] = useDraft(settings.instructions);
   const noHost = useHostBlock("notify");
-  const noCertificate = lacksCertificate();
+  const noCertificate = noticesLackCertificate();
   // Chosen at another address, it can still be switched off here.
   const noNotifications = noHost ?? (noCertificate && !settings.notifications ? strings.notices.noCertificate : null);
   const changed = instructions !== settings.instructions;

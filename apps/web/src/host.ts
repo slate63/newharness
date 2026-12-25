@@ -2,6 +2,7 @@ import type { HostFunction } from "@newharness/protocol";
 import { downloadAddress } from "./protocol-client.ts";
 import { serverInfo } from "./state/server-info.ts";
 import { useStore } from "./state/store.ts";
+import { showToast } from "./state/toasts.ts";
 import { strings } from "./strings.ts";
 
 /**
@@ -98,6 +99,11 @@ export function openTab(): (address: string | null) => void {
 /** Whether browsers keep notifications from this address, whatever the person allows. */
 export const lacksCertificate = (): boolean => !window.isSecureContext;
 
+/** The app's service worker, once it runs. Browsers have it only at a safe address. */
+let worker: ServiceWorkerRegistration | undefined;
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) void navigator.serviceWorker.ready.then((ready) => { worker = ready; }, () => undefined);
+export const appWorker = (): ServiceWorkerRegistration | undefined => (worker?.active ? worker : undefined);
+
 /** Asks for permission if needed. Returns why notifications cannot be shown, or null. */
 export async function prepareNotifications(): Promise<string | null> {
   const ability = hostAbility("notify");
@@ -106,6 +112,8 @@ export async function prepareNotifications(): Promise<string | null> {
   // Safari on an iPhone has it only in an installed app.
   if (!("Notification" in window)) return strings.notices.onlyInstalled;
   if ((await Notification.requestPermission()) !== "granted") return strings.host.denied;
+  // On a phone only the worker may show one.
+  if (appWorker()) return null;
   try {
     // Chrome on Android asks, agrees and then throws, so only making one shows whether it can.
     new Notification(strings.app, { silent: true }).close();
@@ -118,9 +126,18 @@ export async function prepareNotifications(): Promise<string | null> {
 /** What this page shows now, by its tag. */
 const open = new Map<string, Notification>();
 
-/** Returns false when it could not be shown, so the caller can show it in the page instead. With a tag, a newer one takes the place of the older. */
-export function notify(title: string, body: string, onClick: () => void, tag?: string): boolean {
+/**
+ * Returns false when it could not be shown, so the caller can show it in the page instead. With a tag, a newer one takes the place of the older.
+ * A click leads to `address`, the part after the #: the worker sees to that for what it shows, and `onClick` for the rest.
+ */
+export function notify(title: string, body: string, address: string, onClick: () => void, tag?: string): boolean {
   if (!hostAbility("notify").available || !("Notification" in window) || Notification.permission !== "granted") return false;
+  const shower = appWorker();
+  if (shower) {
+    shower.showNotification(title, { body, icon: "/icon.svg", data: { address }, ...(tag !== undefined && { tag }) })
+      .catch(() => showToast("info", body ? `${title}: ${body}` : title, address ? { label: strings.open, run: onClick } : undefined, tag));
+    return true;
+  }
   let notification: Notification;
   try {
     notification = new Notification(title, { body, icon: "/icon.svg", ...(tag !== undefined && { tag }) });
@@ -144,4 +161,6 @@ export function notify(title: string, body: string, onClick: () => void, tag?: s
 /** Takes back what this page showed under a tag, or under any. */
 export function closeNotice(tag?: string): void {
   for (const [each, notification] of [...open]) if (tag === undefined || each === tag) notification.close();
+  // Those of the worker too, which may be from a push message.
+  void appWorker()?.getNotifications(tag === undefined ? {} : { tag }).then((shown) => { for (const each of shown) each.close(); }, () => undefined);
 }

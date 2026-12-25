@@ -40,4 +40,5 @@ export function upTo(news: News, level: NoticeText): Partial<Record<NoticeText, 
 
 export const duringQuiet = (count: number): Words => ({ title: app, body: `${count} ${count === 1 ? "thing" : "things"} happened during your quiet hours.` });
 export const more: Words = { title: app, body: "More is waiting. Open the app." };
+export const signedOut: Words = { title: app, body: "You were signed out on this phone." };
 export const testWords: Words = { title: app, body: "This is a test." };

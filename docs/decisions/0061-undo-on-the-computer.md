@@ -14,7 +14,7 @@ Before the assistant changes a file in a folder that a person linked from their 
 - Names that belong together go back together or not at all. A file that was moved is never at both places or at none.
 - Whatever is replaced while something is put back is kept as well. Putting back one call and then its undo gives the newer text again.
 - While the folder of a file is away, because somebody renamed it or put a link in its place, nobody knows what became of the file. Then it is named, nothing is made in its place, and it can be put back once the folder is there again. Only a folder that was opened and read tells that a file is gone. What a name holds is looked at twice, and when the looks contradict each other nothing is decided.
-- A folder that the assistant made goes only when it is empty and still the same one, not another of its name. Otherwise it stays, and the answer says so.
+- A folder that the assistant made goes only when it is empty and has the number that the disk gave it then. A folder that was there before is never removed, also not an empty one. Where numbers change, as on some network disks, the folder stays and is named. Otherwise it stays, and the answer says so.
 
 **Only the person at the computer can put back a file that somebody else changed.** The answer that names such a file carries a value that stands for the file as it is now. The yes has to give that value back, so it counts for this file in this state and for no other. The protocol has no word for it. A call from the server that has one all the same is refused.
 

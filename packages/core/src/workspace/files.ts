@@ -19,7 +19,7 @@ export class FileError extends UserError {
 }
 /** What a file is to hold. What comes in parts has to come quickly, because every other change to the workspace waits until it is written. */
 export type Content = Uint8Array | AsyncIterable<Uint8Array>;
-export type FileStat = { kind: "file" | "folder" | "link" | "other"; bytes: number; modifiedMs: number; changedMs: number; inode: number; executable: boolean; /** Who may read, write and run it, as the disk has it: nine bits. */ mode: number };
+export type FileStat = { kind: "file" | "folder" | "link" | "other"; bytes: number; modifiedMs: number; changedMs: number; /** When it was made, where the disk knows it. */ bornMs: number; inode: number; executable: boolean; /** Who may read, write and run it, as the disk has it: nine bits. */ mode: number };
 
 /** Paths are relative to the root, with `/`. "" is the root itself. Every function answers EINVAL for a path that is not plain, and ENOTDIR for one that leads through a link. */
 export interface WorkspaceFiles {
@@ -270,7 +270,7 @@ function said(error: unknown, path: string, changing = false): unknown {
 
 function describe(stat: Stats): FileStat {
   const kind = stat.isFile() ? "file" : stat.isDirectory() ? "folder" : stat.isSymbolicLink() ? "link" : "other";
-  return { kind, bytes: stat.size, modifiedMs: stat.mtimeMs, changedMs: stat.ctimeMs, inode: stat.ino, executable: kind === "file" && (stat.mode & 0o100) !== 0, mode: stat.mode & 0o777 };
+  return { kind, bytes: stat.size, modifiedMs: stat.mtimeMs, changedMs: stat.ctimeMs, bornMs: stat.birthtimeMs, inode: stat.ino, executable: kind === "file" && (stat.mode & 0o100) !== 0, mode: stat.mode & 0o777 };
 }
 /** Another stamp means that something wrote to the file or took its place. */
 const stampOf = (stat: Stats | undefined) => stat && [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(":");

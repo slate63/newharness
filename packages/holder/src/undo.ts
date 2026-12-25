@@ -23,7 +23,7 @@ export type Planned = { path: string; does: "restore" | "make" | "delete" | "mov
 export type PutBackPlan = { mark: string; files: Planned[]; changed: string[]; failed: { path: string; why: string }[]; secret: boolean; deletes: boolean };
 /**
  * `yes`: what `force` has to hold so that this one goes back all the same. It counts only for the file as it is now. `stay`: folders that the assistant made
- * and that somebody else uses by now.
+ * and that somebody else uses by now, or of which it is not certain that they are the same ones.
  */
 export type PutBackDone = { restored: string[]; changed: { path: string; yes: string }[]; failed: { path: string; why: string }[]; stay: string[] };
 
@@ -95,7 +95,7 @@ async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
   }
   return { now: "other", away: "" };
 }
-const isSameFolder = (net: Net, seen: Seen | undefined): boolean => seen?.now !== "folder" || net.inode === undefined || net.inode === seen.stat?.inode;
+const isSameFolder = (net: Net, seen: Seen | undefined): boolean => seen?.now !== "folder" || (net.inode !== undefined && net.inode === seen.stat?.inode);
 /** Only the folder that is meant is removed, and only when it is empty. A link or a file that has its name by now belongs to somebody else. */
 const removeFolder = (files: WorkspaceFiles, path: string, inode: number | undefined): Promise<void> =>
   files.remove(path, { expected: (below, now) => below !== path || (now.kind === "folder" && now.inode === inode) });
@@ -192,6 +192,8 @@ export class FolderUndo {
   async #settle(files: WorkspaceFiles, book: UndoBook, entry: Entry): Promise<void> {
     const done: Change[] = [];
     let whole = true;
+    // After a sudden end nobody knows whether a folder was made here, or came back meanwhile. One that is older was not. The disk's clock can be a little late.
+    const bornSince = ({ bornMs }: FileStat) => bornMs >= entry.at - 50;
     for (const change of entry.changes) {
       const { now, away, stat } = await nowAt(files, change.path);
       if (away !== undefined && !entry.changes.some(({ path }) => path === away) && !book.isGone(away)) return;
@@ -201,7 +203,7 @@ export class FolderUndo {
       if (!isAfter) whole = false;
       // Another folder by now, which nobody made here.
       if (now === "folder" && change.after === "folder" && change.inode !== undefined && change.inode !== stat?.inode) continue;
-      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...(now === "folder" && stat && { inode: stat.inode }) });
+      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...(now === "folder" && stat && bornSince(stat) && { inode: stat.inode }) });
       // A file takes the place of a folder in two steps, and the other way round. It ended between them.
       else if (now === null && change.before !== null && change.after !== null && isFile(change.before) !== isFile(change.after)) done.push({ ...change, after: null });
       // Neither what it was nor what it should be: somebody else was there. What was kept stays, and it is named when it is put back.
@@ -448,6 +450,7 @@ export class FolderUndo {
       const seen = await nowAt(files, path), { now } = seen;
       if (this.#isAway(book, seen) || book.unsettled().has(path)) { done.failed.push({ path, why: words.away }); continue; }
       // Another folder of the same name, such as one's own that was away for a while, is none that was made here.
+      if (to === null && !isSameFolder(net, seen)) done.stay.push(path);
       if (same(now, to) || !isSameFolder(net, seen)) { this.#note(book, { undone: group.undone }); continue; }
       if (!same(now, to === null ? "folder" : null)) { done.failed.push({ path, why: words.other }); continue; }
       const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes: [{ path, before: now as State, after: to }], undoes: group.undone };

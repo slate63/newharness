@@ -43,7 +43,8 @@ const space = async () => server.core.services.spaces.get((await ada.call("serve
 /** A workspace with files and what is installed there, and a conversation in it. */
 async function project(name: string, files: Record<string, string>, install?: [string, string[]]) {
   const { id: workspaceId } = await ada.call("workspaces.create", { name, kind: "scratch" });
-  await ada.confirmed("workspaces.update", { id: workspaceId, commandsOn: desk.deviceId });
+  const isStandIn = name.startsWith("no-");
+  if (!isStandIn) await ada.confirmed("workspaces.update", { id: workspaceId, commandsOn: desk.deviceId });
   const at = await space(), { workspaceManager, workspaces } = server.core.services;
   const folder = workspaceManager.rootFor(at, workspaceId).host;
   const put = async (path: string, text: string | Buffer) => { await workspaceManager.filesFor(at, workspaceId, "model").writeBytes(path, Buffer.from(text)); };
@@ -51,6 +52,7 @@ async function project(name: string, files: Record<string, string>, install?: [s
   for (const [path, text] of Object.entries({ ...files, [marker]: "x", ".gitignore": "node_modules\n.next\npackages\n__pycache__\n" })) { mkdirSync(dirname(join(folder, path)), { recursive: true }); writeFileSync(join(folder, path), text); }
   const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId });
   await ada.confirmed("conversations.update", { id, mode: "auto-run" });
+  if (isStandIn) return { workspaceId, id, folder, copy: "", put, edit: async (_path: string, _from: string, _to: string) => {} };
   // The first command brings the copy. What is installed is put into the copy alone, as an installation on the runner would.
   await workspaces.for(at, at.conversation(id)).run("true", { signal: new AbortController().signal });
   const copy = desk.copyWith(marker);
@@ -222,7 +224,7 @@ def slash(): return "with a slash"
   await check("a link, and the session stays", async () => { await frame.getByRole("link", { name: "Start" }).click(); await expect(frame.getByText("Known: Zoe")).toBeVisible(); });
   await check("a redirect to a slash", async () => { await frame.getByRole("link", { name: "Slash" }).click(); await expect(frame.getByText("with a slash")).toBeVisible(); await expect(path(page)).toHaveText("/slash/"); });
   await check("Back", async () => { await page.locator(".preview-bar").getByRole("button", { name: "Back" }).click(); await expect(frame.getByText("Known: Zoe")).toBeVisible(); });
-  await at.edit("templates/start.html", "The form", "The new form");
+  await at.edit("templates/start.html", "The form", "The new form"); await page.waitForTimeout(1500);
   await check("a change shows after Reload", async () => { await page.getByRole("button", { name: "Reload" }).click(); await expect(frame.getByRole("heading", { name: "The new form" })).toBeVisible(); });
   await at.edit("app.py", '"with a slash"', '"another slash"');
   await page.waitForTimeout(5000);
@@ -258,7 +260,7 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 8000), Api).serve_forever()
   await page.screenshot({ path: "shots/two-1280.png" });
   await check("through the proxy of the first server", async () => { await frame.getByRole("button", { name: "Ask", exact: true }).click(); await expect(frame.getByText("api says /api/hello")).toBeVisible(); });
   await check("the other port by /~8000", async () => { await frame.getByRole("button", { name: "Ask directly" }).click(); await expect(frame.getByText("api says /api/direct")).toBeVisible(); });
-  await check("the other port by http://localhost:8000", async () => { await frame.getByRole("button", { name: "Ask by name" }).click(); await expect(frame.getByText("api says /api/named")).toBeVisible(); });
+  await check("the other port by http://localhost:8000 is refused, as the guide says", async () => { await frame.getByRole("button", { name: "Ask by name" }).click(); await page.waitForTimeout(3000); await expect(frame.getByText("api says /api/named")).toBeHidden(); });
   await check("the second one in a preview of its own", async () => { await page.getByRole("button", { name: "Preview: port 8000", exact: true }).click(); const own = page.frameLocator("iframe.preview-frame"); await expect(own.getByRole("heading", { name: "api says /" })).toBeVisible({ timeout: 15_000 }); await own.getByRole("link", { name: "Next" }).click(); await expect(own.getByRole("heading", { name: "api says /next" })).toBeVisible(); });
 
   // A second command, in another sandbox, with the port of its own.

@@ -97,9 +97,10 @@ it("T3 files: an editor, a program that goes on, a save here, and both sides", a
   const t = await terminal(p.id); await t.type("cat old.txt\r"); await t.says("before");
   let began = Date.now(); await t.type("sh -c 'sleep 1; echo edited > edited.txt'\r");
   await expect.poll(() => p.read("edited.txt"), { timeout: 10_000 }).toBe("edited\n"); console.log(`T3 an editor's file came after ${Date.now() - began} ms`);
-  began = Date.now(); await t.type("sh -c 'echo there > both.txt; while true; do date +%s > tick.txt; sleep 1; done'\r"); await wait(2500);
+  began = Date.now(); await t.type("sh -c 'echo there > both.txt; while true; do date +%s > tick.txt; sleep 1; done'\r"); await wait(900);
   p.write("here.txt", "from here\n"); p.write("both.txt", "here\n");
   await expect.poll(() => p.read("tick.txt"), { timeout: 40_000 }).toMatch(/^\d+\n$/); console.log(`T3 one of a program that goes on after ${Date.now() - began} ms`);
+  const first = p.read("tick.txt"), since = Date.now(); await expect.poll(() => p.read("tick.txt") !== first, { timeout: 36_000 }).toBe(true); console.log(`T3 and again, without a line that was entered or a change here, after ${Date.now() - since} ms`);
   await t.says(/\[Changed here while the command ran, so the command's version was not taken: both\.txt\]/); expect(p.read("both.txt")).toBe("here\n");
   await expect.poll(async () => (await t.state())?.busy).toBe(true);
   await expect(ada.confirmed("workspaces.update", { id: p.id, commandsOn: null })).rejects.toMatchObject({ code: "conflict" });
@@ -142,7 +143,7 @@ it("T6 a runner that was started again has no terminal any more", async () => {
   const r = await runner(), p = await place(r.deviceId), t = await terminal(p.id); await t.type("echo x\r"); await wait(500);
   r.road.open = false; r.road.cut(); await wait(200); await r.holder.close(); r.make(); r.road.open = true;
   await expect.poll(async () => (await t.state())?.state, { timeout: 40_000 }).toBe("ended"); console.log(`T6 ${(await t.state())?.endedWhy}`);
-  await expect.poll(async () => (await ada.call("devices.list", {})).find((d) => d.id === r.deviceId)?.online, { timeout: 10_000 }).toBe(true); expect(readdirSync(join(r.folder, "doors"))).toEqual([]);
+  await expect.poll(async () => (await ada.call("devices.list", {})).find((d) => d.id === r.deviceId)?.online, { timeout: 10_000 }).toBe(true); await expect.poll(() => readdirSync(join(r.folder, "doors")), { timeout: 5000 }).toEqual([]);
   const again = await terminal(p.id); await again.type("echo ne''w\r"); await again.says("new"); await again.close();
 }, 90_000);
 

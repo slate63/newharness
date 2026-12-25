@@ -110,7 +110,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
           />
           <div className="place" role="group" aria-label={strings.place.label}>
             <ProjectPicker value={project} onChange={chooseProject} />
-            <LocationPicker value={location} held={held && chosen} onChange={chooseLocation} onHeld={setWorkspace} />
+            <LocationPicker value={location} held={held ? (chosen ?? undefined) : undefined} onChange={chooseLocation} onHeld={setWorkspace} />
             {location === null && !held && <WorkspacePicker value={workspace} onChange={setWorkspace} />}
             {chosen && (!held || chosen.git) && <BranchPicker workspace={chosen} />}
           </div>

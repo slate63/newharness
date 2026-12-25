@@ -1,5 +1,5 @@
 import { createTwoFilesPatch } from "diff";
-import { parse as parseYaml } from "yaml";
+import { parseAllDocuments } from "yaml";
 import { z } from "zod";
 import { UserError } from "../errors.ts";
 import { holderReady, isThere } from "../folders/held.ts";
@@ -57,7 +57,7 @@ const outOfDate = (path: string): ToolOutput => ({ ok: false, text: "The file ch
 export async function syntaxProblem(workspace: Workspace, path: string, text: string, signal: AbortSignal): Promise<string | undefined> {
   const extension = /\.([a-z]+)$/i.exec(path)?.[1]?.toLowerCase();
   if (extension === "json") { try { JSON.parse(text); return undefined; } catch (error) { return (error as Error).message; } }
-  if (extension === "yaml" || extension === "yml") { try { parseYaml(text, { logLevel: "silent" }); return undefined; } catch (error) { return (error as Error).message.split("\n")[0]; } }
+  if (extension === "yaml" || extension === "yml") return [...parseAllDocuments(text, { logLevel: "silent" })].flatMap((document) => document.errors)[0]?.message.split("\n")[0];
   // Its commands do not run where this file lies, or the person there would be asked about one that nobody gave.
   if (workspace.asksItself) return undefined;
   const command = ({
@@ -200,13 +200,14 @@ async function beforeHeld(spaces: UserSpaces, workspace: Workspace, context: Too
 async function saveHeld(workspace: Workspace, context: ToolContext, path: string, before: string | undefined, after: string): Promise<ToolOutput> {
   const diff = unifiedDiff(short(path), before ?? "", after);
   const problem = await syntaxProblem(workspace, path, after, context.signal);
-  if (problem && (before === undefined || !(await syntaxProblem(workspace, path, before, context.signal)))) {
+  // A new YAML file can be a template, which parses only once it is filled in. It is written, and the model is told.
+  if (problem && (before === undefined ? /\.json$/i.test(path) : !(await syntaxProblem(workspace, path, before, context.signal)))) {
     return { ok: false, text: `Nothing was changed, because ${path} would not parse:\n${problem}\nCorrect the text and try again.`, summary: `${path} not changed: would not parse`, detail: { path } };
   }
   return unlessChanged(async () => {
     await workspace.writeText(path, after, { base: before === undefined ? null : sha256(before) });
     if (!problem) return changed(path, diff, before === undefined, after);
-    return { text: `Saved ${path}, but it does not parse:\n${problem}\nFix it if this was not intended.`, summary: `saved ${path}, does not parse`, detail: { path, diff, created: false, hash: sha256(after) } };
+    return { text: `Saved ${path}, but it does not parse:\n${problem}\nFix it if this was not intended.`, summary: `saved ${path}, does not parse`, detail: { path, diff, created: before === undefined, hash: sha256(after) } };
   }, () => outOfDate(path));
 }
 /** The hash that a file has now, when it is the one this conversation knows. */

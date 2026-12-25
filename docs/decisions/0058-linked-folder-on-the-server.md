@@ -10,7 +10,9 @@ A linked folder stays on the computer. The server has an entry for it among the 
 
 **An entry is what the computer said last.** It is kept with the workspaces, so lists never wait for a computer. Its id follows from the computer and the folder, so conversations find it again after the folder was unlinked and linked. Who removes the entry does not see it again until the folder is linked anew; the computer is told nothing.
 
-**The text is looked at before it is written.** On the server, a change that breaks a JSON or YAML file is written and put back. On a person's computer that could mean two questions and a moment with a broken file. So the server parses the text first and sends one write. A new file that would not parse is refused too.
+**The text is looked at before it is written.** On the server, a change that breaks a JSON or YAML file is written and put back. On a person's computer that could mean two questions and a moment with a broken file. So the server parses the text first and sends one write. A new JSON file that would not parse is refused too. A new YAML file is written and the model is told, because it can be a template.
+
+The check of YAML had never said no, on the server either: the option that keeps the parser from printing also kept it from failing. It does now, and knows files with several documents.
 
 **What comes from the folder counts as text from outside,** from the first message on and whether or not the folder is trusted. The server cannot tell what the model has read there by a command.
 

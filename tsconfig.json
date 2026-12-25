@@ -5,6 +5,6 @@
     "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "allowImportingTsExtensions": true,
     "noEmit": true, "skipLibCheck": true, "types": ["node"]
   },
-  "include": ["packages", "apps/server", "tests", "scripts", "vitest.config.ts"],
+  "include": ["packages", "apps/server", "apps/desktop", "tests", "scripts", "vitest.config.ts"],
   "exclude": ["**/node_modules", "apps/web", "tests/fixtures/skills"]
 }

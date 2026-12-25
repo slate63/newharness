@@ -30,11 +30,11 @@ const online = async (to: boolean) => { for (let i = 0; i < 300; i++) { if ((awa
 const away = async () => { desk.leave(); await online(false); };
 const runs = (command: string, background = false): FakeReply => ({ calls: [{ name: "run", args: { command, ...(background ? { background } : {}) } }] });
 /** One command for each message, unless it was answered already. */
-const once = (command: string, background = false) => { server.model.script = (request) => (request.messages.at(-1)?.role === "tool" ? { text: "Done." } : runs(command, background)); };
+const once = (command: string, background = false) => { let given = false; server.model.script = () => { if (given) return { text: "Done." }; given = true; return runs(command, background); }; };
 async function place(on: string | null) {
   const { id } = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
   if (on) await ada.call("workspaces.update", { id, commandsOn: on });
-  const { id: conversation } = await ada.call("conversations.create", { kind: "agent", workspaceId: id, mode: "auto-run" });
+  const { id: conversation } = await ada.confirmed("conversations.create", { kind: "agent", workspaceId: id, mode: "auto-run" });
   return { id, conversation, chosen: async () => (await ada.call("workspaces.list", {})).find((w) => w.id === id)?.commandsOn ?? null };
 }
 const eventsOf = (id: string) => space.storeFor(id).path(id);
@@ -120,7 +120,7 @@ it("C3 refuses a change while an agent works or a background command runs", asyn
 }, long);
 
 const stored = (id: string) => { const row = space.db.get("SELECT state, body FROM jobs WHERE id = ?", id); return { state: String(row?.state), ...(JSON.parse(String(row?.body)) as { spentMs: number; problem: string; away?: { name: string; since: number } | null }) }; };
-const begin = async (p: Awaited<ReturnType<typeof place>>) => ada.call("jobs.create", { prompt: "work", workspaceId: p.id, mode: "auto-run", limits: { minutes: 10 } });
+const begin = async (p: Awaited<ReturnType<typeof place>>) => ada.confirmed("jobs.create", { prompt: "work", workspaceId: p.id, mode: "auto-run", limits: { minutes: 10 } });
 it("C4 a job waits for three days without using its time, then goes on", async () => {
   const p = await place(desk.deviceId); await away();
   once("echo job"); const job = await begin(p);

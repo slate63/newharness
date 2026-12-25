@@ -30,7 +30,7 @@ test("choose a runner, wait for it, run here", async ({ admin: page, server, scr
   await expect(page.getByText("The copy was cleared.")).toBeVisible();
   desk.leave();
   await expect(where.locator("option", { hasText: "(not connected)" })).toHaveCount(1, { timeout: 60_000 });
-  script((request) => (request.messages.at(-1)?.role === "tool" ? { text: "All done." } : { calls: [{ name: "run", args: { command: "ls" } }] }));
+  script((request) => (request.messages.some((m) => m.role === "tool") ? { text: "All done." } : { calls: [{ name: "run", args: { command: "ls" } }] }));
   await page.getByRole("link", { name: "New agent work here" }).click();
   await send(page, "look around");
   const cards = page.getByRole("region", { name: "Waiting for you" });

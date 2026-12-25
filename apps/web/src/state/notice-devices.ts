@@ -23,5 +23,7 @@ export const loadNoticeServer = async (): Promise<void> => noticeServer.set(awai
 export async function changeNoticeServer(change: (now: NoticeServer) => NoticeServer): Promise<true> {
   await call("notices.setServer", change(await call("notices.server", {})));
   await loadNoticeServer();
+  // It says there too whether this browser can be told.
+  again();
   return true;
 }

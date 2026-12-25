@@ -21,17 +21,21 @@ import { SkillDetail } from "./skill-detail.tsx";
 const words = strings.skills, more = strings.catalogues;
 const sources: Skill["source"][] = ["user", "project", "bundled"];
 
-export function SkillsScreen({ id, projectId, discover }: { id: string | null; projectId: string | null; discover: boolean }) {
+/** Stands where the id of a skill would, which always holds a colon. Shows skills to add instead of those that are there. */
+const discoverId = "discover";
+
+export function SkillsScreen({ id, projectId }: { id: string | null; projectId: string | null }) {
+  const discover = id === discoverId;
   const list = useSkillList(projectId);
   const skill = list?.find((each) => each.id === id);
   return (
     <>
-      <ScreenHead title={skill?.name ?? words.title}>{id !== null && <a className="button button-quiet button-small" href={routeAddress(projectId === null ? { screen: "skills", id: null } : { screen: "project", id: projectId })}><Icon name="chevronLeft" size={16} />{projectId === null ? words.back : strings.projects.title}</a>}</ScreenHead>
+      <ScreenHead title={skill?.name ?? words.title}>{id !== null && !discover && <a className="button button-quiet button-small" href={routeAddress(projectId === null ? { screen: "skills", id: null } : { screen: "project", id: projectId })}><Icon name="chevronLeft" size={16} />{projectId === null ? words.back : strings.projects.title}</a>}</ScreenHead>
       <div className="screen-body">
-        {id === null && (
+        {(id === null || discover) && (
           <nav className="segments" aria-label={more.tabs}>
             <a className="button button-plain button-small" href={routeAddress({ screen: "skills", id: null })} aria-current={discover ? undefined : "page"}>{more.own}</a>
-            <a className="button button-plain button-small" href={routeAddress({ screen: "skills", id: null, discover: true })} aria-current={discover ? "page" : undefined}>{more.discover}</a>
+            <a className="button button-plain button-small" href={routeAddress({ screen: "skills", id: discoverId })} aria-current={discover ? "page" : undefined}>{more.discover}</a>
           </nav>
         )}
         {discover ? <Discover /> : !list ? <Loading /> : id === null ? <SkillList list={list} /> : skill ? <SkillDetail key={skill.id} skill={skill} /> : <p>{words.gone}</p>}

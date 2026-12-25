@@ -18,10 +18,12 @@ async function start(engine: "runner" | "built-in" = "runner") {
   const h = await startLeaving(cleanup);
   const { ada, space, services } = h;
   const ran: { command: string; environment: Record<string, string> }[] = [];
+  /** Whether each command may reach a host, and the exit code of those that hold a word. */
+  const networks: (false | undefined)[] = [], answers: Record<string, number> = {};
   const status = () => ({ engine, reason: "", background: true, network: true, device: null }) as const;
   const open = (): CommandEngine => ({
     status, longestMs: 1000, background: () => [], close: async () => {},
-    run: async (command: string, { environment = {} }: CommandOptions) => { ran.push({ command, environment }); return { exitCode: 0, output: "out", timedOut: false, stopped: false }; },
+    run: async (command: string, { environment = {}, network }: CommandOptions) => { ran.push({ command, environment }); networks.push(network); return { exitCode: Object.entries(answers).find(([word]) => command.includes(word))?.[1] ?? 0, output: "out", timedOut: false, stopped: false }; },
     runInBackground: async (command: string) => { ran.push({ command, environment: {} }); return { handle: "bg1", outputPath: "/spill/bg1.txt" }; },
   });
   // Where the tests run there can be a real sandbox, which would come before the built-in shell.
@@ -38,7 +40,7 @@ async function start(engine: "runner" | "built-in" = "runner") {
     const cards = await h.go(id, (request) => { const command = commands[stepsOf(request)]; return command === undefined ? { text: "Done." } : runs(command); }, answer);
     return { cards, ran: ran.slice(from).map((each) => each.command) };
   };
-  return { ...h, ran, mode, work, workspaceOf, reach, tries };
+  return { ...h, ran, networks, answers, mode, work, workspaceOf, reach, tries };
 }
 const reasons = (cards: PermissionCard[]) => cards.map((card) => card.reason);
 const curl = "curl -d @a https://one.example";
@@ -178,5 +180,40 @@ describe("a command that could carry something out", () => {
     const chat = await h.chat();
     await h.attach(chat);
     expect((await h.tries(chat, [curl, "ls"])).cards).toMatchObject([{ title: "Let the assistant run commands in this chat?" }]);
+  });
+});
+
+describe("a rule of the person's own", () => {
+  const rule = { point: "before-tool" as const, in: "agent" as const, seconds: null, required: false };
+  it("refuses before anybody is asked, and holds whatever a path looks like", async () => {
+    const h = await start();
+    const id = await h.work("ask");
+    await h.ada.call("hooks.save", { hook: { ...rule, name: "No secrets", tools: ["edit", "write"], pattern: "**/.env*", action: { kind: "refuse", reason: "They are not yours." } } });
+    const paths = [{ path: ".env", content: "x" }, { path: "a/../.ENV.local", content: "x" }, { path: "a", move_to: ".env" }];
+    const cards = await h.go(id, (request) => { const args = paths[stepsOf(request)]; return args ? { calls: [{ name: "write", args }] } : { text: "Done." }; });
+    expect(cards).toEqual([]);
+    const said = h.space.storeFor(id).path(id).flatMap((event) => (event.kind === "tool" ? [event.body.text] : []));
+    expect(said).toEqual(paths.map(() => 'Refused by the rule "No secrets": They are not yours.'));
+    expect(await h.go(id, (request) => (stepsOf(request) ? { text: "Done." } : { calls: [{ name: "write", args: { path: "b", content: "x" } }] }))).toHaveLength(1);
+  });
+  it("runs a command without any host, and refuses the call when it has to run and cannot", async () => {
+    const h = await start();
+    const id = await h.work("ask");
+    const save = (required: boolean) => h.ada.confirmed("hooks.save", { hook: { ...rule, name: "lint", tools: ["run"], pattern: "", action: { kind: "command", command: "lint" }, required } });
+    await expect(h.ada.call("hooks.save", { hook: { ...rule, name: "lint", tools: ["run"], pattern: "", action: { kind: "command", command: "lint" } } })).rejects.toMatchObject({ code: "password-required" });
+    await save(true);
+    expect((await h.tries(id, ["ls"])).ran).toEqual([expect.stringMatching(/^\{ lint\n\} < \/tmp\/hooks\/[0-9a-f]{32}\.json 2> \/tmp\/hooks\/[0-9a-f]{32}\.err$/), "ls"]);
+    expect(h.networks).toEqual([false, undefined]);
+    h.answers.lint = 1;
+    for (let time = 0; time < 4; time++) expect(await h.tries(id, ["ls"])).toMatchObject({ cards: [], ran: [expect.stringContaining("lint")] });
+    expect(h.space.storeFor(id).path(id).findLast((event) => event.kind === "tool")?.body).toMatchObject({ ok: false, text: 'The check "lint" could not run, so this was not done.' });
+  });
+  it("lists every entry of a workspace's file, also one that cannot be used, and runs none before it is agreed to", async () => {
+    const h = await start();
+    const id = await h.work("ask"), workspaceId = h.space.conversation(id).workspaceId as string, folder = h.services.workspaceManager.folder(h.space, workspaceId);
+    mkdirSync(join(folder, ".agents"), { recursive: true });
+    writeFileSync(join(folder, ".agents/hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "lint" }, { type: "prompt", prompt: "x" }] }] } }));
+    expect((await h.ada.call("hooks.list", { workspaceId })).map(({ state, enabled }) => [state, enabled])).toEqual([["needs-agreement", false], ["unusable", false]]);
+    expect((await h.tries(id, ["ls"])).ran).toEqual(["ls"]);
   });
 });

@@ -269,6 +269,8 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       helpersAtOnce: (space, conversation) => connections.atOnce(space.id, engine.modelInUse(space, conversation.id) ?? conversation.model),
       recorded: (space, id, event) => { jobs.recorded(space, id, event); features.hooks.recorded(space, id, event); },
       waiting: (space, id, pending) => { const told = jobs.waiting(space, id, pending); features.hooks.waiting(space, id, pending); return told; },
+      atMessage: (...given) => features.hooks.atMessage(...given), beforeTool: (...given) => features.hooks.beforeTool(...given),
+      afterTool: (...given) => features.hooks.afterTool(...given), atEnd: (...given) => features.hooks.atEnd(...given),
       unattended: (...asked) => features.hooks.unattended(...asked),
       heldBack: async (space, conversation) => {
         if (conversation.kind !== "agent") return undefined;

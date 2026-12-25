@@ -106,7 +106,7 @@ export const coreMethods = {
   /** `contextByHand`: the length of this model alone, or null to have its program asked again. Left out: unchanged. */
   "models.updateModel": method(z.object({ ref: e.ModelRef, hidden: z.boolean().optional(), vision: z.boolean().optional(), sampling: e.Sampling.optional(), contextByHand: e.ConnectionModel.shape.contextByHand.unwrap().optional() }), e.ConnectionModel),
   "models.roles": method(none, e.ModelRoles),
-  "models.setRoles": method(e.ModelRoles.partial(), e.ModelRoles),
+  "models.setRoles": method(e.RoleChange, e.ModelRoles),
 
   "conversations.list": method(z.object({ archived: z.boolean().optional(), projectId: id.nullable().optional() }), z.array(e.Conversation)),
   "conversations.create": method(z.object({

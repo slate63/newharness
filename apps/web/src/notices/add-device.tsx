@@ -4,7 +4,9 @@ import { hostToAllow } from "../settings/web-form.ts";
 import { attempt, call } from "../state/calls.ts";
 import { connectors, loadConnectors } from "../state/connectors.ts";
 import { loadNoticeServer, noticeServer } from "../state/notice-devices.ts";
+import { nameHere, switchOnPush } from "../state/push.ts";
 import { routeAddress } from "../state/route.ts";
+import { useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
@@ -13,7 +15,7 @@ import { SelectField, TextField } from "../ui/field.tsx";
 import { CopyButton, Notice } from "../ui/parts.tsx";
 
 const words = strings.notices.add;
-type Way = "ntfy" | "webhook" | "email";
+type Way = "push" | "ntfy" | "webhook" | "email";
 type New = Params<"notices.addDevice">;
 const levels = Object.keys(words.levels) as NoticeText[];
 
@@ -44,12 +46,13 @@ function urlOf(address: string): URL | null {
 /** As the server lists it: always with a port, and without the final dot of a name. */
 const placeOf = ({ hostname, port, protocol }: URL): string => `${hostname.replace(/\.$/, "")}:${port || (protocol === "https:" ? 443 : 80)}`;
 
-/** `blocked` says why this browser cannot be told. `onAdded` gets what to subscribe to, for ntfy. */
-export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onClose: () => void; onAdded: (topic: { server: string; topic: string } | null) => void }) {
+/** `blocked` says why this browser cannot be told, and is null when it can. `onAdded` gets what to subscribe to, for ntfy. */
+export function AddDevice({ blocked, onClose, onAdded }: { blocked: string | null; onClose: () => void; onAdded: (topic: { server: string; topic: string } | null) => void }) {
   // Only an administrator has it. Anyone else is told by the server when a host is not allowed.
   const hosts = useStore(noticeServer, (server) => server?.hosts);
-  const [way, setWay] = useState<Way>("ntfy");
-  const [name, setName] = useState("");
+  const [way, setWay] = useState<Way>(blocked === null ? "push" : "ntfy");
+  const [name, setName] = useState(blocked === null ? nameHere : "");
+  const isAdministrator = useIsAdministrator();
   const [address, setAddress] = useState("");
   const [text, setText] = useState<NoticeText>("nothing");
   const [more, setMore] = useState({ token: "", topic: "", header: "", value: "" });
@@ -70,13 +73,21 @@ export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onCl
   const tick = (next: { allow?: boolean; home?: boolean }): void => { setProblem(null); setTicks({ allow, home, ...next, place: place ?? "" }); };
   const add = (next: Partial<typeof more>): void => { setProblem(null); setMore((all) => ({ ...all, ...next })); };
   const { problems } = words;
-  const missing = !name.trim() ? problems.name : way === "email" ? (accounts.some(({ id }) => id === account) ? null : problems.account) : !url || !place ? problems.address
+  const missing = !name.trim() ? problems.name : way === "email" ? (accounts.some(({ id }) => id === account) ? null : problems.account) : way === "push" ? null : !url || !place ? problems.address
     : way === "ntfy" && !/^[-_A-Za-z0-9]{0,64}$/.test(more.topic.trim()) ? problems.topic
     : way === "webhook" && more.value.trim() && !more.header.trim() ? problems.header
     : way === "webhook" && more.header.trim() && !more.value.trim() ? problems.value
     : asks && !allow ? problems.allow(place) : asks && !home && hostToAllow(url.href, []) ? problems.home(place) : null;
 
   const save = async (): Promise<void> => {
+    if (way === "push") {
+      setBusy(true);
+      setProblem(null);
+      const added = await attempt(() => switchOnPush(name.trim(), text), setProblem);
+      setBusy(false);
+      if (added) onAdded(null);
+      return;
+    }
     if (way === "email") {
       setBusy(true);
       setProblem(null);
@@ -97,7 +108,7 @@ export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onCl
     setBusy(false);
     if (added) onAdded(added.topic === null ? null : { server: url.origin, topic: added.topic });
   };
-  const learns = way === "email" ? words.reads.email : !url || !place ? null : way === "webhook" ? words.reads.webhook(url.host) : (
+  const learns = way === "push" ? words.reads.push : way === "email" ? words.reads.email : !url || !place ? null : way === "webhook" ? words.reads.webhook(url.host) : (
     <>{words.reads.ntfy(url.host)} {url.hostname === "ntfy.sh" ? words.public : <>{words.ownBefore}<code>upstream-base-url: https://ntfy.sh</code>{words.ownAfter}</>}</>
   );
   return (
@@ -105,13 +116,16 @@ export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onCl
       <form onSubmit={(event) => { event.preventDefault(); if (!busy && !missing) void save(); }}>
         <fieldset className="choices">
           <legend>{words.way}</legend>
-          <label className="radio-card notice-blocked"><input type="radio" name={group} disabled /><span><strong>{strings.notices.devices.kinds.push}</strong> <small>{blocked}</small></span></label>
+          <label className={blocked === null ? "radio-card" : "radio-card notice-blocked"}>
+            <input type="radio" name={group} disabled={blocked !== null} checked={way === "push"} onChange={() => { setWay("push"); setName((now) => now || nameHere()); setProblem(null); }} />
+            <span><strong>{strings.notices.devices.kinds.push}</strong> <small>{blocked ?? words.push}{blocked === strings.notices.push.needsSafe && isAdministrator && <> <a href={routeAddress({ screen: "settings", section: "address" })}>{words.toAddress}</a></>}</small></span>
+          </label>
           {(["ntfy", "webhook", "email"] as const).map((each) => (
             <label key={each} className="radio-card"><input type="radio" name={group} checked={each === way} onChange={() => { setWay(each); setProblem(null); }} /><span><strong>{strings.notices.devices.kinds[each]}</strong> <small>{words[each]}</small></span></label>
           ))}
         </fieldset>
         <TextField label={words.name} placeholder={words.nameExample} maxLength={100} autoComplete="off" autoFocus value={name} onChange={setName} />
-        {way !== "email" ? (
+        {way === "push" ? null : way !== "email" ? (
           <TextField label={words.address} help={way === "ntfy" ? words.ntfyHelp : words.webhookHelp} type="url" maxLength={way === "ntfy" ? 300 : 2000} spellCheck={false} autoComplete="off" value={address} onChange={(next) => { setAddress(next); setProblem(null); }} />
         ) : known !== null && accounts.length === 0 ? (
           <Notice action={<a href={routeAddress({ screen: "connectors", id: null })}>{words.toAccounts}</a>}>{words.noAccount}</Notice>
@@ -122,14 +136,14 @@ export function AddDevice({ blocked, onClose, onAdded }: { blocked: string; onCl
           </SelectField>
         )}
         <div className="web-said" aria-live="polite">{learns && <Notice icon="network">{learns}</Notice>}</div>
-        {asks && way !== "email" && (
+        {asks && way !== "email" && way !== "push" && (
           <div>
             <label className="radio"><input type="checkbox" checked={allow} onChange={(event) => tick({ allow: event.target.checked })} /><span>{words.allow(place)}</span></label>
             <label className="radio"><input type="checkbox" checked={home} onChange={(event) => tick({ home: event.target.checked })} /><span>{words.home}</span></label>
           </div>
         )}
         <LevelChoice value={text} onChange={setText} />
-        {way !== "email" && <details key={way} className="custom-settings">
+        {way !== "email" && way !== "push" && <details key={way} className="custom-settings">
           <summary>{way === "ntfy" ? words.ntfyMore : words.webhookMore}</summary>
           <div className="custom-fields">
             {way === "ntfy" ? (

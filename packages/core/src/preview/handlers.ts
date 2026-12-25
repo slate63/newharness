@@ -15,5 +15,6 @@ export const previewsHandlers: Handlers = {
   },
   "previews.list": { run: ({ workspaceId }, caller, s) => previews(s).list(caller, workspaceId) },
   "previews.renew": { run: ({ id }, caller, s) => previews(s).renew(caller, id) },
+  "previews.report": { run: ({ id, entries, text }, caller, s) => { previews(s).report(caller, id, entries, text); return {}; } },
   "previews.close": { run: ({ id }, caller, s) => { previews(s).close(caller, id); return {}; } },
 };

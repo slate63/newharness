@@ -100,6 +100,7 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
       case "notice":
         // What another model was not shown says nothing about this one.
         if (event.body.pictures && !own) break;
+        if (isOnlyShown(event.body)) break;
         held.push(`<notice>${event.body.text}</notice>`);
         if (!open.size) release();
         break;
@@ -137,6 +138,9 @@ export function render(path: readonly ConversationEvent[], prefixOf: (eventId: s
   release();
   return { prefix, body, messages };
 }
+
+/** Whether a notice is for the person alone, whose label then begins with `shown:`. No model is ever sent one. */
+export const isOnlyShown = ({ label }: { label: string }): boolean => label.startsWith("shown:");
 
 /** `start`: calls that the person asked for with messages nothing has answered yet, in the order of the messages. */
 export type NextStep = { step: "model" } | { step: "start"; calls: { name: string; arguments: string }[] } | { step: "tools"; calls: EventOf<"assistant">["body"]["toolCalls"] } | { step: "done" };

@@ -1,12 +1,15 @@
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readConfig } from "../../../apps/server/src/config.ts";
 import { TestClient } from "../../fixtures/client.ts";
+import { addressOf } from "../../../packages/core/src/address/address.ts";
+import { checkWav, quietWav } from "../../../packages/core/src/voice/wav.ts";
 import { originsOf } from "../../../packages/core/src/web/origin.ts";
-import { interfaceHeaders } from "../../../packages/core/src/web/policies.ts";
+import { interfaceHeaders, panelHeaders } from "../../../packages/core/src/web/policies.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
 
 const running: TestServer[] = [];
@@ -178,6 +181,63 @@ describe("the network", () => {
   });
 });
 
+describe("a browser whose page is closed", () => {
+  /** What a browser keeps for its push address, and how it reads what comes there (RFC 8291). */
+  const browser = () => {
+    const keys = createECDH("prime256v1"), own = keys.generateKeys(), auth = randomBytes(16);
+    const hkdf = (secret: Buffer, salt: Buffer, info: Buffer | string, length: number) => Buffer.from(hkdfSync("sha256", secret, salt, info, length));
+    const read = (body: Buffer) => {
+      const salt = body.subarray(0, 16), sender = body.subarray(21, 86), sealed = body.subarray(86);
+      const material = hkdf(keys.computeSecret(sender), auth, Buffer.concat([Buffer.from("WebPush: info\0"), own, sender]), 32);
+      const open = createDecipheriv("aes-128-gcm", hkdf(material, salt, "Content-Encoding: aes128gcm\0", 16), hkdf(material, salt, "Content-Encoding: nonce\0", 12)).setAuthTag(sealed.subarray(-16));
+      const text = Buffer.concat([open.update(sealed.subarray(0, -16)), open.final()]).toString("utf8");
+      return (JSON.parse(text.slice(0, text.lastIndexOf("\u0002"))) as { notification: Record<string, string> }).notification;
+    };
+    return { read, keys: { p256dh: own.toString("base64url"), auth: auth.toString("base64url") } };
+  };
+  it("is told so that only it can read it, belongs to one person, and hears nothing after the sign-out but that", async () => {
+    const server = await start(), ada = await server.administrator(), { services } = server.core;
+    const phone = browser(), endpoint = "https://fcm.googleapis.com/fcm/send/abc", sent: { headers: Headers; news: Record<string, string> }[] = [];
+    let status = 201;
+    services.fetchFor = (purpose, userId) => async (address, init) => {
+      expect([purpose, String(address), userId !== ""]).toEqual(["notify", endpoint, true]);
+      sent.push({ headers: new Headers(init?.headers), news: phone.read(Buffer.from(init?.body as Uint8Array)) });
+      return new Response(null, { status });
+    };
+    const add = (who: TestClient, address = endpoint) => who.call("notices.addDevice", { kind: "push", name: "Phone", endpoint: address, ...phone.keys });
+    await expect(add(ada)).rejects.toThrow("safe address");
+    vi.spyOn(addressOf(services), "origin").mockReturnValue("https://nas.example");
+    await expect(add(ada)).rejects.toThrow("has not switched this on");
+    await ada.confirmed("notices.setServer", { push: true, hosts: [] });
+    await expect(add(ada, "https://evil.example/push")).rejects.toThrow("does not know the push service");
+    const { device } = await add(ada);
+    expect(await ada.call("notices.test", { id: device.id })).toEqual({ sent: true, problem: "" });
+    expect(sent[0]?.news).toMatchObject({ title: "NewHarness", body: "This is a test.", navigate: "https://nas.example/" });
+    expect(Object.fromEntries(sent[0]?.headers ?? [])).toMatchObject({ ttl: "60", urgency: "high", "content-encoding": "aes128gcm", topic: expect.stringMatching(/^[0-9a-f]{32}$/), authorization: expect.stringMatching(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/) });
+
+    // The browser got another push address: what was chosen for the device stays.
+    await ada.call("notices.updateDevice", { id: device.id, kinds: ["question"] });
+    await add(ada, `${endpoint}d`);
+    expect((await ada.call("notices.devices", {})).devices).toMatchObject([{ id: device.id, here: true, kinds: ["question"] }]);
+    await add(ada);
+
+    const bob = new TestClient(server.port);
+    await bob.signIn("invitation", { code: (await ada.confirmed("users.invite", { role: "member" })).code, username: "bob", password: bob.password });
+    await bob.connect();
+    await add(bob);
+    expect((await ada.call("notices.devices", {})).devices).toEqual([]);
+    sent.length = 0;
+    await bob.http("POST", "/api/signout");
+    await expect.poll(() => sent.map(({ news }) => news.body)).toEqual(["You were signed out on this phone."]);
+    expect(services.db.all("SELECT id FROM notice_devices")).toEqual([]);
+
+    const again = await add(ada);
+    status = 410;
+    expect(await ada.call("notices.test", { id: again.device.id })).toMatchObject({ sent: false, problem: expect.stringContaining("Turn it on again.") });
+    expect((await ada.call("notices.devices", {})).devices).toEqual([]);
+  });
+});
+
 it("will not start on a public address without a certificate or trusted proxy", () => {
   const file = join(mkdtempSync(join(tmpdir(), "nh-")), "x");
   writeFileSync(file, "");
@@ -206,6 +266,10 @@ describe("on a home network", () => {
       expect(String((await at(client, `localhost:${server.port}`)("signin", body)).headers["set-cookie"])).toContain("Secure");
       const origins = originsOf({ origin: "http://localhost:8080", panelOrigin: "http://localhost:8080", homeNetwork: true }, { headers: { host: "192.168.1.5:9000" } });
       expect(interfaceHeaders(origins)["content-security-policy"]).toContain("connect-src 'self' ws://192.168.1.5:9000; frame-src http://192.168.1.5:9000/panel/");
+      // Browsers give the microphone only to a safe address, and the side panel's frames never get it.
+      expect(interfaceHeaders(origins)["permissions-policy"]).toContain("microphone=()");
+      expect(interfaceHeaders({ origin: "http://localhost:9000", panelOrigin: "" })["permissions-policy"]).toContain("microphone=(self)");
+      expect(panelHeaders({ origin: "http://localhost:9000", panelOrigin: "http://localhost:9000", scripts: "page" })["permissions-policy"]).toContain("microphone=()");
       expect(server.log.join("\n")).toContain("without encryption");
     } finally { await server.stop(); }
   });
@@ -215,5 +279,48 @@ describe("on a home network", () => {
     expect(home({ NH_PUBLIC_URL: "http://localhost:8080" })).toEqual([false, false]);
     expect(home({ NH_PUBLIC_URL: "https://home.example", NH_TRUSTED_PROXY: "172.16.0.0/12" })).toEqual([false, false]);
     expect(home({ NH_TRUSTED_PROXY: "172.16.0.0/12" })).toEqual([false, false]);
+  });
+});
+
+describe("speech", () => {
+  it("is written down and read aloud for a person at a page of this server, and nothing of it is kept", async () => {
+    const server = await start({ script: () => ({ text: "word ".repeat(40), delayMs: 40 }) });
+    const ada = await server.administrator();
+    const send = (path: string, body: string | Buffer, headers: Record<string, string> = {}) => ada.http("POST", `/api/voice/${path}`, body, { "content-type": "audio/wav", ...headers });
+    const piece = Buffer.from(quietWav(2));
+    expect((await send("transcribe", piece)).status).toBe(503);
+    const [connection] = await ada.call("models.connections", {});
+    const ref = (model: string) => ({ connectionId: connection?.id ?? "", model });
+    await ada.call("models.setRoles", { transcription: ref("whisper"), speech: ref("kokoro") });
+    // Giving one role leaves the others.
+    expect(await ada.call("models.setRoles", { main: ref("fake-model") })).toMatchObject({ transcription: ref("whisper"), speech: ref("kokoro") });
+    expect(await ada.call("voice.status", {})).toMatchObject({ listen: { available: true, model: "whisper" }, speak: { available: true, voices: ["anna", "ben"] } });
+
+    // A reply that is being written does not hold it up.
+    const { id } = await ada.call("conversations.create", { kind: "chat" });
+    await ada.call("conversations.send", { id, text: "Talk at length" });
+    await expect.poll(() => server.model.working.length).toBe(1);
+    expect(JSON.parse((await send("transcribe?language=de-DE", piece)).body)).toEqual({ text: "quokka 1" });
+    expect(server.model.working.length).toBe(1);
+    expect(server.model.heard[0]?.includes(piece)).toBe(true);
+    await ada.settled(id);
+
+    const spoken = await send("speak", JSON.stringify({ text: "A quokka speaks.", voice: "" }), { "content-type": "application/json" });
+    expect(spoken).toMatchObject({ status: 200, headers: { "content-type": "audio/wav", "cache-control": "no-store" } });
+    expect(server.model.spoken).toEqual([expect.objectContaining({ input: "A quokka speaks.", voice: "anna", speed: 1 })]);
+    expect(server.log.join("\n")).not.toContain("quokka");
+    expect(readdirSync(server.dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && readFileSync(join(entry.parentPath, entry.name)).includes("quokka"))).toEqual([]);
+
+    // Neither a key, nor another site, nor a stranger.
+    const { key } = await ada.confirmed("apiKeys.create", { name: "k", access: "change" });
+    expect((await send("transcribe", piece, { authorization: `Bearer ${key}` })).status).toBe(401);
+    expect((await send("transcribe", piece, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await new TestClient(server.port).http("POST", "/api/voice/speak", "{}")).status).toBe(401);
+    // Only sound as the app records it gets to the program.
+    const asked = server.model.heard.length;
+    const changedAt = (at: number, value: number) => { const bytes = Buffer.from(piece); bytes[at] = value; return bytes; };
+    for (const bad of [Buffer.from(quietWav(29)), changedAt(22, 2), changedAt(25, 0x44), changedAt(41, 0), piece.subarray(0, 100), Buffer.from("RIFF")]) expect((await send("transcribe", bad)).status).toBe(400);
+    expect(server.model.heard.length).toBe(asked);
+    expect(checkWav(quietWav(28))).toEqual({ seconds: 28 });
   });
 });

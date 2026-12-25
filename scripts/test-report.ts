@@ -45,8 +45,8 @@ if (what === "failures") {
     ? failed.map(({ file, name, message }) => `**${name}**\n\`${file}\`\n\n${short(message).split("\n").map((line) => `    ${line}`).join("\n")}\n`).join("\n")
     : there.length ? "No test failed. The log of this job says what did.\n" : "It ended before there was a report. The log of this job says why.\n";
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text); else console.log(text);
-  // The summary cannot be read with `gh`. These can: `gh run view <run>` lists them.
-  if (process.env.GITHUB_ACTIONS) for (const { file, name, message } of failed) console.log(`::error file=${file},title=${escape(name).replaceAll(",", "%2C").replaceAll(":", "%3A")}::${escape(short(message))}`);
+  // The summary cannot be read with `gh`. These can: `gh run view <run>` lists them, without their titles.
+  if (process.env.GITHUB_ACTIONS) for (const { file, name, message } of failed) console.log(`::error file=${file},title=${escape(name).replaceAll(",", "%2C").replaceAll(":", "%3A")}::${escape(`${name}\n${short(message)}`)}`);
 } else if (what === "times") {
   const seconds: Record<string, number> = {};
   for (const { file, ms } of tests) seconds[file] = (seconds[file] ?? 0) + ms / 1000;

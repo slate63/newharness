@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { type Picture, pictureLimits } from "@newharness/protocol";
 import { z } from "zod";
 import { asSource } from "../conversation/source.ts";
+import { holderReady } from "../folders/held.ts";
 import type { ReadAddress } from "../feature.ts";
 import { modelName } from "../files/made.ts";
 import { mediaType } from "../knowledge/extract.ts";
@@ -55,6 +56,7 @@ export const readTool = (spaces: UserSpaces, workspaces: Workspaces, addresses: 
     if (off.some((each) => each.takes(path))) return switchedOff;
     const workspace = workspaces.for(spaces.get(userId), conversation);
     const full = workspace.resolve(path).path;
+    await holderReady(spaces, context, workspace, full, `read ${full}`);
     // Read once: what decides whether it is a picture is what the model gets.
     const bytes = await workspace.readBytes(path, pictureLimits.bytes);
     const picture = pictureOf(bytes);

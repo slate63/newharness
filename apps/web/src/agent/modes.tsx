@@ -8,7 +8,9 @@ export const allModes: PermissionMode[] = ["ask", "accept-edits", "auto-run", "p
 
 /** Where commands run, in a few words. Nothing for the usual place. The name of a computer comes from a person and is only ever text. */
 export function placeWords(commands: CommandStatus | undefined): { line: string; help: string } | null {
-  if (commands?.engine === "built-in") return { line: strings.commands.inShell, help: strings.commands.shellHelp };
+  if (commands?.engine === "built-in" && !commands.device) return { line: strings.commands.inShell, help: strings.commands.shellHelp };
+  // Only a runner works on a copy. In a folder on a computer commands run in the folder itself.
+  if (commands?.device && commands.engine !== "runner") return { line: strings.commands.on(commands.device.name), help: strings.folders.commandsThere(commands.device.name) };
   return commands?.device ? { line: strings.commands.on(commands.device.name), help: strings.commands.onHelp(commands.device.name) } : null;
 }
 /** The mode of a conversation, changed from its message box. */

@@ -183,8 +183,8 @@ export type EngineHooks = {
   afterTool: (space: UserSpace, conversation: StoredConversation, call: CheckedCall, result: ToolOutput, signal: AbortSignal) => Promise<{ add?: AddedText[] }>;
   /** Once a reply would end the work of a conversation that is no helper's. With `goOn`, whose label begins with `go-on:`, the model goes on. */
   atEnd: (space: UserSpace, conversation: StoredConversation, context: Pick<ToolContext, "conversation" | "signal" | "outputCap" | "ask">) => Promise<{ goOn?: EventOf<"notice">["body"] }>;
-  /** Waits until the files it works on stand still, or until it is stopped. */
-  still: (space: UserSpace, conversation: StoredConversation, signal: AbortSignal) => Promise<void>;
+  /** Waits until the files it works on can be reached and stand still, or until it is stopped. */
+  still: (space: UserSpace, conversation: StoredConversation, signal: AbortSignal, ask: ToolContext["ask"]) => Promise<void>;
   /** After the conversation comes to rest. */
   settled: (space: UserSpace, conversation: StoredConversation, model: ResolvedModel | undefined) => void;
 };
@@ -464,7 +464,7 @@ export class Engine {
         this.#moveModels(space, id, shown);
       }
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
-      await this.#hooks.still(space, store.get(id), run.abort.signal);
+      await this.#hooks.still(space, store.get(id), run.abort.signal, (request, signal) => this.#ask(space, run, request, signal));
       if (run.abort.signal.aborted) throw new UserError("conflict", "Stopped before the message was sent.");
       await this.#ensurePrefix(space, id, body.text, [...earlier.flatMap((message) => message.body.attachments), ...body.attachments]);
       this.#refuseIfTooLong(space, id, body.text);
@@ -540,7 +540,7 @@ export class Engine {
     run.quiet = quiet;
     let carried: Run["notes"] = [];
     try {
-      await this.#hooks.still(space, store.get(id), run.abort.signal);
+      await this.#hooks.still(space, store.get(id), run.abort.signal, (request, signal) => this.#ask(space, run, request, signal));
       const shown = model ?? this.shownModel(space, id);
       const goal = goalOn(store.path(id));
       store.setHead(id, eventId);
@@ -859,7 +859,7 @@ export class Engine {
     let mayChange = true;
     /** Messages that `atMessage` was told of. */
     const met = new Set<string>();
-    await this.#hooks.still(space, store.get(id), signal);
+    await this.#hooks.still(space, store.get(id), signal, (request, until) => this.#ask(space, run, request, until));
     if (run.again && !signal.aborted) {
       run.again = false;
       await this.#markUnanswered(space, id);

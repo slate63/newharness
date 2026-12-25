@@ -63,8 +63,15 @@ export async function closeTerminal({ id, workspaceId }: Terminal): Promise<void
 }
 
 /** Why no terminal can be opened in a workspace, or null. */
-export const terminalBlock = ({ commands: { engine } }: Workspace): string | null =>
-  engine === "sandbox" ? null : { none: strings.terminals.noCommands, "built-in": strings.terminals.noSandbox, runner: strings.terminals.noRunner }[engine];
+export function terminalBlock({ commands }: Workspace): string | null {
+  switch (commands?.engine) {
+    case "none": return strings.terminals.noCommands;
+    case "built-in": return strings.terminals.noSandbox;
+    case "runner": return strings.terminals.noRunner;
+    // Where nothing is said, the server answers when one is opened.
+    default: return null;
+  }
+}
 
 const readAloudKey = "newharness.terminal-read-aloud";
 function wasReadAloud(): boolean { try { return localStorage.getItem(readAloudKey) === "yes"; } catch { return false; } }

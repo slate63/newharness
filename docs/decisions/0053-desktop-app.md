@@ -19,6 +19,15 @@ The owner wants a small app for the Mac, and later for other systems. It shows t
 
 **Nothing else connects.** There is no updater, no sending of crashes and no fetching of dictionaries. `scripts/check-boundaries.ts` refuses code in the app that connects by itself.
 
+**What the app asks, it asks in windows of its own.** They are made from files packed with the app and lie in a session that reaches nothing. The server's page cannot open, read, cover or answer them. What they show may come from a server or a model that lies, so four things hold:
+
+- A text from outside is only text. Characters that cannot be seen, that look like a space or that turn the direction are shown as codes, and long gaps and rows of empty lines as their number.
+- "Allow" is never chosen beforehand, and Enter never presses it. It takes a click, or going to it and pressing Space.
+- A window takes no key and no click in its first half second, and waits as long again after each that came too early. A key that was held since before does not count.
+- One question is asked at a time. Each is a new window with a wait of its own, and what it shows does not change.
+
+**The address is asked for in a window too.** There is no switch for it on the command line, because whoever can start the app with words of their own, such as a link, could name another server. The same window says when the server cannot be reached.
+
 **A server never has Electron.** The image leaves the package out of its install, and the package fetches its program only when somebody asks for it.
 
 ## What was tested

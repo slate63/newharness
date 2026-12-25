@@ -6,7 +6,8 @@ import type { Services } from "../server/services.ts";
 import { inUse, rememberPlaces } from "../server/session-place.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
-import { commitWork, inside, needWorkflowsShown, pullRef } from "./commit.ts";
+import { commitWork, inside, needWorkflowsShown, pullRef, workAuthor } from "./commit.ts";
+import type { Round, Tries } from "./fix.ts";
 import { shownToPerson } from "./strangers.ts";
 
 /** What is kept of a pull request. The texts are as the host gave them. */
@@ -15,8 +16,14 @@ export type StoredPull = PullFacts & Pick<Pull, "conversationId" | "remarksCut" 
   known: string | null;
   /** When the person last looked at it. */
   askedAt: string;
+  /** When something in it last was another than before. */
+  changedAt?: string;
+  /** What goes on without the person: the round under way, how often each check failed, and the commit the last round began for. */
+  round?: Round | undefined; tries?: Tries | undefined; triedAt?: string | undefined;
 };
 export type KeptPull = StoredPull & Pick<Pull, "id" | "version" | "workspaceId" | "hostId">;
+/** `byPerson`: a person asked for it and sees it. */
+type Taker = (space: UserSpace, before: KeptPull, after: KeptPull, byPerson: boolean) => void;
 type Place = { adapter: FullAdapter; ask: HostRequest; path: string; hostId: string };
 
 /** As many files as a host is asked for. */
@@ -49,7 +56,13 @@ export class Pulls {
   readonly #s: Services;
   /** Workspaces in which one of these steps is going on. */
   readonly #busy = new Map<string, string>();
+  readonly #takers: Taker[] = [];
   constructor(services: Services) { this.#s = services; }
+
+  /** Called after the host said something of a pull request that was kept before. */
+  onTaken(taker: Taker): void { this.#takers.push(taker); }
+  /** The name of the account it is asked with, or nothing. */
+  accountOf(space: UserSpace, { hostId }: KeptPull): string { return gitHosts(this.#s).signIns(space).find(({ id }) => id === hostId)?.userName ?? ""; }
 
   // ----- what is kept -----
 
@@ -65,16 +78,17 @@ export class Pulls {
   }
   /** Those that are watched. */
   watched(space: UserSpace): KeptPull[] { return this.#all(space, "watched", "").filter(({ watching }) => watching); }
-  shown(space: UserSpace, { known: _known, askedAt: _askedAt, ...pull }: KeptPull): Pull {
+  shown(space: UserSpace, { known: _known, askedAt: _askedAt, changedAt: _changedAt, round: _round, tries: _tries, triedAt: _triedAt, ...pull }: KeptPull): Pull {
     return shownToPerson({ ...pull, conversationId: pull.conversationId !== null && this.#hasConversation(space, pull.conversationId) ? pull.conversationId : null });
   }
   #hasConversation(space: UserSpace, id: string): boolean { try { space.conversation(id); return true; } catch (error) { if (error instanceof UserError) return false; throw error; } }
 
   /** Writes it, and tells the person's pages when something in it is another than before. That it was asked for says nothing new. */
   keep(space: UserSpace, { id, version: _version, workspaceId, hostId, ...stored }: Omit<KeptPull, "version"> & { version?: number }): KeptPull {
-    const { checkedAt: _checkedAt, askedAt: _askedAt, known: _known, ...said } = stored;
+    const { checkedAt: _checkedAt, askedAt: _askedAt, known: _known, changedAt: _changedAt, round: _round, tries: _tries, triedAt: _triedAt, ...said } = stored;
     const hash = sha256(JSON.stringify(said)), before = space.db.get("SELECT hash FROM pulls WHERE id = ?", id);
     const isNew = before?.hash !== hash;
+    if (isNew) stored.changedAt = now();
     space.db.run(
       `INSERT INTO pulls (id, version, hash, updated_at, workspace_id, host_id, number, body) VALUES (?, 1, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET version = pulls.version + ?, hash = excluded.hash, updated_at = excluded.updated_at, body = excluded.body`,
@@ -85,12 +99,14 @@ export class Pulls {
     return kept;
   }
   /** What the host says now, beside what the person chose. Looked for by its number, because it may have been kept meanwhile. */
-  #take(space: UserSpace, workspaceId: string, hostId: string, facts: PullFacts, change: Partial<StoredPull> = {}): KeptPull {
+  #take(space: UserSpace, workspaceId: string, hostId: string, facts: PullFacts, change: Partial<StoredPull> = {}, byPerson = true): KeptPull {
     const before = this.#all(space, "workspace_id", workspaceId).find((each) => each.hostId === hostId && each.number === facts.number);
     const at = now();
-    return this.keep(space, {
+    const after = this.keep(space, {
       conversationId: null, watching: false, fixing: null, known: null, askedAt: at, id: newId(), workspaceId, hostId, ...before, ...facts, remarksCut: isCut(facts.threads), checkedAt: at, ...change,
     });
+    if (before) for (const taker of this.#takers) taker(space, before, after, byPerson);
+    return this.kept(space, after.id);
   }
 
   list(space: UserSpace, workspaceId: string): Pull[] {
@@ -129,7 +145,7 @@ export class Pulls {
     const facts = await adapter.read(ask, path, pull.number);
     // Its workspace may have been deleted while the host was asked.
     this.kept(space, id);
-    return this.#take(space, pull.workspaceId, hostId, facts, isLookedAt ? { askedAt: now() } : {});
+    return this.#take(space, pull.workspaceId, hostId, facts, isLookedAt ? { askedAt: now() } : {}, isLookedAt);
   }
   async refreshAll(space: UserSpace, workspaceId: string): Promise<Pull[]> {
     const { adapter, ask, path, hostId } = await this.#at(space, workspaceId);
@@ -153,6 +169,16 @@ export class Pulls {
     const pull = this.kept(space, id), { adapter, ask, path } = await this.#of(space, pull);
     const files = await adapter.changes(ask, path, pull.number);
     return { files, more: files.length >= mostFiles };
+  }
+  /** A file of one of its commits, or nothing when it is not there. */
+  async fileAt(space: UserSpace, id: string, commit: string, path: string, mostBytes: number): Promise<Uint8Array | undefined> {
+    const { workspaceId, hostId } = this.kept(space, id), address = this.#s.workspaceManager.clonedFrom(space, workspaceId), hosts = gitHosts(this.#s), repository = address === null ? undefined : hosts.parse(address)?.repository;
+    return repository && hosts.file(space, repository, commit, path, { purpose: "git", signal: AbortSignal.timeout(longestAsk), hostId, mostBytes });
+  }
+  /** Remarks on lines of one commit, as one review that neither approves nor refuses. */
+  async review(space: UserSpace, id: string, input: Parameters<FullAdapter["review"]>[3]): Promise<void> {
+    const pull = this.kept(space, id), { adapter, ask, path } = await this.#of(space, pull);
+    await adapter.review(ask, path, pull.number, input);
   }
   async log(space: UserSpace, id: string, checkId: string): Promise<string | null> {
     const { adapter, ask, path } = await this.#of(space, this.kept(space, id));
@@ -234,15 +260,21 @@ export class Pulls {
   pushBlock(space: UserSpace, { workspaceId, head, number, state, fromFork: isFork }: KeptPull): string | undefined {
     if (isFork) return fromFork;
     if (state !== "open") return "This pull request is not open any more.";
-    const branch = this.#s.workspaceManager.branch(space, workspaceId);
-    return branch === head || branch === `pull/${number}` ? undefined : "Switch to the branch of this pull request first.";
+    return this.standsOn(space, { workspaceId, head, number }) ? undefined : "Switch to the branch of this pull request first.";
   }
-  /** Each part looks first whether it is done already, so that a second try goes on where the first one stopped. */
-  async push(space: UserSpace, id: string, { message, paths, workflows }: { message: string; paths: string[] | null; workflows?: string[] | undefined }): Promise<Pull> {
+  standsOn(space: UserSpace, { workspaceId, head, number }: Pick<KeptPull, "workspaceId" | "head" | "number">): boolean {
+    const branch = this.#s.workspaceManager.branch(space, workspaceId);
+    return branch === head || branch === `pull/${number}`;
+  }
+  /**
+   * Each part looks first whether it is done already, so that a second try goes on where the first one stopped. `unasked`: the server does it for the
+   * assistant. It is called right before the commit and right before the push, and throws when nobody may do that any more.
+   */
+  async push(space: UserSpace, id: string, { message, paths, workflows }: { message: string; paths: string[] | null; workflows?: string[] | undefined }, unasked?: () => void): Promise<Pull> {
     const { workspaceId } = this.kept(space, id);
     return this.#step(workspaceId, "pushing", async () => {
       const pull = this.kept(space, id), { head } = pull;
-      const check = (): void => { const why = this.pushBlock(space, pull); if (why) throw new UserError("refused", why); };
+      const check = (): void => { const why = this.pushBlock(space, pull); if (why) throw new UserError("refused", why); unasked?.(); };
       check();
       const place = await this.#of(space, pull), { adapter, ask, path } = place;
       if (head === (await adapter.defaultBranch(ask, path))) throw new UserError("refused", `This would push to ${head} itself.`);
@@ -251,7 +283,7 @@ export class Pulls {
         const left = paths.map(inside).filter((file) => changed.has(file));
         if (left.length && !message) throw new UserError("invalid", "Write what the commit is about.");
         check();
-        if (left.length) await commitWork(this.#s, space, workspaceId, { message, paths: left });
+        if (left.length) await commitWork(this.#s, space, workspaceId, { message, paths: left, ...(unasked && { author: workAuthor(space) }) });
       }
       const commit = await needWorkflowsShown(this.#s, space, workspaceId, workflows);
       check();

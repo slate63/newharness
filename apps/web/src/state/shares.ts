@@ -1,6 +1,8 @@
 import type { Share, SharedWithMe } from "@newharness/protocol";
 import { attempt, call } from "./calls.ts";
 import { refreshInfo } from "./info.ts";
+import { noFilters, setFilters } from "./library.ts";
+import { go } from "./route.ts";
 import { serverInfo } from "./server-info.ts";
 import { onLeft, onOpened, onPushed } from "./session.ts";
 import { createStore, useStore } from "./store.ts";
@@ -19,6 +21,14 @@ export async function loadShares(): Promise<void> {
   const [mine, withMe] = isOn() ? await Promise.all([call("shares.list", {}), call("shares.withMe", {})]) : [null, null];
   if (mineNow === asked) shares.set((state) => ({ ...state, mine, withMe }));
 }
+/** Makes a shared copy the person's own and opens it: an item in the library, a chat as a chat. */
+export const takeShare = (id: string): Promise<unknown> => attempt(async () => {
+  const { conversationId, itemId } = await call("shares.copy", { id });
+  if (itemId === null) return go({ screen: "conversation", id: conversationId });
+  // With a filter it might not be in the list.
+  setFilters(noFilters);
+  go({ screen: "library", id: itemId });
+});
 /** Nobody asked for this here, so nobody is told when it fails. */
 const quietly = (action: () => Promise<unknown>): void => void attempt(action, () => undefined);
 onPushed((event) => {

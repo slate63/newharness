@@ -22,7 +22,7 @@ For a member, the host has to be on the administrator's list, **Hosts that can b
 | GitLab | `api` |
 | Forgejo, Gitea | `repository` write, `issue` write, `user` read |
 
-To clone, fetch, pull and push, the rights for the contents of the repository are enough. The others are for pull requests, which NewHarness cannot open yet. Forgejo and Gitea need `user` in any case, because NewHarness asks whose token it is.
+To clone, fetch, pull and push, the rights for the contents of the repository are enough. The others are for [pull requests](#pull-requests). Forgejo and Gitea need `user` in any case, because NewHarness asks whose token it is.
 
 GitHub's fine-grained tokens, Forgejo and Gitea do not tell what a token may do. The page then says that it is not known until it is used.
 
@@ -48,6 +48,38 @@ A commit cannot be made while an agent or a command works in the workspace. No h
 Commits that the assistant makes with a command say `Assistant <assistant@localhost>`. With **Use my name for the assistant's commits too** they carry your name from the next command on.
 
 **Push** sends the commits to the git host. When commits that are not pushed yet change a file that the host runs by itself (`.gitlab-ci.yml`, a file below `.gitlab/ci`, or below `workflows` or `actions` in `.github`, `.forgejo` or `.gitea`), you are shown these files first: such a file runs on the host with the repository's secrets. A program with an API key cannot push.
+
+## Pull requests
+
+A workspace that was cloned from a host you saved shows the open pull requests of its repository. On GitLab they are called merge requests, and they work the same way. Beside agent work you find them in **Changes**.
+
+**Open pull request** pushes the branch the workspace stands on and opens a pull request from it. On the first branch of the repository, such as `main`, a new branch is made before that, named after the title. Commit first: files that are not committed do not go along.
+
+The page of a pull request shows:
+
+- **Checks**: what the host runs for the newest commit, with the end of the log where the host gives it.
+- **Remarks**: what people wrote, on the whole and on single lines. **Not a member of this repository** stands beside a remark whose author may not write to it. What you answer is sent in your name.
+- **Changes**: every file with its lines, at most 3,000 files.
+
+**Switch to this branch** brings its newest commits into the workspace. **Commit and push** adds your changes to it. New files that may hold a key, such as `.env` or `id_rsa`, are not ticked there. A pull request from a fork can be looked at and tried out, but not pushed to.
+
+**Merge** names the commit it merges. When somebody has pushed a newer one meanwhile, nothing is merged, and you look at it again first.
+
+**Watch** tells you when a check fails, when all have passed, when somebody else remarks on it, and when it is merged or closed. NewHarness asks the host for that: every 20 seconds while you look at the page, every minute while checks run, else every 5 minutes, and every half hour after a day without change. It ends by itself when the pull request is merged or closed, or after 14 days without change. You can watch 20 at a time. Which of your devices are told is set under **Phone and notifications** in the settings.
+
+**Let the agent fix this** gives the failed checks, with the last 150 lines of their logs, to agent work in the workspace. **Send to the agent** does the same with remarks. A remark by somebody who is not a member of the repository goes along only when you send that one. The agent changes files in the workspace, and nothing is pushed: look at the changes, then press **Commit and push**, on the page or in the conversation.
+
+**Keep going by yourself** lets the agent do that without you, for this pull request only. It needs your password. When a check fails, the agent works on it, and NewHarness commits and pushes to the branch of the pull request without asking. The checks on the host then run what the agent wrote, with the secrets those checks may use. It stops, and tells you why, when:
+
+- the same check still fails after three tries, or comes back twice with the same failure, or after ten rounds in all;
+- a workflow file would change, or a new file may hold a key;
+- you stopped it, wrote to it, or changed files while it worked, or the server was started again;
+- the workspace had changes that were not committed, or did not stand at the newest commit;
+- the conversation holds something else of yours, such as an attached file or the answer of an MCP server.
+
+Nothing is pushed in the round that ends this way.
+
+When the host does not answer, the page shows how it was when it last did, and when that was.
 
 ## Change or remove it
 

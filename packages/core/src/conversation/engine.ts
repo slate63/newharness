@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { type RequestTimes, type Attachment, type CommandStatus, type ConnectionModel, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, type ModelRef, otherNames, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
+import { type RequestTimes, type Attachment, type CommandStatus, type ConnectionModel, type ContextUse, type Conversation, type ConversationEvent, type ConversationView, copiedUpTo, type ModelRef, otherNames, type PendingRequest, type QueuedMessage, type WebSource } from "@newharness/protocol";
 import { type ChatMessage, type ChatRequest, checkToolCall, completeChat, looksLikeUnparsedCall, ModelError, sameModelName, streamChat } from "@newharness/runtime";
 import { isShown } from "../attachments/attachments.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -360,6 +360,7 @@ export class Engine {
   #waiting(space: UserSpace, id: string): Queued[] { return this.#runs.get(id)?.inbox ?? this.#unreadOf(space).get(id) ?? []; }
   /** Whether a message was taken in and is not in the history yet. */
   isWaiting(space: UserSpace, id: string, eventId: string): boolean { return this.#waiting(space, id).some((message) => message.id === eventId); }
+  hasWaiting(space: UserSpace, id: string): boolean { return this.#waiting(space, id).length > 0; }
   /** The files of messages that wait. They belong to a message as much as those in the history. */
   queuedFiles(space: UserSpace, id: string): string[] { return this.#waiting(space, id).flatMap((message) => message.body.attachments.map((file) => file.id)); }
   /** The conversation is deleted, and with it what waits. */
@@ -517,6 +518,8 @@ export class Engine {
     this.#refuseIfBusy(space, id, priority.interactive);
     if (model) this.#checkChoice(space, model);
     const store = space.storeFor(id);
+    // The model is not given the messages of a shared chat as messages, so it would have nothing to answer.
+    if (store.event(id, eventId).seq < copiedUpTo(store.events(id))) throw new UserError("invalid", "This was copied from a chat that somebody shared. Write a message of your own to go on.");
     const before = this.#standing(space, id);
     const run = this.#claim(space, id, priority.interactive);
     run.quiet = quiet;

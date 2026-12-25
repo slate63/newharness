@@ -52,6 +52,7 @@ export function ItemMenu({ item, version, onEditAsText, editBlock = null, inList
               <MenuItem icon="folder" blocked={away} onSelect={then(() => setDialog("keep"))}>{words.keepIn}</MenuItem>
               <MenuItem icon="copy" blocked={away} onSelect={then(() => setDialog("copy"))}>{words.copyTo}</MenuItem>
               {canShare && <MenuItem icon="people" blocked={away} onSelect={then(() => setDialog("share"))}>{strings.shares.share}</MenuItem>}
+              {item.type === "html" && <MenuItem checked={item.dataOpen} blocked={away} onSelect={then(() => void letRead(item))}>{entered.read}<small>{entered.readHint}</small></MenuItem>}
               {item.type === "html" && <MenuItem icon="down" blocked={away ?? noSaving} onSelect={then(() => void saveEntered(item))}>{entered.download}</MenuItem>}
               {item.type === "html" && <MenuItem icon="close" danger blocked={away} onSelect={then(() => setDialog("clear"))}>{entered.clear}</MenuItem>}
               <MenuItem icon="close" danger blocked={away} onSelect={then(() => setDialog("delete"))}>{words.delete}</MenuItem>
@@ -95,6 +96,8 @@ function RenameDialog({ item, onClose }: { item: PanelItem; onClose: () => void 
   );
 }
 
+/** The item comes back as it does on every other page. */
+const letRead = ({ conversationId, id, dataOpen }: PanelItem): Promise<unknown> => attempt(() => call("panel.update", { conversationId, id, dataOpen: !dataOpen }));
 const saveEntered = ({ conversationId, id, title }: PanelItem): Promise<unknown> => attempt(async () => {
   await entriesSaved(id);
   const { buffer } = new TextEncoder().encode(await enteredText(conversationId, id));

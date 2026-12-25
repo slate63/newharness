@@ -1,9 +1,17 @@
 import { holdsOutsideText } from "../conversation/outside-text.ts";
 import { holdsWebText, markWebText } from "../conversation/web-text.ts";
 import type { FeatureModule } from "../feature.ts";
+import type { UserSpace } from "../users/space.ts";
 import { itemHandlers } from "./handlers.ts";
 import { ItemTexts } from "./index-texts.ts";
 import { tellNews } from "./news.ts";
+
+/** The pages of which the model was shown what the person entered in them, on whichever branch. */
+const pagesRead = (space: UserSpace, conversationId: string): string[] => [...new Set(space.storeFor(conversationId).events(conversationId).flatMap((event) => {
+  if (event.kind !== "tool" || event.body.name !== "panel") return [];
+  const { entered, title } = (event.body.detail ?? {}) as { entered?: boolean; title?: string };
+  return entered === true ? [title ?? ""] : [];
+}))];
 
 export const itemsFeature: FeatureModule = {
   name: "items",
@@ -19,7 +27,7 @@ export const itemsFeature: FeatureModule = {
     return {
       handlers: itemHandlers, upkeep: () => texts.catchUp(), remove: (userId) => texts.remove(userId), close: () => texts.close(),
       hooks: { atTurn: async (space, { id }, _own, append) => tellNews(services, space, id, append) },
-      privateText: (space, id) => panel.copied(space, id).map(({ title }) => `copied item ${title}`),
+      privateText: (space, id) => [...panel.copied(space, id).map(({ title }) => `copied item ${title}`), ...pagesRead(space, id).map((title) => `entries of page ${title}`)],
     };
   },
 };

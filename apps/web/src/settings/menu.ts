@@ -43,6 +43,7 @@ export function entryOf(route: Route): EntryKey | null | undefined {
   switch (route.screen) {
     case "settings": return route.section;
     case "skills": case "connectors": case "memory": case "workspaces": case "jobs": return route.screen;
+    case "pull": case "review": return "workspaces";
     default: return undefined;
   }
 }

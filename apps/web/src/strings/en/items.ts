@@ -73,6 +73,7 @@ export const items = {
   entered: {
     noPassword: "Made by the assistant. Never type a password here.", tooMuch: "This page saves too much. Saving is off until you reload it.",
     askSheet: "Ask for a sheet", askSheetText: "Make this page as a sheet instead, so that I can fill it in.",
+    read: "Let the assistant read what is entered here", readHint: "It never writes in it",
     download: "Download what was entered", clear: "Clear what was entered", clearTitle: "Clear what was entered?", clearText: (title: string) => `Everything that was entered in “${title}” goes, on all your devices. The page itself stays.`, clearAction: "Clear",
   },
   sheet: { more: (shown: number, all: number) => `The first ${shown.toLocaleString("en-US")} of ${all.toLocaleString("en-US")} rows are shown. The download has all of them.` },

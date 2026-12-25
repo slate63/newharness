@@ -4,6 +4,7 @@ import { z } from "zod";
 import { asSource, plainName, quoteOutside, unquoteOutside } from "../conversation/source.ts";
 import { pointedAt, stillStands } from "../items/about.ts";
 import { beforeChange, canEdit, changedBy, difference, knownVersions } from "../items/news.ts";
+import { entriesOf } from "../items/page-data.ts";
 import type { Panel } from "../panel/panel.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { numberedPart } from "./numbered.ts";
@@ -13,7 +14,7 @@ import { defineTool, type ToolOutput } from "./tool.ts";
 /** What the model is told of the tool. How well a model uses these words is measured by `tests/conformance/panel.ts`, which takes them from here. */
 export const panelWords = {
   name: "panel",
-  description: "Show something beside the chat that the user will keep, edit or hand on; not for short answers. Types: markdown (a document), sheet (a table, list, tracker or budget the user fills in), slides (a presentation), code, svg, diagram (Mermaid), html (one complete page with its own style and script; no network; may load /panel-lib/chart.js or /panel-lib/d3.js). The user can change an item too; you are told. To change a part, use edit: old_text is an exact copy of a passage that appears once. Use update only to rewrite everything. sheet is CSV whose first row names the columns, with an optional kind: Paid [number], Due [date], Done [yes/no], State [open|done]; cells may be formulas such as =SUM(B2:B9). slides is Markdown with a line --- between slides, each starting with a # title.",
+  description: "Show something beside the chat that the user will keep, edit or hand on; not for short answers. Types: markdown (a document), sheet (a table, list, tracker or budget the user fills in), slides (a presentation), code, svg, diagram (Mermaid), html (one complete page with its own style and script; no network; may load /panel-lib/chart.js or /panel-lib/d3.js; localStorage keeps what the user enters). The user can change an item too; you are told. To change a part, use edit: old_text is an exact copy of a passage that appears once. Use update only to rewrite everything. sheet is CSV whose first row names the columns, with an optional kind: Paid [number], Due [date], Done [yes/no], State [open|done]; cells may be formulas such as =SUM(B2:B9). slides is Markdown with a line --- between slides, each starting with a # title.",
   parameters: z.object({
     action: z.enum(["create", "edit", "update", "read"]),
     id: z.string().optional().describe("The item, for edit, update and read"),
@@ -63,7 +64,26 @@ export const panelTool = (spaces: UserSpaces, panel: Panel, changed: (userId: st
     };
   }
 
-  function read(space: UserSpace, item: PanelItem, start: number, outputCap: number): ToolOutput {
+  /** What the person entered in a page, with the first part of its source. Only when they let the model read it, and never more than `most` characters. */
+  function enteredIn(space: UserSpace, item: PanelItem, most: number): { text: string; holds: boolean } {
+    if (!item.dataOpen) return { text: "The user has not let you read what is entered. They can in the item's menu.", holds: false };
+    const { values } = entriesOf(panel, space, item.conversationId, item.id);
+    if (!values.length) return { text: "Nothing is entered in it.", holds: false };
+    const name = `What the user entered in ${plainName(item.title)}`;
+    const all = values.map(([key, value]) => `${key}: ${value}`).join("\n");
+    // What could pass for a tag gets longer when it is marked, so it is cut until it fits.
+    let shown = all.slice(0, most), text = asSource(name, shown);
+    while (text.length > most && shown) { shown = shown.slice(0, Math.floor(shown.length * 0.8)); text = asSource(name, shown); }
+    return { text: shown.length < all.length ? `${text}\n[Cut. There are ${all.length} characters.]` : text, holds: true };
+  }
+
+  function read(space: UserSpace, item: PanelItem, start: number, whole: number): ToolOutput {
+    const entered = item.type === "html" && start === 1 ? enteredIn(space, item, Math.floor(whole / 0.29 / 2)) : undefined;
+    const { text, detail, ...rest } = readText(space, item, start, entered ? whole - Math.ceil((entered.text.length + 1) * 0.29) : whole);
+    if (!entered) return { text, detail, ...rest };
+    return { ...rest, text: `${text}\n${entered.text}`, detail: { ...(detail as object), ...(entered.holds ? { foreign: true, entered: true } : {}) } };
+  }
+  function readText(space: UserSpace, item: PanelItem, start: number, outputCap: number): ToolOutput {
     const { content } = panel.content(space, item.conversationId, item.id);
     const part = numberedPart(content, { start, outputCap, mark: item.outside ? (lines) => asSource(item.title, lines) : undefined });
     const detail = { ...facts(item), read: true };

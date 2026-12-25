@@ -1,6 +1,8 @@
 import type { ChangesOverview, FileChange } from "@newharness/protocol";
 import { useState } from "react";
 import { CommitDialog } from "../pulls/commit-dialog.tsx";
+import { PullsBeside } from "../pulls/pull-panel.tsx";
+import { ReviewsBeside } from "../reviews/reviews-beside.tsx";
 import { attempt } from "../state/calls.ts";
 import { changes, isShared, loadChanges, revertFile, whyNoUndo } from "../state/changes.ts";
 import { openComment } from "../state/comments.ts";
@@ -55,6 +57,8 @@ export function ChangesPanel({ conversationId }: { conversationId: string }) {
         {overview?.since && <p className="help">{more.since(formatDay(overview.since))}</p>}
         {overview?.why === "nothing-yet" && <p className="help">{more.nothingYet}</p>}
         {workspace?.git && !workspace.offered && workspace.git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={workspace.busy ? strings.workspaces.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}
+        {workspace && <PullsBeside workspace={workspace} conversationId={conversationId} />}
+        <ReviewsBeside conversationId={conversationId} />
         {list && list.length > 0 && <p className="help" role="status">{words.files(list.length)} <DiffCount {...total} /></p>}
         {overview?.changes.some((change) => change.diff) && <p className="help">{strings.comments.help}{!isTouch && ` ${strings.comments.helpKeys}`}</p>}
         {overview?.changes.map((change) => {

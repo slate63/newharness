@@ -14,7 +14,7 @@ export const area: IsolationArea = {
   },
   attacks: ({ conversation, item, share }) => ({
     "shares.preview": { conversationId: conversation, itemId: item }, "shares.create": { conversationId: conversation, audience: { to: "everyone" }, follows: false, days: 30 },
-    "shares.open": { id: share }, "shares.frame": { id: share, index: 0, theme: "light", scripts: false }, "shares.update": { id: share, follows: true }, "shares.withdraw": { id: share },
+    "shares.open": { id: share }, "shares.frame": { id: share, index: 0, theme: "light", scripts: false }, "shares.update": { id: share, follows: true }, "shares.withdraw": { id: share }, "shares.copy": { id: share },
   }),
   ownOnly: ["people.list", "shares.list", "shares.withMe"],
 };

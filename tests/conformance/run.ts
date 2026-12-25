@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { agentTierSkillsAndCalls, connectorToolChoice, editFormats, toolCountEffect } from "./agent-tier.ts";
 import { ownHelpers } from "./helpers.ts";
 import { researchTier } from "./research.ts";
+import { reviewByPieces } from "./review.ts";
 import { writeActions } from "./write-tool.ts";
 import { type ConformanceRow, type ConnectionKind, listModels, type ModelEndpoint, runChatTier } from "../../packages/runtime/src/index.ts";
 
@@ -26,6 +27,7 @@ async function agentRows(): Promise<ConformanceRow[]> {
   if (!only || only === "connectors") { const result = await connectorToolChoice(endpoint); report(result); results.push(result); }
   if (!only || only === "edits") { const result = await editFormats(endpoint); report(result); results.push(result); }
   if (!only || only === "write") { const result = await writeActions(endpoint); report(result); results.push(result); }
+  if (!only || only === "review") for (const result of await reviewByPieces(endpoint)) { report(result); results.push(result); }
   if (!only || only === "helpers") { const result = await ownHelpers(endpoint); report(result); results.push(result); }
   if (!only || only === "tools") console.log(`      ${await toolCountEffect(endpoint)}`);
   return results;

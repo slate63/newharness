@@ -2,6 +2,9 @@ import type { Result, Workspace } from "@newharness/protocol";
 import { useEffect, useState } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { CommitDialog } from "../pulls/commit-dialog.tsx";
+import { PullList } from "../pulls/pull-list.tsx";
+import { ReviewsOfWorkspace } from "../reviews/reviews-beside.tsx";
+import { WorkflowQuestion } from "../pulls/workflow-question.tsx";
 import { Part } from "../settings/part.tsx";
 import { useGitProblem } from "../skills/facts.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
@@ -104,6 +107,7 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
         </div>
       </Part>
       {shownGit && <GitPart workspace={{ ...workspace, git: shownGit }} />}
+      {kind === "clone" && shownGit && <PullList workspace={workspace} />}
       <Part title={words.files}><FileBrowser workspace={workspace} /></Part>
       {!isUntrusted(workspace) && <WorkspaceServers workspace={workspace} />}
       <HostChoices workspace={workspace} />
@@ -175,13 +179,9 @@ function GitPart({ workspace }: { workspace: Workspace }) {
       <div className="place"><BranchPicker workspace={workspace} /></div>
       {workspace.offered && <p className="help">{strings.folders.gitThere}</p>}
       {!workspace.offered && git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={busy ? words.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}
+      {git.branch && <ReviewsOfWorkspace workspace={workspace} />}
       {committing && <CommitDialog workspaceId={id} onClose={() => setCommitting(false)} />}
-      {workflows && (
-        <ConfirmDialog title={strings.pulls.commit.workflowsTitle} text={strings.pulls.commit.workflowsText} action={strings.pulls.commit.workflowsAction} onClose={() => setWorkflows(null)} onConfirm={() => { setWorkflows(null); void run("push", workflows)(); }}>
-          <p className="card-label">{strings.pulls.commit.workflowsFiles}</p>
-          <ul className="names workflow-files">{workflows.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
-        </ConfirmDialog>
-      )}
+      {workflows && <WorkflowQuestion files={workflows} onClose={() => setWorkflows(null)} onConfirm={() => { setWorkflows(null); void run("push", workflows)(); }} />}
       {kind === "clone" && (
         <>
           <div className="row-actions">

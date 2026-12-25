@@ -4,6 +4,7 @@ import { ModePicker } from "../agent/modes.tsx";
 import { PlanCard } from "../agent/plan-card.tsx";
 import { RewindDialog } from "../agent/rewind-dialog.tsx";
 import { WorkStrip } from "../agent/work-strip.tsx";
+import { PushOffer } from "../pulls/fix-buttons.tsx";
 import { JobBar } from "../jobs/job-bar.tsx";
 import { isOpen } from "../jobs/states.ts";
 import { changeJob, useJob } from "../state/jobs.ts";
@@ -208,6 +209,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         {isPlan && <PlanCard id={id} />}
         <WorkStrip id={id} todo={opened.todo} background={opened.background} saving={opened.saving ?? false} />
         <ResearchCards conversationId={id} asked={lastUser?.at ?? null} />
+        {isAgent && !busy && conversation.workspaceId && <PushOffer conversationId={id} workspaceId={conversation.workspaceId} />}
         <ConversationProposals id={id} />
         <SkillBar id={id} projectId={conversation.projectId} active={conversation.skills} suggested={opened.suggested} last={lastUser} busy={busy} />
         <ModelTrouble model={next} />

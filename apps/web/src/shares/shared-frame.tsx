@@ -14,7 +14,7 @@ const words = strings.shares;
  * One item of a shared copy, in the same frame without an origin that shows every item. A page of somebody else runs its script only once the
  * person asked for it, and only this version of it: another one asks again.
  */
-export function SharedFrame({ id, index, item, revision }: { id: string; index: number; item: SharedCopy["items"][number]; revision: number }) {
+export function SharedFrame({ id, kind, index, item, revision }: { id: string; kind: SharedCopy["kind"]; index: number; item: SharedCopy["items"][number]; revision: number }) {
   const [address, setAddress] = useState<Result<"shares.frame"> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [runs, setRuns] = useState<number | null>(null);
@@ -46,7 +46,7 @@ export function SharedFrame({ id, index, item, revision }: { id: string; index: 
     <div className="share-item">
       {isPage && address && (
         <div className="share-run">
-          {address.scripts ? <p role="status">{words.notKept}</p> : address.reason ? <p>{address.reason}</p> : <><p>{words.runHelp}</p><Button small icon="play" needsServer onClick={() => setRuns(revision)}>{words.runScript}</Button></>}
+          {address.scripts ? <p role="status">{words.notKept[kind]}</p> : address.reason ? <p>{address.reason}</p> : <><p>{words.runHelp}</p><Button small icon="play" needsServer onClick={() => setRuns(revision)}>{words.runScript}</Button></>}
         </div>
       )}
       {problem && <Notice tone="error">{problem}</Notice>}

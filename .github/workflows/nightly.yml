@@ -1,0 +1,30 @@
+# Everything, every night, on main: all that a merge needs, and the tests in quarantine, which fail now and then and hold up no merge.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  quarantine:
+    name: Tests in quarantine
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: pnpm test:quarantine --reporter=default --reporter=json --outputFile.json=report.json
+      - if: failure()
+        run: node scripts/test-report.ts failures report.json

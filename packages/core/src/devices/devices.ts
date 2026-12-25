@@ -26,11 +26,15 @@ export type ToClear = "all" | { conversationId: string };
 /** `kept`: who may still use it, or null when nobody may. */
 export type GoneListener = (deviceId: string, kept: string | null) => void;
 
+export type PersonAt = Extract<FromHolder, { type: "person" }>["at"];
+
 /** A computer that one person may use now. Whether they still may is asked again at every call. */
 export type LinkedDevice = {
   readonly id: string; readonly name: string; readonly abilities: Ability[]; readonly online: boolean;
   /** Whether there is a connection at this moment. `online` also counts a short break. */
   readonly connected: boolean;
+  /** Whether its person sits there, as the desktop app says. While it has said nothing, and on a runner, nobody does. */
+  readonly person: PersonAt;
   /** `ownerId` is who the folder belongs to. A folder stays with the person it was first used for. Fails with a `HolderError`, or with the reason of the signal. */
   call<Call extends HolderCall>(folderId: string, ownerId: string, call: Call, options: CallOptions): Promise<HolderResult<Call["do"]>>;
   /** A stream to the computer. Open it first, name it in a call, and then write. */
@@ -80,6 +84,9 @@ export class Devices {
   readonly #refused: ((deviceId: string, folderId: string, host: string) => void)[] = [];
   /** Why a computer that is there cannot be used, by its id. */
   readonly #problems = new Map<string, string>();
+  /** Where the person of a connected computer is, by its id. */
+  readonly #people = new Map<string, PersonAt>();
+  readonly #personMoved: ((deviceId: string) => void)[] = [];
   #closed = false;
   constructor(parts: Parts) { this.#parts = parts; }
 
@@ -151,9 +158,11 @@ export class Devices {
     if (!row) return undefined;
     const name = String(row.name);
     const calls = this.#callsOf(deviceId);
+    const people = this.#people;
     return {
       id: deviceId, name, abilities: JSON.parse(String(row.abilities)) as Ability[],
       get online() { return calls.online; }, get connected() { return calls.isConnected; },
+      get person() { return people.get(deviceId) ?? "away"; },
       call: async (folderId, ownerId, call, options) => {
         if (this.#leaving.has(deviceId) || !rowFor(ownerId)) throw new HolderError("unavailable", `${name} cannot be used any more, so this did not run.`);
         return calls.call(folderId, ownerId, call, options);
@@ -174,6 +183,13 @@ export class Devices {
   #each<Listener>(listeners: readonly Listener[], tell: (listener: Listener) => void): void {
     for (const listener of listeners) try { tell(listener); } catch (error) { this.#parts.config.log(`Folders of a computer: ${String(error)}`); }
   }
+  /** Counts until the connection ends. A runner has nobody in front of it, whatever it says. */
+  personIs(deviceId: string, at: PersonAt): void {
+    if (this.#people.get(deviceId) === at || this.#row(deviceId)?.kind !== "desktop") return;
+    this.#people.set(deviceId, at);
+    this.#each(this.#personMoved, (listener) => listener(deviceId));
+  }
+  onPerson(listener: (deviceId: string) => void): void { this.#personMoved.push(listener); }
   onHere(listener: (deviceId: string) => void): void { this.#here.push(listener); }
   onRefused(listener: (deviceId: string, folderId: string, host: string) => void): void { this.#refused.push(listener); }
   #tellGone(deviceId: string, kept: string | null): void {
@@ -367,6 +383,7 @@ export class Devices {
   connected(id: string, { appVersion, platform, abilities }: Extract<FromHolder, { type: "here" }>, line: Line, connection: Connection): Calls {
     this.#parts.db.run("UPDATE devices SET app_version = ?, platform = ?, abilities = ?, last_seen_at = ? WHERE id = ?", oneLine(appVersion, 40), oneLine(platform, 60), JSON.stringify([...new Set(abilities)]), now(), id);
     const before = this.#connections.get(id);
+    this.#people.delete(id);
     this.#connections.set(id, { connection, line });
     this.#problems.delete(id);
     const calls = this.#callsOf(id);
@@ -381,6 +398,7 @@ export class Devices {
   disconnected(id: string, line: Line, isAway: boolean): void {
     if (this.#connections.get(id)?.line !== line) return;
     this.#connections.delete(id);
+    this.#people.delete(id);
     // Up to a minute old otherwise. That is good enough while the database is away.
     try { this.seen(id); } catch (error) { if (!(error instanceof DatabaseError)) throw error; }
     this.#calls.get(id)?.disconnected(line, isAway);
@@ -391,6 +409,7 @@ export class Devices {
       if (this.exists(id)) continue;
       this.#calls.delete(id);
       this.#problems.delete(id);
+      this.#people.delete(id);
       const open = this.#connections.get(id);
       this.#connections.delete(id);
       open?.connection.refuse("removed", removedWords);

@@ -35,6 +35,7 @@ export const foldersFeature: FeatureModule = {
       if (owner !== undefined && accounts.user(owner)) held.update(spaces.get(owner), deviceId, folders);
     });
     devices.onMoved((deviceId) => { const owner = devices.ownerOf(deviceId); if (owner !== undefined && accounts.user(owner)) held.tell(spaces.get(owner), deviceId); });
+    devices.onPerson((deviceId) => { held.questions.personMoved(deviceId); });
     // It has no owner any more, so whoever has a folder on it is looked for.
     devices.onGone((deviceId) => { for (const { id } of accounts.users()) held.tell(spaces.get(id), deviceId); });
     workspaceManager.onDelete(async (space, id) => { held.removed(space, id); });

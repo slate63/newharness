@@ -14,7 +14,7 @@ import { DatabaseError } from "../storage/database.ts";
 import { webOn } from "../online/switch.ts";
 import { newId, sha256 } from "../storage/ids.ts";
 import { isOutsideText } from "../storage/settings.ts";
-import { type Answer, type Ask, type Tool, type ToolContext, toolDefinition, type ToolOutput, withoutPerson } from "../tools/tool.ts";
+import { type Answer, type Ask, isAsking, type Tool, type ToolContext, toolDefinition, type ToolOutput, withoutPerson } from "../tools/tool.ts";
 import type { Bus } from "../users/bus.ts";
 import { Notices } from "../notices/notices.ts";
 import { asked } from "../notices/texts.ts";
@@ -210,6 +210,8 @@ export class Engine {
   readonly #log: (line: string) => void;
   readonly #seed: number | undefined;
   readonly #runs = new Map<string, Run>();
+  /** Questions about what a person does in a conversation themselves, such as putting a file back. No reply is under way for these. */
+  readonly #aside = new Map<string, Run["pending"]>();
   /** People whose account is being deleted. */
   readonly #barred = new Set<string>();
   readonly #cut = new Set<string>();
@@ -294,7 +296,7 @@ export class Engine {
     const run = this.#runs.get(id);
     return {
       conversation: this.withActivity(space, store.get(id)), events: store.events(id, afterSeq), head: store.head(id),
-      pending: run ? [...run.pending.values()].map((entry) => entry.request) : [], partial: run?.partial ?? null, context: this.contextUse(space, id),
+      pending: this.pendingOf(id), partial: run?.partial ?? null, context: this.contextUse(space, id),
       suggestedSkills: this.#hooks.suggestedSkills(space, store.get(id)), ...this.#hooks.work(space, store.get(id)), ...(this.#waiting(space, id).length ? { queued: shownQueue(this.#waiting(space, id)) } : {}),
     };
   }
@@ -773,15 +775,16 @@ export class Engine {
 
   answer(space: UserSpace, id: string, requestId: string, answer: Answer): void {
     space.conversation(id);
-    const entry = this.#runs.get(id)?.pending.get(requestId);
+    const entry = this.#entry(id, requestId);
     if (!entry) throw new UserError("not-found", "That question was already answered or is no longer needed.");
     if (entry.request.kind !== answer.kind) throw new UserError("invalid", "That answer does not fit the question.");
     entry.resolve(answer);
     this.notices.seen(space, id);
   }
   /** What a conversation waits for, with what its helpers wait for. */
-  pendingOf(id: string): PendingRequest[] { return [...(this.#runs.get(id)?.pending.values() ?? [])].map((entry) => entry.request); }
-  pendingRequest(id: string, requestId: string): PendingRequest | undefined { return this.#runs.get(id)?.pending.get(requestId)?.request; }
+  pendingOf(id: string): PendingRequest[] { return [this.#runs.get(id)?.pending, this.#aside.get(id)].flatMap((pending) => [...(pending?.values() ?? [])]).map((entry) => entry.request); }
+  #entry(id: string, requestId: string) { return this.#runs.get(id)?.pending.get(requestId) ?? this.#aside.get(id)?.get(requestId); }
+  pendingRequest(id: string, requestId: string): PendingRequest | undefined { return this.#entry(id, requestId)?.request; }
 
   async compactNow(space: UserSpace, id: string, keep?: string): Promise<void> {
     this.#refuseIfBusy(space, id, priority.interactive);
@@ -1276,6 +1279,32 @@ export class Engine {
     return count;
   }
 
+  /** Asks for the work that is under way in a conversation. A helper's question goes to whoever asked for the help. */
+  async askFor(space: UserSpace, id: string, ask: Ask, signal: AbortSignal): Promise<Answer> {
+    const run = this.#runs.get(id);
+    if (!run) throw new Error("No work is under way there.");
+    return this.#ask(space, run, ask, signal);
+  }
+  /** Asks about what the person does in a conversation themselves, whether or not a reply is under way. The signal takes the question back. */
+  async askAside(space: UserSpace, id: string, ask: Ask, signal: AbortSignal): Promise<Answer> {
+    space.conversation(id);
+    signal.throwIfAborted();
+    const request = { ...ask, id: newId(), conversationId: id } as PendingRequest;
+    const pending: Run["pending"] = this.#aside.get(id) ?? new Map();
+    this.#aside.set(id, pending);
+    try {
+      return await new Promise<Answer>((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("Stopped.")), { once: true });
+        pending.set(request.id, { request, resolve, reject });
+        this.#sendPending(space, id);
+      });
+    } finally {
+      pending.delete(request.id);
+      if (pending.size === 0 && this.#aside.get(id) === pending) this.#aside.delete(id);
+      this.#sendPending(space, id);
+    }
+  }
+  #sendPending(space: UserSpace, id: string): void { this.#bus.toOpen(space.id, id, { type: "conversation.pending", id, pending: this.pendingOf(id) }); }
   #ask(space: UserSpace, run: Run, ask: Ask, signal?: AbortSignal): Promise<Answer> {
     if (run.ask) return run.ask(ask, signal);
     const id = run.conversationId;
@@ -1284,7 +1313,7 @@ export class Engine {
     const request = { ...ask, id: newId(), conversationId: id } as PendingRequest;
     const publish = (): boolean => {
       const pending = [...run.pending.values()].map((entry) => entry.request);
-      this.#bus.toOpen(space.id, id, { type: "conversation.pending", id, pending });
+      this.#sendPending(space, id);
       return !run.abort.signal.aborted && this.#hooks.waiting(space, id, pending);
     };
     return new Promise<Answer>((resolve, reject) => {
@@ -1294,7 +1323,8 @@ export class Engine {
       run.pending.set(request.id, { request, resolve, reject });
       this.#setActivity(space, run, "waiting");
       const told = publish();
-      if (!told) this.notices.tell(space, { ...asked(request), conversationId: id, title: space.conversation(id).title });
+      // Whoever puts a computer's question here knows whether its person sits there, and tells by that.
+      if (!told && !isAsking(request)) this.notices.tell(space, { ...asked(request), conversationId: id, title: space.conversation(id).title });
     }).finally(() => {
       run.pending.delete(request.id);
       if (run.pending.size === 0) this.#setActivity(space, run, "running");

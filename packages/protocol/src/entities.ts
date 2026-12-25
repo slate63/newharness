@@ -263,11 +263,20 @@ export const PendingRequest = z.discriminatedUnion("kind", [
     /** The conversation holds text the person did not write, which may have led the assistant to this. */
     tainted: z.boolean(),
   }),
-  /** A command waits for the computer that its workspace runs commands on. It goes on by itself when that is connected again. */
+  /**
+   * A command waits for the computer that its workspace runs commands on. It goes on by itself when that is connected again. With `asking` the computer
+   * is there and asks its person about what the work wants to do in a folder of its own: `command` is empty then and `here` null.
+   */
   z.object({
     kind: z.literal("device"), id, conversationId: id, helper, title: z.string(), device: z.object({ id, name: z.string() }), command: z.string(),
     /** Where this server would run it instead, once the person says so. Null: nowhere. */
     here: z.enum(["sandbox", "built-in"]).nullable(),
+    /** What the computer wants to know. The words are its own, with characters that hide or turn text made visible. It goes away when it was answered there. */
+    asking: z.object({
+      subject: z.string(), subjectKind: z.enum(["diff", "command", "text"]), since: z.string(),
+      /** Whether it can be answered here too. Otherwise only at the computer. */
+      answerable: z.boolean(),
+    }).optional(),
   }),
 ]);
 export type PendingRequest = z.infer<typeof PendingRequest>;

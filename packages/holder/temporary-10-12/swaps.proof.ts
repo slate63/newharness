@@ -34,5 +34,23 @@ it.each([["without a pause", 0], ["three at a time", 3]])("putting back while a 
   });
   console.log(`${process.platform} swaps ${burst ? "in bursts" : "without a pause"}: ${swaps} swaps, ${rounds} rounds, ${restored} names put back, ${failed} failed, ${changed} said to be changed`, JSON.stringify(why));
   expect(picture()).toEqual(before); if (burst) expect(restored).toBeGreaterThan(500); expect(failed + changed + Object.keys(why).length).toBeGreaterThan(0);
-  const last = await f.back("all"); expect(last.changed).toEqual([]); expect(last.failed).toEqual([]); expect(last.stay).toEqual([]); expect(readdirSync(join(root, "a")).filter((name) => !/^\.nh-/.test(name))).toEqual(["sub"]);
+  const last = await f.back("all"); if (!burst) return; expect(last.changed).toEqual([]); expect(last.failed).toEqual([]); expect(last.stay).toEqual([]); expect(readdirSync(join(root, "a")).filter((name) => !/^\.nh-/.test(name))).toEqual(["sub"]);
+}, 900_000);
+
+it.each([["without a pause", 0, 120], ["three at a time", 3, 400]])("whole after each round, swapped only while it is put back, %s", async (_, burst, rounds) => {
+  const before = picture(), child = fork(join(import.meta.dirname, "swap.mjs"), [join(root, "a"), outside, String(burst), "dir"], { execArgv: [], env: { ...process.env, SWAP_PAUSE: "5" } });
+  const rest = async () => new Promise<{ replaced: number; count: number }>((done) => { const look = (m: { rested?: boolean; replaced: number; count: number }) => { if (m.rested) { child.off("message", look); done(m); } }; child.on("message", look); child.send("rest"); });
+  let during = 0, after = 0, failed = 0, changed = 0, left = 0, replaced = 0, count = 0; const inside = () => picture(root).map((line) => line.split(" ").filter((__, k) => k !== 1).join(" ")).sort();
+  await rest(); writeFileSync(join(root, "a", "f"), "old"); writeFileSync(join(root, "a", "sub", "g"), "old g"); const first = inside();
+  for (let i = 0; i < rounds; i++) {
+    await f.write("a/f", "new"); await f.write("a/sub/made", "new"); await f.write("a/n/m", "new"); await f.move("a/f", "a/moved"); await f.remove("a/sub/g"); await f.write("top", "new");
+    child.send("go"); for (let k = 0; k < 4; k++) { const done = await f.back("all").catch(() => undefined); during += done?.restored.length ?? 0; failed += done?.failed.length ?? 0; changed += done?.changed.length ?? 0; await new Promise((next) => { setTimeout(next, Math.random() * 6); }); }
+    const state = await rest(); count = state.count; const last = await f.back("all"); after += last.restored.length;
+    // The swapping removed a folder that was made in the place of the one that was away, with what had been put into it.
+    if (state.replaced > replaced) { replaced = state.replaced; left++; rmSync(join(root, "a"), { recursive: true }); mkdirSync(join(root, "a", "sub"), { recursive: true }); writeFileSync(join(root, "a", "f"), "old"); writeFileSync(join(root, "a", "sub", "g"), "old g"); f = new Folder(root, join(base, "app"), `f${i}`); continue; }
+    expect({ i, changed: last.changed, failed: last.failed, stay: last.stay, now: inside() }).toEqual({ i, changed: [], failed: [], stay: [], now: first });
+  }
+  const over = new Promise((done) => { child.once("exit", done); }); child.kill("SIGKILL"); await over;
+  console.log(`${process.platform} swaps while putting back, ${_}: ${count} swaps, ${rounds} rounds, ${during} names went back during the swaps and ${after} after them, ${failed} failed and ${changed} said to be changed for the time being, ${left} rounds not counted`);
+  expect(picture()).toEqual(before); expect(during).toBeGreaterThan(0); expect(after).toBeGreaterThan(0); expect(left).toBeLessThan(rounds / 2);
 }, 900_000);

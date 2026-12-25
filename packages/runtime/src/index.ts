@@ -11,3 +11,4 @@ export * from "./http.ts";
 export * from "./mail.ts";
 export * from "./repair.ts";
 export * from "./types.ts";
+export * from "./voice.ts";

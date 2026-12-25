@@ -17,9 +17,18 @@ async function getJson<T>(endpoint: ModelEndpoint, path: string, body?: unknown,
   try { return (await response.json()) as T; } catch { throw new ModelError("refused", "the answer was not JSON, so this may not be the right address or API path"); }
 }
 
-export type DiscoveredModel = { id: string; purpose: "chat" | "embedding"; length?: ContextLength };
+export type ModelPurpose = "chat" | "embedding" | "transcription" | "speech";
+export type DiscoveredModel = { id: string; purpose: ModelPurpose; length?: ContextLength };
 
-export const purposeOf = (id: string): "chat" | "embedding" => (/embed|bge-|e5-/i.test(id) ? "embedding" : "chat");
+// The short ones count only as a word of their own, so that a chat model whose name merely holds the letters stays one.
+const hears = /whisper|transcri|(?<![a-z])asr(?![a-z])/i;
+const speaks = /kokoro|speech|(?<![a-z])tts(?![a-z])/i;
+/** What a model is for, by its name alone. It is a first guess: an administrator may give any role to any model. */
+export function purposeOf(id: string): ModelPurpose {
+  if (/embed|bge-|e5-/i.test(id)) return "embedding";
+  if (hears.test(id)) return "transcription";
+  return speaks.test(id) ? "speech" : "chat";
+}
 
 export async function listModels(endpoint: ModelEndpoint): Promise<DiscoveredModel[]> {
   const list = await getJson<{ data?: { id: string }[] }>(endpoint, endpoint.kind === "anthropic" ? "/v1/models?limit=1000" : "/v1/models");

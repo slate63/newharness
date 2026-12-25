@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FrameWire } from "@newharness/nethelper";
@@ -139,6 +140,21 @@ describe("the calls", () => {
     renameSync(root, `${root}-old`); symlinkSync(join(base, "outside"), root, windows ? "junction" : "dir");
     await expect(does({ do: "readText", path: "/workspace/s.txt" })).rejects.toThrow("The folder is not there any more. Choose it again in Folders.");
     rmSync(root);
+  });
+  it.runIf(windows)("do not even touch what a link leads to", async () => {
+    // A pipe stands for another computer: opening it is noticed on the other side.
+    const pipe = `\\\\.\\pipe\\nh-${process.pid}`; let came = 0;
+    const listening = createServer((socket) => { came++; socket.on("error", () => {}); socket.destroy(); });
+    await new Promise<void>((done) => { listening.listen(pipe, done); });
+    const settle = () => new Promise((done) => { setTimeout(done, 200); });
+    try {
+      symlinkSync(pipe, join(root, "l.txt"), "file"); symlinkSync(pipe, join(root, "d"), "dir");
+      for (const path of ["l.txt", "d", "d/x.txt"]) for (const call of [{ do: "readText" }, { do: "readBytes", limit: 9 }, { do: "list" }, { do: "hash" }, { do: "exists" }, { do: "search", mode: "content", pattern: "x", limit: 5 }]) await does({ ...call, path: `/workspace/${path}` } as HolderCall).catch(() => {});
+      await does({ do: "search", mode: "content", pattern: "x", limit: 5 }); await settle();
+      console.log(`win32 link to a pipe: touched ${came} times by the calls`); expect(came).toBe(0);
+      for (const name of ["l.txt", "d"]) try { closeSync(openSync(join(root, name), "r")); } catch (error) { console.log(`win32 control ${name}: ${(error as Error).message}`); }
+      await settle(); console.log(`win32 control: touched ${came} times by plain opening`); expect(came).toBeGreaterThan(0);
+    } finally { listening.close(); }
   });
   it.skipIf(windows)("change files, and nothing that is another by now", async () => {
     put("a.txt", "one");

@@ -5,6 +5,8 @@ import { confirmPassword, expect, send, test } from "./helpers.ts";
 const html = `<!doctype html><h1>A page</h1><p id=x>script did not run</p><script>document.getElementById("x").textContent="SCRIPT RAN";parent.document.title="x"</script><form action="https://evil.example"><input name=a><button>Go</button></form>`;
 const text = `The **plan**.\n\n<img src="https://evil.example/a.png" onerror="alert(1)"><script>alert(1)</script><form action="https://evil.example"><input></form>\n\n![cat](https://evil.example/c.png) [bad](javascript:alert(1)) [good](https://example.org)`;
 
+// In the owner's own panel the script of the page may run, and is stopped when it reaches for the page around it. For the stranger it must not run at all.
+test.use({ hostile: true });
 test("an address for anyone is made in the dialog and opens without an account", async ({ admin, page, server, script, browser }) => {
   script((r) => (r.messages.at(-1)?.role === "tool" ? { text } : JSON.stringify(r.messages).includes("make it") ? { calls: [
     { name: "panel", args: { action: "create", type: "markdown", title: "Notes", content: "# Inside the notes\n\nSome *text*." } },
@@ -36,7 +38,9 @@ test("an address for anyone is made in the dialog and opens without an account",
   const context = await browser.newContext();
   const stranger: Page = await context.newPage();
   const outside: string[] = [];
+  const errors: string[] = [];
   let dialogs = 0;
+  stranger.on("pageerror", (error) => errors.push(error.message));
   stranger.on("request", (request) => { if (new URL(request.url()).origin !== origin) outside.push(request.url()); });
   stranger.on("dialog", (each) => { dialogs++; void each.dismiss(); });
   await stranger.goto(address);
@@ -52,7 +56,7 @@ test("an address for anyone is made in the dialog and opens without an account",
   await expect(inPage.getByText("script did not run")).toBeVisible();
   await stranger.screenshot({ path: "test-results/address-stranger.png", fullPage: true });
   expect(await context.cookies()).toEqual([]);
-  expect({ outside, dialogs }).toEqual({ outside: [], dialogs: 0 });
+  expect({ outside, errors, dialogs }).toEqual({ outside: [], errors: [], dialogs: 0 });
 
   // The owner's browser has the app's worker, which must not put the app in place of the page.
   const own = await page.context().newPage();

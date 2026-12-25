@@ -116,6 +116,10 @@ describe.skipIf(windows)("putting back", () => {
     expect(lstatSync(join(root, "n")).isSymbolicLink()).toBe(true); await f.back("all"); expect(lstatSync(join(root, "n")).isSymbolicLink()).toBe(true); expect(existsSync(join(base, "theirs"))).toBe(true);
     const failing = f.undo.change(openFiles(root, { caller: "model" }), by, { path: "q/x", base: null, after: { hash: sha("x"), bytes: 1 }, signal: new AbortController().signal }, async () => { throw new Error("stopped"); }); await expect(failing).rejects.toThrow("stopped"); expect(existsSync(join(root, "q"))).toBe(false);
   });
+  it("one's own empty folder is not taken for one that was made while it was away", async () => {
+    mkdirSync(join(root, "a", "sub"), { recursive: true }); renameSync(join(root, "a"), join(root, "b")); await f.write("a/sub/x", "x"); rmSync(join(root, "a"), { recursive: true }); renameSync(join(root, "b"), join(root, "a"));
+    expect(await f.back("all")).toEqual({ restored: [], ...all }); expect(picture(root)).toEqual(["folder a", "folder a/sub"]); expect(canPutBack(store, "f1").all).toBe(false);
+  });
   it("what stands in the way is never touched, also with a yes", async () => {
     mkdirSync(join(base, "outside")); writeFileSync(join(base, "outside", "f"), "outside"); put("a", "a"); put("d/f", "f"); await f.write("a", "2"); await f.write("d/f", "2");
     rmSync(join(root, "a")); symlinkSync(join(base, "outside", "f"), join(root, "a")); renameSync(join(root, "d"), join(root, "was")); symlinkSync(join(base, "outside"), join(root, "d"));

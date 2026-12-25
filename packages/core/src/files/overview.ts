@@ -2,6 +2,7 @@ import { appendFileSync, closeSync, fstatSync, ftruncateSync, mkdirSync, openSyn
 import { join } from "node:path";
 import type { ChangesOverview, ConversationEvent, FileChange } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
+import { heldOf } from "../folders/held.ts";
 import { isOffered, offeredChanges } from "../folders/undo.ts";
 import { rootOf } from "../online/root.ts";
 import { checkpointsOf, isUsable, oldKindReason } from "../server/checkpoints.ts";
@@ -178,6 +179,12 @@ async function offeredOverview(s: Services, space: UserSpace, conversationId: st
 
 export async function overviewOf(s: Services, space: UserSpace, conversationId: string): Promise<ChangesOverview> {
   if (isOffered(s, space, conversationId)) return offeredOverview(s, space, conversationId);
+  const held = heldOf(s);
+  if (held?.isHeld(space, conversationId)) {
+    // Its computer keeps the states, and says whether it can go back to them.
+    const { undo, changes } = await held.changes(space, conversationId);
+    return { source: "snapshots", why: "", reason: "", since: null, rewind: undo, changes: shown(changes, undo) };
+  }
   const from = baseline(s, space, conversationId);
   const checkpoints = from && checkpointsOf(s, space, conversationId);
   if (from && checkpoints) {

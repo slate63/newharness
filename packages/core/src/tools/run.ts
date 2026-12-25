@@ -9,6 +9,7 @@ import { ApprovalRules } from "../permissions/rules.ts";
 import { hostsClosed } from "../conversation/closed-hosts.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { modelName } from "../files/made.ts";
+import { heldOf } from "../folders/held.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { rulesPlace } from "../workspace/copies.ts";
@@ -17,7 +18,7 @@ import { enginesOf } from "../workspace/engines/engines.ts";
 import { words } from "../workspace/engines/runner-copy.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import type { Workspaces } from "../workspace/registry.ts";
-import { type Answer, defineTool, notAllowed, notAllowedLine, type Tool, type ToolContext } from "./tool.ts";
+import { type Answer, defineTool, notAllowed, notAllowedLine, type Tool, type ToolContext, type ToolOutput } from "./tool.ts";
 
 /** What is told when a command took too long, which depends on where it ran. */
 const tooLong = (engine: CommandStatus["engine"]) => (engine === "built-in" ? "[Stopped after 300 seconds.]" : "[Stopped after 120 seconds. Use background for long commands.]");
@@ -162,6 +163,29 @@ async function connected(command: string, { conversation, userId, ask, signal }:
   }
 }
 
+/** A command in a folder on a computer of the person. That computer asks them and says which hosts it may reach, so there is no card here. It never runs on the server instead. */
+async function runThere(command: string, background: boolean, context: ToolContext, workspace: Workspace, spaces: UserSpaces): Promise<ToolOutput> {
+  const space = spaces.get(context.userId);
+  const isPlan = () => space.conversation(context.conversation.id).mode === "plan";
+  if (!isPlan()) await heldOf({ spaces })?.connected(space, context.conversation.id, command, context.ask, context.signal);
+  const at = workspace.commands;
+  if (isPlan()) return { ok: false, text: planned, summary: notAllowedLine(planned), detail: { command, ...ranAt(at), notAllowed: true } };
+  if (at.engine === "none") throw cannotRun(at);
+  if (background && !at.background) return { ok: false, text: "Background commands do not run here. Run it without background.", summary: "no background commands here", detail: ranAt(at) };
+  const short = command.replace(/\s+/g, " ").slice(0, 100);
+  if (background) {
+    const started = await workspace.runInBackground(command);
+    return { text: `Started in the background as ${started.handle}. Its output goes to ${started.outputPath}; read that file to check on it.`, summary: `started ${started.handle}: ${short}`, detail: { command, ...ranAt(at), ...started } };
+  }
+  const result = await workspace.run(command, { signal: context.signal, onOutput: context.stream });
+  if (result.stopped) throw new Error("Stopped.");
+  const status = result.timedOut ? tooLong(at.engine) : result.exitCode === 0 ? "" : `[Exit code ${result.exitCode}]`;
+  return {
+    ok: result.exitCode === 0 && !result.timedOut, text: [result.output.trimEnd(), status].filter(Boolean).join("\n") || "(No output. Exit code 0.)",
+    summary: `ran ${short} (${result.timedOut ? "timed out" : `exit ${result.exitCode}`})`, detail: { command, ...ranAt(at), exitCode: result.exitCode, ...(result.timedOut ? { timedOut: true } : {}) },
+  };
+}
+
 const description = "Run a bash command in /workspace. Python 3, Node, git and common tools are there. There is no network unless the user allowed a host. Set background for servers and long jobs, then read its output file. Pass a handle to stop a background command.";
 const inTheShell = "Run a command in /workspace. This is a small bash, not Linux: text and file commands, sqlite3, git (status, diff, log, show, add, commit, branch, switch, restore), and python3 with numpy, pandas, matplotlib, openpyxl, python-docx, python-pptx, pypdf, reportlab, xlsxwriter, lxml and Pillow. No npm, node, compiler, server, network or installing. For longer work write Python. Save charts as files.";
 const why = z.string().optional().describe("Why, in a few words, for the user");
@@ -189,6 +213,7 @@ export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: 
       return { text: stopped ? `Stopped ${handle}.` : `${handle} is not running.`, summary: `stop ${handle}` };
     }
     if (!command?.trim()) return { ok: false, text: "Give a command to run.", summary: "no command" };
+    if (workspace.asksItself) return runThere(command, background === true, context, workspace, spaces);
     let looks: boolean;
     let at: CommandStatus;
     // What was allowed was allowed for one place, so when the person moves the commands meanwhile everything is asked again.

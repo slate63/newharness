@@ -6,7 +6,6 @@ import { readBundle, readConfig } from "../connectors/config.ts";
 import { withListed } from "../connectors/add-service.ts";
 import { toolHash } from "../connectors/history.ts";
 import { appSecret } from "../connectors/manager.ts";
-import { devicesOf } from "../devices/devices.ts";
 import { notFound, UserError } from "../errors.ts";
 import { newId } from "../storage/ids.ts";
 import { readBody } from "./body.ts";
@@ -38,11 +37,9 @@ function mayMount(s: Services, { space }: Caller, workspaces: readonly string[])
     if (refusal) throw new UserError("refused", refusal);
   }
 }
-/** Whether a program can run for this person at all: here, or on one of their computers. */
-const runsPrograms = (s: Services, { user }: Pick<Caller, "user">): boolean => s.sandbox().available || devicesOf(s).list(user.id).some(({ abilities }) => abilities.includes("programs"));
 export const connectorHandlers: Handlers = {
   "connectors.list": { run: (_p, { user, by }, s) => { if (by.kind !== "key" || by.access === "change") s.connectors.wake(user.id); return s.connectors.list(user.id); } },
-  "connectors.readConfig": { run: ({ text }, caller, s) => readConfig(text, { runsPrograms: runsPrograms(s, caller) }).map((draft) => withListed(s, draft)) },
+  "connectors.readConfig": { run: ({ text }, _caller, s) => readConfig(text, { runsPrograms: s.sandbox().available }).map((draft) => withListed(s, draft)) },
   "connectors.save": {
     sensitive: true,
     run: async (input, caller, s) => {
@@ -111,7 +108,7 @@ export const connectorRoutes = (s: Services): Route => async (request, response,
     const bytes = await readBody(request, 200_000_000);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     try {
-      const draft = withListed(s, readBundle(bytes, folder, id, { runsPrograms: runsPrograms(s, caller) }));
+      const draft = withListed(s, readBundle(bytes, folder, id, { runsPrograms: s.sandbox().available }));
       // It is larger unpacked than it was on the way here.
       // The room held for the upload itself is given back first, because its files are now counted.
       (await s.disk.ensureRoom(caller.user.id, -bytes.length, 0))();

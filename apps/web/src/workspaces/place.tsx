@@ -4,7 +4,7 @@ import { useHostBlock } from "../host.ts";
 import { ProjectNameDialog } from "../projects/dialogs.tsx";
 import { useGitProblem } from "../skills/facts.tsx";
 import { attempt, call } from "../state/calls.ts";
-import { loadFolders, myFolders } from "../state/folders.ts";
+import { heldBlock, heldName, loadFolders, myFolders } from "../state/folders.ts";
 import { projects, useProject } from "../state/projects.ts";
 import { useStore } from "../state/store.ts";
 import { changeWorkspace, useWorkspace, workspaces } from "../state/workspaces.ts";
@@ -51,17 +51,19 @@ export function ProjectPicker({ value, onChange }: { value: string | null; onCha
 
 /**
  * Where the work happens. A folder on this computer needs the desktop app; what shows the interface says whether it has it.
- * With `onChange` a folder of the server's machine can be chosen by its name; null is the server's own place.
+ * With `onChange` a folder of the server's machine can be chosen by its name; null is the server's own place. With `onHeld` a folder that lies on a
+ * computer of the person can be chosen by its workspace, also in a browser elsewhere; `held` is the one chosen.
  */
-export function LocationPicker({ value = null, onChange }: { value?: string | null; onChange?: (folder: string | null) => void }) {
+export function LocationPicker({ value = null, held, onChange, onHeld }: { value?: string | null; held?: Workspace | undefined; onChange?: (folder: string | null) => void; onHeld?: (workspaceId: string) => void }) {
   const noComputer = useHostBlock("link-folder");
   const choose = (close: () => void, folder: string | null) => (): void => { close(); onChange?.(folder); };
   return (
-    <Popover menu label={words.location} button={chip("server", words.location, value === null ? words.server : strings.folders.onServer(value))}>
+    <Popover menu label={words.location} button={chip("server", words.location, held ? heldName(held) : value === null ? words.server : strings.folders.onServer(value))}>
       {(close) => (
         <>
-          <MenuItem checked={value === null} onSelect={choose(close, null)}>{words.server}<small>{words.serverHelp}</small></MenuItem>
+          <MenuItem checked={value === null && !held} onSelect={choose(close, null)}>{words.server}<small>{words.serverHelp}</small></MenuItem>
           {onChange && <FolderItems value={value} choose={(folder) => choose(close, folder)} />}
+          {onHeld && <HeldItems value={held?.id} choose={(id) => () => { close(); onHeld(id); }} />}
           <MenuItem checked={false} blocked={noComputer ?? strings.host.notYet} onSelect={close}>{words.computer}<small>{noComputer ?? strings.host.notYet}</small></MenuItem>
         </>
       )}
@@ -78,7 +80,15 @@ function FolderItems({ value, choose }: { value: string | null; choose: (folder:
   ));
 }
 
-/** The workspaces that the server keeps itself. A folder of its machine is a location. */
+/** The folders on computers of this person, with how each stands. A name comes from a person and is only ever text. */
+function HeldItems({ value, choose }: { value: string | undefined; choose: (workspaceId: string) => () => void }) {
+  const list = useStore(workspaces, (state) => state.list) ?? [];
+  return list.map((each) => each.held && (
+    <MenuItem key={each.id} checked={each.id === value} blocked={heldBlock(each.held)} onSelect={choose(each.id)}><span dir="auto">{heldName(each)}</span><small>{heldBlock(each.held) ?? strings.folders.heldStates[each.held.state]}</small></MenuItem>
+  ));
+}
+
+/** The workspaces that the server keeps itself. A folder of its machine or of a computer is a location. */
 export function WorkspacePicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const list = useStore(workspaces, (state) => state.list) ?? [];
   const [adding, setAdding] = useState(false);
@@ -91,7 +101,7 @@ export function WorkspacePicker({ value, onChange }: { value: string; onChange: 
           return (
             <>
               <MenuItem checked={value === newWorkspace} onSelect={choose(newWorkspace)}>{strings.workspaces.newOne}<small>{strings.workspaces.newHelp}</small></MenuItem>
-              {list.filter((each) => !each.offered).map((each) => <MenuItem key={each.id} checked={each.id === value} onSelect={choose(each.id)}>{each.name}{each.git && <small>{each.git.branch}</small>}</MenuItem>)}
+              {list.filter((each) => !each.offered && !each.held).map((each) => <MenuItem key={each.id} checked={each.id === value} onSelect={choose(each.id)}>{each.name}{each.git && <small>{each.git.branch}</small>}</MenuItem>)}
               <MenuItem icon="plus" onSelect={() => { close(); setAdding(true); }}>{words.addWorkspace}</MenuItem>
             </>
           );
@@ -105,7 +115,7 @@ export function WorkspacePicker({ value, onChange }: { value: string; onChange: 
 /** The git branch of a workspace, which everything that works in it shares. */
 export function BranchPicker({ workspace }: { workspace: Workspace }) {
   const gitProblem = useGitProblem();
-  const reason = workspace.busy || (workspace.git ? (workspace.offered ? strings.folders.gitThere : null) : (workspace.problem || (gitProblem ?? words.noGit)));
+  const reason = workspace.held ? strings.folders.onlyThere(workspace.held.deviceName) : workspace.busy || (workspace.git ? (workspace.offered ? strings.folders.gitThere : null) : (workspace.problem || (gitProblem ?? words.noGit)));
   return (
     <Popover label={words.branch} button={chip("branch", words.branch, workspace.git?.branch ?? words.noBranch, reason)}>
       {(close) => <BranchList workspace={workspace} onDone={close} />}

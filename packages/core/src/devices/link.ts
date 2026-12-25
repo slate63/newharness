@@ -141,6 +141,7 @@ export function holderLink(services: Services, devices: Devices): { upgrade: Upg
       send({ type: "welcome", deviceId: id });
       leave = (isAway) => { leave = undefined; streams.close(new Error("The connection to the computer was lost.")); devices.disconnected(id, line, isAway); };
       const calls = devices.connected(id, first, line, connection);
+      devices.folders(id, first.folders);
 
       let answeredAt = Date.now(), seenAt = Date.now();
       const answered = (): void => { answeredAt = Date.now(); };
@@ -217,7 +218,8 @@ function take(message: FromHolder | undefined, { id, devices, calls, streams }: 
     case "bye": away(); return undefined;
     case "ended": devices.ended(id, message); return undefined;
     case "connections": devices.log(id, message); return undefined;
-    // Folders that live on the computer, and questions: nothing here asks for any of it yet.
+    case "folders": devices.folders(id, message.folders); return undefined;
+    // Its questions: nothing here shows them yet.
     default: return undefined;
   }
 }

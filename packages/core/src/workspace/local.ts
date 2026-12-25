@@ -170,7 +170,7 @@ export class LocalWorkspace implements Workspace {
 
   async search(mode: "names" | "content", pattern: string, path: string | undefined, limit: number, signal: AbortSignal): Promise<SearchHits> {
     const { path: full, root } = this.#locate(path ?? this.folder);
-    if (root.commands === "read" || this.commands.engine !== "sandbox") {
+    if (root.commands === "read" || this.commands.engine !== "sandbox" || this.commands.device) {
       return this.#withNote(await searchInWorker({ mode, pattern, limit, root: root.host, folder: posix.relative(root.inside, full), ...(root.commands === "read" ? { passedOver: madeByStorage } : {}) }, signal), signal);
     }
     const script = mode === "names"

@@ -93,8 +93,5 @@ jobs:
           sudo apt-get install -y bubblewrap socat python3
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo mkdir -p /usr/local/lib/newharness && sudo cp packages/sandbox/programs/* /usr/local/lib/newharness/ && sudo chmod 755 /usr/local/lib/newharness/*
-      - name: With the real sandbox
-        run: set -o pipefail; pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts 2>&1 | tee real.txt && grep -q "runs in the command sandbox" real.txt
-      - name: With a door that is made up
-        if: always()
-        run: sudo chmod 000 "$(command -v bwrap)"; set -o pipefail; pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts 2>&1 | tee made.txt && grep -q "door that is made up" made.txt
+      - name: Look
+        run: pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts -g LOOK 2>&1

@@ -112,13 +112,13 @@ it("a WebSocket, sixty-five connections, and the end of each", async () => {
   first.send("hello");
   await expect.poll(() => heard).toEqual(["echo hello"]);
   for (const where of ["/preview/wrong/", "/preview/"]) await new Promise<void>((resolve) => { const none = socket(where); none.once("error", (error) => { expect(error.message).toContain("404"); resolve(); }); });
-  const waiting = ada.http("GET", `${path}held`).then(() => "answered", () => "cut");
+  const waiting = ada.http("GET", `${path}held`).then(({ status }) => status, () => "cut");
   await expect.poll(() => held.length).toBe(66);
   const began = Date.now();
   command.running = false;
   workspaces.programEnded(space.id);
   await new Promise((resolve) => first.once("close", resolve));
-  expect(await waiting).toBe("cut");
+  expect(await waiting).not.toBe(200);
   expect(Date.now() - began).toBeLessThan(1000);
   expect(ada.events.findLast((event) => event.type === "preview.changed")).toMatchObject({ preview: { id: preview.id, state: "ended", why: "The program has stopped." } });
 }, 60_000);

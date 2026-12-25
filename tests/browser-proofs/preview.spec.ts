@@ -383,6 +383,43 @@ fetch("/written", { method: "PUT", body: "x", headers: { "x-mine": "1" } }).then
     expect(page.url().startsWith(`${origin}/`)).toBe(true);
   });
 
+  // TEMPORARY: which attempt it is that opens a connection.
+  test("LOOK", async ({ page, browserName }) => {
+    test.setTimeout(240_000);
+    const origin = `http://${nameFor("localhost", browserName)}:${server.port}`;
+    await signIn(page, origin);
+    const address = await openProgram(ada, mine, origin);
+    const step = async (name: string, act: () => Promise<unknown>, wait = 1500) => { reached.length = 0; await act().catch((error: unknown) => console.log("LOOK", browserName, name, "failed", String(error).slice(0, 200))); await page.waitForTimeout(wait); console.log("LOOK", browserName, name, JSON.stringify(reached)); };
+    say(origin, trap(origin));
+    for (const name of traps) await step(name, () => show(page, address + name, `trap-${name.replace(".", "-")}`, "allow-scripts allow-forms"), 2800);
+    const inTrap = (id: string) => page.frameLocator(`#trap-${id}`);
+    await step("hover link", () => inTrap("gzip").getByRole("link", { name: "Link" }).hover({ timeout: 5000 }));
+    await step("press on link", () => page.mouse.down());
+    await step("let go of link", () => page.mouse.up());
+    await step("click link elsewhere", () => inTrap("login").getByRole("link", { name: "Link" }).click({ timeout: 5000 }));
+    await step("hover Send", () => inTrap("trap").getByRole("button", { name: "Send" }).hover({ timeout: 5000 }));
+    await step("click Send", () => inTrap("trap").getByRole("button", { name: "Send" }).click({ timeout: 5000 }));
+    await step("click Other", () => inTrap("bare").getByRole("button", { name: "Other" }).click({ timeout: 5000 }));
+    // The same in a preview of a file.
+    await put("look/index.html", trap(origin));
+    const file = await open("look/index.html", origin);
+    await step("file", () => show(page, file, "file", "allow-scripts"), 2800);
+    await step("file: hover link", () => page.frameLocator("#file").getByRole("link", { name: "Link" }).hover({ timeout: 5000 }));
+    await step("file: click link", () => page.frameLocator("#file").getByRole("link", { name: "Link" }).click({ timeout: 5000 }));
+    await step("file: click Send", () => page.frameLocator("#file").getByRole("button", { name: "Send" }).click({ timeout: 5000 }));
+    // A page that submits a form by itself.
+    page.on("console", (message) => console.log("LOOK console", message.text().slice(0, 300)));
+    for (const action of [`${other}/form`, `${origin}/api/session`]) {
+      say(origin, `<!doctype html><p>before</p><script>const form = document.createElement("form"); form.action = "${action}"; form.method = "post"; form.target = "_self"; document.body.append(form); form.submit();</script>`);
+      const id = `self-${action.startsWith(other) ? "other" : "own"}`;
+      await step(id, () => show(page, address, id, "allow-scripts allow-forms"));
+      console.log("LOOK", browserName, id, page.frames().at(-1)?.url(), (await page.frameLocator(`#${id}`).locator("body").innerText({ timeout: 2000 }).catch(() => "no body")).slice(0, 200));
+    }
+    say(origin, attack(origin, `${origin}/x`, true, { a: "b" }, "null;").replaceAll("STUN", String(stun.address().port)));
+    await step("attack", () => show(page, address, "attack", "allow-scripts allow-forms"), 1000);
+    console.log("LOOK", browserName, "attack", page.frames().map((each) => each.url()).slice(-3).join(" "), (await page.frameLocator("#attack").locator("body").innerText({ timeout: 2000 }).catch(() => "no body")).slice(0, 200));
+  });
+
   for (const host of ["localhost", "nas.local"]) test(`that is opened by itself shows nothing as if it were a page, at ${host}`, async ({ page, browserName, context }) => {
     test.setTimeout(120_000);
     test.skip(host !== "localhost" && browserName !== "chromium", "only Chromium can be told where a made-up name leads");

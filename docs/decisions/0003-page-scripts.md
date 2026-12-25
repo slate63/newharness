@@ -12,4 +12,6 @@ A page whose script runs has no origin, so the browser gives it no `localStorage
 
 Removing the WebRTC constructor from the page first was rejected: a page can get a fresh copy from a nested frame.
 
+**In the desktop app such pages show without scripts for now.** Electron 45.8.2 has Chromium 156, which knows the header but does not carry it out well: a page that uses WebRTC in such a frame takes the whole window down with it, because the engine ends the process of the page. Chrome 156 by itself does the same, tried on 2026-12-25 with the checks of `tests/browser-proofs`. Without WebRTC the checks pass. So 161 stays the first version, and the app gets scripts with the first Electron whose Chromium is that new and passes.
+
 The session cookie is scoped to `/api`, so requests for side-panel items never carry it.

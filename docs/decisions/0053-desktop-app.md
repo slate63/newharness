@@ -1,0 +1,41 @@
+# 0053: A small desktop app that shows the server's page
+
+Date: 2026-12-25
+
+The owner wants a small app for the Mac, and later for other systems. It shows the page of the server the person uses. It runs no model, keeps no copy of the conversations and is not signed. This record covers its window.
+
+**Electron opens the server's own page.** The interface stays one, `apps/web`, and is always the one that fits the server. The app brings an engine that is known, so what holds a page back can be tested once.
+
+**The page gets no more than in a browser, and less.** It is sandboxed and separate from the app's own code, without Node. It gets no permission but putting text on the clipboard. It cannot open windows or leave the server's address. An address elsewhere opens in the person's browser, after a question that shows it in full.
+
+**Three walls hold the page to the server's address and that of its side panel.** The filter of requests is the first and knows ports and paths. It does not see everything the engine sends, so there are two more:
+
+- Everything but the server's own ports goes to a proxy that does not exist. That stops connections made ahead of time, WebRTC over TCP and WebTransport.
+- No name but the server's can be looked up. That stops a page from hiding a message in a name, and it holds for the engine's own services too.
+
+**The side panel's address needs a yes.** The server names it with its page. On plain HTTP somebody on the way could name another one and so open a way out. The app shows the address, asks once and starts again with it.
+
+**Names in place of addresses are off for WebRTC.** With them a page could make the engine join a group on the local network. The window lets WebRTC find no address, so there is nothing to hide.
+
+**Nothing else connects.** There is no updater, no sending of crashes and no fetching of dictionaries. `scripts/check-boundaries.ts` refuses code in the app that connects by itself.
+
+**A server never has Electron.** The image leaves the package out of its install, and the package fetches its program only when somebody asks for it.
+
+## What was tested
+
+Electron 45.8.2, with Chromium 156, on GitHub's machines with macOS and Ubuntu. The checks were taken out again, as record 0051 wants it.
+
+| Question | Result |
+|---|---|
+| Can a hostile page reach anybody but the server? | **No.** It tried some forty ways, among them frames, workers, a service worker, redirects through the server, WebRTC over UDP and TCP and WebTransport, to another port of the same machine, another address and a name. Nothing arrived. In Electron without the app's rules most of it did |
+| Is each wall needed? | Without the proxy rule a connection to another port of the server's machine got out. Without the filter of requests the other two still held |
+| Can it leave the server's address? | No. Of eight ways only `about:blank` works, which is empty, and the app brings the server's page back |
+| Does the page work over plain HTTP? | **Yes:** set up, sign in, chat, attach, side panel, download, and still signed in after a restart. Also with the side panel at an address of its own |
+| Do pages of the model run their scripts? | **No.** See record 0003. They show without scripts |
+| Does the engine contact anybody by itself? | **No.** On Linux, ten minutes at the first page and ten signed in, and then the hostile page: every packet went to the server. Plain Electron wrote to many addresses in two minutes. On macOS the same was heard of the app's own processes |
+
+## What is given up
+
+- A server with a certificate that the computer does not trust cannot be opened. There is no way to say yes to it.
+- Dictating and notices do not work in the window yet, because those permissions are refused.
+- Another address of the server means that the app starts again.

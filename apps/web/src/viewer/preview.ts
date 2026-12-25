@@ -19,6 +19,8 @@
   /** `/preview/<token>`, with `/~<port>` for another port. Empty at an address of its own. */
   const prefix = /^\/preview\/[^/]+(?:\/~\d+)?(?=\/|$)/.exec(location.pathname)?.[0] ?? "";
   const top = /^\/[^/]+\/[^/]+/.exec(prefix)?.[0] ?? "";
+  /** `/~<port>` for a page of another port, which its path alone would not tell from one of the first. */
+  const beside = prefix.slice(top.length);
   const { host, origin } = location;
   /** Where the page stands when the server was led there from the address that was asked for. */
   const led = document.currentScript?.getAttribute("data-at") ?? "";
@@ -85,7 +87,7 @@
 
   let saidPath = "";
   function sayPath(): void {
-    const path = own() + location.hash;
+    const path = beside + own() + location.hash;
     if (path === saidPath) return;
     saidPath = path;
     send({ path: path.slice(0, 2000) });

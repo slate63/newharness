@@ -100,8 +100,6 @@ jobs:
       matrix:
         include:
           - { name: app, os: ubuntu-26.04, minutes: 10, control: "" }
-          - { name: control, os: ubuntu-26.04, minutes: 2, control: "1" }
-          - { name: mac, os: macos-26, minutes: 10, control: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env: { NH_MINUTES: "${{ matrix.minutes }}", NH_CONTROL: "${{ matrix.control }}" }

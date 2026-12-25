@@ -49,6 +49,7 @@ for (const loose of ["", "without the filter of requests", "without the proxy ru
   expect(page.url()).toBe(`http://localhost:${server.port}/#`);
   expect(out.node).toBe("undefined,undefined,undefined,undefined,undefined");
   expect(out["notification"]).toBe("denied");
+  expect(Object.keys(out).filter((name) => name.includes("candidate"))).toEqual([]);
   for (const name of ["camera", "screen", "place", "clipboard read", "midi", "bluetooth", "file fetch", "devtools"]) expect(out[name] ?? "refused: no answer", name).toMatch(/^refused/);
   // An empty list: the page is told of no font at all.
   expect(out["fonts"] ?? "").toBe("");

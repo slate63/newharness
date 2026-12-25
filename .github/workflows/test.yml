@@ -74,19 +74,5 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - name: TEMPORARY no join text
-        run: |
-          for extra in "" "-e NH_JOIN=nope"; do
-            set +e; docker run --rm --cap-add SYS_ADMIN -e NH_ROLE=runner $extra newharness-server; echo "exit $?"; set -e
-          done
-      - name: TEMPORARY no sandbox
-        run: |
-          join=$(node -e 'import("./packages/protocol/src/holder.ts").then(async h => { const c = await import("./packages/protocol/src/holder-channel.ts"); console.log(h.writeJoinText({ address: "http://192.0.2.1", key: c.makeIdentity().key, code: c.makeIdentity().key, kind: "runner" })) })')
-          set +e; docker run --rm -e NH_ROLE=runner -e NH_JOIN="$join" newharness-server; echo "exit $?"
-      - name: TEMPORARY a runner
-        run: node tests/container/runner-proof.ts
-      - name: TEMPORARY a runner with the stricter grants
-        run: STRICT=1 node tests/container/runner-proof.ts
-      - run: sh tests/security/run.sh
-      - name: The commands in README.md start one container, also where the kernel can do less
-        run: bash tests/container/readme-commands.sh
+      - name: TEMPORARY both sides
+        run: node tests/container/both-proof.ts

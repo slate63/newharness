@@ -20,7 +20,7 @@ jobs:
     needs: image
     strategy:
       fail-fast: false
-      matrix: { part: [whole, away, programs, beside, compose, screens] }
+      matrix: { part: [whole, away, programs, beside, compose, screens, named] }
     name: Runner, ${{ matrix.part }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15

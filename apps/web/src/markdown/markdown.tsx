@@ -140,16 +140,16 @@ function openFiles(places: FileName[], onFile: OnFile | undefined): void {
   }
 }
 
-/** What takes the direction of its own writing, because one answer can hold both. A list decides as a whole, so its bullets stand on one side. */
-const written = "p, h1, h2, h3, h4, h5, h6, ul, ol, th, td, dt, dd, summary";
+/** What takes the direction of its own writing, because one answer can hold both. A list decides as a whole, so its bullets stand on one side, and so does a table, so that its columns follow each other as they are read. */
+const written = "p, h1, h2, h3, h4, h5, h6, ul, ol, table, dt, dd, summary";
 /** Code and formulas stay left to right, and do not count when the direction of the text around them is found. */
 const leftToRight = `pre, code, kbd, samp, .${mathClass}, .${mathBlockClass}`;
 
 /** Code inside lists and quotes gets a copy button and the colours that `nested` knows for it, and wide tables a box that scrolls and can be reached by keyboard. Each piece of text gets its direction. */
 function prepare(content: DocumentFragment, nested: NestedCode[]): void {
   for (const piece of content.querySelectorAll<HTMLElement>(written)) {
-    // A paragraph in a list follows the list, which could not see its text otherwise.
-    if (piece.localName !== "p" || !piece.closest("li")) piece.dir = "auto";
+    // A paragraph in a list or a table follows that, which could not see its text otherwise.
+    if (piece.localName !== "p" || !piece.closest("li, table")) piece.dir = "auto";
   }
   for (const code of content.querySelectorAll<HTMLElement>(leftToRight)) code.dir = "ltr";
   // Code that holds other elements was written as HTML and stays as it is.

@@ -1,6 +1,6 @@
 import { box, expect, send, test } from "./helpers.ts";
 
-const answer = "# שלום עולם\n\nזוהי תשובה בעברית עם `code inline` ומילה באנגלית: server.\n\n- פריט ראשון\n- פריט שני\n\n| שם | ערך |\n|---|---|\n| אחד | 1 |\n\n```ts\nconst a = 1; // left to right\n```\n\nAnd one paragraph in English.\n\nمرحبا بالعالم، هذه فقرة بالعربية.";
+const answer = "| Name | Value in full |\n|---|---:|\n| שלום עולם וכל הטוב | 1 |\n| two | 22 |\n\n# שלום עולם\n\nזוהי תשובה בעברית עם `code inline` ומילה באנגלית: server.\n\n- פריט ראשון\n- פריט שני\n\n| שם | ערך |\n|---|---|\n| אחד | 1 |\n\n```ts\nconst a = 1; // left to right\n```\n\nAnd one paragraph in English.\n\nمرحبا بالعالم، هذه فقرة بالعربية.";
 for (const width of [390, 1280]) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`pictures ${width} ${colorScheme}`, async ({ admin: page, script, server }) => {
@@ -15,7 +15,7 @@ for (const width of [390, 1280]) {
       await page.waitForTimeout(400);
       await shot("chat-rtl");
       await page.evaluate('document.documentElement.dir = "ltr"');
-      await page.goto(`http://localhost:${server.port}/#/settings/notifications`);
+      await page.goto(`http://localhost:${server.port}/#/settings/phone`);
       await page.waitForTimeout(800);
       await shot("notifications");
       const add = page.getByRole("button", { name: /^add/i }).first();

@@ -455,6 +455,10 @@ export const Workspace = z.object({
    * so their size is not counted. `problem` says why it cannot be used now, `undo` whether a change here can be put back.
    */
   offered: z.object({ name: z.string(), writable: z.boolean(), problem: z.string(), undo: z.boolean() }).optional(),
+  /** Only for a copy: the workspace it was made of. Its hosts, its rules for commands and its sign-in for git count here, and the copy is trusted only while both are. */
+  copyOf: id.nullable().optional(),
+  /** Only for a copy: the conversation it was made for, the branch that was made in it, and how many files changed in it since; null where that was not counted. */
+  copy: z.object({ conversationId: id.nullable(), madeAt: time, branch: z.string().nullable(), changed: z.number().int().nullable() }).nullable().optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 /** A workspace made from an archive. `leftOut` counts what no workspace gets: devices, hard links and links that lead out of it. */

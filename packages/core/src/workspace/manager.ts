@@ -18,6 +18,7 @@ import { newId, now, sha256 } from "../storage/ids.ts";
 import type { SecretStore } from "../storage/secrets.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { By } from "../workfiles/kept.ts";
+import { copyInside } from "./copy-inside.ts";
 import type { SandboxEgress } from "./egress.ts";
 import { FileError, type FilesCaller, openFiles, quiet, type WorkspaceFiles } from "./files.ts";
 import { isMounted, sandboxSource } from "./engines/sandbox.ts";
@@ -37,6 +38,10 @@ type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trust
   notes?: string[];
   /** Where git stood when the instruction files were last compared with what the person agreed to. Null when that has to be done anew, and absent in a workspace from before it was noted. */
   checkedStand?: Stand | null;
+  /** For a copy: the workspace it was made of, which is never a copy itself. */
+  copyOf?: string;
+  /** For a copy: the conversation it was made for, when, and the branch that was made in it. */
+  copy?: { conversationId: string | null; madeAt: string; branch: string | null };
 };
 /** The kinds whose folder the server made for the workspace. Only these are ever removed, copied or given to a program. */
 const ownKinds: readonly WorkspaceInfo["kind"][] = ["clone", "upload", "scratch"];
@@ -103,7 +108,7 @@ export class WorkspaceManager {
   credentialFor: (space: UserSpace, id: string, address: URL) => Credential | null = (space, id, address) => {
     const { kind, origin } = this.#stored(space, id);
     if (kind !== "clone" || new URL(origin).origin !== address.origin) return null;
-    return JSON.parse(this.#s.secrets.get(space.id, `workspace:${id}:git`) ?? "null") as Credential | null;
+    return JSON.parse(this.#s.secrets.get(space.id, `workspace:${this.rootOf(space, id)}:git`) ?? "null") as Credential | null;
   };
   /** Puts what stands at a path into the person's store and notes it as removed, for whoever is about to remove it. Throws when it cannot be kept. Set by the feature `workfiles`. */
   keepBefore: (space: UserSpace, id: string, path: string, by: By) => Promise<void> = async () => { throw new Error("Nothing keeps files here."); };
@@ -151,6 +156,21 @@ export class WorkspaceManager {
     const body = JSON.stringify({ ...this.#stored(space, id), ...change });
     space.db.run("UPDATE workspaces SET version = version + 1, hash = ?, updated_at = ?, body = ? WHERE id = ?", sha256(body), now(), body, id);
   }
+  /**
+   * The workspace whose hosts, rules for commands, sign-in for git and agreed instruction files count for this one: for a copy the one it was made of,
+   * for any other itself. A copy whose original is gone stands for itself.
+   */
+  rootOf(space: UserSpace, id: string): string {
+    const { copyOf } = this.#stored(space, id);
+    return copyOf !== undefined && this.has(space, copyOf) ? copyOf : id;
+  }
+  /** The copies that were made of a workspace, or of one of its copies; the oldest first. */
+  copiesOf(space: UserSpace, id: string): string[] {
+    const root = this.rootOf(space, id);
+    return space.db.all("SELECT id, body FROM workspaces ORDER BY created_at, id").filter(({ id: other, body }) => String(other) !== root && (JSON.parse(String(body)) as Stored).copyOf === root).map((row) => String(row.id));
+  }
+  /** What is being done to all of its files now, or undefined. */
+  doing(id: string): string | undefined { return this.#busy.get(id) ?? (this.#moving.has(id) ? "cloning" : undefined); }
   files(space: UserSpace, id: string): LocalWorkspace {
     this.folder(space, id);
     return new LocalWorkspace({ roots: () => [{ ...this.rootFor(space, id), writable: false }], spillFolder: join(space.folder, "tmp"), commands: sandboxSource(this.#s.sandbox) });
@@ -186,6 +206,8 @@ export class WorkspaceManager {
     const { configHash: _hash, checkedStand: _checked, ...shown } = stored;
     const busy = this.#busy.get(id) ?? "";
     const offered = stored.kind === "offered" ? this.#describeOffered(space, stored.origin) : undefined;
+    // What counts for a copy is shown with it. How many files changed in it is counted by whoever compares.
+    const ofCopy = stored.copyOf !== undefined && stored.copy ? { trusted: this.trusted(space, id), hosts: this.#stored(space, this.rootOf(space, id)).hosts, copy: { ...stored.copy, changed: null } } : {};
     const looked = { instructionFiles: [] as string[], git: null as WorkspaceInfo["git"] };
     try {
       const files = this.files(space, id);
@@ -197,7 +219,7 @@ export class WorkspaceManager {
       if (!offered.problem) offered.problem = error instanceof UserError ? error.message : "The folder cannot be read now.";
     }
     return {
-      id, version: Number(row.version), createdAt: String(row.created_at), lastUsedAt: String(row.last_used_at), ...shown, limitBytes: offered ? 0 : this.#s.limitBytes(), busy, commands: this.#s.commands(space, id), ...looked, ...(offered ? { offered } : {}),
+      id, version: Number(row.version), createdAt: String(row.created_at), lastUsedAt: String(row.last_used_at), ...shown, limitBytes: offered ? 0 : this.#s.limitBytes(), busy, commands: this.#s.commands(space, id), ...looked, ...(offered ? { offered } : {}), ...ofCopy,
     };
   }
   #describeOffered(space: UserSpace, name: string): NonNullable<WorkspaceInfo["offered"]> {
@@ -206,11 +228,16 @@ export class WorkspaceManager {
   }
   async list(space: UserSpace): Promise<WorkspaceInfo[]> { return Promise.all(space.db.all("SELECT id FROM workspaces ORDER BY last_used_at DESC").map((row) => this.describe(space, String(row.id), true))); }
   name(space: UserSpace, id: string): string { return this.#stored(space, id).name; }
-  trusted(space: UserSpace, id: string): boolean { return this.#stored(space, id).trusted; }
+  /** A copy is trusted only while the workspace it was made of is trusted too. */
+  trusted(space: UserSpace, id: string): boolean {
+    if (!this.#stored(space, id).trusted) return false;
+    const root = this.rootOf(space, id);
+    return root === id || this.#stored(space, root).trusted;
+  }
   kind(space: UserSpace, id: string): WorkspaceInfo["kind"] { return this.#stored(space, id).kind; }
   hosts(space: UserSpace, id: string): string[] {
     // A host taken off the administrator's list stops working everywhere at once.
-    return this.#stored(space, id).hosts.filter((host) => this.#s.mayReach(space.id, host));
+    return this.#stored(space, this.rootOf(space, id)).hosts.filter((host) => this.#s.mayReach(space.id, host));
   }
   allHosts(space: UserSpace): string[] { return space.db.all("SELECT id FROM workspaces").flatMap((row) => this.hosts(space, String(row.id))); }
   touch(space: UserSpace, id: string): void { space.db.run("UPDATE workspaces SET last_used_at = ? WHERE id = ?", now(), id); }
@@ -237,6 +264,42 @@ export class WorkspaceManager {
   offeredId(space: UserSpace, folder: string): string | undefined {
     const row = space.db.all("SELECT id, body FROM workspaces").find(({ body }) => { const { kind, origin } = JSON.parse(String(body)) as Stored; return kind === "offered" && origin === folder; });
     return row && String(row.id);
+  }
+  /**
+   * Makes a workspace with all files of another one of the same person, also what git ignores, and gives its id. Links are copied as links and never followed.
+   * `filled` is awaited when the files stand in their folder and before there is an entry. When it fails, or the disk fills, nothing stays behind.
+   * `last` is asked just before the entry is made, with nothing in between.
+   */
+  async copy(space: UserSpace, from: string, { conversationId, notes, filled, last }: { conversationId: string | null; notes: readonly string[]; filled: (id: string, folder: string) => Promise<void>; last: () => void }): Promise<string> {
+    const source = this.folder(space, from);
+    const root = this.rootOf(space, from);
+    const id = newId();
+    const host = join(this.#s.root, space.id, id);
+    // Under this name what a stop of the server leaves is removed when it starts again.
+    const half = `${host}.new`;
+    try {
+      mkdirSync(half, { recursive: true, mode: 0o700 });
+      await copyInside(source, half);
+      await filled(id, half);
+      // Read now: trust can have been taken back while the files were copied.
+      const { name, kind, origin, bytes, configHash: config, notes: before = [], checkedStand } = this.#stored(space, from);
+      const body: Stored = {
+        name: `Copy of ${name}`.slice(0, 120), kind, origin, trusted: this.trusted(space, from), bytes, hosts: [], problem: "", configHash: config, notes: [...before, ...notes],
+        // Never absent: only a workspace from before contents were noted is taken at its word.
+        checkedStand: checkedStand ?? null, copyOf: root, copy: { conversationId, madeAt: now(), branch: null },
+      };
+      const text = JSON.stringify(body);
+      last();
+      renameSync(half, host);
+      space.db.run("INSERT INTO workspaces VALUES (?, 1, ?, ?, ?, ?, ?)", id, sha256(text), now(), now(), now(), text);
+    } catch (error) {
+      for (const folder of [half, host]) await rm(folder, { recursive: true, force: true });
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === "ENOSPC" || code === "EDQUOT") throw new UserError("unavailable", "The disk is full, so no copy was made.");
+      throw error;
+    }
+    this.#s.changed(space.id);
+    return id;
   }
   async createScratch(space: UserSpace, name: string): Promise<WorkspaceInfo> {
     const id = this.#create(space, { name, kind: "scratch", origin: "", trusted: true });
@@ -353,7 +416,7 @@ export class WorkspaceManager {
     if (stored.kind !== "clone") throw new UserError("invalid", "Only a cloned workspace has a git host to talk to.");
     this.#needQuiet(id);
     this.#needSameConfig(space, id);
-    if (credential) this.#s.secrets.set(space.id, `workspace:${id}:git`, JSON.stringify(credential));
+    if (credential) this.#s.secrets.set(space.id, `workspace:${this.rootOf(space, id)}:git`, JSON.stringify(credential));
     const branch = this.branch(space, id);
     if (action !== "fetch" && branch === null) throw new UserError("conflict", "The workspace is on no branch, so there is nothing to pull or push. Choose or make a branch first.");
     await this.git(space, id).remote(action, { branch: branch ?? "", all: asked === "fetch-all", signal: new AbortController().signal });
@@ -363,7 +426,8 @@ export class WorkspaceManager {
 
   /** Trust holds for what the instruction files say, so it is asked for again when they came from elsewhere. In a workspace made here it is not asked for. */
   #asksTrust({ kind }: Stored): boolean { return kind !== "scratch"; }
-  #agreementOf(id: string, hash = ""): string { return `${id}/${hash}`; }
+  /** A copy shares what was agreed to with the workspace it was made of, so nobody is asked twice about the same files. */
+  #agreementOf(space: UserSpace, id: string, hash = ""): string { return `${this.rootOf(space, id)}/${hash}`; }
   #standFor(space: UserSpace, id: string): Stand | null { return this.offeredName(space, id) === undefined ? (this.stand(space, id) ?? null) : null; }
   /** Whether other files can stand there than when they were last looked at. Others write into an offered folder at any time. */
   #mayDiffer(space: UserSpace, id: string): boolean {
@@ -379,8 +443,8 @@ export class WorkspaceManager {
     const agreements = new Agreements(space.db);
     const hash = sources && instructionsHash(sources);
     // Trusted before contents were noted: what stands there now is what was in use.
-    if (hash && stored.checkedStand === undefined) agreements.agree(agreedInstructions, this.#agreementOf(id, hash), hash);
-    if (hash && agreements.agreed(agreedInstructions, this.#agreementOf(id, hash), hash)) {
+    if (hash && stored.checkedStand === undefined) agreements.agree(agreedInstructions, this.#agreementOf(space, id, hash), hash);
+    if (hash && agreements.agreed(agreedInstructions, this.#agreementOf(space, id, hash), hash)) {
       // In the middle of a pull the next file can be another.
       const checkedStand = this.#busy.get(id) === "pulling" ? null : stand;
       if (JSON.stringify(stored.checkedStand) !== JSON.stringify(checkedStand)) this.#write(space, id, { checkedStand });
@@ -390,8 +454,13 @@ export class WorkspaceManager {
     this.folder(space, id);
     this.#write(space, id, { trusted: false, checkedStand: null });
     this.#s.changed(space.id);
-    try { await this.trustTaken(space.id, id); } catch (error) { this.#s.log(`Trust taken back in workspace ${id}: ${String(error)}`); }
+    await this.#tookTrust(space, [id, ...this.#copiesBelow(space, id)]);
     return true;
+  }
+  /** The copies of a workspace that is none itself. Their trust ends with its own. */
+  #copiesBelow(space: UserSpace, id: string): string[] { return this.rootOf(space, id) === id ? this.copiesOf(space, id) : []; }
+  async #tookTrust(space: UserSpace, ids: readonly string[]): Promise<void> {
+    for (const id of ids) try { await this.trustTaken(space.id, id); } catch (error) { this.#s.log(`Trust taken back in workspace ${id}: ${String(error)}`); }
   }
   /** Takes trust back when the instruction files are not ones that the person agreed to. True when it did. */
   async checkInstructions(space: UserSpace, id: string): Promise<boolean> {
@@ -424,13 +493,14 @@ export class WorkspaceManager {
     const files = await instructionSources(this.files(space, id));
     const hash = instructionsHash(files);
     const agreements = new Agreements(space.db);
-    return { files, hash, changed: agreements.anyBelow(agreedInstructions, this.#agreementOf(id)) && !agreements.agreed(agreedInstructions, this.#agreementOf(id, hash), hash) };
+    return { files, hash, changed: agreements.anyBelow(agreedInstructions, this.#agreementOf(space, id)) && !agreements.agreed(agreedInstructions, this.#agreementOf(space, id, hash), hash) };
   }
-  /** Before the server's own git does anything: what the person has in use counts as agreed to, unless git moved since it was looked at. */
+  /** Before the server's own git does anything, or a copy is made: what the person has in use counts as agreed to, unless git moved since it was looked at. */
+  noteInUse(space: UserSpace, id: string): Promise<void> { return this.#noteInUse(space, id); }
   async #noteInUse(space: UserSpace, id: string): Promise<void> {
     if (!this.trusted(space, id) || !this.#asksTrust(this.#stored(space, id))) return;
     const found = this.#mayDiffer(space, id) ? undefined : (await this.#readable(space, id))?.sources;
-    if (found) { const hash = instructionsHash(found); new Agreements(space.db).agree(agreedInstructions, this.#agreementOf(id, hash), hash); }
+    if (found) { const hash = instructionsHash(found); new Agreements(space.db).agree(agreedInstructions, this.#agreementOf(space, id, hash), hash); }
     else await this.checkInstructions(space, id);
   }
   /** The server's own git at work on the files: what it brings is looked at after. */
@@ -636,12 +706,16 @@ export class WorkspaceManager {
     })();
   }
   async update(space: UserSpace, id: string, change: { name?: string | undefined; trusted?: boolean | undefined; hosts?: string[] | undefined; instructionsHash?: string | undefined }): Promise<WorkspaceInfo> {
-    const { instructionsHash: shown, ...stored } = change;
-    for (const host of change.hosts ?? []) if (!this.#s.mayReach(space.id, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts.`);
+    const { instructionsHash: shown, hosts, ...stored } = change;
+    for (const host of hosts ?? []) if (!this.#s.mayReach(space.id, host)) throw new UserError("refused", `${host} is not on the administrator's list of hosts.`);
+    const root = this.rootOf(space, id);
     const checked = change.trusted ? await this.#agree(space, id, shown) : {};
-    // Without trust, nothing that was agreed to before stands for anything later.
-    if (change.trusted === false) new Agreements(space.db).forgetBelow(agreedInstructions, this.#agreementOf(id));
-    this.#write(space, id, { ...Object.fromEntries(Object.entries(stored).filter(([, value]) => value !== undefined)), ...checked });
+    // Without trust, nothing that was agreed to before stands for anything later. What a copy shares with its original stays the original's.
+    if (change.trusted === false && root === id) new Agreements(space.db).forgetBelow(agreedInstructions, this.#agreementOf(space, id));
+    this.#write(space, id, { ...Object.fromEntries(Object.entries(stored).filter(([, value]) => value !== undefined)), ...checked, ...(hosts !== undefined && root === id ? { hosts } : {}) });
+    // The hosts of a copy are those of its original, so a host allowed here is allowed there.
+    if (hosts !== undefined && root !== id) this.#write(space, root, { hosts });
+    if (change.trusted === false) await this.#tookTrust(space, this.#copiesBelow(space, id));
     await this.#s.applyNetwork();
     this.#s.changed(space.id);
     return this.describe(space, id);
@@ -658,7 +732,7 @@ export class WorkspaceManager {
     this.#needQuiet(id);
     this.#row(space, id);
     if (!asks) return {};
-    new Agreements(space.db).agree(agreedInstructions, this.#agreementOf(id, hash), hash);
+    new Agreements(space.db).agree(agreedInstructions, this.#agreementOf(space, id, hash), hash);
     return { checkedStand: stand };
   }
   /** Removes the entry, and the files only when the server made their folder itself, in this person's own place. An offered folder stays as it is. */
@@ -672,7 +746,8 @@ export class WorkspaceManager {
     } finally { this.#busy.delete(id); }
     space.db.run("DELETE FROM workspaces WHERE id = ?", id);
     space.db.run("DELETE FROM approval_rules WHERE workspace_id = ?", id);
-    new Agreements(space.db).forgetBelow(agreedInstructions, this.#agreementOf(id));
+    // Under its own id: what a copy shares with its original is kept there and stays.
+    new Agreements(space.db).forgetBelow(agreedInstructions, `${id}/`);
     this.#s.secrets.delete(space.id, `workspace:${id}:git`);
     this.#changed.delete(id);
     this.#gitStates.forget(id);

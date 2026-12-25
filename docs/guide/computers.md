@@ -56,7 +56,7 @@ On both, the runner works only while Docker Desktop runs. The Linux kernel of WS
 
 A runner is yours alone at first. An administrator can open their own with **Everyone here**. The others then see its name, whether it is connected, and its words. Nobody sees a computer that somebody else added and did not open.
 
-Whoever runs that computer can read the files that commands use, and the keys of MCP servers that run there. Mount only folders there that this server may change.
+Whoever runs that computer can read the files that commands use, and the keys of MCP servers that run there. A folder that you [mount there](#work-in-a-folder-of-that-computer) is only for the person who added the runner, also when the runner is open to everyone.
 
 ## Choose it for a workspace
 
@@ -97,18 +97,51 @@ A job waits as well, also one that began by itself. Its state is then **Waiting 
 
 ## Folders that lie on a computer
 
-A computer can link folders of its own. They belong to whoever added the computer, and nobody else sees or reaches them, administrators included. The files stay where they are: the server asks the computer for each file, and the computer decides and asks its person.
+A computer can offer folders of its own. They belong to whoever added the computer, and nobody else sees or reaches them, administrators included. The files stay where they are: the server asks the computer for each file, and the computer decides and asks its person.
 
 - **To work in one,** press **Agent**, then **Location**, and choose the computer with the name of the folder. That works from any browser. Beside the name stands whether it is connected, paused there or no longer linked.
-- **When the computer is not connected,** a new message there is not sent. Open the app on it and send it again. A job waits. Nothing runs on the server instead.
+- **When the computer is not connected,** a new message there is not sent. Start it and send it again. A job waits. Nothing runs on the server instead.
 - **On the page of the folder** you can look at files and download single ones. Everything else you do on the computer.
-- **Under Changes** you can put files back, if the computer keeps how they were.
-- **Remove** takes away only the entry. The files stay as they are, and the entry comes back when you link the folder there again.
+- **Under Changes** you can put back what the assistant wrote with its file tools. The computer keeps how those files were for 30 days. What commands changed is not listed there and cannot be put back.
+- **Remove** takes away only the entry. The files stay as they are, and the entry comes back when the folder was taken away on the computer and is offered there again.
 - **An answer of the assistant cannot carry text from the folder elsewhere by itself.** Before it goes to a web address or an MCP server, you are asked.
+
+### Work in a folder of that computer
+
+Usually a runner works on a copy of a workspace. You can also give it a folder of that computer, and the assistant then works on the files themselves.
+
+1. Choose a folder that holds only this work. The assistant can read everything in it, and what it reads goes to the model you use. Its commands can read also files such as `.env`, for which its file tools ask you. Make a copy of what you cannot lose, or keep it in git.
+2. Mount it directly below `/folders`. With `docker run` add this after `docker run -d`, in the command from the page or in the one under [Update it](#update-it):
+
+   ```
+   -v /home/ada/project:/folders/project
+   ```
+
+   With Compose, put the line `- /home/ada/project:/folders/project` under `volumes` in `compose.runner.yaml` and start it again. The part after `/folders/` is the name you see. With `:ro` at the end the assistant can only read and plan there.
+3. Look at the log: `docker logs newharness-runner`. It names the folders that are offered, and says why one is not.
+4. In NewHarness press **Agent**, then **Location**, and choose the runner with the name of the folder.
+
+**If the log says "only for reading"** or "may not read it", and you did not want that, the runner has no right to it. Everything in the runner works as one user, usually number 10001. Let it work as you: add `-e NH_USER="$(id -u):$(id -g)"` after `docker run -d`, each time you start a new container. For a runner that you added before, first give its data to you:
+
+```bash
+docker stop newharness-runner && docker rm newharness-runner
+docker run --rm --user 0 --entrypoint chown -v newharness-runner:/data ghcr.io/slate63/newharness-server:edge -R "$(id -u):$(id -g)" /data
+```
+
+- **What the assistant may do** follows the mode of the conversation. In **Ask** you are asked before each change and command, in **Auto-run** you are not. Files that often hold secrets, and deleting with the file tools, are always asked about. The questions come in the conversation, because nobody sits at the runner.
+- **Commands** run in the sandbox of the runner. They see this folder and no other one of that computer, and they reach no host.
+- **Protected names** such as `.git/hooks`, `.envrc`, `.npmrc` or `.vscode` cannot be changed. When a command makes one that was not there, it is not deleted, because it could be yours. It gets another name, such as `.envrc.set-aside`, and the assistant is told. That can also happen to one that you make yourself while a command runs.
+- **A command can still change files that you run later,** such as a script or `package.json`, and it can make a git repository of its own with hooks. Look at what changed before you run something from there.
+- **The name counts.** Another folder that you mount under the same name takes the place of the first one in your conversations. Take a new name for another folder.
+- **When you take the folder away** or rename it, it says **No longer linked**, and commands that still run there are ended. Under the same name it comes back.
+- **Not offered** are links, names that begin with `.`, `@` or `#`, more than 20 folders, and a folder that holds the runner's own data.
+- **Terminals and previews** do not work there, and the page does not show the state of git.
 
 ### When the computer asks
 
 Before the assistant changes something in such a folder, the computer can ask you. How often it does is set there, for each folder. The question comes on the computer. Meanwhile a card in the conversation says **Asking on** with the name of the computer, what is to be changed, and since when it waits.
+
+A runner has no window, so its questions can only be answered on the card, by you.
 
 - **"Answer it there."** Only the computer takes the answer. The card goes away as soon as you gave it.
 - **Allow** and **Do not allow** are on the card if you let questions about this folder be answered in the browser too. You choose that on the computer. Whoever is signed in as you can then allow changes in this folder. The computer can still keep single questions for itself.

@@ -1,6 +1,7 @@
 export { type Engine, Problem, type WayOut } from "./commands.ts";
 export { type Asked, type CarryContext, carryOut, fileCalls, putBackHere, questionFor } from "./file-calls.ts";
 export { judge, type Judgement, mayLink, type OwnFolder, stricter, told, verdict, type Why } from "./folder-rules.ts";
+export { MountedFolders } from "./folders.ts";
 export { Holder, type HolderOptions, type Question, undoIn } from "./holder.ts";
 export { type Kept, Ledger, Ledgers, type Outcome } from "./ledger.ts";
 export { CallLog, type LoggedCall, type LoggedResult } from "./log.ts";

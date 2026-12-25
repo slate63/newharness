@@ -120,7 +120,7 @@ async function does(call: HolderCall, held: HeldFolder, root: string, host: stri
 
 /** Does something in the linked folder and in no other: a link that stands anywhere on the way to it by now leads to a folder that nobody linked. */
 async function inLinked<T>(host: string, work: (root: string) => Promise<T>): Promise<T> {
-  const gone = () => new Problem("not-found", "The folder is not there any more. Choose it again in Folders.");
+  const gone = () => new Problem("not-found", "The folder is not there any more.");
   if (foldersHold) {
     const opened = openReal(host);
     if (opened === undefined) throw gone();
@@ -132,6 +132,8 @@ async function inLinked<T>(host: string, work: (root: string) => Promise<T>): Pr
   check();
   return done;
 }
+/** Fails when the folder is gone, or a link stands in its place. */
+export const needThere = (host: string): Promise<void> => inLinked(host, async () => {});
 /**
  * Carries out a call on the files of a linked folder and gives its result; for `readBytes` the bytes. Whether a person has to be asked first is
  * decided before; what is refused in any case is refused here too. Throws a Problem.

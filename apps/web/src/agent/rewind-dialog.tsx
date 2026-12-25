@@ -3,8 +3,10 @@ import { commentsWith } from "../conversation/history.ts";
 import { attempt, call } from "../state/calls.ts";
 import { changes, isShared, loadChanges, whyNoUndo } from "../state/changes.ts";
 import { changeDraft } from "../state/drafts.ts";
+import { conversations } from "../state/conversations.ts";
 import { openConversation } from "../state/open-conversation.ts";
 import { useStore } from "../state/store.ts";
+import { useWorkspace } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
@@ -20,6 +22,7 @@ export function RewindDialog({ id, eventId, text, onClose }: { id: string; event
   // Where files cannot be put back, only the conversation goes back.
   const { overview, problem } = useStore(changes, (state) => (state.conversationId === id ? state : unknown));
   const comments = useStore(openConversation, ({ current }) => (current?.id === id ? commentsWith(current.events, eventId) : 0));
+  const isHeld = useWorkspace(useStore(conversations, ({ byId }) => byId[id]?.workspaceId))?.held !== undefined;
   const noFiles = overview !== null && !overview.rewind;
   const [chosen, setWhat] = useState<What>("both");
   const what = noFiles ? "conversation" : chosen;
@@ -47,7 +50,7 @@ export function RewindDialog({ id, eventId, text, onClose }: { id: string; event
             {(noFiles ? (["conversation"] as const) : choices).map((each) => <label key={each} className="radio-card"><input type="radio" name="what" checked={each === what} onChange={() => setWhat(each)} /><span><strong>{words.rewindChoices[each]}</strong><small>{words.rewindHelp[each]}</small></span></label>)}
           </fieldset>
           {noFiles && <p className="help">{isShared(overview) ? strings.folders.singly : (whyNoUndo(overview) ?? strings.files.changes.nothingToGoBackTo)}</p>}
-          {what !== "conversation" && <p className="help">{words.rewindLimits}</p>}
+          {what !== "conversation" && <p className="help">{isHeld ? strings.folders.heldUndo : words.rewindLimits}</p>}
           {what !== "files" && comments > 0 && <p className="help">{strings.comments.notBack(comments)}</p>}
           <div className="dialog-actions">
             <Button onClick={onClose}>{strings.cancel}</Button>

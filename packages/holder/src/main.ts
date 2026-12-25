@@ -1,7 +1,7 @@
 /** The holder of a runner, as a process of its own that has no network. It is started by the image's entry point, beside the network helper, and ends when its input does. */
 import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { arch, type } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Doors, programsReady } from "@newharness/core/workspace/door";
 import { sandboxSource } from "@newharness/core/workspace/engines/sandbox";
 import { installPackage, startProgram } from "@newharness/core/workspace/programs";
@@ -10,6 +10,7 @@ import { type JoinText, readJoinText } from "@newharness/protocol/holder";
 import { keyWords, makeIdentity } from "@newharness/protocol/holder-channel";
 import { checkSandbox } from "@newharness/sandbox";
 import { keyOf } from "./commands.ts";
+import { MountedFolders } from "./folders.ts";
 import { Holder } from "./holder.ts";
 import { markOf, nextPairing, savePairing } from "./pairing.ts";
 import { wayOutOf } from "./way-out.ts";
@@ -35,13 +36,17 @@ const places = join(config.folder, "servers");
 const own = keyOf(identity.key);
 const dataDir = join(places, own);
 
+// What whoever runs this computer mounted for work in the folders themselves. Only the person who added the runner gets them.
+const folders = new MountedFolders({ root: "/folders", file: join(config.folder, "folders.json"), own: [dirname(config.folder), config.runDir], log });
+folders.look();
+
 const reported: { holder?: Holder } = {};
 const control = await connectControl(join(config.runDir, "control.sock"), (entry) => {
   // The server knows when this computer could not reach it.
   if (entry.purpose !== "server" || entry.allowed && entry.bytesDown > 0) reported.holder?.logConnection(entry);
 });
 const holder = new Holder({
-  wire: () => meetHelper(join(config.runDir, "holder.sock")), kind: "runner", identity, server, folders: () => [], dataDir, log,
+  wire: () => meetHelper(join(config.runDir, "holder.sock")), kind: "runner", identity, server, folders: () => folders.list(), dataDir, log,
   engine: sandboxSource(() => sandbox), programs: { start: startProgram, install: installPackage }, abilities: ["commands", "programs"], doors: programsReady ? new Doors(join(config.runDir, "doors")) : undefined, platform: `${type()} ${arch()}`, appVersion: config.version,
   wayOut: wayOutOf({ folder: join(config.runDir, "egress"), dial: createDialer(join(config.runDir, "egress.sock")), control, refused: (entry) => reported.holder?.logConnection(entry) }),
   joining: joinText && {
@@ -61,6 +66,8 @@ const healthy = join(config.runDir, "holder-ok");
 rmSync(healthy, { force: true });
 const beat = () => { if (holder.connected) writeFileSync(healthy, ""); };
 setInterval(beat, 5000);
+/** A folder can come or go while this runs, when what is mounted holds several. */
+setInterval(() => { if (folders.look()) holder.foldersChanged(); }, 5000);
 
 let leaving = false;
 const leave = () => {

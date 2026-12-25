@@ -1,5 +1,5 @@
 import type { By } from "../workfiles/kept.ts";
-import { openFiles, protectedNames, type WorkspaceFiles } from "./files.ts";
+import { FileError, openFiles, protectedNames, type WorkspaceFiles } from "./files.ts";
 
 /**
  * What is remembered while a command runs that can take hours, such as a terminal. A protected file that turns up meanwhile was made by the command,
@@ -68,4 +68,42 @@ export async function removeMade(root: string, before: ProtectedNow, guard: Prot
     }
   }
   return removed;
+}
+
+/** In a repository that was there before, these lead git to other settings or to programs. The person's own git would follow them. */
+const inRepository = [".git/hooks", ".git/config", ".git/info", ".git/config.worktree", ".git/commondir", ".git/gitdir"];
+/** What stands under the protected names of a person's own folder. What is there is mounted read-only, but for a link, which a command can put another thing in place of. */
+export type StandingNames = ReadonlyMap<string, string>;
+export async function standingNames(root: string): Promise<StandingNames> {
+  const files = openFiles(root, { caller: "unpack" });
+  const found = new Map<string, string>();
+  const isRepository = (await files.stat(".git"))?.kind === "folder";
+  for (const name of [".git", ...watched, ...(isRepository ? inRepository : [])]) {
+    const stat = await files.stat(name);
+    if (stat) found.set(name, stat.kind === "link" ? `link:${stat.inode}` : "there");
+  }
+  return found;
+}
+const mostAside = 100;
+/**
+ * Gives what turned up under a protected name while a command ran another name, where no program reads it by itself. It is not deleted, because the person
+ * can have put it there meanwhile. Gives the line that says so, or "". A repository that the command made itself is ordinary.
+ */
+export async function setAside(root: string, before: StandingNames): Promise<string> {
+  const files = openFiles(root, { caller: "unpack" });
+  const moved: string[] = [], stayed: string[] = [];
+  let there: StandingNames;
+  // The command itself is done, and its result counts.
+  try { there = await standingNames(root); } catch { return "It is not known whether something was made under a protected name. Tell the user."; }
+  for (const [name, now] of there) {
+    const then = before.get(name);
+    if (name === ".git" || (name.startsWith(".git/") && !before.has(".git")) || then === now || then === "there") continue;
+    let to: string | undefined;
+    for (let n = 1; n <= mostAside && to === undefined; n++) {
+      const other = `${name}.set-aside${n === 1 ? "" : `-${n}`}`;
+      try { await files.move(name, other); to = other; } catch (error) { if (!(error instanceof FileError && error.fileCode === "EEXIST")) break; }
+    }
+    if (to === undefined) stayed.push(name); else moved.push(`${name} is now ${to}`);
+  }
+  return [moved.length ? `Set aside because the name is protected: ${moved.join(", ")}` : "", stayed.length ? `Protected, but could not be set aside: ${stayed.join(", ")}. Tell the user.` : ""].filter(Boolean).join(". ");
 }

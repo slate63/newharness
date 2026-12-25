@@ -1,4 +1,5 @@
 import type { StoredConversation } from "../conversation/store.ts";
+import { isTerminalBusy } from "../terminals/terminals.ts";
 import type { UserSpace } from "../users/space.ts";
 import { sameWork, type Stand, shownBranch } from "../workspace/git/git-work.ts";
 import { checkpointsOf, isUsable } from "./checkpoints.ts";
@@ -123,7 +124,8 @@ export function inUse(s: Services, space: UserSpace, workspaceId: string, except
   const using = inWorkspace(space, workspaceId).filter(({ id }) => id !== except);
   if (using.some(({ id }) => s.engine.isRunning(id))) return "An agent is working in this workspace. Wait until it is done, or stop it first.";
   if (using.some(({ id }) => s.workspaces.opened(id)?.background().some((command) => command.running))) return "A command is still running in the background in this workspace. Stop it first.";
-  if (except === undefined && s.workspaceManager.commandRuns(workspaceId)) return "A command is still running in this workspace. Stop it first.";
+  if (isTerminalBusy(s, workspaceId)) return "A command is still running in a terminal of this workspace. Stop it first.";
+  if (except === undefined && s.workspaces.commandWorks(workspaceId)) return "A command is still running in this workspace. Stop it first.";
   return undefined;
 }
 /** What conversations from before places were written down did in a workspace is taken to have been done where it stands now. Those that have any are left alone. */

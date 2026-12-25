@@ -31,6 +31,7 @@ import { GitStates } from "./git/states.ts";
 import { LocalWorkspace } from "./local.ts";
 import { runConfined } from "./programs.ts";
 import type { SandboxStatus } from "./sandbox-status.ts";
+import { broughtSince, type ProtectedGuard, protectedNow } from "./protected.ts";
 import type { Root } from "./workspace.ts";
 
 type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trusted: boolean; bytes: number; hosts: string[]; problem: string; configHash: string;
@@ -96,7 +97,11 @@ export class WorkspaceManager {
   /** Uploads that are at work, by the id their workspace will have. */
   readonly #unpacking = new Turns(mostUnpacking);
   readonly #uploads = new Map<string, { userId: string; stop: AbortController; over: Promise<void> }>();
-  /** Whether a command runs in the sandbox on this workspace now, in any conversation. */
+  /** For each command that can run for hours in a workspace: the protected files that others brought since it began. */
+  readonly #guards = new Map<string, Set<Map<string, string>>>();
+  /** The server's own git at work on the files of a workspace. */
+  readonly #bringing = new Map<string, Promise<void>>();
+  /** Whether a command runs in the sandbox on this workspace now, in any conversation, or a terminal is open there. */
   commandRuns: (workspaceId: string) => boolean = () => false;
   /** How many files changed in a copy and were not brought back. Set by the feature `copies`. */
   changesIn: (space: UserSpace, id: string) => Promise<number | null> = async () => null;
@@ -212,6 +217,45 @@ export class WorkspaceManager {
       },
       ...(root.refusal ? { refusal: root.refusal } : {}), ...(root.temporary ? { temporary: root.temporary } : {}), ...(root.commands === "read" && caller !== "person" && caller !== "model" ? { keepsAll: "Nothing is deleted in this folder." } : {}),
     });
+  }
+
+  /** The way out for one terminal: to the hosts of the workspace, asked at each connection. Undefined while the administrator's list is empty. */
+  async egressFor(space: UserSpace, id: string, key: string): Promise<string | undefined> {
+    if (!this.#s.hostList().length) return undefined;
+    return this.#s.egress.socket(key, { user: space.id, purpose: "sandbox", hosts: () => (this.has(space, id) && this.#s.hostList().length ? this.hosts(space, id) : []), evenIfNone: true });
+  }
+  closeEgress(key: string): void { this.#s.egress.close(key); this.#s.egress.takeRefused(key); }
+  /** Remembers from now on which protected files the server's own git brings, until `end`. A person cannot write any while a command runs. */
+  guard(space: UserSpace, id: string): ProtectedGuard {
+    const remembered = new Map<string, string>();
+    const all = this.#guards.get(id) ?? new Set();
+    this.#guards.set(id, all.add(remembered));
+    return {
+      remembered, settled: async () => { await this.#bringing.get(id); },
+      // With the workspace goes the history of its files.
+      keep: async (path, by) => { if (this.#busy.get(id) !== "deleting") await this.keepBefore(space, id, path, by); },
+      end: () => { all.delete(remembered); if (!all.size && this.#guards.get(id) === all) this.#guards.delete(id); },
+    };
+  }
+  /** Around work of the server's own git that puts other files there. */
+  async #bringingFiles<T>(space: UserSpace, id: string, work: () => Promise<T>): Promise<T> {
+    // Without the sandbox no command outlives the call that started it.
+    if (!this.#s.sandbox().available) return work();
+    const { promise, resolve: done } = Promise.withResolvers<void>();
+    this.#bringing.set(id, promise);
+    try {
+      const { host } = this.rootFor(space, id);
+      const before = await protectedNow(host).catch(() => undefined);
+      try { return await work(); } finally {
+        try {
+          if (before && this.#guards.has(id)) {
+            // What git says is changed is somebody's own work and not what it brought.
+            const own = new Set((await this.git(space, id).status()).map(({ path }) => path));
+            for (const [path, content] of await broughtSince(host, before, (each) => own.has(each))) for (const remembered of this.#guards.get(id) ?? []) remembered.set(path, content);
+          }
+        } catch (error) { this.#s.log(`Protected files of workspace ${id}: ${String(error)}`); }
+      }
+    } finally { if (this.#bringing.get(id) === promise) this.#bringing.delete(id); done(); }
   }
 
   async describe(space: UserSpace, id: string, isListed = false): Promise<WorkspaceInfo> {
@@ -527,7 +571,7 @@ export class WorkspaceManager {
   async #minding<T>(space: UserSpace, id: string, work: () => Promise<T>): Promise<T> {
     // Should the server stop in between, the files have to be looked at before anything reads them.
     if (this.trusted(space, id) && this.#asksTrust(this.#stored(space, id))) this.#write(space, id, { checkedStand: null });
-    try { return await work(); } finally {
+    try { return await this.#bringingFiles(space, id, work); } finally {
       await this.checkInstructions(space, id).catch((error: unknown) => this.#s.log(`Instruction files of workspace ${id}: ${String(error)}`));
     }
   }

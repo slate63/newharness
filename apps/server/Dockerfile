@@ -39,7 +39,7 @@ RUN mkdir /made && cd /src && gcc -shared -fPIC -O2 -Wall -Werror -o /made/open-
 
 FROM ubuntu:26.04
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-    bubblewrap ca-certificates curl fontconfig fonts-dejavu-core git libnss-wrapper libssl3t64 libstdc++6 openssl \
+    bubblewrap ca-certificates curl fontconfig fonts-dejavu-core git less libnss-wrapper libssl3t64 libstdc++6 openssl \
     postgresql-18 \
     python3 python3-docx python3-matplotlib python3-numpy python3-openpyxl python3-pandas python3-pil python3-pip python3-lxml python3-reportlab python3-typing-extensions python3-venv python3-xlsxwriter \
     ripgrep socat tini unzip zip \
@@ -56,6 +56,8 @@ COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=helpers /made/ /usr/local/lib/newharness/
+# These run inside the command sandbox, which sees this folder and not /app.
+COPY --chmod=755 packages/sandbox/programs/ /usr/local/lib/newharness/
 COPY --from=engine /made/bin/deno /usr/local/bin/deno
 COPY --from=engine /made/engine /usr/local/lib/newharness/engine
 # Beside its runtime and outside /app, because Deno may read that one folder and no other.

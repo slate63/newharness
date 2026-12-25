@@ -19,7 +19,7 @@ type Uploaded = Attachment & { others?: Attachment[] | undefined };
 const partsOf = (uploaded: Uploaded | null | undefined): string[] => (uploaded ? [uploaded, ...(uploaded.others ?? [])].map(({ id }) => id) : []);
 type Made = Pick<MadeFile, "id" | "conversationId" | "path">;
 export type DraftFile = { key: number; name: string; source: DraftSource; uploaded: Uploaded | null; private: boolean; /** Share of the upload that is done, from 0 to 1. */ progress: number; /** A photo that could not be drawn again, so what the camera noted is still in it. */ keepsPlace?: boolean };
-export type Draft = { text: string; files: DraftFile[]; /** The passage of an item that the message is about. */ about?: DraftAbout | undefined; /** Some of the text came from a link, so no key alone sends it. */ fromLink?: boolean | undefined };
+export type Draft = { text: string; files: DraftFile[]; /** The passage of an item that the message is about. */ about?: DraftAbout | undefined };
 export const newChat = "new";
 export const newAgent = "new-agent";
 /** Drafts whose conversation does not exist yet. */
@@ -122,7 +122,7 @@ export const takeBack = (id: string, message: QueuedMessage, items: PanelItem[] 
 /** Before what was written meanwhile. Of two passages the one that was marked last stays. Not once the person has signed out: the next one at this page must not find it. */
 const putBack = (id: string, draft: Draft): void => {
   if (session.get().phase === "signed-out") return;
-  changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files], about: current.about ?? draft.about, fromLink: current.fromLink || draft.fromLink }));
+  changeDraft(id, (current) => ({ text: current.text ? `${draft.text}\n${current.text}` : draft.text, files: [...draft.files, ...current.files], about: current.about ?? draft.about }));
 };
 
 /** Clears the draft at once and puts it back if the message could not be sent. The comments that wait go with it. What does not fit follows in messages of its own. */

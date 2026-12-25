@@ -104,19 +104,17 @@ export function Composer({ draftId, incognito, projectId = null, workspaceId = n
         </ul>
       )}
       {photoComing && <p className="help" role="status">{strings.attachments.photoComing}</p>}
-      {draft.fromLink && <p className="composer-from-link help" role="status">{strings.desktop.opened.fromLink}</p>}
       <DictateBar draftId={draftId} />
       <ComposerMenuList id={menuId} menu={menu} />
       <div className="composer-line">
         <textarea
           {...menuAttributes(menuId, menu)}
-          ref={box} dir="auto" rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={onStop && !blocked ? words.placeholderBusy : words.placeholder} aria-description={draft.fromLink ? strings.desktop.opened.fromLink : words.sendHint}
-          onChange={(event) => { setCaret(event.target.selectionStart); moveCaret(draftId, event.target.selectionStart); changeDraft(draftId, (current) => ({ ...current, text: event.target.value, fromLink: current.fromLink && event.target.value !== "" })); }}
+          ref={box} dir="auto" rows={1} value={draft.text} maxLength={400_000} aria-label={words.composer} placeholder={onStop && !blocked ? words.placeholderBusy : words.placeholder} aria-description={words.sendHint}
+          onChange={(event) => { setCaret(event.target.selectionStart); moveCaret(draftId, event.target.selectionStart); changeDraft(draftId, (current) => ({ ...current, text: event.target.value })); }}
           onSelect={(event) => { setCaret(event.currentTarget.selectionStart); moveCaret(draftId, event.currentTarget.selectionStart); }}
           onKeyDown={(event) => {
             if (menu.onKey(event)) return;
-            // A text from a link can come while somebody types, and the Enter was then meant for something else. It makes a new line.
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || draft.fromLink) return;
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
           }}

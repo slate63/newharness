@@ -160,7 +160,7 @@ Some things need a person in a browser, so that a stolen key cannot be turned in
 - make, list or remove API keys, or change your password or second factor. An administrator's key cannot make password reset codes or remove someone's second factor.
 - add, change or remove a device for notifications, or say which hosts they may go to.
 - change the address at which the server is reached.
-- add, change or remove a [computer](guide/computers.md), choose where the commands of a workspace or an MCP server run, or answer what your own computer asks about a folder on it.
+- add, change or remove a [computer](guide/computers.md), choose where the commands of a workspace or an MCP server run, or answer what a computer asks about a folder on it.
 - list or change which [folders of the server's machine](guide/folders.md) are offered to people.
 - save, test or remove a [git host](guide/pulls.md), open, push to, answer, watch or merge a pull request, have the agent repair one, or post a review.
 - share a copy, or offer a helper or a skill to others.

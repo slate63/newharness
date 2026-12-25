@@ -1,5 +1,4 @@
 import type { HostFunction } from "@newharness/protocol";
-import { desktop } from "./desktop-bridge.ts";
 import { downloadAddress } from "./protocol-client.ts";
 import { serverInfo } from "./state/server-info.ts";
 import { useStore } from "./state/store.ts";
@@ -8,14 +7,11 @@ import { strings } from "./strings.ts";
 
 /**
  * Everything that depends on what is showing the interface: picking files, saving files, notifications.
- * The core says what is available and how. In a browser these use the browser. In the desktop app, what the app itself offers comes first.
+ * The core says what is available and how. In a browser these use the browser; a later desktop app will answer "host".
  */
 export type HostAbility = { available: boolean; reason: string | null };
 
 export function judge(name: HostFunction["name"], list: HostFunction[] | undefined): HostAbility {
-  const app = desktop();
-  if (app?.has.has(name)) return { available: true, reason: null };
-  if (name === "link-folder") return { available: false, reason: app ? strings.desktop.noFolders : strings.desktop.openApp };
   const found = list?.find((each) => each.name === name);
   if (!found) return { available: false, reason: strings.host.missing };
   if (!found.available || found.via === "none") return { available: false, reason: found.reason || strings.host.missing };
@@ -102,9 +98,6 @@ export function openTab(): (address: string | null) => void {
 
 /** Whether browsers keep notifications from this address, whatever the person allows. */
 export const lacksCertificate = (): boolean => !window.isSecureContext;
-/** The desktop app shows them itself, so there the address does not matter. */
-export const noticesLackCertificate = (): boolean => lacksCertificate() && !appTells();
-const appTells = (): boolean => desktop()?.has.has("notify") ?? false;
 
 /** The app's service worker, once it runs. Browsers have it only at a safe address. */
 let worker: ServiceWorkerRegistration | undefined;
@@ -115,7 +108,6 @@ export const appWorker = (): ServiceWorkerRegistration | undefined => (worker?.a
 export async function prepareNotifications(): Promise<string | null> {
   const ability = hostAbility("notify");
   if (!ability.available) return ability.reason;
-  if (appTells()) return null;
   if (lacksCertificate()) return strings.notices.noCertificate;
   // Safari on an iPhone has it only in an installed app.
   if (!("Notification" in window)) return strings.notices.onlyInstalled;
@@ -136,21 +128,14 @@ const open = new Map<string, Notification>();
 
 /**
  * Returns false when it could not be shown, so the caller can show it in the page instead. With a tag, a newer one takes the place of the older.
- * A click leads to `address`, the part after the #: the worker sees to that for what it shows, and `onClick` for the rest. The desktop app names the
- * conversation instead, which is the tag wherever there is an address.
+ * A click leads to `address`, the part after the #: the worker sees to that for what it shows, and `onClick` for the rest.
  */
 export function notify(title: string, body: string, address: string, onClick: () => void, tag?: string): boolean {
-  const inPage = (): void => showToast("info", body ? `${title}: ${body}` : title, address ? { label: strings.open, run: onClick } : undefined, tag);
-  const app = desktop();
-  if (app && appTells()) {
-    app.notify({ title, body, ...(address && tag !== undefined && { conversationId: tag }) }).then((isShown) => { if (!isShown) inPage(); }, inPage);
-    return true;
-  }
   if (!hostAbility("notify").available || !("Notification" in window) || Notification.permission !== "granted") return false;
   const shower = appWorker();
   if (shower) {
     shower.showNotification(title, { body, icon: "/icon.svg", data: { address }, ...(tag !== undefined && { tag }) })
-      .catch(inPage);
+      .catch(() => showToast("info", body ? `${title}: ${body}` : title, address ? { label: strings.open, run: onClick } : undefined, tag));
     return true;
   }
   let notification: Notification;

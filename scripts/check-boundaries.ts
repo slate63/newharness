@@ -22,9 +22,7 @@ const rules: Rule[] = [
   { files: "packages/holder/src/**/*.ts", except: /\.test\.ts$/, forbid: /\b(fetch|WebSocket|EventSource)\s*\(|(from |import\(?\s*)"(node:(net|tls|dgram|dns|https?|http2)[/"]|ws"|undici)/, why: "the part that carries out calls on a runner opens no connection itself" },
   { files: "packages/holder/src/**/*.ts", forbid: /"@newharness\/core(?!\/(snapshots|folders\/mounts|workspace\/files|workspace\/search|workspace\/engines\/sandbox|workspace\/egress|workspace\/programs|workspace\/door|workspace\/protected)")/, why: "a runner uses only these parts of the core, which know nothing of the server" },
   { files: "packages/core/src/**/*.ts", forbid: /from "(react|electron|.*apps\/)/, why: "the core has no window" },
-  { files: "{apps/server,apps/web,packages}/**/*.{ts,tsx}", forbid: /(from |import\(?\s*)"electron["/]/, why: "only the desktop app knows Electron, so that no server needs it" },
-  { files: "apps/desktop/src/**/*.ts", except: /\.test\.ts$/, forbid: /\b(fetch|WebSocket|EventSource)\s*\(|\bnet\.request\s*\(|(from |import\(?\s*)"(node:(net|tls|dgram|dns|https?|http2)[/"]|ws"|undici)/, why: "in the desktop app only the page's own engine connects, and only to the server the person entered" },
-  { files: "apps/desktop/src/**/*.ts", forbid: /\b(autoUpdater|crashReporter)\b/, why: "the desktop app reports nothing and does not update itself" },
+  { files: "{apps/server,apps/web,packages}/**/*.{ts,tsx}", forbid: /(from |import\(?\s*)"electron["/]/, why: "a server needs no Electron" },
 ];
 // The adapter only wraps sockets the helper gives it, and mail.ts only names their type.
 const allowed: Record<string, RegExp> = { "packages/runtime/src/fetch.ts": /node:(net|tls)/, "packages/runtime/src/mail.ts": /^import type .*"node:net"/ };

@@ -16,11 +16,10 @@ COPY packages/nethelper/package.json packages/nethelper/
 COPY packages/protocol/package.json packages/protocol/
 COPY packages/runtime/package.json packages/runtime/
 COPY packages/sandbox/package.json packages/sandbox/
-# The desktop app is no part of a server. Its folder is kept out by .dockerignore too.
-RUN pnpm install --frozen-lockfile --filter "!@newharness/desktop" >/dev/null
+RUN pnpm install --frozen-lockfile >/dev/null
 COPY . .
 RUN pnpm build && rm -rf node_modules apps/*/node_modules packages/*/node_modules \
-  && pnpm install --frozen-lockfile --prod --filter "!@newharness/desktop" >/dev/null
+  && pnpm install --frozen-lockfile --prod >/dev/null
 
 # What the built-in shell runs with. Every download has its hash here or in wheels.json, and the build stops when one differs.
 FROM scratch AS deno-amd64

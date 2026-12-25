@@ -36,8 +36,15 @@ export const itemsMethods = {
   "library.list": method(z.object({ query: z.string().max(300).optional(), kinds: z.array(LibraryKind).max(8).optional(), /** Null: those without a project. */ projectId: id.nullable().optional(), /** Only the item with this id. */ item: id.optional(), after: z.string().max(100).optional() }), z.object({ entries: z.array(LibraryEntry), next: z.string().nullable() })),
   /** Downloads an attached file. */
   "library.attachment": method(z.object({ conversationId: id, id }), z.object({ ticket: z.string() })),
+  /** What was entered in a page, as pairs of name and value. `revision` counts its changes; 0 when nothing was ever kept. */
+  "panel.data": method(z.object({ conversationId: id, id }), z.object({ values: z.array(z.tuple([z.string(), z.string()])), revision: z.number().int() })),
+  /** Merges into what is kept, name by name; null takes a name away. Only for a page, and not for one with a password field. All of it is kept or nothing. */
+  "panel.saveData": method(z.object({ conversationId: id, id, changes: z.array(z.tuple([z.string().max(200), z.string().max(100_000).nullable()])).max(200) }), z.object({ revision: z.number().int() })),
+  "panel.clearData": method(z.object({ conversationId: id, id }), done),
 };
-export const itemsAccess = { "panel.create": "change", "panel.save": "change", "panel.update": "change", "panel.delete": "change", "panel.copyTo": "change", "panel.export": "read", "panel.keep": "change", "library.list": "read", "library.attachment": "read" } as const satisfies AccessOf<typeof itemsMethods>;
+export const itemsAccess = { "panel.create": "change", "panel.save": "change", "panel.update": "change", "panel.delete": "change", "panel.copyTo": "change", "panel.export": "read", "panel.keep": "change", "library.list": "read", "library.attachment": "read", "panel.data": "read", "panel.saveData": "change", "panel.clearData": "change" } as const satisfies AccessOf<typeof itemsMethods>;
 export const itemsEvents = [
   z.object({ type: z.literal("panel.deleted"), conversationId: id, id }),
+  /** What was entered in a page changed, here or in another window. A value of null: the name is gone. */
+  z.object({ type: z.literal("panel.data-changed"), conversationId: id, id, revision: z.number().int(), changes: z.array(z.tuple([z.string(), z.string().nullable()])) }),
 ] as const;

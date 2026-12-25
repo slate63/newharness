@@ -1,4 +1,5 @@
 import { notFound, UserError } from "../errors.ts";
+import { entriesOf, withEntered } from "../items/page-data.ts";
 import { downloadName } from "../panel/panel.ts";
 import { type PanelFrames, scriptsOffReason } from "../panel/frames.ts";
 import { pageScriptsAllowed } from "../web/policies.ts";
@@ -38,10 +39,12 @@ export const panelHandlers = (frames: PanelFrames): Handlers => ({
     },
   },
   "panel.download": {
-    run: ({ conversationId, id, version }, { user, space }, s) => {
+    run: ({ conversationId, id, version, entered }, { user, space }, s) => {
       const item = s.panel.get(space, conversationId, id);
       const { content } = s.panel.stored(space, conversationId, id, version);
-      return s.tickets.issue(user.id, { name: downloadName(item), mediaType: "application/octet-stream", open: () => content });
+      // What was entered belongs to the item, whichever version is asked for.
+      const file = entered && item.type === "html" ? withEntered(content, entriesOf(s.panel, space, conversationId, id).values) : content;
+      return s.tickets.issue(user.id, { name: downloadName(item), mediaType: "application/octet-stream", open: () => file });
     },
   },
 });

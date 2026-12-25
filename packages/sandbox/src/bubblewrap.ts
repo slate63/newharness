@@ -21,6 +21,8 @@ export type SandboxPolicy = {
   /** Must be inside a writable mount. */
   home: string;
   environment?: Record<string, string>;
+  /** More of the environment, with values that no list of processes may show: they reach bubblewrap through a pipe and not as its arguments. */
+  secrets?: Record<string, string>;
   /** A socket that speaks HTTP CONNECT to the hosts allowed for this task. Without it there is no network at all. */
   egressSocket?: string;
   /**
@@ -94,6 +96,16 @@ export function closeMounts(mounts: readonly ProtectedMount[]): void {
   for (const mount of mounts) closeSync(mount.descriptor);
 }
 
+const proxyNames = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY"];
+/** What bubblewrap reads from the descriptor after those of the mounts, or nothing when there are no secrets. */
+export function secretArguments({ secrets = {}, egressSocket }: SandboxPolicy): Buffer | undefined {
+  // The way out is ours to name, as it is for the rest of the environment.
+  const entries = Object.entries(secrets).filter(([name]) => !egressSocket || !(proxyNames.includes(name) || name === "NODE_USE_ENV_PROXY"));
+  // It would end the value, and what follows would be read as an argument of bubblewrap.
+  if (entries.some((entry) => entry.some((part) => part.includes("\0")))) throw new Error("A value of the environment holds a zero character.");
+  return entries.length ? Buffer.from(entries.flatMap(([name, value]) => ["--setenv", name, value]).map((part) => `${part}\0`).join("")) : undefined;
+}
+
 /** Everything is unshared; only what the policy names is mounted. There is no `/proc`: see decision record 0002. `opened` is what `openMounts` gave, in the order in which the child gets the descriptors. */
 export function bubblewrapArguments(
   policy: SandboxPolicy, command: readonly string[], opened: readonly ProtectedMount[] = [],
@@ -127,7 +139,7 @@ export function bubblewrapArguments(
   if (policy.egressSocket) {
     args.push("--ro-bind", policy.egressSocket, "/run/egress.sock");
     const proxy = `http://127.0.0.1:${proxyPort}`;
-    for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY"]) environment[name] = proxy;
+    for (const name of proxyNames) environment[name] = proxy;
     environment.NODE_USE_ENV_PROXY = "1";
     first = `socat TCP-LISTEN:${proxyPort},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/run/egress.sock 2>/dev/null & ` +
       `for i in 1 2 3 4 5 6 7 8 9 10; do socat -u /dev/null TCP:127.0.0.1:${proxyPort} 2>/dev/null && break; sleep 0.05; done; `;
@@ -140,6 +152,7 @@ export function bubblewrapArguments(
   }
   const inner = first ? ["/bin/sh", "-c", `${first}exec "$@"`, "sh", ...command] : command;
   for (const [name, value] of Object.entries(environment)) args.push("--setenv", name, value);
+  if (secretArguments(policy)) args.push("--args", String(filterDescriptor + 1 + opened.length));
   args.push("--chdir", policy.workingDirectory, "--remount-ro", "/", "--", ...inner);
   return args;
 }

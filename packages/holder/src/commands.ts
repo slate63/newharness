@@ -13,8 +13,8 @@ type Root = ReturnType<EnginePlace["roots"]>[number];
 
 /** Opens hosts for one command at a time, by a key. */
 export type WayOut = {
-  /** The socket on which a command finds these hosts and no others. */
-  open(key: string, folderId: string, hosts: readonly string[]): Promise<string>;
+  /** The socket on which a command finds these hosts and no others. `purpose` is what the connections are for. With `atOnce` a refused host is told when it is refused, and not only at the end. */
+  open(key: string, folderId: string, hosts: readonly string[], options?: { purpose?: "sandbox" | "package"; atOnce?: boolean }): Promise<string>;
   close(key: string): Promise<void>;
 };
 /** Whose command it is, and the folders it sees. */

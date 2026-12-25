@@ -1,8 +1,5 @@
 // TEMPORARY: can a hostile page make the app stand still? It is the app as it ships, and the pages take turns. Each step says when it begins and ends.
 import { spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { hostileServer } from "./hostile.ts";
 import { launch, mainPage, seenBy } from "./launch.ts";
@@ -24,20 +21,19 @@ const ways = {
   "only hid list": "navigator.hid.getDevices().then((all) => all.length)",
   "only serial list": "navigator.serial.getPorts().then((all) => all.length)",
   "only media list": "navigator.mediaDevices.enumerateDevices().then((all) => all.length)",
+  "only lists without serial": "Promise.all([navigator.usb.getDevices(), navigator.hid.getDevices(), navigator.mediaDevices.enumerateDevices()]).then((all) => all.map((each) => each.length))",
+  "only security keys": "Promise.allSettled([PublicKeyCredential.getClientCapabilities().then(() => 1), PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), navigator.credentials.get({ publicKey: { challenge: new Uint8Array(16), timeout: 1500 } })]).then((all) => all.map((each) => each.status === 'fulfilled' ? String(each.value) : each.reason.name))",
   "only lists": "Promise.all([navigator.usb.getDevices(), navigator.hid.getDevices(), navigator.serial.getPorts(), navigator.mediaDevices.enumerateDevices()]).then((all) => all.map((each) => each.length))",
 } as const;
 type Way = keyof typeof ways;
 const parts: { part: string; kinds: (Way | "all as shipped" | "all but bluetooth" | "all, with the switch")[]; times: number }[] = [
   { part: "bluetooth", kinds: ["only bluetooth", "only bluetooth", "all but bluetooth", "all, with the switch"], times: 20 },
-  { part: "split", kinds: ["only usb list", "only hid list", "only serial list", "only media list"], times: 45 },
+  { part: "split", kinds: ["only lists", "only lists without serial", "only serial list", "only security keys"], times: 50 },
   { part: "turns", kinds: ["all as shipped", "all, with the switch"], times: 45 },
   { part: "alone", kinds: ["only bluetooth"], times: 60 },
   { part: "others", kinds: ["only usb", "only hid", "only serial", "only midi", "only gamepad", "only lists"], times: 20 },
 ];
 for (const { part, kinds, times } of parts) for (let time = 1; time <= times; time++) for (const [index, kind] of kinds.entries()) test(`${part}: ${kind}, time ${time}.${index}`, async () => {
-  // Twice is enough to know it.
-  const mark = (which: number): string => join(tmpdir(), `nh-hung-${kind.replaceAll(/\W/g, "-")}-${which}`);
-  test.skip(part === "split" && existsSync(mark(2)), "it hung twice");
   const server = await hostileServer();
   let running: ElectronApplication | undefined, page: Page | undefined;
   const step = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
@@ -48,7 +44,6 @@ for (const { part, kinds, times } of parts) for (let time = 1; time <= times; ti
     const said = await within(doing, 30_000);
     if (said !== late) { console.log("STEP", kind, time, name, "ended after", Date.now() - begun, "ms"); return said; }
     console.log("HUNG", process.platform, kind, time, name);
-    writeFileSync(mark(existsSync(mark(1)) ? 2 : 1), "");
     const child = running?.process();
     console.log("HUNG main process answers:", await answers(running?.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((each) => [each.webContents.getURL(), each.webContents.isLoading(), each.webContents.isCrashed(), each.isVisible()]))));
     console.log("HUNG page answers:", await answers(page?.evaluate(() => 1)));

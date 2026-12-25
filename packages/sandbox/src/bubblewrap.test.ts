@@ -33,6 +33,28 @@ describe("writable paths in a read-only mount", () => {
   });
 });
 
+describe("a door", () => {
+  const given = { egressSocket: "/run/x/egress.sock" };
+  const door = { socket: "/run/x/door.sock", listen: [5173, 8000] };
+  it("is not there unless the policy names one, and then nothing of it is", () => {
+    for (const each of [policy({}), policy(given)]) expect(bubblewrapArguments(each, ["true"]).join(" ")).not.toMatch(/door|\/etc\/hosts|no_proxy/i);
+    expect(bubblewrapArguments(policy({}), ["true"]).slice(-4)).toEqual(["--remount-ro", "/", "--", "true"]);
+  });
+  it("adds its socket, a list of hosts and its program, and takes nothing away", () => {
+    for (const each of [{}, given]) {
+      const [without, withDoor] = [bubblewrapArguments(policy(each), ["true"]), bubblewrapArguments(policy({ ...each, door }), ["true"])];
+      const options = without.slice(0, without.indexOf("--chdir"));
+      const added = withDoor.slice(0, withDoor.indexOf("--chdir"));
+      let at = 0;
+      for (const option of added) if (option === options[at]) at++;
+      expect(at).toBe(options.length);
+      expect(added.length - options.length).toBe(12);
+      expect(added.join(" ")).toContain("--ro-bind /run/x/door.sock /run/door.sock --ro-bind /usr/local/lib/newharness/hosts /etc/hosts");
+      expect(withDoor.at(-3)).toMatch(/door\.py \/run\/door\.sock 5173 8000 <\/dev\/null >\/dev\/null 2>&1; exec "\$@"$/);
+    }
+  });
+});
+
 describe("a folder that must be no link", () => {
   const mounts = (folder: string): SandboxPolicy["mounts"] => [{ host: join(host, folder), inside: "/workspace", writable: false, noLink: true }, { host, inside: "/tmp", writable: true }];
   it("is mounted by what was opened, in its place among the others, and only for reading", () => {

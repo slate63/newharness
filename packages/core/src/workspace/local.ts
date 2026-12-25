@@ -245,17 +245,17 @@ export function sizeInside(root: string, path: string, most = 0): { bytes: numbe
 
 /**
  * A regular file's bytes, or undefined for anything else. Commands can write below `root`, so links are
- * not followed, and a named pipe cannot hang the server. With `most`, no more than that is read, however large the file is.
+ * not followed, and a named pipe cannot hang the server. No more than `most` bytes are read, however large the file is or becomes.
  */
-export function readInside(root: string, path: string, most?: number): Uint8Array | undefined {
+export function readInside(root: string, path: string, most: number): Uint8Array | undefined {
   const descriptor = openInside(root, path, constants.O_RDONLY | constants.O_NONBLOCK);
   if (descriptor === undefined) return undefined;
   try {
-    if (!fstatSync(descriptor).isFile()) return undefined;
-    if (most === undefined) return new Uint8Array(readFileSync(descriptor));
-    const bytes = new Uint8Array(most);
+    const stat = fstatSync(descriptor);
+    if (!stat.isFile()) return undefined;
+    const bytes = new Uint8Array(Math.min(most, stat.size));
     let length = 0;
-    while (length < most) { const count = readSync(descriptor, bytes, length, most - length, length); if (!count) break; length += count; }
+    while (length < bytes.length) { const count = readSync(descriptor, bytes, length, bytes.length - length, length); if (!count) break; length += count; }
     return bytes.slice(0, length);
   }
   finally { closeSync(descriptor); }

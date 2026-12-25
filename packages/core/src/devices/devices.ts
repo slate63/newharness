@@ -280,7 +280,7 @@ export class Devices {
     accounts.audit(user.username, "made a command to add a computer");
     // Docker's own list of system calls stops the command sandbox. The image brings the list that lets it start, and nothing else is granted.
     const profile = "newharness-seccomp.json";
-    const command = `docker run --rm --entrypoint cat ${config.runnerImage} /app/apps/server/security/seccomp.json > ${profile} && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=${profile} -v newharness-runner:/data -e NH_ROLE=runner -e NH_JOIN=${text} ${config.runnerImage}`;
+    const command = `docker run --rm --entrypoint cat ${config.runnerImage} /app/apps/server/security/seccomp.json > ${profile} && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=${profile} -v newharness-runner:/data -e NH_ROLE=runner -e NH_RUNNER_NAME="$(hostname)" -e NH_JOIN=${text} ${config.runnerImage}`;
     return { text, command, address, expiresAt };
   }
   #whyNot(user: Pick<User, "id" | "role">): string | undefined {
@@ -319,7 +319,7 @@ export class Devices {
   /** A computer of another main version. In words for people, or for the log of a computer that is not known here. */
   tooOld(id: string | undefined): string {
     const name = id === undefined ? undefined : this.#row(id)?.name;
-    const words = `${name ?? "This computer"} runs an older version. Pull the new image there and start it again.`;
+    const words = `${name ?? "This computer"} runs an older version. Update it there, as the guide “Computers” says.`;
     if (id !== undefined && name !== undefined && this.#problems.get(id) !== words) { this.#problems.set(id, words); this.#tellOf(id); }
     return words;
   }

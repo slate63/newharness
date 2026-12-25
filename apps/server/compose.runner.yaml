@@ -17,7 +17,7 @@ services:
     environment:
       NH_ROLE: runner
       NH_JOIN: ${NH_JOIN:-}
-      # The name people see. Without one it is the container's own.
+      # The name people see. Without one it is the number that Docker gives the container.
       NH_RUNNER_NAME: ${NH_RUNNER_NAME:-}
       # Private addresses that commands may reach, such as nas.lan:5432, separated by commas. The server cannot change this list.
       NH_RUNNER_PRIVATE: ${NH_RUNNER_PRIVATE:-}

@@ -11,6 +11,8 @@ The page opens beside the conversation, or on a page of its own when no conversa
 
 **Phone** and **Tablet** show the page at the width of such a device. Below the page stands how many errors it reported, and **Show** lists them.
 
+When the preview was opened beside a conversation, the assistant hears with your next message that the page reported errors. It can read them, and the text that can be seen on the page, and repair what is wrong. It cannot see the page itself: attach a screenshot when it should.
+
 A preview ends with **Stop**, when you sign out, ten minutes after the last page stopped showing it, and after twelve hours at the latest. It belongs to the browser that opened it. You can have ten at a time; the eleventh ends the oldest one.
 
 ## What a page can and cannot do

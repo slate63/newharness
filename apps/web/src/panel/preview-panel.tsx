@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { RequestError } from "../protocol-client.ts";
 import { explain } from "../state/calls.ts";
-import { openPreview, previews, renewPreview, stopPreview, usePreview } from "../state/previews.ts";
+import { openPreview, previews, renewPreview, reportPreview, stopPreview, usePreview } from "../state/previews.ts";
 import { go } from "../state/route.ts";
 import { link } from "../state/session.ts";
 import { useStore } from "../state/store.ts";
@@ -23,6 +23,8 @@ const everyMinute = 60_000;
 const mostMessages = 50;
 const mostEntries = 200;
 const mostSteps = 50;
+/** Of what is passed on at once. */
+const mostTold = 50;
 /** Several files are often written one after the other. */
 const untilQuiet = 300;
 const widths = ["phone", "tablet", "full"] as const;
@@ -72,6 +74,7 @@ function addressBelow(first: string, path: string): string | null {
 function PreviewFrame({ preview, isAlone }: { preview: Preview; isAlone: boolean }) {
   const { id, workspaceId, address, file, scripts, why } = preview;
   const isNarrow = useNarrow();
+  const isTold = preview.conversationId !== null;
   const [width, setWidth] = useState<(typeof widths)[number]>("full");
   /** What is loaded. Another count loads it anew. */
   const [shown, setShown] = useState({ address, count: 0 });
@@ -92,6 +95,8 @@ function PreviewFrame({ preview, isAlone }: { preview: Preview; isAlone: boolean
       waiting = [];
       const more = all.flatMap((message) => message.entries ?? []);
       if (more.length > 0) setEntries((before) => [...before, ...more].slice(-mostEntries));
+      const text = all.findLast((message) => message.text !== undefined)?.text;
+      if (isTold && (more.length > 0 || text !== undefined)) reportPreview(id, more.slice(-mostTold), text);
       const paths = all.flatMap(({ path }) => (path !== undefined && addressBelow(address, path) !== null ? [path] : []));
       if (paths.length > 0) setSteps((before) => paths.reduce((list, path) => (list.at(-1) === path ? list : [...list, path]), before).slice(-mostSteps));
     };
@@ -106,7 +111,7 @@ function PreviewFrame({ preview, isAlone }: { preview: Preview; isAlone: boolean
     const timer = setInterval(take, 250);
     addEventListener("message", listen);
     return () => { clearInterval(timer); removeEventListener("message", listen); };
-  }, [address]);
+  }, [address, id, isTold]);
 
   const load = (path: string | undefined): void => {
     setEntries([]);

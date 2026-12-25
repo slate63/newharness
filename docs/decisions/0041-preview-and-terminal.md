@@ -14,4 +14,6 @@ People want to see the page that the assistant writes, with its scripts, before 
 
 **What a page says is shown, never believed.** The interface reads at most 50 messages a second from the frame's own window, keeps the last 200 entries, and does nothing with them but show and pass them on. A path it names is used for going back only when it leads to a place below the same preview.
 
+**The model hears of errors, not of the page.** With the next message it gets one line that says how many new errors there are and where to read them. The reports are given as text from outside, are kept in memory for the last ten previews of a person, and lose the preview's address before they are kept. Turned down: a picture of the page for the model, which needs a browser on the server.
+
 **Files only, for now.** A preview of a running program needs a way from the server into the command sandbox, which changes the sandbox. It is not part of this.

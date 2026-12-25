@@ -1,4 +1,4 @@
-import type { Preview } from "@newharness/protocol";
+import type { Params, Preview } from "@newharness/protocol";
 import { attempt, call } from "./calls.ts";
 import { conversations } from "./conversations.ts";
 import { go, route } from "./route.ts";
@@ -37,4 +37,6 @@ export const openPreview = (workspaceId: string, file: string): Promise<unknown>
 });
 /** Says that a page shows it, and gives its address to a page that was loaded anew. */
 export const renewPreview = async (id: string): Promise<void> => put(await call("previews.renew", { id }));
+/** Passed on for the model of the conversation. What cannot be sent is left out: the person sees it here. */
+export const reportPreview = (id: string, entries: Params<"previews.report">["entries"], text: string | undefined): void => void attempt(() => call("previews.report", { id, entries, ...(text !== undefined && { text }) }), () => undefined);
 export const stopPreview = (id: string): Promise<unknown> => attempt(() => call("previews.close", { id }));

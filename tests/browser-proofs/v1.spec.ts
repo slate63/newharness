@@ -119,6 +119,7 @@ test("vite", async ({ page }) => {
   await check("picture of public", () => loaded(frame, "#logo"));
   await check("picture that is imported", () => loaded(frame, "#dot"));
   await check("styles", async () => expect(await frame.locator("body").evaluate("getComputedStyle(document.body).color")).toBe("rgb(10, 20, 30)"));
+  await check("a picture of a style", async () => expect(await frame.locator(".hero").evaluate((hero) => { const page = globalThis as unknown as { getComputedStyle: (e: unknown) => { backgroundImage: string }; performance: { getEntriesByType: (t: string) => { name: string; initiatorType: string }[] } }; return `${page.getComputedStyle(hero).backgroundImage} ${page.performance.getEntriesByType("resource").filter((each) => each.initiatorType === "css").map((each) => each.name).join(" ")}`; })).toMatch(/^url\("[^"]*\/preview\/[^"]*\/logo\.svg"\)/));
   await check("a link of the router", async () => { await frame.getByRole("link", { name: "Third" }).click(); await expect(frame.getByRole("heading", { name: "Product 3" })).toBeVisible(); await expect(path(page)).toHaveText("/products/3"); });
   await check("navigating by script", async () => { await frame.getByRole("button", { name: "Seventh" }).click(); await expect(frame.getByRole("heading", { name: "Product 7" })).toBeVisible(); });
   await check("import() later", async () => { await frame.getByRole("button", { name: "Late", exact: true }).click(); await expect(frame.getByText("came late")).toBeVisible(); });
@@ -265,15 +266,15 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 8000), Api).serve_forever()
   });
   await page.screenshot({ path: "shots/stopped-1280.png" });
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.screenshot({ path: "shots/stopped-390.png" });
+  await page.waitForTimeout(800); await page.screenshot({ path: "shots/stopped-390.png" });
   await page.getByRole("button", { name: "Close panel" }).or(page.locator(".panel-head button").last()).first().click();
   await page.waitForTimeout(500);
   await page.locator(".work-strip summary").click();
-  await page.screenshot({ path: "shots/strip-390.png" });
+  await page.waitForTimeout(800); await page.screenshot({ path: "shots/strip-390.png" });
   await check("on a phone", async () => { await page.getByRole("button", { name: "Preview: port 5174", exact: true }).click(); await expect(page.frameLocator("iframe.preview-frame").getByRole("heading", { name: "The shop" })).toBeVisible({ timeout: 20_000 }); await expect(page.getByText("Never type a password here.")).toBeVisible(); expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true); });
-  await page.screenshot({ path: "shots/two-390.png" });
+  await page.waitForTimeout(800); await page.screenshot({ path: "shots/two-390.png" });
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.screenshot({ path: "shots/two-390-dark.png" });
+  await page.waitForTimeout(800); await page.screenshot({ path: "shots/two-390-dark.png" });
   expect(failed).toEqual([]);
 });
 
@@ -323,7 +324,7 @@ for (const engine of ["built-in", "runner", "none"] as const) test(`a server whe
     await page.goto(`${origin()}/#/terminal/${at.workspaceId}`);
     await check("beside the terminal", async () => { const button = page.getByRole("button", { name: "Preview a port" }); await expect(button).toHaveAttribute("aria-disabled", "true"); await expect(button).toHaveAttribute("title", why); });
     await page.setViewportSize({ width: 390, height: 800 });
-    await page.screenshot({ path: `shots/${engine}-terminal-390.png` });
+    await page.waitForTimeout(800); await page.screenshot({ path: `shots/${engine}-terminal-390.png` });
   }
   expect(failed).toEqual([]);
 });

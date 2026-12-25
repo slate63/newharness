@@ -21,8 +21,17 @@ test.beforeAll(async () => { server = await startTestServer(); ada = await serve
 test.afterAll(async () => { await server.stop(); });
 test.beforeEach(({ browserName }) => { test.skip(browserName !== "chromium"); test.setTimeout(400_000); failed.length = 0; });
 
+const asked: string[] = [];
 async function signIn(page: Page): Promise<void> {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) console.log(`  ${kind} console: ${message.text().slice(0, 400)}`); });
+  page.setDefaultTimeout(20_000);
+  asked.length = 0;
+  page.on("response", (response) => { if (response.url().includes("/preview/") && asked.length < 150) asked.push(`${response.status()} ${new URL(response.url()).pathname.replace(/^\/preview\/[^/]+/, "")}${new URL(response.url()).search}`); });
+  page.on("requestfailed", (request) => { if (asked.length < 150) asked.push(`FAILED ${request.url().slice(0, 200)} ${request.failure()?.errorText}`); });
+  page.on("websocket", (socket) => { if (asked.length > 150) return; asked.push(`SOCKET ${socket.url()}`); socket.on("framereceived", ({ payload }) => { if (asked.length < 150) asked.push(`  heard ${String(payload).slice(0, 200)}`); }); socket.on("socketerror", (error) => asked.push(`  socket error ${error}`)); });
+  let errors = 0;
+  page.on("pageerror", (error) => { if (errors++ < 6) console.log(`  ${kind} page error: ${error.stack?.slice(0, 1200)}`); });
+  let lines = 0;
+  page.on("console", (message) => { if (/bluetooth|webrtc|Opener/.test(message.text()) || lines++ > 40) return; if (["error", "warning"].includes(message.type())) console.log(`  ${kind} console: ${message.text().slice(0, 400)}`); });
   await page.goto(`${origin()}/`);
   await page.getByLabel(/^username/i).fill("ada");
   await page.locator("input[type=password]").first().fill(ada.password);
@@ -60,6 +69,16 @@ async function starts(page: Page, id: string, command: string, port: number): Pr
   expect(await frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
   return page.frameLocator("iframe.preview-frame");
 }
+async function look(page: Page, id: string, begins: () => Promise<unknown>): Promise<void> {
+  try { await begins(); return; } catch (error) {
+    console.log(`V1 ${kind} | does not begin: ${String((error as Error).message).slice(0, 300)}`);
+    console.log(`ASKED\n${asked.join("\n")}`);
+    await output(id);
+    for (const frame of page.frames()) if (frame.url().includes("/preview/")) console.log("BODY", (await frame.content().catch(String)).slice(0, 3000));
+    await reports(page).catch(() => undefined);
+    throw error;
+  }
+}
 const path = (page: Page) => page.locator(".preview-path");
 async function reports(page: Page): Promise<void> {
   const show = page.locator(".preview-reports").getByRole("button", { name: "Show" });
@@ -94,7 +113,7 @@ test("vite", async ({ page }) => {
   const at = await project("vite", vite(5173), installVite);
   console.log(readFileSync(join(at.folder, "package.json"), "utf8"));
   const frame = await starts(page, at.id, "npm run dev", 5173);
-  await check("shows the page", () => expect(frame.getByRole("heading", { name: "The shop" })).toBeVisible({ timeout: 60_000 }));
+  await look(page, at.id, () => expect(frame.getByRole("button", { name: "Count 0" })).toBeVisible({ timeout: 40_000 }));
   await page.screenshot({ path: "shots/vite-1280.png" });
   await check("the router begins at /", () => expect(frame.getByRole("heading", { name: "Start" })).toBeVisible());
   await check("picture of public", () => loaded(frame, "#logo"));
@@ -142,8 +161,8 @@ return <><h1>The shop</h1><Counter /><Image id="logo" alt="" src={logo} /><Link 
   writeFileSync(join(at.folder, "app/logo.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
   console.log(readFileSync(join(at.folder, "package.json"), "utf8"));
   const frame = await starts(page, at.id, "NEXT_TELEMETRY_DISABLED=1 npm run dev", 3000);
-  await check("shows the page", () => expect(frame.getByRole("heading", { name: "The shop" })).toBeVisible({ timeout: 90_000 }));
-  await check("scripts take over", () => expect(async () => { await frame.getByRole("button", { name: /^Count/ }).click({ timeout: 2000 }); await expect(frame.getByRole("button", { name: /^Count [1-9]/ })).toBeVisible({ timeout: 1000 }); }).toPass({ timeout: 60_000 }));
+  console.log("RUNTIME", execFileSync("sh", ["-c", "grep -rhoE '.{120}(currentScript|getAttribute\\(.src.\\)|CHUNK_URLS).{160}' .next/dev/static/chunks | sort -u | head -20 || true"], { cwd: at.folder, encoding: "utf8" }));
+  await look(page, at.id, () => expect(async () => { await frame.getByRole("button", { name: /^Count/ }).click({ timeout: 2000 }); await expect(frame.getByRole("button", { name: /^Count [1-9]/ })).toBeVisible({ timeout: 1000 }); }).toPass({ timeout: 60_000 }));
   await page.screenshot({ path: "shots/next-1280.png" });
   await check("styles", async () => expect(await frame.locator("body").evaluate("getComputedStyle(document.body).color")).toBe("rgb(10, 20, 30)"));
   await check("next/image", () => loaded(frame, "#logo"));
@@ -224,7 +243,7 @@ class Api(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1", 8000), Api).serve_forever()
 ` }, installVite);
   const frame = await starts(page, at.id, "python3 api.py & npm run dev", 5174);
-  await check("shows the page", () => expect(frame.getByRole("heading", { name: "The shop" })).toBeVisible({ timeout: 60_000 }));
+  await look(page, at.id, () => expect(frame.getByRole("button", { name: "Count 0" })).toBeVisible({ timeout: 40_000 }));
   await check("both ports are offered", () => expect(page.getByRole("button", { name: "Preview: port 8000", exact: true })).toBeVisible({ timeout: 40_000 }));
   await page.screenshot({ path: "shots/two-1280.png" });
   await check("through the proxy of the first server", async () => { await frame.getByRole("button", { name: "Ask", exact: true }).click(); await expect(frame.getByText("api says /api/hello")).toBeVisible(); });
@@ -287,16 +306,15 @@ test("a terminal", async ({ page }) => {
   expect(failed).toEqual([]);
 });
 
-for (const engine of ["built-in", "none", "runner"] as const) test(`a server where programs run elsewhere or nowhere: ${engine}`, async ({ page }) => {
+for (const engine of ["built-in", "runner", "none"] as const) test(`a server where programs run elsewhere or nowhere: ${engine}`, async ({ page }) => {
   kind = engine;
   await signIn(page);
   const at = await project(`no-${engine}`, {});
   const status = { engine, reason: "", background: false, network: false, device: null };
   const { services } = server.core;
-  const all = enginesOf(services);
-  const real = all.status.bind(all);
-  all.status = (() => status) as typeof all.status;
-  try {
+  const never = () => { throw new Error("nothing runs"); };
+  for (const name of ["runner", "sandbox", "built-in"] as const) enginesOf(services).set(name, { status: () => (engine === "none" || name === "runner" ? status : { ...status, engine: "none" }), open: never });
+  {
     await page.goto(`${origin()}/#/workspaces/${at.workspaceId}`);
     await page.reload();
     const why = engine === "runner" ? "The commands of this workspace run on another computer. Programs there cannot be previewed yet." : "This needs a computer that can run programs. Add a runner in Settings, under Computers.";
@@ -306,6 +324,6 @@ for (const engine of ["built-in", "none", "runner"] as const) test(`a server whe
     await check("beside the terminal", async () => { const button = page.getByRole("button", { name: "Preview a port" }); await expect(button).toHaveAttribute("aria-disabled", "true"); await expect(button).toHaveAttribute("title", why); });
     await page.setViewportSize({ width: 390, height: 800 });
     await page.screenshot({ path: `shots/${engine}-terminal-390.png` });
-  } finally { all.status = real; }
+  }
   expect(failed).toEqual([]);
 });

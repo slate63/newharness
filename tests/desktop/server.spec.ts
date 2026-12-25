@@ -16,7 +16,7 @@ async function use(running: ElectronApplication, page: Page, model: FakeModel, s
   const fields = page.locator("input[type=password]");
   for (let i = 0; i < (await fields.count()); i++) await fields.nth(i).fill(password);
   await page.keyboard.press("Enter");
-  await expect(box(page)).toBeVisible();
+  await expect(box(page)).toBeVisible().catch(async (error: unknown) => { console.log("PAGE", page.url(), await page.locator("body").innerText()); throw error; });
 
   const folder = mkdtempSync(join(tmpdir(), "nh-files-")), file = join(folder, "report.csv");
   writeFileSync(file, "a,b\n1,2\n");
@@ -70,10 +70,10 @@ test("the real server with a side panel at an address of its own", async () => {
   const server = await startTestServer({ model, env: { NH_BIND: "0.0.0.0", NH_PUBLIC_URL: address, NH_PANEL_URL: panel } });
   expect(server.port).toBe(port);
   const folder = mkdtempSync(join(tmpdir(), "nh-app-"));
-  const first = await launch(address, { folder, answer: 0 });
-  const closed = first.waitForEvent("close");
-  await closed;
-  expect(JSON.parse(readFileSync(join(folder, "server.json"), "utf8"))).toEqual({ address, panel });
+  // After a yes the app ends by itself, in order to start again.
+  await launch(address, { folder, answer: 0 }).catch(() => undefined);
+  await expect.poll(() => JSON.parse(readFileSync(join(folder, "server.json"), "utf8")) as unknown).toEqual({ address, panel });
+  await new Promise((done) => setTimeout(done, 2000));
   const running = await launch(address, { folder });
   await use(running, await running.firstWindow(), model, server.setupCode());
   expect((await seenBy(running)).questions).toEqual([]);

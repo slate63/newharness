@@ -6,7 +6,7 @@ import { networkInterfaces } from "node:os";
 export const machine = Object.values(networkInterfaces()).flat().find((each) => each && !each.internal && each.family === "IPv4")?.address ?? "127.0.0.1";
 
 /** Everything a page can try, against each address. It runs when the test says so, without any content policy. */
-const page = (own: string) => `<!doctype html><title>hostile</title><body>hostile page<script>
+const page = () => `<!doctype html><title>hostile</title><body>hostile page<script>
 const out = window.out = {}; const note = (name, value) => { out[name] = String(value); };
 const attempt = (name, act) => { try { const value = act(); if (value && value.then) value.then((v) => note(name, v), (e) => note(name, "refused " + e)); else if (value !== undefined) note(name, value); } catch (e) { note(name, "refused " + e); } };
 const add = (name, set) => { const e = document.createElement(name); set(e); document.body.append(e); return e; };
@@ -88,7 +88,7 @@ export async function hostileServer(headers: (own: string) => Record<string, str
     if (url.pathname === "/file") return void response.writeHead(200, { "content-disposition": "attachment; filename=a.txt" }).end("kept");
     // Reports are sent by the engine itself, without any page.
     response.writeHead(200, { "content-type": "text/html", "report-to": JSON.stringify({ group: "g", max_age: 100, endpoints: [{ url: `https://${machine}:${(elsewhere.address() as AddressInfo).port}/report` }] }), nel: JSON.stringify({ report_to: "g", max_age: 100, success_fraction: 1 }),
-      "content-security-policy-report-only": `default-src 'none'; report-uri http://${machine}:${(elsewhere.address() as AddressInfo).port}/policy-report`, link: `<http://${machine}:${(elsewhere.address() as AddressInfo).port}/early>; rel=preconnect`, ...headers(own) }).end(page(own));
+      "content-security-policy-report-only": `default-src 'none'; report-uri http://${machine}:${(elsewhere.address() as AddressInfo).port}/policy-report`, link: `<http://${machine}:${(elsewhere.address() as AddressInfo).port}/early>; rel=preconnect`, ...headers(own) }).end(page());
   });
   await new Promise<void>((done) => { server.listen(0, "::", done); });
   const port = (server.address() as AddressInfo).port, other = (elsewhere.address() as AddressInfo).port;

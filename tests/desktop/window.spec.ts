@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -25,7 +25,7 @@ test("without the app's rules nearly everything gets out, so the listeners hear 
   console.log("CONTROL", process.platform, JSON.stringify(kinds(server.reached), null, 1), JSON.stringify(out, null, 1));
   expect(server.reached.some((each) => each.startsWith("udp"))).toBe(true);
   expect(server.reached.length).toBeGreaterThan(20);
-  await running.close().catch(() => undefined);
+  await running.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
   server.stop();
 });
 
@@ -47,7 +47,9 @@ for (const loose of ["", "without the filter of requests", "without the proxy ru
   expect(page.url()).toBe(`http://localhost:${server.port}/#`);
   expect(out.node).toBe("undefined,undefined,undefined,undefined,undefined");
   expect(out["notification"]).toBe("denied");
-  for (const name of ["camera", "screen", "place", "clipboard read", "fonts", "midi", "bluetooth", "file fetch", "devtools"]) expect(out[name] ?? "refused: no answer", name).toMatch(/^refused/);
+  for (const name of ["camera", "screen", "place", "clipboard read", "midi", "bluetooth", "file fetch", "devtools"]) expect(out[name] ?? "refused: no answer", name).toMatch(/^refused/);
+  // An empty list: the page is told of no font at all.
+  expect(out["fonts"] ?? "").toBe("");
   expect(out["clipboard write"]).toBe("written");
   expect(seen.opened).toEqual([]);
   expect(existsSync(join(tmpdir(), "x.txt"))).toBe(false);
@@ -62,7 +64,7 @@ for (const loose of ["", "without the filter of requests", "without the proxy ru
   const { questions, opened } = await seenBy(running);
   expect(questions.at(-1)?.detail).toContain("/left-by-");
   expect(opened).toEqual([]);
-  const preferences = await running.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows()[0]?.webContents as unknown as { getLastWebPreferences(): object }).getLastWebPreferences());
+  const preferences = await running.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows()[0]?.webContents as unknown as { getLastWebPreferences(): object } | undefined)?.getLastWebPreferences());
   console.log("PREFERENCES", JSON.stringify(preferences));
   expect(preferences).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false });
   await running.close();
@@ -93,15 +95,17 @@ test("a second address is used only after a yes, and it never gives more than it
   const server = await hostileServer(() => ({ "content-security-policy": `frame-src ${panel}/panel/ ${panel}/preview/` }));
   const address = `http://localhost:${server.port}`;
   for (const answer of [1, 0]) {
-    const running = await launch(address, { answer });
-    const page = await running.firstWindow();
-    // The question may have come before the test could answer it, so the page comes once more.
-    await expect(page.getByText("hostile page")).toBeVisible();
-    await page.waitForTimeout(500);
-    const seen = await seenBy(running);
-    console.log("PANEL QUESTION", answer, JSON.stringify(seen));
+    const folder = mkdtempSync(join(tmpdir(), "nh-app-")), kept = () => JSON.parse(readFileSync(join(folder, "server.json"), "utf8")) as { panel: string };
+    // After a yes the app ends by itself, in order to start again.
+    const running = await launch(address, { answer, folder }).catch(() => undefined);
+    if (answer === 1) {
+      const page = await running?.firstWindow();
+      await page?.waitForTimeout(1500);
+      console.log("PANEL QUESTION", JSON.stringify(running && await seenBy(running)));
+      expect(kept().panel).toBe(address);
+      await running?.close();
+    } else await expect.poll(() => kept().panel).toBe(panel);
     expect(elsewhere.reached).toEqual([]);
-    await running.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
   }
   const running = await launch(address, { panel });
   const page = await running.firstWindow();

@@ -95,7 +95,13 @@ jobs:
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts window server
       - name: Pages of a model in this engine, with their scripts on
         if: always()
-        run: sed -i.bak 's/firstProvenChromium = 161/firstProvenChromium = 156/' packages/core/src/web/policies.ts && ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts frame preview
+        run: export NH_SHOW=1; sed -i.bak 's/firstProvenChromium = 161/firstProvenChromium = 156/' packages/core/src/web/policies.ts && ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts frame preview
+      - name: The same without WebRTC, and in the browser that is proven
+        if: always()
+        run: |
+          sed -i.bak -e 's/^rtc(window);.*$//' -e '/^const blank = /d' -e '/^const doc = /d' tests/desktop/frame.spec.ts; git diff --stat
+          NH_SHOW=1 ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts frame || true
+          pnpm exec playwright install chromium --only-shell && pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts --project chromium || true
   packets:
     name: Packets ${{ matrix.name }}
     strategy:

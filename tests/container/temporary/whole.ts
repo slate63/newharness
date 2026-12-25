@@ -7,7 +7,7 @@ must("docker build -q -t nh-tcpdump -f tests/container/tcpdump.Dockerfile tests/
 // From outside: a container of its own on the machine's network, which sees Docker's bridge.
 must("mkdir -p /tmp/seen && docker run -d --name capture --network host -v /tmp/seen:/seen nh-tcpdump -i docker0 -U -s 0 -w /seen/all.pcap");
 let ada = await startServer();
-const { command } = await ada.confirmed("devices.pair", { kind: "runner" }) as any;
+const { command } = await ada.confirmed("devices.pair", { kind: "runner" }) as any; say(!command.includes("--add-host"), "for an ordinary address the command names no machine", command);
 note("the dialog shows:", command.replace(/NH_JOIN=\S+/, "NH_JOIN=<text>"));
 
 // Exactly as shown, on a host with AppArmor and without the step more.

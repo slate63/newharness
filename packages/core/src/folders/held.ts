@@ -274,7 +274,7 @@ export class HeldFolders {
   /** The folder for a person who looks at files. Nothing can be changed or run through it. */
   forPerson(space: UserSpace, workspaceId: string): Workspace {
     return new HeldWorkspace({
-      own: undefined, helper: { helper: undefined }, call: (call, about) => this.call(space, workspaceId, call, { conversationId: null, ...about }), commands: () => this.status(space, { kind: "agent", workspaceId }), name: () => { const held = this.of(space, workspaceId); return held ? this.where(space, held).name : ""; },
+      own: undefined, helper: { helper: null }, call: (call, about) => this.call(space, workspaceId, call, { conversationId: null, ...about }), commands: () => this.status(space, { kind: "agent", workspaceId }), name: () => { const held = this.of(space, workspaceId); return held ? this.where(space, held).name : ""; },
     });
   }
 

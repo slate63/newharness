@@ -1,3 +1,7 @@
+/**
+ * A real server or core with its database.
+ * @module-tag slow
+ */
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { spawn } from "node:child_process";

@@ -1,3 +1,7 @@
+/**
+ * A real server or core with its database.
+ * @module-tag slow
+ */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FoundTool } from "../../../packages/core/src/connectors/manager.ts";
 import { holdsWebText, markWebText } from "../../../packages/core/src/conversation/web-text.ts";

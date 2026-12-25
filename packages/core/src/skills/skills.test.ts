@@ -1,3 +1,7 @@
+/**
+ * A real database.
+ * @module-tag slow
+ */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

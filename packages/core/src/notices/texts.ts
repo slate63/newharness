@@ -1,4 +1,5 @@
-import type { ConversationEvent, PendingRequest } from "@newharness/protocol";
+import type { ConversationEvent } from "@newharness/protocol";
+import type { Ask } from "../tools/tool.ts";
 import type { Notice } from "./notices.ts";
 
 /** What a notification says. The words are fixed; what a model or a person wrote is only ever `text`, a title or a problem. */
@@ -46,8 +47,9 @@ export function runEnded(path: readonly ConversationEvent[], began: number, limi
   return { state: because("The reply stopped", body?.problem), text: "" };
 }
 
-export function asked(request: PendingRequest): Pick<Notice, "kind" | "state" | "text"> {
+export function asked(request: Ask): Pick<Notice, "kind" | "state" | "text"> {
   if (request.kind === "question") return { kind: "question", state: "It has a question for you.", text: request.question };
+  if (request.kind === "device" && request.asking) return { kind: "approval", state: "Your computer asks for a decision.", text: `Asking on ${request.device.name}: ${request.title}` };
   if (request.kind === "device") return { kind: "approval", state: "It waits for a computer.", text: request.title };
   return { kind: "approval", state: "It needs your decision.", text: "title" in request ? request.title : request.message };
 }

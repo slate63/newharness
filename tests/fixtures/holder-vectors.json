@@ -1,0 +1,67 @@
+{
+  "about": "Made-up keys, for tests only. The private keys are SHA-256 of sentences.",
+  "holder": {
+    "identity": {
+      "key": "IyNMNdlJH0kjB4ng-ZPiP3-9BA1HC-MNkZZs14tABbY",
+      "private": "zX1yZb_GU3BgbJ2dpgB6-6r8ox3_Q4hPnId3uPdMvP8"
+    },
+    "ephemeral": {
+      "key": "QWgtr1Sqg5Mp9e4bGVOUX7D9oEbPkIxlFjzl5aHGWWQ",
+      "private": "NmE8jSrbB3yYBY50F5hJluXcS-sDclB7uiqA-oEwclc"
+    },
+    "nonce": "Lks4aepKYvH3vg58Iu0jPfbtLxIIMXcSHwHFO3ezH5U",
+    "frames": [
+      "F1OSxdcmXEh7z711fsv8X2-XNiDEceApfzMkJz90vjvf",
+      "BifCpsDHzoUx4KSiTauB-ZGGyz28tOdjOj_tMroMRJd42U7Lc5KHdOH4ShFXf_OYCa_CDg",
+      "DhLijgS-ei-bwAR_5kQokzLb55RFW3lt"
+    ]
+  },
+  "server": {
+    "identity": {
+      "key": "chFwTmEG485wzQAjhDaMgDvyeHJDosGn1PPkduSDZJo",
+      "private": "R6UjtbQ1YX6QplCwxEoyOPuI-o6I9gnvKYjLPiyzJ3k"
+    },
+    "ephemeral": {
+      "key": "pYWoN6long_Sw6YH4OEA-iW6PTpvvzKVpC2WcD-_HW0",
+      "private": "TjF4A1hXpzH78QkSCx6yOM7jsojbSSIUZs7Zik9DzV4"
+    },
+    "nonce": "fsUTnGO6LZtYFvtUwE8E5sE2bXKFKnXhPnVtdhVtyNA",
+    "frames": [
+      "rLeERc_MwXCqlPDhhLVibBhQMzDUkJfuQTJOPe9j5VNd",
+      "nPPpf_NaW03oXevKO-cerOC3EJe_qnAvS8hJGUzoSHb56ycgHiMHL0e6Ua-299zexQC3MA",
+      "HyNwBPXqjLA1--4QTLBsm2EGRgA4EYv4"
+    ]
+  },
+  "greetings": [
+    "{\"type\":\"hello\",\"version\":{\"major\":1,\"minor\":0},\"kind\":\"runner\",\"key\":\"IyNMNdlJH0kjB4ng-ZPiP3-9BA1HC-MNkZZs14tABbY\",\"ephemeral\":\"QWgtr1Sqg5Mp9e4bGVOUX7D9oEbPkIxlFjzl5aHGWWQ\",\"nonce\":\"Lks4aepKYvH3vg58Iu0jPfbtLxIIMXcSHwHFO3ezH5U\",\"joining\":true}",
+    "{\"type\":\"hello\",\"version\":{\"major\":1,\"minor\":0},\"key\":\"chFwTmEG485wzQAjhDaMgDvyeHJDosGn1PPkduSDZJo\",\"ephemeral\":\"pYWoN6long_Sw6YH4OEA-iW6PTpvvzKVpC2WcD-_HW0\",\"nonce\":\"fsUTnGO6LZtYFvtUwE8E5sE2bXKFKnXhPnVtdhVtyNA\",\"signature\":\"PrkHrxzTJl31Qur9sml3kgfCD8ASl3FavZAU6uLX8FApWGcOTNb4T-oeCiDXJE84jLcoJXAuMFK0tmvHaZ2bAg\"}",
+    "{\"type\":\"proof\",\"signature\":\"7dwRHZhj2SoN9Sfk935JFX5_-kvPDIlRU5At4LHHbZQcIXmDFhUZr48x_1BQvodEJckb_k31T7VH_QO9hchgBg\"}"
+  ],
+  "messages": [
+    {
+      "type": "first"
+    },
+    {
+      "text": "Zweite Nachricht: äöü"
+    },
+    [
+      1,
+      2,
+      3
+    ]
+  ],
+  "words": [
+    {
+      "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "words": "grid duck problem valid cloth roof"
+    },
+    {
+      "key": "IyNMNdlJH0kjB4ng-ZPiP3-9BA1HC-MNkZZs14tABbY",
+      "words": "car elegant mansion seminar accuse wife"
+    },
+    {
+      "key": "chFwTmEG485wzQAjhDaMgDvyeHJDosGn1PPkduSDZJo",
+      "words": "program normal tongue tide glue bulb"
+    }
+  ]
+}

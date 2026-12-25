@@ -8,6 +8,9 @@ const rules: Rule[] = [
   // The service worker stands between the page and the server, so it has to ask for the app's own files itself.
   { files: "apps/web/src/worker/*.ts", except: /\.test\.ts$/, forbid: /\b(WebSocket|XMLHttpRequest|EventSource|sendBeacon|importScripts)\s*\(|\bimport\(|https?:\/\//, why: "the service worker asks only for the app's own files, which are the same for everybody" },
   { files: "apps/web/src/**/*.{ts,tsx}", forbid: /from "(@newharness\/(?!protocol|documents)|node:)/, why: "the interface imports only the protocol and documents packages" },
+  { files: "{apps/web,packages/documents}/src/**/*.{ts,tsx}", forbid: /"@newharness\/protocol\/holder/, why: "what the server says to other computers never reaches the interface" },
+  { files: "packages/protocol/src/{index,entities,methods,method,api}.ts", forbid: /"\.\/(holder|holder-channel|key-words)\.ts"/, why: "what the server says to other computers has exports of its own, so that it never reaches the interface" },
+  { files: "packages/protocol/src/**/*.ts", except: /\.test\.ts$|\/holder-channel\.ts$/, forbid: /from "node:/, why: "only the channel to other computers needs more than a browser has" },
   { files: "packages/{core,runtime,sandbox,protocol}/src/**/*.ts", except: /\.test\.ts$/, forbid: /from "node:(net|tls|dgram|dns|https)[/"]/, why: "only the network helper touches the network" },
   { files: "packages/documents/src/**/*.ts", except: /\.test\.ts$/, forbid: /(from |import\(?\s*)"(?!marked"|\.\/)/, why: "the documents package imports only marked and its own files" },
   { files: "packages/engine/src/**/*.ts", except: /\.test\.ts$|\/git[^/]*\.ts$/, forbid: /(from |import\(?\s*)"(?!@newharness\/protocol\/engine"|just-bash\/browser"|\.\/)/, why: "the built-in shell imports only its messages, just-bash and its own files" },

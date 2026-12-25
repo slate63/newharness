@@ -71,7 +71,7 @@ function lengthAfter(before: Partial<ConnectionModel> | undefined, { size, maxim
 /** Whether it sees: as the person set it, or else as the program says. One that says nothing changes nothing. */
 const seesAfter = (before: ConnectionModel | undefined, { vision }: ContextLength): boolean => (before?.visionSet ? before.vision : vision ?? before?.vision ?? false);
 /** The only model to chat with among those listed and those entered by hand. Undefined when there are several. */
-function onlyChat(listed: readonly { id: string; purpose: "chat" | "embedding" }[], { modelNames }: ConnectionCustom): string | undefined {
+function onlyChat(listed: readonly { id: string; purpose: ConnectionModel["purpose"] }[], { modelNames }: ConnectionCustom): string | undefined {
   const chats = new Set([...listed.filter((model) => model.purpose === "chat").map((model) => model.id), ...modelNames.filter((name) => purposeOf(name) === "chat")]);
   return chats.size === 1 ? [...chats][0] : undefined;
 }

@@ -50,7 +50,7 @@ export const usualWindow = { chat: 32_768, agent: 65_536 } as const;
 
 export const ConnectionModel = z.object({
   id: z.string(),
-  purpose: z.enum(["chat", "embedding"]),
+  purpose: z.enum(["chat", "embedding", "transcription", "speech"]),
   hidden: z.boolean(),
   /** Filled in by the capability probe; null until it has run. */
   tools: z.boolean().nullable(),

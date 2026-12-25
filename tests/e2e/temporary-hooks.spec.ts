@@ -72,7 +72,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await expect(dialog.getByText(/This sends what the assistant reads and writes with these tools to desk.example/)).toBeVisible();
   await shot("agree-address");
   await dialog.getByRole("button", { name: "Agree and switch on" }).click();
-  await page.getByLabel("Password").fill(password);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
   await shot("password");
   await page.keyboard.press("Escape");
   // In the conversation.

@@ -6,6 +6,7 @@ import type { SkillBefore } from "../conversation/engine.ts";
 import { forkConversation } from "../conversation/fork.ts";
 import { swarmNotice } from "../conversation/goal.ts";
 import { asSource } from "../conversation/source.ts";
+import { spokenNotice } from "../conversation/spoken.ts";
 import type { EventOf, StoredConversation } from "../conversation/store.ts";
 import { UserError } from "../errors.ts";
 import { resolveAbout } from "../items/about.ts";
@@ -145,10 +146,11 @@ export const conversationHandlers: Handlers = {
     },
   },
   "conversations.send": {
-    run: withComments(async ({ id, text, attachments, parentId, about: marked }, { space, by }, s, along) => {
+    run: withComments(async ({ id, text, attachments, parentId, about: marked, spoken }, { space, by }, s, along) => {
       if (!text.trim() && !attachments?.length) throw new UserError("invalid", "Write a message first.");
       const store = space.storeFor(id);
       const conversation = store.get(id);
+      if (spoken && conversation.kind !== "chat") throw new UserError("refused", "Talking works only in a chat.");
       // First of all, so that nothing has begun when it is refused.
       const about = marked && resolveAbout(space, s.panel, id, marked);
       s.skills.retire(space, conversation, (parentId === undefined && s.engine.takesMessages(id)) || todoOn(store.path(id)).some((item) => item.state !== "done"));
@@ -161,7 +163,7 @@ export const conversationHandlers: Handlers = {
       const swarm = started || prompted ? undefined : swarmFromMessage(s, space, conversation, text);
       const notices = started?.notices ?? (prompted ? [{ label: `prompt:${prompt[1]}:${prompt[2]}`, text: `The user started a prompt that comes from an MCP server. Its text:\n${asSource(prompt[1] as string, prompted)}` }] : start ? [] : swarm ? [swarmNotice] : await hintsFor(s, space, conversation, text));
       const body = { text, attachments: files, ...(started ? { skill: started.skill } : {}), ...(start ? { start } : {}), ...(swarm ? { swarm } : {}), ...(about ? { about } : {}) };
-      const all = [...planning, ...(await skillsAtFirst(s, space, conversation)), ...notices, ...along.notices];
+      const all = [...planning, ...(await skillsAtFirst(s, space, conversation)), ...notices, ...along.notices, ...(spoken ? [spokenNotice] : [])];
       // One that runs apart does not become one of the conversation's own, so there is nothing to put back.
       const skill = !started || started.start ? undefined : {
         name: started.skill, before: conversation.retiredSkills.includes(started.skill) ? "retired" as const : conversation.skills.some((entry) => entry.name === started.skill) ? "active" as const : "none" as const,

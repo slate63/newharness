@@ -142,6 +142,8 @@ export const coreMethods = {
       z.object({ itemId: id, baseHash: z.string().length(64), from: z.number().int().min(0), to: z.number().int().min(1) }),
       z.object({ itemId: id, baseHash: z.string().length(64), part: z.string().min(1).max(4000) }),
     ]).optional(),
+    /** The person said it aloud and is going to hear the answer, which is asked for in a few short sentences and without reasoning. Only in a chat. */
+    spoken: z.boolean().optional(),
   }), z.object({ eventId: id })),
   /** Takes back a message that still waits. It may be repeated, and fails only when the message was read. */
   "conversations.unsend": method(z.object({ id, eventId: id }), done),

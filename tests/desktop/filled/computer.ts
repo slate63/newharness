@@ -15,7 +15,9 @@ const folders: (ComputerState["folders"][number] & { path: string })[] = process
 
 export { Refusal };
 export const computer: Computer = {
-  state: () => { did.calls.push("state"); return { connected: true, folders, secret: folder } as ComputerState; },
+  isWorking: () => (globalThis as { works?: boolean }).works === true,
+  onChange: (listener) => { Object.assign(globalThis, { computerChanged: listener }); },
+  state: () => { did.calls.push("state"); return { connected: process.env.NH_CONNECTED !== "no", folders, secret: folder } as ComputerState; },
   openFolders: () => { did.calls.push("openFolders"); showFolders(folders.map(({ id, name, path }) => ({ id, name, path, mode: "ask", now: "ready", canPutBackAll: false, canPutBackTurn: false, calls: [] })), () => undefined); },
   chooseFolder: async () => {
     did.calls.push("chooseFolder");

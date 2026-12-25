@@ -28,20 +28,28 @@ function answering(running: ElectronApplication, allow: boolean): void {
   running.on("window", each);
   for (const page of running.windows()) each(page);
 }
-type Options = { panel?: string; control?: boolean; answer?: boolean; folder?: string; args?: string[]; main?: string; env?: Record<string, string> };
+type Options = { panel?: string; control?: boolean; answer?: boolean; folder?: string; args?: string[]; main?: string; words?: string[]; env?: Record<string, string> };
 /** Without an address the app does not know its server yet. */
 export async function launch(address: string | undefined, options: Options = {}): Promise<ElectronApplication> {
   const folder = options.folder ?? mkdtempSync(join(tmpdir(), "nh-app-"));
   if (address && !options.control) writeFileSync(join(folder, "server.json"), JSON.stringify({ address, panel: options.panel ?? address }));
   const running = await _electron.launch({
     executablePath, chromiumSandbox: true, colorScheme: null, env: { ...process.env as Record<string, string>, PATH: `${join(import.meta.dirname, "bin")}:${process.env.PATH}`, NH_OPENED: join(folder, "opened-by-system.txt"), ...options.env },
-    args: ["-r", join(import.meta.dirname, "stub.cjs"), ...(options.args ?? []), ...(process.platform === "linux" ? ["--password-store=basic"] : ["--use-mock-keychain"]), `--user-data-dir=${folder}`, ...(options.control ? [`--server=${address}`] : []), options.main ?? (options.control ? join(import.meta.dirname, "control") : join(root, "apps/desktop"))],
+    args: ["-r", join(import.meta.dirname, "stub.cjs"), ...(options.args ?? []), ...(process.platform === "linux" ? ["--password-store=basic"] : ["--use-mock-keychain"]), `--user-data-dir=${folder}`, ...(options.control ? [`--server=${address}`] : []), options.main ?? (options.control ? join(import.meta.dirname, "control") : join(root, "apps/desktop")), ...(options.words ?? [])],
   });
   running.process().stderr?.on("data", (chunk: Buffer) => { const text = String(chunk); if (/Error|NOTE/.test(text)) console.log("STDERR", text.slice(0, 600)); });
   folders.set(running, folder);
   asked.length = 0;
   if (options.answer !== undefined) answering(running, options.answer);
   return running;
+}
+/** Starts the app once more beside one that runs, with these words, as Windows and Linux do for a link and for files. Gives how it ended. */
+export function startAgain(running: ElectronApplication, words: string[], before: string[] = []): Promise<number | null> {
+  const child = spawn(executablePath, ["-r", join(import.meta.dirname, "stub.cjs"), ...before, ...(process.platform === "linux" ? ["--password-store=basic"] : ["--use-mock-keychain"]), `--user-data-dir=${folders.get(running)}`, join(root, "apps/desktop"), ...words], { env: process.env, stdio: "ignore" });
+  return new Promise((done, fail) => {
+    const late = setTimeout(() => { child.kill("SIGKILL"); fail(new Error("The second start did not end by itself.")); }, 30_000);
+    child.once("exit", (code) => { clearTimeout(late); done(code); });
+  });
 }
 /** Without a driver, for a start that ends by itself. Gives how it ended. */
 export function runToItsEnd(address: string, folder: string, more: Record<string, string>): Promise<number | null> {

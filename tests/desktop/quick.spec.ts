@@ -9,7 +9,7 @@ import { TestClient } from "../fixtures/client.ts";
 import { FakeModel } from "../fixtures/fake-model.ts";
 import { startTestServer } from "../fixtures/server.ts";
 import { hostileServer } from "./hostile.ts";
-import { asked, launch, mainPage, ownPage, seenBy, signUp } from "./launch.ts";
+import { asked, launch, mainPage, ownPage, seenBy, signUp, startAgain } from "./launch.ts";
 
 const isLinux = process.platform === "linux", isMac = process.platform === "darwin";
 const accelerator = "Control+Shift+K", chosen = { code: "KeyK", letter: "K", control: true, alt: false, shift: true, meta: false };
@@ -348,7 +348,7 @@ test("a hostile page in the small window reaches nobody, and is held as the main
 test("what the page in the small window can ask for", async () => {
   const { running, quick, main, stop } = await openHostile();
   const before = (await windows(running)).length;
-  for (const name of ["state", "chooseFolder", "openFolders", "connect", "reveal"]) for (const args of [undefined, "nhj1.abc", { workspaceId: "a", path: "b" }]) expect(await ask(quick, name, args), name).toEqual({ problem: "refused" });
+  for (const name of ["state", "chooseFolder", "openFolders", "connect", "reveal", "take"]) for (const args of [undefined, "nothing", "nhj1.abc", { workspaceId: "a", path: "b" }]) expect(await ask(quick, name, args), name).toEqual({ problem: "refused" });
   for (const name of ["key", "keys", "showKey", "chooseKey", "saveKeys", "settings", "hide", "show", "answer", "read"]) for (const page of [quick, main]) expect(await ask(page, name, chosen), name).toEqual({ problem: "refused" });
   // The main page has no use for it.
   expect(await ask(main, "openConversation", "abc")).toEqual({ problem: "refused" });
@@ -439,4 +439,72 @@ test("another address of the server: the app starts again although the small win
   await ended;
   next.stop();
   await stop();
+});
+
+test("what was opened with the app is for the page in the main window alone", async () => {
+  const { running, quick, main, stop } = await openHostile();
+  for (const page of [quick, main]) await page.evaluate(() => { const world = globalThis as unknown as { heard: string[]; newharnessDesktop: { on(name: string, handler: () => void): () => void } }; world.heard = []; for (const name of ["compose", "open", "state"]) world.newharnessDesktop.on(name, () => world.heard.push(name)); });
+  const heard = (page: Page) => page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard);
+  const folder = mkdtempSync(join(tmpdir(), "nh-opened-")), file = join(folder, "secret.txt");
+  writeFileSync(file, "the words of the file");
+  // One time the small window has the keyboard, one time it is hidden.
+  for (const isHidden of [false, true]) {
+    if (isHidden) await hide(running); else await pressKeys(running);
+    expect(await startAgain(running, [file])).toBe(0);
+    await expect.poll(async () => (await heard(main)).filter((each) => each === "compose").length).toBeGreaterThan(isHidden ? 1 : 0);
+    for (let i = 0; i < 20; i++) for (const args of [undefined, "nothing", null, {}]) expect(await ask(quick, "take", args)).toEqual({ problem: "refused" });
+    expect(await ask(quick, "state")).toEqual({ problem: "refused" });
+    expect(await heard(quick)).toEqual([]);
+    // It is all still there, and the tries of the other page did not use up what this one may ask.
+    const text = await main.evaluate(async () => { const got = (await (globalThis as unknown as { newharnessDesktop: { call(name: string): Promise<{ value?: { name: string; bytes: Uint8Array } }> } }).newharnessDesktop.call("take")) as unknown as { name: string; bytes: Uint8Array }; return [got.name, new TextDecoder().decode(got.bytes)]; });
+    expect(text).toEqual(["secret.txt", "the words of the file"]);
+    // The main window came to the front, and the small one did not come up.
+    await expect.poll(async () => (await windows(running)).find(({ url }) => !isQuick(url))?.isFocused).toBe(true);
+    expect((await quickLook(running))?.isVisible).toBe(!isHidden);
+  }
+  await stop();
+});
+
+test("the real pages: links and files go to the main window, whichever one is used", async () => {
+  const model = new FakeModel(() => ({ text: "Hello from the model." }));
+  const server = await startTestServer({ model }), address = `http://localhost:${server.port}`;
+  const running = await launch(address, { folder: folderWith(address) });
+  const main = await mainPage(running);
+  await signUp(running, main, server.setupCode());
+  await pressKeys(running);
+  const page = await quickPage(running), box = page.getByRole("textbox", { name: "Message" }), mainBox = main.getByRole("textbox", { name: "Message" });
+  await box.fill("mine");
+  expect(await startAgain(running, ["newharness://new?text=words%20of%20a%20link"])).toBe(0);
+  await expect(mainBox).toHaveValue("words of a link");
+  await expect(main.getByText("This text came from a link. Read it first.")).toBeVisible();
+  await expect(box).toHaveValue("mine");
+  await expect(page.getByText("This text came from a link", { exact: false })).toHaveCount(0);
+  await expect.poll(async () => (await windows(running)).find(({ url }) => !isQuick(url))?.isFocused).toBe(true);
+  // The drafts are of each page alone, so Enter in the small one sends only what was written there.
+  await pressKeys(running);
+  await box.press("Enter");
+  await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
+  await expect(mainBox).toHaveValue("words of a link");
+  expect(JSON.stringify(model.requests)).not.toContain("words of a link");
+
+  // Signed out: the small page signs in first, and what waits is not taken there.
+  await main.evaluate(() => { (globalThis as unknown as { location: { hash: string } }).location.hash = "#/settings"; });
+  await main.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(main.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await main.waitForTimeout(500);
+  expect(await startAgain(running, ["newharness://new?text=it%20waits"])).toBe(0);
+  await expect(main.getByText("Sign in to go on with what you opened.")).toBeVisible();
+  await expect(page.getByText("Sign in to go on with what you opened.")).toHaveCount(0);
+  for (const [who, field] of [[page, box], [main, null]] as const) {
+    if (who === page) await pressKeys(running);
+    await who.getByLabel(/^username/i).fill("ada");
+    await who.locator("input[type=password]").fill("correct horse battery");
+    await who.getByRole("button", { name: "Sign in", exact: true }).click();
+    if (field) { await expect(field).toBeVisible(); await who.waitForTimeout(1500); await expect(field).toHaveValue(""); }
+  }
+  await main.evaluate(() => { (globalThis as unknown as { location: { hash: string } }).location.hash = "#/new"; });
+  await expect(mainBox).toHaveValue("it waits");
+  await expect(box).toHaveValue("");
+  await exit(running);
+  await server.stop();
 });

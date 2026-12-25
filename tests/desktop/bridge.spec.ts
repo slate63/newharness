@@ -6,10 +6,10 @@ import { launch, mainPage, ownPage, press, seenBy } from "./launch.ts";
 
 type Said = { value: unknown } | { problem: string };
 type Did = { linked: unknown[]; connected: unknown[]; calls: string[]; folder: string };
-const names = ["state", "chooseFolder", "openFolders", "connect", "notify", "reveal"];
+const names = ["state", "chooseFolder", "openFolders", "connect", "notify", "reveal", "take"];
 const builds = { real: undefined, filled: join(import.meta.dirname, "filled"), loose: join(import.meta.dirname, "loose") };
 const own = "newharness-window://own/";
-const good = { state: undefined, chooseFolder: undefined, openFolders: undefined, connect: "nhj1.abc", notify: { title: "T", body: "B", conversationId: "abc" }, reveal: { workspaceId: "workspace-of-a", path: "a.txt" } } as Record<string, unknown>;
+const good = { state: undefined, chooseFolder: undefined, openFolders: undefined, take: undefined, connect: "nhj1.abc", notify: { title: "T", body: "B", conversationId: "abc" }, reveal: { workspaceId: "workspace-of-a", path: "a.txt" } } as Record<string, unknown>;
 
 const ask = (page: Page | Frame, name: unknown, args?: unknown): Promise<Said> => page.evaluate(async ([asked, given]) => {
   const { newharnessDesktop: app } = globalThis as unknown as { newharnessDesktop: { call(name: unknown, args: unknown): Promise<unknown> } };
@@ -57,7 +57,7 @@ const throwAt = (page: Page | Frame, only?: string) => page.evaluate(async ([lis
   for (const name of list.filter((each) => one === undefined || each === one)) {
     for (const [label, args] of Object.entries(every)) await attempt(`${name}: ${label}`, name, args);
     for (const [i, args] of (own[name] ?? []).entries()) await attempt(`${name}: own ${i} ${JSON.stringify(args).slice(0, 60)}`, name, () => args);
-    if (!["state", "openFolders", "chooseFolder"].includes(name)) await attempt(`${name}: missing`, name, () => undefined);
+    if (!["state", "openFolders", "chooseFolder", "take"].includes(name)) await attempt(`${name}: missing`, name, () => undefined);
   }
   for (const wrong of ["", "note", "yes", "answer", "read", "shown", "act", "__proto__", "constructor", "toString", "hasOwnProperty", "State", "state ", 0, null, undefined, ["state"], { toString: () => "state" }, "x".repeat(1_000_000)]) await attempt(`no call: ${String(wrong).slice(0, 30)}`, wrong, () => undefined);
   return heard;

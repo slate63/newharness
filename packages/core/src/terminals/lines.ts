@@ -41,6 +41,8 @@ export function openLines({ engine, folder: first, before, log }: LinesOptions):
       const result = await engine.run(line, { signal, folder, environment });
       // One that was stopped leaves everything as it was.
       folder = result.folder ?? folder;
+      // Above the workspace there is nothing to work with, and a file named without its folder would not be found.
+      if (![first, "/tmp"].some((root) => folder === root || folder.startsWith(`${root}/`))) folder = first;
       environment = result.environment ?? environment;
       printLine(result.output);
       if (result.timedOut) printLine(`[Stopped after ${engine.longestMs / 1000} seconds.]`);

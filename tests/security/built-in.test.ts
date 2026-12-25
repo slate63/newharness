@@ -105,7 +105,8 @@ it("a terminal takes one line at a time in the built-in shell, stops one, and re
     await expect.poll(shown).toBe("/workspace $ ");
     expect(await line("cd src")).toBe("cd src\r\n/workspace/src $ ");
     expect(await line("pwd; export A=1")).toBe("pwd; export A=1\r\n/workspace/src\r\n/workspace/src $ ");
-    expect(await line("echo $A > a.txt; cat a.txt; cd ..; cd ..; ls /data; echo x > .mcp.json")).toMatch(/\r\n1\r\n[^]*No such file[^]*is protected and cannot be changed[^]*\r\n\/ \$ $/);
+    expect(await line("echo $A > a.txt; cat a.txt; cd ..; cd ..; pwd; ls /data")).toMatch(/\r\n1\r\n\/\r\n[^]*No such file[^]*\r\n\/workspace \$ $/);
+    expect(await line("echo x > .mcp.json")).toContain("is protected and cannot be changed");
     expect(existsSync(join(folder, ".mcp.json"))).toBe(false);
     expect(readFileSync(join(folder, "src/a.txt"), "utf8")).toBe("1\n");
     await type("sleep 60");

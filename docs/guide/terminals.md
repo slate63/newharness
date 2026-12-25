@@ -29,7 +29,7 @@ It runs in the same command sandbox as the commands of the assistant, with Pytho
 
 Many NAS systems cannot confine programs. There the terminal is the [built-in shell](commands.md#what-the-built-in-shell-can-do), and it takes one line at a time. Type a command in the field below the output and press Enter. **Run** does the same.
 
-- The folder you are in and the variables you set stay from line to line. The folder stands before each line.
+- The folder you are in and the variables you set stay from line to line. The folder stands before each line. A line that leaves the workspace is followed by one that starts in `/workspace` again.
 - What a line prints appears when the line is done.
 - **Stop**, or Ctrl+C in the field, ends the line that runs. After 300 seconds it ends by itself.
 - The next line waits until the one before it is done. The assistant's commands and yours take turns too, so a line can wait up to a minute.

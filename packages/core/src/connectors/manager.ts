@@ -386,12 +386,13 @@ export class Connectors {
   }
   list(userId: string): Connector[] { return [...this.#defined(userId).map((connector) => this.#withUse(userId, this.#describe(userId, connector))), ...(this.#s.builtIn ? [this.#describeBuiltIn(userId, this.#s.builtIn)] : [])]; }
   /** What a server reported, without this person's saved values should they be quoted in it. */
-  withoutSecrets(userId: string, id: string, text: string): string {
-    const connector = this.#get(userId, id);
+  withoutSecrets(userId: string, id: string, text: string): string { return this.#hiding(userId, this.#get(userId, id))(text); }
+  /** The values are those of now, which are also those that a program is started with. */
+  #hiding(userId: string, connector: Definition): (text: string) => string {
     const { transport } = connector.stored;
     const values = this.#values(userId, connector);
     const pairs = transport.type === "remote" ? Object.values(transport.headers).flatMap((header) => basic(header, values)?.slice("Basic ".length) ?? []) : [];
-    return [...pairs, ...Object.values(values)].reduce((clean, value) => (value.length > 3 ? clean.replaceAll(value, "[hidden]") : clean), text);
+    return (text) => [...pairs, ...Object.values(values)].reduce((clean, value) => (value.length > 3 ? clean.replaceAll(value, "[hidden]") : clean), text);
   }
 
   async save(userId: string, input: { id?: string | undefined; name: string; scope: "shared" | "personal"; transport: ConnectorTransport; sharedCredential?: boolean | undefined; bundleId?: string | null | undefined; values?: Record<string, string> | undefined; wanted?: Stored["wanted"]; /** Never from outside: only the server itself says that something else named this one. */ source?: Stored["source"]; /** Never from outside either. */ serviceId?: string }): Promise<Connector> {
@@ -766,7 +767,7 @@ export class Connectors {
     const end = new AbortController();
     const over = Promise.withResolvers<void>();
     this.#installations.set(own, { end, over: over.promise });
-    const hide = (text: string) => this.withoutSecrets(userId, connector.id, text);
+    const hide = this.#hiding(userId, connector);
     log(`Starting: ${this.#consentText(userId, connector)}`);
     try {
       const program = await runners.start({
@@ -994,8 +995,9 @@ export class Connectors {
     refuse();
     const client = this.#newClient(live, (from) => this.#toolsChanged(userId, connector.id, live, from));
     log(`Starting: ${this.#consentText(userId, connector)}`);
+    const hide = this.#hiding(userId, connector);
     const child = startProgram(folders, command, environment, socket);
-    await client.connect(new ProgramTransport(child, (line) => { log(this.withoutSecrets(userId, connector.id, line)); }), { timeout: startLimit });
+    await client.connect(new ProgramTransport(child, (line) => { log(hide(line)); }), { timeout: startLimit });
     return client;
   }
 

@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Writable } from "node:stream";
@@ -17,7 +17,7 @@ function openFilter(): number {
 
 export type SandboxStatus = { available: true } | { available: false; reason: string };
 
-/** Starts a confined child with its own input and output. Every process it starts dies with it. */
+/** Starts a confined child with its own input and output, in a group of processes of its own. Every process it starts dies with it, when it is ended with `endSandboxed`. */
 export function spawnSandboxed(policy: SandboxPolicy, command: readonly string[], stdin: "pipe" | "ignore" = "ignore"): ChildProcess {
   const filter = openFilter();
   let mounts: ProtectedMount[] = [];
@@ -27,6 +27,7 @@ export function spawnSandboxed(policy: SandboxPolicy, command: readonly string[]
     const child = spawn("bwrap", bubblewrapArguments(policy, command, mounts), {
       stdio: [stdin, "pipe", "pipe", filter, ...mounts.map((mount) => mount.descriptor), ...(secrets ? ["pipe" as const] : [])],
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
+      detached: true,
     });
     // When it could not start, the child itself says so.
     if (secrets) (child.stdio.at(-1) as Writable | null | undefined)?.on("error", () => {}).end(secrets);
@@ -35,6 +36,21 @@ export function spawnSandboxed(policy: SandboxPolicy, command: readonly string[]
     closeSync(filter);
     closeMounts(mounts);
   }
+}
+
+/**
+ * Ends a child of `spawnSandboxed` and all that runs in it, at any moment. `child.kill` is not enough: bubblewrap's own child asks only at the end of its
+ * preparations to die with it, so for some milliseconds after a start it would go on alone. That child is the first process of the sandbox, and all others
+ * end with it. Before it exists for us, it is in the group; it leaves the group shortly before it asks, so the group alone is not enough either.
+ */
+export function endSandboxed(child: ChildProcess): void {
+  const { pid } = child;
+  // Its number can belong to another process by now.
+  if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    for (const inner of readFileSync(`/proc/${pid}/task/${pid}/children`, "utf8").split(" ").filter(Boolean)) process.kill(Number(inner), "SIGKILL");
+  } catch { /* It has none any more, or this kernel does not name them. */ }
+  try { process.kill(-pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
 }
 
 export type RunResult = { exitCode: number | null; output: string; timedOut: boolean; truncated: boolean };
@@ -51,7 +67,7 @@ export function runSandboxed(
     let size = 0;
     let timedOut = false;
     let truncated = false;
-    const stop = () => child.kill("SIGKILL");
+    const stop = () => endSandboxed(child);
     const timer = setTimeout(() => { timedOut = true; stop(); }, options.timeoutMs);
     if (options.signal?.aborted) stop();
     options.signal?.addEventListener("abort", stop, { once: true });

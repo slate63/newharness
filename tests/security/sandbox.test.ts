@@ -11,7 +11,7 @@ import { readJoinText } from "../../packages/protocol/src/holder.ts";
 import { makeIdentity } from "../../packages/protocol/src/holder-channel.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startTestServer } from "../fixtures/server.ts";
-import { checkSandbox, runSandboxed, type SandboxPolicy, spawnSandboxed } from "../../packages/sandbox/src/index.ts";
+import { checkSandbox, endSandboxed, runSandboxed, type SandboxPolicy, spawnSandboxed } from "../../packages/sandbox/src/index.ts";
 
 let root: string;
 let mine: string;
@@ -70,6 +70,17 @@ describe("command sandbox", () => {
     }
     expect((await run("kill -9 -1; ls /proc | wc -l")).output).not.toMatch(/^[1-9]/);
   });
+  it("ends with all that runs in it, also when it has only just begun", async () => {
+    // Its output is open for as long as anything in it runs. A step is short, because bubblewrap is ready within some milliseconds.
+    for (let step = 0; step < 120; step++) {
+      const child = spawnSandboxed(policy, ["/bin/bash", "-c", "sleep 60 & sleep 60"]);
+      for (const stream of [child.stdout, child.stderr]) stream?.resume();
+      const over = new Promise<boolean>((done) => { child.once("close", () => done(true)); });
+      for (const until = performance.now() + (step % 60) / 4; performance.now() < until;) await new Promise<void>((done) => { setImmediate(done); });
+      endSandboxed(child);
+      expect(await Promise.race([over, new Promise<boolean>((done) => { setTimeout(() => done(false), 5000); })]), `ended ${(step % 60) / 4} ms after its start`).toBe(true);
+    }
+  }, 60_000);
   it("cannot regain privileges or make namespaces", async () => {
     expect((await run("unshare -Ur true")).exitCode).not.toBe(0);
     expect((await run("mount -t tmpfs x /tmp")).exitCode).not.toBe(0);

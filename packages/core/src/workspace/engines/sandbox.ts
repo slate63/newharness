@@ -4,7 +4,7 @@ import { join, posix } from "node:path";
 import type { Duplex } from "node:stream";
 import { finished } from "node:stream/promises";
 import type { CommandStatus } from "@newharness/protocol";
-import { type Mount, runSandboxed, type SandboxPolicy, type SandboxStatus, spawnSandboxed } from "@newharness/sandbox";
+import { endSandboxed, type Mount, runSandboxed, type SandboxPolicy, type SandboxStatus, spawnSandboxed } from "@newharness/sandbox";
 import { UserError } from "../../errors.ts";
 import { limitOf, mayWrite, mayWriteAll, mayWriteBelow } from "../../helpers/scope.ts";
 import { newId, now } from "../../storage/ids.ts";
@@ -238,7 +238,7 @@ class SandboxEngine implements CommandEngine {
     if (!entry?.running) return false;
     // Between its end and the last of its output nobody stops it any more.
     const stops = entry.endedAt === null;
-    if (stops) { entry.stoppedBy = by; entry.child.kill("SIGKILL"); }
+    if (stops) { entry.stoppedBy = by; endSandboxed(entry.child); }
     await entry.over;
     return stops;
   }

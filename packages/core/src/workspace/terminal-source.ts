@@ -1,6 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import type { Writable } from "node:stream";
-import { type SandboxPolicy, spawnSandboxed } from "@newharness/sandbox";
+import { endSandboxed, type SandboxPolicy, spawnSandboxed } from "@newharness/sandbox";
 import { UserError } from "../errors.ts";
 import type { TerminalSource } from "../terminals/terminals.ts";
 
@@ -47,7 +47,7 @@ export async function openSandboxed(policy: SandboxPolicy, { cols, rows }: { col
   let code: number | null = null;
   let isRunning = false;
   let isStopped = false;
-  const stop = () => { child.kill("SIGKILL"); };
+  const stop = () => endSandboxed(child);
 
   // It ends between two keys, and then nobody reads them.
   input.on("error", () => undefined);

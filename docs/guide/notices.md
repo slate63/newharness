@@ -12,7 +12,7 @@ Opening the chat, or answering its question, takes the message and the notificat
 
 The title of the tab begins with the number of chats you have not looked at since something in them ended, such as **(2)**, and its icon has a red mark. Archived chats do not count. Nor do jobs, which have a list of their own.
 
-You are not told about a reply that took less than five seconds, that you stopped, or that a program started with an API key. A question is always told. A chat you were not told about still gets its dot and counts in the tab if you did not see the reply end.
+You are not told about a reply that took less than five seconds, that you stopped, or that a program started with an API key. A question is always told, except one that [your own computer asks](computers.md#when-the-computer-asks) while you sit at it. A chat you were not told about still gets its dot and counts in the tab if you did not see the reply end.
 
 To hear of something when you are not at a page of NewHarness, for example on your phone, see [Notifications on a phone](notifications.md).
 

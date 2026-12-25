@@ -14,6 +14,7 @@ import { DiffView } from "../ui/diff-view.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Badge, ActionButton } from "../ui/parts.tsx";
 import { ChangeCard } from "./change-card.tsx";
+import { AskingThere, askingLine } from "./device-card.tsx";
 
 const words = strings.pending;
 const place = strings.commands;
@@ -49,7 +50,7 @@ function asked(request: PendingRequest): string {
     case "form": return `${words.form(request.connector)}: ${request.message}`;
     case "link": return `${words.link(request.connector)}: ${request.message}`;
     case "change": return strings.change.announce(request.title);
-    case "device": return `${place.waits}. ${advice(request)}`;
+    case "device": return request.asking ? askingLine(request, request.asking) : `${place.waits}. ${advice(request)}`;
   }
 }
 
@@ -65,7 +66,7 @@ function Card({ request, commands }: { request: PendingRequest; commands: Comman
     case "form": return <ConnectorForm request={request} />;
     case "link": return <ConnectorLink request={request} />;
     case "change": return <ChangeCard request={request} asker={request.helper && asker(request.helper)} />;
-    case "device": return <WaitingForComputer request={request} />;
+    case "device": return request.asking ? <AskingThere request={request} asking={request.asking} asker={request.helper && asker(request.helper)} reply={(answer) => reply(request, answer)} /> : <WaitingForComputer request={request} />;
   }
 }
 

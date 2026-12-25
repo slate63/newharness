@@ -360,6 +360,27 @@ describe("a review", () => {
     expect(rest.map((text) => /name="(.*?)"/.exec(text)?.[1])).toEqual(["b.ts", "c.ts"]);
   });
 
+  it("repairs a finding only as far as it fits the file and leaves it whole, and as a change that can be undone", async () => {
+    const work = await agent();
+    work.put("a.json", '{\r\n  "a": 1,\r\n  "b": 1\r\n}\r\n');
+    const proposals: object[] = [{ old_text: "1", new_text: "2" }, { old_text: '"b": 1', new_text: '"b": 2,' }, { old_text: '"b": 1', new_text: '"b": 2' }];
+    server.model.script = ({ messages }) => {
+      const text = String(messages.at(-1)?.content);
+      return { text: JSON.stringify(text.includes("Repair only this") ? proposals.shift() : text.includes("Try to show") ? { verdict: "right" } : { findings: [finding(3, '"b": 1')] }) };
+    };
+    const { id } = await ada.call("reviews.start", { workspaceId: work.workspaceId, of: { kind: "files", paths: ["a.json"] }, depth: "quick" });
+    const findingId = (await over(id)).findings[0]?.id as string;
+    await expect(ada.call("reviews.propose", { id, findingId })).rejects.toThrow(/No usable change/);
+    expect((await ada.call("reviews.propose", { id, findingId })).findings).toMatchObject([{ proposal: { old: '"b": 1', new: '"b": 2' } }]);
+    work.put("a.json", '{ "b": 1 }');
+    await expect(ada.call("reviews.apply", { id, findingId })).rejects.toThrow(/Propose the change again/);
+    work.put("a.json", '{\r\n  "a": 1,\r\n  "b": 1\r\n}\r\n');
+    expect((await ada.call("reviews.apply", { id, findingId })).findings).toMatchObject([{ state: "applied" }]);
+    expect(work.text("a.json")).toBe('{\r\n  "a": 1,\r\n  "b": 2\r\n}\r\n');
+    await work.undo("a.json");
+    expect(work.text("a.json")).toContain('"b": 1');
+  });
+
   it("is refused for too much at once and for what is not kept", async () => {
     const work = await agent("accept-edits", { incognito: true });
     work.put("long.ts", "const a = 1;\n".repeat(3001));

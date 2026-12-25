@@ -194,6 +194,22 @@ export class Reviews {
 
   // ----- the work -----
 
+  /** Requests to the model of the conversation, or else to the main one. */
+  atModel(space: UserSpace, conversationId: string | null, signal: AbortSignal): AtModel {
+    return async (work) => {
+      const model = await this.#s.connections.resolve(space.id, this.#modelFor(space, conversationId)), result: { value?: Awaited<ReturnType<typeof work>> } = {};
+      await this.#s.engine.withModel(model, space, signal, async () => { result.value = await work(model, signal); }, priority.job);
+      signal.throwIfAborted();
+      return result.value as Awaited<ReturnType<typeof work>>;
+    };
+  }
+  /** Refuses when the workspace does not hold what was reviewed. What was reviewed as it lay here may have changed: then a repair is made for the file as it is. */
+  async needSame(space: UserSpace, id: string, path: string): Promise<void> {
+    const { of, workspaceId, hashes } = this.kept(space, id);
+    if (of.kind === "changes" || of.kind === "files" || (await this.hashNow(space, workspaceId, path)) === hashes[path]) return;
+    throw new UserError("conflict", "This file has changed since it was reviewed.");
+  }
+
   /** After a start of the server nothing goes on by itself. */
   begin(): void {
     for (const { id } of this.#s.accounts.users()) {
@@ -224,12 +240,7 @@ export class Reviews {
   }
   async #work(space: UserSpace, { id, abort: { signal } }: Run): Promise<void> {
     const { pieces, depth, wish, workspaceId, conversationId } = this.#write(space, id, { state: "running" });
-    const atModel: AtModel = async (work) => {
-      const model = await this.#s.connections.resolve(space.id, this.#modelFor(space, conversationId)), result: { value?: Awaited<ReturnType<typeof work>> } = {};
-      await this.#s.engine.withModel(model, space, signal, async () => { result.value = await work(model, signal); }, priority.job);
-      signal.throwIfAborted();
-      return result.value as Awaited<ReturnType<typeof work>>;
-    };
+    const atModel = this.atModel(space, conversationId, signal);
     for (let at = this.kept(space, id).done; at < pieces.length; at++) {
       const piece = pieces[at] as Piece;
       const { claims, isWhole } = await this.#ask(space, workspaceId, piece, { depth, wish, atModel, signal });

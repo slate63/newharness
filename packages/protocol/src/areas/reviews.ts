@@ -30,11 +30,15 @@ export const reviewsMethods = {
   /** Asks about the pieces that are not done. */
   "reviews.goOn": method(z.object({ id }), Review),
   "reviews.decide": method(z.object({ id, findingId: id, state: z.enum(["open", "dismissed"]) }), Review),
+  /** Asks for a repair of one finding. It is only shown, as its `proposal`. */
+  "reviews.propose": method(z.object({ id, findingId: id }), Review),
+  /** Writes the proposed repair into the file, as a change of the person's own. */
+  "reviews.apply": method(z.object({ id, findingId: id }), Review),
   "reviews.list": method(z.object({ workspaceId: id }), z.array(Review.omit({ findings: true }))),
   "reviews.get": method(z.object({ id }), Review),
 };
 export const reviewsAccess = {
-  "reviews.start": "change", "reviews.stop": "change", "reviews.goOn": "change", "reviews.decide": "change", "reviews.list": "read", "reviews.get": "read",
+  "reviews.start": "change", "reviews.stop": "change", "reviews.goOn": "change", "reviews.decide": "change", "reviews.propose": "change", "reviews.apply": "change", "reviews.list": "read", "reviews.get": "read",
 } as const satisfies AccessOf<typeof reviewsMethods>;
 export const reviewsEvents = [
   /** It went on, ended, or something of its findings changed. */

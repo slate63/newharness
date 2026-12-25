@@ -293,7 +293,7 @@ it("a door leads to the ports of its own command, and to none of anybody else", 
       const socket = await mine.workspace.openPort(handle, 8000);
       if (!socket) return undefined;
       let text = "";
-      socket.setEncoding("utf8").on("data", (chunk: string) => { text += chunk; });
+      socket.on("data", (chunk: Buffer) => { text += chunk.toString(); });
       socket.resume();
       socket.write("GET /page.txt HTTP/1.0\r\n\r\n");
       await new Promise((resolve) => socket.once("close", resolve));

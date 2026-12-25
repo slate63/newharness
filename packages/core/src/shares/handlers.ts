@@ -137,7 +137,7 @@ export const shareHandlers: Handlers = {
       if (!despiteSecrets && (fresh || widens) && secretsIn(fresh ?? store.read(share)).length) throw new UserError("refused", secretQuestion);
       const release = text === undefined ? () => {} : await s.disk.ensureRoom(user.id, Buffer.byteLength(text));
       try {
-        const next = store.change(share, { audience: audience?.to, follows, endsAt: days === undefined ? undefined : endOf(days) }, people, text);
+        const next = store.change(share, { title: fresh?.title, audience: audience?.to, follows, endsAt: days === undefined ? undefined : endOf(days) }, people, text);
         const after = peopleOf(store, next);
         if (audience) s.accounts.audit(user.username, next.kind === "chat" ? "changed who a shared chat is for" : "changed who a shared item is for", howMany(next.audience, after));
         tellShare(s, next, [...before, ...after], share.audience === "everyone" || next.audience === "everyone");

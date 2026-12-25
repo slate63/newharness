@@ -18,7 +18,7 @@ export const notShared = (): UserError => new UserError("not-found", "This is no
 
 export type StoredShare = Omit<Share, "people"> & { ownerId: string };
 type NewShare = Pick<StoredShare, "ownerId" | "kind" | "conversationId" | "itemId" | "title" | "audience" | "follows" | "endsAt">;
-type ShareChange = { audience?: StoredShare["audience"] | undefined; follows?: boolean | undefined; endsAt?: string | null | undefined };
+type ShareChange = { /** That of the new copy. */ title?: string | undefined; audience?: StoredShare["audience"] | undefined; follows?: boolean | undefined; endsAt?: string | null | undefined };
 
 /** Ids are made by the server. This keeps a path inside its folder even if one were not. */
 function part(id: string): string {
@@ -93,10 +93,10 @@ export class ShareStore {
   }
   /** `people`: exactly these from now on. Who stays keeps the mark of having opened it. `text`: a new copy in place of the one before. */
   change(share: StoredShare, change: ShareChange, people?: readonly string[], text?: string): StoredShare {
-    const next = { audience: change.audience ?? share.audience, follows: change.follows ?? share.follows, endsAt: change.endsAt === undefined ? share.endsAt : change.endsAt };
+    const next = { title: change.title ?? share.title, audience: change.audience ?? share.audience, follows: change.follows ?? share.follows, endsAt: change.endsAt === undefined ? share.endsAt : change.endsAt };
     if (text !== undefined) this.#write(share, text);
     this.#db.transaction(() => {
-      this.#db.run("UPDATE shares SET audience = ?, follows = ?, ends_at = ? WHERE id = ?", next.audience, Number(next.follows), next.endsAt, share.id);
+      this.#db.run("UPDATE shares SET title = ?, audience = ?, follows = ?, ends_at = ? WHERE id = ?", next.title, next.audience, Number(next.follows), next.endsAt, share.id);
       if (text !== undefined) this.#db.run("UPDATE shares SET revision = revision + 1, bytes = ?, problem = '' WHERE id = ?", Buffer.byteLength(text), share.id);
       if (people) {
         const stay = new Set(people);
@@ -106,6 +106,8 @@ export class ShareStore {
     });
     return this.get(share.id) as StoredShare;
   }
+  /** The copy stays as it is from now on. `problem` says why. */
+  stopFollowing(id: string, problem: string): void { this.#db.run("UPDATE shares SET follows = 0, problem = ? WHERE id = ?", problem, id); }
   /** The share of an item goes along when the item moves to another conversation of its owner. */
   moveItem(ownerId: string, itemId: string, from: string, to: string): number {
     return this.#db.run("UPDATE shares SET conversation_id = ? WHERE owner_id = ? AND item_id = ? AND conversation_id = ?", to, ownerId, itemId, from);

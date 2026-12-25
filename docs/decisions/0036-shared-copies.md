@@ -14,7 +14,9 @@ Until now nothing a person made could be shown to anybody else on the server. Th
 
 **For chosen people or for everyone here.** A share is for 1 to 50 chosen accounts or for everyone who has one. It ends after 7, 30 or 90 days, or never. The list of the others gives only names, and only while sharing is on.
 
-**A password is asked about before it is shared.** The person can look at exactly the copy before sharing. Lines in it that look like a password or key are listed, and sharing them needs one more yes. The same is asked when somebody is added later, or when a share begins to follow its source. Following is only stored for now. Switching it on makes one new copy.
+**A password is asked about before it is shared.** The person can look at exactly the copy before sharing. Lines in it that look like a password or key are listed, and sharing them needs one more yes. The same is asked when somebody is added later, or when a share begins to follow its source. Switching it on makes a new copy at once.
+
+**A copy that follows is renewed as a whole.** It happens after a change of an item and at the end of a reply, at most every ten seconds. Each line that the last copy did not hold is checked, together with the line before it. If one looks like a password or key, if the copy grew too large, or if the owner's storage is full, the last copy stays, following ends, and the owner's list says why. A line that the owner agreed to before is not asked about again.
 
 **An incognito chat cannot be shared,** and neither can its items. Its texts live only in memory and in a folder that is wiped, and a copy would keep them.
 

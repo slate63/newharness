@@ -30,9 +30,10 @@ export async function launch(address: string | undefined, options: Options = {})
   const folder = options.folder ?? mkdtempSync(join(tmpdir(), "nh-app-"));
   if (address && !options.control) writeFileSync(join(folder, "server.json"), JSON.stringify({ address, panel: options.panel ?? address }));
   const running = await _electron.launch({
-    executablePath, chromiumSandbox: true, env: process.env as Record<string, string>,
+    executablePath, chromiumSandbox: true, colorScheme: null, env: process.env as Record<string, string>,
     args: ["-r", join(import.meta.dirname, "stub.cjs"), ...(options.args ?? []), ...(process.platform === "linux" ? ["--password-store=basic"] : ["--use-mock-keychain"]), `--user-data-dir=${folder}`, ...(options.control ? [`--server=${address}`] : []), options.main ?? (options.control ? join(import.meta.dirname, "control") : join(root, "apps/desktop"))],
   });
+  running.process().stderr?.on("data", (chunk: Buffer) => { const text = String(chunk); if (/Error|NOTE/.test(text)) console.log("STDERR", text.slice(0, 600)); });
   asked.length = 0;
   if (options.answer !== undefined) answering(running, options.answer);
   return running;

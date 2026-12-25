@@ -139,7 +139,15 @@ test("a server that leads elsewhere at once is not followed, and the person is t
   const page = await ownPage(running, "address");
   await expect(page.locator("#reason")).toContainText("led to another address");
   await page.waitForTimeout(1500);
-  await running.close();
+  console.log("LED: closing");
+  const left = () => running.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((each) => `${each.id} ${each.webContents.getURL()} ${each.isVisible()}`)).catch(String);
+  console.log("LED", JSON.stringify(await left()));
+  const ended = new Promise((done) => running.process().once("exit", () => done("ended")));
+  await running.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().endsWith("address.html"))?.close());
+  const how = await Promise.race([ended, new Promise((done) => setTimeout(() => done("still there"), 15_000))]);
+  console.log("LED", process.platform, how, how === "ended" ? "" : JSON.stringify(await Promise.race([left(), new Promise((done) => setTimeout(() => done("no answer"), 5000))])));
+  running.process().kill("SIGKILL");
+  expect(how).toBe("ended");
   expect(elsewhere.reached).toEqual([]);
   server.close(); elsewhere.stop();
 });

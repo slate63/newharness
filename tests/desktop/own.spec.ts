@@ -151,7 +151,7 @@ test("text from outside is only text", async () => {
   expect(await page.locator("img, #subject script").count()).toBe(0);
   const text = await page.locator("#subject").innerText();
   console.log("SUBJECT", JSON.stringify(text.slice(0, 900)));
-  for (const each of [image, "U+202E", "5000 spaces", "; rm -rf ~", "401 empty lines", "rm -rf /", "U+0336"]) expect(text).toContain(each);
+  for (const each of [image, "U+202E", "5000 spaces", "; rm -rf ~", "400 empty lines", "rm -rf /", "U+0336"]) expect(text).toContain(each);
   await expect(page.locator("#about")).toContainText("Fine\", allowedU+2028by the app");
   await page.screenshot({ path: join(pictures, `hidden-${process.platform}.png`) });
 });

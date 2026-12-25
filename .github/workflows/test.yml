@@ -97,7 +97,7 @@ jobs:
           sudo cp "$here/bin/node" /usr/local/bin/node
           sudo rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && sudo mkdir -p /usr/local/lib/node_modules && sudo cp -r "$here/lib/node_modules/npm" /usr/local/lib/node_modules/npm
           sudo ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && sudo ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-      - run: mkdir -p shots && pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts --project chromium v1.spec.ts 2>&1
+      - run: mkdir -p shots && pnpm exec playwright test -c tests/browser-proofs/playwright.config.ts --project=chromium v1.spec.ts 2>&1
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: shots, path: shots }

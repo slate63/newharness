@@ -22,6 +22,7 @@ import type { Handlers, Services } from "./services.ts";
 import { checkpointsOf, type ConversationSnapshots, isUsable } from "./checkpoints.ts";
 import { baseline, inUse, misplaced, rememberPlaces } from "./session-place.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
+import { leftPlace, mayMove } from "../workspace/engines/place.ts";
 import { sayChanged } from "../workfiles/news.ts";
 import { refuseKey } from "../workfiles/questions.ts";
 import { workFiles } from "../workfiles/workfiles.ts";
@@ -99,8 +100,13 @@ export const workspaceHandlers: Handlers = {
       return s.workspaceManager.clone(space, { name, url, branch, credential });
     },
   },
-  "workspaces.update": { sensitive: ({ hosts }, _c) => hosts !== undefined && hosts.length > 0, run: async ({ id, ...change }, { space }, s) => {
+  "workspaces.update": { sensitive: ({ hosts }, _c) => hosts !== undefined && hosts.length > 0, run: async ({ id, ...change }, caller, s) => {
+    const { space } = caller;
+    const { commandsOn } = change;
+    const before = s.workspaceManager.commandsOn(space, id);
+    const moves = commandsOn !== undefined && mayMove(s, caller, id, commandsOn);
     const updated = await s.workspaceManager.update(space, id, change);
+    if (moves) leftPlace(s, space, id, before);
     if (change.trusted === false) await s.connectors.stopOfWorkspace(space.id, id);
     // Its servers go on when they are used next, or when a page that shows them asks for them again.
     else if (change.trusted) s.bus.toUser(space.id, { type: "connectors.changed" });

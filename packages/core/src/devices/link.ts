@@ -164,7 +164,7 @@ export function holderLink(services: Services, devices: Devices): { upgrade: Upg
         if (typeof frame === "string") throw new ChannelError("A frame was not encrypted.");
         const got = opened.receive(frame);
         if (!got) continue;
-        const problem = "stream" in got ? streams.data(got.stream, got.bytes) : take(read(got.message), calls, streams, () => { leave?.(true); ws.close(1000); });
+        const problem = "stream" in got ? streams.data(got.stream, got.bytes) : take(read(got.message), { id, devices, calls, streams }, () => { leave?.(true); ws.close(1000); });
         if (problem !== undefined) throw new ChannelError(problem);
       }
     } catch (error) {
@@ -208,14 +208,16 @@ export function holderLink(services: Services, devices: Devices): { upgrade: Upg
 }
 
 /** What the computer says while it is connected. Gives a reason when it did not keep to the rules. */
-function take(message: FromHolder | undefined, calls: Calls, streams: Streams, away: () => void): string | undefined {
+function take(message: FromHolder | undefined, { id, devices, calls, streams }: { id: string; devices: Devices; calls: Calls; streams: Streams }, away: () => void): string | undefined {
   switch (message?.type) {
     case "result": calls.result(message); return undefined;
     case "output": calls.output(message); return undefined;
     case "credit": streams.credit(message.stream, message.bytes); return undefined;
     case "end": return streams.ended(message.stream, message.problem);
     case "bye": away(); return undefined;
-    // Folders that live on the computer, questions, its own log and what ends in the background: nothing here asks for any of it yet.
+    case "ended": devices.ended(id, message); return undefined;
+    case "connections": devices.log(id, message); return undefined;
+    // Folders that live on the computer, and questions: nothing here asks for any of it yet.
     default: return undefined;
   }
 }

@@ -471,6 +471,8 @@ export const Workspace = z.object({
   notes: z.array(z.string()).optional(),
   /** Where the commands of agents that work in it run. */
   commands: CommandStatus.optional(),
+  /** The computer that was chosen for its commands. Absent or null: this server. */
+  commandsOn: id.nullable().optional(),
   /**
    * Only for the kind `offered`: a folder of the server's machine that the administrator offers to this person. The files lie where they always were,
    * so their size is not counted. `problem` says why it cannot be used now, `undo` whether a change here can be put back.

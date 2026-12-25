@@ -18,6 +18,8 @@ writeFileSync(join(root, "p.c"), `
 #include <sys/sysctl.h>
 #include <libproc.h>
 #include <mach/mach.h>
+extern kern_return_t task_read_for_pid(mach_port_t,int,mach_port_t*);
+extern kern_return_t task_name_for_pid(mach_port_t,int,mach_port_t*);
 static char b[1<<20];
 static int has(size_t n){ return memmem(b,n,"SECRETVALUE",11)!=NULL; }
 int main(int c,char**v){ int pid=atoi(v[1]); size_t n; int r;
@@ -31,7 +33,7 @@ int main(int c,char**v){ int pid=atoi(v[1]); size_t n; int r;
  struct proc_bsdinfo i; errno=0; r=proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&i,sizeof i); printf("info r=%d e=%d; ",r>0?1:r,errno);
  mach_port_t t=0; r=task_for_pid(mach_task_self(),pid,&t); printf("task r=%d; ",r); r=task_read_for_pid(mach_task_self(),pid,&t); printf("read r=%d; ",r); r=task_name_for_pid(mach_task_self(),pid,&t); printf("name r=%d",r); return 0; }
 `);
-const cc = spawnSync("cc", ["-o", "p", "p.c"], { cwd: root, encoding: "utf8" }); if (cc.status) console.log(cc.stderr);
+const cc = spawnSync("cc", ["-o", "p", "p.c"], { cwd: root, encoding: "utf8" }); if (cc.status) { console.log(cc.stderr); process.exit(1); }
 const p = [join(root, "p"), String(other.pid)];
 say("free", spawnSync(p[0], [p[1]], { encoding: "utf8" }).stdout);
 const base = (v) => `(version ${v})(deny default)(allow process-fork process-exec* file-read* file-map-executable file-test-existence file-ioctl)${v === 1 ? "" : "(allow syscall* mach-bootstrap system-fcntl system-mac-syscall system-fsctl)"}`;

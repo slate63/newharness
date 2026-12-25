@@ -67,6 +67,18 @@ The page of a pull request shows:
 
 **Watch** tells you when a check fails, when all have passed, when somebody else remarks on it, and when it is merged or closed. NewHarness asks the host for that: every 20 seconds while you look at the page, every minute while checks run, else every 5 minutes, and every half hour after a day without change. It ends by itself when the pull request is merged or closed, or after 14 days without change. You can watch 20 at a time. Which of your devices are told is set under **Phone and notifications** in the settings.
 
+**Let the agent fix this** gives the failed checks, with the last 150 lines of their logs, to agent work in the workspace. **Send to the agent** does the same with remarks. A remark by somebody who is not a member of the repository goes along only when you send that one. The agent changes files in the workspace, and nothing is pushed: look at the changes, then press **Commit and push**, on the page or in the conversation.
+
+**Keep going by yourself** lets the agent do that without you, for this pull request only. It needs your password. When a check fails, the agent works on it, and NewHarness commits and pushes to the branch of the pull request without asking. The checks on the host then run what the agent wrote, with the secrets those checks may use. It stops, and tells you why, when:
+
+- the same check still fails after three tries, or comes back twice with the same failure, or after ten rounds in all;
+- a workflow file would change, or a new file may hold a key;
+- you stopped it, wrote to it, or changed files while it worked, or the server was started again;
+- the workspace had changes that were not committed, or did not stand at the newest commit;
+- the conversation holds something else of yours, such as an attached file or the answer of an MCP server.
+
+Nothing is pushed in the round that ends this way.
+
 When the host does not answer, the page shows how it was when it last did, and when that was.
 
 ## Change or remove it

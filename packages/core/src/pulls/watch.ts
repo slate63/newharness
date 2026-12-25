@@ -23,7 +23,7 @@ export function untilNext({ checks, changedAt, checkedAt }: Pick<KeptPull, "chec
 export const untilRetry = (failures: number): number => Math.min(longestAway, 5 * minute * 2 ** (failures - 1));
 
 type Seen = Pick<PullFacts, "state" | "headCommit" | "checks" | "threads">;
-const hasPassed = ({ checks }: Seen): boolean => checks.some(({ state }) => state === "passed") && checks.every(({ state }) => state === "passed" || state === "skipped");
+export const hasPassed = ({ checks }: Seen): boolean => checks.some(({ state }) => state === "passed") && checks.every(({ state }) => state === "passed" || state === "skipped");
 /** What a person wants to be told of, with the name of the check or the beginning of the remark. What the account of the token wrote is no news. */
 export function newsOf(before: Seen, after: Seen, account: string): { news: PullNews; text: string }[] {
   if (after.state !== "open") return before.state === "open" ? [{ news: after.state, text: "" }] : [];
@@ -83,7 +83,7 @@ export class PullWatch {
   }
   end(space: UserSpace, pull: KeptPull): KeptPull {
     this.#watched.delete(this.#key(space, pull.id));
-    return pull.watching ? this.#pulls.keep(space, { ...pull, watching: false }) : pull;
+    return pull.watching ? this.#pulls.keep(space, { ...pull, watching: false, fixing: pull.fixing?.alone ? null : pull.fixing, round: undefined, tries: undefined, triedAt: undefined }) : pull;
   }
 
   /** A page shows it. It asks again before this ends. */

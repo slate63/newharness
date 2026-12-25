@@ -20,6 +20,7 @@ import { SelectField, TextArea } from "../ui/field.tsx";
 import { formatWhen } from "../ui/format.ts";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
 import { CommitDialog } from "./commit-dialog.tsx";
+import { FixAlone, FixChecks, FixStranger, FixThread } from "./fix-buttons.tsx";
 import { OpenPullDialog } from "./open-pull.tsx";
 import { pushPull } from "./push.ts";
 import { StateBadge } from "./state-badge.tsx";
@@ -124,6 +125,7 @@ function Steps({ pull }: { pull: Pull }) {
       </div>
       {mergeable !== "yes" && <p className="help">{why || words.mergeUnknown}</p>}
       {watching && <p className="help">{words.watching}</p>}
+      <FixAlone pull={pull} />
       {workspace && isHere && <p className="help">{words.onBranch(workspace.name)} {fromFork && words.fork}</p>}
       {dialog === "commit" && <CommitDialog workspaceId={workspaceId} pull={pull} onClose={() => setDialog(null)} />}
       {dialog === "merge" && <MergeDialog pull={pull} onClose={() => setDialog(null)} />}
@@ -157,12 +159,14 @@ function MergeDialog({ pull: { id, number, base, headCommit }, onClose }: { pull
   );
 }
 
-function Checks({ pull: { id, checks, checksPartial, address } }: { pull: Pull }) {
+function Checks({ pull }: { pull: Pull }) {
+  const { id, checks, checksPartial, address } = pull;
   const cannotTest = useCommandsProblem() !== null;
   return (
     <Section title={words.checks}>
       {checks.length === 0 && <p className="help">{words.noChecks}</p>}
       {checks.length > 0 && <ul className="pull-checks">{checks.map((check) => <Check key={check.id} pullId={id} check={check} />)}</ul>}
+      <FixChecks pull={pull} />
       {checksPartial && <p className="help">{words.partial} {address && <a href={address} target="_blank" rel="noopener noreferrer">{words.atHost}</a>}</p>}
       {cannotTest && <p className="help">{words.noTests}</p>}
     </Section>
@@ -187,17 +191,18 @@ function Check({ pullId, check: { id, name, state, address, log } }: { pullId: s
 }
 
 function Remarks({ pull }: { pull: Pull }) {
-  const { id, threads, remarksCut } = pull;
+  const { threads, remarksCut, id } = pull;
   return (
     <Section title={words.remarks}>
       {threads.length === 0 && <p className="help">{words.noRemarks}</p>}
-      {threads.map((thread) => <Thread key={thread.id} pullId={id} thread={thread} />)}
+      {threads.map((thread) => <Thread key={thread.id} pull={pull} thread={thread} />)}
       {remarksCut && <p className="help">{words.remarksCut}</p>}
       {!threads.some(({ path }) => path === "") && <Answer label={words.remark} pullId={id} threadId={null} />}
     </Section>
   );
 }
-function Thread({ pullId, thread: { id, path, line, resolved, outdated, comments } }: { pullId: string; thread: PullThread }) {
+function Thread({ pull, thread }: { pull: Pull; thread: PullThread }) {
+  const { id, path, line, resolved, outdated, comments } = thread;
   return (
     <article className="pull-thread">
       <h4>{path ? <code>{words.at(path, line)}</code> : words.whole} {outdated && <Badge>{words.outdated}</Badge>} {resolved && <Badge tone="ok">{words.resolved}</Badge>}</h4>
@@ -205,9 +210,10 @@ function Thread({ pullId, thread: { id, path, line, resolved, outdated, comments
         <div key={remark} className="pull-remark">
           <p className="facts"><strong><bdi>{author}</bdi></strong>{!trusted && <Badge tone="warn">{words.stranger}</Badge>}{at && <span>{formatWhen(at)}</span>}</p>
           <Markdown text={text} />
+          {!trusted && <FixStranger pull={pull} commentId={remark} author={author} />}
         </div>
       ))}
-      <Answer label={path ? words.answer : words.remark} pullId={pullId} threadId={path ? id : null} />
+      <div className="row-actions"><Answer label={path ? words.answer : words.remark} pullId={pull.id} threadId={path ? id : null} /><FixThread pull={pull} thread={thread} /></div>
     </article>
   );
 }

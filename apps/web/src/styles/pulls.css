@@ -12,7 +12,8 @@
 .pull-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; overflow-wrap: anywhere; }
 .pull-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
 .pull-part > h3 { font-size: 1rem; }
-.pull-part > .button, .pull-thread > .button { justify-self: start; }
+.pull-part > .button { justify-self: start; }
+.pull-answer { flex: 1 1 100%; }
 .pull-text { overflow-wrap: anywhere; }
 .pull-checks { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
 .pull-check { display: flex; align-items: center; gap: 0.6rem; }

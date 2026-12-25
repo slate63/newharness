@@ -19,7 +19,9 @@ export class FileError extends UserError {
 }
 /** What a file is to hold. What comes in parts has to come quickly, because every other change to the workspace waits until it is written. */
 export type Content = Uint8Array | AsyncIterable<Uint8Array>;
-export type FileStat = { kind: "file" | "folder" | "link" | "other"; bytes: number; modifiedMs: number; changedMs: number; inode: number; executable: boolean };
+/** `inode` and `bornMs`: its number and when it was made, read where it was made. A disk gives the number of a folder that is gone to the next one, so only both together say which one is meant. */
+export type MadeFolder = { path: string; inode: number; bornMs: number };
+export type FileStat = { kind: "file" | "folder" | "link" | "other"; bytes: number; modifiedMs: number; changedMs: number; /** When it was made, where the disk knows it. */ bornMs: number; inode: number; executable: boolean; /** Who may read, write and run it, as the disk has it: nine bits. */ mode: number };
 
 /** Paths are relative to the root, with `/`. "" is the root itself. Every function answers EINVAL for a path that is not plain, and ENOTDIR for one that leads through a link. */
 export interface WorkspaceFiles {
@@ -35,11 +37,11 @@ export interface WorkspaceFiles {
   hash(path: string): Promise<string | null>;
   /**
    * Makes the folders above it. `base` is the hash the file must still have, or null when there may be none; left out, any regular file is replaced.
-   * EISDIR for a folder, EINVAL for a link or a special file. `executable` left out: as it was.
+   * EISDIR for a folder, EINVAL for a link or a special file. `executable` left out: as it was. `mode`: all of the file's rights, for one that is put back. `made`: as for `makeFolder`.
    */
-  writeBytes(path: string, content: Content, options?: { base?: string | null; executable?: boolean }): Promise<{ created: boolean; hash: string }>;
-  /** Makes the folders above it too. One that is there already is fine. */
-  makeFolder(path: string): Promise<void>;
+  writeBytes(path: string, content: Content, options?: { base?: string | null; executable?: boolean; mode?: number; made?: MadeFolder[] }): Promise<{ created: boolean; hash: string }>;
+  /** Makes the folders above it too. One that is there already is fine. `made`: gets each folder at once when it is made, so that it is known also when this fails. */
+  makeFolder(path: string, made?: MadeFolder[]): Promise<void>;
   /**
    * A folder that holds something only with `everything`; ENOTEMPTY otherwise. A link is removed, not followed. Refused when it holds a name protected for this caller.
    * With `expected`, everything is first shown to it, and ECHANGED when it does not know one of them. Should one turn up while others are being removed, it stays, and so does what was not removed yet.
@@ -269,7 +271,7 @@ function said(error: unknown, path: string, changing = false): unknown {
 
 function describe(stat: Stats): FileStat {
   const kind = stat.isFile() ? "file" : stat.isDirectory() ? "folder" : stat.isSymbolicLink() ? "link" : "other";
-  return { kind, bytes: stat.size, modifiedMs: stat.mtimeMs, changedMs: stat.ctimeMs, inode: stat.ino, executable: kind === "file" && (stat.mode & 0o100) !== 0 };
+  return { kind, bytes: stat.size, modifiedMs: stat.mtimeMs, changedMs: stat.ctimeMs, bornMs: stat.birthtimeMs, inode: stat.ino, executable: kind === "file" && (stat.mode & 0o100) !== 0, mode: stat.mode & 0o777 };
 }
 /** Another stamp means that something wrote to the file or took its place. */
 const stampOf = (stat: Stats | undefined) => stat && [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(":");
@@ -307,6 +309,9 @@ function setMode(descriptor: number, mode: number): void {
 }
 /** Whoever may read a file may run it, or nobody may. */
 const runnable = (mode: number, on: boolean) => (on ? mode | 0o100 | ((mode & 0o044) >> 2) : mode & ~0o111);
+type Rights = { executable?: boolean; mode?: number };
+/** What a file gets that had, or as a new one would have, `mode`. */
+const rightsFrom = (mode: number, rights: Rights) => { const wanted = rights.mode === undefined ? mode : rights.mode & 0o777; return rights.executable === undefined ? wanted : runnable(wanted, rights.executable); };
 
 /** What a write that was cut short left behind. It counts for nothing, because nobody can see it. A folder of such a name is somebody else's. */
 const isLeftOver = (name: Buffer, stat: Stats) => stat.isFile() && isTemporary(name.toString());
@@ -394,13 +399,13 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     return placed(descriptor, root);
   };
   /** Opens a folder step by step. With `made`, those that are missing are made and named there. */
-  const reach = (steps: readonly string[], path: string, made?: string[]): Folder => {
+  const reach = (steps: readonly string[], path: string, made?: MadeFolder[]): Folder => {
     let folder = top();
     for (const [index, step] of steps.entries()) {
       try {
         let next = enter(folder, step);
         if (!next && made && !look(folder, step)) {
-          try { inFolder(folder.at, (at) => mkdirSync(`${at}/${step}`)); made.push(steps.slice(0, index + 1).join("/")); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+          try { made.push({ path: steps.slice(0, index + 1).join("/"), ...inFolder(folder.at, (at) => { mkdirSync(`${at}/${step}`); const { ino, birthtimeMs } = lstatSync(`${at}/${step}`); return { inode: ino, bornMs: birthtimeMs }; }) }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
           next = enter(folder, step);
         }
         if (!next) throw look(folder, step) ? notThrough(path) : missing(path);
@@ -411,7 +416,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
     return folder;
   };
   const split = (path: string) => { const steps = path.split("/"); return { above: steps.slice(0, -1), name: steps.at(-1) as string }; };
-  const inFolderOf = async <T>(path: string, work: (folder: Folder, name: string) => T | Promise<T>, made?: string[]): Promise<T> => {
+  const inFolderOf = async <T>(path: string, work: (folder: Folder, name: string) => T | Promise<T>, made?: MadeFolder[]): Promise<T> => {
     const { above, name } = split(path);
     return within(reach(above, path, made), (folder) => work(folder, name));
   };
@@ -473,24 +478,23 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
   };
 
   /** The old bytes are put back when the new ones do not fit. */
-  const writeInPlace = (path: string, content: Content, base: string | null | undefined, executable: boolean | undefined) => inFile(path, constants.O_RDWR, async (descriptor, stat) => {
+  const writeInPlace = (path: string, content: Content, base: string | null | undefined, rights: Rights) => inFile(path, constants.O_RDWR, async (descriptor, stat) => {
     if (stat.size > largestInPlace) throw new FileError("EFBIG", `${path} is ${(stat.size / 1048576).toFixed(1)} MB, too large to change while a command uses it.`);
     const old = await readAt(descriptor, 0, stat.size);
     if (base !== undefined && base !== createHash("sha256").update(old).digest("hex")) throw changedSince(path);
     try {
       const hash = await fill(descriptor, content);
-      if (executable !== undefined) setMode(descriptor, runnable(stat.mode & 0o777, executable));
+      setMode(descriptor, rightsFrom(stat.mode & 0o777, rights));
       return { created: false, hash };
     } catch (error) { await fill(descriptor, old).catch(() => undefined); throw error; }
   });
-  const writeAndRename = async (path: string, content: Content, base: string | null | undefined, executable: boolean | undefined) => {
+  const writeAndRename = async (path: string, content: Content, base: string | null | undefined, rights: Rights, made: MadeFolder[] = []) => {
     const before = await statOf(path);
     if (before) mustBeFile(before, path);
     if (base !== undefined && base !== (before ? await hashAt(path) : null)) throw changedSince(path);
-    const made: string[] = [];
     try {
       return await inFolderOf(path, async (folder, name) => {
-        const mode = before ? before.mode & 0o777 : 0o644;
+        const mode = rightsFrom(before ? before.mode & 0o777 : 0o644, rights);
         const own = `.nh-${randomBytes(6).toString("hex")}.tmp`;
         const isThere = (there: boolean) => options.temporary?.([...split(path).above, own].join("/"), there);
         isThere(true);
@@ -500,7 +504,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
         if (descriptor === undefined) throw missing(path);
         try {
           let hash: string;
-          try { setMode(descriptor, executable === undefined ? mode : runnable(mode, executable)); hash = await fill(descriptor, content); } finally { await closeFile(descriptor); }
+          try { setMode(descriptor, mode); hash = await fill(descriptor, content); } finally { await closeFile(descriptor); }
           const now = look(folder, name);
           if (now) mustBeFile(now, path);
           if (base !== undefined && stampOf(now) !== stampOf(before)) throw changedSince(path);
@@ -510,7 +514,8 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
         } catch (error) { try { unlinkIn(folder, own); isThere(false); } catch { /* The first failure is the one to tell. */ } throw error; }
       }, made);
     } catch (error) {
-      for (const folder of made.toReversed()) await inFolderOf(folder, (above, name) => rmdirIn(above, name)).catch(() => undefined);
+      // Another folder can have the name by now, and that one is not ours.
+      for (const { path: folder, inode, bornMs } of made.toReversed()) await inFolderOf(folder, (above, name) => { const now = look(above, name); if (now?.ino === inode && now.birthtimeMs === bornMs) rmdirIn(above, name); }).catch(() => undefined);
       throw error;
     }
   };
@@ -533,11 +538,11 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       return readAt(descriptor, from, Math.max(0, Math.min(length, size - from)));
     })),
     hash: (path) => reading(path, () => hashAt(path)),
-    writeBytes: (path, content, { base, executable } = {}) => changing([path], async () => {
+    writeBytes: (path, content, { base, made, ...rights } = {}) => changing([path], async () => {
       permitNoFolder(path);
-      return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, content, base, executable) : writeAndRename(path, content, base, executable);
+      return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, content, base, rights) : writeAndRename(path, content, base, rights, made);
     }),
-    makeFolder: (path) => changing([path], () => within(reach(path === "" ? [] : path.split("/"), path, []), () => undefined)),
+    makeFolder: (path, made = []) => changing([path], async () => { await within(reach(path === "" ? [] : path.split("/"), path, made), () => undefined); }),
     remove: (path, { everything = false, expected } = {}) => changing([path], () => {
       const check: Visit = (below, stat, name) => { if (expected && !isLeftOver(name, stat) && !expected(below, describe(stat))) throw changedSince(below); };
       if (options.keepsAll) throw new FileError("EACCES", options.keepsAll);

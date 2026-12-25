@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, fsync, futimesSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, unlinkSync, utimesSync, writeFile } from "node:fs";
+import { closeSync, fsync, fsyncSync, futimesSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, unlinkSync, utimesSync, writeFile } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -57,6 +57,12 @@ export function readFolder(bytes: Buffer): FolderEntry[] | undefined {
   return entries;
 }
 
+function syncFolder(folder: string): void {
+  // Windows refuses this for a folder.
+  if (process.platform === "win32") return;
+  const opened = openSync(folder, "r");
+  try { fsyncSync(opened); } finally { closeSync(opened); }
+}
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code ?? "";
 function said(error: unknown): unknown {
   if (codeOf(error) === "ENOENT") return new UserError("not-found", "What these files belong to no longer exists.");
@@ -75,12 +81,24 @@ export class Objects {
   readonly #root: string;
   /** Contents that were read and are no folders, so that they are not read at every cleaning. */
   #plain = new Set<string>();
+  /** Folders whose own names are on the disk for certain. */
+  readonly #lasting = new Set<string>();
   constructor(root: string) { this.#root = root; }
 
   #path(hash: string): string { return join(this.#root, "objects", checkHash(hash).slice(0, 2), hash.slice(2)); }
 
-  /** `room` is asked before anything is written, and refuses by throwing. */
-  async put(bytes: Uint8Array, room?: (bytes: number) => Promise<void>): Promise<string> {
+  /** `room` is asked before anything is written, and refuses by throwing. `lasting`: also its name is on the disk when this is done, so that it is there after a power cut. */
+  async put(bytes: Uint8Array, room?: (bytes: number) => Promise<void>, lasting = false): Promise<string> {
+    const hash = await this.#put(bytes, room);
+    if (!lasting) return hash;
+    const folder = join(this.#path(hash), "..");
+    syncFolder(folder);
+    // Those above it only change when a folder is made.
+    if (!this.#lasting.has(folder)) for (const above of [join(this.#root, "objects"), this.#root, join(this.#root, "..")]) syncFolder(above);
+    this.#lasting.add(folder);
+    return hash;
+  }
+  async #put(bytes: Uint8Array, room?: (bytes: number) => Promise<void>): Promise<string> {
     const hash = await hashOf(bytes);
     // First made young, then read: a cleaning that comes between leaves it, or it is found missing here.
     if (this.#touch(hash) && await this.#isWhole(hash)) return hash;
@@ -164,6 +182,14 @@ export class Objects {
       freed += now.size;
     }
     return { freed };
+  }
+  /** Removes every content but these at once, however young, and whatever was not finished. Only for a store with one user, who keeps nothing else just now. */
+  async keepOnly(names: ReadonlySet<string>): Promise<void> {
+    const objects = join(this.#root, "objects"), unfinished = join(this.#root, "unfinished");
+    for (const start of await orNothing(readdir(objects)) ?? []) {
+      for (const rest of await orNothing(readdir(join(objects, start))) ?? []) if (isHash(start + rest) && !names.has(start + rest)) rmSync(join(objects, start, rest), { force: true });
+    }
+    for (const name of await orNothing(readdir(unfinished)) ?? []) rmSync(join(unfinished, name), { force: true });
   }
   async #stored(): Promise<{ hash: string; at: number }[]> {
     const objects = join(this.#root, "objects");

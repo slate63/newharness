@@ -1,2 +1,0 @@
-import type { HeldFolder } from "@newharness/protocol/holder";
-export const held = (more: Partial<HeldFolder> = {}): HeldFolder => ({ id: "f1", name: "Folder", paused: false, mode: "accept-edits", trusted: false, answersFromWeb: true, undo: false, commands: { engine: "none", reason: "", background: false, network: false }, git: null, place: "here", move: "so", instructionFiles: ["AGENTS.md"], ...more });

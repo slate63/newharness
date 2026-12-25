@@ -39,7 +39,7 @@ Before the assistant changes a file in a folder that a person linked from their 
 - While folders are swapped for others again and again, a file can be named as changed by somebody else although only its folder was. It waits for a yes. A change that failed at such a moment stays open until its folder is there again, and until then the assistant cannot change that file.
 - When the app ends in the middle of a write, an unfinished file named `.nh-….tmp` can stay beside the file. The assistant never sees it, and the file itself is whole.
 - On a Mac a file is moved in several steps. When the app ends between them, the file lies under such a name, and putting it back takes the kept content. A file over 64 MB has none, so there it has to be renamed by hand.
-- Before each change the old content is read and written once more, and the disk is waited for twice.
+- Before each change the old content is read and written once more, and the disk is waited for twice. The folders on the way are looked at too: writing a file that lies three folders deep takes 21 calls to the files instead of one. On a network disk that can be felt.
 - When somebody deletes a folder for good, the files in it are named each time everything is put back, until 30 days have passed. The server's going back to a message is refused for that long.
 - Two linked folders with the same large file keep it twice.
 - Going back to a message works only for messages in which the assistant used the folder. For another one the computer says that it kept nothing for it.

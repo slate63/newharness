@@ -298,7 +298,9 @@ test("the real server: ask, hide, come back, open in the window, sign out, and e
   running = await launch(address, { folder });
   await ownPage(running, "address");
   await pressKeys(running);
-  await expect.poll(async () => (await windows(running)).filter(({ url, isVisible }) => isVisible && isQuick(url)).length).toBe(0);
+  // The empty small window goes, and the one that asks for the address is there.
+  await expect.poll(async () => (await windows(running)).length, { timeout: 15_000 }).toBe(2);
+  expect((await windows(running)).some(({ url, isVisible }) => isVisible && url.endsWith("address.html"))).toBe(true);
   console.log("NO SERVER", process.platform, JSON.stringify(await windows(running)));
   await exit(running);
 });

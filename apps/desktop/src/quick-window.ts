@@ -40,7 +40,12 @@ class QuickWindow {
     const window = makePageWindow(own, origins, {
       path: address, holdsWork: false,
       // There is nothing to show. The main window says what is wrong and asks for another address, and the next press begins anew.
-      onLost: () => { window.destroy(); bringForward(main); return Promise.resolve(); },
+      onLost: () => {
+        const isSeen = window.isVisible();
+        window.destroy();
+        if (isSeen) bringForward(main);
+        return Promise.resolve();
+      },
     }, {
       width: 560, height: 520, minWidth: 360, minHeight: 320, show: false, center: true, minimizable: false, maximizable: false, fullscreenable: false, autoHideMenuBar: true,
       backgroundColor: nativeTheme.shouldUseDarkColors ? "#161616" : "#ffffff",

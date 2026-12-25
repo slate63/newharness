@@ -35,6 +35,7 @@ Before the assistant changes a file in a folder that a person linked from their 
 ## What is given up
 
 - When the app ends in the middle of a write, an unfinished file named `.nh-….tmp` can stay beside the file. The assistant never sees it, and the file itself is whole.
+- On a Mac a file is moved in several steps. When the app ends between them, the file lies under such a name, and putting it back takes the kept content. A file over 64 MB has none, so there it has to be renamed by hand.
 - Before each change the old content is read and written once more, and the disk is waited for twice.
 - When somebody deletes a folder for good, the files in it are named each time everything is put back, until 30 days have passed. The server's going back to a message is refused for that long.
 - Two linked folders with the same large file keep it twice.

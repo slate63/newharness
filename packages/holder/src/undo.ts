@@ -186,6 +186,8 @@ export class FolderUndo {
       const isAfter = isFile(now) && isFile(change.after) && !onlyRights ? now.hash === change.after.hash : same(now, change.after);
       if (!isAfter) whole = false;
       if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after });
+      // A file takes the place of a folder in two steps, and the other way round. It ended between them.
+      else if (now === null && change.before !== null && change.after !== null && isFile(change.before) !== isFile(change.after)) done.push({ ...change, after: null });
       // Neither what it was nor what it should be: somebody else was there. What was kept stays, and it is named when it is put back.
       else if (!same(now, change.before)) done.push(change);
     }

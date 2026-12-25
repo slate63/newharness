@@ -125,7 +125,8 @@ it("a terminal takes one line at a time in the built-in shell, stops one, and re
     const rootFor = workspaceManager.rootFor.bind(workspaceManager);
     workspaceManager.rootFor = (whose, which) => ({ ...rootFor(whose, which), commands: "read" });
     const reading = await open();
-    expect(await reading.line("echo x > b.txt; cat src/a.txt")).toMatch(/b\.txt cannot be changed: this folder can only be read here\.[^]*\r\n1\r\n|\r\n1\r\n[^]*b\.txt cannot be changed: this folder can only be read here\./);
+    expect(await reading.line("echo x > b.txt")).toContain("b.txt cannot be changed: this folder can only be read here.");
+    expect(await reading.line("cat src/a.txt")).toContain("\r\n1\r\n");
     expect(reading.shown()).toMatch(/^This folder can only be read here\.\r\n/);
     expect(existsSync(join(folder, "b.txt"))).toBe(false);
     // With its workspace it ends, also while a line runs.

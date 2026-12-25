@@ -58,6 +58,8 @@ function ask(socket: Duplex, port: number, within: number): Promise<"ok" | "no" 
     };
     const timer = setTimeout(gone, Math.max(0, within));
     socket.on("data", take).once("end", gone).once("close", gone);
+    // It was paused, and a listener alone does not end that.
+    socket.resume();
     socket.write(`HTTP/1.1 200 ${port}\r\n\r\n`);
   });
 }
@@ -142,7 +144,7 @@ export class Doors {
     joinBoth(socket, other);
   }
 
-  /** A connection to a port that a command opened; undefined when nothing answers there within 5 seconds. */
+  /** A connection to a port that a command opened; undefined when nothing answers there within 5 seconds. It is paused, so that nothing is lost: pipe it, or listen and resume it. */
   async connect(key: string, port: number): Promise<Duplex | undefined> {
     const door = this.#doors.get(key);
     // A port it was given from another command only leads back to that one.

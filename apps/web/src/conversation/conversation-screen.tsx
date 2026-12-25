@@ -21,6 +21,7 @@ import { loadPanel, openItem, panel } from "../state/panel.ts";
 import { link } from "../state/session.ts";
 import { useFeature, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
+import { showTerminals, terminalBlock } from "../state/terminals.ts";
 import { showToast } from "../state/toasts.ts";
 import { useWorkspace } from "../state/workspaces.ts";
 import { canCopy, CopyLine } from "../workspaces/copies.tsx";
@@ -182,6 +183,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         {items.length > 0 && <Button look="quiet" small icon="panel" aria-expanded={open === "items"} hint={strings.panel.openHint} aria-label={`${strings.panel.label}: ${strings.panel.open(items.length)}`} onClick={toggle("items")}><span className="only-wide">{strings.panel.open(items.length)}</span></Button>}
         {made && made.length > 0 && <Button look="quiet" small icon="folder" aria-expanded={open === "files"} hint={strings.files.openHint} aria-label={strings.files.button(present)} onClick={toggle("files")}><span className="only-wide">{strings.files.button(present)}</span></Button>}
         {isAgent && conversation.workspaceId && <Button look="quiet" small icon="box" aria-expanded={open === "workspace"} hint={strings.workfiles.openHint} aria-label={strings.workfiles.title} onClick={toggle("workspace")}><span className="only-wide">{strings.workfiles.button}</span></Button>}
+        {isAgent && workspace && <Button look="quiet" small icon="terminal" aria-expanded={open === "terminal"} hint={strings.terminals.openHint} aria-label={strings.terminals.title} blocked={open === "terminal" ? null : terminalBlock(workspace)} onClick={() => { toggle("terminal")(); if (open !== "terminal") void showTerminals(workspace.id); }}><span className="only-wide">{strings.terminals.title}</span></Button>}
         {isAgent && <Button look="quiet" small icon="changes" aria-expanded={open === "changes"} aria-label={`${strings.agent.changes}: ${strings.agent.files(changed)}`} onClick={toggle("changes")}><span className="only-wide">{strings.agent.changes}</span>{changed > 0 && <span className="button-count">{changed}</span>}</Button>}
         <Button look="quiet" small icon="gauge" aria-expanded={open === "performance"} hint={words.detailsHint} aria-label={words.details} onClick={toggle("performance")}><span className="only-wide">{words.details}</span></Button>
       </ScreenHead>

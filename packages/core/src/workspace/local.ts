@@ -33,7 +33,7 @@ export class LocalWorkspace implements Workspace {
   /** Resolves once the places before that one have ended. */
   #ended: Promise<void> = Promise.resolve();
 
-  constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts" | "ended" | "author">> & { commands: Commands; takeTurn?: Workspace["takeTurn"]; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
+  constructor(options: Pick<EnginePlace, "roots" | "spillFolder"> & Partial<Pick<EnginePlace, "files" | "egressSocket" | "refusedHosts" | "hosts" | "ended" | "author" | "guard">> & { commands: Commands; takeTurn?: Workspace["takeTurn"]; of?: Pick<EnginePlace, "userId" | "conversationId" | "workspaceId"> }) {
     this.#commands = options.commands;
     this.#takeTurn = options.takeTurn ?? (async () => {});
     this.#place = {
@@ -41,7 +41,7 @@ export class LocalWorkspace implements Workspace {
       // A list that covers everything is no limit.
       files: options.files && !mayWriteAll(options.files, "") ? options.files : null,
       egressSocket: options.egressSocket ?? (async () => undefined), refusedHosts: options.refusedHosts ?? (() => []), hosts: options.hosts ?? (() => []),
-      ...(options.ended ? { ended: options.ended } : {}), ...(options.author ? { author: options.author } : {}),
+      ...(options.ended ? { ended: options.ended } : {}), ...(options.author ? { author: options.author } : {}), ...(options.guard ? { guard: options.guard } : {}),
     };
   }
   get commands(): CommandStatus { return this.#commands.status(); }

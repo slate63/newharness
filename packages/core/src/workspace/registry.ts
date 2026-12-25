@@ -7,8 +7,9 @@ import { rootOf } from "../online/root.ts";
 import type { UserSpace } from "../users/space.ts";
 import { LocalWorkspace } from "./local.ts";
 import type { Engines } from "./engines/engines.ts";
-import { runsInSandbox } from "./engines/sandbox.ts";
+import { runsInSandbox, terminalInSandbox } from "./engines/sandbox.ts";
 import type { GitAuthor } from "./git/git-work.ts";
+import { noGuard, type ProtectedGuard } from "./protected.ts";
 import type { Root, Workspace } from "./workspace.ts";
 
 /** What a file tool of the model is about to do. `base` is the hash of what stands at `path`, or null for nothing. A move names its new path in `to`. */
@@ -44,6 +45,8 @@ export class Workspaces {
   alsoReads: (space: UserSpace) => readonly Root[] = () => [];
   /** Whose name the commits carry that this person's assistant makes with a command. Null: the assistant's own. Set by the feature for commits. */
   authorFor: (space: UserSpace) => GitAuthor | null = () => null;
+  /** Remembers which protected files others than its commands put into a workspace from now on; set by the feature `terminals`. */
+  guardFor: (space: UserSpace, workspaceId: string) => ProtectedGuard = noGuard;
 
   constructor(engines: Pick<Engines, "status" | "open">) { this.#engines = engines; }
 
@@ -69,6 +72,7 @@ export class Workspaces {
       files: writableFiles(conversation), spillFolder: parts.spill, refusedHosts: () => this.refusedHosts(conversation.id),
       egressSocket: () => this.egressSocket(space, conversation), hosts: () => this.hosts(space, conversation),
       ended: () => this.backgroundEnded(space, conversation.id), author: () => this.authorFor(space),
+      guard: () => (conversation.kind === "agent" && conversation.workspaceId ? this.guardFor(space, conversation.workspaceId) : noGuard()),
       takeTurn: (signal, say) => this.takeTurn(space, conversation, signal, say),
       of: { userId: space.id, conversationId: conversation.id, workspaceId: conversation.kind === "agent" ? conversation.workspaceId : null },
       commands: { status: () => this.#engines.status(space, conversation), open: (place) => this.#engines.open(space, conversation, place) },
@@ -79,8 +83,10 @@ export class Workspaces {
   }
   /** The workspace if the conversation has used one, without making it. */
   opened(conversationId: string): Workspace | undefined { return this.#open.get(conversationId); }
-  /** Whether a command runs in the sandbox in this workspace now, in any conversation. */
-  commandRuns(workspaceId: string): boolean { return runsInSandbox(workspaceId); }
+  /** Whether a command runs in the sandbox in this workspace now, in any conversation, or a terminal is open there. Either has the protected files mounted. */
+  commandRuns(workspaceId: string): boolean { return runsInSandbox(workspaceId) || terminalInSandbox(workspaceId); }
+  /** The same without terminals, because one that only waits for its person is in nobody's way. */
+  commandWorks(workspaceId: string): boolean { return runsInSandbox(workspaceId); }
   skillFolder(space: UserSpace, conversationId: string, name: string): string { return join(space.conversationFolder(conversationId), "skills", name); }
   async close(conversationId: string): Promise<void> {
     const workspace = this.#open.get(conversationId);

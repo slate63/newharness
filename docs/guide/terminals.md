@@ -1,0 +1,49 @@
+# The terminal
+
+Open a shell of your own in a workspace, in the browser. You can start programs there, watch them, answer them and stop them.
+
+## Open one
+
+- In a conversation that works in a workspace, press **Terminal** at the top. It opens beside the conversation.
+- On the page of a workspace, press **Terminal**. It opens on a page of its own.
+
+**New terminal** opens another one. A dot beside its name means that a program is running in it. **Close** ends the terminal and everything in it.
+
+A terminal goes on when you leave the page, close the browser or lose the connection. Come back and you see what was printed meanwhile, as far as it is kept: about the newest 256 KB. Two pages can show the same terminal. The one you click into sets its size.
+
+A terminal ends when you type `exit`, when nobody used it for 12 hours, when you are signed out everywhere, and when the server restarts. You can have 4 running at a time, and the whole server 12.
+
+## What it can do
+
+It runs in the same command sandbox as the commands of the assistant, with Python, Node, git and the common tools of Linux. It sees the files of the workspace and nothing else of the server. It reaches only the hosts that are allowed for that workspace. In a folder that you may only read, it can only read.
+
+- Long output opens in `less`: Space goes on, `q` leaves. There is no `vim`. Edit files on the page of the workspace.
+- Start files such as `.bashrc` and `.profile` in the workspace are not read.
+- Your terminals of one workspace share a `/tmp` of their own, which the assistant does not see. It stays until the workspace is deleted.
+- Commits carry the name and address that you saved for git. Without them they carry "Assistant".
+- While a program is running, the branch cannot be switched and nothing can be pulled. Stop the program first.
+
+**Settings of other tools are protected.** Files such as `.vscode` or `.mcp.json` can make a program run something later. One that exists cannot be changed in the terminal. One that is new is taken away again when the terminal ends, and its last line says so. You find it in the history of the workspace's files and can bring it back from there.
+
+## With the assistant
+
+The assistant sees nothing of your terminal and types nothing into it. To show it something, select the text and press **Add to message**: up to 20,000 characters go with your next message as `terminal.txt`.
+
+Under the terminal, **Commands of the assistant** lists what the assistant left running in this conversation, with its output and **Stop**.
+
+## Keyboard and screen readers
+
+Every key goes to the program, Tab and Escape too. To leave the terminal with the keyboard, press Escape, then Tab. The speaker below the terminal switches on **Read the output aloud** for a screen reader. This browser remembers it.
+
+A web address in the output can be clicked. You see the whole address first and decide whether to open it.
+
+## When it does not work
+
+| What you see | What it means |
+|---|---|
+| "Commands cannot run on this server, so there is no terminal." | Ask the administrator. **Server settings**, **Commands** says why |
+| "A terminal needs the command sandbox, which this server does not have." | The server runs commands in its [built-in shell](commands.md), which has no terminal |
+| "No connection. The program goes on." | The page connects again by itself |
+| "The server was restarted. Open a new terminal." | What ran in it has ended. The files are still there |
+| "[Earlier output is not kept.]" | More was printed than is kept. Write long output into a file |
+| "A command is still running in a terminal of this workspace. Stop it first." | Press Ctrl+C in that terminal, or close it |

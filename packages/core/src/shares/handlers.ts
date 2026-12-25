@@ -5,6 +5,7 @@ import type { Handlers, Services } from "../server/services.ts";
 import { now } from "../storage/ids.ts";
 import { pageScriptsAllowed } from "../web/policies.ts";
 import { copyOf, packed, secretQuestion, secretsIn } from "./copy.ts";
+import { goOnWith, keepItem } from "./take.ts";
 import { mostShares, notShared, sharesOf, type ShareStore, type StoredShare } from "./store.ts";
 
 const day = 86_400_000;
@@ -142,6 +143,24 @@ export const shareHandlers: Handlers = {
         if (audience) s.accounts.audit(user.username, next.kind === "chat" ? "changed who a shared chat is for" : "changed who a shared item is for", howMany(next.audience, after));
         tellShare(s, next, [...before, ...after], share.audience === "everyone" || next.audience === "everyone");
         return { ...described(store, next), secret: null };
+      } finally { release(); }
+    },
+  },
+  "shares.copy": {
+    run: async ({ id }, { user, space }, s) => {
+      mustBeOn(s);
+      const store = sharesOf(s);
+      const open = (): StoredShare => { const share = opensFor(s, store, id, user.id); if (!share) throw notShared(); return share; };
+      const release = await s.disk.ensureRoom(user.id, open().bytes);
+      try {
+        // It can have been withdrawn while the room was counted.
+        const share = open();
+        const copy = store.read(share);
+        if (share.ownerId !== user.id && store.seen(share.id, user.id)) s.bus.toUser(user.id, { type: "shares.changed" });
+        if (copy.kind === "item") return keepItem(s, space, copy);
+        const chat = goOnWith(s, user, space, copy);
+        s.engine.announce(space, chat.id);
+        return { conversationId: chat.id, itemId: null };
       } finally { release(); }
     },
   },

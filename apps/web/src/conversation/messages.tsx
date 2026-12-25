@@ -57,12 +57,13 @@ export function Switcher({ id, versions, busy }: { id: string; versions: Version
 }
 
 export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind }: { id: string; item: Of<"user">; busy: boolean; onRewind: ((event: EventOf<"user">) => void) | null }) {
-  const { event, versions, refused } = item;
+  const { event, versions, refused, isCopied } = item;
+  const who = isCopied ? strings.shares.copied : words.you;
   const [editing, setEditing] = useState(false);
   const { text, attachments } = event.body;
   return (
-    <article className="message message-user" aria-label={words.you} data-event={event.id}>
-      <header className="message-head"><strong>{words.you}</strong><time dateTime={event.at}>{formatWhen(event.at)}</time></header>
+    <article className="message message-user" aria-label={who} data-event={event.id}>
+      <header className="message-head"><strong>{who}</strong><time dateTime={event.at}>{formatWhen(event.at)}</time></header>
       {event.body.skill && <p className="started"><Icon name="skill" size={14} />{strings.skills.startedWith(event.body.skill)}</p>}
       {event.body.about && !editing && <AboutLine about={event.body.about} />}
       {editing ? <EditMessage id={id} event={event} busy={busy} onClose={() => setEditing(false)} /> : <p className="user-text" dir="auto"><WithChatLinks text={text} /></p>}
@@ -134,7 +135,7 @@ export const Reply = memo(function Reply({ id, item, live, waiting, busy, newest
   const label = useStore(models, () => answeredLabel(last?.body.answeredBy ?? last?.body.model ?? ""));
   return (
     <article className="message message-reply" aria-label={words.assistant}>
-      <header className="message-head"><strong>{label}</strong>{last && <time dateTime={last.at}>{formatWhen(last.at)}</time>}</header>
+      <header className="message-head"><strong>{label || words.assistant}</strong>{last && <time dateTime={last.at}>{formatWhen(last.at)}</time>}</header>
       <Steps id={id} steps={steps} live={live} waiting={waiting} plan={parts} />
       {!live && last && (
         <>
@@ -251,6 +252,7 @@ function NoticeView({ label, text }: { label: string; text: string }) {
   if (kind === "comments") return <details className="quiet-note"><summary>{strings.comments.count(Number(name))}</summary><pre className="subject" tabIndex={0}><code>{text}</code></pre></details>;
   const told = itemTold(label, text) ?? researchTold(label, text);
   if (told) return <p className="quiet-note" title={text}>{told}</p>;
+  if (label === "shared-from") return <p className="marker" role="note"><span dir="auto">{text.split("\n")[0]}</span></p>;
   if (label === "picture-refused") return <p className="quiet-note">{text}</p>;
   const known = strings.agent.notices[label] ?? strings.starts.notices[label] ?? linkedChatSaid[kind];
   if (known) return <p className="quiet-note" title={text}>{known}</p>;

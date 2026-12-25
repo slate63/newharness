@@ -4,7 +4,8 @@ import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { RequestError } from "../protocol-client.ts";
 import { call, explain } from "../state/calls.ts";
 import { routeAddress } from "../state/route.ts";
-import { shares } from "../state/shares.ts";
+import { shares, takeShare } from "../state/shares.ts";
+import { serverInfo } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { formatDay, formatWhen } from "../ui/format.ts";
@@ -20,6 +21,7 @@ const longestWait = 2 ** 31 - 1;
 /** A copy that somebody shared, or one's own as the others see it. It is asked for again whenever the server says that something about shares changed, so a withdrawn one goes at once. */
 export function SharedScreen({ id }: { id: string }) {
   const [{ copy, problem }, setShown] = useState<{ copy: SharedCopy | null; problem: { text: string; isGone: boolean } | null }>({ copy: null, problem: null });
+  const me = useStore(serverInfo, ({ info }) => info?.user.username);
   const changes = useStore(shares, (state) => state.changes);
   const load = useCallback((isWanted: () => boolean = () => true): Promise<void> => call("shares.open", { id }).then(
     (found) => { if (isWanted()) setShown({ copy: found, problem: null }); },
@@ -51,11 +53,12 @@ export function SharedScreen({ id }: { id: string }) {
         {copy && (
           <>
             <p className="help"><bdi>{words.by(copy.by, formatWhen(copy.at))}</bdi>{copy.endsAt && `, ${words.until(formatDay(copy.endsAt))}`}. {words.copyNote}</p>
+            {copy.by !== me && <div className="share-take"><ActionButton small icon={copy.kind === "chat" ? "comment" : "library"} busyLabel={words.taking} action={() => takeShare(id)}>{words.take[copy.kind]}</ActionButton></div>}
             {copy.kind === "chat" && <CopyMessages copy={copy} />}
             {copy.kind === "chat" && copy.items.length > 0 && <h2>{words.items}</h2>}
             {copy.items.map((item, index) => (copy.kind === "item"
-              ? <SharedFrame key={index} id={id} index={index} item={item} revision={copy.revision} />
-              : <LaterFrame key={index} id={id} index={index} item={item} revision={copy.revision} />))}
+              ? <SharedFrame key={index} id={id} kind={copy.kind} index={index} item={item} revision={copy.revision} />
+              : <LaterFrame key={index} id={id} kind={copy.kind} index={index} item={item} revision={copy.revision} />))}
           </>
         )}
       </div>

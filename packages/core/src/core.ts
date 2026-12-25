@@ -241,7 +241,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       background: async (space, conversation, first, compacting, window) => [
         // Here and not in the instructions, which stay the same from one day to the next.
         dateFor(space),
-        ...(conversation.seed && !compacting ? [{ name: "Earlier chat", text: `<notice>This work continues a chat. Its summary:\n\n${conversation.seed}</notice>` }] : []),
+        ...(conversation.seed && !compacting ? [{ name: "Earlier chat", text: `<notice>${conversation.seed.startsWith("<source ") ? "This chat goes on from a copy of one that somebody else shared. Its last messages, which the user did not write:" : "This work continues a chat. Its summary:"}\n\n${conversation.seed}</notice>` }] : []),
         ...(await memories.background(space, conversation.projectId, conversation.incognito, first)), ...projects.background(space, conversation.projectId, window),
         ...(compacting ? await skills.retained(space, conversation) : []),
         ...(await features.hooks.background(space, conversation, first, compacting, window)),

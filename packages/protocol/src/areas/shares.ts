@@ -42,9 +42,11 @@ export const sharesMethods = {
   "shares.create": method(z.object({ conversationId: id, itemId: id.optional(), audience: ShareAudience, follows: z.boolean(), days, despiteSecrets: z.boolean().optional() }), Shared),
   "shares.update": method(z.object({ id, audience: ShareAudience.optional(), follows: z.boolean().optional(), days: days.optional(), despiteSecrets: z.boolean().optional() }), Shared),
   "shares.withdraw": method(z.object({ id }), done),
+  /** Makes the copy the person's own: an item goes into their library, a chat becomes a new one of theirs. */
+  "shares.copy": method(z.object({ id }), z.object({ conversationId: id, itemId: id.nullable() })),
 };
 export const sharesAccess = {
-  "people.list": "read", "shares.preview": "read", "shares.list": "read", "shares.withMe": "read", "shares.open": "read", "shares.frame": "read",
+  "people.list": "read", "shares.preview": "read", "shares.list": "read", "shares.withMe": "read", "shares.open": "read", "shares.frame": "read", "shares.copy": "change",
   "shares.create": "browser", "shares.update": "browser", "shares.withdraw": "browser",
 } as const satisfies AccessOf<typeof sharesMethods>;
 export const sharesEvents = [

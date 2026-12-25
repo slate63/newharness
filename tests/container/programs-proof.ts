@@ -51,7 +51,7 @@ process.stdin.on("data", (d) => { rest += d; const lines = rest.split("\\n"); re
   if (method === "initialize") send({ jsonrpc: "2.0", id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "proof", version: "1" } } });
   else if (method === "tools/list") send({ jsonrpc: "2.0", id, result: { tools } });
   else if (method !== "tools/call") send({ jsonrpc: "2.0", id, error: { code: -32601, message: "no" } });
-  else if (params.name === "about") { const see = (p) => { try { return fs.readdirSync(p).sort(); } catch (e) { return e.code; } }; text(id, JSON.stringify({ key: process.env.API_KEY, pid: process.pid, host: require("node:os").hostname(), data: see("/data"), root: see("/"), home: fs.readFileSync(process.env.HOME + "/starts", "utf8").length, hidden: see("/bundle"), processes: see("/proc").filter((n) => /^\\\\d+$/.test(n)).length })); }
+  else if (params.name === "about") { const see = (p) => { try { return fs.readdirSync(p).sort(); } catch (e) { return e.code; } }; text(id, JSON.stringify({ key: process.env.API_KEY, pid: process.pid, host: require("node:os").hostname(), data: see("/data"), root: see("/"), home: fs.readFileSync(process.env.HOME + "/starts", "utf8").length, hidden: see("/bundle"), processes: see("/proc").filter((n) => /^\\d+$/.test(n)).length })); }
   else if (params.name === "big") text(id, "b".repeat(20 * 1024 * 1024));
   else if (params.name === "slow") setTimeout(() => text(id, "late"), 120000);
   else execFile("curl", ["-sm15", "-o", "/dev/null", "-w", "%{http_code}", "https://" + params.arguments.host], (e, out) => text(id, "status " + out));

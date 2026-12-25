@@ -1,20 +1,13 @@
-<<<<<<< HEAD
-import { mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-=======
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
->>>>>>> origin/main
+import { mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readConfig } from "../../../apps/server/src/config.ts";
 import { TestClient } from "../../fixtures/client.ts";
-<<<<<<< HEAD
-import { checkWav, quietWav } from "../../../packages/core/src/voice/wav.ts";
-=======
 import { addressOf } from "../../../packages/core/src/address/address.ts";
->>>>>>> origin/main
+import { checkWav, quietWav } from "../../../packages/core/src/voice/wav.ts";
 import { originsOf } from "../../../packages/core/src/web/origin.ts";
 import { interfaceHeaders, panelHeaders } from "../../../packages/core/src/web/policies.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";

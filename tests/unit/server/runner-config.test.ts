@@ -1,0 +1,20 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { readRunnerConfig } from "../../../apps/server/src/runner-config.ts";
+import { markOf, savePairing } from "../../../packages/holder/src/pairing.ts";
+import { writeJoinText } from "../../../packages/protocol/src/holder.ts";
+import { makeIdentity } from "../../../packages/protocol/src/holder-channel.ts";
+it("reads what a runner is started with", () => {
+  const NH_DATA_DIR = mkdtempSync(join(tmpdir(), "nh-rc-")); const text = (address: string, kind: "runner" | "desktop" = "runner") => ({ address, key: makeIdentity().key, code: makeIdentity().key, kind });
+  const wrong = { ok: false, reason: "NH_JOIN is not a join text. Copy the whole command from Settings, Computers." };
+  expect(readRunnerConfig({ NH_DATA_DIR, NH_JOIN: "nope" })).toEqual(wrong); expect(readRunnerConfig({ NH_DATA_DIR, NH_JOIN: writeJoinText(text("http://a", "desktop")) })).toEqual(wrong);
+  expect(readRunnerConfig({ NH_DATA_DIR })).toMatchObject({ ok: false, reason: expect.stringContaining("Add a runner") });
+  const first = text("http://nas.lan:8080"); const NH_JOIN = writeJoinText(first);
+  expect(readRunnerConfig({ NH_DATA_DIR, NH_JOIN, NH_RUNNER_PRIVATE: "nas.lan:5432,10.0.0.5" })).toMatchObject({ ok: true, config: { helper: { runner: { address: "http://nas.lan:8080", allowedPrivate: ["nas.lan:5432", "10.0.0.5"] } } } });
+  for (const bad of ["*.lan", "http://nas", "nas:0", "nas lan", "a:b"]) expect(readRunnerConfig({ NH_DATA_DIR, NH_JOIN, NH_RUNNER_PRIVATE: bad }).ok, bad).toBe(false);
+  savePairing(join(NH_DATA_DIR, "runner"), { identity: makeIdentity(), server: first.key, address: "http://known:1", deviceId: "d", joinedWith: markOf(first) });
+  const address = (env: object) => { const r = readRunnerConfig({ NH_DATA_DIR, ...env }); return r.ok && r.config.helper.runner.address; };
+  expect(address({})).toBe("http://known:1"); expect(address({ NH_JOIN })).toBe("http://known:1"); expect(address({ NH_JOIN: writeJoinText(text("http://new:2")) })).toBe("http://new:2");
+});

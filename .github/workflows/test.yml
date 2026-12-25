@@ -26,13 +26,10 @@ jobs:
       - run: pnpm build
 
   unit:
-    # One job for each subject in tests/groups.ts. `pnpm lint` fails when one is missing here.
-    name: "Unit tests: ${{ matrix.group }}"
+    # The core tests only. docs/decisions/0051-a-small-core-of-tests.md says what belongs to them.
+    name: Unit tests
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix: { group: [chats, agents, connections, web, hostile-pages, server, interface] }
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -41,16 +38,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test --project ${{ matrix.group }}
+      - run: pnpm test
 
   browser:
-    # The built interface in a real browser, against the real server and a scripted model. One job for each subject in tests/groups.ts.
-    name: "Browser tests: ${{ matrix.subject }}"
+    # The built interface in a real browser, against the real server and a scripted model.
+    name: Browser tests
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix: { subject: [chats-and-agents, files-and-settings] }
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -62,13 +56,13 @@ jobs:
       - run: pnpm exec playwright install --with-deps --only-shell chromium
         timeout-minutes: 8
       - run: pnpm build
-      - run: pnpm test:e2e --project ${{ matrix.subject }}
+      - run: pnpm test:e2e
 
   sandbox:
     name: Docker image and sandbox
     # The command sandbox, attacked from inside the real image on x86-64.
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

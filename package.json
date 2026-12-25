@@ -11,12 +11,10 @@
     "dev:web": "pnpm --filter @newharness/web dev",
     "build": "pnpm --filter @newharness/web build && pnpm --filter @newharness/engine build",
     "test": "vitest run",
-    "test:quick": "node scripts/test-quick.ts",
-    "test:watch": "node scripts/test-quick.ts --watch",
     "test:security": "sh tests/security/run.sh",
     "test:e2e": "playwright test -c tests/e2e/playwright.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit && tsc -p apps/web/tsconfig.worker.json --noEmit",
-    "lint": "oxlint --deny-warnings . && node scripts/check-boundaries.ts && node scripts/check-test-groups.ts",
+    "lint": "oxlint --deny-warnings . && node scripts/check-boundaries.ts",
     "conformance": "node tests/conformance/run.ts"
   },
   "devDependencies": {

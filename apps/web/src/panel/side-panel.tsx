@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FilesPanel } from "../files/files-panel.tsx";
 import { Performance } from "../conversation/performance.tsx";
+import { PullPanel } from "../pulls/pull-panel.tsx";
 import { Toasts } from "../shell/status.tsx";
 import { openConversation } from "../state/open-conversation.ts";
 import { useStore } from "../state/store.ts";
@@ -21,6 +22,7 @@ const panels: Record<PanelKind, (props: { conversationId: string }) => ReactNode
   changes: ChangesPanel,
   files: FilesPanel,
   workspace: FilePanel,
+  pull: PullPanel,
 };
 
 /** The place beside the conversation. On a phone it covers the page, so the focus moves into it. */

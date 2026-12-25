@@ -2,7 +2,7 @@
 
 A runner is a second copy of NewHarness on another computer. It is meant for a server that cannot confine programs, such as many a NAS: a Linux machine or a PC with Docker then does what the server cannot. It is optional, and everything else works without it.
 
-**For now there is no page on which to choose a runner for a workspace.** Everything below works, but only a program that is signed in as you can make that choice.
+The commands of agents can run there, and so can [MCP servers that are programs](#mcp-servers-on-a-runner).
 
 ## Add a runner
 
@@ -35,11 +35,22 @@ Without this step the log of the runner says `This computer cannot confine comma
 
 A runner is yours alone at first. An administrator can open their own with **Everyone here**. The others then see its name, whether it is connected, and its words. Nobody sees a computer that somebody else added and did not open.
 
-Whoever runs that computer can read the files that commands use. Mount only folders there that this server may change.
+Whoever runs that computer can read the files that commands use, and the keys of MCP servers that run there. Mount only folders there that this server may change.
+
+## Choose it for a workspace
+
+1. Open the page of the workspace. **Commands** stands there as soon as there is a runner you may use.
+2. Under **Where commands run**, choose the runner. The page says what happens and asks once more.
+
+Commands of every agent in that workspace then run on that computer. Chats never use one, and neither does a workspace that is a folder of the server's machine. Only you make this choice, in a browser. No assistant and no program with a key can, and nothing moves by itself.
+
+While an agent works there, or a command still runs in the background, you cannot change it. Conversations that you have already begun are told at their next message. The model then reads the conversation again from the start, so that answer takes longer once.
+
+In agent work, **Commands:** and the name of the runner stand beside the permissions. On a phone it stands in the menu of the permissions. The card that asks for a command says it too, and the step says "Ran on" with the name when you open it.
+
+When you choose another place, the copy on the runner is deleted. **Clear the copy on** and its name, on the same page, deletes it without changing the place. The next command makes a new copy. That helps when something installed there is broken.
 
 ## What happens when commands run there
-
-A runner is chosen for a workspace. The commands of every agent in it then run on that computer. Chats never use one.
 
 - **The files stay on the server.** Before each command the runner gets a copy of the workspace as it is now, and afterwards what the command changed is brought back. Only what differs is sent.
 - **What git ignores stays there.** `node_modules` and the like are made on the runner and are there for the next command. They are not on the server.
@@ -49,8 +60,33 @@ A runner is chosen for a workspace. The commands of every agent in it then run o
 - **`/tmp` is not the same.** What a command writes there stays on the runner, where the agent's file tools do not see it. Files that MCP servers handed over and those of plugins are not there either.
 - **Up to 2 GB or 200,000 files.** A larger workspace cannot run commands on a runner. A single file over 512 MB is not brought back.
 - **When the connection breaks** while a command runs, the agent is told that nobody knows how it ended. Once the runner is back, what the command changed is taken before the next one begins.
-- **When the runner is not connected**, commands do not run, and nothing moves to the server by itself.
+- **When the runner is not connected**, a command waits, and nothing moves to the server by itself. See below.
 - **When it was removed, or is no longer open to you**, commands run on the server again, and your conversations are told.
+
+## When a command waits for it
+
+A card in the conversation says that the runner is not connected. You can do one of three things:
+
+- **Start the runner.** The command goes on by itself, a few seconds after the runner is connected.
+- **Run here.** All commands of this workspace then run on the server from now on, as if you had chosen that on its page. The button is there only if the server can run commands itself.
+- **Do not run it.** The agent is told that the runner is not connected.
+
+A job waits as well, also one that began by itself. Its state is then **Waiting for a device**, and the waiting does not count towards its time limit. After 7 days it is paused, and you can resume it.
+
+## MCP servers on a runner
+
+Open the page of an MCP server that is a program. Under **Where it runs**, choose the computer. Where the server cannot run programs, you can also choose it while you add the MCP server. Then press **Review and agree**: the first line of what you agree to is now the place. Another place asks you again, and so does another name for the computer.
+
+- **It is yours alone there.** It has a process, a folder and keys of its own, also when the runner or the MCP server is open to everyone.
+- **Its keys are sent at each start.** The runner keeps them in memory only. Whoever runs that computer can still read them.
+- **A key must not stand in the command.** Others on that computer could see it. Give it in an environment variable.
+- **A package is installed there once,** and only the registry can be reached meanwhile.
+- **Hosts are allowed as on the server.** When it wants one that you have not allowed, its page shows **Review the host**. It starts anew once you allow it.
+- **"The computer that runs this is not connected."** It starts again by itself when the computer is back. It never moves to the server by itself.
+- **When the runner is removed, or is no longer open to you**, the program ends and its files there are deleted. The MCP server belongs on the server again, and asks before it starts there.
+- **When all your sessions are ended**, your programs on runners end too, and their files there are deleted.
+
+These run on the server only: an MCP server from a workspace's file or from a plugin, and for members one that uses a key of the administrator. On a runner an MCP server cannot be given workspaces.
 
 ## When it is not connected
 

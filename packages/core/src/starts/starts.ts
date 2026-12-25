@@ -292,7 +292,7 @@ export class Starts implements Starter {
     const waits = space.db.get("SELECT 1 AS one FROM start_runs WHERE start_id = ? AND state = 'waiting'", start.id) !== undefined;
     const begins = !going.length && !waits;
     const [state, reason] = begins ? ["waiting", ""] as const : start.ifStillGoing === "skip"
-      ? ["skipped", going.some((each) => each.startsWith("waiting_")) ? "Skipped, because the last run still waits for you." : "Skipped, because the last run still goes."] as const
+      ? ["skipped", going.some((each) => each === "waiting_approval" || each === "waiting_answer") ? "Skipped, because the last run still waits for you." : "Skipped, because the last run still goes."] as const
       : waits ? ["skipped", "Skipped, because another run already waits for the last one to end."] as const : ["waiting", "It begins when the last run has ended."] as const;
     const id = this.#record(space, start.id, state, reason, content ?? null);
     // Only one waits at a time.
@@ -427,7 +427,7 @@ export class Starts implements Starter {
     const rows = space.db.all(
       `SELECT * FROM (SELECT j.id AS job, j.state, c.id, c.archived FROM jobs j JOIN conversations c ON c.id = j.conversation_id
          WHERE j.body::jsonb->>'scheduleId' = ? AND j.body::jsonb->>'kind' = 'chat' ORDER BY j.created_at DESC, j.place DESC OFFSET ?) older
-       WHERE archived = 0 AND state NOT IN ('queued', 'running', 'waiting_approval', 'waiting_answer')`, startId, mostChats);
+       WHERE archived = 0 AND state NOT IN ('queued', 'running', 'waiting_approval', 'waiting_answer', 'waiting_device')`, startId, mostChats);
     for (const row of rows) {
       const id = String(row.id);
       const { prompt } = this.#s.jobs.get(space, String(row.job));

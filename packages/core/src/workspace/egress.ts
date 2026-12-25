@@ -21,13 +21,19 @@ export class SandboxEgress {
   }
 
   /** Returns the socket for `key`, making it if needed, or nothing when no host is allowed. */
-  async socket(key: string, options: { user: string; purpose: Purpose; hosts: () => string[]; evenIfNone?: boolean }): Promise<string | undefined> {
+  async socket(key: string, options: { user: string; purpose: Purpose; hosts: () => string[]; evenIfNone?: boolean; /** Told of each refused host once, and `takeRefused` then has none. */ refused?: (host: string) => void }): Promise<string | undefined> {
     // Even with no host allowed a socket is useful where the user could be asked: it shows what was wanted.
     if (!options.hosts().length && !options.evenIfNone) { this.close(key); return undefined; }
     const existing = this.#open.get(key);
     if (existing) return existing.path;
+    const told = new Set<string>();
     const allowed = (host: string, port: number) => {
       if (options.hosts().some((entry) => hostMatches(entry, host, port))) return true;
+      if (options.refused) {
+        // The program chooses the names, so they are not all kept.
+        if (!told.has(host) && told.size < 100) { told.add(host); options.refused(host); }
+        return false;
+      }
       this.#refused.set(key, (this.#refused.get(key) ?? new Set()).add(host));
       return false;
     };

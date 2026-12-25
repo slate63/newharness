@@ -48,6 +48,7 @@ export function runEnded(path: readonly ConversationEvent[], began: number, limi
 
 export function asked(request: PendingRequest): Pick<Notice, "kind" | "state" | "text"> {
   if (request.kind === "question") return { kind: "question", state: "It has a question for you.", text: request.question };
+  if (request.kind === "device") return { kind: "approval", state: "It waits for a computer.", text: request.title };
   return { kind: "approval", state: "It needs your decision.", text: "title" in request ? request.title : request.message };
 }
 

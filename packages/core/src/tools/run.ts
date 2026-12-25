@@ -12,7 +12,10 @@ import { modelName } from "../files/made.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { rulesPlace } from "../workspace/copies.ts";
-import { cannotRun } from "../workspace/engines/engine.ts";
+import { cannotRun, placeOf } from "../workspace/engines/engine.ts";
+import { enginesOf } from "../workspace/engines/engines.ts";
+import { words } from "../workspace/engines/runner-copy.ts";
+import type { Workspace } from "../workspace/workspace.ts";
 import type { Workspaces } from "../workspace/registry.ts";
 import { type Answer, defineTool, notAllowed, notAllowedLine, type Tool, type ToolContext } from "./tool.ts";
 
@@ -130,6 +133,35 @@ async function madeBy({ userId, conversation }: ToolContext, spaces: UserSpaces,
   }
 }
 
+/** Where a step ran, for the interface. */
+const ranAt = ({ engine, device }: CommandStatus) => ({ engine, ...(device ? { on: device.name } : {}) });
+const isAway = ({ engine, device }: CommandStatus): boolean => engine === "runner" && device?.online === false;
+/** How often a waiting command looks whether its computer is back. */
+const looksAgain = 2000;
+/** Waits while the computer for the commands is away. Gives what the model is told when the person does not want to wait. */
+async function connected(command: string, { conversation, userId, ask, signal }: ToolContext, workspace: Workspace, spaces: UserSpaces): Promise<string | undefined> {
+  const space = spaces.get(userId);
+  for (;;) {
+    const { commands } = workspace;
+    const { device } = commands;
+    // In plan mode it is refused anyway, so nobody waits for that.
+    if (!device || !isAway(commands) || space.conversation(conversation.id).mode === "plan") return undefined;
+    const here = enginesOf({ spaces }).here(space, conversation).engine;
+    const changed = new AbortController();
+    const look = setInterval(() => {
+      // The way to the computer can end while this looks, and then the next round says so.
+      try { if (isAway(workspace.commands) && placeOf(workspace.commands) === placeOf(commands)) return; } catch { /* It is asked again below. */ }
+      changed.abort();
+    }, looksAgain);
+    try {
+      const answer = await ask({ kind: "device", title: `${device.name} is not connected.`, device: { id: device.id, name: device.name }, command, here: here === "sandbox" || here === "built-in" ? here : null }, changed.signal);
+      if (answer.kind !== "device" || !answer.here) return words.away(device.name);
+    } catch (error) {
+      if (signal.aborted || !changed.signal.aborted) throw error;
+    } finally { clearInterval(look); }
+  }
+}
+
 const description = "Run a bash command in /workspace. Python 3, Node, git and common tools are there. There is no network unless the user allowed a host. Set background for servers and long jobs, then read its output file. Pass a handle to stop a background command.";
 const inTheShell = "Run a command in /workspace. This is a small bash, not Linux: text and file commands, sqlite3, git (status, diff, log, show, add, commit, branch, switch, restore), and python3 with numpy, pandas, matplotlib, openpyxl, python-docx, python-pptx, pypdf, reportlab, xlsxwriter, lxml and Pillow. No npm, node, compiler, server, network or installing. For longer work write Python. Save charts as files.";
 const why = z.string().optional().describe("Why, in a few words, for the user");
@@ -157,25 +189,36 @@ export const runTool = (spaces: UserSpaces, workspaces: Workspaces, allowHost?: 
       return { text: stopped ? `Stopped ${handle}.` : `${handle} is not running.`, summary: `stop ${handle}` };
     }
     if (!command?.trim()) return { ok: false, text: "Give a command to run.", summary: "no command" };
-    if (place.engine === "none") throw cannotRun(place);
-    // What runs in the background goes on when nobody waits for it, so it is no look.
-    const looks = !background && onlyLooks(command, context, spaces, workspace.commands.engine, services);
-    const refusal = await permit(command, looks, reason ?? "", place.engine, context, spaces, allowHost, services);
-    if (refusal) return { ok: false, text: refusal, summary: notAllowedLine(refusal), detail: { command, engine: place.engine, notAllowed: true } };
+    let looks: boolean;
+    let at: CommandStatus;
+    // What was allowed was allowed for one place, so when the person moves the commands meanwhile everything is asked again.
+    for (;;) {
+      const missing = await connected(command, context, workspace, spaces);
+      at = workspace.commands;
+      if (missing) return { ok: false, text: missing, summary: "the computer is not connected", detail: { command, ...ranAt(at) } };
+      if (at.engine === "none") throw cannotRun(at);
+      if (at.engine === "built-in" && background) return { ok: false, text: noBackground, summary: "no background commands here", detail: ranAt(at) };
+      // What runs in the background goes on when nobody waits for it, so it is no look.
+      looks = !background && onlyLooks(command, context, spaces, at.engine, services);
+      const refusal = await permit(command, looks, reason ?? "", at.engine, context, spaces, allowHost, services);
+      if (refusal) return { ok: false, text: refusal, summary: notAllowedLine(refusal), detail: { command, ...ranAt(at), notAllowed: true } };
+      const now = workspace.commands;
+      if (placeOf(now) === placeOf(at) && !isAway(now)) break;
+    }
     const short = command.replace(/\s+/g, " ").slice(0, 100);
     if (background) {
       const started = await workspace.runInBackground(command);
-      return { text: `Started in the background as ${started.handle}. Its output goes to ${started.outputPath}; read that file to check on it.`, summary: `started ${started.handle}: ${short}`, detail: { command, engine: place.engine, ...started } };
+      return { text: `Started in the background as ${started.handle}. Its output goes to ${started.outputPath}; read that file to check on it.`, summary: `started ${started.handle}: ${short}`, detail: { command, ...ranAt(at), ...started } };
     }
-    const { command: line, environment } = looks && workspace.commands.engine !== "built-in" ? asLook(command) : { command, environment: {} };
+    const { command: line, environment } = looks && at.engine !== "built-in" ? asLook(command) : { command, environment: {} };
     const result = await workspace.run(line, { signal: context.signal, onOutput: context.stream, environment });
     if (result.stopped) throw new Error("Stopped.");
     const network = await offerHosts(workspace.refusedHosts(), context, spaces, allowHost);
     const made = await madeBy(context, spaces, services);
-    const status = result.timedOut ? tooLong(workspace.commands.engine) : result.exitCode === 0 ? "" : `[Exit code ${result.exitCode}]`;
+    const status = result.timedOut ? tooLong(at.engine) : result.exitCode === 0 ? "" : `[Exit code ${result.exitCode}]`;
     return {
       ok: result.exitCode === 0 && !result.timedOut, text: [[result.output.trimEnd(), status, network].filter(Boolean).join("\n") || "(No output. Exit code 0.)", made.text].filter(Boolean).join("\n"),
-      summary: `ran ${short} (${result.timedOut ? "timed out" : `exit ${result.exitCode}`})`, detail: { command, engine: place.engine, exitCode: result.exitCode, ...(result.timedOut ? { timedOut: true } : {}), ...(made.ids.length ? { made: made.ids } : {}) },
+      summary: `ran ${short} (${result.timedOut ? "timed out" : `exit ${result.exitCode}`})`, detail: { command, ...ranAt(at), exitCode: result.exitCode, ...(result.timedOut ? { timedOut: true } : {}), ...(made.ids.length ? { made: made.ids } : {}) },
     };
   },
 });

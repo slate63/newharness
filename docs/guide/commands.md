@@ -9,7 +9,7 @@ The assistant can run commands to work with files: count, search, change many at
 | **The command sandbox** | Where the kernel of the server can confine programs | Python, Node, git and the common tools of Linux. The network only for hosts that you allow |
 | **The built-in shell** | Where it cannot, as on many NAS systems | Text and file commands, and Python. See below |
 
-The administrator sees under **Server settings**, **Commands** which of them the server has. In agent work with the built-in shell, **Commands: built-in shell** stands beside the permissions. On a phone it stands in the menu of the permissions. The step of a command says "Ran in the built-in shell" when you open it.
+The administrator sees under **Server settings**, **Commands** which of them the server has. In agent work with the built-in shell, **Commands: built-in shell** stands beside the permissions. On a phone it stands in the menu of the permissions. The step of a command says "Ran in the built-in shell" when you open it. A workspace can also run its commands on [another computer](computers.md).
 
 ## What the built-in shell can do
 

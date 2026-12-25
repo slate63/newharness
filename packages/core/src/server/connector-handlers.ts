@@ -59,6 +59,7 @@ export const connectorHandlers: Handlers = {
   "connectors.setValues": { sensitive: true, run: ({ id, values }, caller, s) => { mayGive(s, caller, id, values); return s.connectors.setValues(caller.user.id, id, values); } },
   "connectors.enable": { sensitive: ({ enabled }) => enabled, run: ({ id, enabled }, { user }, s) => s.connectors.enable(user.id, id, enabled) },
   "connectors.consent": { sensitive: true, run: ({ id, consent, hosts, workspaces }, caller, s) => { isEditable(s, caller, id); mayMount(s, caller, workspaces ?? []); return s.connectors.consent(caller.user.id, id, consent, hosts, workspaces); } },
+  "connectors.runOn": { run: async ({ id, device }, { user }, s) => { await s.connectors.runOn(user.id, id, device); return {}; } },
   "connectors.allowHost": { sensitive: true, run: ({ id, host }, { user }, s) => s.connectors.allowHost(user.id, id, host) },
   "connectors.restart": { run: ({ id }, { user }, s) => s.connectors.restart(user.id, id) },
   "connectors.setTool": { sensitive: ({ setting }) => setting === "allow", run: ({ id, tool, setting, hash }, { user }, s) => {

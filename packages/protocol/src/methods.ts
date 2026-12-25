@@ -171,6 +171,8 @@ export const coreMethods = {
       z.object({ kind: z.literal("permission"), allow: z.boolean(), always: z.boolean().optional(), /** The tick of the card. It counts only when the card had one. */ remember: z.boolean().optional(), feedback: z.string().max(5000).optional() }),
       /** `values` are the secrets the card asked for. Agreeing needs the password when the card says so. */
       z.object({ kind: z.literal("change"), allow: z.boolean(), values: z.record(z.string(), z.string().max(20_000)).optional(), feedback: z.string().max(5000).optional() }),
+      /** `here`: the commands of the workspace run on this server from now on, which only a person in a browser can say. Otherwise the command does not run. */
+      z.object({ kind: z.literal("device"), here: z.boolean() }),
     ]),
   }), done),
   "conversations.export": method(z.object({ id, format: z.enum(["markdown", "json"]) }), z.object({ ticket: z.string() })),

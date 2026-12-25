@@ -214,7 +214,7 @@ export function withoutConnection(text: string): { text: string; warnings: strin
   const parts = splitHeader(text);
   const document = parseDocument(parts?.header ?? "", { logLevel: "error", uniqueKeys: false });
   if (parts && !document.errors.length && isMap(document.contents)) {
-    for (const item of document.contents.items) if (isScalar(item.key) && settings.get(squeezed(String(item.key.value))) === "model") item.value = document.createNode("inherit");
+    for (const { key } of document.contents.items) if (isScalar(key) && settings.get(squeezed(String(key.value))) === "model") document.set(key, "inherit");
     const changed = `---\n${document.toString({ lineWidth: 0 }).trimEnd()}\n---\n${parts.body}`;
     if (parseHelper(changed, "user").model === "inherit") return { text: changed, warnings };
   }

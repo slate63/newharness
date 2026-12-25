@@ -67,7 +67,7 @@ export class Offers {
   #content(id: string): { content: Uint8Array; hash: string } {
     const row = this.#s.db.get("SELECT content, hash FROM offers WHERE id = ?", id);
     if (!row) throw gone();
-    return { content: row.content as Uint8Array, hash: String(row.hash) };
+    return { content: row.content as unknown as Uint8Array, hash: String(row.hash) };
   }
   #hasCopy(space: UserSpace, { id, kind }: Pick<Held, "id" | "kind">): boolean {
     return space.db.get(kind === "helper" ? "SELECT 1 AS one FROM helpers WHERE offer_id = ? LIMIT 1" : "SELECT 1 AS one FROM skills WHERE offer_id = ? LIMIT 1", id) !== undefined;
@@ -87,7 +87,7 @@ export class Offers {
   forAll(viewerId: string): FoundFile[] {
     return this.#s.db.all(
       "SELECT o.id, o.name, o.content FROM offers o JOIN users u ON u.id = o.owner_id WHERE o.kind = 'helper' AND o.for_all = 1 AND u.role = 'administrator' AND u.disabled = 0 AND o.owner_id <> ? ORDER BY o.name, o.id", viewerId,
-    ).map((row) => ({ placeId: String(row.id), file: `${String(row.name)}.md`, bytes: row.content as Uint8Array }));
+    ).map((row) => ({ placeId: String(row.id), file: `${String(row.name)}.md`, bytes: row.content as unknown as Uint8Array }));
   }
   list(space: UserSpace): Offer[] { return [...this.#ofOwner(space.id), ...this.#ofOthers(space.id)].map((offer) => this.#shown(space, offer)); }
 

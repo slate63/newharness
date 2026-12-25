@@ -153,7 +153,7 @@ describe("a linked folder", () => {
     expect(mac.did("run")).toMatchObject([{ files: ["src/a.ts"] }]);
   });
   it("lists while the computer is away, and removing the entry sends nothing until it is linked anew", async () => {
-    const { mac, ada, here } = await world({ more: { git: { branch: "main", changed: 2, ahead: 0, behind: 0 } } });
+    const { mac, ada, here, agent } = await world({ more: { git: { branch: "main", changed: 2, ahead: 0, behind: 0 } } });
     expect(await entry(ada)).toMatchObject({ kind: "held", name: "Papers", git: { branch: "main", changed: 2 }, held: { deviceId: device, deviceName: "MacBook", state: "online", mode: "accept-edits", undo: true }, commands: { engine: "none", reason: "Commands are off for this folder.", device: { name: "MacBook", online: true } } });
     mac.link(folderOf(folder, { paused: true })); await wait(80);
     expect((await entry(ada))?.held?.state).toBe("paused");
@@ -173,6 +173,13 @@ describe("a linked folder", () => {
     expect((await entry(ada))?.held?.state).toBe("online");
     expect(mac.calls).toEqual([]);
     expect(here).toEqual([]);
+    // Neither a conversation that is deleted nor the computer that is removed deletes anything in the folder.
+    const conversation = await agent();
+    await ada.confirmed("conversations.delete", { id: conversation });
+    await ada.confirmed("devices.remove", { id: device });
+    expect((await entry(ada))?.held?.state).toBe("gone");
+    expect(mac.calls).toEqual([]);
+    expect(mac.files.get("/workspace/a.txt")).toBe("one\ntwo\n");
   });
   it("answers for looking at files and changes, and refuses what belongs on the computer", async () => {
     const { mac, ada, agent, go } = await world({ more: { git: { branch: "main", changed: 0, ahead: 0, behind: 0 } } });
@@ -233,7 +240,8 @@ describe("whoever is not its owner", () => {
   it("gets nothing of it, also an administrator and also when the table says the device is shared", async () => {
     const { mac, ada, server, agent, go } = await world({ more: { commands: canRun } });
     const bob = await member(server, ada);
-    await ada.confirmed("users.update", { id: (await bob.call("server.info", {})).user.id, role: "administrator" }).catch(() => undefined);
+    await ada.confirmed("users.update", { id: (await bob.call("server.info", {})).user.id, role: "administrator" });
+    expect((await bob.call("server.info", {})).user.role).toBe("administrator");
     const id = await agent();
     await go(id, call("read", { path: "a.txt" }));
     server.core.services.db.run("UPDATE devices SET shared = 1 WHERE id = ?", device);
@@ -243,14 +251,14 @@ describe("whoever is not its owner", () => {
     const tries: Record<string, Promise<unknown>> = {
       create: bob.call("conversations.create", { kind: "agent", workspaceId, mode: "ask" }), job: bob.call("jobs.create", { prompt: "x", workspaceId, mode: "ask" }), files: bob.call("workspaces.files", { id: workspaceId, path: "" }), file: bob.call("workspaces.file", { id: workspaceId, path: "a.txt" }),
       find: bob.call("workspaces.findFiles", { id: workspaceId, query: "a" }), download: bob.call("workspaces.download", { id: workspaceId, path: "a.txt" }), all: bob.call("workspaces.download", { id: workspaceId }), git: bob.call("workspaces.git", { id: workspaceId, action: "fetch" }), remove: bob.call("workspaces.delete", { id: workspaceId }),
-      send: bob.call("conversations.send", { id, text: "x" }), overview: bob.call("changes.overview", { conversationId: id }), list: bob.call("changes.list", { conversationId: id }), revert: bob.call("changes.revert", { conversationId: id, path: "a.txt" }), rename: bob.call("devices.update", { id: device, name: "Mine" }),
+      send: bob.call("conversations.send", { id, text: "x" }), overview: bob.call("changes.overview", { conversationId: id }), list: bob.call("changes.list", { conversationId: id }), revert: bob.call("changes.revert", { conversationId: id, path: "a.txt" }), rename: bob.call("devices.update", { id: device, name: "Mine" }), unlink: bob.confirmed("devices.remove", { id: device }),
     };
     for (const work of Object.values(tries)) work.catch(() => undefined);
     for (const [name, work] of Object.entries(tries)) expect(`${name} ${(await code(work)).split(":")[0]}`).toBe(`${name} not-found`);
     expect((await bob.http("GET", `/api/picture?workspace=${workspaceId}&path=a.txt`)).status).toBe(404);
     // A workspace of bob's own that is moved to that computer by hand gets nowhere either.
     const own = await bob.call("workspaces.create", { name: "Own", kind: "scratch" });
-    expect(await code(bob.confirmed("workspaces.update", { id: own.id, commandsOn: device }))).not.toBe("none");
+    expect(await code(bob.confirmed("workspaces.update", { id: own.id, commandsOn: device }))).toMatch(/^not-found/);
     expect(mac.calls).toHaveLength(calls);
     expect(await code(ada.confirmed("devices.update", { id: device, shared: true }))).toBe("refused: This computer holds its owner's own folders, so it cannot be opened to others.");
   });

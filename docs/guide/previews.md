@@ -21,7 +21,7 @@ The line above the page is always there: the page was made by a program or a mod
 
 A page reaches the files in its own folder and below, and nothing else: not the internet, not your account, not another preview. So a page that loads a library from another address does not find it. Put the library into the workspace. Files and folders whose name begins with a dot, links, and files above 50 MB are not given out.
 
-Scripts run in Chromium-based browsers from version 161. Firefox and Safari show the page without its scripts, because they cannot yet keep a script from reaching other hosts.
+Scripts run in Chromium-based browsers from version 161. Firefox and Safari show the page without its scripts, because they cannot yet keep a script from reaching other hosts. Links to other hosts are plain text there.
 
 Paths that begin with `/` mean the folder of the page. The server makes them fit. A few things do not work:
 

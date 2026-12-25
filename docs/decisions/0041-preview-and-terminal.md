@@ -8,6 +8,8 @@ People want to see the page that the assistant writes, with its scripts, before 
 
 **The headers keep it in, not our script.** The content policy and the connection allowlist name the preview's own address and nothing else. `preview.js` only makes paths fit, gives the page a storage in memory, and says what went wrong. A page can undo all of that and gains nothing.
 
+**Where no scripts run, what connects elsewhere is taken out of the page.** No header stops a bare connection to another host in WebKit, which tells that host that somebody is there. A `preconnect` link opens one by itself, and any link opens one when it is clicked, before the browser refuses to follow it. So for browsers without scripts the server leaves out links, forms and pages in a page that lead elsewhere. They lead nowhere in a preview anyway. In Chromium the connection allowlist does this.
+
 **Shown by itself, a page is nothing.** In the interface a line above the page says never to type a password. A page opened by itself would stand without that line and could look like our sign-in. So the server refuses to open it outside a frame, and where a browser does not say how a page is opened, the script stops it. A browser that runs no scripts gets the line as the first element of the page.
 
 **Scripts run only where it was shown that they cannot get out,** as record 0003 says for items. `tests/browser-proofs/preview.spec.ts` holds a page that tries every way out that is known, against the real server, in Chromium, Firefox and WebKit. It is run by hand before a release and when a browser changes. If a way out is found, the constant `previewsReady` in `packages/core/src/preview/previews.ts` switches previews off.

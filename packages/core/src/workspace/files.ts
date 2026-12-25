@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { type BigIntStats, close, closeSync, constants, fchmodSync, fstatSync, fsync, ftruncateSync, futimesSync, lstatSync, mkdirSync, openSync, read, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, type Stats, symlinkSync, unlinkSync, write } from "node:fs";
+import { close, closeSync, constants, fchmodSync, fstatSync, fsync, ftruncateSync, lstatSync, mkdirSync, openSync, read, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, type Stats, symlinkSync, unlinkSync, write } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { foldersHold, inFolder, openInside, pathOf, steadily } from "@newharness/sandbox";
@@ -337,52 +337,40 @@ async function removeFound(folder: Folder, name: Buffer, path: string, check: Vi
 }
 
 /**
- * Moves one name from one opened folder to another. On a Mac a process can stand in only one folder at a time, so between two of them everything is copied
- * and then removed. A name that is there already is kept.
+ * Moves something through these opened folders, of which each is the parent of the next one or its child: the first `ups` steps go up. For a Mac, where a
+ * process can stand in only one folder at a time. From there `..` is the folder's real parent and never a link, so each step is a plain rename. On the way
+ * the name is one that nobody can guess: a folder that is moved away meanwhile then takes nothing along and puts nothing in the place of another.
+ * Nothing is awaited, and whatever goes wrong, the thing itself stays whole. `place` tells where a folder of `way` lies.
  */
-async function moveIn(source: Folder, name: string, target: Folder, newName: string): Promise<void> {
-  if (process.platform !== "darwin") { renameSync(`${source.at}/${name}`, `${target.at}/${newName}`); return; }
-  const [from, to] = [source, target].map(({ descriptor }) => fstatSync(descriptor, { bigint: true })) as [BigIntStats, BigIntStats];
-  if (from.dev === to.dev && from.ino === to.ino) { inFolder(source.at, (at) => renameSync(`${at}/${name}`, `${at}/${newName}`)); return; }
-  const there = look(source, name);
-  if (!there) throw missing(name);
-  if (there.isDirectory()) {
-    const inner = enter(source, name);
-    if (!inner) throw missing(name);
-    await within(inner, async () => {
-      inFolder(target.at, (at) => mkdirSync(`${at}/${newName}`, { mode: there.mode & 0o777 }));
-      const copy = enter(target, newName);
-      if (!copy) throw missing(newName);
-      await within(copy, async () => { for (const below of namesIn(inner).map(String)) await moveIn(inner, below, copy, below); });
+function moveAlong(way: readonly Folder[], ups: number, name: string, newName: string, place: (index: number) => string): void {
+  const own = `.nh-${randomBytes(6).toString("hex")}.tmp`;
+  const [source, target] = [way[0], way.at(-1)] as [Folder, Folder];
+  const inOne = (folder: Folder, from: string, to: string) => inFolder(folder.at, (at) => renameSync(`${at}/${from}`, `${at}/${to}`));
+  const step = (from: number, to: number) => {
+    const up = Math.min(from, to) < ups === from < to;
+    const [child, parent] = (up ? [way[from], way[to]] : [way[to], way[from]]) as [Folder, Folder];
+    const wanted = fstatSync(parent.descriptor, { bigint: true });
+    inFolder(child.at, (at) => {
+      const above = lstatSync(`${at}/..`, { bigint: true });
+      if (above.dev !== wanted.dev || above.ino !== wanted.ino) throw missing(name);
+      const [here, there] = [`${at}/${own}`, `${at}/../${own}`];
+      if (up) renameSync(here, there); else renameSync(there, here);
     });
-    rmdirIn(source, name);
-    return;
-  }
-  if (there.isSymbolicLink()) {
-    const leads = inFolder(source.at, (at) => readlinkSync(`${at}/${name}`));
-    inFolder(target.at, (at) => symlinkSync(leads, `${at}/${newName}`));
-    unlinkIn(source, name);
-    return;
-  }
-  mustBeFile(there, name);
-  const read = openIn(source, name, constants.O_RDONLY | constants.O_NONBLOCK);
-  if (read === undefined) throw missing(name);
+  };
+  inOne(source, name, own);
+  let at = 0;
   try {
-    const stat = fstatSync(read);
-    mustBeFile(stat, name);
-    const written = openIn(target, newName, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-    if (written === undefined) throw missing(newName);
+    while (at < way.length - 1) { step(at, at + 1); at++; }
+    if (look(target, newName)) throw new FileError("EEXIST", `${newName} exists already.`);
+    inOne(target, own, newName);
+  } catch (error) {
     try {
-      try {
-        await fill(written, (async function* () { for (let at = 0; at < stat.size; at += piece) yield await readAt(read, at, Math.min(piece, stat.size - at)); })());
-        setMode(written, stat.mode & 0o777);
-        futimesSync(written, stat.atime, stat.mtime);
-      } finally { await closeFile(written); }
-      // Nothing is awaited between the look at the file and its end.
-      if (stampOf(look(source, name)) !== stampOf(stat)) throw changedSince(name);
-      unlinkIn(source, name);
-    } catch (error) { try { unlinkIn(target, newName); } catch { /* The first failure is the one to tell. */ } throw error; }
-  } finally { await closeFile(read); }
+      while (at > 0) { step(at, at - 1); at--; }
+      if (look(source, name)) throw changedSince(name);
+      inOne(source, own, name);
+    } catch { throw new FileError("ECHANGED", `${name} could not be moved, because its folders were changed meanwhile. It is whole, under the name ${[place(at), own].filter(Boolean).join("/")}.`); }
+    throw error;
+  }
 }
 
 /** The one way to the files of a workspace. Every step is opened from the opened folder above it, so a link that a command puts there meanwhile leads nowhere. */
@@ -584,7 +572,16 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
           if (there.isDirectory()) await permitAll(source, name, from, to);
           // Asked again right before, because looking through a folder takes time.
           free();
-          await moveIn(source, name, target, newName);
+          if (process.platform !== "darwin") { renameSync(`${source.at}/${name}`, `${target.at}/${newName}`); return; }
+          const [out, into] = [split(from).above, split(to).above];
+          let shared = 0;
+          while (shared < out.length && shared < into.length && out[shared] === into[shared]) shared++;
+          const places = [...Array.from({ length: out.length - shared + 1 }, (_, up) => out.slice(0, out.length - up)), ...into.slice(shared).map((_, down) => into.slice(0, shared + down + 1))];
+          const way: Folder[] = [];
+          try {
+            for (const steps of places) way.push(reach(steps, steps.join("/")));
+            moveAlong(way, out.length - shared, name, newName, (index) => (places[index] as string[]).join("/"));
+          } finally { for (const each of way) closeSync(each.descriptor); }
         });
       });
     }),

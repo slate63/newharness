@@ -8,9 +8,10 @@ const mostTries = 20;
 
 /**
  * Whether an opened folder can be reached here whatever takes its name, see `inFolder`. Where it cannot, nothing below a folder is changed, see `steadily`.
- * A thread beside the main one cannot step into a folder, which is the way on a Mac.
+ * The way on a Mac moves the whole process for a moment. A thread beside the main one cannot do that, and the main process of the desktop app must not:
+ * its windows and the libraries below them run in it too. Electron calls that one "browser".
  */
-export const foldersHold: boolean = process.platform === "linux" || (process.platform === "darwin" && isMainThread);
+export const foldersHold: boolean = process.platform === "linux" || (process.platform === "darwin" && isMainThread && (process as { type?: string }).type !== "browser");
 /** What `inFolder` and `openInside` take for an opened folder itself. `path` is its name, for systems that have only that. On a Mac nothing else can use this. */
 export function pathOf(descriptor: number, path: string): string {
   if (!foldersHold) return path;

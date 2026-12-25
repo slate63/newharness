@@ -16,7 +16,8 @@ A folder can stay on a person's own computer while the server works on it. The p
 
 What is given up:
 
-- On a Mac a process can stand in only one folder, so a move from one folder to another copies and then removes. What a Mac keeps beside a file, such as its tags or the mark of a download, is lost with that. The part must run in the main thread of its process, and nothing else in that process may count on the folder it stands in.
+- On a Mac the whole process steps into a folder for a moment, so nothing else in that process may count on where it stands. The main process of the desktop app never does this: there a linked folder could only be read, so its files belong to a process of their own. That was shown on macOS 15 and 26, and nothing older was tried.
+- A process on a Mac can stand in only one folder, so a move goes up and down one folder at a time, each step a plain rename. Nothing is copied. If the computer stops in that moment, the thing lies whole in one of the folders on the way, under a name like `.nh-1a2b3c.tmp`.
 - A search on a Mac runs in another thread and is watched as on Windows.
 - A name with a joined emoji, or any other with a character that cannot be seen, can be read but not changed.
 - A file over 64 MB cannot be fetched from a linked folder, and a text over 500,000 characters cannot be read as text.

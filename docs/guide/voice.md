@@ -57,7 +57,7 @@ It stops by itself after a minute in which nobody spoke, after 30 minutes, and w
 This needs two things:
 
 1. **A safe address.** Browsers give the microphone only to `https://` or to `localhost`. See [the guide to addresses](address.md). At a plain `http://` address, the microphone key of your phone's own keyboard may work.
-2. **A model for listening.** The administrator chooses it, see below. Some browsers can also recognise speech on the device itself. That is used only when it really happens on the device. The usual recognition of browsers sends your voice to their maker and is never started.
+2. **A model for listening.** The administrator chooses it, see below. Some browsers can also recognise speech on the device itself. You can choose that under **Speaking and listening**, and it is used only when it really happens on the device. The usual recognition of browsers sends your voice to their maker and is never started.
 
 **Speaking and listening** in **Settings**, **General** says where your voice goes. There you can also choose the language you speak. Without a choice the model recognises it each time, which can go wrong with short sentences.
 

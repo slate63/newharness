@@ -18,7 +18,7 @@ People want to dictate and to have replies read aloud. Browsers can do both, but
 
 **The microphone** is allowed by the page's policy only at an address where browsers give it at all, and never to a frame of the side panel, whose script a model may have written. It is asked for only by a press. It ends after a minute of silence, after 30 minutes, and when the page is hidden.
 
-**A browser's own recognition** is used only when the browser says that it works on the device, and is told to stay there. The usual one is never started.
+**A browser's own recognition** is used only when the browser says that it works on the device, and is told to stay there. The usual one is never started. A person has to choose this way, and the browser is asked about it only at the press of the microphone: a Chromium without the parts for speech crashes at the question.
 
 **What is given up.**
 

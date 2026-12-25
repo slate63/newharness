@@ -9,9 +9,15 @@ type Heard = Event & { resultIndex: number; results: ArrayLike<{ isFinal: boolea
 const recognition = (): RecognitionClass | undefined => (globalThis as { SpeechRecognition?: RecognitionClass }).SpeechRecognition;
 export const spokenLanguage = (chosen: string | null | undefined): string => chosen ?? navigator.language;
 
+/** Whether this browser knows of recognition on the device. That it has it for a language only `deviceListens` tells. */
+export function knowsLocalRecognition(): boolean {
+  const found = recognition();
+  return found?.available !== undefined && "processLocally" in found.prototype;
+}
+/** Only asked when the person presses the microphone, because a Chromium without the parts for speech crashes at the question, and with it the whole page. */
 export async function deviceListens(language: string): Promise<boolean> {
   const found = recognition();
-  if (!found?.available || !("processLocally" in found.prototype)) return false;
+  if (!found?.available || !knowsLocalRecognition()) return false;
   return (await found.available({ langs: [language], processLocally: true }).catch(() => "")) === "available";
 }
 

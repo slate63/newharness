@@ -5,7 +5,7 @@ import { createStore } from "../state/store.ts";
 import { sendSound } from "../protocol-client.ts";
 import { strings } from "../strings.ts";
 import { type Cut, Cutter } from "./cut.ts";
-import { listenOnDevice, spokenLanguage } from "./device-listen.ts";
+import { deviceListens, listenOnDevice, spokenLanguage } from "./device-listen.ts";
 import { record } from "./recorder.ts";
 import { resample, toWav } from "./wav.ts";
 
@@ -114,6 +114,17 @@ export async function dictate(draftId: string, caret: number, how: "server" | "d
   run = mine;
   dictation.set((now) => ({ ...off, draftId, caret, state: "starting", written: now.written }));
   let rate = 0;
+  const listenHere = async (): Promise<() => void> => {
+    const language = spokenLanguage(preferences.get().settings?.voice.language);
+    if (!(await deviceListens(language))) throw new Error(words.noDevice);
+    return listenOnDevice(language, (text) => { if (run === mine) put(draftId, text); }, (problem) => {
+      if (run !== mine) return;
+      mine.stop = null;
+      mine.hearing = false;
+      finish(problem);
+      settle(mine);
+    });
+  };
   const onSound = (samples: Float32Array, from: number): void => {
     if (run !== mine || dictation.get().state !== "listening") return;
     rate = from;
@@ -127,13 +138,7 @@ export async function dictate(draftId: string, caret: number, how: "server" | "d
   try {
     const stop = how === "server"
       ? await record(onSound, () => { if (run === mine) finish(words.microphoneFailed); })
-      : listenOnDevice(spokenLanguage(preferences.get().settings?.voice.language), (text) => { if (run === mine) put(draftId, text); }, (problem) => {
-        if (run !== mine) return;
-        mine.stop = null;
-        mine.hearing = false;
-        finish(problem);
-        settle(mine);
-      });
+      : await listenHere();
     // Stopped while the browser was still asking.
     if (run !== mine || dictation.get().state !== "starting") return stop();
     mine.stop = () => {

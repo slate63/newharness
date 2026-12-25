@@ -10,6 +10,7 @@ import { useServerBlock } from "../ui/button.tsx";
 import { useDraft } from "../ui/draft.ts";
 import { SelectField, TextField } from "../ui/field.tsx";
 import { canSpeak, languageName, localVoices, onVoices } from "./device-voice.ts";
+import { knowsLocalRecognition } from "./device-listen.ts";
 import { sayAgain } from "./player.ts";
 import { useListening, useVoiceStatus } from "./status.ts";
 
@@ -69,7 +70,7 @@ const languageCodes = ["ar", "cs", "da", "de", "el", "en", "es", "fi", "fr", "hi
 
 export function SpeakingAndListening() {
   const { voice, save } = useVoice();
-  const { server } = useVoiceStatus();
+  const server = useVoiceStatus();
   if (!voice) return null;
   const fromServer = voice.readWith === "server";
   const speak = server?.speak;
@@ -123,17 +124,16 @@ function ServerVoice({ names, chosen, save }: Choice & { names: string[]; chosen
 }
 
 function DictateWith({ chosen, save }: Choice & { chosen: Voice["dictateWith"] }) {
-  const { server, onDevice } = useVoiceStatus();
+  const server = useVoiceStatus();
   const { how, reason } = useListening();
   const administrator = useIsAdministrator();
   const help = chosen === "off" ? undefined : how === "server" ? words.hears(server?.listen.machine ?? "") : how === "device" ? words.hearsHere : reason;
   const section = isSecureContext ? "models" : "address";
   return (
     <>
-      <SelectField label={words.dictateWith} help={help} value={chosen} onChange={(way) => void save({ dictateWith: way as Voice["dictateWith"] })}>
-        <option value="auto">{words.automatic}</option>
-        {(server?.listen.available || chosen === "server") && <option value="server">{words.dictateServer}</option>}
-        {(onDevice || chosen === "browser") && <option value="browser">{words.dictateDevice}</option>}
+      <SelectField label={words.dictateWith} help={help} value={chosen === "server" ? "auto" : chosen} onChange={(way) => void save({ dictateWith: way as Voice["dictateWith"] })}>
+        <option value="auto">{words.dictateServer}</option>
+        {(knowsLocalRecognition() || chosen === "browser") && <option value="browser">{words.dictateDevice}</option>}
         <option value="off">{words.dictateOff}</option>
       </SelectField>
       {administrator && how === null && server && chosen !== "off" && <p><a className="button button-small" href={routeAddress({ screen: "settings", section })}>{isSecureContext ? words.toModels : words.toAddress}</a></p>}

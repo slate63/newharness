@@ -4,7 +4,7 @@ import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { Notice } from "../ui/parts.tsx";
-import { back, following, goOn, next, pause, player, stop } from "./player.ts";
+import { back, following, goOn, goOnHere, next, pause, player, stop } from "./player.ts";
 import { SpeedSelect } from "./voice-settings.tsx";
 import "../styles/voice.css";
 
@@ -14,6 +14,7 @@ const words = strings.voice;
 export function ReadingBar({ scroller }: { scroller: RefObject<HTMLElement | null> }) {
   const state = useStore(player, (now) => now.state);
   const problem = useStore(player, (now) => now.problem);
+  const canGoOnHere = useStore(player, (now) => now.canGoOnHere);
   // Nothing goes on when the conversation is left, nor when the page itself is.
   useEffect(() => {
     addEventListener("pagehide", stop);
@@ -24,7 +25,7 @@ export function ReadingBar({ scroller }: { scroller: RefObject<HTMLElement | nul
   }, []);
   return (
     <>
-      <div className="reading-problem" role="status">{problem && <Notice tone="warn" action={<IconButton small icon="close" label={strings.close} onClick={stop} />}>{problem}</Notice>}</div>
+      <div className="reading-problem" role="status">{problem && <Notice tone="warn" action={<IconButton small icon="close" label={strings.close} onClick={stop} />}>{problem} {canGoOnHere && <Button small onClick={goOnHere}>{words.goOnHere}</Button>}</Notice>}</div>
       {state !== "off" && <Bar scroller={scroller} paused={state === "paused"} />}
     </>
   );

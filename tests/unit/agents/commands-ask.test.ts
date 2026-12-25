@@ -208,4 +208,12 @@ describe("a rule of the person's own", () => {
     for (let time = 0; time < 4; time++) expect(await h.tries(id, ["ls"])).toMatchObject({ cards: [], ran: [expect.stringContaining("lint")] });
     expect(h.space.storeFor(id).path(id).findLast((event) => event.kind === "tool")?.body).toMatchObject({ ok: false, text: 'The check "lint" could not run, so this was not done.' });
   });
+  it("lists every entry of a workspace's file, also one that cannot be used, and runs none before it is agreed to", async () => {
+    const h = await start();
+    const id = await h.work("ask"), workspaceId = h.space.conversation(id).workspaceId as string, folder = h.services.workspaceManager.folder(h.space, workspaceId);
+    mkdirSync(join(folder, ".agents"), { recursive: true });
+    writeFileSync(join(folder, ".agents/hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "lint" }, { type: "prompt", prompt: "x" }] }] } }));
+    expect((await h.ada.call("hooks.list", { workspaceId })).map(({ state, enabled }) => [state, enabled])).toEqual([["needs-agreement", false], ["unusable", false]]);
+    expect((await h.tries(id, ["ls"])).ran).toEqual(["ls"]);
+  });
 });

@@ -110,8 +110,12 @@ export const Connection = z.object({
 });
 export type Connection = z.infer<typeof Connection>;
 
-export const ModelRoles = z.object({ main: ModelRef.nullable(), utility: ModelRef.nullable(), embedding: ModelRef.nullable() });
+const role = ModelRef.nullable();
+/** `transcription` turns speech into text, `speech` text into speech. */
+export const ModelRoles = z.object({ main: role, utility: role, embedding: role, transcription: role.default(null), speech: role.default(null) });
 export type ModelRoles = z.infer<typeof ModelRoles>;
+/** Only what changes. It has a shape of its own, because a shape with defaults would fill in the roles that were left out, and so take them away. */
+export const RoleChange = z.object({ main: role, utility: role, embedding: role, transcription: role, speech: role }).partial();
 
 export const ConversationKind = z.enum(["chat", "agent"]);
 export const WindowName = z.enum(["chat", "agent", "extended"]);
@@ -582,10 +586,10 @@ export const compactionLevels = { lowest: 0.3, highest: 0.9, step: 0.05 } as con
 /** How replies are read aloud, and how the person speaks to the assistant. Always saved as a whole. */
 export const VoiceSettings = z.object({
   dictateWith: z.enum(["auto", "server", "browser", "off"]),
-  /** Such as `de`. Null: guessed from the text. */
+  /** Such as `de`. Null: guessed from the text, or recognised by the model that hears it. */
   language: z.string().max(35).nullable(),
   readWith: z.enum(["device", "server"]),
-  /** What the browser calls the voice. Empty, or not known on a device: one is chosen there. */
+  /** What the browser, or with `readWith` "server" the speech program, calls the voice. Empty, or not known on a device: one is chosen there. */
   voice: z.string().max(200),
   speed: z.number().min(0.7).max(1.5),
   /** Quiet that ends a turn of a spoken conversation, in ms. */

@@ -29,6 +29,7 @@ export const HookDraft = z.object({
 });
 export type HookDraft = z.infer<typeof HookDraft>;
 export const Hook = HookDraft.extend({
+  /** The command is empty in an entry of a file that holds none this app can run. */ action: z.union([HookAction, z.object({ kind: z.literal("command"), command: z.literal("") })]),
   id, version: z.number().int(), source: z.enum(["user", "project", "workspace", "plugin"]), /** The project, workspace or plugin. */ placeId: id.nullable(), enabled: z.boolean(),
   state: z.enum(["ready", "needs-agreement", "unusable"]), /** Why it cannot be used, or "". */ why: z.string(), /** It was agreed to with other content. */ changed: z.boolean(),
   hash: z.string(), /** What of its file changes nothing here. */ unused: z.array(z.string()), /** Files that an agreement covers. */ files: z.array(z.object({ path: z.string(), bytes: z.number().int() })), hasSecret: z.boolean(),

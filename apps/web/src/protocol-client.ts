@@ -132,6 +132,20 @@ export const uploadIntoWorkspace = (workspaceId: string, path: string, file: Fil
 /** Reads a connector bundle. Nothing is saved until the user chooses to. */
 export const uploadBundle = (file: File): Promise<ConnectorDraft> => sendFile(`/api/connector-bundle?name=${encodeURIComponent(file.name)}`, file, ConnectorDraft, () => undefined);
 
+/** Turns up to 28 seconds of sound into text. The server keeps neither. */
+export async function sendSound(wav: Uint8Array<ArrayBuffer>, language: string | null): Promise<string> {
+  const response = await send(`/api/voice/transcribe${language ? `?${new URLSearchParams({ language })}` : ""}`, { method: "POST", headers: { ...requestHeader, "content-type": "audio/wav" }, body: wav });
+  const answer: unknown = await response.json().catch(() => null);
+  if (response.ok && typeof answer === "object" && answer !== null && "text" in answer && typeof answer.text === "string") return answer.text;
+  throw new RequestError(response.ok ? "unreadable" : "refused", problemIn(answer) || `HTTP ${response.status}`);
+}
+/** Has the server's voice say up to 1,000 characters. */
+export async function fetchSpeech(text: string, voice: string, signal: AbortSignal): Promise<Blob> {
+  const response = await send("/api/voice/speak", { method: "POST", headers: { ...requestHeader, "content-type": "application/json" }, body: JSON.stringify({ text, voice }), signal });
+  if (!response.ok) throw new RequestError("refused", problemIn(await response.json().catch(() => null)) || `HTTP ${response.status}`);
+  return response.blob().catch(() => { throw new RequestError("disconnected", ""); });
+}
+
 /** `fetch` cannot say how much of a body has been sent, so uploads use the older request object. */
 function sendFile<T>(path: string, file: Blob, schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }, progress: Progress): Promise<T> {
   return new Promise((resolve, reject) => {

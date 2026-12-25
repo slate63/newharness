@@ -12,7 +12,7 @@ A skill holds instructions for one kind of task. The assistant loads one when it
 2. Read it. The assistant will do what the skill says.
 3. Choose whether it is for all conversations or for one project, and press **Install**. This needs your password. You get exactly the files you saw, also when the author changed them meanwhile.
 
-A listed skill is one exact version that we read. A change by its author reaches you through this list only with a new version of the app.
+The list has about 40 skills, for writing, thinking, learning, design and coding. A listed skill is one exact version. We looked through it before listing it, and its notes say what to know, for example that it is for agent work only. None has been tried on a model yet. A change by its author reaches you through this list only with a new version of the app.
 
 **From an address** takes any repository on GitHub, GitLab, Forgejo or Gitea, a folder in one such as `https://github.com/owner/name/tree/main/skills`, or the address of a `SKILL.md`. If the repository has several skills, you choose. **Keep as a source** remembers it under **Your sources**, up to 50. Only you see them. For a private repository, save the git host in the settings first.
 

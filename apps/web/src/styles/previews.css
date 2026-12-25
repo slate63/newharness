@@ -1,5 +1,11 @@
 .preview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.preview-over { padding: 1rem 1.25rem; }
+.preview-over { min-height: 0; overflow-y: auto; padding: 1rem 1.25rem; }
+.preview-over > .help { margin-top: 0.9rem; }
+.preview-place > .loading { margin: auto; padding: 1rem 1.25rem; }
+/* The programs that can be previewed, above the message box and above a terminal. */
+.preview-offers { display: flex; flex-wrap: wrap; gap: 0.3rem 0.5rem; padding: 0.35rem 0.75rem; }
+.work-strip .preview-offers + details { border-top: 1px solid var(--line); }
+.terminals > .preview-offers { flex: none; border-bottom: 1px solid var(--line); }
 /* It cannot be closed, and it stands above everything the page can draw. */
 .preview-warning { flex: none; margin: 0; padding: 0.45rem 1.25rem; font-size: var(--small); color: var(--text); background: var(--warn-soft); border-bottom: 1px solid var(--line); }
 .preview-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.5rem; padding: 0.35rem 0.75rem; border-bottom: 1px solid var(--line); }

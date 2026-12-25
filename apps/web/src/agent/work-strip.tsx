@@ -1,6 +1,11 @@
 import type { BackgroundCommand, TodoItem } from "@newharness/protocol";
 import { useState } from "react";
+import { PortButton, PortOffers } from "../panel/preview-ports.tsx";
 import { attempt, call } from "../state/calls.ts";
+import { conversations } from "../state/conversations.ts";
+import { programBlock } from "../state/previews.ts";
+import { useStore } from "../state/store.ts";
+import { useWorkspace } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -12,6 +17,7 @@ const words = strings.agent;
 /** What the work waits for, and the task list and the commands in the background, folded to one line above the message box. */
 export function WorkStrip({ id, todo, background, saving }: { id: string; todo: TodoItem[]; background: BackgroundCommand[]; saving: boolean }) {
   const [shown, setShown] = useState<string | null>(null);
+  const workspaceId = useStore(conversations, ({ byId }) => byId[id]?.workspaceId ?? null);
   const running = background.filter((each) => each.running);
   // One that was stopped has no exit code. Whoever stopped it is done with it.
   const listed = [...running, ...background.filter((each) => !each.running && each.exitCode !== null)];
@@ -33,6 +39,7 @@ export function WorkStrip({ id, todo, background, saving }: { id: string; todo: 
           </ol>
         </details>
       )}
+      {workspaceId !== null && <PortOffers of={running.map(({ handle, command }) => ({ workspaceId, conversationId: id, handle, command }))} />}
       {listed.length > 0 && (
         <details>
           <summary><strong>{running.length > 0 ? words.running(running.length) : strings.commands.ended(listed.length)}</strong><span className="one-line mono">{listed[0]?.command}</span></summary>
@@ -46,6 +53,8 @@ export function WorkStrip({ id, todo, background, saving }: { id: string; todo: 
 
 /** Commands that the assistant started in the background, each with its output and a way to stop it. */
 export function CommandRows({ id, commands, onOutput }: { id: string; commands: BackgroundCommand[]; onOutput: (handle: string) => void }) {
+  const workspaceId = useStore(conversations, ({ byId }) => byId[id]?.workspaceId ?? null);
+  const workspace = useWorkspace(workspaceId);
   return (
     <ul className="commands">
       {commands.map((each) => (
@@ -54,6 +63,7 @@ export function CommandRows({ id, commands, onOutput }: { id: string; commands: 
           <span className="command-actions">
             {!each.running && each.exitCode !== null && <Badge tone={each.exitCode === 0 ? "plain" : "warn"}>{strings.commands.exit(each.exitCode)}</Badge>}
             <Button small needsServer aria-label={strings.commands.outputOf(each.command)} onClick={() => onOutput(each.handle)}>{strings.commands.output}</Button>
+            {each.running && workspaceId !== null && <PortButton place={{ workspaceId, conversationId: id, handle: each.handle }} label={strings.previews.portOf(each.command)} blocked={workspace && programBlock(workspace)} />}
             {each.running && <ActionButton small icon="stop" aria-label={words.stopCommand(each.command)} action={() => attempt(() => call("conversations.stopBackground", { id, handle: each.handle }))}>{strings.chat.stop}</ActionButton>}
           </span>
         </li>

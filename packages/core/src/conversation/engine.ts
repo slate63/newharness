@@ -360,6 +360,7 @@ export class Engine {
   #waiting(space: UserSpace, id: string): Queued[] { return this.#runs.get(id)?.inbox ?? this.#unreadOf(space).get(id) ?? []; }
   /** Whether a message was taken in and is not in the history yet. */
   isWaiting(space: UserSpace, id: string, eventId: string): boolean { return this.#waiting(space, id).some((message) => message.id === eventId); }
+  hasWaiting(space: UserSpace, id: string): boolean { return this.#waiting(space, id).length > 0; }
   /** The files of messages that wait. They belong to a message as much as those in the history. */
   queuedFiles(space: UserSpace, id: string): string[] { return this.#waiting(space, id).flatMap((message) => message.body.attachments.map((file) => file.id)); }
   /** The conversation is deleted, and with it what waits. */

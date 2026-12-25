@@ -9,7 +9,7 @@ import { inUse } from "../server/session-place.ts";
 import type { UserSpace } from "../users/space.ts";
 import { type GitAuthor, isBranchName, readSmall } from "../workspace/git/git-work.ts";
 
-export type CommitInput = { message: string; /** Null: everything that changed. */ paths: string[] | null; name?: string | undefined; email?: string | undefined };
+export type CommitInput = { message: string; /** Null: everything that changed. */ paths: string[] | null; name?: string | undefined; email?: string | undefined; /** Whose commit it is when it is not the person's own. */ author?: GitAuthor };
 
 /** As much of a change as a model is shown to write a message for it. */
 const mostShown = 12_000;
@@ -19,7 +19,7 @@ const suggestMs = 20_000;
 const mostWorkflows = 50;
 /** Other branches of the host that are tried when the host has none of this name. */
 const mostTried = 20;
-const changesWorkflows = "This changes what runs on the host with the repository's secrets.";
+export const changesWorkflows = "This changes what runs on the host with the repository's secrets.";
 const tooManyWorkflows = "More than 50 files that run on the host changed, which is more than can be shown. Push fewer commits at a time, or push from another computer.";
 /** What cannot stand in a name or an address of a commit. */
 const notInName = /[<>\p{C}]/gu;
@@ -35,6 +35,9 @@ export function savedAuthor(space: UserSpace): GitAuthor | null {
   const author = { name: name.replace(notInName, "").trim(), email: email.replace(notInName, "").trim() };
   return author.name && author.email ? author : null;
 }
+const assistantItself: GitAuthor = { name: "Assistant", email: "assistant@localhost" };
+/** For what the server commits for the assistant. */
+export const workAuthor = (space: UserSpace): GitAuthor => assistantAuthor(space) ?? assistantItself;
 /** Whose name the commits of this person's assistant carry: their own once they switched that on, else null for the assistant's. */
 export const assistantAuthor = (space: UserSpace): GitAuthor | null => (space.settings().git.forAssistant ? savedAuthor(space) : null);
 
@@ -180,7 +183,7 @@ export async function commitWork(s: Services, space: UserSpace, workspaceId: str
   const manager = s.workspaceManager;
   // Refuses a workspace that is not this person's.
   const git = manager.git(space, workspaceId);
-  const { author, keep } = authorOf(space, input);
+  const { author, keep } = input.author ? { author: input.author, keep: () => false } : authorOf(space, input);
   let commit: string;
   try {
     commit = await manager.alone(workspaceId, "committing", () => inUse(s, space, workspaceId), async () => {

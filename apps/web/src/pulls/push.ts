@@ -21,6 +21,3 @@ export async function pushPull(pull: Pull, { message, paths }: { message: string
   await loadWorkspaces();
   return null;
 }
-
-/** New files that may hold a key are not ticked at first when they would leave this server. */
-export const mayHoldKey = (path: string): boolean => /(?:^|\/)(?:\.env|\.npmrc|\.netrc|id_rsa|id_ecdsa|id_ed25519)[^/]*$|\.(?:pem|key|p12|pfx)$/i.test(path);

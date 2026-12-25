@@ -11,7 +11,8 @@ import { Button } from "../ui/button.tsx";
 import { Loading, Notice } from "../ui/parts.tsx";
 import { useDark } from "../ui/theme.ts";
 import { type FrameMessage, readFrameMessage } from "./frame-message.ts";
-import type { Marked } from "./mark-actions.tsx";
+import { askForSheet, type Marked, useCanAsk } from "./mark-actions.tsx";
+import { entriesSaved, usePageStore } from "./page-store.ts";
 import type { Piece } from "./piece.ts";
 
 const words = strings.panel;
@@ -40,9 +41,12 @@ export function ItemFrame({ params, type, title, hash, marking }: { params: { co
   const [status, setStatus] = useState<"loading" | "ready" | "problem">("loading");
   const [problem, setProblem] = useState<string | null>(null);
   const { conversationId, id, version } = params;
-  const theme = useDark() ? "dark" : "light";
   // A model's own page is drawn by itself; it has nothing to report.
   const reports = type !== "html";
+  const isDark = useDark();
+  const [beganDark] = useState(isDark);
+  // Loaded anew for another theme, a page would lose where the person is in it. It has its own colours anyway.
+  const theme = (reports ? isDark : beganDark) ? "dark" : "light";
   const [asked, setAsked] = useState<string | null>(null);
   const wasRead = useWasRead(conversationId, reports);
   const newest = frames.at(-1);
@@ -55,7 +59,8 @@ export function ItemFrame({ params, type, title, hash, marking }: { params: { co
 
   useEffect(() => {
     let wanted = true;
-    call("panel.frame", { conversationId, id, theme, ...(mode === "point" && { mode }), ...(version !== undefined && { version }) }).then(
+    const ask = () => call("panel.frame", { conversationId, id, theme, ...(mode === "point" && { mode }), ...(version !== undefined && { version }) });
+    (reports ? ask() : entriesSaved(id).then(ask)).then(
       (found) => {
         if (!wanted) return;
         const look = JSON.stringify([conversationId, id, version, theme]);
@@ -73,7 +78,12 @@ export function ItemFrame({ params, type, title, hash, marking }: { params: { co
     return () => {
       wanted = false;
     };
-  }, [conversationId, id, version, theme, hash, mode, canMark]);
+  }, [conversationId, id, version, theme, hash, mode, canMark, reports]);
+
+  const isLive = !reports && newest?.scripts === true;
+  // While the person points at a part, what is pressed is not meant for the page.
+  const unkept = usePageStore(params, isLive ? newest.url : undefined, isLive && newest.keeps && newest.mode === "show" && version === undefined, windows);
+  const canAsk = useCanAsk({ conversationId });
 
   /** The newest frame has something to show, so the one before goes. */
   const settle = (now: "ready" | "problem", why: string | null): void => {
@@ -120,7 +130,7 @@ export function ItemFrame({ params, type, title, hash, marking }: { params: { co
         if (document.querySelector("dialog[open]")) return;
         // In this same turn, because the browser takes the click in the frame for one here only for a moment.
         if (!wasRead.current(message.address) || !opensInBrowser(message.address)) setAsked((now) => now ?? message.address);
-      } else if (message.type !== "made" && !("request" in message) && from === newest.url) {
+      } else if ((message.type === "ready" || message.type === "problem") && !("request" in message) && from === newest.url) {
         clearTimeout(timer);
         settled.current(message.type, message.type === "problem" ? message.message : null);
       }
@@ -134,7 +144,7 @@ export function ItemFrame({ params, type, title, hash, marking }: { params: { co
 
   return (
     <div className="item-view">
-      {type === "html" && newest?.scripts === false && <p className="item-note">{newest.reason || words.noScripts}</p>}
+      {type === "html" && newest?.scripts === false && <p className="item-note">{newest.reason || words.noScripts}{canAsk && <> <Button small onClick={() => askForSheet(conversationId)}>{strings.items.entered.askSheet}</Button></>}</p>}
       {mode === "point" && <p className="item-note item-pointing"><span role="status">{type === "html" ? strings.items.marking.pointPage : strings.items.marking.pointBlocks}</span><Button small look="quiet" onClick={marking?.onEnd}>{strings.cancel}</Button></p>}
       {problem && <Notice tone="error">{problem}</Notice>}
       {status === "loading" && <Loading label={words.loading} />}
@@ -149,6 +159,7 @@ export function ItemFrame({ params, type, title, hash, marking }: { params: { co
           ))}
         </div>
       )}
+      {isLive && <p className="item-note item-below">{strings.items.entered.noPassword}{(unkept ?? newest.reason) && <> <span role="status">{unkept ?? newest.reason}</span></>}</p>}
       {marked && marked.url === newest?.url && newest.hash && <div className="mark-bar">{marking?.actions?.({ from: marked.from, to: marked.to, hash: newest.hash })}</div>}
       {asked !== null && <LinkDialog address={asked} why={strings.web.link.whyItem} onClose={() => setAsked(null)} />}
     </div>

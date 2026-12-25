@@ -13,6 +13,7 @@ import { type BrowserFormat, isServerFormat, waysOf } from "./download-ways.ts";
 import { picturesFor } from "./hidden-frame.ts";
 import { PageEntry, PngEntry, SvgEntry } from "./made-entries.tsx";
 import { paperFor } from "./paper.ts";
+import { entriesSaved } from "./page-store.ts";
 import { TabLink } from "./tab-link.tsx";
 
 const words = strings.items.download;
@@ -29,8 +30,10 @@ const inBrowser: Partial<Record<BrowserFormat, ComponentType<EntryProps>>> = {
   svg: SvgEntry,
 };
 
-async function saveSource(params: ItemParams): Promise<void> {
-  saveTicket((await call("panel.download", params)).ticket);
+/** A page takes along what was entered in it. */
+async function saveSource(params: ItemParams, isPage: boolean): Promise<void> {
+  if (isPage) await entriesSaved(params.id);
+  saveTicket((await call("panel.download", { ...params, ...(isPage && { entered: true }) })).ticket);
 }
 async function saveExport(params: ItemParams, format: ExportFormat): Promise<void> {
   const { ticket, lost } = await call("panel.export", { ...params, format, paper: paperFor(navigator.language), ...await picturesFor(params, format) });
@@ -56,7 +59,7 @@ export function DownloadMenu({ item, params }: { item: PanelItem; params: ItemPa
           return waysOf(item.type, made ?? [], Object.keys(inBrowser)).map(({ way, name }) => {
             const Entry = inBrowser[way as BrowserFormat];
             if (Entry) return <Entry key={way} item={item} params={params} name={name} close={close} start={start} />;
-            return <MenuItem key={way} blocked={away ?? noSaving} onSelect={() => start(() => (isServerFormat(way) ? saveExport(params, way) : saveSource(params)))}>{name}</MenuItem>;
+            return <MenuItem key={way} blocked={away ?? noSaving} onSelect={() => start(() => (isServerFormat(way) ? saveExport(params, way) : saveSource(params, item.type === "html")))}>{name}</MenuItem>;
           });
         }}
       </Popover>

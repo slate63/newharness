@@ -23,3 +23,17 @@ A sign-in for git belonged to one workspace, so a person typed the same token fo
 **Not tried yet:** real hosts. Everything was tested with a pretended one. When a token ends is read from a header of GitHub that its reference pages do not describe. Without it, no date is shown.
 
 Checked by `tests/unit/connections/saved-git-hosts.test.ts`, `packages/core/src/git-hosts/account.test.ts`, `packages/core/src/workspace/git/native.test.ts`, `tests/security/saved-git-hosts.test.ts`, `tests/unit/server/isolation.test.ts` and `tests/e2e/git-hosts.spec.ts`. Code: `packages/core/src/git-hosts/`.
+
+## Added 2026-12-24: pull requests
+
+With a saved host, a person can see the pull requests of a cloned workspace, open one, answer remarks, push to its branch and merge it.
+
+**Everything that others see is a click of the person in a browser.** Opening, pushing, answering and merging are refused to an API key, and the assistant has no tool for them. Merging stands in the audit log with the address of the pull request.
+
+**Nothing happens beyond what was shown.** A merge names the commit the person saw and is refused when there is a newer one. A push commits exactly the files that were ticked, sends exactly the commit that was looked at, and is never forced. It goes only to the branch of the pull request, never to the first branch of the repository, and not at all when the pull request comes from a fork. Files that the host runs by itself are asked about first, as for any other push.
+
+**Opening twice opens one.** Each step looks first whether it is done already, so a second try goes on where the first one stopped, and an open pull request from the same branch is taken.
+
+**A pull request is looked at on a branch of its own,** `pull/<number>`. It moves along with the host's as long as it holds no other commits.
+
+**What others write is data.** Comments that a page would hide and characters that nobody sees are shown to the person as marks. What the host said last is kept for 30 days after it was last looked at.

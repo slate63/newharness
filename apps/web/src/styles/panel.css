@@ -16,6 +16,7 @@
 .item-view > .notice { border-radius: 0; }
 .item-view > .loading { position: absolute; inset-block-start: 0; inset-inline-start: 0.5rem; }
 .item-note { padding: 0.45rem 1.25rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--small); }
+.item-below { border-block: 1px solid var(--line); border-block-end: 0; }
 .item-frames { position: relative; flex: 1; min-height: 0; display: flex; }
 .item-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--page); }
 /* It is drawn behind the one that is seen until it is ready. */

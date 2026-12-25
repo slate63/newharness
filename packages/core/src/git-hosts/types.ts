@@ -1,3 +1,5 @@
+import type { FileChange, PullFacts } from "@newharness/protocol";
+
 export type HostKind = "github" | "gitlab" | "forgejo" | "gitea";
 /** `address` is the host's own, such as https://github.com. `path` is owner/name, on GitLab also group/part/name. */
 export type Repository = { address: string; path: string };
@@ -52,30 +54,9 @@ export interface HostAdapter {
   look(ask: HostRequest, path: string, kind: News["what"], branch: string | null, tag: string | undefined, userName: string | undefined): Promise<HostList | "unchanged" | "unsupported">;
 }
 
-/** One check of the head commit. `log`: its log can be asked for by this id. */
-export type PullCheck = { id: string; name: string; state: "waiting" | "running" | "passed" | "failed" | "skipped"; address: string; log: boolean };
-/** `trusted`: the author may write to the repository. The text is as the host gave it, with whatever it hides. */
-export type PullRemark = { id: string; author: string; trusted: boolean; at: string; text: string };
-export type PullThread = {
-  id: string;
-  /** Empty for the remarks on the whole. */
-  path: string; line: number | null;
-  /** Null when the host does not say. */
-  resolved: boolean | null; outdated: boolean; comments: PullRemark[];
-};
-/** What a host says of one pull request. At most 200 checks and 500 threads. */
-export type PullFacts = {
-  number: number; address: string; title: string; body: string; author: string;
-  state: "open" | "merged" | "closed"; draft: boolean; base: string; head: string; headCommit: string; fromFork: boolean;
-  mergeable: "yes" | "no" | "conflict" | "unknown";
-  /** Why it cannot be merged, as a sentence for the person, or empty. */
-  why: string;
-  checks: PullCheck[];
-  /** Some checks can be seen only on the host. */
-  checksPartial: boolean; threads: PullThread[];
-};
+export type { PullCheck, PullFacts, PullRemark, PullThread } from "@newharness/protocol";
 /** One file of a change, in the shape the changes of a conversation have. */
-export type PullFile = { path: string; status: "added" | "modified" | "deleted"; added: number; removed: number; binary: boolean; diff: string };
+export type PullFile = FileChange;
 
 /** How one kind of host is asked about pull requests. Each call fails with a sentence for the person. */
 export interface PullAdapter {
@@ -95,3 +76,6 @@ export interface PullAdapter {
   /** What to fetch for the head of a pull request. */
   headRef(number: number): string;
 }
+
+/** A host that can be asked for everything. */
+export type FullAdapter = HostAdapter & PullAdapter;

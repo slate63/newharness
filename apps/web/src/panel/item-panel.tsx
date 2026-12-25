@@ -122,7 +122,7 @@ function Item({ conversationId, item, items, version }: { conversationId: string
           <CopyLaterButton label={words.copy} load={async () => (isOpen || isGrid || piece ? textOf(id) : (await call("panel.content", params)).content)} />
           <DownloadMenu item={item} params={{ conversationId, id, ...(!isNewest && number !== undefined && { version: number }) }} />
           <IconButton small icon="retry" label={words.reload} needsServer onClick={() => { setKept(null); setReloads(reloads + 1); }} />
-          <ItemMenu item={item} version={isNewest ? undefined : number} onEditAsText={type === "sheet" && !isOpen ? edit : undefined} editBlock={editBlock} />
+          <ItemMenu item={item} version={isNewest ? undefined : number} onEditAsText={type === "sheet" && !isOpen ? edit : undefined} editBlock={editBlock} onCleared={() => { setKept(null); setReloads(reloads + 1); }} />
         </span>
       </div>
       {!isNewest && number !== undefined && (

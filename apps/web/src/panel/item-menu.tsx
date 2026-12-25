@@ -1,34 +1,41 @@
 import type { Conversation, PanelItem } from "@newharness/protocol";
 import { useId, useState } from "react";
+import { saveBytes, useHostBlock } from "../host.ts";
 import { attempt, call } from "../state/calls.ts";
 import { conversations } from "../state/conversations.ts";
 import { saveNow } from "../state/item-edits.ts";
 import { useChatOf } from "../state/library.ts";
 import { deleteItem, goToItem } from "../state/panel.ts";
 import { go } from "../state/route.ts";
+import { useSharing } from "../state/shares.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
+import { ShareDialog } from "../shares/share-dialog.tsx";
 import { strings } from "../strings.ts";
 import { Button, useServerBlock } from "../ui/button.tsx";
 import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
 import { TextField } from "../ui/field.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
 import { KeepItemDialog } from "./keep-dialog.tsx";
+import { clearEntries, enteredText, entriesSaved } from "./page-store.ts";
 import { setPlainEditor, usePlainEditor } from "./plain-editor.ts";
 import { TabLink } from "./tab-link.tsx";
 
 const words = strings.items.menu;
+const entered = strings.items.entered;
 const titleOf = (title: string): string => title || strings.panel.untitled;
 
 /** What can be done with an item beside reading and writing it. `onEditAsText` is there for kinds that are not edited as text otherwise; `editBlock` says why it cannot be now. `version` is an earlier one that is shown. `inList` leaves out what is only about the open item. */
-export function ItemMenu({ item, version, onEditAsText, editBlock = null, inList = false }: { item: PanelItem; version?: number | undefined; onEditAsText?: (() => void) | undefined; editBlock?: string | null; inList?: boolean }) {
-  const [dialog, setDialog] = useState<"rename" | "keep" | "copy" | "delete" | null>(null);
+export function ItemMenu({ item, version, onEditAsText, editBlock = null, inList = false, onCleared }: { item: PanelItem; version?: number | undefined; onEditAsText?: (() => void) | undefined; editBlock?: string | null; inList?: boolean; /** The page that is open still holds what was cleared. */ onCleared?: (() => void) | undefined }) {
+  const [dialog, setDialog] = useState<"rename" | "keep" | "copy" | "share" | "clear" | "delete" | null>(null);
   const away = useServerBlock();
+  const noSaving = useHostBlock("save-file");
   const isPlain = usePlainEditor();
   const title = titleOf(item.title);
   const onClose = (): void => setDialog(null);
   const isIncognito = useStore(conversations, (state) => state.byId[item.conversationId]?.incognito ?? false);
   const chat = useChatOf(item.id);
+  const canShare = useSharing() && !isIncognito;
   return (
     <>
       <Popover menu label={words.more(title)} button={{ look: "quiet", icon: "more", small: true, "aria-label": words.more(title), hint: words.more(title) }}>
@@ -44,6 +51,9 @@ export function ItemMenu({ item, version, onEditAsText, editBlock = null, inList
               {isIncognito && <MenuItem icon="library" blocked={away} onSelect={then(() => void keepInLibrary(item))}>{strings.items.library.keep}<small>{strings.items.library.keepHint}</small></MenuItem>}
               <MenuItem icon="folder" blocked={away} onSelect={then(() => setDialog("keep"))}>{words.keepIn}</MenuItem>
               <MenuItem icon="copy" blocked={away} onSelect={then(() => setDialog("copy"))}>{words.copyTo}</MenuItem>
+              {canShare && <MenuItem icon="people" blocked={away} onSelect={then(() => setDialog("share"))}>{strings.shares.share}</MenuItem>}
+              {item.type === "html" && <MenuItem icon="down" blocked={away ?? noSaving} onSelect={then(() => void saveEntered(item))}>{entered.download}</MenuItem>}
+              {item.type === "html" && <MenuItem icon="close" danger blocked={away} onSelect={then(() => setDialog("clear"))}>{entered.clear}</MenuItem>}
               <MenuItem icon="close" danger blocked={away} onSelect={then(() => setDialog("delete"))}>{words.delete}</MenuItem>
             </>
           );
@@ -52,6 +62,8 @@ export function ItemMenu({ item, version, onEditAsText, editBlock = null, inList
       {dialog === "rename" && <RenameDialog item={item} onClose={onClose} />}
       {dialog === "keep" && <KeepItemDialog item={item} onClose={onClose} />}
       {dialog === "copy" && <CopyDialog item={item} onClose={onClose} />}
+      {dialog === "share" && <ShareDialog source={{ conversationId: item.conversationId, itemId: item.id, title }} onClose={onClose} />}
+      {dialog === "clear" && <ClearDialog item={item} onClose={onClose} onCleared={onCleared} />}
       {dialog === "delete" && <DeleteDialog item={item} onClose={onClose} />}
     </>
   );
@@ -81,6 +93,22 @@ function RenameDialog({ item, onClose }: { item: PanelItem; onClose: () => void 
       </form>
     </Dialog>
   );
+}
+
+const saveEntered = ({ conversationId, id, title }: PanelItem): Promise<unknown> => attempt(async () => {
+  await entriesSaved(id);
+  const { buffer } = new TextEncoder().encode(await enteredText(conversationId, id));
+  saveBytes(`${titleOf(title)}.json`, "application/json", buffer);
+});
+
+function ClearDialog({ item, onClose, onCleared }: { item: PanelItem; onClose: () => void; onCleared: (() => void) | undefined }) {
+  const [busy, setBusy] = useState(false);
+  const clear = async (): Promise<void> => {
+    setBusy(true);
+    await attempt(async () => { await clearEntries(item.conversationId, item.id); onCleared?.(); });
+    onClose();
+  };
+  return <ConfirmDialog danger busy={busy} title={entered.clearTitle} text={entered.clearText(titleOf(item.title))} action={entered.clearAction} onClose={onClose} onConfirm={() => void clear()} />;
 }
 
 function DeleteDialog({ item, onClose }: { item: PanelItem; onClose: () => void }) {

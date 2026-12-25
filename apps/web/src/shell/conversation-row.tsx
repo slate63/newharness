@@ -9,7 +9,9 @@ import { attempt, call } from "../state/calls.ts";
 import { dropConversation, updateConversation } from "../state/conversations.ts";
 import { go, route, routeAddress } from "../state/route.ts";
 import { useFeature } from "../state/server-info.ts";
+import { useSharing } from "../state/shares.ts";
 import { useStore } from "../state/store.ts";
+import { ShareDialog } from "../shares/share-dialog.tsx";
 import { strings } from "../strings.ts";
 import { Button, useServerBlock } from "../ui/button.tsx";
 import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
@@ -23,7 +25,7 @@ const titleOf = (conversation: Conversation): string => conversation.title || wo
 
 /** One conversation in a list, with its menu. `dated` adds when it was last used. */
 export function ConversationRow({ conversation, dated = false }: { conversation: Conversation; dated?: boolean }) {
-  const [dialog, setDialog] = useState<"rename" | "delete" | "move" | "agent" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "delete" | "move" | "agent" | "share" | null>(null);
   const current = useStore(route, (now) => now.screen === "conversation" && now.id === conversation.id);
   const { id, activity, unread } = conversation;
   const title = titleOf(conversation);
@@ -37,20 +39,22 @@ export function ConversationRow({ conversation, dated = false }: { conversation:
         {working && <span className={`activity activity-${activity}`} title={working}><span className="visually-hidden">{working}</span></span>}
         {unread && !working && <span className="unread" title={strings.notices.unread}><span className="visually-hidden">{strings.notices.unread}</span></span>}
       </a>
-      <RowMenu conversation={conversation} title={title} onRename={() => setDialog("rename")} onDelete={() => setDialog("delete")} onMove={() => setDialog("move")} onContinue={() => setDialog("agent")} />
+      <RowMenu conversation={conversation} title={title} onRename={() => setDialog("rename")} onDelete={() => setDialog("delete")} onMove={() => setDialog("move")} onContinue={() => setDialog("agent")} onShare={() => setDialog("share")} />
       {dialog === "rename" && <RenameDialog conversation={conversation} onClose={() => setDialog(null)} />}
       {dialog === "agent" && <ContinueDialog conversation={conversation} onClose={() => setDialog(null)} />}
       {dialog === "move" && <MoveDialog conversation={conversation} onClose={() => setDialog(null)} />}
+      {dialog === "share" && <ShareDialog source={{ conversationId: id, title }} onClose={() => setDialog(null)} />}
       {dialog === "delete" && <DeleteDialog conversation={conversation} title={title} onClose={() => setDialog(null)} />}
     </li>
   );
 }
 
-function RowMenu({ conversation, title, onRename, onDelete, onMove, onContinue }: { conversation: Conversation; title: string; onRename: () => void; onDelete: () => void; onMove: () => void; onContinue: () => void }) {
+function RowMenu({ conversation, title, onRename, onDelete, onMove, onContinue, onShare }: { conversation: Conversation; title: string; onRename: () => void; onDelete: () => void; onMove: () => void; onContinue: () => void; onShare: () => void }) {
   const { id, pinned, archived, incognito, projectId } = conversation;
   const away = useServerBlock();
   const hasProjects = useFeature("projects");
   const hasAgent = useFeature("agent");
+  const canShare = useSharing();
   const noSaving = useHostBlock("save-file");
   return (
     <Popover menu label={words.more(title)} button={{ look: "quiet", icon: "more", small: true, className: "row-more", "aria-label": words.more(title) }}>
@@ -66,6 +70,7 @@ function RowMenu({ conversation, title, onRename, onDelete, onMove, onContinue }
             {!archived && <MenuItem icon="pin" blocked={away} onSelect={then(() => updateConversation({ id, pinned: !pinned }))}>{pinned ? words.unpin : words.pin}</MenuItem>}
             {hasProjects && <MenuItem icon="folder" blocked={away} onSelect={then(onMove)}>{projectId ? strings.projects.change : strings.projects.move}</MenuItem>}
             {hasAgent && conversation.kind === "chat" && <MenuItem icon="agent" blocked={away} onSelect={then(onContinue)}>{strings.agent.continueItem}</MenuItem>}
+            {canShare && <MenuItem icon="people" blocked={away} onSelect={then(onShare)}>{strings.shares.share}</MenuItem>}
             <MenuItem icon="down" blocked={away ?? noSaving} onSelect={then(() => exportConversation(id, "markdown"))}>{words.exportMarkdown}</MenuItem>
             <MenuItem icon="down" blocked={away ?? noSaving} onSelect={then(() => exportConversation(id, "json"))}>{words.exportJson}</MenuItem>
             <MenuItem icon={archived ? "up" : "check"} blocked={away} onSelect={then(() => updateConversation({ id, archived: !archived }))}>{archived ? words.unarchive : words.archive}</MenuItem>

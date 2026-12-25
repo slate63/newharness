@@ -12,6 +12,7 @@ import { strings } from "../strings.ts";
 import { SelectField } from "../ui/field.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
+import { MyShares, SharedWithMeList } from "../shares/share-lists.tsx";
 import { LibraryRow } from "./library-row.tsx";
 import "../styles/library.css";
 
@@ -48,6 +49,7 @@ export function LibraryScreen() {
           <ActionButton look="primary" icon="plus" action={() => createItem("markdown")}>{words.newDocument}</ActionButton>
           <ActionButton icon="plus" action={() => createItem("sheet")}>{words.newSheet}</ActionButton>
         </div>
+        <SharedWithMeList />
         <div className="library-filters">
           <div className="search"><Icon name="search" size={16} /><input type="search" value={filters.query} onChange={(event) => setFilters({ query: event.target.value })} aria-label={words.search} placeholder={words.search} maxLength={300} /></div>
           <SelectField label={words.kind} value={filters.kind ?? all} onChange={(kind) => setFilters({ kind: kind === all ? null : (kind as LibraryKind) })}>
@@ -69,6 +71,7 @@ export function LibraryScreen() {
         <p className="empty" role="status" hidden={entries?.length !== 0}>{entries?.length === 0 && (isFiltered ? words.nothing : words.empty)}</p>
         {entries && entries.length > 0 && <ul className="library-list" aria-label={words.title}>{entries.map((entry) => <LibraryRow key={idOf(entry)} entry={entry} isOpen={isShown && idOf(entry) === id} />)}</ul>}
         {next !== null && listed === filters && <ActionButton action={more}>{words.more}</ActionButton>}
+        <MyShares />
       </div>
     </>
   );

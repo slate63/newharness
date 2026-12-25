@@ -58,7 +58,7 @@ export const mainPage = async (running: ElectronApplication): Promise<Page> => {
 };
 export const ownPage = async (running: ElectronApplication, name: string): Promise<Page> => {
   await expect.poll(() => running.windows().some((page) => page.url() === `${own}${name}.html`), { timeout: 15_000 }).toBe(true);
-  const page = running.windows().find((each) => each.url() === `${own}${name}.html`) as Page;
+  const page = running.windows().filter((each) => !each.isClosed()).findLast((each) => each.url() === `${own}${name}.html`) as Page;
   await expect.poll(() => running.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows().some((each) => each.webContents.getURL() === url && each.isVisible()), `${own}${name}.html`)).toBe(true);
   return page;
 };

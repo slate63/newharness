@@ -38,10 +38,23 @@ const inputs = (events: Event[], pause = 0) => running.evaluate(async ({ Browser
 }, [events, pause] as const);
 const press = (keyCode: string, more: object = {}) => inputs([{ type: "keyDown", keyCode, ...more }, ...(keyCode === "Tab" ? [] : [{ type: "char", keyCode: keyCode === "Space" ? " " : keyCode === "Enter" ? "\r" : keyCode }]), { type: "keyUp", keyCode, ...more }]);
 const focused = (page: Page) => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } } }).document.activeElement.id);
-const question = async () => { const page = await ownPage(running, "question"); try { await expect(page.locator("#yes")).not.toBeEmpty(); } catch (error) {
-  console.log("EMPTY", page.isClosed(), JSON.stringify(await running.evaluate(async ({ BrowserWindow }) => Promise.all(BrowserWindow.getAllWindows().map(async (each) => [each.id, each.webContents.getURL(), each.isVisible(), each.webContents.isLoading(), await Promise.race([each.webContents.executeJavaScript("[document.readyState, document.visibilityState, typeof own, document.getElementById('yes')?.textContent].join()"), new Promise((done) => setTimeout(() => done("no answer"), 2000))])])))), running.windows().map((each) => each.url()));
-  throw error;
-} return page; };
+/** The driver may still hold the page of a window that is gone, so an empty one is looked for again. */
+const question = async (): Promise<Page> => {
+  for (let tries = 0; ; tries++) {
+    const page = await ownPage(running, "question");
+    if (await page.locator("#yes").innerText({ timeout: 1000 }).catch(() => "") && !page.isClosed()) return page;
+    if (tries > 20) throw new Error("No question.");
+    await new Promise((done) => setTimeout(done, 100));
+  }
+};
+/** In the same moment in which the window appears. */
+const atOnce = (keyCode: string) => running.evaluate(async ({ BrowserWindow }, key) => {
+  for (;;) {
+    const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().endsWith("/question.html") && each.isVisible());
+    if (window) { window.webContents.sendInputEvent({ type: "keyDown", keyCode: key }); window.webContents.sendInputEvent({ type: "keyUp", keyCode: key }); return; }
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}, keyCode);
 const middle = async (page: Page, id: string) => { const box = await page.locator(id).boundingBox(); if (!box) throw new Error("not there"); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }; };
 const click = async (at: { x: number; y: number }) => inputs([{ type: "mouseDown", button: "left", clickCount: 1, ...at }, { type: "mouseUp", button: "left", clickCount: 1, ...at }]);
 
@@ -75,8 +88,8 @@ test("Tab to Allow and Space allows", async () => {
 
 test("Escape and closing do not allow, and the reason goes along", async () => {
   await ask({});
+  await atOnce("Escape");
   let page = await question();
-  await press("Escape");
   await page.waitForTimeout(700);
   expect(await given()).toEqual([]);
   await press("Escape");

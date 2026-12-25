@@ -30,6 +30,15 @@ it("O1 nothing is left of a sandbox that is ended while it begins", async () => 
     expect(left).toEqual([]); expect(still).toEqual([]);
   }
 }, 600_000);
+it("O3 a server that is ended while a sandbox begins", async () => {
+  const left: string[] = []; let shown = 0;
+  for (let i = 0; i < 120; i++) {
+    const ms = (i % 60) / 4, before = alive("sleep 88").length;
+    const server = spawn(process.execPath, ["tests/security/ends-proof.ts", home, String(ms)], { stdio: "ignore" }); await new Promise<void>((r) => { server.once("exit", () => r()); }); await wait(250);
+    const after = alive("sleep 88"); if (after.length > before) { left.push(ms.toFixed(2)); if (shown++ < 3) console.log(`O3 ${ms} ms: ${after.join(" | ")}`); }
+  }
+  console.log(`O3 ${left.length} of 120 leave something that goes on, after ${left.join(" ")} ms`);
+}, 300_000);
 it("O2 a server that is ended itself takes all of them with it", async () => {
   for (const how of ["SIGKILL", "SIGTERM"] as const) {
     const server = spawn(process.execPath, ["tests/security/ends-proof.ts", home], { stdio: ["ignore", "pipe", "inherit"] });
@@ -38,3 +47,15 @@ it("O2 a server that is ended itself takes all of them with it", async () => {
     console.log(`O2 ${how}: ${before} processes before, ${alive("sleep 77").length} after`); expect(before).toBeGreaterThan(9); expect(alive("sleep 77")).toEqual([]);
   }
 }, 60_000);
+it("O0 the same, ended as it was before: only bubblewrap itself", async () => {
+  const kill = process.kill.bind(process);
+  // Exactly the old way: nothing is sent to its child, and only bubblewrap itself of the group is ended.
+  process.kill = ((pid: number, signal?: NodeJS.Signals) => (pid < 0 ? kill(-pid, signal) : signal === "SIGKILL" ? true : kill(pid, signal))) as typeof process.kill;
+  try {
+    for (const [name, end] of ways) {
+      let left = 0;
+      for (let i = 0; i < 300; i++) if (!(await end(i / 10))) left++;
+      console.log(`O0 ${name}: ${left} of 300 go on`);
+    }
+  } finally { process.kill = kill; }
+}, 900_000);

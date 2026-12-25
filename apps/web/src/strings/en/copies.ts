@@ -8,6 +8,7 @@ export const copies = {
   make: "Make a copy", making: "Making the copy",
   compare: (name: string) => `Compare with ${name}`, comparing: "Comparing the files", again: "Look again",
   none: (name: string) => `Nothing here differs from ${name}.`,
+  notice: "The assistant was told about the copy it works in",
   states: { "only-here": "Changed here only", joined: "Changed in both, joined by line", conflict: "Changed in both" },
   choose: (path: string) => `Which version of ${path}`, choices: { copy: "This copy", both: "Both, with marks" }, mustChoose: "Choose a version for each file that changed in both.",
   protected: "Protected, stays here", left: "Left out, because git ignores it", more: "More than 2,000 files changed. Take them over as a branch.",

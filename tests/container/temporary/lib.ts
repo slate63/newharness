@@ -1,7 +1,9 @@
 /* oxlint-disable typescript/no-explicit-any */
 /** TEMPORARY. What the proofs of a runner in real containers share: the image as a server whose kernel can do less, and as a runner started as the dialog says. */
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { TestClient } from "../../fixtures/client.ts";
 import { FakeModel, type FakeRequest } from "../../fixtures/fake-model.ts";
@@ -37,8 +39,9 @@ export function oldKernel(): string {
   const profile = JSON.parse(readFileSync("apps/server/security/seccomp.json", "utf8"));
   for (const each of profile.syscalls) if (each.action === "SCMP_ACT_ALLOW") each.names = each.names.filter((n: string) => !["prctl", "seccomp"].includes(n));
   profile.syscalls.push({ names: ["prctl"], action: "SCMP_ACT_ERRNO", errnoRet: 22, args: [{ index: 0, value: 22, op: "SCMP_CMP_EQ" }] }, { names: ["prctl"], action: "SCMP_ACT_ALLOW", args: [{ index: 0, value: 22, op: "SCMP_CMP_NE" }] });
-  writeFileSync("/tmp/old-kernel.json", JSON.stringify(profile));
-  return "--security-opt seccomp=/tmp/old-kernel.json";
+  const file = join(mkdtempSync(join(tmpdir(), "kernel-")), "old-kernel.json");
+  writeFileSync(file, JSON.stringify(profile), { mode: 0o600 });
+  return `--security-opt seccomp=${file}`;
 }
 export const serverOptions = () => `${oldKernel()} -e NH_MODEL_ADDRESS=http://${host}:8099 -e NH_RUNNER_IMAGE=newharness-server`;
 export const person = () => new TestClient(8080, `http://${host}:8080`, `${host}:8080`);
@@ -61,12 +64,6 @@ export async function invite(ada: TestClient, username: string): Promise<TestCli
   await client.connect();
   return client;
 }
-/** The same image with another version in it, as the next one would have. */
-export const nextImage = (tag: string) => {
-  writeFileSync("/tmp/next.mjs", 'import { readFileSync, writeFileSync } from "node:fs"; const f = "/app/apps/server/package.json"; writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, "utf8")), version: "0.1.99" }));');
-  writeFileSync("/tmp/next.Dockerfile", "FROM newharness-server\nCOPY next.mjs /tmp/next.mjs\nRUN node /tmp/next.mjs && rm /tmp/next.mjs\n");
-  must(`mkdir -p /tmp/next && cp /tmp/next.mjs /tmp/next/ && docker build -q -t ${tag} -f /tmp/next.Dockerfile /tmp/next`);
-};
 /** As the guide says for a host with AppArmor. */
 export const guideBlock = (after: string): string => /```(?:bash)?\n([\s\S]*?)```/.exec(readFileSync("docs/guide/computers.md", "utf8").split(after)[1] as string)?.[1]?.replace(/^ {3}/gm, "").replaceAll("ghcr.io/slate63/newharness-server:edge", "newharness-server") as string;
 export const loadProfile = () => { must(guideBlock("Load the profile from the image")); };

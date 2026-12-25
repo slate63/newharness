@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { accessSync, closeSync, constants, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { accessSync, closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { type MountPlace, overlaps, pathsOverlap, placeOf, placesBelow } from "@newharness/core/folders/mounts";
 import type { HeldFolder } from "@newharness/protocol/holder";
 import { z } from "zod";
@@ -94,6 +94,8 @@ export class MountedFolders {
   }
   /** Written beside its place first, so that a sudden end leaves the one before or the new one. */
   #save(ids: ReadonlyMap<string, string>): void {
+    // At the first start nothing was kept yet.
+    mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 });
     const making = `${this.#file}.new`;
     const opened = openSync(making, "w", 0o600);
     try { writeSync(opened, JSON.stringify(Object.fromEntries(ids))); fsyncSync(opened); } finally { closeSync(opened); }

@@ -15,7 +15,7 @@ it("offers folders by name, says no path, and ends what is gone", async () => {
   for (const each of ["project", "papers", ".hidden", "@eaDir"]) mkdirSync(join(root, each), { recursive: true });
   mkdirSync(data); writeFileSync(join(root, "file"), ""); symlinkSync(data, join(root, "link")); writeFileSync(join(root, "project/a.txt"), "one\n");
   const lines: string[] = [], log = (line: string) => void lines.push(line);
-  const make = () => new MountedFolders({ root, file: join(data, "folders.json"), own: [data], log });
+  const make = () => new MountedFolders({ root, file: join(data, "runner/folders.json"), own: [data], log });
   const folders = make(); expect(folders.look()).toBe(true); expect(folders.look()).toBe(false);
   expect(folders.list().map(({ held }) => [held.name, held.mode, held.trusted, held.answersFromWeb])).toEqual([["papers", "auto-run", false, true], ["project", "auto-run", false, true]]);
   const again = make(); again.look(); expect(again.list()).toEqual(folders.list());
@@ -34,7 +34,7 @@ it("offers folders by name, says no path, and ends what is gone", async () => {
   const result = async (n: number, call: object) => { side.call(n, call, more); await until(() => side.results(n).length); return side.results(n)[0]; };
   expect(await result(1, { do: "readText", path: "/workspace/a.txt" })).toMatchObject({ ok: true, value: { text: "one\n" } });
   expect(await result(2, { do: "readText", path: "/workspace/none.txt" })).toMatchObject({ ok: false });
-  expect(await result(3, { do: "readText", path: "/workspace/../papers/x" })).toMatchObject({ ok: false, problem: "refused" });
+  expect(await result(3, { do: "readText", path: "/workspace/../papers/x" })).toMatchObject({ ok: false, problem: "invalid" });
   expect(await result(4, { do: "writeText", path: "/workspace/b.txt", text: "b", base: null })).toMatchObject({ ok: true });
   expect(await result(5, { do: "terminal.open", id: "t", hosts: [], cols: 80, rows: 24 })).toMatchObject({ ok: false, problem: "refused" });
   expect(await result(6, { do: "port.open", handle: "bg1", port: 80 })).toMatchObject({ ok: false, problem: "refused" });

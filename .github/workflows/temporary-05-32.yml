@@ -19,4 +19,5 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: docker build -q -f apps/server/Dockerfile -t newharness-server .
-      - run: node --disable-warning=ExperimentalWarning tests/container/temporary/folders.ts
+      - timeout-minutes: 8
+        run: node --disable-warning=ExperimentalWarning tests/container/temporary/folders.ts

@@ -28,7 +28,7 @@ let o = await overview(); say(!o.changes.some((e: any) => e.path === "made.txt")
 const back = await ada.call("changes.revert", { conversationId: c, path: "a.txt" }).then(() => "done", (e: Error) => e.message); say(back !== "done" && /changed/.test(back) && disk("project/a.txt") === "one\nthree\nfour\n", `a file that a command changed afterwards is not put back: ${back}`);
 r = await does("write", { path: "b.txt", content: "new\n" }); say(disk("project/b.txt") === "new\n", "write", r);
 r = await does("read", { path: "papers.txt" }); await does("edit", { path: "b.txt", old_text: "new", new_text: "newer" });
-await ada.call("changes.revert", { conversationId: c, path: "b.txt" }); say(!sh(`test -e ${top}/project/b.txt`).ok, "undo takes the written file away again");
+const undoing = ada.call("changes.revert", { conversationId: c, path: "b.txt" }); const really = await until("a card, because it deletes a file", async () => (await view(ada, c)).pending.find((q: any) => q.kind === "device"), 20_000, () => view(ada, c)); keep(really); note("asked", really.asking); say(sh(`test -e ${top}/project/b.txt`).ok, "nothing goes before the answer"); await ada.call("conversations.answer", { id: c, requestId: really.id, answer: { kind: "device", allow: true } } as any); await undoing; say(!sh(`test -e ${top}/project/b.txt`).ok, "undo takes the written file away again");
 must(`printf 'p\\n' > ${top}/project/c.txt`); await does("read", { path: "c.txt" }); await does("edit", { path: "c.txt", old_text: "p", new_text: "q" }); say(disk("project/c.txt") === "q\n", "another edit"); await ada.call("changes.revert", { conversationId: c, path: "c.txt" }); say(disk("project/c.txt") === "p\n", "undo gives the old text back");
 
 // A command stays in its folder.

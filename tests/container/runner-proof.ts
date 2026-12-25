@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-explicit-any */
 /** TEMPORARY. A scripted server on this machine, and the image as a runner. */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -60,6 +61,6 @@ docker("kill", "runner"); docker("start", "runner"); s = await until("a second c
 say(!s.got.some((m) => m.type === "join") && here.type === "here" && here.last.f1 === cut, "after a kill it comes back without joining, and knows the last number", s.got);
 s.call(cut, marking); r = await until("interrupted", () => s.results(cut)[0]); say(r.problem === "interrupted", "the call that was cut answers interrupted", r);
 r = await run("wc -l < marks"); say(r.value.output.trim() === "1", "and was carried out once", r);
-began = Date.now(); docker("stop", "runner"); say(s.got.some((m) => m.type === "bye") && Date.now() - began < 8000, `it says goodbye when it is stopped, in ${Date.now() - began} ms`); say(docker("inspect", "-f", "{{.State.ExitCode}}", "runner").trim() === "0", "and ends well");
+began = Date.now(); docker("stop", "runner"); const took = Date.now() - began; await sleep(500); say(s.got.some((m) => m.type === "bye") && took < 8000, `it says goodbye when it is stopped, in ${took} ms`); say(docker("inspect", "-f", "{{.State.ExitCode}}", "runner").trim() === "0", "and ends well");
 docker("start", "runner"); s = await until("a third connection", () => sides[2]); await until("here", () => s.got.find((m) => m.type === "here")); s.channel.send({ type: "refused", why: "removed", message: "" }); await sleep(8000); say(sides.length === 3 && logs().includes("was removed from the server"), "after a refusal it tries no more"); say(docker("inspect", "-f", "{{.State.Running}} {{.RestartCount}}", "runner").trim() === "true 0", "and is not started again and again");
 console.log(logs()); docker("rm", "-fv", "runner"); docker("volume", "rm", "runnerdata"); process.exit(0);

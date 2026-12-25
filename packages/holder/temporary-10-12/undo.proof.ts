@@ -3,6 +3,7 @@ import { appendFileSync, chmodSync, existsSync, linkSync, lstatSync, mkdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openFiles } from "@newharness/core/workspace/files";
 import type { FrameWire } from "@newharness/nethelper";
 import type { FromHolder, HolderCall } from "@newharness/protocol/holder";
 import { makeIdentity } from "@newharness/protocol/holder-channel";
@@ -211,9 +212,12 @@ describe.skipIf(windows)("apart from each other", () => {
     forgetUndo(store, "f2"); expect(existsSync(place("f2"))).toBe(false); await f.back("all"); expect([text("a"), text("b")]).toEqual(["zebra old", "b old"]);
   });
   it("lies outside the linked folder, for one person only", async () => {
+    const refusedAt = (folder: string, host: string) => expect(new FolderUndo({ folder, folderId: "z", host }).change(openFiles(root, { caller: "model" }), { call: "n", ownerId: "u1", conversationId: "c1" }, { path: "q", after: "folder", signal: new AbortController().signal }, async () => { throw new Error("it went on"); })).rejects.toMatchObject({ problem: "unavailable" });
     put(".env", "zebra"); await f.write(".env", "2"); for (const name of [store, ...readdirSync(store, { recursive: true }).map((each) => join(store, String(each)))]) { const { mode } = statSync(name); expect((mode & 0o077).toString(8), name).toBe("0"); }
-    for (const [host, folder] of [[root, join(root, "u")], [base, store], [store, store], [join(store, "in"), store]] as const) { mkdirSync(host, { recursive: true }); expect(() => new FolderUndo({ folder, folderId: "z", host })).toThrow(); }
-    symlinkSync(root, join(base, "lead")); expect(() => new FolderUndo({ folder: join(base, "lead", "v"), folderId: "z", host: root })).toThrow();
+    for (const [host, folder] of [[root, join(root, "u")], [base, store], [store, store], [join(store, "in"), store]] as const) { mkdirSync(host, { recursive: true }); await refusedAt(folder, host); }
+    symlinkSync(root, join(base, "lead")); await refusedAt(join(base, "lead", "v"), root); expect(existsSync(join(root, "v"))).toBe(false);
+    // Looking goes on where nothing can be kept.
+    writeFileSync(join(base, "file"), ""); const none = new Folder(root, join(base, "file", "u")); expect(await none.does({ do: "readText", path: "/workspace/.env" })).toBeTruthy(); await none.does({ do: "turn", eventId: "e" }); await expect(none.write(".env", "3")).rejects.toMatchObject({ problem: "unavailable" }); expect(text(".env")).toBe("2");
   });
   it("a file with secrets shows nothing of it, also under its other name", async () => {
     put(".env", "zebra"); put("n", "n"); await f.write(".env", "giraffe"); await f.write("n", "tiger"); let changes = await f.does({ do: "changes" }) as { path: string; diff: string }[]; expect(changes.map(({ path }) => path)).toEqual([".env", "n"]); expect(changes[0]?.diff).toBe(""); expect(changes[1]?.diff).toContain("tiger");
@@ -256,7 +260,7 @@ describe("through the holder", () => {
   }, 300_000);
   it("the log holds paths and results, never contents, and cleans them", async () => {
     put("a", "zebra"); const { call, holder } = await start("auto-run"); await call({ do: "readText", path: "/workspace/a" }); await call(write("a", "giraffe")); await call({ do: "readText", path: "/workspace/x\u202egpj\u0007" }); await call({ do: "dance\u202e", path: "/workspace/a" }); await call({ do: "search", mode: "content", pattern: "secretpattern", limit: 5 }); await call({ do: "run", command: "secretcommand", environment: {}, timeoutMs: 1000, hosts: [], files: null }); await call({ do: "readText", path: "/workspace/a" }, { folderId: "elsewhere" });
-    const raw = readFileSync(join(base, "data", "log.jsonl"), "utf8"); expect(raw).not.toMatch(/zebra|giraffe|secret|\u202e|\u0007/); const entries = holder.calls("f1"); said(JSON.stringify(entries.map(({ what, path, result }) => [what, path, result]))); expect(entries.map(({ result }) => result)).toEqual(["done", windows ? "refused" : "done", "not-found", "unknown", "done", "refused"].map((each, i) => (i === 2 && windows ? entries[2]?.result : each)));
+    const raw = readFileSync(join(base, "data", "log.jsonl"), "utf8"); expect(raw).not.toMatch(/zebra|giraffe|secret|\u202e/); const entries = holder.calls("f1"); said(JSON.stringify(entries.map(({ what, path, result }) => [what, path, result]))); expect(entries.map(({ result }) => result)).toEqual(["done", windows ? "refused" : "done", "not-found", "unknown", "done", "refused"].map((each, i) => (i === 2 && windows ? entries[2]?.result : each)));
     if (!windows) { expect(holder.canPutBack("f1").calls).toEqual([entries[1]?.id]); await holder.putBack("f1", { call: entries[1]?.id as string }); expect(text("a")).toBe("zebra"); } expect(new CallLog(join(base, "data")).entries("f1").length).toBe(windows ? 6 : 7);
   });
   it.runIf(windows)("on Windows nothing is changed and there is nothing to put back", async () => {

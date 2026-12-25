@@ -2,7 +2,7 @@
 /** TEMPORARY. Pictures of the screens for choosing a runner, with a real one that is there and then away. */
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "@playwright/test";
-import { addRunner, end, host, invite, isOnline, must, note, run, say, send, startServer, until, waits, workspace } from "./lib.ts";
+import { addRunner, end, host, invite, isOnline, must, note, processes, run, say, send, startServer, until, waits, workspace } from "./lib.ts";
 mkdirSync("/tmp/screens", { recursive: true });
 const ada = await startServer();
 const desk = await addRunner(ada); await ada.confirmed("devices.update", { id: desk.id, name: "study-pc" });
@@ -33,10 +33,24 @@ const place = (page: Page) => page.getByRole("combobox", { name: "Where commands
 const seePlace = async (page: Page) => { await place(page).scrollIntoViewIfNeeded(); };
 const choose = (to: string) => async (page: Page) => { await seePlace(page); await place(page).selectOption(to); await page.getByRole("dialog").waitFor(); };
 const runsOn = async (page: Page) => { await page.getByRole("heading", { name: "Where it runs" }).scrollIntoViewIfNeeded(); };
-const openRunsOn = async (page: Page) => { await runsOn(page); await page.getByRole("button", { name: /^Where it runs/ }).click(); };
+const openRunsOn = async (page: Page) => { await runsOn(page); await page.getByRole("button", { name: /^(Where it runs|Choose a computer)/ }).last().click(); };
+// Adding a program with the runner chosen while adding, through the page itself.
+const fillIn = async (p: Page) => { await p.getByRole("button", { name: "Add an MCP server" }).first().click(); const d = p.getByRole("dialog"); await d.getByRole("button", { name: "Program", exact: true }).click(); await d.getByLabel("Name", { exact: true }).fill("Everything"); await d.getByLabel("Command", { exact: true }).fill("npx"); await d.getByLabel("Arguments", { exact: true }).fill("-y\n@modelcontextprotocol/server-everything"); await d.getByRole("button", { name: "Choose a computer" }).scrollIntoViewIfNeeded(); };
+const pick = async (p: Page) => { await fillIn(p); await p.getByRole("button", { name: "Choose a computer" }).click(); await p.getByRole("menuitemradio", { name: desk0 }).or(p.getByRole("menuitem", { name: desk0 })).first().click(); await p.getByRole("button", { name: `Where it runs: ${desk0}` }).scrollIntoViewIfNeeded(); };
+const desk0 = "study-pc", first = looks.slice(0, 1);
 await shoot("01-workspace-runner", `#/workspaces/${w.id}`, seePlace);
 await shoot("02-workspace-back", `#/workspaces/${w.id}`, choose(""));
 await shoot("03-workspace-clear", `#/workspaces/${w.id}`, async (p) => { await seePlace(p); await p.getByRole("button", { name: /^Clear the copy on/ }).click(); });
+await shoot("21-add-program", "#/mcp", fillIn); await shoot("22-add-chosen", "#/mcp", pick);
+await shoot("23-added", "#/mcp", async (p) => { await pick(p); await p.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click(); await p.locator("dialog input[type=password]").last().fill(ada.password); await p.keyboard.press("Enter"); await p.getByText("Everything is saved.").first().waitFor(); }, first);
+const everything = async () => ((await ada.call("connectors.list", {})) as any[]).find((e) => e.name === "Everything");
+{ const added = await until("saved with its place", async () => { const e = await everything(); return e?.runsOn === desk.id ? e : undefined; }, 10_000, everything); note("saved as", [added.state, added.enabled, added.consent]); }
+await shoot("24-added-page", `#/mcp/${(await everything()).id}`, runsOn);
+if (!(await everything()).enabled) await ada.confirmed("connectors.enable", { id: (await everything()).id, enabled: true });
+say((await everything()).state === "needs-consent" && (await everything()).consent.startsWith("It runs on study-pc.") && processes().length === 0, "one added with the runner chosen while adding asks for agreement, and nothing runs yet", await everything());
+await shoot("25-agree", `#/mcp/${(await everything()).id}`, async (p) => { await p.getByRole("button", { name: /Review and agree/ }).first().click(); await p.getByRole("dialog").getByRole("button", { name: "Agree and start" }).click(); await p.waitForTimeout(1500); const password = p.locator("dialog input[type=password]"); if (await password.count()) { await password.last().fill(ada.password); await p.keyboard.press("Enter"); } }, first);
+await until("ready", async () => (await everything()).state === "ready", 120_000, everything); note("it runs on the runner as", processes()); say(processes().some((e) => /mcp-server-everything/.test(e)) && !/install/.test(must("docker top newharness -eo args")), "after the agreement it runs on the runner, and not on the server", processes());
+await shoot("26-added-ready", `#/mcp/${(await everything()).id}`, runsOn);
 await ada.call("workspaces.update", { id: empty.id, commandsOn: null });
 await shoot("04-workspace-move", `#/workspaces/${empty.id}`, choose(desk.id)); await ada.call("workspaces.update", { id: empty.id, commandsOn: desk.id });
 await shoot("05-conversation", `#/c/${w.conversation}`);

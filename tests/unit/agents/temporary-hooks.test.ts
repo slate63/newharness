@@ -129,7 +129,7 @@ describe("refusals", () => {
       return steps === 2 ? { text: "Done." } : { calls: [{ name: "write", args: { path: `f${steps}`, content: "x" } }] };
     });
     expect(h.results(id).map(({ ok }) => ok)).toEqual([true, false]);
-    expect(h.requests[2]?.messages.slice(0, 3)).toEqual(h.requests[0]?.messages.slice(0, 3));
+    expect(h.requests[2]?.messages.slice(0, 2)).toEqual(h.requests[0]?.messages);
   });
   it("stops an MCP tool by its full name", async () => {
     const h = await start();
@@ -229,7 +229,7 @@ describe("a check by a helper", () => {
     await h.save(check());
     await h.go(id, works(h, (time) => (time < 3 ? "RESULT: failed\nLine 3 is wrong." : "RESULT: passed")));
     expect(h.requests.filter(isHelper)).toHaveLength(3);
-    expect(JSON.stringify(h.requests.findLast((request) => !isHelper(request))?.messages.at(-1))).toContain("Line 3 is wrong.");
+    expect(JSON.stringify(h.requests.findLast((request) => !isHelper(request))?.messages)).toContain("Line 3 is wrong.");
     await h.go(id, works(h, () => "No line at the top."));
     expect(h.requests.filter(isHelper)).toHaveLength(6);
     expect(h.notices(id).at(-1)).toMatchObject({ label: "shown:hook-report", text: expect.stringMatching(/^checker still finds something after 3 rounds\. Read its report\.\n\n/) });

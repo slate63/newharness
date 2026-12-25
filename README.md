@@ -32,7 +32,7 @@ docker compose logs server | grep "Setup code"
 
 On x86-64 you can use the published image instead of building one: leave out `docker build`, and put `NH_IMAGE=ghcr.io/slate63/newharness-server:edge` in `apps/server/.env` before `docker compose up -d`.
 
-On Ubuntu, Debian and other hosts with AppArmor, load one profile first or the assistant cannot run commands. It takes a minute: see [AppArmor](docs/administration.md#apparmor-ubuntu-debian-and-others). Without it, workspaces also have no cloning. Everything else works.
+On Ubuntu, Debian and other hosts with AppArmor, load one profile first or the assistant cannot run commands. It takes a minute: see [AppArmor](docs/administration.md#apparmor-ubuntu-debian-and-others). Without it, only the built-in shell and the built-in git are there. Everything else works.
 
 Then:
 
@@ -105,7 +105,7 @@ docker run -d \
   -v /volume1/papers:/offered/papers \
 ```
 
-On many NAS systems the kernel cannot confine programs, and the log says `Command sandbox: not available`. MCP servers that are programs do not run there, and workspaces have no cloning. Commands and skill scripts run in a small [built-in shell](docs/administration.md#the-built-in-shell) with Python instead. You can upload a project instead of cloning it. Everything else works.
+On many NAS systems the kernel cannot confine programs, and the log says `Command sandbox: not available`. MCP servers that are programs do not run there. Commands and skill scripts run in a small [built-in shell](docs/administration.md#the-built-in-shell) with Python instead. Everything else works. A PC or another Linux machine with Docker can do the rest for it, as a [runner](docs/guide/computers.md).
 
 **An extra protection, if the log mentions it.** The server sends everything through one logged way out. Normally the kernel enforces that as well, so that even a flaw in the server could not get round it. Many NAS kernels let only root set that up. Add `--cap-add SYS_ADMIN` to the command, and a [small program](apps/server/launch.c) uses that right once, to put the part that holds your data where there is no network. It gives up root and every right before the server starts.
 
@@ -226,7 +226,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [A safe address](docs/guide/address.md): four ways to https at home, who learns what, and what to do when a phone finds nothing.
 - [Research](docs/guide/research.md): starting it, the plan, reading the report, and what leaves the server.
 - [Work that starts by itself](docs/guide/starts.md): times, calls from other programs, feeds, repositories, mail and files, and what happens when nobody is there.
-- [Computers](docs/guide/computers.md): adding a second computer to the server, for the commands of agents.
+- [Computers](docs/guide/computers.md): adding a second computer to the server, for the commands of agents and for MCP servers that are programs.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
 - [The HTTP API](docs/api.md): using the server from your own programs.

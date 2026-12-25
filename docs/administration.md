@@ -609,7 +609,7 @@ A person chooses it for a workspace. The commands of agents in that workspace th
 It is started with `NH_ROLE=runner` and a join text, which works once. **Settings**, **Computers**, **Add a runner** shows the whole command:
 
 ```bash
-docker run --rm --entrypoint cat <image> /app/apps/server/security/seccomp.json > newharness-seccomp.json && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=newharness-seccomp.json -v newharness-runner:/data -e NH_ROLE=runner -e NH_JOIN=<text> <image>
+docker run --rm --entrypoint cat <image> /app/apps/server/security/seccomp.json > newharness-seccomp.json && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=newharness-seccomp.json -v newharness-runner:/data -e NH_ROLE=runner -e NH_RUNNER_NAME="$(hostname)" -e NH_JOIN=<text> <image>
 ```
 
 The first half takes the list of allowed system calls out of the image, the same one that the Compose file of the server uses. Docker's own list stops the command sandbox. Docker keeps a copy, so the file can be deleted afterwards. The runner gets no extra right.
@@ -622,12 +622,10 @@ docker run --rm --entrypoint cat <image> /app/apps/server/security/newharness.ap
 
 Then add `--security-opt apparmor=newharness` after `docker run -d` in the command.
 
-`compose.runner.yaml` does the same with Compose, and also makes the container read-only. On a host with AppArmor, load the profile and take the `#` away in front of its line in the file.
-
 | Variable | Meaning | Usual value |
 |---|---|---|
 | `NH_JOIN` | The join text. Needed at the first start only; it does no harm later | none |
-| `NH_RUNNER_NAME` | The name people see | the name of the container |
+| `NH_RUNNER_NAME` | The name people see. Read when it is added; later it can be changed in the settings | the number Docker gives the container |
 | `NH_RUNNER_PRIVATE` | Private addresses that commands may reach, each as `nas.lan` or `nas.lan:5432`, separated by commas | none |
 
 - **Its key** is made when it is added and stays in the volume, in `/data/runner/identity.json`. Whoever has this file can pass for the runner. The server proves its own key as well, and the runner sends nothing to a server with another one. All that the two say to each other is encrypted, also over plain HTTP.
@@ -642,6 +640,28 @@ Then add `--security-opt apparmor=newharness` after `docker run -d` in the comma
 - **`docker ps` calls it healthy** while it is connected.
 - **When the join text is refused** the log says so. The container keeps running and tries nothing more, so that it does not count as somebody who guesses. Remove it, and start it with a new text.
 - **Whoever runs that computer** can read the files that commands use there. To take the runner away, remove it in the settings while it is connected, and then the container and its volume.
+
+### A runner with Compose
+
+`compose.runner.yaml` starts the same with Compose, and also makes the container read-only. Copy that file and the folder `security` from `apps/server` to the other computer, side by side. On a host with AppArmor, load the profile and take the `#` away in front of its line in the file. The join text is what stands after `NH_JOIN=` in the command from the page. In the folder with the file:
+
+```bash
+echo "NH_IMAGE=ghcr.io/slate63/newharness-server:edge" > .env
+NH_RUNNER_NAME="$(hostname)" NH_JOIN=<text> docker compose -f compose.runner.yaml up -d
+```
+
+To update it, which needs no join text, copy the file and the folder again and run:
+
+```bash
+docker compose -f compose.runner.yaml pull
+docker compose -f compose.runner.yaml up -d
+```
+
+To remove it, remove it in the settings first, and then with its volume:
+
+```bash
+docker compose -f compose.runner.yaml down -v
+```
 
 ## Publishing the image
 

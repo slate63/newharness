@@ -4,18 +4,29 @@ A runner is a second copy of NewHarness on another computer. It is meant for a s
 
 The commands of agents can run there, and so can [MCP servers that are programs](#mcp-servers-on-a-runner).
 
+## What the other computer needs
+
+- **Docker,** and a processor of the x86-64 kind, as in most PCs. For a Mac with an Apple processor, see [Windows and Mac](#windows-and-mac).
+- **A kernel that can confine programs.** Usual Linux systems can, and many NAS systems cannot. The runner tries it at its start and says so in its log.
+- **A way to your server.** It opens one connection to the address your browser uses for NewHarness, and nothing has to reach it.
+- **Room** for the image and for a copy of each workspace that uses it.
+
+It should stay switched on while agents work. When it is off, commands [wait for it](#when-a-command-waits-for-it).
+
 ## Add a runner
 
 Administrators can add one. Under **Settings**, **Server settings**, **Computers**, an administrator can also allow it for everyone, or for nobody.
 
 1. Open NewHarness by an address that the other computer can reach, so not by `localhost`. When the server has [an address with https](address.md), that one is used in any case.
 2. Open **Settings**, **Computers**, press **Add a runner** and enter your password.
-3. Copy the command and run it on the other computer. It needs Docker there. The first time Docker loads the image, which can take a few minutes. On Ubuntu, Debian and other systems with AppArmor, do [one step more](#ubuntu-debian-and-others-with-apparmor) first. On Windows, run it in a WSL terminal.
+3. Copy the command and run it on the other computer. It needs Docker there. The first time Docker loads the image, which can take a few minutes. On Ubuntu, Debian and other systems with AppArmor, do [one step more](#ubuntu-debian-and-others-with-apparmor) first. On Windows and on a Mac, read [this](#windows-and-mac) first.
 4. The page says when the computer is connected, and shows six words. The same words stand in the log of the runner: `docker logs newharness-runner`. If they differ, remove it.
 
 The command is good for one computer, once, for 60 minutes, and only while the session that made it lasts. Until it is used, whoever has it can add a computer in your name, so do not send it around.
 
 The runner calls the server, never the other way round. No port has to be opened on that computer.
+
+The runner is named after the computer. You can press **Rename** beside it later.
 
 The command first saves a small file, `newharness-seccomp.json`, in the folder you are in. It is the list of system calls that Docker lets the runner make. You can delete it once the runner has started. The runner gets no extra right on that computer.
 
@@ -30,6 +41,16 @@ Without this step the log of the runner says `This computer cannot confine comma
    ```
 
 2. In the command from the page, add `--security-opt apparmor=newharness` after `docker run -d`. If you ran it before, first remove what it left: `docker rm -f newharness-runner`.
+
+### Windows and Mac
+
+**Windows.** Install Docker Desktop, which brings a Linux kernel through WSL. In its settings, under **Resources**, **WSL integration**, switch your Linux system on. Then run the command in the terminal of that system, such as Ubuntu, and not in PowerShell, which would save the small file in a form that Docker cannot read. The step for AppArmor is not needed.
+
+**A Mac with an Intel processor.** Install Docker Desktop, and run the command in Terminal. The step for AppArmor is not needed.
+
+**A Mac with an Apple processor.** The published image is for x86-64. It starts on such a Mac, but cannot confine commands there. Build the image on the Mac, as the [quickstart](../../README.md#quickstart) shows, and put `newharness-server` in place of `ghcr.io/slate63/newharness-server:edge`, which stands in the command twice.
+
+On both, the runner works only while Docker Desktop runs. The Linux kernel of WSL lets a runner start and connect. Docker Desktop itself has not been tried yet, neither on Windows nor on a Mac.
 
 ## Who may use it
 
@@ -106,8 +127,20 @@ The page says when the runner was last seen. It connects again by itself, also a
 
 - **"This join text is used up or older than 60 minutes."** Make a new command under **Settings**, **Computers**.
 - **`This computer cannot confine commands`** in the log of the runner: on Ubuntu or Debian do the [step for AppArmor](#ubuntu-debian-and-others-with-apparmor). Otherwise the kernel of that computer cannot do it, and another computer is needed.
-- **"runs an older version"** Pull the new image on that computer and start the runner again.
+- **"runs an older version"** [Update it](#update-it).
 - **"The server is older than this runner."** Update the server first.
+
+## Update it
+
+Update the server first and then the runner, so that both have the same version. Starting the old container again is not enough, because it keeps its image. Run this on that computer:
+
+```bash
+docker pull ghcr.io/slate63/newharness-server:edge
+docker stop newharness-runner && docker rm newharness-runner
+docker run --rm --entrypoint cat ghcr.io/slate63/newharness-server:edge /app/apps/server/security/seccomp.json > newharness-seccomp.json && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=newharness-seccomp.json -v newharness-runner:/data -e NH_ROLE=runner ghcr.io/slate63/newharness-server:edge
+```
+
+It needs no new command from the page. The runner's key, its copies and what was installed there are in its Docker volume and stay. On a system with AppArmor, load the [profile](#ubuntu-debian-and-others-with-apparmor) again after the first line, and add `--security-opt apparmor=newharness` after `docker run -d` as before. If the command from the page held `--add-host host.docker.internal:host-gateway`, add that there too.
 
 ## Remove one
 

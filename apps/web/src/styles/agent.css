@@ -81,7 +81,7 @@
 .goal-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Beside an open panel the message box can be as narrow as on a phone. */
 .composer { container-type: inline-size; }
-.place-note { align-self: center; color: var(--muted); font-size: var(--small); white-space: nowrap; }
+.place-note { align-self: center; color: var(--muted); font-size: var(--small); white-space: nowrap; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
 .menu-note { max-width: 22rem; padding: 0.5rem 0.8rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--small); }
 @container (max-width: 34rem) {
   .picker-effort .only-wide { display: none; }

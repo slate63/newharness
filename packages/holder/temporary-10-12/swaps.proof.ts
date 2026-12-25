@@ -26,12 +26,13 @@ it("control: writing by name does get outside", async () => {
 }, 900_000);
 it.each([["without a pause", 0], ["three at a time", 3]])("putting back while a folder is a link now and then, %s", async (_, burst) => {
   const before = picture(); let restored = 0, failed = 0, changed = 0, rounds = 0; const why: Record<string, number> = {}; const tries = async (work: () => Promise<unknown>) => { for (let k = 0; k < 400; k++) try { return await work(); } catch { waits++; await new Promise((next) => { setTimeout(next, Math.random() * 4); }); } return undefined; };
-  let longest = 0, calls = 0, waits = 0, round = 0;
+  let shown = 0, longest = 0, calls = 0, waits = 0, round = 0;
   const swaps = await during(burst, 150, async () => {
     rounds++; const at = Date.now(); const timed = async <T>(work: () => Promise<T>): Promise<T> => { const from = Date.now(); try { return await work(); } finally { longest = Math.max(longest, Date.now() - from); calls++; } };
     // Each kind of change, and then all of it put back.
     await tries(() => f.write("a/f", "new")); await tries(() => f.write("a/sub/g", "new")); await tries(() => f.write("a/sub/made", "new")); await tries(() => f.write("a/n/m", "new")); await tries(() => f.move("a/f", "a/moved")); await tries(() => f.remove("a/sub/g"));
-    for (let k = 0; k < 6; k++) { const done = await timed(() => f.back("all")).catch((error: Error) => { why[error.message] = (why[error.message] ?? 0) + 1; }); if (!done) continue; restored += done.restored.length; failed += done.failed.length; changed += done.changed.length; for (const each of done.failed) { const key = each.why.replaceAll(/\S*\/\S*/g, "…"); why[key] = (why[key] ?? 0) + 1; } if (JSON.stringify(done).includes("OUTSIDE")) throw new Error("It told something from outside."); }
+    for (let k = 0; k < 6; k++) { const done = await timed(() => f.back("all")).catch((error: Error) => { why[error.message] = (why[error.message] ?? 0) + 1; }); if (!done) continue; restored += done.restored.length; failed += done.failed.length; changed += done.changed.length; if (burst && done.changed.length && !shown++) { const folder = join(base, "app"), at = readdirSync(folder)[0] as string; console.log(`CHANGED ${JSON.stringify(done)}\n${readFileSync(join(folder, at, "changes.jsonl"), "utf8").trim().split("\n").slice(-60).map((line) => `BOOK ${line.replaceAll(/"([0-9a-f]{6})[0-9a-f]{58}"/g, "$1").replaceAll(/([0-9a-f]{4})-[0-9a-f-]{31}/g, "$1")}`).join("\n")}`); }
+      for (const each of done.failed) { const key = each.why.replaceAll(/\S*\/\S*/g, "…"); why[key] = (why[key] ?? 0) + 1; } if (JSON.stringify(done).includes("OUTSIDE")) throw new Error("It told something from outside."); }
     round = Math.max(round, Date.now() - at);
   });
   console.log(`${process.platform} swaps ${burst ? "in bursts" : "without a pause"}: ${swaps} swaps, ${rounds} rounds, ${restored} names put back, ${failed} failed, ${changed} said to be changed; longest putting back ${longest} ms of ${calls}, longest round ${round} ms, ${waits} tries refused`, JSON.stringify(why));
